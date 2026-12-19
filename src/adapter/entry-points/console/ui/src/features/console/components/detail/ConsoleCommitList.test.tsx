@@ -48,7 +48,7 @@ describe('ConsoleCommitList', () => {
         now={now}
       />,
     );
-    expect(getByText('Not loaded.')).toBeInTheDocument();
+    expect(getByText('Available when online')).toBeInTheDocument();
     expect(queryByText('No commits.')).toBeNull();
     expect(queryByRole('alert')).toBeNull();
   });

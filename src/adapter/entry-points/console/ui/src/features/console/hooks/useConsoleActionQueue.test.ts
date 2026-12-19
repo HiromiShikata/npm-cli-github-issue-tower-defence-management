@@ -174,13 +174,6 @@ jest.mock('../lib/consoleReloadGate', () => {
   };
 });
 
-jest.mock('../lib/consoleItemDetailPrefetch', () => ({
-  enqueueConsoleItemDetailPrefetch: jest.fn(),
-  pauseConsoleItemDetailPrefetch: jest.fn(),
-  resumeConsoleItemDetailPrefetch: jest.fn(),
-  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
-}));
-
 const reloadHoldCount = (): number =>
   (
     jest.requireMock('../lib/consoleReloadGate') as {
@@ -743,127 +736,6 @@ describe('useConsoleActionQueue', () => {
     expect(await readStoredOfflineQueue()).toEqual([]);
   });
 
-  it('pauses the item detail prefetch on an offline submit and resumes it only after the connectivity probe succeeds', async () => {
-    const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
-      pauseConsoleItemDetailPrefetch: jest.Mock;
-      resumeConsoleItemDetailPrefetch: jest.Mock;
-    };
-    prefetch.pauseConsoleItemDetailPrefetch.mockClear();
-    prefetch.resumeConsoleItemDetailPrefetch.mockClear();
-    setPersistedConsoleActionsForStory([
-      {
-        id: 'queued',
-        actionId: 'queued',
-        message: 'queued',
-        color: 'green',
-        enqueuedAt: 1,
-        ...offlinePayload,
-      },
-    ]);
-    let consoleReachable = false;
-    global.fetch = jest.fn(async (url: string) => {
-      if (url === '/api/connectivity' && consoleReachable) {
-        return { ok: true, status: 200, json: async () => ({}) };
-      }
-      throw new TypeError('Failed to fetch');
-    }) as unknown as typeof fetch;
-
-    renderHook(() => useConsoleActionQueue());
-    await act(async () => {
-      for (let tick = 0; tick < 10; tick += 1) {
-        await flushMicrotasks();
-      }
-    });
-    const pausedWhileOffline =
-      prefetch.pauseConsoleItemDetailPrefetch.mock.calls.length;
-    const resumedWhileOffline =
-      prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length;
-
-    consoleReachable = true;
-    await act(async () => {
-      jest.advanceTimersByTime(60 * 1000);
-    });
-    await act(async () => {
-      for (let tick = 0; tick < 10; tick += 1) {
-        await flushMicrotasks();
-      }
-    });
-
-    expect({
-      pausedWhileOffline: pausedWhileOffline > 0,
-      resumedWhileOffline,
-      resumedAfterProbe:
-        prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length,
-    }).toEqual({
-      pausedWhileOffline: true,
-      resumedWhileOffline: 0,
-      resumedAfterProbe: 1,
-    });
-  });
-
-  it('probes the console on a window online event while offline, and resumes the prefetch only after the probe succeeds', async () => {
-    const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
-      pauseConsoleItemDetailPrefetch: jest.Mock;
-      resumeConsoleItemDetailPrefetch: jest.Mock;
-    };
-    prefetch.pauseConsoleItemDetailPrefetch.mockClear();
-    prefetch.resumeConsoleItemDetailPrefetch.mockClear();
-    setPersistedConsoleActionsForStory([
-      {
-        id: 'queued',
-        actionId: 'queued',
-        message: 'queued',
-        color: 'green',
-        enqueuedAt: 1,
-        ...offlinePayload,
-      },
-    ]);
-    let consoleReachable = false;
-    const probes: string[] = [];
-    const delivered: string[] = [];
-    global.fetch = jest.fn(async (url: string) => {
-      if (url === '/api/connectivity') {
-        probes.push(url);
-        if (!consoleReachable) throw new TypeError('Failed to fetch');
-        return { ok: true, status: 200, json: async () => ({}) };
-      }
-      if (!consoleReachable) throw new TypeError('Failed to fetch');
-      delivered.push(url);
-      return { ok: true, status: 200, json: async () => ({}) };
-    }) as unknown as typeof fetch;
-
-    renderHook(() => useConsoleActionQueue());
-    await act(async () => {
-      for (let tick = 0; tick < 10; tick += 1) {
-        await flushMicrotasks();
-      }
-    });
-    expect(prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length).toBe(0);
-
-    consoleReachable = true;
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await act(async () => {
-      for (let tick = 0; tick < 10; tick += 1) {
-        await flushMicrotasks();
-      }
-    });
-
-    expect({
-      paused: prefetch.pauseConsoleItemDetailPrefetch.mock.calls.length > 0,
-      probed: probes.length > 0,
-      deliveredSubmit: delivered.includes('/api/review'),
-      resumedAfterProbe:
-        prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length > 0,
-    }).toEqual({
-      paused: true,
-      probed: true,
-      deliveredSubmit: true,
-      resumedAfterProbe: true,
-    });
-  });
-
   it('shows the server reason for a rejected comment submit as a failed submit that can be retried', async () => {
     setPersistedConsoleActionsForStory([
       {
@@ -1051,60 +923,6 @@ describe('useConsoleActionQueue', () => {
     expect(result.current.error).toEqual([
       expect.objectContaining({ message: 'Approved — PR #851' }),
     ]);
-  });
-
-  it('probes on a window online event with an empty queue after a prefetch network failure, and resumes only when the probe succeeds', async () => {
-    const prefetch = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
-      resumeConsoleItemDetailPrefetch: jest.Mock;
-      setItemDetailPrefetchNetworkFailureHandler: jest.Mock<
-        void,
-        [(() => void) | null]
-      >;
-    };
-    prefetch.resumeConsoleItemDetailPrefetch.mockClear();
-    let consoleReachable = false;
-    global.fetch = jest.fn(async (url: string) => {
-      if (url === '/api/connectivity' && consoleReachable) {
-        return { ok: true, status: 200, json: async () => ({}) };
-      }
-      throw new TypeError('Failed to fetch');
-    }) as unknown as typeof fetch;
-
-    renderHook(() => useConsoleActionQueue());
-    await act(async () => {
-      for (let tick = 0; tick < 10; tick += 1) {
-        await flushMicrotasks();
-      }
-    });
-    const handlers =
-      prefetch.setItemDetailPrefetchNetworkFailureHandler.mock.calls;
-    const networkFailureHandler = handlers[handlers.length - 1][0];
-    act(() => {
-      networkFailureHandler?.();
-    });
-
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-      for (let tick = 0; tick < 10; tick += 1) {
-        await flushMicrotasks();
-      }
-    });
-    const resumedWhileUnreachable =
-      prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length;
-
-    consoleReachable = true;
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-      for (let tick = 0; tick < 10; tick += 1) {
-        await flushMicrotasks();
-      }
-    });
-
-    expect({
-      resumedWhileUnreachable,
-      resumedWhenReachable:
-        prefetch.resumeConsoleItemDetailPrefetch.mock.calls.length,
-    }).toEqual({ resumedWhileUnreachable: 0, resumedWhenReachable: 1 });
   });
 
   it('commits an action without offline payloads only after earlier pending persisted submits are delivered', async () => {

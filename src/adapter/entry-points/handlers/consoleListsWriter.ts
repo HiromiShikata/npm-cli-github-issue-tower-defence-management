@@ -13,6 +13,8 @@ import {
   resetDoneProjectItemIdsAcrossTabs,
 } from '../console/consoleDoneStore';
 import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
+import { buildConsoleSyncPayload } from '../console/consoleSyncPayload';
+import type { IssueComment } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
 
@@ -28,6 +30,16 @@ export type ConsoleListsWriterParams = {
   generatedAt?: string;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
+  commentsByUrl?: Record<
+    string,
+    {
+      comments: readonly IssueComment[];
+      commentCount?: number;
+      lastCommentId?: number | null;
+      lastCommentUpdatedAt?: string | null;
+      commentsComplete?: boolean;
+    }
+  >;
 };
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
@@ -178,6 +190,20 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
       lists[tab],
     );
   }
+
+  const issuesByUrl = Object.fromEntries(
+    params.issues.map((issue) => [issue.url, issue]),
+  );
+  writeJsonAtomic(
+    path.join(consoleDataOutputDir, pjcode, 'sync.json'),
+    buildConsoleSyncPayload({
+      pjcode,
+      syncedAt: generatedAt,
+      lists: Object.fromEntries(Object.entries(lists)),
+      issues: issuesByUrl,
+      commentsByUrl: params.commentsByUrl ?? {},
+    }),
+  );
 
   resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
 };

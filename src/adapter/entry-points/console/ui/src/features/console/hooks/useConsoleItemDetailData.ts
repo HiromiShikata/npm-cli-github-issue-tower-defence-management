@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
-import { isConsoleServerSideFailure } from '../lib/consoleApi';
-import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
-import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
+import {
+  CONSOLE_OFFLINE_SYNC_EVENT,
+  type ConsoleOfflineStore,
+} from '../lib/consoleOfflineStore';
+import { readItemDetailByUrl } from '../lib/consoleScreenReads';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -12,33 +14,8 @@ import type {
   ConsoleListItem,
   ConsolePullRequestStatus,
   ConsoleRelatedPullRequest,
-  ConsoleTabName,
 } from '../logic/types';
-import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 import type { ConsoleCaches } from './useConsoleCaches';
-import { useConsoleResource } from './useConsoleResource';
-
-const EMPTY_COMMENTS: ConsoleComment[] = [];
-const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
-const EMPTY_FILES: ConsoleChangedFile[] = [];
-const EMPTY_COMMITS: ConsoleCommit[] = [];
-const EMPTY_RELATED: ConsoleRelatedPullRequest[] = [];
-const DEFAULT_STATE: ConsoleIssueState = {
-  state: 'open',
-  merged: false,
-  isPullRequest: false,
-  title: '',
-  stateReason: '',
-};
-const DEFAULT_PR_STATUS: ConsolePullRequestStatus = {
-  found: false,
-  isConflicted: false,
-  mergeableStatus: 'UNKNOWN',
-  isPassedAllCiJob: false,
-  isCiStateSuccess: false,
-  isBranchOutOfDate: false,
-  missingRequiredCheckNames: [],
-};
 
 export type ConsoleItemDetailData = {
   state: ConsoleIssueState | null;
@@ -46,10 +23,12 @@ export type ConsoleItemDetailData = {
   bodyIsLoading: boolean;
   bodyIsReadingStoredCopy: boolean;
   bodyError: string | null;
+  storedCopySyncedAt: string | null;
   comments: ConsoleComment[];
   commentsAreLoading: boolean;
   commentsAreReadingStoredCopy: boolean;
   commentsError: string | null;
+  commentsAreComplete: boolean;
   crossReferences: ConsoleCrossReference[];
   crossReferencesAreLoading: boolean;
   crossReferencesAreReadingStoredCopy: boolean;
@@ -68,239 +47,207 @@ export type ConsoleItemDetailData = {
   unconfirmedSections: string[];
 };
 
+const emptyDetail = (item: ConsoleListItem | null): ConsoleItemDetailData => ({
+  state:
+    item === null
+      ? null
+      : {
+          state: item.isClosed ? 'closed' : 'open',
+          merged: false,
+          isPullRequest: item.isPr,
+          title: item.title,
+          stateReason: '',
+        },
+  body: '',
+  bodyIsLoading: false,
+  bodyIsReadingStoredCopy: false,
+  bodyError: null,
+  storedCopySyncedAt: null,
+  comments: [],
+  commentsAreLoading: false,
+  commentsAreReadingStoredCopy: false,
+  commentsError: null,
+  commentsAreComplete: true,
+  crossReferences: [],
+  crossReferencesAreLoading: false,
+  crossReferencesAreReadingStoredCopy: false,
+  crossReferencesError: null,
+  files: [],
+  filesAreLoading: false,
+  filesError: null,
+  commits: [],
+  commitsAreLoading: false,
+  commitsError: null,
+  stateError: null,
+  pullRequestStatus: null,
+  pullRequestStatusError: null,
+  relatedPullRequests: [],
+  relatedPullRequestsError: null,
+  unconfirmedSections: [],
+});
+
 export const useConsoleItemDetailData = (
-  caches: ConsoleCaches,
+  _caches: ConsoleCaches,
   item: ConsoleListItem | null,
-  tab?: ConsoleTabName | null,
+  _tab?: string | null,
+  store?: ConsoleOfflineStore | null,
+  pjcode?: string,
 ): ConsoleItemDetailData => {
-  const key = item !== null ? `${item.repo}#${item.number}` : null;
-  const url = item !== null ? item.url : null;
-  const isPr = item?.isPr ?? false;
-
-  const body = useConsoleResource(caches.body, key, url, '');
-  const state = useConsoleResource(caches.state, key, url, DEFAULT_STATE);
-  const comments = useConsoleResource(
-    caches.comments,
-    key,
-    url,
-    EMPTY_COMMENTS,
+  const [detail, setDetail] = useState<ConsoleItemDetailData>(() =>
+    emptyDetail(item),
   );
-  const crossReferences = useConsoleResource(
-    caches.crossReferences,
-    key,
-    url,
-    EMPTY_CROSS_REFERENCES,
-    undefined,
-    true,
-  );
-  const files = useConsoleResource(
-    caches.files,
-    isPr ? key : null,
-    isPr ? url : null,
-    EMPTY_FILES,
-  );
-  const commits = useConsoleResource(
-    caches.commits,
-    isPr ? key : null,
-    isPr ? url : null,
-    EMPTY_COMMITS,
-  );
-  const prStatus = useConsoleResource(
-    caches.prStatus,
-    isPr ? key : null,
-    isPr ? url : null,
-    DEFAULT_PR_STATUS,
-  );
-  const boardListsRelatedPullRequests = itemDetailLoadsRelatedPullRequests({
-    isPr,
-    relatedOpenPullRequestCount: item?.relatedOpenPullRequestUrls.length ?? 0,
-    tab: tab ?? null,
-  });
-  const relatedPrs = useConsoleResource(
-    caches.relatedPrs,
-    boardListsRelatedPullRequests ? key : null,
-    boardListsRelatedPullRequests ? url : null,
-    EMPTY_RELATED,
-  );
-  const relatedPullRequests = boardListsRelatedPullRequests
-    ? relatedPrs.data
-    : EMPTY_RELATED;
-
-  const [relatedViews, setRelatedViews] = useState<
-    ConsoleRelatedPullRequestView[]
-  >([]);
-
+  const [syncVersion, setSyncVersion] = useState(0);
   useEffect(() => {
-    if (isPr || relatedPullRequests.length === 0) {
-      setRelatedViews([]);
-      return;
-    }
-    let cancelled = false;
-    const initial: ConsoleRelatedPullRequestView[] = relatedPullRequests.map(
-      (pullRequest) => ({
-        pullRequest,
-        files: EMPTY_FILES,
-        filesAreLoading: true,
-        filesError: null,
-        commits: EMPTY_COMMITS,
-        commitsAreLoading: true,
-        commitsError: null,
-      }),
-    );
-    setRelatedViews(initial);
-
-    const updateView = (
-      prUrl: string,
-      patch: Partial<ConsoleRelatedPullRequestView>,
-    ): void => {
-      if (cancelled) {
-        return;
-      }
-      setRelatedViews((current) =>
-        current.map((view) =>
-          view.pullRequest.url === prUrl ? { ...view, ...patch } : view,
-        ),
-      );
-    };
-
-    const stopLoads: (() => void)[] = [];
-    for (const pullRequest of relatedPullRequests) {
-      const relatedKey = pullRequest.url;
-      stopLoads.push(
-        startLoadWithNetworkRetry<ConsoleChangedFile[]>({
-          load: () =>
-            sharedConsoleRequestPriorityGate.runForeground(() =>
-              caches.files.refresh(relatedKey, pullRequest.url),
-            ),
-          isUnconfirmedValue: () =>
-            caches.files.wasServedFromLocalCopy(pullRequest.url),
-          isRetryableFailure: (cause) =>
-            isConsoleServerSideFailure(cause) &&
-            caches.files.peek(relatedKey) !== undefined,
-          onSuccess: (value) =>
-            updateView(pullRequest.url, {
-              files: value,
+    if (syncVersion < 0) return;
+    let active = true;
+    const read = async (): Promise<void> => {
+      const next = emptyDetail(item);
+      if (
+        store !== null &&
+        store !== undefined &&
+        pjcode !== undefined &&
+        item !== null
+      ) {
+        const stored = await readItemDetailByUrl(store, pjcode, item.url);
+        if (stored !== null) {
+          next.storedCopySyncedAt = stored.syncedAt;
+          next.body = stored.body;
+          next.comments = stored.comments.map((comment): ConsoleComment => ({
+            id: comment.id,
+            author: comment.authorLogin,
+            body: comment.body,
+            createdAt: comment.createdAt,
+          }));
+          next.commentsAreComplete = stored.commentsComplete;
+          next.relatedPullRequests = stored.relatedOpenPullRequestUrls.map(
+            (url): ConsoleRelatedPullRequestView => ({
+              pullRequest: {
+                url,
+                branchName: null,
+                createdAt: '',
+                isDraft: false,
+                isConflicted: false,
+                mergeableStatus: 'UNKNOWN',
+                isPassedAllCiJob: false,
+                isCiStateSuccess: false,
+                isResolvedAllReviewComments: false,
+                isBranchOutOfDate: false,
+                missingRequiredCheckNames: [],
+                ciStatusAvailability: 'UNAVAILABLE',
+                summary: null,
+              },
+              files: [],
               filesAreLoading: false,
-              filesError: null,
-              filesAreUnconfirmed: caches.files.wasServedFromLocalCopy(
-                pullRequest.url,
-              ),
-            }),
-          onFailure: (cause) => {
-            const cachedFiles = caches.files.peek(relatedKey);
-            updateView(
-              pullRequest.url,
-              cachedFiles !== undefined
-                ? {
-                    files: cachedFiles,
-                    filesAreLoading: false,
-                    filesError: null,
-                    filesAreUnconfirmed: true,
-                  }
-                : {
-                    filesAreLoading: false,
-                    filesError:
-                      cause instanceof Error ? cause.message : String(cause),
-                  },
-            );
-          },
-        }).stop,
-      );
-      stopLoads.push(
-        startLoadWithNetworkRetry<ConsoleCommit[]>({
-          load: () =>
-            sharedConsoleRequestPriorityGate.runForeground(() =>
-              caches.commits.refresh(relatedKey, pullRequest.url),
-            ),
-          isUnconfirmedValue: () =>
-            caches.commits.wasServedFromLocalCopy(pullRequest.url),
-          isRetryableFailure: (cause) =>
-            isConsoleServerSideFailure(cause) &&
-            caches.commits.peek(relatedKey) !== undefined,
-          onSuccess: (value) =>
-            updateView(pullRequest.url, {
-              commits: value,
+              filesError: 'Available when online',
+              commits: [],
               commitsAreLoading: false,
-              commitsError: null,
-              commitsAreUnconfirmed: caches.commits.wasServedFromLocalCopy(
-                pullRequest.url,
-              ),
+              commitsError: 'Available when online',
             }),
-          onFailure: (cause) => {
-            const cachedCommits = caches.commits.peek(relatedKey);
-            updateView(
-              pullRequest.url,
-              cachedCommits !== undefined
-                ? {
-                    commits: cachedCommits,
-                    commitsAreLoading: false,
-                    commitsError: null,
-                    commitsAreUnconfirmed: true,
-                  }
-                : {
-                    commitsAreLoading: false,
-                    commitsError:
-                      cause instanceof Error ? cause.message : String(cause),
+          );
+          if (
+            !stored.isPr &&
+            stored.relatedOpenPullRequestUrls.length > 0 &&
+            (typeof navigator === 'undefined' || navigator.onLine !== false)
+          ) {
+            try {
+              const relatedPullRequests = await _caches.client.fetchRelatedPrs(
+                item.url,
+              );
+              next.relatedPullRequests = await Promise.all(
+                relatedPullRequests.map(
+                  async (
+                    pullRequest: ConsoleRelatedPullRequest,
+                  ): Promise<ConsoleRelatedPullRequestView> => {
+                    const [files, commits] = await Promise.all([
+                      _caches.client.fetchPrFiles(pullRequest.url),
+                      _caches.client.fetchPrCommits(pullRequest.url),
+                    ]);
+                    return {
+                      pullRequest,
+                      files,
+                      filesAreLoading: false,
+                      filesError: null,
+                      commits,
+                      commitsAreLoading: false,
+                      commitsError: null,
+                    };
                   },
-            );
-          },
-        }).stop,
-      );
-    }
-
-    return () => {
-      cancelled = true;
-      for (const stopLoad of stopLoads) {
-        stopLoad();
+                ),
+              );
+            } catch (cause: unknown) {
+              const message =
+                cause instanceof Error ? cause.message : String(cause);
+              next.relatedPullRequestsError = message;
+            }
+          }
+          if (stored.isPr) {
+            if (
+              typeof navigator !== 'undefined' &&
+              navigator.onLine === false
+            ) {
+              next.filesError = 'Available when online';
+              next.commitsError = 'Available when online';
+              next.pullRequestStatusError = 'Available when online';
+            } else {
+              next.filesAreLoading = true;
+              next.commitsAreLoading = true;
+              next.pullRequestStatus = null;
+              next.pullRequestStatusError = null;
+              try {
+                const [files, commits, pullRequestStatus] = await Promise.all([
+                  _caches.client.fetchPrFiles(item.url),
+                  _caches.client.fetchPrCommits(item.url),
+                  _caches.client.fetchPullRequestStatus(item.url),
+                ]);
+                next.files = files;
+                next.commits = commits;
+                next.pullRequestStatus = pullRequestStatus;
+              } catch (cause: unknown) {
+                const message =
+                  cause instanceof Error ? cause.message : String(cause);
+                next.filesError = message;
+                next.commitsError = message;
+                next.pullRequestStatusError = message;
+              }
+              next.filesAreLoading = false;
+              next.commitsAreLoading = false;
+            }
+          }
+        } else {
+          next.bodyError = 'No copy on this device yet';
+          next.commentsError = 'No copy on this device yet';
+        }
+      } else if (item !== null) {
+        next.bodyError = 'No copy on this device yet';
+        next.commentsError = 'No copy on this device yet';
       }
+      if (active) setDetail(next);
     };
-  }, [caches, isPr, relatedPullRequests]);
-
-  const unconfirmedSections = [
-    { section: 'item state', isUnconfirmed: state.isUnconfirmedCopy },
-    {
-      section: 'pull request status',
-      isUnconfirmed: isPr && prStatus.isUnconfirmedCopy,
-    },
-    { section: 'description', isUnconfirmed: body.isUnconfirmedCopy },
-    { section: 'comments', isUnconfirmed: comments.isUnconfirmedCopy },
-    {
-      section: 'cross references',
-      isUnconfirmed: crossReferences.isUnconfirmedCopy,
-    },
-    {
-      section: 'changed files',
-      isUnconfirmed: isPr && files.isUnconfirmedCopy,
-    },
-    { section: 'commits', isUnconfirmed: isPr && commits.isUnconfirmedCopy },
-  ].flatMap(({ section, isUnconfirmed }) => (isUnconfirmed ? [section] : []));
-
-  return {
-    unconfirmedSections,
-    state: state.data,
-    body: body.data,
-    bodyIsLoading: body.isLoading,
-    bodyIsReadingStoredCopy: body.isReadingStoredCopy,
-    bodyError: body.error,
-    comments: comments.data,
-    commentsAreLoading: comments.isLoading,
-    commentsAreReadingStoredCopy: comments.isReadingStoredCopy,
-    commentsError: comments.error,
-    crossReferences: crossReferences.data,
-    crossReferencesAreLoading: crossReferences.isLoading,
-    crossReferencesAreReadingStoredCopy: crossReferences.isReadingStoredCopy,
-    crossReferencesError: crossReferences.error,
-    files: files.data,
-    filesAreLoading: files.isLoading,
-    filesError: files.error,
-    commits: commits.data,
-    commitsAreLoading: commits.isLoading,
-    commitsError: commits.error,
-    stateError: state.error,
-    pullRequestStatus: isPr ? prStatus.data : null,
-    pullRequestStatusError: isPr ? prStatus.error : null,
-    relatedPullRequests: relatedViews,
-    relatedPullRequestsError:
-      isPr || !boardListsRelatedPullRequests ? null : relatedPrs.error,
-  };
+    void read();
+    return () => {
+      active = false;
+    };
+  }, [
+    _caches.client.fetchPrFiles,
+    _caches.client.fetchPrCommits,
+    _caches.client.fetchPullRequestStatus,
+    _caches.client.fetchRelatedPrs,
+    item,
+    pjcode,
+    store,
+    syncVersion,
+  ]);
+  useEffect(() => {
+    if (store === null || store === undefined || pjcode === undefined) return;
+    if (typeof store.subscribe === 'function')
+      return store.subscribe(() => setSyncVersion((current) => current + 1));
+    const onSync = (event: Event): void => {
+      const eventDetail = (event as CustomEvent<{ pjcode?: string }>).detail;
+      if (eventDetail?.pjcode === pjcode)
+        setSyncVersion((current) => current + 1);
+    };
+    window.addEventListener(CONSOLE_OFFLINE_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CONSOLE_OFFLINE_SYNC_EVENT, onSync);
+  }, [pjcode, store]);
+  return detail;
 };

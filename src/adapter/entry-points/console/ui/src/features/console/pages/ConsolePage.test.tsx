@@ -17,6 +17,7 @@ import {
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
@@ -152,6 +153,73 @@ const listPayload = (tab: string) => ({
             },
           ]
         : [],
+});
+
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const pjcode of ['acme', 'beta', 'globex']) {
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: '2026-06-19T00:00:00.000Z',
+      lists: {},
+      details: [],
+      completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+const seedConsoleOfflineStore = async (
+  lists: Record<string, unknown>,
+  syncedAt = '2026-06-19T00:00:00.000Z',
+): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  const details = Object.values(lists).flatMap((list) => {
+    if (
+      typeof list !== 'object' ||
+      list === null ||
+      !Array.isArray((list as { items?: unknown }).items)
+    )
+      return [];
+    return (list as { items: unknown[] }).items.flatMap((item) => {
+      if (typeof item !== 'object' || item === null) return [];
+      const record = item as Record<string, unknown>;
+      if (
+        typeof record.projectItemId !== 'string' ||
+        typeof record.url !== 'string'
+      )
+        return [];
+      return [
+        {
+          projectItemId: record.projectItemId,
+          url: record.url,
+          isPr: record.isPr === true,
+          body: '# body',
+          commentCount: 0,
+          lastCommentId: null,
+          lastCommentUpdatedAt: null,
+          comments: [],
+          commentsComplete: true,
+          relatedOpenPullRequestUrls: [],
+        },
+      ];
+    });
+  });
+  await store.replaceSync({
+    schemaVersion: 1,
+    pjcode: 'acme',
+    syncedAt,
+    lists,
+    details,
+    completeness: {
+      itemCount: details.length,
+      commentsCompleteCount: details.length,
+    },
+  });
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
 });
 
 afterEach(async () => {
@@ -12656,79 +12724,6 @@ describe('ConsolePage task-creation failure toast after navigating away before t
   });
 });
 
-describe('ConsolePage stale cache snapshot tab lock', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    window.history.replaceState({}, '', '/projects/acme/todo-by-human?k=token');
-  });
-
-  afterEach(() => {
-    Object.defineProperty(global, 'caches', {
-      writable: true,
-      configurable: true,
-      value: undefined,
-    });
-  });
-
-  it('keeps todo-by-human as the active tab when its snapshot is served from the browser Cache API with zero items while prs has fresh items', async () => {
-    const cachedTodoPayload = { ...listPayload('todo-by-human'), items: [] };
-    const mockCache = {
-      put: jest.fn(),
-      match: jest.fn(async (url: string) =>
-        url.includes('/todo-by-human/')
-          ? new Response(JSON.stringify(cachedTodoPayload), {
-              headers: { 'Content-Type': 'application/json' },
-            })
-          : undefined,
-      ),
-    };
-    Object.defineProperty(global, 'caches', {
-      writable: true,
-      configurable: true,
-      value: { open: jest.fn(async () => mockCache) },
-    });
-
-    global.fetch = jest.fn(async (url: string) => {
-      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
-      if (listMatch !== null) {
-        const tab = listMatch[1];
-        if (tab === 'todo-by-human') {
-          throw new Error('Network unavailable');
-        }
-        return { ok: true, status: 200, json: async () => listPayload(tab) };
-      }
-      if (url === '/api/projects') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ pjcodes: ['acme'] }),
-        };
-      }
-      if (url.startsWith('/api/projectreadmeconfig')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ maximumPreparingIssuesCount: 3 }),
-        };
-      }
-      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
-    }) as unknown as typeof fetch;
-
-    render(<ConsolePage />);
-
-    await waitFor(() => {
-      expect(
-        within(tabBar())
-          .getByText('Awaiting Owner')
-          .closest('a')
-          ?.querySelector('.console-tab-badge')?.textContent,
-      ).toBe('1');
-    });
-    await act(async () => {});
-    expect(window.location.pathname).toBe('/projects/acme/todo-by-human');
-  });
-});
-
 describe('ConsolePage selected item story color threading', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -17908,6 +17903,10 @@ describe('ConsolePage offline bar data time', () => {
     installListCache(new Date(2026, 10, 27, 8, 15).toISOString());
     const server: ServerState = { isDown: true, generatedAt: '' };
     installServer(server);
+    await seedConsoleOfflineStore(
+      { prs: listPayload('prs') },
+      new Date(2026, 10, 27, 8, 15).toISOString(),
+    );
     const view = render(<ConsolePage />);
 
     await goOfflineByFailedComment(view, server);

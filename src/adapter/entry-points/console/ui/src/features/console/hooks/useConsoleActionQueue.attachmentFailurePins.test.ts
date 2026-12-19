@@ -40,13 +40,6 @@ jest.mock('../lib/clientDiagnostics', () => {
   };
 });
 
-jest.mock('../lib/consoleItemDetailPrefetch', () => ({
-  enqueueConsoleItemDetailPrefetch: jest.fn(),
-  pauseConsoleItemDetailPrefetch: jest.fn(),
-  resumeConsoleItemDetailPrefetch: jest.fn(),
-  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
-}));
-
 const ISSUE_URL = 'https://github.com/acme-labs/portal/issues/42';
 const ACTION_ID = 'att-rate-limit-1';
 const RATE_LIMIT_REASON = `Task ${ISSUE_URL} was created. 1 file(s) failed to upload and will be retried automatically until they are delivered: big.png (asset upload policy request to https://github.com/upload/policies/assets was rate-limited (HTTP 429)).`;

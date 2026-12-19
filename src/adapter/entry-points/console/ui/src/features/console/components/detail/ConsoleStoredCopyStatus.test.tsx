@@ -1,0 +1,26 @@
+import { render, screen } from '@testing-library/react';
+import { ConsoleStoredCopyStatus } from './ConsoleStoredCopyStatus';
+
+describe('ConsoleStoredCopyStatus', () => {
+  it('renders the age of a stored copy', () => {
+    render(
+      <ConsoleStoredCopyStatus
+        syncedAt="2026-12-19T00:00:00.000Z"
+        nowIso="2026-12-19T01:00:00.000Z"
+      />,
+    );
+    expect(screen.getByText(/Copy from/)).toBeInTheDocument();
+    expect(screen.queryByText('Not loaded.')).not.toBeInTheDocument();
+  });
+
+  it('renders the empty-copy message when there is no sync timestamp', () => {
+    render(
+      <ConsoleStoredCopyStatus
+        syncedAt={null}
+        nowIso="2026-12-19T01:00:00.000Z"
+      />,
+    );
+    expect(screen.getByText('No copy on this device yet')).toBeInTheDocument();
+    expect(screen.queryByText('Not loaded.')).not.toBeInTheDocument();
+  });
+});
