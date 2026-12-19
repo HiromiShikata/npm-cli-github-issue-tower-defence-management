@@ -42,13 +42,13 @@ import {
   type ConsoleOfflineQueuedAction,
   useConsoleActionQueue,
 } from '../hooks/useConsoleActionQueue';
+import { useConsoleOfflineSync } from '../hooks/useConsoleOfflineSync';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
 import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
 import { useConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleCommentFoldSettings } from '../hooks/useConsoleCommentFoldSettings';
 import { useConsoleCreatedTaskUrls } from '../hooks/useConsoleCreatedTaskUrls';
-import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
 import { useConsoleImageProtection } from '../hooks/useConsoleImageProtection';
 import {
@@ -104,6 +104,7 @@ import {
   buildBoardItemUrls,
 } from '../lib/consoleImagePrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
   isServerVersionSkewed,
@@ -847,6 +848,15 @@ type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 
 export const ConsolePage = () => {
   const pjcode = useConsolePjcode();
+  const offlineStore = useMemo(
+    () => (typeof indexedDB === 'undefined' ? null : createConsoleOfflineStore(indexedDB)),
+    [],
+  );
+  useConsoleOfflineSync({
+    store: offlineStore,
+    baseUrl: typeof window === 'undefined' ? '' : window.location.origin,
+    pjcode: pjcode ?? '',
+  });
   const pjcodeRef = useRef(pjcode);
   useEffect(() => {
     pjcodeRef.current = pjcode;
@@ -1549,7 +1559,6 @@ export const ConsolePage = () => {
     selectedItem !== null,
   );
 
-  useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
   useConsoleImageProtection(
     allBoardItemUrls,
     selectedItem,
