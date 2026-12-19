@@ -61,7 +61,8 @@ export class ClearPastNextActionDateHourUseCase {
     }
     return (
       liveIssue !== null &&
-      liveIssue.nextActionHour === snapshotIssue.nextActionHour &&
+      (liveIssue.nextActionHour === null ||
+        liveIssue.nextActionHour === snapshotIssue.nextActionHour) &&
       isSameNextActionDate(
         liveIssue.nextActionDate,
         snapshotIssue.nextActionDate,

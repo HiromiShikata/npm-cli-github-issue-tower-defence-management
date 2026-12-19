@@ -251,6 +251,9 @@ export class ServeInboundMessagesUseCase {
   private searchRateLimitedUntilMilliseconds: number | null = null;
   private readonly pendingIngestRecords: PendingIngestRecord[] = [];
   private pendingIngestRecordsLoaded = false;
+  private pendingIngestRecordsLoadPromise: Promise<
+    PendingIngestRecord[]
+  > | null = null;
   private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
@@ -375,12 +378,22 @@ export class ServeInboundMessagesUseCase {
       });
     };
     if (!this.d.dryRun && !this.pendingIngestRecordsLoaded) {
-      this.pendingIngestRecords.push(
-        ...(await withInboundOperation('Ingest record persistence', null, () =>
-          this.d.pendingIngestRecordRepository.load(),
-        )),
-      );
-      this.pendingIngestRecordsLoaded = true;
+      if (this.pendingIngestRecordsLoadPromise === null) {
+        this.pendingIngestRecordsLoadPromise = withInboundOperation(
+          'Ingest record persistence',
+          null,
+          () => this.d.pendingIngestRecordRepository.load(),
+        );
+      }
+      try {
+        this.pendingIngestRecords.push(
+          ...(await this.pendingIngestRecordsLoadPromise),
+        );
+        this.pendingIngestRecordsLoaded = true;
+      } catch (error) {
+        this.pendingIngestRecordsLoadPromise = null;
+        throw error;
+      }
     }
     if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
       const pending = [...this.pendingIngestRecords];
