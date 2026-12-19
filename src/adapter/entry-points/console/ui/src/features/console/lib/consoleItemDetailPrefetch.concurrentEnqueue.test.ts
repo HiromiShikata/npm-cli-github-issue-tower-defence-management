@@ -1,5 +1,8 @@
 import type { ConsoleApiClient } from './consoleApi';
-import { createItemDetailPrefetcher, type ItemDetailPrefetchTarget } from './consoleItemDetailPrefetch';
+import {
+  createItemDetailPrefetcher,
+  type ItemDetailPrefetchTarget,
+} from './consoleItemDetailPrefetch';
 
 const target: ItemDetailPrefetchTarget = {
   url: 'https://example.test/items/1',
@@ -18,11 +21,22 @@ describe('createItemDetailPrefetcher concurrent enqueue', () => {
       fetchPrFiles: jest.fn().mockResolvedValue([]),
       fetchPrCommits: jest.fn().mockResolvedValue([]),
       fetchRelatedPrs: jest.fn().mockResolvedValue([]),
-      fetchIssueState: jest.fn().mockResolvedValue({ state: 'open', merged: false, isPullRequest: false, title: null, stateReason: null }),
-      fetchPullRequestStatus: jest.fn().mockResolvedValue({ state: null, merged: false }),
+      fetchIssueState: jest
+        .fn()
+        .mockResolvedValue({
+          state: 'open',
+          merged: false,
+          isPullRequest: false,
+          title: null,
+          stateReason: null,
+        }),
+      fetchPullRequestStatus: jest
+        .fn()
+        .mockResolvedValue({ state: null, merged: false }),
     } as unknown as ConsoleApiClient;
     const hasLocalCopy = jest.fn(
-      () => new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 0)),
+      () =>
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 0)),
     );
     const prefetcher = createItemDetailPrefetcher({
       client,
@@ -31,8 +45,12 @@ describe('createItemDetailPrefetcher concurrent enqueue', () => {
       concurrency: 4,
       onNetworkFailure: jest.fn(),
     });
-    await Promise.all([prefetcher.enqueue([target]), prefetcher.enqueue([target])]);
-    for (let tick = 0; tick < 10; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all([
+      prefetcher.enqueue([target]),
+      prefetcher.enqueue([target]),
+    ]);
+    for (let tick = 0; tick < 10; tick += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetchItemBody).toHaveBeenCalledTimes(1);
   });
 });

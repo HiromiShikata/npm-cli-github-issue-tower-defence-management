@@ -1,4 +1,7 @@
-import { heldAttachmentMarkdown, uploadHeldAttachmentsInText } from './heldAttachments';
+import {
+  heldAttachmentMarkdown,
+  uploadHeldAttachmentsInText,
+} from './heldAttachments';
 
 describe('held attachment markdown replacement', () => {
   it('replaces a complete held marker when the file name contains an image opener', async () => {

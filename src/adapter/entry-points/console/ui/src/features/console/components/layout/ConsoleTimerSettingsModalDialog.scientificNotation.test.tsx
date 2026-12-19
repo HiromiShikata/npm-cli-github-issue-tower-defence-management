@@ -19,7 +19,10 @@ describe('ConsoleTimerSettingsModalDialog numeric input', () => {
   it('interprets the complete scientific-notation value as minutes', () => {
     const onChangeMinutes = jest.fn();
     const { getByLabelText } = render(
-      <ConsoleTimerSettingsModalDialog {...props} onChangeMinutes={onChangeMinutes} />,
+      <ConsoleTimerSettingsModalDialog
+        {...props}
+        onChangeMinutes={onChangeMinutes}
+      />,
     );
     fireEvent.change(getByLabelText('alpha'), { target: { value: '1e2' } });
     expect(onChangeMinutes).toHaveBeenCalledWith('alpha', 100);

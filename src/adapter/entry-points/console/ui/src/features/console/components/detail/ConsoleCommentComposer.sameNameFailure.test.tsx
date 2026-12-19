@@ -34,8 +34,12 @@ describe('ConsoleCommentComposer same-name concurrent upload failure', () => {
     );
     const first = new File(['first'], 'same.png', { type: 'image/png' });
     const second = new File(['second'], 'same.png', { type: 'image/png' });
-    fireEvent.change(getByLabelText('Attach files'), { target: { files: [first] } });
-    fireEvent.change(getByLabelText('Attach files'), { target: { files: [second] } });
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [first] },
+    });
+    fireEvent.change(getByLabelText('Attach files'), {
+      target: { files: [second] },
+    });
     await waitFor(() => expect(uploadFiles).toHaveBeenCalledTimes(2));
     rejectSecond(new Error('second failed'));
     resolveFirst('![first](https://example.test/first)');

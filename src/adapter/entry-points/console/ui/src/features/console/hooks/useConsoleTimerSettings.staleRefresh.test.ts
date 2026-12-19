@@ -1,5 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
-import { fetchConsoleTimerSettings, saveConsoleTimerSettings } from '../lib/consoleApi';
+import {
+  fetchConsoleTimerSettings,
+  saveConsoleTimerSettings,
+} from '../lib/consoleApi';
 import { useConsoleTimerSettings } from './useConsoleTimerSettings';
 
 jest.mock('../lib/consoleApi', () => ({
@@ -9,7 +12,10 @@ jest.mock('../lib/consoleApi', () => ({
 
 describe('useConsoleTimerSettings stale refresh result', () => {
   it('does not apply a fetch that began before a local save', async () => {
-    let resolveFetch!: (value: { timerMode: boolean; projectMinutes: Record<string, number> }) => void;
+    let resolveFetch!: (value: {
+      timerMode: boolean;
+      projectMinutes: Record<string, number>;
+    }) => void;
     jest.mocked(fetchConsoleTimerSettings).mockReturnValue(
       new Promise((resolve) => {
         resolveFetch = resolve;

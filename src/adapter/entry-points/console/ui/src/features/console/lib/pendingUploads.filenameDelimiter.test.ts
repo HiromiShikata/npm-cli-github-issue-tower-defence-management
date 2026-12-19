@@ -10,10 +10,20 @@ describe('pending upload placeholder filenames', () => {
     registerPendingUploadBatch(
       'delimiter-scope',
       [fileName],
-      Promise.resolve(JSON.stringify([{ status: 'uploaded', markdown: '![diagram](https://example.test/diagram)' }])),
+      Promise.resolve(
+        JSON.stringify([
+          {
+            status: 'uploaded',
+            markdown: '![diagram](https://example.test/diagram)',
+          },
+        ]),
+      ),
     );
     await expect(
-      claimPendingUploads('delimiter-scope', uploadingPlaceholderFor(fileName)).resolve(),
+      claimPendingUploads(
+        'delimiter-scope',
+        uploadingPlaceholderFor(fileName),
+      ).resolve(),
     ).resolves.toBe('![diagram](https://example.test/diagram)');
   });
 });
