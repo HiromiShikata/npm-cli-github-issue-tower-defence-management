@@ -1,5 +1,6 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import type { InboundThreadAnswer } from '../../entities/inboundMessage/InboundThreadAnswer';
+import { inboundThreadKeyOf } from './inboundThreadKey';
 
 export const inboundThreadAnswerOf = (
   message: InboundMessage,
@@ -7,7 +8,7 @@ export const inboundThreadAnswerOf = (
 ): InboundThreadAnswer | null =>
   message.isSentByMailbox || ownerSenderIds.includes(message.senderAddress)
     ? {
-        threadKey: message.conversationId,
+        threadKey: inboundThreadKeyOf(message),
         answeredAtIso: message.sentAtIso,
       }
     : null;

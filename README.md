@@ -1109,11 +1109,11 @@ inboundMessageIngest:
     live: false # set to true to let the timer comment and move tasks; false (default) only computes the decisions
 ```
 
-- Thread answers (for the interim reply timer) are recorded only while owner reply handling is active.
+- Thread answers (for the interim reply timer) are recorded only while owner reply handling is active. The owner's message, sent from the mailbox or by a sender in `ownerSenderIds`, is recorded even though it is otherwise skipped; it is never triaged. In a direct-message (1:1) space every post is its own thread, so the answer is matched by the space instead of the thread: any owner answer in that space after the receipt time counts. In threaded spaces the answer is matched by thread.
 - A message recorded on an owner-held task (Status `Todo by human` or `In Tmux by human`) creates one owner reply task per conversation thread. A later message in the same thread, including one in the same run, reuses that task.
 - `scheduleInboundInterimReply --configFilePath <yaml> --issueUrl <url> --threadKey <key> --receivedAtIso <iso> --dueAtIso <iso> [--dryRun]` registers an interim reply reservation for a thread in the state file. With `--dryRun` it prints the entry and writes nothing.
 - `wakeInboundRecordedIssues` also runs the interim reply timer on each run. For a due reservation, the timer decides from the thread's answers and the reply task's state:
-  - An owner answer in the thread after the receipt time, a closed or missing task, or a status other than `Awaiting Owner` or `Preparation` removes the reservation without a comment.
+  - An owner answer in the thread (or, in a direct-message space, in the space) after the receipt time, a closed or missing task, or a status other than `Awaiting Owner` or `Preparation` removes the reservation without a comment.
   - `Preparation` keeps the reservation for a later run.
   - `Awaiting Owner` comments `interimReply.dueCommentTemplate` on the owner reply task with `{dueAtIso}` replaced, marks the reservation as notified, moves that task to `Awaiting Workspace`, and then removes the reservation. A failed status move is reported as failed; the next run retries only the move and never posts the notice again.
   - Without `interimReply.live: true` the timer runs in dry-run mode: it reports the decisions and writes nothing. Nothing is commented or moved until the value is set.
