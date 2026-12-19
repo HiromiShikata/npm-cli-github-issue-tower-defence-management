@@ -435,6 +435,38 @@ export class ServeInboundMessagesUseCase {
           nowIso: this.d.clock.nowIso(),
         };
         try {
+          for (const outcome of result.outcomes) {
+            const message = processable.find(
+              (candidate) =>
+                `${candidate.channel}:${candidate.messageId}` ===
+                outcome.messageKey,
+            );
+            if (message?.channel !== 'gmail') continue;
+            if (
+              outcome.outcome === 'rateLimited' ||
+              outcome.outcome === 'searchRateLimited' ||
+              outcome.outcome === 'failed' ||
+              outcome.outcome === 'unjudged'
+            )
+              continue;
+            const name = labelNameForOutcome(
+              outcome.outcome,
+              this.d.config.gmail.receivedLabelNames,
+            );
+            if (name === null) continue;
+            const labelIds = await withInboundOperation(
+              'Gmail label ensure',
+              message.messageId,
+              () => this.d.gmailApi.ensureLabelIds([name]),
+            );
+            if (labelIds[name])
+              await withInboundOperation(
+                'Gmail label modify',
+                message.messageId,
+                () =>
+                  this.d.gmailApi.addLabel(message.messageId, labelIds[name]),
+              );
+          }
           await this.persistIngestRecord(ingestRecord);
         } catch (error) {
           this.pendingIngestRecords.push(ingestRecord);
@@ -469,28 +501,6 @@ export class ServeInboundMessagesUseCase {
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
         );
         if (!msg) continue;
-        const name =
-          o.outcome !== 'rateLimited' &&
-          o.outcome !== 'searchRateLimited' &&
-          source === 'gmail'
-            ? labelNameForOutcome(
-                o.outcome,
-                this.d.config.gmail.receivedLabelNames,
-              )
-            : null;
-        if (name && !this.d.dryRun) {
-          const labelIds = await withInboundOperation(
-            'Gmail label ensure',
-            msg.messageId,
-            () => this.d.gmailApi.ensureLabelIds([name]),
-          );
-          if (labelIds[name])
-            await withInboundOperation(
-              'Gmail label modify',
-              msg.messageId,
-              () => this.d.gmailApi.addLabel(msg.messageId, labelIds[name]),
-            );
-        }
         this.d.logWriter.write(
           inboundServeLogLine({
             source,

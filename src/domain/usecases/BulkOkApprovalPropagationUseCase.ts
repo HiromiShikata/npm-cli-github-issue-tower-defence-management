@@ -327,11 +327,13 @@ export class BulkOkApprovalPropagationUseCase {
   ): Promise<
     'moved-to-awaiting-workspace' | 'not-awaiting-owner' | 'not-on-any-board'
   > => {
+    let foundOnProject = false;
     for (const project of projects) {
       const issue = await repository.get(issueUrl, project);
       if (issue === null) {
         continue;
       }
+      foundOnProject = true;
       if (!isAwaitingOwner(issue)) {
         continue;
       }
@@ -353,7 +355,7 @@ export class BulkOkApprovalPropagationUseCase {
       );
       return 'moved-to-awaiting-workspace';
     }
-    return 'not-on-any-board';
+    return foundOnProject ? 'not-awaiting-owner' : 'not-on-any-board';
   };
 }
 
