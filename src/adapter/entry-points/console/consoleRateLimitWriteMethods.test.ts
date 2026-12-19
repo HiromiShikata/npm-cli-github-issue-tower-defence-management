@@ -1,0 +1,75 @@
+import {
+  CONSOLE_NEVER_QUEUED_WRITE_METHODS,
+  CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+  CONSOLE_RATE_LIMIT_WRITE_METHODS,
+} from './consoleRateLimitWriteMethods';
+import {
+  wrapWithRateLimitWriteQueue,
+  type RateLimitQueuedWrite,
+  type RateLimitWriteQueue,
+} from '../../repositories/issue/rateLimitWriteQueue';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+
+const inMemoryQueue = (): RateLimitWriteQueue => {
+  const items: RateLimitQueuedWrite[] = [];
+  return {
+    append: (item) => items.push(item),
+    list: () => [...items],
+    update: () => undefined,
+    remove: () => undefined,
+    deadLetter: () => undefined,
+  };
+};
+
+describe('console rate-limit write method lists', () => {
+  it('contains exactly the methods that must never be queued', () => {
+    expect(CONSOLE_NEVER_QUEUED_WRITE_METHODS).toEqual([
+      'approvePullRequest',
+      'mergePullRequest',
+      'requestChangesWithInlineComment',
+      'closePullRequest',
+      'updateBranch',
+    ]);
+  });
+
+  it('excludes never-queued methods and keeps the supported repository writes', () => {
+    const neverQueued = new Set(CONSOLE_NEVER_QUEUED_WRITE_METHODS);
+    expect(
+      [
+        ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
+        ...CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      ].some((methodName) => neverQueued.has(methodName)),
+    ).toBe(false);
+    expect(CONSOLE_RATE_LIMIT_WRITE_METHODS).toEqual(
+      expect.arrayContaining([
+        'createComment',
+        'createCommentByUrl',
+        'updateStatus',
+        'createNewIssue',
+      ]),
+    );
+  });
+});
+
+describe('never-queued console writes', () => {
+  it('does not queue any never-queued method', async () => {
+    for (const methodName of CONSOLE_NEVER_QUEUED_WRITE_METHODS as readonly string[]) {
+      const queue = inMemoryQueue();
+      const error = new GitHubRateLimitError('exhausted', null);
+      const target = {
+        [methodName]: jest.fn().mockRejectedValue(error),
+      };
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: CONSOLE_NEVER_QUEUED_WRITE_METHODS,
+        tokenKey: 'https://github.com/acme/portal/issues/1',
+        queue,
+        now: () => new Date('2026-10-25T00:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      await expect(wrapped[methodName]()).rejects.toBe(error);
+      expect(queue.list()).toEqual([]);
+    }
+  });
+});
