@@ -63,6 +63,32 @@ const inMemoryQueue = (
 };
 
 describe('wrapWithRateLimitWriteQueue', () => {
+  it('resolves a queued write with its queue entry id instead of rejecting the rate-limit error', async () => {
+    const queue = inMemoryQueue();
+    const error = new GitHubRateLimitError('exhausted', RESET_AT);
+    const target = {
+      postComment: async () => {
+        throw error;
+      },
+    };
+
+    const result = await wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['postComment'],
+      tokenKey: 'https://github.com/acme/portal/issues/1',
+      queue,
+      now: () => NOW,
+      log: () => undefined,
+    }).postComment();
+
+    const [item] = queue.list();
+    expect(result).toEqual({
+      ok: true,
+      queued: true,
+      queueEntryId: item?.id,
+    });
+  });
+
   it('queues a rate-limit write with its reset and zero resend attempts', async () => {
     const queue = inMemoryQueue();
     const error = new GitHubRateLimitError('exhausted', RESET_AT);
