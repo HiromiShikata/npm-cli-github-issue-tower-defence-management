@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   extractProjectOwner,
   extractRepositoryReference,
@@ -7,15 +8,39 @@ import type { RateLimitQueuedWrite } from '../../repositories/issue/rateLimitWri
 export type QueuedWriteRoute =
   { kind: 'project' } | { kind: 'repository'; owner: string; repo: string };
 
+const expectedStatusNameStorage = new AsyncLocalStorage<string | null>();
+
+export const runWithExpectedStatusName = <T>(
+  statusName: string,
+  task: () => Promise<T>,
+): Promise<T> => expectedStatusNameStorage.run(statusName, task);
+
+export const currentExpectedStatusName = (): string | null =>
+  expectedStatusNameStorage.getStore() ?? null;
+
 export const createLiveStatusReplayGuard =
   (params: {
     readLiveStatusName: (tokenKey: string) => Promise<string | null>;
-    preparationStatusName: string;
+    log: (line: string) => void;
   }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
     if (item.method !== 'updateStatus') return true;
+    if (
+      item.expectedStatusName === null ||
+      item.expectedStatusName === undefined
+    ) {
+      params.log(
+        `[console-write-queue] id=${item.id} issue=${item.tokenKey} skipped unrecorded expected status`,
+      );
+      return false;
+    }
     const liveStatusName = await params.readLiveStatusName(item.tokenKey);
-    return liveStatusName !== params.preparationStatusName;
+    if (liveStatusName?.toLowerCase() === item.expectedStatusName.toLowerCase())
+      return true;
+    params.log(
+      `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${item.expectedStatusName} liveStatus=${liveStatusName} skipped`,
+    );
+    return false;
   };
 
 export const routeQueuedWriteTokenKey = (

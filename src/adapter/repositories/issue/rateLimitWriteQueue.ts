@@ -8,6 +8,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
+import { currentExpectedStatusName } from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 export type RateLimitQueuedWrite = {
   id: string;
@@ -17,6 +18,7 @@ export type RateLimitQueuedWrite = {
   enqueuedAt: string;
   rateLimitResetAt: string | null;
   resendAttempts: number;
+  expectedStatusName?: string | null;
 };
 
 export type RateLimitWriteQueue = {
@@ -46,7 +48,10 @@ const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
     if (!value.every(isRateLimitQueuedWrite)) {
       throw new Error('The queue contains an invalid entry');
     }
-    return value;
+    return value.map((item) => ({
+      ...item,
+      expectedStatusName: item.expectedStatusName ?? null,
+    }));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
@@ -77,7 +82,10 @@ const isRateLimitQueuedWrite = (
   (value.rateLimitResetAt === null ||
     typeof value.rateLimitResetAt === 'string') &&
   'resendAttempts' in value &&
-  typeof value.resendAttempts === 'number';
+  typeof value.resendAttempts === 'number' &&
+  (!('expectedStatusName' in value) ||
+    value.expectedStatusName === null ||
+    typeof value.expectedStatusName === 'string');
 
 const writeQueueItems = (
   filePath: string,
@@ -178,8 +186,11 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   queue: RateLimitWriteQueue;
   now: () => Date;
   log: (line: string) => void;
+  currentExpectedStatusName?: () => string | null;
 }): T => {
   const methodNames = new Set(params.methodNames);
+  const readCurrentExpectedStatusName =
+    params.currentExpectedStatusName ?? currentExpectedStatusName;
   return new Proxy(params.target, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver);
@@ -211,6 +222,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
                 params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
               ).toISOString(),
             resendAttempts: 0,
+            expectedStatusName: readCurrentExpectedStatusName(),
           };
           params.queue.append(item);
           params.log(
