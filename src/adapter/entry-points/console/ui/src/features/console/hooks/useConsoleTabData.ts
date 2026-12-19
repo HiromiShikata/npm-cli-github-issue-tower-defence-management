@@ -135,8 +135,29 @@ export const fetchConsoleProjectCreateOptions = async (
     typeof indexedDB === 'undefined'
       ? null
       : createConsoleOfflineStore(indexedDB);
-  const stored =
+  let stored =
     store === null ? null : await store.readTabList(pjcode, 'stories');
+  if (store !== null && stored === null && typeof fetch === 'function') {
+    const response = await fetch(`/projects/${pjcode}/sync.json`, {
+      cache: 'no-store',
+    });
+    if (response.ok) {
+      const payload = (await response.json()) as Record<string, unknown>;
+      if (
+        payload.schemaVersion === 1 &&
+        typeof payload.pjcode === 'string' &&
+        typeof payload.syncedAt === 'string' &&
+        payload.lists !== null &&
+        typeof payload.lists === 'object' &&
+        Array.isArray(payload.details) &&
+        payload.completeness !== null &&
+        typeof payload.completeness === 'object'
+      ) {
+        await store.replaceSync(payload as never);
+        stored = await store.readTabList(pjcode, 'stories');
+      }
+    }
+  }
   const snapshot = stored === null ? null : snapshotFromStoredList(stored);
   return {
     pjcode,

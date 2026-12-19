@@ -3117,7 +3117,8 @@ export const ConsolePage = () => {
 
   const prsTabSummaries = useConsolePrsTabSummaries(
     pendingItems,
-    caches.comments,
+    offlineStore,
+    pjcode,
     activeTab === 'prs',
   );
 

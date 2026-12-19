@@ -479,11 +479,8 @@ export const ConsoleItemDetail = ({
               now={now}
             />
           )}
-          {bodyError !== null ? (
-            <ConsoleStoredCopyStatus
-              syncedAt={storedCopySyncedAt}
-              nowIso={new Date(now ?? Date.now()).toISOString()}
-            />
+          {bodyError !== null && storedCopySyncedAt === null ? (
+            <p className="console-detail-body-notloaded">{bodyError}</p>
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
           ) : bodyIsLoading ? (
