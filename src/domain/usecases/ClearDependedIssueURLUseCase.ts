@@ -156,13 +156,15 @@ export class ClearDependedIssueURLUseCase {
       dependedIssueUrlSeparatedByComma,
       absentDependedIssueIsResolvable,
     } = input;
-    const liveIssue = this.issueRepository.getIssueByUrl
-      ? await this.issueRepository.getIssueByUrl(input.issue.url, {
-          bypassCache: true,
-        })
-      : this.issueRepository.get
-        ? await this.issueRepository.get(input.issue.url, input.project)
-        : null;
+    const liveIssue = absentDependedIssueIsResolvable
+      ? this.issueRepository.getIssueByUrl
+        ? await this.issueRepository.getIssueByUrl(input.issue.url, {
+            bypassCache: true,
+          })
+        : this.issueRepository.get
+          ? await this.issueRepository.get(input.issue.url, input.project)
+          : null
+      : null;
     const issue = liveIssue ?? input.issue;
     const circularDependedIssueUrls = absentDependedIssueIsResolvable
       ? this.findCircularDependedIssueUrls(issue, input.issues)
@@ -235,10 +237,12 @@ export class ClearDependedIssueURLUseCase {
       ...closedDependedIssueUrls,
       ...iceboxDependedIssueUrls,
     ]);
-    const liveIssueBeforeWrite = this.issueRepository.getIssueByUrl
-      ? ((await this.issueRepository.getIssueByUrl(issue.url, {
-          bypassCache: true,
-        })) ?? issue)
+    const liveIssueBeforeWrite = absentDependedIssueIsResolvable
+      ? this.issueRepository.getIssueByUrl
+        ? ((await this.issueRepository.getIssueByUrl(issue.url, {
+            bypassCache: true,
+          })) ?? issue)
+        : issue
       : issue;
     const remainingDependedIssueUrls = absentDependedIssueIsResolvable
       ? liveIssueBeforeWrite.dependedIssueUrls.filter(
