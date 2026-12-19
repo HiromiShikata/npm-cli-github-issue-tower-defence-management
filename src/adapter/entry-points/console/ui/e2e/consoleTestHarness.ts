@@ -919,6 +919,20 @@ const buildSyncPullRequestInfo = (url: string): ConsoleSyncPullRequestInfo => {
   };
 };
 
+const latestListGeneratedAt = (
+  lists: Record<string, unknown>,
+  fallback: string,
+): string => {
+  const generatedAtMs = Object.values(lists).flatMap((list) =>
+    isRecord(list) && typeof list.generatedAt === 'string'
+      ? [new Date(list.generatedAt).getTime()]
+      : [],
+  );
+  return generatedAtMs.length === 0
+    ? fallback
+    : new Date(Math.max(...generatedAtMs)).toISOString();
+};
+
 const isSyncFileConsistentWithLists = (
   syncPath: string,
   lists: Record<string, unknown>,
@@ -1006,7 +1020,7 @@ const writeConsoleE2eSyncSnapshot = (
     }
     const payload = buildConsoleSyncPayload({
       pjcode,
-      syncedAt,
+      syncedAt: latestListGeneratedAt(lists, syncedAt),
       lists: { items: { items } },
       issues,
       commentsByUrl,
