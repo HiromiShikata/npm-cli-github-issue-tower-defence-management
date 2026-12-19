@@ -274,6 +274,36 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       '![one](https://github.com/user-attachments/assets/one) ![same](https://github.com/user-attachments/assets/one) ![x](https://example.com/x.png) ![d](data:image/png;base64,x)',
       ['https://github.com/user-attachments/assets/one'],
     ],
+    [
+      'unclosed markdown image at the end of a line',
+      '![PXL.jpg](https://github.com/user-attachments/assets/0208…\n',
+      [],
+    ],
+    [
+      'unclosed markdown image followed by a closed link',
+      '![a](https://github.com/user-attachments/assets/open\n\n[x](https://example.com/x)',
+      [],
+    ],
+    [
+      'unclosed markdown image at the end of input',
+      '![a](https://github.com/user-attachments/assets/noclose',
+      [],
+    ],
+    [
+      'markdown destination followed by unquoted text before the closing parenthesis',
+      '![a](https://github.com/user-attachments/assets/spaced path)',
+      [],
+    ],
+    [
+      'markdown image with a title and the closing parenthesis on the next line',
+      '![a](https://github.com/user-attachments/assets/titled "t"\n)',
+      ['https://github.com/user-attachments/assets/titled'],
+    ],
+    [
+      'markdown image whose closing parenthesis is on the next line',
+      '![a](https://github.com/user-attachments/assets/nextline\n)',
+      ['https://github.com/user-attachments/assets/nextline'],
+    ],
     ['empty text', '  ', []],
   ])('%s', (_name, markdown, expected) => {
     expect(extractProxyableImageUrlsFromMarkdown(markdown)).toEqual(expected);
