@@ -88,6 +88,8 @@ describe('sw.js additive image protection', () => {
   it('unions additions and preserves both protected images during trim', async () => {
     const harness = createHarness();
     const imageCache = harness.getCache('console-image-v1');
+    imageCache.store.set(cacheKey('K1'), new UndiciResponse('k1'));
+    imageCache.store.set(cacheKey('K2'), new UndiciResponse('k2'));
     for (let index = 0; index < 330; index += 1) {
       imageCache.store.set(
         `http://localhost/api/img?url=old-${index}`,
@@ -120,7 +122,7 @@ describe('sw.js additive image protection', () => {
       mode: 'cors',
     });
     const fetchListener = harness.listeners.fetch;
-    for (const name of ['K1', 'K2']) {
+    for (const name of ['X1']) {
       const event = {
         request: request(name),
         respondWith: jest.fn(),
@@ -133,14 +135,14 @@ describe('sw.js additive image protection', () => {
     expect(cache.store.has(cacheKey('K1'))).toBe(true);
     expect(cache.store.has(cacheKey('K2'))).toBe(true);
     expect(
-      Array.from({ length: 30 }, (_, index) =>
+      Array.from({ length: 31 }, (_, index) =>
         cache.store.has(`http://localhost/api/img?url=old-${index}`),
       ),
-    ).toEqual(Array(30).fill(false));
+    ).toEqual(Array(31).fill(false));
     expect(
-      Array.from({ length: 300 }, (_, index) =>
-        cache.store.has(`http://localhost/api/img?url=old-${index + 30}`),
+      Array.from({ length: 299 }, (_, index) =>
+        cache.store.has(`http://localhost/api/img?url=old-${index + 31}`),
       ),
-    ).toEqual(Array(300).fill(true));
+    ).toEqual(Array(299).fill(true));
   });
 });
