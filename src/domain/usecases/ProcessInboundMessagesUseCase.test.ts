@@ -659,14 +659,23 @@ describe('ProcessInboundMessagesUseCase', () => {
       expect.stringContaining(`Conversation id: ${conversationId}`),
     );
     expect(fakes.comment).toHaveBeenCalledTimes(2);
-    expect(result.outcomes).toEqual([
-      {
-        messageKey: 'gmail:m1',
-        outcome: 'threadMatchedWoken',
-        issueUrl: taskA.issueUrl,
-        createdTask: false,
-      },
-    ]);
+    expect(result.outcomes).toHaveLength(2);
+    expect(result.outcomes).toEqual(
+      expect.arrayContaining([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: taskA.issueUrl,
+          createdTask: false,
+        },
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: sentRecordTask.issueUrl,
+          createdTask: false,
+        },
+      ]),
+    );
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
