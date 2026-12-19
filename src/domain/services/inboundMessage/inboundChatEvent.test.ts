@@ -69,6 +69,45 @@ describe('chatMessageEventToInboundMessage', () => {
     ).toEqual(expected);
   });
 
+  it.each([
+    {
+      name: 'sets directMessageSpaceName for a DIRECT_MESSAGE space',
+      space: { name: 'spaces/D1', spaceType: 'DIRECT_MESSAGE' },
+      expected: 'spaces/D1',
+    },
+    {
+      name: 'sets directMessageSpaceName for a deprecated DM space type',
+      space: { name: 'spaces/D2', type: 'DM' },
+      expected: 'spaces/D2',
+    },
+    {
+      name: 'does not set directMessageSpaceName for a SPACE',
+      space: { name: 'spaces/S1', spaceType: 'SPACE' },
+      expected: undefined,
+    },
+  ])('$name', ({ space, expected }) => {
+    const result = chatMessageEventToInboundMessage(
+      {
+        ceType: 'google.workspace.chat.message.v1.created',
+        data: {
+          message: {
+            name: 'spaces/s/messages/m4',
+            thread: { name: 'spaces/s/threads/t4' },
+            sender: { name: 'users/3' },
+            createTime: '2026-12-13T00:00:00Z',
+            text: 'hello',
+            space,
+          },
+        },
+      },
+      'users/1',
+    );
+    expect('directMessageSpaceName' in (result ?? {})).toBe(
+      expected !== undefined,
+    );
+    expect(result?.directMessageSpaceName).toBe(expected);
+  });
+
   it('maps a non-empty sender display name from the event payload', () => {
     const result = chatMessageEventToInboundMessage(
       {
