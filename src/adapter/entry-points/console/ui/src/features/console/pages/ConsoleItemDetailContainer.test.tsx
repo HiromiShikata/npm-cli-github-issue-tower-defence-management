@@ -51,6 +51,7 @@ import {
   consoleCommentsFixture,
   consoleListItemsFixture,
   consoleMarkdownBodyFixture,
+  consoleRelatedPullRequestsFixture,
   consoleStatusOptionsFixture,
   consoleStoryColorsFixture,
   consoleStoryOptionsFixture,
@@ -5229,5 +5230,173 @@ describe('console comment held offline diagnostics', () => {
         ]),
       );
     });
+  });
+
+  it('disables Reject until an inline comment is entered and then commits it as the request-changes review', async () => {
+    const operations = buildOperations();
+    const onQueueAction = jest.fn();
+    const {
+      container,
+      findByRole,
+      getAllByRole,
+      getByPlaceholderText,
+      getByText,
+    } = render(
+      <ConsoleItemDetailContainer
+        offlineStore={testOfflineStore}
+        pjcode="acme"
+        tab="prs"
+        item={prItem}
+        caches={buildCaches({ prFiles: consoleChangedFilesFixture })}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        onQueueAction={onQueueAction}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(getByText('Reject')).toBeInTheDocument();
+    });
+    expect(getByText('Reject')).toBeDisabled();
+
+    const fileRow = await findByRole('button', {
+      name: new RegExp(
+        consoleChangedFilesFixture[0].path.split('/').at(-1) ?? '',
+      ),
+    });
+    fireEvent.click(fileRow);
+    const commentButton = getAllByRole('button', {
+      name: /^Comment on line/,
+    })[0];
+    fireEvent.click(commentButton);
+    fireEvent.change(
+      getByPlaceholderText('Leave a review comment on this line…'),
+      { target: { value: 'Please rename this variable.' } },
+    );
+    const submitButton = container.querySelector(
+      '.console-diff-composer-submit',
+    );
+    fireEvent.click(submitButton as Element);
+
+    await waitFor(() => {
+      expect(getByText('Reject')).not.toBeDisabled();
+    });
+
+    fireEvent.click(getByText('Reject'));
+    const rejectInput = onQueueAction.mock.calls.at(-1)?.[0];
+    expect(rejectInput.kind).toEqual({
+      type: 'review',
+      action: 'request_changes',
+    });
+    rejectInput.commit();
+    const reviewCall = (
+      operations.reviewPullRequest as jest.Mock
+    ).mock.calls.at(-1);
+    expect(reviewCall?.[2]).toBe('request_changes');
+    expect(reviewCall?.[3]).toEqual([
+      {
+        path: consoleChangedFilesFixture[0].path,
+        line: expect.any(Number),
+        side: expect.stringMatching(/LEFT|RIGHT/),
+        body: 'Please rename this variable.',
+      },
+    ]);
+  });
+
+  it('collects an inline comment on an issue related pull request diff, enables Reject, and submits it as the request-changes review for that pull request url', async () => {
+    const operations = buildOperations();
+    const onQueueAction = jest.fn();
+    const relatedPullRequest = consoleRelatedPullRequestsFixture[0];
+    const issueItemWithRelatedPullRequest = {
+      ...issueItem,
+      relatedOpenPullRequestUrls: [relatedPullRequest.url],
+    };
+    const {
+      container,
+      findByRole,
+      getAllByRole,
+      getByPlaceholderText,
+      getByText,
+    } = render(
+      <ConsoleItemDetailContainer
+        offlineStore={testOfflineStore}
+        pjcode="acme"
+        tab="todo-by-human"
+        item={issueItemWithRelatedPullRequest}
+        caches={buildCaches({
+          relatedPrs: [relatedPullRequest],
+          prFiles: consoleChangedFilesFixture,
+        })}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        onQueueAction={onQueueAction}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(getByText('Reject')).toBeInTheDocument();
+    });
+    expect(getByText('Reject')).toBeDisabled();
+
+    const fileRow = await findByRole('button', {
+      name: new RegExp(
+        consoleChangedFilesFixture[0].path.split('/').at(-1) ?? '',
+      ),
+    });
+    fireEvent.click(fileRow);
+
+    const commentButton = getAllByRole('button', {
+      name: /^Comment on line/,
+    })[0];
+    fireEvent.click(commentButton);
+
+    fireEvent.change(
+      getByPlaceholderText('Leave a review comment on this line…'),
+      { target: { value: 'Please rename this variable.' } },
+    );
+    const submitButton = container.querySelector(
+      '.console-diff-composer-submit',
+    );
+    expect(submitButton).not.toBeNull();
+    fireEvent.click(submitButton as Element);
+
+    await waitFor(() => {
+      expect(getByText('Reject')).not.toBeDisabled();
+    });
+    expect(operations.addInlineReviewComment).not.toHaveBeenCalled();
+
+    fireEvent.click(getByText('Reject'));
+    const rejectInput = onQueueAction.mock.calls.at(-1)?.[0];
+    expect(rejectInput.kind).toEqual({
+      type: 'review',
+      action: 'request_changes',
+    });
+    rejectInput.commit();
+    const reviewCall = (
+      operations.reviewPullRequest as jest.Mock
+    ).mock.calls.at(-1);
+    expect(reviewCall?.[1]).toBe(relatedPullRequest.url);
+    expect(reviewCall?.[2]).toBe('request_changes');
+    expect(reviewCall?.[3]).toEqual([
+      {
+        path: consoleChangedFilesFixture[0].path,
+        line: expect.any(Number),
+        side: expect.stringMatching(/LEFT|RIGHT/),
+        body: 'Please rename this variable.',
+      },
+    ]);
+    expect(reviewCall?.[3][0].body).not.toBe('');
   });
 });
