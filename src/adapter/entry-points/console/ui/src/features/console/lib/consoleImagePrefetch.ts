@@ -11,7 +11,7 @@ const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
 const htmlImageStartPattern = /<img\s/gi;
 const destinationSuffixBeforeCloseParenthesisPattern =
-  /\s*(?:"[^"]*"|'[^']*'|\([^()]*\))?\s*/y;
+  /[ \t]*(?:\n[ \t]*)?(?:(?:"[^"]*"|'[^']*'|\([^()]*\))[ \t]*(?:\n[ \t]*)?)?/y;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 
@@ -187,13 +187,12 @@ const codeRegionsFromMarkdown = (markdown: string): CodeRegion[] => {
 const isDestinationEndBeforeClose = (
   markdown: string,
   destinationEnd: number,
-  closeParenthesisIndex: number,
 ): boolean => {
   destinationSuffixBeforeCloseParenthesisPattern.lastIndex = destinationEnd;
   const suffix = destinationSuffixBeforeCloseParenthesisPattern.exec(markdown);
   return (
     suffix !== null &&
-    destinationEnd + suffix[0].length === closeParenthesisIndex
+    markdown[destinationEnd + suffix[0].length] === ')'
   );
 };
 
@@ -347,7 +346,7 @@ const imageUrlCandidatesFromMarkdown = (
           end = Math.min(nextSpecial[destinationIndex], unmatchedClose);
           if (
             hasClosingParenthesis &&
-            isDestinationEndBeforeClose(markdown, end, unmatchedClose) &&
+            isDestinationEndBeforeClose(markdown, end) &&
             markdown
               .slice(destinationIndex, destinationIndex + 8)
               .toLowerCase() === 'https://'
