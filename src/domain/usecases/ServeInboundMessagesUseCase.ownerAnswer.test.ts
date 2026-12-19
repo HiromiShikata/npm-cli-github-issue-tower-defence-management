@@ -59,7 +59,6 @@ const delivery = (data: unknown): InboundPushDelivery => ({
   dataBase64: Buffer.from(JSON.stringify(data)).toString('base64'),
 });
 
-// The mailbox owner's own post in a Chat space, as delivered by Chat.
 const ownerPost = {
   message: {
     name: 'spaces/s/messages/owner1',
@@ -96,8 +95,6 @@ class FakeState {
   }
 }
 
-// Wires the real ProcessInboundMessagesUseCase behind the serve use case, with
-// in-memory repositories. ownerSenderIds is supplied to the process input here.
 const realProcessMessages = (args: {
   ownerSenderIds: readonly string[];
   answers: InboundThreadAnswer[];

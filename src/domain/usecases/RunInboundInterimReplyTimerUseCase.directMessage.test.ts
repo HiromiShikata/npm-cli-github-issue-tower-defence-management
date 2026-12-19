@@ -28,7 +28,6 @@ const chatMessage = (overrides: Partial<InboundMessage>): InboundMessage => ({
   ...overrides,
 });
 
-// Direct-message space: every post is its own thread, the space is shared.
 const directMessageOrigin = chatMessage({
   messageId: 'spaces/D1/messages/M1',
   conversationId: 'spaces/D1/threads/A',
@@ -44,7 +43,6 @@ const directMessageReply = chatMessage({
   isSentByMailbox: true,
 });
 
-// Threaded space: the reply is in a different thread of the same space.
 const threadedOrigin = chatMessage({
   messageId: 'spaces/S1/messages/M1',
   conversationId: 'spaces/S1/threads/T1',
@@ -101,7 +99,6 @@ const inMemoryAnswers = () => {
   return { answerRepository };
 };
 
-// Records the reply through inboundThreadAnswerOf, as the ingest path does.
 const recordReply = async (
   answerRepository: InboundThreadAnswerRepository,
   reply: InboundMessage,
