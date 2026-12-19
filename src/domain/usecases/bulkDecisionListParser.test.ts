@@ -1,5 +1,9 @@
 import { parseBulkDecisionList } from './bulkDecisionListParser';
 import { BULK_DECISION_LIST_COMMENT_BODY } from './bulkDecisionListFixture';
+import {
+  BULK_DECISION_LIST_2026_12_13_BODY,
+  BULK_DECISION_LIST_2026_12_19_BODY,
+} from './bulkDecisionListRegressionFixture';
 
 describe('parseBulkDecisionList', () => {
   it('returns each listed issue with every decision that names a highest-percentage option', () => {
@@ -61,4 +65,214 @@ describe('parseBulkDecisionList', () => {
       },
     ]);
   });
+
+  it.each([
+    [
+      'indented issue entries attach decisions to the nearest issue URL',
+      [
+        '3.',
+        '   - https://github.com/example-owner/example-repo/issues/101',
+        '     - 判断 1: first 割合が最も高い選択肢は `A`（60%）です。',
+        '   - https://github.com/example-owner/example-repo/issues/102',
+        '       - 判断 2: second 割合が最も高い選択肢は `B`（70%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/101',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'first', approvedOptionName: 'A' },
+          ],
+        },
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/102',
+          decisions: [
+            {
+              decisionNumber: 2,
+              decisionText: 'second',
+              approvedOptionName: 'B',
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      'issuecomment URLs are not issue entries',
+      [
+        '  - https://github.com/example-owner/example-repo/issues/101#issuecomment-1',
+        '    - 判断 1: ignored 割合が最も高い選択肢は `A`（60%）です。',
+        '  - https://github.com/example-owner/example-repo/issues/102',
+        '    - 判断 2: kept 割合が最も高い選択肢は `B`（70%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/102',
+          decisions: [
+            { decisionNumber: 2, decisionText: 'kept', approvedOptionName: 'B' },
+          ],
+        },
+      ],
+    ],
+    [
+      'the two-line decision form extracts the decision record',
+      [
+        '  - https://github.com/example-owner/example-repo/issues/103',
+        '    - 判断 3: choose the option',
+        '    - 最も割合の高い選択肢: `C`（80%）',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/103',
+          decisions: [
+            {
+              decisionNumber: 3,
+              decisionText: 'choose the option',
+              approvedOptionName: 'C',
+            },
+          ],
+        },
+      ],
+    ],
+    [
+      'one-line and two-line decisions coexist',
+      [
+        '  - https://github.com/example-owner/example-repo/issues/104',
+        '    - 判断 1: one-line 割合が最も高い選択肢は `A`（55%）です。',
+        '  - https://github.com/example-owner/example-repo/issues/105',
+        '    - 判断 2: two-line',
+        '    - 最も割合の高い選択肢: `B`（65%）',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/104',
+          decisions: [
+            {
+              decisionNumber: 1,
+              decisionText: 'one-line',
+              approvedOptionName: 'A',
+            },
+          ],
+        },
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/105',
+          decisions: [
+            {
+              decisionNumber: 2,
+              decisionText: 'two-line',
+              approvedOptionName: 'B',
+            },
+          ],
+        },
+      ],
+    ],
+  ])('%s', (_label, body, expected) => {
+    expect(parseBulkDecisionList(body)).toEqual(expected);
+  });
+
+  it.each([
+    [
+      '2026-12-13',
+      BULK_DECISION_LIST_2026_12_13_BODY,
+      70,
+      50,
+    ],
+    ['2026-12-19', BULK_DECISION_LIST_2026_12_19_BODY, null, null],
+  ])(
+    'matches the independent oracle for the %s regression fixture',
+    (_label, body, expectedDecisionCount, expectedIssueCount) => {
+      const oracle = scanRegressionFixture(body);
+      if (expectedDecisionCount !== null) {
+        expect(oracle.decisions).toHaveLength(expectedDecisionCount);
+      }
+      if (expectedIssueCount !== null) {
+        expect(new Set(oracle.decisions.map((decision) => decision.issueUrl)).size).toBe(
+          expectedIssueCount,
+        );
+      }
+
+      const parsed = parseBulkDecisionList(body);
+      const parsedDecisions = parsed.flatMap((item) =>
+        item.decisions.map((decision) => ({ issueUrl: item.issueUrl, decision })),
+      );
+      expect(parsedDecisions).toHaveLength(oracle.decisions.length);
+      for (const { issueUrl, decision } of parsedDecisions) {
+        const expected = oracle.decisions.find(
+          (candidate) =>
+            candidate.issueUrl === issueUrl &&
+            candidate.decisionNumber === decision.decisionNumber,
+        );
+        expect(expected).toBeDefined();
+        expect(decision.decisionText).toBe(expected?.decisionText);
+        expect(decision.approvedOptionName).toBe(expected?.approvedOptionName);
+        expect(expected?.sourceLine).toContain(`（${expected?.percentage}%）`);
+      }
+    },
+  );
 });
+
+type OracleDecision = {
+  issueUrl: string;
+  decisionNumber: number;
+  decisionText: string;
+  approvedOptionName: string;
+  percentage: number;
+  sourceLine: string;
+};
+
+const scanRegressionFixture = (body: string): { decisions: OracleDecision[] } => {
+  const issueUrlPattern =
+    /(https:\/\/github\.com\/example-owner\/example-repo\/issues\/\d+)(?![\d#])/;
+  const oneLineDecisionPattern =
+    /^\s+- 判断 (\d+): (.*?)\s*割合が最も高い選択肢は `([^`]+)`（(\d+)%）/;
+  const decisionPattern = /^\s+- 判断 (\d+): (.*)$/;
+  const choicePattern = /^\s+- 最も割合の高い選択肢: `([^`]+)`（(\d+)%）/;
+  const issueLines: { issueUrl: string; indentation: number; lineIndex: number }[] = [];
+  const lines = body.split('\n');
+  const decisions: OracleDecision[] = [];
+
+  for (const [lineIndex, line] of lines.entries()) {
+    const issueMatch = issueUrlPattern.exec(line);
+    if (issueMatch !== null && !line.includes('#issuecomment-')) {
+      issueLines.push({
+        issueUrl: issueMatch[1],
+        indentation: line.search(/\S/),
+        lineIndex,
+      });
+      continue;
+    }
+    const oneLineMatch = oneLineDecisionPattern.exec(line);
+    if (oneLineMatch !== null) {
+      const issue = [...issueLines]
+        .reverse()
+        .find((candidate) => candidate.indentation <= line.search(/\S/));
+      if (issue !== undefined) {
+        decisions.push({
+          issueUrl: issue.issueUrl,
+          decisionNumber: Number(oneLineMatch[1]),
+          decisionText: oneLineMatch[2],
+          approvedOptionName: oneLineMatch[3],
+          percentage: Number(oneLineMatch[4]),
+          sourceLine: line,
+        });
+      }
+      continue;
+    }
+    const decisionMatch = decisionPattern.exec(line);
+    const choiceMatch = choicePattern.exec(lines[lineIndex + 1] ?? '');
+    if (decisionMatch !== null && choiceMatch !== null) {
+      const issue = [...issueLines]
+        .reverse()
+        .find((candidate) => candidate.indentation <= line.search(/\S/));
+      if (issue !== undefined) {
+        decisions.push({
+          issueUrl: issue.issueUrl,
+          decisionNumber: Number(decisionMatch[1]),
+          decisionText: decisionMatch[2],
+          approvedOptionName: choiceMatch[1],
+          percentage: Number(choiceMatch[2]),
+          sourceLine: lines[lineIndex + 1],
+        });
+      }
+    }
+  }
+  return { decisions };
+};
