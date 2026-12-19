@@ -10,6 +10,8 @@ import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
 const htmlImageStartPattern = /<img\s/gi;
+const destinationSuffixBeforeCloseParenthesisPattern =
+  /\s*(?:"[^"]*"|'[^']*'|\([^()]*\))?\s*/y;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 
@@ -182,6 +184,19 @@ const codeRegionsFromMarkdown = (markdown: string): CodeRegion[] => {
   );
 };
 
+const isDestinationEndBeforeClose = (
+  markdown: string,
+  destinationEnd: number,
+  closeParenthesisIndex: number,
+): boolean => {
+  destinationSuffixBeforeCloseParenthesisPattern.lastIndex = destinationEnd;
+  const suffix = destinationSuffixBeforeCloseParenthesisPattern.exec(markdown);
+  return (
+    suffix !== null &&
+    destinationEnd + suffix[0].length === closeParenthesisIndex
+  );
+};
+
 const encodeMarkdownImageUrl = (value: string): string =>
   /[^A-Za-z0-9;,:/?@&=+$#\-_.!~*'()%]/.test(value)
     ? encodeURI(value).replace(/%25/g, '%')
@@ -324,12 +339,15 @@ const imageUrlCandidatesFromMarkdown = (
           }
         } else if (destinationIndex < markdown.length) {
           const { nextSpecial, nextSmaller } = getDestinationIndexes();
-          const unmatchedClose =
-            nextSmaller[destinationIndex] <= markdown.length
-              ? nextSmaller[destinationIndex] - 1
-              : markdown.length;
+          const hasClosingParenthesis =
+            nextSmaller[destinationIndex] <= markdown.length;
+          const unmatchedClose = hasClosingParenthesis
+            ? nextSmaller[destinationIndex] - 1
+            : markdown.length;
           end = Math.min(nextSpecial[destinationIndex], unmatchedClose);
           if (
+            hasClosingParenthesis &&
+            isDestinationEndBeforeClose(markdown, end, unmatchedClose) &&
             markdown
               .slice(destinationIndex, destinationIndex + 8)
               .toLowerCase() === 'https://'
