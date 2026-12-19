@@ -140,6 +140,7 @@ const writeSyncJson = (
       }));
       details.push({
         projectItemId: item.projectItemId,
+        revision: 1,
         url: item.url,
         isPr: item.isPr,
         body: stored.body,
@@ -196,8 +197,15 @@ const writeSyncJson = (
       schemaVersion: 1,
       pjcode: CONSOLE_E2E_PJCODE,
       syncedAt: '2026-06-18T01:22:09.000Z',
+      revision: 1,
+      sinceRevision: null,
       lists,
       details,
+      detailProjectItemIds: details.map((detail) =>
+        isRecord(detail) && typeof detail.projectItemId === 'string'
+          ? detail.projectItemId
+          : '',
+      ),
       completeness: {
         itemCount: details.length,
         commentsCompleteCount: details.length,
@@ -265,6 +273,8 @@ const expectDetailFromDeviceStore = async (
   }
   await expect(page.getByText('Not loaded.')).toHaveCount(0);
   await expect(page.getByText(/Loading/)).toHaveCount(0);
+  await expect(page.getByText(/Stored copy · synced/)).toHaveCount(1);
+  await expect(page.getByText(/Copy from/)).toHaveCount(0);
 };
 
 test.describe('console shows every tab item detail from the device store while offline', () => {
@@ -324,7 +334,17 @@ test.describe('console shows every tab item detail from the device store while o
     context,
   }) => {
     const storedByNumber = writeSyncJson(harness, null);
-    const stored = storedByNumber[869];
+    const nonStoryProjectItemIds = new Set(
+      TAB_KEYS.filter((tab) => tab !== 'stories').flatMap((tab) =>
+        listItemsOf(readTabList(harness, tab)).map((item) => item.projectItemId),
+      ),
+    );
+    const storyItem = listItemsOf(readTabList(harness, 'stories')).find(
+      (item) => !nonStoryProjectItemIds.has(item.projectItemId),
+    );
+    expect(storyItem).toBeDefined();
+    const stored = storyItem === undefined ? undefined : storedByNumber[storyItem.number];
+    expect(stored).toBeDefined();
     const syncResponse = page.waitForResponse((response) =>
       response.url().includes(`/projects/${CONSOLE_E2E_PJCODE}/sync.json`),
     );
@@ -343,7 +363,7 @@ test.describe('console shows every tab item detail from the device store while o
       }),
     });
     await storyRow.getByRole('button', { name: 'Show tasks' }).click();
-    await storyRow.getByText(stored.item.title).click();
-    await expectDetailFromDeviceStore(page, stored);
+    await storyRow.getByText(stored!.item.title).click();
+    await expectDetailFromDeviceStore(page, stored!);
   });
 });

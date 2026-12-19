@@ -180,6 +180,32 @@ describe('writeConsoleLists', () => {
     });
   });
 
+  it('increments sync revisions while preserving unchanged detail revisions', () => {
+    const base = {
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [makeIssue({ status: 'Awaiting Owner' })],
+      generatedAt: '2026-06-14T07:22:33Z',
+    };
+    const readSync = (): Record<string, unknown> =>
+      JSON.parse(fs.readFileSync(path.join(outDir, 'demo', 'sync.json'), 'utf8')) as Record<string, unknown>;
+    const detailRevision = (): unknown => {
+      const details = readSync().details;
+      return Array.isArray(details) && isRecord(details[0])
+        ? details[0].revision
+        : undefined;
+    };
+
+    writeConsoleLists(base);
+    expect(readSync().revision).toBe(1);
+    expect(detailRevision()).toBe(1);
+    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });
+    expect(readSync().revision).toBe(2);
+    expect(detailRevision()).toBe(1);
+  });
+
   it('writes workflow-blocker items matched by story name regardless of status or actionability', () => {
     writeConsoleLists({
       consoleDataOutputDir: outDir,

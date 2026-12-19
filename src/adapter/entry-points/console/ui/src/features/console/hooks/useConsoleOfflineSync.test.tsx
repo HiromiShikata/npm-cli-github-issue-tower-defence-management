@@ -7,6 +7,9 @@ const syncPayload = {
   syncedAt: '2026-12-19T06:04:00.000Z',
   lists: {},
   details: [],
+  revision: 1,
+  sinceRevision: null,
+  detailProjectItemIds: [],
   completeness: { itemCount: 0, commentsCompleteCount: 0 },
 };
 
@@ -79,5 +82,39 @@ describe('useConsoleOfflineSync', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it.each([
+    { meta: { syncedAt: '2026-12-19T06:00:00.000Z', itemCount: 1, commentsCompleteCount: 1, revision: 7 }, expectedSince: 7 },
+    { meta: null, expectedSince: null },
+  ])('passes the stored revision $expectedSince when refreshing sync data', async ({ meta, expectedSince }) => {
+    const replaceSync = jest.fn(async () => undefined);
+    const store = {
+      replaceSync,
+      readSyncMeta: jest.fn(async () => meta),
+      subscribe: jest.fn(() => () => undefined),
+    } as never;
+    const fetchFn = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/sync.json'))
+        return new Response(JSON.stringify(syncPayload), { status: 200 });
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    });
+
+    renderHook(() =>
+      useConsoleOfflineSync({
+        store,
+        baseUrl: 'https://console.example',
+        pjcode: 'acme',
+        fetchFn,
+      }),
+    );
+    await waitFor(() => expect(replaceSync).toHaveBeenCalled());
+    const syncCall = fetchFn.mock.calls.find(([input]) => String(input).includes('/sync.json'));
+    expect(syncCall?.[0]).toBe(
+      expectedSince === null
+        ? 'https://console.example/projects/acme/sync.json'
+        : `https://console.example/projects/acme/sync.json?since=${expectedSince}`,
+    );
   });
 });

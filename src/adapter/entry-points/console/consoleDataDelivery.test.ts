@@ -248,6 +248,7 @@ describe('buildConsoleDataResponse', () => {
     const response = buildConsoleDataResponse(baseDir, {
       kind: 'sync',
       pjcode: 'acme',
+      sinceRevision: null,
     });
     expect(response.statusCode).toBe(200);
     const parsed: unknown = JSON.parse(response.body);
@@ -271,6 +272,7 @@ describe('buildConsoleDataResponse', () => {
     const response = buildConsoleDataResponse(baseDir, {
       kind: 'sync',
       pjcode: 'acme',
+      sinceRevision: null,
     });
     expect(JSON.parse(response.body)).toEqual(sync);
   });

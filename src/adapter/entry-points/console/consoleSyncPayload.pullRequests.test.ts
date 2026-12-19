@@ -93,4 +93,36 @@ describe('buildConsoleSyncPayload pull request information', () => {
       payload.details.every((detail) => detail.pullRequests === undefined),
     ).toBe(true);
   });
+
+  it('keeps related pull request information for a task in the Stories tab', () => {
+    const storyUrl = 'https://github.com/o/r/issues/12';
+    const relatedUrl = 'https://github.com/o/r/pull/12';
+    const payload = buildConsoleSyncPayload({
+      pjcode: 'acme',
+      syncedAt: '2026-12-19T00:00:00Z',
+      lists: {
+        stories: {
+          items: [
+            { projectItemId: 'PVTI_story', url: storyUrl, isPr: false },
+          ],
+        },
+      },
+      issues: {
+        [storyUrl]: {
+          url: storyUrl,
+          isPr: false,
+          body: `Ref ${relatedUrl}`,
+          relatedOpenPullRequestUrls: [relatedUrl],
+        },
+      },
+      commentsByUrl: {},
+      pullRequestInfoByUrl: { [relatedUrl]: prInfo('story-related') },
+    });
+
+    expect(payload.details[0]).toMatchObject({
+      projectItemId: 'PVTI_story',
+      relatedOpenPullRequestUrls: [relatedUrl],
+      pullRequests: { [relatedUrl]: prInfo('story-related') },
+    });
+  });
 });

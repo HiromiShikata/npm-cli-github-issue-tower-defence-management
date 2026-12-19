@@ -2,14 +2,16 @@ import { render, screen } from '@testing-library/react';
 import { ConsoleStoredCopyStatus } from './ConsoleStoredCopyStatus';
 
 describe('ConsoleStoredCopyStatus', () => {
-  it('renders the age of a stored copy', () => {
+  it('renders exactly one sync-time line for a stored copy', () => {
     render(
       <ConsoleStoredCopyStatus
         syncedAt="2026-12-19T00:00:00.000Z"
         nowIso="2026-12-19T01:00:00.000Z"
       />,
     );
-    expect(screen.getByText(/Copy from/)).toBeInTheDocument();
+    expect(screen.getByText(/Stored copy · synced/)).toBeInTheDocument();
+    expect(screen.queryByText(/Copy from/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/synced/)).toHaveLength(1);
     expect(screen.queryByText('Not loaded.')).not.toBeInTheDocument();
   });
 

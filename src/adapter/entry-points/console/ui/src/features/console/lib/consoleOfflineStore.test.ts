@@ -17,6 +17,9 @@ const payload = (
     },
   },
   details,
+  revision: 1,
+  sinceRevision: null,
+  detailProjectItemIds: details.map((detail) => String(detail.projectItemId)),
   completeness: {
     itemCount: details.length,
     commentsCompleteCount: details.length,
@@ -36,6 +39,7 @@ describe('createConsoleOfflineStore', () => {
       lastCommentUpdatedAt: null,
       comments: [],
       commentsComplete: true,
+      revision: 1,
       relatedOpenPullRequestUrls: [],
     };
     const staleDetail = {
@@ -67,6 +71,79 @@ describe('createConsoleOfflineStore', () => {
       syncedAt: '2026-12-19T00:00:00.000Z',
       itemCount: 1,
       commentsCompleteCount: 1,
+      revision: 1,
     });
+  });
+
+  it('applies a delta without deleting unchanged details and removes ids outside the complete id set', async () => {
+    const store = createConsoleOfflineStore(new IDBFactory());
+    const detail = (projectItemId: string, body: string) => ({
+      projectItemId,
+      url: `https://github.com/o/r/issues/${projectItemId}`,
+      isPr: false,
+      body,
+      commentCount: 0,
+      lastCommentId: null,
+      lastCommentUpdatedAt: null,
+      comments: [],
+      commentsComplete: true,
+      relatedOpenPullRequestUrls: [],
+      revision: 6,
+    });
+    const full = {
+      ...payload('acme', '2026-12-19T00:00:00.000Z', [
+        detail('A', 'a'),
+        detail('B', 'b'),
+        detail('C', 'c'),
+      ]),
+      revision: 6,
+      detailProjectItemIds: ['A', 'B', 'C'],
+    };
+    await store.replaceSync(full);
+    await store.replaceSync({
+      ...full,
+      syncedAt: '2026-12-19T00:01:00.000Z',
+      revision: 7,
+      sinceRevision: 6,
+      details: [detail('B', 'updated')],
+      detailProjectItemIds: ['A', 'B', 'C'],
+      completeness: { itemCount: 3, commentsCompleteCount: 3 },
+    });
+
+    await expect(store.readItemDetail('acme', 'A')).resolves.toMatchObject({ body: 'a' });
+    await expect(store.readItemDetail('acme', 'B')).resolves.toMatchObject({ body: 'updated' });
+    await expect(store.readItemDetail('acme', 'C')).resolves.toMatchObject({ body: 'c' });
+    await expect(store.readSyncMeta('acme')).resolves.toMatchObject({ revision: 7 });
+
+    await store.replaceSync({
+      ...full,
+      syncedAt: '2026-12-19T00:02:00.000Z',
+      revision: 8,
+      sinceRevision: 7,
+      details: [],
+      detailProjectItemIds: ['A', 'B'],
+      completeness: { itemCount: 2, commentsCompleteCount: 2 },
+    });
+    await expect(store.readItemDetail('acme', 'C')).resolves.toBeNull();
+  });
+
+  it('does not modify details belonging to another project during replacement', async () => {
+    const store = createConsoleOfflineStore(new IDBFactory());
+    const detail = (projectItemId: string) => ({
+      projectItemId,
+      url: `https://github.com/o/r/issues/${projectItemId}`,
+      isPr: false,
+      body: projectItemId,
+      commentCount: 0,
+      lastCommentId: null,
+      lastCommentUpdatedAt: null,
+      comments: [],
+      commentsComplete: true,
+      relatedOpenPullRequestUrls: [],
+      revision: 1,
+    });
+    await store.replaceSync({ ...payload('other', '2026-12-19T00:00:00.000Z', [detail('OTHER')]), revision: 1, detailProjectItemIds: ['OTHER'] });
+    await store.replaceSync({ ...payload('acme', '2026-12-19T00:00:00.000Z', [detail('ACME')]), revision: 1, detailProjectItemIds: ['ACME'] });
+    await expect(store.readItemDetail('other', 'OTHER')).resolves.toMatchObject({ body: 'OTHER' });
   });
 });

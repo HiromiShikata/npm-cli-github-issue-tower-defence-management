@@ -6,12 +6,22 @@ const validPayload = {
   syncedAt: '2026-12-19T00:00:00.000Z',
   lists: {},
   details: [],
+  revision: 1,
+  sinceRevision: null,
+  detailProjectItemIds: [],
   completeness: { itemCount: 0, commentsCompleteCount: 0 },
 };
 
 describe('parseConsoleSyncPayload', () => {
   it.each([
     ['a schema version other than 1', { ...validPayload, schemaVersion: 2 }],
+    ['missing revision', Object.fromEntries(Object.entries(validPayload).filter(([key]) => key !== 'revision'))],
+    ['string sinceRevision', { ...validPayload, sinceRevision: '1' }],
+    ['non-string detailProjectItemIds entry', { ...validPayload, detailProjectItemIds: [1] }],
+    ['detail without revision', {
+      ...validPayload,
+      details: [{ projectItemId: 'PVTI_1', url: 'https://github.com/o/r/issues/1' }],
+    }],
     ['null', null],
     ['an array', []],
     ['a string', 'payload'],
