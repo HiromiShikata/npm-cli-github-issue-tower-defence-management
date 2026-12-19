@@ -230,4 +230,51 @@ describe('HandleScheduledEventUseCase story-colour precedence', () => {
       'icebox',
     );
   });
+
+  it('lets the status label win over the disabled-story Icebox write in a slow-sweep run', async () => {
+    const issue = makeIssue();
+    const issueRepository = mock<IssueRepository>();
+    const useCase = makeUseCase(issue, issueRepository);
+    const storyObjectMap: StoryObjectMap = new Map([
+      [
+        'disabled-story',
+        {
+          story: disabledStory,
+          storyIssue: null,
+          issues: [issue],
+        },
+      ],
+    ]);
+
+    await useCase.runEachUseCases(
+      {
+        projectName: 'project',
+        org: 'org',
+        projectUrl: 'https://github.com/org/repo',
+        manager: 'manager',
+        workingReport: {
+          repo: 'repo',
+          members: ['manager'],
+          spreadsheetUrl: 'https://docs.google.com/spreadsheets/1',
+        },
+        urlOfStoryView: 'https://github.com/org/repo/issues',
+        disabled: false,
+      },
+      project,
+      [issue],
+      false,
+      [],
+      storyObjectMap,
+      true,
+      new Date('2024-01-01T00:10:00Z'),
+    );
+
+    expect(issue.status).toBe('Todo by human');
+    expect(issue.labels).not.toContain('status:todo-by-human');
+    expect(issueRepository.updateStatus).not.toHaveBeenCalledWith(
+      project,
+      issue,
+      'icebox',
+    );
+  });
 });
