@@ -1,3 +1,10 @@
+## [2.265.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.2...v2.265.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console:** coalesce protected-image reports and reuse the cache handle in the image prefetch ([#4125](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4125)) ([0c21136](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c21136b39f16daf681592ef5987903f837dd2ac))
+
 ## [2.265.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.1...v2.265.2) (2026-12-19)
 
 
