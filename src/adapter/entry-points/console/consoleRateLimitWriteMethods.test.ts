@@ -29,6 +29,7 @@ describe('console rate-limit write method lists', () => {
       'requestChangesWithInlineComment',
       'closePullRequest',
       'updateBranch',
+      'deleteAllCommentsByUrl',
     ]);
   });
 
