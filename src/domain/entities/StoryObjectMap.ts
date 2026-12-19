@@ -40,8 +40,7 @@ export const buildStoryObjectMap = (input: {
       exactStoryIssue ??
       openIssues.find(
         (issue) =>
-          ((issue.labels ?? []).length === 0 ||
-            (issue.labels ?? []).includes('story')) &&
+          (issue.labels ?? []).includes('story') &&
           isStoryOptionOwnedByIssueTitle({
             optionName: story.name,
             issueTitle: issue.title,

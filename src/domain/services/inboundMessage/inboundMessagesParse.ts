@@ -47,10 +47,10 @@ export const parseInboundMessages = (raw: unknown): InboundMessage[] => {
     if (typeof item.isSentByMailbox !== 'boolean') {
       throw new Error(`${path}.isSentByMailbox must be a boolean`);
     }
-    const senderDisplayName = item.senderDisplayName;
-    if (senderDisplayName !== null && typeof senderDisplayName !== 'string') {
-      throw new Error(`${path}.senderDisplayName must be a string or null`);
-    }
+    const senderDisplayName =
+      typeof item.senderDisplayName === 'string'
+        ? item.senderDisplayName
+        : null;
     return {
       messageId: stringField(item, 'messageId', path),
       channel,
