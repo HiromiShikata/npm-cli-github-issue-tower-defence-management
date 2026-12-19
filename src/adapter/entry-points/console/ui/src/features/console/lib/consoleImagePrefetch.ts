@@ -11,7 +11,7 @@ const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
 const htmlImageStartPattern = /<img\s/gi;
 const destinationSuffixBeforeCloseParenthesisPattern =
-  /[ \t]*(?:\r?\n[ \t]*)?(?:(?:"(?:\\.|[^"\\\n]|\n(?![ \t\r]*\n))*"|'(?:\\.|[^'\\\n]|\n(?![ \t\r]*\n))*'|\((?:\\.|[^()\\\n]|\n(?![ \t\r]*\n))*\))[ \t]*(?:\r?\n[ \t]*)?)?/y;
+  /[ \t]*(?:\r?\n[ \t]*)?(?:(?:"(?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^"\\\n]|\n(?![ \t\r]*\n))*"|'(?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^'\\\n]|\n(?![ \t\r]*\n))*'|\((?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^()\\\n]|\n(?![ \t\r]*\n))*\))[ \t]*(?:\r?\n[ \t]*)?)?/y;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 
@@ -207,7 +207,12 @@ const imageUrlCandidatesFromMarkdown = (
   const codeRegions = codeRegionsFromMarkdown(markdown);
   const openBrackets: number[] = [];
   let destinationIndexes:
-    { nextSpecial: Int32Array; nextSmaller: Int32Array } | undefined;
+    | {
+        nextSpecial: Int32Array;
+        nextSmaller: Int32Array;
+        depthBefore: Int32Array;
+      }
+    | undefined;
   const getDestinationIndexes = () => {
     if (destinationIndexes !== undefined) return destinationIndexes;
     const nextSpecial = new Int32Array(markdown.length + 1);
@@ -254,7 +259,7 @@ const imageUrlCandidatesFromMarkdown = (
         markdown.length + 1;
       smallerDepthIndexes.push(characterIndex);
     }
-    destinationIndexes = { nextSpecial, nextSmaller };
+    destinationIndexes = { nextSpecial, nextSmaller, depthBefore };
     return destinationIndexes;
   };
   let previousCharacterWasUnescapedExclamation = false;
@@ -334,15 +339,15 @@ const imageUrlCandidatesFromMarkdown = (
             raw = markdown.slice(destinationIndex + 1, end);
           }
         } else if (destinationIndex < markdown.length) {
-          const { nextSpecial, nextSmaller } = getDestinationIndexes();
-          const hasClosingParenthesis =
-            nextSmaller[destinationIndex] <= markdown.length;
-          const unmatchedClose = hasClosingParenthesis
-            ? nextSmaller[destinationIndex] - 1
-            : markdown.length;
+          const { nextSpecial, nextSmaller, depthBefore } =
+            getDestinationIndexes();
+          const unmatchedClose =
+            nextSmaller[destinationIndex] <= markdown.length
+              ? nextSmaller[destinationIndex] - 1
+              : markdown.length;
           end = Math.min(nextSpecial[destinationIndex], unmatchedClose);
           if (
-            hasClosingParenthesis &&
+            depthBefore[end] === depthBefore[destinationIndex] &&
             isDestinationEndBeforeClose(markdown, end) &&
             markdown
               .slice(destinationIndex, destinationIndex + 8)
