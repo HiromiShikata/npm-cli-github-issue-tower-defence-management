@@ -1372,7 +1372,7 @@ describe('LiveSessionOauthTokenSelectUseCase drains the token whose seven day re
     },
   );
 
-  it('does not select a token while every token is in rate-limit backoff', () => {
+  it('selects via fallback the token with the highest five hour free ratio when every token is blocked by an HTTP 401 auth failure', () => {
     const result = useCase.run(
       [
         {
@@ -1395,12 +1395,10 @@ describe('LiveSessionOauthTokenSelectUseCase drains the token whose seven day re
       SETTINGS,
     );
 
-    expect(
-      result.metrics
-        .filter((metric) => metric.name.startsWith('authFailed'))
-        .every((metric) => metric.eligible === false),
-    ).toBe(true);
-    expect(result.selected).toBeNull();
+    const wide = result.metrics.find((m) => m.name === 'authFailedWide');
+    expect(wide?.eligible).toBe(false);
+    expect(wide?.exclusionReason).toContain('HTTP 401');
+    expect(result.selected?.name).toBe('authFailedWide');
   });
 });
 
