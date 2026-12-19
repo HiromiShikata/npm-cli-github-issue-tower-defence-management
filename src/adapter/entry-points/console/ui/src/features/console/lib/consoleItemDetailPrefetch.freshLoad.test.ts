@@ -8,8 +8,6 @@ import {
   itemDetailTargetsFromListPayload,
 } from './consoleItemDetailPrefetch';
 
-// Simulates the browser profile across page loads: Cache Storage and
-// localStorage survive a reload, while the in-memory prefetcher does not.
 class FakeResponse {
   readonly body: string;
   readonly ok = true;
