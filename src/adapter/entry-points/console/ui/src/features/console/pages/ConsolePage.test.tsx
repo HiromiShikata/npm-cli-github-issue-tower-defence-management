@@ -11456,7 +11456,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11485,7 +11485,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11531,7 +11531,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11696,7 +11696,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
 
       const fleetDialog = (): HTMLElement =>
@@ -11768,7 +11768,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11805,9 +11805,7 @@ describe('ConsolePage workflow issue creation', () => {
     );
     const { getByRole, queryByRole } = render(<ConsolePage />);
     await waitFor(() => {
-      expect(
-        getByRole('button', { name: 'Create fleet task' }),
-      ).toBeInTheDocument();
+      expect(getByRole('button', { name: 'Create fleet task' })).toBeEnabled();
     });
     fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
     await waitFor(() => {
@@ -11839,7 +11837,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11873,7 +11871,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11974,9 +11972,7 @@ describe('ConsolePage workflow issue creation', () => {
     );
     const { getByRole } = render(<ConsolePage />);
     await waitFor(() => {
-      expect(
-        getByRole('button', { name: 'Create fleet task' }),
-      ).toBeInTheDocument();
+      expect(getByRole('button', { name: 'Create fleet task' })).toBeEnabled();
     });
     fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
     await waitFor(() => {
@@ -12047,7 +12043,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -12138,7 +12134,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -12582,7 +12578,7 @@ describe('ConsolePage task-creation failure toast after navigating away before t
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -12647,7 +12643,7 @@ describe('ConsolePage task-creation failure toast after navigating away before t
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeInTheDocument();
+        ).toBeEnabled();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -17518,6 +17514,9 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     view: ReturnType<typeof render>,
     buttonName: 'Create new task' | 'Create fleet task',
   ): Promise<HTMLElement> => {
+    await waitFor(() => {
+      expect(view.getByRole('button', { name: buttonName })).toBeEnabled();
+    });
     fireEvent.click(view.getByRole('button', { name: buttonName }));
     await waitFor(() => {
       expect(
@@ -17547,7 +17546,7 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     await waitFor(() => {
       expect(
         view.getByRole('button', { name: 'Create fleet task' }),
-      ).toBeInTheDocument();
+      ).toBeEnabled();
     });
     const fleetDialog = await openDialog(view, 'Create fleet task');
     fireEvent.change(within(fleetDialog).getByLabelText('Title'), {
@@ -17581,7 +17580,7 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     await waitFor(() => {
       expect(
         view.getByRole('button', { name: 'Create fleet task' }),
-      ).toBeInTheDocument();
+      ).toBeEnabled();
     });
     const headerDialog = await openDialog(view, 'Create new task');
     fireEvent.change(within(headerDialog).getByLabelText('Title'), {
@@ -17679,12 +17678,15 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
     await waitFor(() => {
       expect(
         view.getByRole('button', { name: 'Create fleet task' }),
-      ).toBeInTheDocument();
+      ).toBeEnabled();
     });
 
     const openNamedDialog = async (
       buttonName: 'Create new task' | 'Create fleet task',
     ): Promise<HTMLElement> => {
+      await waitFor(() => {
+        expect(view.getByRole('button', { name: buttonName })).toBeEnabled();
+      });
       fireEvent.click(view.getByRole('button', { name: buttonName }));
       await waitFor(() => {
         expect(
