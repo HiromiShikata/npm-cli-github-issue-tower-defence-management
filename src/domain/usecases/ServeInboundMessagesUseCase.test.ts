@@ -2001,6 +2001,7 @@ describe('ServeInboundMessagesUseCase', () => {
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        ensureLabelIds: jest.fn().mockResolvedValue({ 'new-task': 'label-2' }),
         addLabel,
       },
     });
@@ -2011,11 +2012,14 @@ describe('ServeInboundMessagesUseCase', () => {
         delivery({ emailAddress: 'u', historyId: 'h1' }),
       ]),
     ).rejects.toThrow('label write failed');
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(acked).toEqual([]);
     await useCase.handleGmailDeliveries([
       delivery({ emailAddress: 'u', historyId: 'h1' }),
     ]);
 
     expect(addLabel).toHaveBeenCalledTimes(2);
+    expect(processMessages.execute).toHaveBeenCalledTimes(2);
     expect(acked).toEqual(['ack-1']);
   });
 

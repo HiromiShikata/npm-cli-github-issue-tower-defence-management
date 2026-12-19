@@ -461,7 +461,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       write: jest.fn(),
     };
     const triage = {
-      runTriage: jest.fn(async () => ({
+      runTriage: jest.fn(async (_input: { model: string; prompt: string }) => ({
         rawText: '[]',
         inputTokens: 1,
         outputTokens: 1,
