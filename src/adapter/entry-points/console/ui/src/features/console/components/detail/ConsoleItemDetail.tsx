@@ -65,7 +65,8 @@ export type ConsoleRelatedPullRequestView = {
 
 const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
 const isStoredCopyStatusMessage = (message: string | null): boolean =>
-  message === 'No copy on this device yet' || message === 'PR detail is not stored on this device';
+  message === 'No copy on this device yet' ||
+  message === 'PR detail is not stored on this device';
 
 export type ConsoleItemDetailProps = {
   item: ConsoleListItem;
@@ -82,6 +83,8 @@ export type ConsoleItemDetailProps = {
   comments: ConsoleComment[];
   commentsAreLoading: boolean;
   commentsAreReadingStoredCopy?: boolean;
+  commentsAreComplete?: boolean;
+  commentsComplete?: boolean;
   commentsError: string | null;
   crossReferences?: ConsoleCrossReference[];
   crossReferencesError?: string | null;
@@ -137,6 +140,8 @@ export const ConsoleItemDetail = ({
   comments,
   commentsAreLoading,
   commentsAreReadingStoredCopy = false,
+  commentsAreComplete = true,
+  commentsComplete,
   commentsError,
   crossReferences = EMPTY_CROSS_REFERENCES,
   crossReferencesError = null,
@@ -228,11 +233,27 @@ export const ConsoleItemDetail = ({
       section: 'pull request status',
       message: item.isPr ? pullRequestStatusError : null,
     },
-    { section: 'description', message: isStoredCopyStatusMessage(bodyError) ? null : bodyError },
-    { section: 'comments', message: isStoredCopyStatusMessage(commentsError) ? null : commentsError },
+    {
+      section: 'description',
+      message: isStoredCopyStatusMessage(bodyError) ? null : bodyError,
+    },
+    {
+      section: 'comments',
+      message: isStoredCopyStatusMessage(commentsError) ? null : commentsError,
+    },
     { section: 'cross references', message: crossReferencesError },
-    { section: 'changed files', message: item.isPr && !isStoredCopyStatusMessage(filesError) ? filesError : null },
-    { section: 'commits', message: item.isPr && !isStoredCopyStatusMessage(commitsError) ? commitsError : null },
+    {
+      section: 'changed files',
+      message:
+        item.isPr && !isStoredCopyStatusMessage(filesError) ? filesError : null,
+    },
+    {
+      section: 'commits',
+      message:
+        item.isPr && !isStoredCopyStatusMessage(commitsError)
+          ? commitsError
+          : null,
+    },
     {
       section: 'related pull requests',
       message: item.isPr ? null : relatedPullRequestsError,
@@ -430,6 +451,12 @@ export const ConsoleItemDetail = ({
       </div>
 
       <div className="console-detail-body">
+        {storedCopySyncedAt !== null && (
+          <ConsoleStoredCopyStatus
+            syncedAt={storedCopySyncedAt}
+            nowIso={new Date(now ?? Date.now()).toISOString()}
+          />
+        )}
         <ConsolePanel
           key={descriptionInitiallyCollapsed ? 'desc-collapsed' : 'desc-open'}
           title="Description"
@@ -453,7 +480,10 @@ export const ConsoleItemDetail = ({
             />
           )}
           {bodyError !== null ? (
-            <ConsoleStoredCopyStatus syncedAt={storedCopySyncedAt} nowIso={new Date(now ?? Date.now()).toISOString()} />
+            <ConsoleStoredCopyStatus
+              syncedAt={storedCopySyncedAt}
+              nowIso={new Date(now ?? Date.now()).toISOString()}
+            />
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
           ) : bodyIsLoading ? (
@@ -490,6 +520,7 @@ export const ConsoleItemDetail = ({
             crossReferences={crossReferences}
             isLoading={commentsAreLoading}
             isReadingStoredCopy={commentsAreReadingStoredCopy}
+            commentsAreComplete={commentsComplete ?? commentsAreComplete}
             error={commentsError}
             now={now}
             buildImageProxyUrl={buildImageProxyUrl}

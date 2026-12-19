@@ -4,6 +4,7 @@ import * as path from 'path';
 import {
   buildConsoleDataResponse,
   parseConsoleDataRoute,
+  type ConsoleDataRoute,
 } from './consoleDataDelivery';
 
 describe('console sync route', () => {
@@ -27,14 +28,14 @@ describe('console sync route', () => {
       const found = buildConsoleDataResponse(baseDir, {
         kind: 'sync',
         pjcode: 'acme',
-      } as never);
+      } satisfies ConsoleDataRoute);
       expect(found.statusCode).toBe(200);
       expect(JSON.parse(found.body)).toEqual(payload);
 
       const missing = buildConsoleDataResponse(baseDir, {
         kind: 'sync',
         pjcode: 'missing',
-      } as never);
+      } satisfies ConsoleDataRoute);
       expect(missing.statusCode).toBe(404);
     } finally {
       fs.rmSync(baseDir, { recursive: true, force: true });

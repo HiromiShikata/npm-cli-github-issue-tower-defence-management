@@ -44,7 +44,6 @@ import {
 } from '../hooks/useConsoleActionQueue';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
-import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
 import { useConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleCommentFoldSettings } from '../hooks/useConsoleCommentFoldSettings';
 import { useConsoleCreatedTaskUrls } from '../hooks/useConsoleCreatedTaskUrls';
@@ -849,7 +848,10 @@ type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 export const ConsolePage = () => {
   const pjcode = useConsolePjcode();
   const offlineStore = useMemo(
-    () => (typeof indexedDB === 'undefined' ? null : createConsoleOfflineStore(indexedDB)),
+    () =>
+      typeof indexedDB === 'undefined'
+        ? null
+        : createConsoleOfflineStore(indexedDB),
     [],
   );
   useConsoleOfflineSync({
@@ -1007,14 +1009,6 @@ export const ConsolePage = () => {
     [notifyExplicitSelection],
   );
   const selectProject = useConsoleProjectSelectHandler(navigateToProject);
-
-  useConsoleBackgroundTabRefresh(
-    pjcode,
-    activeTab,
-    pjcodes,
-    !isAllTabsSettled,
-    timerMode,
-  );
 
   const caches = useConsoleCaches();
   const refreshQueuedTab = useCallback(

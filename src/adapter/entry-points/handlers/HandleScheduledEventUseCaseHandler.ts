@@ -56,6 +56,8 @@ import { SetWorkflowManagementIssueToStoryUseCase } from '../../../domain/usecas
 import { ClearPastNextActionDateHourUseCase } from '../../../domain/usecases/ClearPastNextActionDateHourUseCase';
 import { Issue } from '../../../domain/entities/Issue';
 import { Project } from '../../../domain/entities/Project';
+import type { IssueComment } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
 import { ClearDependedIssueURLUseCase } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { SetDependedIssueUrlForOpenTaskPRsUseCase } from '../../../domain/usecases/SetDependedIssueUrlForOpenTaskPRsUseCase';
@@ -75,6 +77,63 @@ import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLo
 import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
 import { resolveCacheDirectory } from './OauthTokenSelectHandler';
 import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
+
+type ConsoleWarmIssue = Pick<Issue, 'url' | 'updatedAt'> &
+  Partial<
+    Pick<Issue, 'commentCount' | 'lastCommentId' | 'lastCommentUpdatedAt'>
+  >;
+
+export const warmConsoleIssueComments = async (
+  issues: readonly ConsoleWarmIssue[],
+  repository: Pick<IssueRepository, 'getIssueOrPullRequestComments'>,
+): Promise<
+  Record<
+    string,
+    {
+      comments: readonly IssueComment[];
+      commentCount: number;
+      lastCommentId: number | null;
+      lastCommentUpdatedAt: string | null;
+      commentsComplete: boolean;
+    }
+  >
+> => {
+  const result: Record<
+    string,
+    {
+      comments: readonly IssueComment[];
+      commentCount: number;
+      lastCommentId: number | null;
+      lastCommentUpdatedAt: string | null;
+      commentsComplete: boolean;
+    }
+  > = {};
+  for (const issue of issues) {
+    try {
+      const comments = await repository.getIssueOrPullRequestComments(
+        issue.url,
+        { issueUpdatedAt: issue.updatedAt ?? undefined },
+      );
+      result[issue.url] = {
+        comments,
+        commentCount: issue.commentCount ?? comments.length,
+        lastCommentId: issue.lastCommentId ?? null,
+        lastCommentUpdatedAt: issue.lastCommentUpdatedAt?.toISOString() ?? null,
+        commentsComplete:
+          comments.length === (issue.commentCount ?? comments.length),
+      };
+    } catch {
+      result[issue.url] = {
+        comments: [],
+        commentCount: issue.commentCount ?? 0,
+        lastCommentId: issue.lastCommentId ?? null,
+        lastCommentUpdatedAt: issue.lastCommentUpdatedAt?.toISOString() ?? null,
+        commentsComplete: false,
+      };
+    }
+  }
+  return result;
+};
 import {
   FileSystemAgentDefinitionRepository,
   resolveAgentDefinitionsDirectoryPath,
@@ -743,21 +802,9 @@ export class HandleScheduledEventUseCaseHandler {
           urlOfStoryView: consoleListsSettings.urlOfStoryView,
           defaultTaskNameWithOwner:
             consoleListsSettings.defaultTaskNameWithOwner,
-          commentsByUrl: Object.fromEntries(
-            await Promise.all(
-              issues.map(async (issue) => [
-                issue.url,
-                {
-                  comments: (await issueRepository.getIssueOrPullRequestComments(
-                    issue.url,
-                    { issueUpdatedAt: issue.updatedAt ?? undefined },
-                  )) ?? [],
-                  commentCount: issue.commentCount ?? 0,
-                  lastCommentId: issue.lastCommentId ?? null,
-                  lastCommentUpdatedAt: issue.lastCommentUpdatedAt?.toISOString() ?? null,
-                },
-              ] as const),
-            ),
+          commentsByUrl: await warmConsoleIssueComments(
+            issues,
+            issueRepository,
           ),
         });
       } catch (error) {

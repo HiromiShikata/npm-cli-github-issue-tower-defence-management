@@ -31,7 +31,14 @@ export const useConsoleCaches = (): ConsoleCaches => {
     const client = createConsoleApiClient();
     const caches: ConsoleCaches = {
       client,
-      body: new ResourceCache(client.fetchItemBody), comments: new ResourceCache(client.fetchComments), crossReferences: new ResourceCache(client.fetchCrossReferences), files: new ResourceCache(client.fetchPrFiles), commits: new ResourceCache(client.fetchPrCommits), relatedPrs: new ResourceCache(client.fetchRelatedPrs), state: new ResourceCache(client.fetchIssueState), prStatus: new ResourceCache(client.fetchPullRequestStatus),
+      body: new ResourceCache(client.fetchItemBody),
+      comments: new ResourceCache(client.fetchComments),
+      crossReferences: new ResourceCache(client.fetchCrossReferences),
+      files: new ResourceCache(client.fetchPrFiles),
+      commits: new ResourceCache(client.fetchPrCommits),
+      relatedPrs: new ResourceCache(client.fetchRelatedPrs),
+      state: new ResourceCache(client.fetchIssueState),
+      prStatus: new ResourceCache(client.fetchPullRequestStatus),
     };
     return caches;
   }, []);

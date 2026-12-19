@@ -143,39 +143,6 @@ const consoleItemDetailCacheKey = (
   resourceUrl: string,
 ): string => `${apiPath}?url=${encodeURIComponent(resourceUrl)}`;
 
-export type ConsoleItemDetailCacheSubject = {
-  isPr: boolean;
-  loadsRelatedPullRequests: boolean;
-};
-
-export const consoleItemDetailCacheKeys = (
-  resourceUrl: string,
-  subject: ConsoleItemDetailCacheSubject,
-): string[] => {
-  const apiPaths = [
-    '/api/itembody',
-    '/api/comments',
-    '/api/issuetitle',
-    ...(subject.isPr
-      ? ['/api/prfiles', '/api/prcommits', '/api/pullrequeststatus']
-      : []),
-    ...(subject.loadsRelatedPullRequests ? ['/api/relatedprs'] : []),
-  ];
-  return apiPaths.map((apiPath) =>
-    consoleItemDetailCacheKey(apiPath, resourceUrl),
-  );
-};
-
-export const hasLocalCopyForKeys = async (_keys: string[]): Promise<boolean> => {
-  return false;
-};
-
-export const readLocalItemMarkdownSources = async (
-  _itemUrl: string,
-): Promise<string[] | null> => {
-  return null;
-};
-
 export class ConsoleNetworkError extends Error {
   constructor(message: string) {
     super(message);
@@ -277,32 +244,13 @@ export const announceServerReachable = (): void => {
   }
 };
 
-export const CONSOLE_LOCAL_COPY_SERVED_EVENT = 'console-local-copy-served';
-
-export const announceLocalCopyServed = (): void => undefined;
-
-export const isConsoleResourceServedFromLocalCopy = (
-  _apiPath: string,
-  _resourceUrl: string,
-): boolean =>
-  false;
-
-export const readJsonWithLocalCopy = async (
+const readJson = async (
   _url: string,
   readFromNetwork: () => Promise<unknown>,
   _serveOnNetworkFailure = true,
   onSource?: (isLocalCopy: boolean) => void,
 ): Promise<unknown> => {
-  let payload: unknown;
-  try {
-    payload = await readFromNetwork();
-  } catch (cause: unknown) {
-    const isUnreachable =
-      cause instanceof ConsoleNetworkError ||
-      cause instanceof ConsoleUpstreamUnavailableError;
-    if (!isUnreachable) throw cause;
-    throw cause;
-  }
+  const payload = await readFromNetwork();
   onSource?.(false);
   announceServerReachable();
   return payload;
@@ -315,7 +263,7 @@ const requestJson = async (
   signal?: AbortSignal,
 ): Promise<unknown> => {
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
-  return readJsonWithLocalCopy(
+  return readJson(
     url,
     () =>
       runWithNetworkTimeout(
@@ -546,8 +494,7 @@ export const createConsoleApiClient = (): ConsoleApiClient => {
     apiPath: string,
     url: string,
     signal?: AbortSignal,
-  ): Promise<unknown> =>
-    requestJson(apiPath, url, false, signal);
+  ): Promise<unknown> => requestJson(apiPath, url, false, signal);
   return {
     fetchItemBody: async (url, signal) => {
       const payload = await readDetail('/api/itembody', url, signal);
@@ -573,21 +520,6 @@ export const createConsoleApiClient = (): ConsoleApiClient => {
       ),
   };
 };
-
-
-export const hasLocalItemDetailCopy = async (
-  _target: ConsoleItemDetailCacheSubject & { url: string },
-): Promise<boolean> => {
-  return false;
-};
-
-export const hasLocalItemEssentialsCopy = (target: {
-  url: string;
-}): Promise<boolean> =>
-  hasLocalCopyForKeys([
-    consoleItemDetailCacheKey('/api/itembody', target.url),
-    consoleItemDetailCacheKey('/api/comments', target.url),
-  ]);
 
 export class ConsoleOperationRejectedError extends Error {
   readonly commentPosted: boolean | null;
@@ -1261,22 +1193,19 @@ const parseWorkflowAgentOptions = (
     : null;
 
 export const fetchProjectList = async (): Promise<ProjectListResponse> => {
-  const payload: unknown = await readJsonWithLocalCopy(
-    '/api/projects',
-    async () => {
-      const response = await fetchResponseOrNetworkError('/api/projects');
-      if (!response.ok) {
-        if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
-          throw new ConsoleUpstreamUnavailableError(
-            `HTTP ${response.status}`,
-            response.status,
-          );
-        }
-        throw new Error(`HTTP ${response.status}`);
+  const payload: unknown = await readJson('/api/projects', async () => {
+    const response = await fetchResponseOrNetworkError('/api/projects');
+    if (!response.ok) {
+      if (UPSTREAM_UNAVAILABLE_STATUSES.includes(response.status)) {
+        throw new ConsoleUpstreamUnavailableError(
+          `HTTP ${response.status}`,
+          response.status,
+        );
       }
-      return response.json();
-    },
-  );
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response.json();
+  });
   if (
     payload === null ||
     typeof payload !== 'object' ||

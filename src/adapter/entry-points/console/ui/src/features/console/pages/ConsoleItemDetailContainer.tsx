@@ -403,7 +403,13 @@ export const ConsoleItemDetailContainer = ({
   useEffect(() => {
     recordConsoleItemOpened(item.url, Date.now());
   }, [item.url]);
-  const detail = useConsoleItemDetailData(caches, item, tab, offlineStore, pjcode);
+  const detail = useConsoleItemDetailData(
+    caches,
+    item,
+    tab,
+    offlineStore,
+    pjcode,
+  );
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],
@@ -1515,6 +1521,7 @@ export const ConsoleItemDetailContainer = ({
         comments={displayedComments}
         commentsAreLoading={detail.commentsAreLoading}
         commentsAreReadingStoredCopy={detail.commentsAreReadingStoredCopy}
+        commentsAreComplete={detail.commentsAreComplete}
         commentsError={detail.commentsError}
         crossReferences={detail.crossReferences}
         crossReferencesError={detail.crossReferencesError}
