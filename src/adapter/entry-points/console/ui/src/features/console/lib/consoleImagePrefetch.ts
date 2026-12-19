@@ -1,6 +1,9 @@
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import type { ConsoleTabName } from '../logic/types';
-import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
+import {
+  sendConsoleImageProtectionAdditionToServiceWorker,
+  sendConsoleImageProtectionToServiceWorker,
+} from './consoleImageProtection';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -621,6 +624,10 @@ export const createImagePrefetcher = (options: {
     proxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
   ) => void;
+  protectAddedImages?: (
+    addedProxyUrls: string[],
+    boardGroups?: BoardImageProtectionGroup[],
+  ) => void;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
@@ -867,6 +874,37 @@ export const createImagePrefetcher = (options: {
     lastPostedProxyUrls = proxyUrlSet;
     lastPostedBoardGroups = nextProxyUrlsByBoardKey;
   };
+  const recordProtectedImageAdditions = (
+    proxyUrls: Set<string>,
+    itemUrl: string,
+  ): void => {
+    const groups = effectiveBoardGroups();
+    const boardGroupsForAddition =
+      groups === undefined
+        ? undefined
+        : groups
+            .filter((group) => group.itemUrls.includes(itemUrl))
+            .map((group) => ({
+              boardKey: group.boardKey,
+              imageProxyUrls: Array.from(proxyUrls),
+              releasedImageProxyUrls: [],
+            }));
+    options.protectAddedImages?.(Array.from(proxyUrls), boardGroupsForAddition);
+    lastPostedProxyUrls = new Set([
+      ...(lastPostedProxyUrls ?? []),
+      ...proxyUrls,
+    ]);
+    if (groups !== undefined) {
+      const next = new Map(lastPostedBoardGroups ?? []);
+      for (const group of boardGroupsForAddition ?? []) {
+        next.set(
+          group.boardKey,
+          new Set([...(next.get(group.boardKey) ?? []), ...proxyUrls]),
+        );
+      }
+      lastPostedBoardGroups = next;
+    }
+  };
   const flushProtectedImagesReport = (): void => {
     if (protectedImagesReportTimer !== undefined) {
       clearTimeout(protectedImagesReportTimer);
@@ -908,11 +946,14 @@ export const createImagePrefetcher = (options: {
   return {
     enqueue: (itemUrl, markdownSources) => {
       let queueChanged = false;
+      const addedImageSources = new Set<string>();
       for (const markdown of markdownSources) {
         for (const src of extractProxyableImageUrlsFromMarkdown(markdown)) {
           const itemSrcs = imageSrcsByItemUrl.get(itemUrl) ?? new Set<string>();
+          const isNewPair = !itemSrcs.has(src);
           itemSrcs.add(src);
           imageSrcsByItemUrl.set(itemUrl, itemSrcs);
+          if (isNewPair) addedImageSources.add(src);
           const key = keyOf(src, itemUrl);
           if (seen.has(key)) {
             const queuedItem = queuedBySrc.get(key);
@@ -933,10 +974,26 @@ export const createImagePrefetcher = (options: {
       }
       if (queueChanged) reorderQueue();
       if (
-        queueChanged &&
+        addedImageSources.size > 0 &&
         (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl))
       ) {
-        scheduleProtectedImagesReport();
+        const addedProxyUrls = new Set<string>();
+        for (const src of addedImageSources) {
+          const proxyUrlsBySrc =
+            proxyUrlsByItemUrl.get(itemUrl) ?? new Map<string, string>();
+          proxyUrlsByItemUrl.set(itemUrl, proxyUrlsBySrc);
+          let proxyUrl = proxyUrlsBySrc.get(src);
+          if (proxyUrl === undefined) {
+            proxyUrl = options.buildProxyUrl(src, itemUrl);
+            proxyUrlsBySrc.set(src, proxyUrl);
+          }
+          addedProxyUrls.add(proxyUrl);
+        }
+        if (options.protectAddedImages !== undefined) {
+          recordProtectedImageAdditions(addedProxyUrls, itemUrl);
+        } else if (queueChanged) {
+          scheduleProtectedImagesReport();
+        }
       }
       pump();
     },
@@ -1068,6 +1125,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   dedupeKeyOf: buildImageProxyUrl,
   hasStoredCopy: 'caches' in globalThis ? hasStoredImageCopy : undefined,
   protectImages: sendConsoleImageProtectionToServiceWorker,
+  protectAddedImages: sendConsoleImageProtectionAdditionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
     const response = await fetch(proxyUrl, {
       credentials: 'same-origin',

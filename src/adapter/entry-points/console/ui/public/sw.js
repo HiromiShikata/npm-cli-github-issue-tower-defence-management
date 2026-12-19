@@ -498,6 +498,21 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (!Array.isArray(data.imageProxyUrls)) {
+    if (!Array.isArray(data.addedImageProxyUrls)) return;
+    const clientId =
+      event.source && typeof event.source.id === 'string'
+        ? event.source.id
+        : ANONYMOUS_CLIENT_ID;
+    const addedKeys = keysFromProxyUrls(data.addedImageProxyUrls);
+    const keys = new Set([
+      ...(protectedKeysByClient.get(clientId) ?? []),
+      ...addedKeys,
+    ]);
+    protectedKeysByClient.set(clientId, keys);
+    protectedKeysVersion += 1;
+    event.waitUntil(
+      enqueuePinsWrite(() => replaceClientImagePins(clientId, keys)),
+    );
     return;
   }
   const clientId =
