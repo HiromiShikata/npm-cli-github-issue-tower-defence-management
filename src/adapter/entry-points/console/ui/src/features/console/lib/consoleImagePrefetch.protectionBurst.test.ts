@@ -146,4 +146,95 @@ describe('console image protection burst reporting', () => {
 
     expect(protectImages).not.toHaveBeenCalled();
   });
+
+  it('keeps the final spaced-burst report complete without releasing group URLs', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher(createOptions(protectImages));
+    const itemCount = 120;
+    const itemIntervalMs = 500;
+    const itemUrls = Array.from(
+      { length: itemCount },
+      (_, index) => `item-${index}`,
+    );
+    const boardGroups = [{ boardKey: 'board-a', itemUrls }];
+
+    prefetcher.protectItems(itemUrls, boardGroups);
+    for (const [index, itemUrl] of itemUrls.entries()) {
+      prefetcher.enqueue(itemUrl, [markdownOf(`asset-${index}`)]);
+      await jest.advanceTimersByTimeAsync(itemIntervalMs);
+    }
+    await jest.advanceTimersByTimeAsync(10000);
+
+    const calls = protectImages.mock.calls as ProtectionCall[];
+    expect(calls.at(-1)?.[0]).toEqual(
+      itemUrls.map((itemUrl, index) => `${itemUrl}:${asset(`asset-${index}`)}`),
+    );
+    expect(
+      calls
+        .flatMap(([, groups]) => groups ?? [])
+        .flatMap((group) => group.releasedImageProxyUrls),
+    ).toEqual([]);
+  });
+
+  it('bounds reports and proxy URL rebuilding during a spaced protected burst', async () => {
+    const protectImages = jest.fn();
+    const buildProxyUrl = jest.fn(
+      (src: string, itemUrl: string) => `${itemUrl}:${src}`,
+    );
+    const prefetcher = createImagePrefetcher(
+      createOptions(protectImages, buildProxyUrl),
+    );
+    const itemCount = 120;
+    const itemIntervalMs = 500;
+    const reportWindowMs = 2000;
+    const maxReports = Math.floor(
+      (itemCount * itemIntervalMs) / reportWindowMs,
+    );
+    const maxBuildProxyUrlCalls = maxReports * itemCount * 1;
+    const itemUrls = Array.from(
+      { length: itemCount },
+      (_, index) => `item-${index}`,
+    );
+
+    prefetcher.protectItems(itemUrls);
+    protectImages.mockClear();
+    for (const [index, itemUrl] of itemUrls.entries()) {
+      prefetcher.enqueue(itemUrl, [markdownOf(`asset-${index}`)]);
+      await jest.advanceTimersByTimeAsync(itemIntervalMs);
+    }
+    await jest.advanceTimersByTimeAsync(10000);
+
+    expect(protectImages.mock.calls.length).toBeLessThanOrEqual(maxReports);
+    expect(buildProxyUrl.mock.calls.length).toBeLessThanOrEqual(
+      maxBuildProxyUrlCalls,
+    );
+  });
+
+  it('posts the complete spaced-burst set within five seconds of the last enqueue', async () => {
+    const protectImages = jest.fn();
+    const prefetcher = createImagePrefetcher(createOptions(protectImages));
+    const itemCount = 120;
+    const itemIntervalMs = 500;
+    const finalReportDeadlineMs = 5000;
+    const itemUrls = Array.from(
+      { length: itemCount },
+      (_, index) => `item-${index}`,
+    );
+
+    prefetcher.protectItems(itemUrls);
+    for (const [index, itemUrl] of itemUrls.slice(0, -1).entries()) {
+      prefetcher.enqueue(itemUrl, [markdownOf(`asset-${index}`)]);
+      await jest.advanceTimersByTimeAsync(itemIntervalMs);
+    }
+    const lastIndex = itemUrls.length - 1;
+    protectImages.mockClear();
+    prefetcher.enqueue(itemUrls[lastIndex], [markdownOf(`asset-${lastIndex}`)]);
+    await jest.advanceTimersByTimeAsync(itemIntervalMs);
+    await jest.advanceTimersByTimeAsync(finalReportDeadlineMs - itemIntervalMs);
+
+    expect(protectImages).toHaveBeenCalled();
+    expect(protectImages.mock.calls.at(-1)?.[0]).toEqual(
+      itemUrls.map((itemUrl, index) => `${itemUrl}:${asset(`asset-${index}`)}`),
+    );
+  });
 });
