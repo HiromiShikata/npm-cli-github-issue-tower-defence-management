@@ -1,3 +1,10 @@
+# [2.264.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.7...v2.264.0) (2026-12-19)
+
+
+### Features
+
+* **inbound:** route owner-held replies to reply tasks and add interim reply timer ([#4111](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4111)) ([561cb07](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/561cb07d080321ddcde2ed23749490597c3e3b79))
+
 ## [2.263.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.6...v2.263.7) (2026-12-19)
 
 
