@@ -1,7 +1,4 @@
-import {
-  createConsoleApiClient,
-  hasLocalItemDetailCopy,
-} from './consoleApi';
+import { createConsoleApiClient, hasLocalItemDetailCopy } from './consoleApi';
 import {
   createItemDetailPrefetcher,
   type ItemDetailSignatureStore,
@@ -77,7 +74,11 @@ const runPageLoad = async (
       onNetworkFailure: () => undefined,
     });
     await prefetcher.enqueue(itemDetailTargetsFromListPayload(payload, null));
-    for (let index = 0; index < 500 && prefetcher.pendingCount() > 0; index += 1) {
+    for (
+      let index = 0;
+      index < 500 && prefetcher.pendingCount() > 0;
+      index += 1
+    ) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
     expect(prefetcher.pendingCount()).toBe(0);
@@ -115,7 +116,10 @@ describe('item detail prefetch across page loads', () => {
   });
 
   it('does not request the body or comments of unchanged items on a later page load', async () => {
-    const payload = listPayload({ 1: '2026-12-18T00:00:00Z', 2: '2026-12-18T01:00:00Z' });
+    const payload = listPayload({
+      1: '2026-12-18T00:00:00Z',
+      2: '2026-12-18T01:00:00Z',
+    });
 
     const firstLoad = await runPageLoad(device, payload);
     expect(firstLoad.some((url) => url.startsWith('/api/itembody'))).toBe(true);
@@ -123,7 +127,8 @@ describe('item detail prefetch across page loads', () => {
     const secondLoad = await runPageLoad(device, payload);
     expect(
       secondLoad.filter(
-        (url) => url.startsWith('/api/itembody') || url.startsWith('/api/comments'),
+        (url) =>
+          url.startsWith('/api/itembody') || url.startsWith('/api/comments'),
       ),
     ).toEqual([]);
   });
@@ -139,7 +144,9 @@ describe('item detail prefetch across page loads', () => {
       listPayload({ 1: '2026-12-18T00:00:00Z', 2: '2026-12-19T02:00:00Z' }),
     );
 
-    const bodyRequests = requested.filter((url) => url.startsWith('/api/itembody'));
+    const bodyRequests = requested.filter((url) =>
+      url.startsWith('/api/itembody'),
+    );
     expect(bodyRequests).toEqual([
       `/api/itembody?url=${encodeURIComponent('https://github.com/o/r/issues/2')}`,
     ]);
