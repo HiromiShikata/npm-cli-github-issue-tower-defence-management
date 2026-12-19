@@ -228,6 +228,7 @@ export const resendQueuedRateLimitWrites = async (params: {
   resolveTarget: (
     tokenKey: string,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
   now: () => Date;
   log: (line: string) => void;
 }): Promise<{ sent: number; failed: number; waitingUntil: string | null }> => {
@@ -241,6 +242,13 @@ export const resendQueuedRateLimitWrites = async (params: {
     ) {
       waitingUntil = item.rateLimitResetAt;
       break;
+    }
+    if (params.shouldSend !== undefined && !(await params.shouldSend(item))) {
+      params.queue.remove(item.id);
+      params.log(
+        `[console-write-queue] id=${item.id} method=${item.method} skipped`,
+      );
+      continue;
     }
     const target = params.resolveTarget(item.tokenKey);
     if (target === undefined || typeof target[item.method] !== 'function') {
