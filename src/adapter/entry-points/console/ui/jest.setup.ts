@@ -16,6 +16,7 @@ const consoleTabs = [
   'unread',
   'failed-preparation',
   'todo-by-human',
+  'queued',
   'stories',
 ];
 
