@@ -1,6 +1,7 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { whenPersistedWritesSettled } from '../hooks/consoleActionDelivery';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { overlayStorageKey } from '../logic/overlay';
 import { ConsolePage } from './ConsolePage';
 
@@ -169,6 +170,24 @@ const renderTimerModeConsoleAndSwitchProject = async (
   });
   return pushStateSpy;
 };
+
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const pjcode of ['acme', 'beta', 'globex']) {
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: '2026-06-19T00:00:00.000Z',
+      lists: {},
+      details: [],
+      completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
+});
 
 afterEach(() => {
   jest.useRealTimers();

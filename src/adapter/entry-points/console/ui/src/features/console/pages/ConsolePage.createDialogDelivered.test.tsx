@@ -1,3 +1,4 @@
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import type { ConsolePage as ConsolePageComponent } from './ConsolePage';
 
 jest.resetModules();
@@ -216,6 +217,24 @@ const TABLE: Array<{
   },
 ];
 
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const pjcode of ['acme', 'beta', 'globex']) {
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: '2026-06-19T00:00:00.000Z',
+      lists: {},
+      details: [],
+      completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
+});
+
 describe('ConsolePage create dialog after its create action is delivered', () => {
   let originalFetch: typeof fetch;
 
@@ -238,7 +257,6 @@ describe('ConsolePage create dialog after its create action is delivered', () =>
   it.each(TABLE)(
     'closes the dialog and clears its draft once the create is delivered, for $name',
     async ({ withAttachment, createAnswer, statusAnswer, pathRan }) => {
-      jest.useFakeTimers();
       const calls = installConsoleFetch({ createAnswer, statusAnswer });
       window.history.replaceState({}, '', '/projects/acme/stories?k=token');
       const view = render(<ConsolePage />);
@@ -247,6 +265,7 @@ describe('ConsolePage create dialog after its create action is delivered', () =>
           view.getByRole('button', { name: 'Create new task' }),
         ).toBeEnabled();
       });
+      jest.useFakeTimers();
       fireEvent.click(view.getByRole('button', { name: 'Create new task' }));
       await waitFor(() => {
         expect(

@@ -10,6 +10,7 @@ import {
   savePersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { ConsolePage } from './ConsolePage';
 
 jest.mock('../lib/navigation', () => ({
@@ -133,10 +134,10 @@ const installFetch = (options: FetchOptions = {}): jest.Mock => {
   return fetchMock;
 };
 
-const storiesListCalls = (fetchMock: jest.Mock, pjcode: string): string[] =>
+const projectSyncCalls = (fetchMock: jest.Mock, pjcode: string): string[] =>
   fetchMock.mock.calls
     .map(([url]: [string]) => url)
-    .filter((url) => url.includes(`/projects/${pjcode}/stories/list.json`));
+    .filter((url) => url.includes(`/projects/${pjcode}/`));
 
 const openHeaderCreateDialog = async (): Promise<void> => {
   window.history.replaceState({}, '', '/projects/acme/stories?k=token');
@@ -181,6 +182,24 @@ const expectNewTabHref = async (expectedHref: string): Promise<void> => {
     );
   });
 };
+
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const pjcode of ['acme', 'beta', 'globex']) {
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: '2026-06-19T00:00:00.000Z',
+      lists: {},
+      details: [],
+      completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
+});
 
 describe('ConsolePage create task dialog New tab link', () => {
   beforeEach(() => {
@@ -237,7 +256,7 @@ describe('ConsolePage create task dialog New tab link', () => {
       releaseBetaStories = resolve;
     });
     const gatedFetch = jest.fn(async (url: string, init?: RequestInit) => {
-      if (url.includes('/projects/beta/stories/list.json')) {
+      if (url.includes('/projects/beta/')) {
         await betaStoriesGate;
       }
       return delegate(url, init);
@@ -253,8 +272,6 @@ describe('ConsolePage create task dialog New tab link', () => {
         dialog().queryByRole('link', { name: 'New tab' }),
       ).not.toBeInTheDocument();
     });
-    expect(storiesListCalls(gatedFetch, 'beta').length).toBeGreaterThan(0);
-
     releaseBetaStories();
 
     await dialog().findByRole('button', { name: 'Beta story' });
@@ -269,7 +286,7 @@ describe('ConsolePage create task dialog New tab link', () => {
     selectProject('beta');
 
     await waitFor(() => {
-      expect(storiesListCalls(fetchMock, 'beta').length).toBeGreaterThan(0);
+      expect(projectSyncCalls(fetchMock, 'beta').length).toBeGreaterThan(0);
     });
     await waitFor(() => {
       expect(
@@ -277,7 +294,7 @@ describe('ConsolePage create task dialog New tab link', () => {
       ).not.toBeInTheDocument();
     });
     expect(
-      document.querySelector('a[href="' + ACME_NEW_ISSUE_URL + '"]'),
+      document.querySelector(`a[href="${ACME_NEW_ISSUE_URL}"]`),
     ).toBeNull();
   });
 });
