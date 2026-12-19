@@ -56,6 +56,32 @@ describe('parseInboundServeConfig', () => {
   });
 
   it.each([
+    { name: 'absent', value: undefined, expected: false },
+    { name: 'false', value: false, expected: false },
+    { name: 'true', value: true, expected: true },
+  ])(
+    'parses the DMARC aggregate all-pass skip flag when $name',
+    ({ value, expected }) => {
+      const raw = {
+        ...valid,
+        gmail: { ...valid.gmail, dmarcAggregateAllPassSkip: value },
+      };
+      const parsed = parseInboundServeConfig(raw);
+      expect(parsed.gmail.dmarcAggregateAllPassSkip).toBe(expected);
+    },
+  );
+
+  it('rejects a non-boolean DMARC aggregate all-pass skip flag', () => {
+    const raw = {
+      ...valid,
+      gmail: { ...valid.gmail, dmarcAggregateAllPassSkip: 'true' },
+    };
+    expect(() => parseInboundServeConfig(raw)).toThrow(
+      'dmarcAggregateAllPassSkip must be a boolean',
+    );
+  });
+
+  it.each([
     {
       name: 'missing state path',
       raw: { ...valid, stateFilePath: '' },

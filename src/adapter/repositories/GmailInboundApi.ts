@@ -86,6 +86,22 @@ export class GmailInboundApi implements InboundGmailApi {
       throw new Error('invalid Gmail message response');
     return r.data;
   }
+  async getAttachment(
+    messageId: string,
+    attachmentId: string,
+  ): Promise<Buffer> {
+    const attachments = this.client.users.messages.attachments;
+    if (attachments === undefined)
+      throw new Error('Gmail client does not support attachments');
+    const response = await attachments.get({
+      userId: 'me',
+      messageId,
+      id: attachmentId,
+    });
+    if (typeof response.data.data !== 'string')
+      throw new Error('Gmail attachment response did not include data');
+    return Buffer.from(response.data.data, 'base64url');
+  }
   private readonly labelIds = new Map<string, string>();
   async ensureLabelIds(names: string[]) {
     const out: Record<string, string> = {};
@@ -175,6 +191,13 @@ type GmailClient = {
         id: string;
         requestBody: { addLabelIds: string[] };
       }): Promise<unknown>;
+      attachments?: {
+        get(input: {
+          userId: string;
+          messageId: string;
+          id: string;
+        }): Promise<{ data: { data?: string | null } }>;
+      };
     };
     getProfile?(input: {
       userId: string;

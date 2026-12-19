@@ -73,6 +73,7 @@ export type InboundOutcomeBody =
     }
   | { outcome: 'ignored' }
   | { outcome: 'consumedByAgent' }
+  | { outcome: 'dmarcAggregateAllPass' }
   | { outcome: 'unjudged'; reason: string }
   | { outcome: 'failed'; reason: string };
 
