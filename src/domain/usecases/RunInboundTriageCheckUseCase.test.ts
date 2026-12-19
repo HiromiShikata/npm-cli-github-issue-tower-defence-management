@@ -1454,4 +1454,155 @@ describe('RunInboundTriageCheckUseCase', () => {
       stringContainingMatcher('Conversation id: conversation-message'),
     );
   });
+
+  it.each([
+    {
+      name: 'the linked candidate issue',
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      correctionIssueUrl:
+        'https://github.com/example-org/example-tasks/issues/2',
+    },
+    {
+      name: 'an issue in the configured task repository',
+      recordIssueUrl: null,
+      correctionIssueUrl:
+        'https://github.com/example-org/example-tasks/issues/3',
+    },
+  ])(
+    'pins posting to $name in a new follow-up',
+    async ({ recordIssueUrl, correctionIssueUrl }) => {
+      const record = {
+        ...makeRecord('message', '2026-12-13T01:00:00.000Z'),
+        issueUrl: recordIssueUrl,
+      };
+      const commentOnTask = jest.fn(async () => {});
+      const taskRepository = { ...tasks, commentOnTask };
+      const result = await new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: {
+          read: jest.fn(async () => initialState()),
+          write: jest.fn(),
+        },
+        triageLogRepository: { readAll: jest.fn(async () => [record]) },
+        triageRepository: {
+          runTriage: jest.fn(async () => ({
+            rawText: errorOutput('message', correctionIssueUrl),
+            inputTokens: 1,
+            outputTokens: 1,
+          })),
+        },
+        taskRepository,
+      }).execute({
+        nowIso: '2026-12-13T01:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'criteria',
+        project,
+        dryRun: false,
+      });
+      expect(commentOnTask).toHaveBeenCalledWith(
+        correctionIssueUrl,
+        expect.any(String),
+      );
+      expect(result).toEqual(expect.objectContaining({ failedFollowUps: [] }));
+    },
+  );
+
+  it('records and does not post an unauthorized destination in a new follow-up', async () => {
+    const unauthorizedIssueUrl =
+      'https://github.com/other-org/other-tasks/issues/9';
+    const commentOnTask = jest.fn(async () => {});
+    const state = {
+      read: jest.fn(async () => initialState()),
+      write: jest.fn(),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: {
+        readAll: jest.fn(async () => [
+          makeRecord('message', '2026-12-13T01:00:00.000Z'),
+        ]),
+      },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: errorOutput('message', unauthorizedIssueUrl),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository: { ...tasks, commentOnTask },
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      failedFollowUps: [
+        {
+          messageId: 'message',
+          reason: `destination ${unauthorizedIssueUrl} is not allowed`,
+        },
+      ],
+    });
+  });
+
+  it.each([
+    {
+      name: 'the configured repository issue',
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/4',
+      allowed: true,
+    },
+    {
+      name: 'an issue outside the configured repository',
+      issueUrl: 'https://github.com/other-org/other-tasks/issues/10',
+      allowed: false,
+    },
+  ])('validates $name in a pending retry', async ({ issueUrl, allowed }) => {
+    const record = makeRecord('pending-message', '2026-12-13T01:00:00.000Z');
+    const state = {
+      read: jest.fn(async () => ({
+        ...initialState(),
+        stable: true,
+        pendingFollowUps: [
+          {
+            message: record.message,
+            correctCategory: 'action' as const,
+            correctIssueUrl: issueUrl,
+            reason: 'correction required',
+          },
+        ],
+      })),
+      write: jest.fn(),
+    };
+    const commentOnTask = jest.fn(async () => {});
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: { runTriage: jest.fn() },
+      taskRepository: { ...tasks, commentOnTask },
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+    if (allowed)
+      expect(commentOnTask).toHaveBeenCalledWith(issueUrl, expect.any(String));
+    else {
+      expect(commentOnTask).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        failedFollowUps: [
+          {
+            messageId: 'pending-message',
+            reason: `destination ${issueUrl} is not allowed`,
+          },
+        ],
+      });
+    }
+  });
 });
