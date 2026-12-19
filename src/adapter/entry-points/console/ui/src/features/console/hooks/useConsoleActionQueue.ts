@@ -860,6 +860,9 @@ export const useConsoleActionQueue = (
             persistenceSettled = true;
             persistenceFailed = true;
             if (action.onPersistenceFailed !== undefined) {
+              for (const submit of persisted) {
+                removePersistedConsoleAction(submit.id, 'unspecified');
+              }
               pendingEntriesRef.current.delete(id);
               setPending((prev) => prev.filter((p) => p.id !== id));
               releaseReloadHoldFor(entryAction);
@@ -872,9 +875,9 @@ export const useConsoleActionQueue = (
               });
               return;
             }
-            for (const submit of persisted) {
-              releasePersistedConsoleActions([submit.id]);
-            }
+            releasePersistedConsoleActions(
+              persisted.map((submit) => submit.id),
+            );
             releaseReloadHoldFor(entryAction);
             const directEntryAction: ConsoleQueuedAction = {
               ...action,

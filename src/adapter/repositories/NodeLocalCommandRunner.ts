@@ -133,6 +133,11 @@ export class NodeLocalCommandRunner implements LocalCommandRunner {
   }
 
   spawnInteractive = (program: string, args: string[]): void => {
-    spawnSync(program, args, { stdio: 'inherit' });
+    const result = spawnSync(program, args, { stdio: 'inherit' });
+    if (result?.error) throw result.error;
+    if (result?.status !== undefined && result.status !== 0)
+      throw new Error(
+        `${program} exit code ${result.status ?? 'unknown'}${result.signal ? ` (${result.signal})` : ''}`,
+      );
   };
 }

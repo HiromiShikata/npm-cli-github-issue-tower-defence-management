@@ -42,11 +42,11 @@ export const resolveConsoleOfflineSubmitBarState = (
     'isOnline' | 'queued' | 'failed' | 'flush'
   >,
 ): ConsoleOfflineSubmitBarState => {
+  if (props.failed.length > 0) return 'failed';
   if (!props.isOnline) return 'offline';
   if (props.flush !== null && props.flush.sent < props.flush.total) {
     return 'flushing';
   }
-  if (props.failed.length > 0) return 'failed';
   return 'hidden';
 };
 

@@ -205,10 +205,12 @@ const ConsoleTimerSettingsModalDialogContent = ({
                               onChange={(e) =>
                                 onChangeMinutes(
                                   pjcode,
-                                  Math.max(
-                                    0,
-                                    parseInt(e.target.value, 10) || 0,
-                                  ),
+                                  (() => {
+                                    const n = Number(e.target.value);
+                                    return Number.isFinite(n) && n >= 0
+                                      ? Math.trunc(n)
+                                      : 0;
+                                  })(),
                                 )
                               }
                               className="console-timer-settings-minutes-input"

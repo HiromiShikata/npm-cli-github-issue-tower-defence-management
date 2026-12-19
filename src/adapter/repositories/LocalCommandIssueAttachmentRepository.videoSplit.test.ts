@@ -102,6 +102,46 @@ const uploadedNamesOf = (uploadCall: { args: string[] }): string[] =>
   uploadCall.args.slice(1, -1).map((path) => basename(path));
 
 describe('LocalCommandIssueAttachmentRepository oversized video split', () => {
+  it('returns a per-video failure for a missing part and continues with later videos', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'video-split-missing-part-'));
+    let splitCount = 0;
+    const runner: LocalCommandRunner = {
+      runCommand: async (_program, args) => ({
+        stdout: `${JSON.stringify({ filePath: args[1], status: 'uploaded', markdown: 'uploaded' })}\n`,
+        stderr: '',
+        exitCode: 0,
+      }),
+      spawnInteractive: jest.fn(),
+    };
+    const repository = new LocalCommandIssueAttachmentRepository(
+      runner,
+      () => 'token',
+      root,
+      () => undefined,
+      () => 1_000_000,
+      LIMIT_BYTES,
+      async ({ outputDirectory }) => {
+        splitCount += 1;
+        if (splitCount === 1) return [join(outputDirectory, 'missing.mp4')];
+        const part = join(outputDirectory, 'part-1.mp4');
+        await writeFile(part, Buffer.alloc(1));
+        return [part];
+      },
+    );
+
+    await expect(
+      repository.uploadAttachment({
+        issueOrPullRequestUrl: URL_OF_ITEM,
+        files: [
+          oversizedClip,
+          { fileName: 'later.mp4', content: Buffer.alloc(150, 8) },
+        ],
+      }),
+    ).resolves.toEqual([
+      expect.objectContaining({ fileName: 'clip.mp4', status: 'failed' }),
+      expect.objectContaining({ fileName: 'later.mp4', status: 'uploaded' }),
+    ]);
+  });
   it('should split an oversized video and upload each part in its own invocation, returning every part url in order', async () => {
     const harness = await createHarness({ outcomeOf: uploadedOutcome });
 

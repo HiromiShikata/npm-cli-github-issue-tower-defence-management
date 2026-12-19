@@ -1,4 +1,7 @@
-import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
+import {
+  sendConsoleImageProtectionAdditionToServiceWorker,
+  sendConsoleImageProtectionToServiceWorker,
+} from './consoleImageProtection';
 
 describe('sendConsoleImageProtectionToServiceWorker', () => {
   afterEach(() => {
@@ -63,4 +66,57 @@ describe('sendConsoleImageProtectionToServiceWorker', () => {
       sendConsoleImageProtectionToServiceWorker(['/api/img?x']),
     ).resolves.toBeUndefined();
   });
+});
+
+describe('sendConsoleImageProtectionAdditionToServiceWorker', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  });
+
+  it.each([
+    {
+      name: 'plain additions',
+      groups: undefined,
+      expected: {
+        type: 'console-image-protect',
+        addedImageProxyUrls: ['/api/img?url=a'],
+      },
+    },
+    {
+      name: 'board additions',
+      groups: [
+        {
+          boardKey: 'board-a',
+          imageProxyUrls: ['/api/img?url=a'],
+          releasedImageProxyUrls: [],
+        },
+      ],
+      expected: {
+        type: 'console-image-protect',
+        boardGroups: [
+          {
+            boardKey: 'board-a',
+            imageProxyUrls: ['/api/img?url=a'],
+            releasedImageProxyUrls: [],
+          },
+        ],
+      },
+    },
+  ])(
+    'posts $name using the additive message shape',
+    async ({ groups, expected }) => {
+      const postMessage = jest.fn();
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: { ready: Promise.resolve({ active: { postMessage } }) },
+      });
+
+      await sendConsoleImageProtectionAdditionToServiceWorker(
+        ['/api/img?url=a'],
+        groups,
+      );
+
+      expect(postMessage).toHaveBeenCalledWith(expected);
+    },
+  );
 });

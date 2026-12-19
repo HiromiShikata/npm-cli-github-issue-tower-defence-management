@@ -38,6 +38,32 @@ const errorCodeOf = (error: unknown): string | null =>
 const errorMessageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const withRecordFileLock = <T>(recordPath: string, action: () => T): T => {
+  const lockPath = `${recordPath}.lock`;
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const waitBuffer = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 1200; attempt += 1) {
+    try {
+      fs.mkdirSync(lockPath);
+      try {
+        return action();
+      } finally {
+        fs.rmSync(lockPath, { recursive: true, force: true });
+      }
+    } catch (error) {
+      if (errorCodeOf(error) !== 'EEXIST') throw error;
+      try {
+        if (Date.now() - fs.statSync(lockPath).mtimeMs > 30000)
+          fs.rmSync(lockPath, { recursive: true, force: true });
+      } catch (statError) {
+        if (errorCodeOf(statError) !== 'ENOENT') throw statError;
+      }
+      Atomics.wait(waitBuffer, 0, 0, 25);
+    }
+  }
+  throw new Error(`Could not acquire previous-dispatch-token lock ${lockPath}`);
+};
+
 const readAllRecords = (
   recordPath: string,
 ): {
@@ -151,17 +177,19 @@ export const writeSelectedTokenFingerprint = (
   tokenFingerprint: string,
   nowEpochSeconds: number,
 ): string | null => {
-  const result = readAllRecords(recordPath);
-  const records = pruneRecords(
-    result.diagnostic === null ? result.records : {},
-    nowEpochSeconds,
-  );
-  records[sessionName] = {
-    tokenFingerprint,
-    selectedAtEpochSeconds: nowEpochSeconds,
-    lastDispatchEndedAtEpochSeconds: null,
-  };
-  return writeRecordsAtomically(recordPath, records);
+  return withRecordFileLock(recordPath, () => {
+    const result = readAllRecords(recordPath);
+    const records = pruneRecords(
+      result.diagnostic === null ? result.records : {},
+      nowEpochSeconds,
+    );
+    records[sessionName] = {
+      tokenFingerprint,
+      selectedAtEpochSeconds: nowEpochSeconds,
+      lastDispatchEndedAtEpochSeconds: null,
+    };
+    return writeRecordsAtomically(recordPath, records);
+  });
 };
 
 export const recordDispatchEnd = (
@@ -169,16 +197,18 @@ export const recordDispatchEnd = (
   sessionName: string,
   nowEpochSeconds: number,
 ): string | null => {
-  const result = readAllRecords(recordPath);
-  if (result.diagnostic !== null) return result.diagnostic;
-  const records = pruneRecords(result.records, nowEpochSeconds);
-  const record = records[sessionName];
-  if (record === undefined) {
-    return `No token selection is recorded for session name ${sessionName}.`;
-  }
-  records[sessionName] = {
-    ...record,
-    lastDispatchEndedAtEpochSeconds: nowEpochSeconds,
-  };
-  return writeRecordsAtomically(recordPath, records);
+  return withRecordFileLock(recordPath, () => {
+    const result = readAllRecords(recordPath);
+    if (result.diagnostic !== null) return result.diagnostic;
+    const records = pruneRecords(result.records, nowEpochSeconds);
+    const record = records[sessionName];
+    if (record === undefined) {
+      return `No token selection is recorded for session name ${sessionName}.`;
+    }
+    records[sessionName] = {
+      ...record,
+      lastDispatchEndedAtEpochSeconds: nowEpochSeconds,
+    };
+    return writeRecordsAtomically(recordPath, records);
+  });
 };

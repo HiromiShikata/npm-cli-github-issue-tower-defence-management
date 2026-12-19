@@ -45,7 +45,6 @@ import {
   releaseNewTaskSlot,
   reserveNewTaskSlot,
 } from '../../../domain/services/inboundMessage/newTaskReservation';
-import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
@@ -383,12 +382,12 @@ const newTaskReservationRepositoryOf = (
     ? document.inboundMessageIngest
     : undefined;
   const serve =
-    isRecord(section) && section.serve !== undefined
-      ? parseInboundServeConfig(section.serve)
+    isRecord(section) &&
+    isRecord(section.serve) &&
+    typeof section.serve.stateFilePath === 'string'
+      ? section.serve.stateFilePath
       : null;
-  const filePath =
-    serve?.stateFilePath ?? `${ingestStateFilePath}.new-task-reservations.json`;
-  if (serve !== null && !fs.existsSync(filePath)) return null;
+  const filePath = serve ?? `${ingestStateFilePath}.new-task-reservations.json`;
   return {
     filePath,
     repository: new NodeFileInboundServeStateRepository(filePath),
@@ -555,6 +554,7 @@ export const runIngestSlackInboundMessages = async (
     ownerSenderIds: config.ownerSenderIds,
   });
   if (!options.dryRun) {
+    await deferredProcessedStateRepository.flush();
     await persistInboundRecords({
       stateDirectoryPath: config.operations.stateDirectoryPath,
       outcomes: result.outcomes,
@@ -583,7 +583,6 @@ export const runIngestSlackInboundMessages = async (
         },
       }),
     );
-    await deferredProcessedStateRepository.flush();
   }
   return {
     entries: polled.entries.length,

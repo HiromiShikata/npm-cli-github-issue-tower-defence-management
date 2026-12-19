@@ -173,6 +173,62 @@ describe('GraphqlProjectItemRepository', () => {
       jest.useFakeTimers();
     });
 
+    it('maps an iteration field name and title without producing an unnamed custom field', async () => {
+      mockPost.mockReturnValueOnce(
+        mockJsonResponse({
+          data: {
+            node: {
+              items: {
+                totalCount: 1,
+                pageInfo: { endCursor: null, hasNextPage: false },
+                nodes: [
+                  {
+                    id: 'item-iteration',
+                    fieldValues: {
+                      nodes: [
+                        {
+                          title: 'Sprint 42',
+                          field: { name: 'Iteration' },
+                        },
+                      ],
+                    },
+                    content: {
+                      repository: {
+                        nameWithOwner: 'owner/repo',
+                        isArchived: false,
+                      },
+                      number: 1,
+                      title: 'Issue',
+                      state: 'OPEN',
+                      url: 'https://github.com/owner/repo/issues/1',
+                      body: null,
+                      createdAt: '2024-01-01T00:00:00Z',
+                      updatedAt: '2024-01-01T00:00:00Z',
+                      labels: { nodes: [] },
+                      assignees: { nodes: [] },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      );
+      const result = await new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      ).fetchProjectItems('test-project-id');
+
+      expect(result.issues[0].customFields).toContainEqual({
+        name: 'Iteration',
+        value: 'Sprint 42',
+        optionId: undefined,
+      });
+      expect(
+        extractRequestedQueryFromMockCall(mockPost.mock.calls[0]),
+      ).toContain('... on ProjectV2IterationField');
+    });
+
     afterEach(() => {
       jest.useRealTimers();
       mockPost.mockReset();

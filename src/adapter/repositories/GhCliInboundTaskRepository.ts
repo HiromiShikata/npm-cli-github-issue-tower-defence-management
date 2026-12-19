@@ -127,7 +127,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw new InboundSearchRateLimitError(
           message,
           rateLimitResetEpochSecondsOf(result.stderr) ??
-            (await this.rateLimitResetEpochSeconds('search')),
+            (await this.rateLimitResetEpochSeconds('core')),
         );
       }
       throw new Error(message);

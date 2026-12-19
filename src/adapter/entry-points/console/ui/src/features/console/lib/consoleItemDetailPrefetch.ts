@@ -463,7 +463,9 @@ export const createItemDetailPrefetcher = (options: {
             requestRelatedPullRequests(target);
           }
         } else if (processedSignatures.get(target.url) !== target.signature) {
+          queuedUrls.add(target.url);
           if (!(await needsFetch(target))) {
+            queuedUrls.delete(target.url);
             unchangedTargetCount += 1;
             if (unchangedTargetCount % 50 === 0) {
               await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -472,13 +474,11 @@ export const createItemDetailPrefetcher = (options: {
               processedSignatures.set(target.url, target.signature);
             }
           } else if (await hasStoredEssentials(target)) {
-            queuedUrls.add(target.url);
             queues.remainder.push(target);
             if (await rememberLocalMarkdownSources(target)) {
               processedSignatures.set(target.url, target.signature);
             }
           } else {
-            queuedUrls.add(target.url);
             queues.essentials.push(target);
           }
         }

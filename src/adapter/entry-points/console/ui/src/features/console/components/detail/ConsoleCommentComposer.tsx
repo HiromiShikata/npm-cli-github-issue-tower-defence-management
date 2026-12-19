@@ -10,6 +10,7 @@ import {
   ConsoleAttachmentPermanentFailureError,
 } from '../../lib/consoleApi';
 import { resolveListContinuationOnKeyDown } from '../../lib/listContinuation';
+import { uploadingPlaceholderFor } from '../../lib/pendingUploads';
 import { failedSubmitAutoRetryDelayMs } from '../../logic/failedSubmitAutoRetry';
 import type { ConsoleComment } from '../../logic/types';
 
@@ -65,7 +66,7 @@ export const insertUploadPlaceholder = (
   draft: string,
   fileName: string,
 ): string => {
-  const placeholder = `![uploading ${fileName}]()`;
+  const placeholder = uploadingPlaceholderFor(fileName);
   const prefix = draft.length === 0 ? '' : draft.replace(/\n*$/, '\n');
   return `${prefix}${draft.includes(placeholder) ? '' : '\n\n\n'}${placeholder}\n`;
 };
@@ -75,7 +76,7 @@ export const replacePlaceholderWithMarkdown = (
   fileName: string,
   markdown: string,
 ): string => {
-  const placeholder = `![uploading ${fileName}]()`;
+  const placeholder = uploadingPlaceholderFor(fileName);
   const index = draft.indexOf(placeholder);
   if (index === -1) {
     return appendAttachmentMarkdown(draft, markdown);
@@ -122,7 +123,7 @@ export const removePlaceholder = (
   fileName: string,
   occurrence: 'first' | 'last' | number = 'first',
 ): string => {
-  const placeholder = `![uploading ${fileName}]()`;
+  const placeholder = uploadingPlaceholderFor(fileName);
   const index =
     occurrence === 'last'
       ? draft.lastIndexOf(placeholder)
@@ -476,7 +477,13 @@ export const ConsoleCommentComposer = ({
         );
         const restoredDraft = restoredText.replace(
           /!\[uploading ([^\n]+?)\]\(\)/g,
-          (placeholder, fileName: string) => {
+          (placeholder) => {
+            const fileName = [...remainingStash.keys()].find(
+              (candidate) => uploadingPlaceholderFor(candidate) === placeholder,
+            );
+            if (fileName === undefined) {
+              return placeholder;
+            }
             const next = remainingStash.get(fileName)?.shift();
             if (next === undefined) {
               return placeholder;
@@ -488,7 +495,7 @@ export const ConsoleCommentComposer = ({
           [...remainingStash].filter(
             ([fileName, markdowns]) =>
               markdowns.length > 0 &&
-              restoredText.includes(`![uploading ${fileName}]()`),
+              restoredText.includes(uploadingPlaceholderFor(fileName)),
           ),
         );
         draftRef.current = restoredDraft;
@@ -606,7 +613,7 @@ export const ConsoleCommentComposer = ({
         const result = results[index];
         const heldAttachment = heldAttachments[index];
         const currentMarkdown =
-          heldAttachment?.markdown ?? `![uploading ${file.name}]()`;
+          heldAttachment?.markdown ?? uploadingPlaceholderFor(file.name);
         const isStillInDraft = draftRef.current.includes(currentMarkdown);
         const entry = record.entries[index];
         const occurrence =
@@ -808,9 +815,18 @@ export const ConsoleCommentComposer = ({
         }
       }
       saveCursorPosition();
-      for (const file of files) {
-        setDraft((previous) => removePlaceholder(previous, file.name, 'first'));
-      }
+      files.forEach((file, index) => {
+        const entry = record.entries[index];
+        if (entry === undefined) return;
+        const occurrence = earlierPendingSameNameCount(entry);
+        entry.placed = true;
+        draftRef.current = removePlaceholder(
+          draftRef.current,
+          file.name,
+          occurrence,
+        );
+      });
+      setDraft(draftRef.current);
       setUploadStatus({
         kind: 'error',
         message:

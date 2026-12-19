@@ -1,3 +1,18 @@
+## [2.265.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.3...v2.265.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **adapter:** correct code review bundle B1 defects ([#4124](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4124)) ([007617d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/007617d21b752418cd0989c3d80bb586f180c23f))
+* **console:** correct console UI defects found in code review ([#4127](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4127)) ([ac531da](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ac531da23fc3f995074d1913b1ec4c9f5252c02b))
+
+## [2.265.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.2...v2.265.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console:** coalesce protected-image reports and reuse the cache handle in the image prefetch ([#4125](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4125)) ([0c21136](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c21136b39f16daf681592ef5987903f837dd2ac))
+
 ## [2.265.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.1...v2.265.2) (2026-12-19)
 
 

@@ -48,9 +48,15 @@ export const heldRetryTimeFor = (
 
 const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([^)]+)\)/g;
 
-const heldAttachmentMarkdownPattern = (heldId: string): RegExp =>
+const escapeRegex = (value: string): string =>
+  value.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
+const heldAttachmentMarkdownPattern = (
+  heldId: string,
+  fileName: string,
+): RegExp =>
   new RegExp(
-    `!\\[(?:(?!\\!\\[)[\\s\\S])*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${heldId.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\)`,
+    `${escapeRegex(heldAttachmentMarkdown(fileName, heldId))}|!\\[(?:(?!\\!\\[)[\\s\\S])*?\\]\\(${HELD_ATTACHMENT_LINK_PREFIX}${escapeRegex(heldId)}\\)`,
     'g',
   );
 
@@ -256,7 +262,7 @@ export const uploadHeldAttachmentsInText = async (options: {
       const uploadedAttachment = await options.uploadFile(file);
       const markdown = attachmentMarkdownFromResult(uploadedAttachment);
       text = text.replace(
-        heldAttachmentMarkdownPattern(heldId),
+        heldAttachmentMarkdownPattern(heldId, file.name),
         () => markdown,
       );
     } catch (error: unknown) {
