@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
 
@@ -29,13 +35,18 @@ const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
     return value;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Unable to read rate-limit write queue ${filePath}: ${message}`, {
-      cause: error,
-    });
+    throw new Error(
+      `Unable to read rate-limit write queue ${filePath}: ${message}`,
+      {
+        cause: error,
+      },
+    );
   }
 };
 
-const isRateLimitQueuedWrite = (value: unknown): value is RateLimitQueuedWrite =>
+const isRateLimitQueuedWrite = (
+  value: unknown,
+): value is RateLimitQueuedWrite =>
   typeof value === 'object' &&
   value !== null &&
   'id' in value &&
@@ -49,19 +60,30 @@ const isRateLimitQueuedWrite = (value: unknown): value is RateLimitQueuedWrite =
   'enqueuedAt' in value &&
   typeof value.enqueuedAt === 'string' &&
   'rateLimitResetAt' in value &&
-  (value.rateLimitResetAt === null || typeof value.rateLimitResetAt === 'string');
+  (value.rateLimitResetAt === null ||
+    typeof value.rateLimitResetAt === 'string');
 
-const writeQueueItems = (filePath: string, items: RateLimitQueuedWrite[]): void => {
+const writeQueueItems = (
+  filePath: string,
+  items: RateLimitQueuedWrite[],
+): void => {
   mkdirSync(dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(temporaryPath, JSON.stringify(items));
   renameSync(temporaryPath, filePath);
 };
 
-export const createFileRateLimitWriteQueue = (filePath: string): RateLimitWriteQueue => ({
-  append: (item) => writeQueueItems(filePath, [...readQueueItems(filePath), item]),
+export const createFileRateLimitWriteQueue = (
+  filePath: string,
+): RateLimitWriteQueue => ({
+  append: (item) =>
+    writeQueueItems(filePath, [...readQueueItems(filePath), item]),
   list: () => readQueueItems(filePath),
-  remove: (id) => writeQueueItems(filePath, readQueueItems(filePath).filter((item) => item.id !== id)),
+  remove: (id) =>
+    writeQueueItems(
+      filePath,
+      readQueueItems(filePath).filter((item) => item.id !== id),
+    ),
 });
 
 const isGraphqlErrorResponse = (error: unknown): error is { errors: unknown } =>
@@ -87,7 +109,8 @@ const graphqlRateLimitErrorTypeOf = (error: unknown): string | null => {
 };
 
 export const isRateLimitWriteError = (error: unknown): boolean =>
-  error instanceof GitHubRateLimitError || graphqlRateLimitErrorTypeOf(error) !== null;
+  error instanceof GitHubRateLimitError ||
+  graphqlRateLimitErrorTypeOf(error) !== null;
 
 const rateLimitResetAtOf = (error: unknown): string | null =>
   error instanceof GitHubRateLimitError ? error.rateLimitResetAt : null;
@@ -104,7 +127,12 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   return new Proxy(params.target, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver);
-      if (typeof property !== 'string' || !methodNames.has(property) || typeof value !== 'function') return value;
+      if (
+        typeof property !== 'string' ||
+        !methodNames.has(property) ||
+        typeof value !== 'function'
+      )
+        return value;
       return (...args: unknown[]) => {
         const result: unknown = Reflect.apply(value, target, args);
         return Promise.resolve(result).catch((error: unknown) => {
@@ -123,7 +151,9 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             rateLimitResetAt: rateLimitResetAtOf(error),
           };
           params.queue.append(item);
-          params.log(`[console-write-queue] enqueued id=${item.id} method=${item.method} tokenKey=${item.tokenKey}`);
+          params.log(
+            `[console-write-queue] enqueued id=${item.id} method=${item.method} tokenKey=${item.tokenKey}`,
+          );
           throw error;
         });
       };
@@ -133,7 +163,9 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
 
 export const resendQueuedRateLimitWrites = async (params: {
   queue: RateLimitWriteQueue;
-  resolveTarget: (tokenKey: string) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  resolveTarget: (
+    tokenKey: string,
+  ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
   now: () => Date;
   log: (line: string) => void;
 }): Promise<{ sent: number; failed: number; waitingUntil: string | null }> => {
@@ -141,7 +173,10 @@ export const resendQueuedRateLimitWrites = async (params: {
   let failed = 0;
   let waitingUntil: string | null = null;
   for (const item of params.queue.list()) {
-    if (item.rateLimitResetAt !== null && new Date(item.rateLimitResetAt).getTime() > params.now().getTime()) {
+    if (
+      item.rateLimitResetAt !== null &&
+      new Date(item.rateLimitResetAt).getTime() > params.now().getTime()
+    ) {
       waitingUntil = item.rateLimitResetAt;
       break;
     }
@@ -149,17 +184,23 @@ export const resendQueuedRateLimitWrites = async (params: {
     if (target === undefined || typeof target[item.method] !== 'function') {
       params.queue.remove(item.id);
       failed += 1;
-      params.log(`[console-write-queue] id=${item.id} method=${item.method} tokenKey=${item.tokenKey} failure target unavailable`);
+      params.log(
+        `[console-write-queue] id=${item.id} method=${item.method} tokenKey=${item.tokenKey} failure target unavailable`,
+      );
       continue;
     }
     try {
       await target[item.method](...item.args);
       params.queue.remove(item.id);
       sent += 1;
-      params.log(`[console-write-queue] id=${item.id} method=${item.method} success`);
+      params.log(
+        `[console-write-queue] id=${item.id} method=${item.method} success`,
+      );
     } catch (error) {
       failed += 1;
-      params.log(`[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`);
+      params.log(
+        `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
+      );
       if (isRateLimitWriteError(error)) {
         waitingUntil = rateLimitResetAtOf(error);
         break;

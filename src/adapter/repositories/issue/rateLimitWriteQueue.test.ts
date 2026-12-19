@@ -21,7 +21,9 @@ import { GitHubRateLimitError } from './githubRateLimitRetry';
 const NOW = new Date('2026-10-25T00:00:00.000Z');
 const RESET_AT = '2026-10-25T00:01:00.000Z';
 
-const queuedWrite = (overrides: Partial<RateLimitQueuedWrite> = {}): RateLimitQueuedWrite => ({
+const queuedWrite = (
+  overrides: Partial<RateLimitQueuedWrite> = {},
+): RateLimitQueuedWrite => ({
   id: 'write-1',
   tokenKey: 'owner',
   method: 'postComment',
@@ -31,7 +33,9 @@ const queuedWrite = (overrides: Partial<RateLimitQueuedWrite> = {}): RateLimitQu
   ...overrides,
 });
 
-const inMemoryQueue = (items: RateLimitQueuedWrite[] = []): RateLimitWriteQueue => {
+const inMemoryQueue = (
+  items: RateLimitQueuedWrite[] = [],
+): RateLimitWriteQueue => {
   const stored = [...items];
   return {
     append: (item) => stored.push(item),
@@ -182,8 +186,18 @@ describe('resendQueuedRateLimitWrites', () => {
 
   it('resends ready entries in order, removes successes, and logs success', async () => {
     const queue = inMemoryQueue([
-      queuedWrite({ id: 'first', method: 'first', args: [1], rateLimitResetAt: null }),
-      queuedWrite({ id: 'second', method: 'second', args: [2], rateLimitResetAt: NOW.toISOString() }),
+      queuedWrite({
+        id: 'first',
+        method: 'first',
+        args: [1],
+        rateLimitResetAt: null,
+      }),
+      queuedWrite({
+        id: 'second',
+        method: 'second',
+        args: [2],
+        rateLimitResetAt: NOW.toISOString(),
+      }),
     ]);
     const calls: string[] = [];
     const log: string[] = [];
@@ -225,7 +239,9 @@ describe('resendQueuedRateLimitWrites', () => {
 
     expect(result).toEqual({ sent: 0, failed: 1, waitingUntil: RESET_AT });
     expect(queue.list().map((item) => item.id)).toEqual(['first', 'second']);
-    expect(log[0]).toEqual(expect.stringMatching(/first.*postComment.*failure/));
+    expect(log[0]).toEqual(
+      expect.stringMatching(/first.*postComment.*failure/),
+    );
   });
 
   it('removes non-rate-limit failures, logs their messages, and continues', async () => {
@@ -252,7 +268,9 @@ describe('resendQueuedRateLimitWrites', () => {
     expect(result).toEqual({ sent: 1, failed: 1, waitingUntil: null });
     expect(calls).toEqual(['second']);
     expect(queue.list()).toEqual([]);
-    expect(log[0]).toEqual(expect.stringMatching(/first.*failure.*permanent failure/));
+    expect(log[0]).toEqual(
+      expect.stringMatching(/first.*failure.*permanent failure/),
+    );
     expect(log[1]).toEqual(expect.stringMatching(/second.*success/));
   });
 
