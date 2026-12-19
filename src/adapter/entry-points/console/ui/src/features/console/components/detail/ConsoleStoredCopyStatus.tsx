@@ -9,8 +9,7 @@ export const ConsoleStoredCopyStatus = ({
   nowIso,
   copyKind,
 }: ConsoleStoredCopyStatusProps) => {
-  if (copyKind === 'pr-detail')
-    return <span>PR detail is not stored on this device</span>;
+  if (copyKind === 'pr-detail') return <span>Available when online</span>;
   if (syncedAt === null) return <span>No copy on this device yet</span>;
   const ageMinutes = Math.max(
     0,
