@@ -24,7 +24,10 @@ import { createErrorAggregate } from './isTransientApiError';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { DISABLED_STORY_OPTION_COLOR } from './storyGate/storyValueClassify';
 import { INBOUND_MESSAGE_TASK_LABEL } from '../services/inboundMessage/inboundTaskLabel';
-import { INBOUND_NOTICE_BATCH_LABEL, inboundNoticeBatchWindowEndOf } from '../services/inboundMessage/inboundNoticeBatchIssue';
+import {
+  INBOUND_NOTICE_BATCH_LABEL,
+  inboundNoticeBatchWindowEndOf,
+} from '../services/inboundMessage/inboundNoticeBatchIssue';
 import type { AgentDefinitionRepository } from './adapter-interfaces/AgentDefinitionRepository';
 import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
 import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
@@ -281,7 +284,8 @@ export class StartPreparationUseCase {
     }
     if (issue.labels.includes(INBOUND_NOTICE_BATCH_LABEL)) {
       const windowEnd = inboundNoticeBatchWindowEndOf(issue.title);
-      if (windowEnd !== null && now.getTime() < windowEnd.getTime()) return 'noticeBatchWindowOpen';
+      if (windowEnd !== null && now.getTime() < windowEnd.getTime())
+        return 'noticeBatchWindowOpen';
     }
     if (
       !issue.labels.includes(INBOUND_MESSAGE_TASK_LABEL) &&
@@ -1712,8 +1716,12 @@ export class StartPreparationUseCase {
       await Promise.resolve();
     }
     await Promise.all(pendingLaunches);
+    const noticeBatchWindowOpenSummary =
+      exclusionCounts.noticeBatchWindowOpen > 0
+        ? `, noticeBatchWindowOpen=${exclusionCounts.noticeBatchWindowOpen}`
+        : '';
     console.log(
-      `Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}, noticeBatchWindowOpen=${exclusionCounts.noticeBatchWindowOpen}`,
+      `Spawn candidate exclusion summary for ${params.projectUrl}: dependedIssueUrls=${exclusionCounts.dependedIssueUrls}, recentlyCreated=${exclusionCounts.recentlyCreated}, futureNextActionDate=${exclusionCounts.futureNextActionDate}, nextActionHourNotReached=${exclusionCounts.nextActionHourNotReached}, authorNotAllowed=${exclusionCounts.authorNotAllowed}, notAssignedToManager=${exclusionCounts.notAssignedToManager}${noticeBatchWindowOpenSummary}`,
     );
     if (workerHostCredentialRejectionHolder.value !== null) {
       return Promise.reject(workerHostCredentialRejectionHolder.value);

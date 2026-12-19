@@ -345,7 +345,9 @@ export class ProcessInboundMessagesUseCase {
         const retryResult = parseInboundTriageOutput(
           retryRun.rawText,
           unjudgedItems,
-          { originRequired: input.project.automatedNoticeBatchEnabled === true },
+          {
+            originRequired: input.project.automatedNoticeBatchEnabled === true,
+          },
         );
         judgements = [...judgements, ...retryResult.judgements];
         unjudgedMessageIds = retryResult.unjudgedMessageIds;
@@ -626,7 +628,9 @@ export class ProcessInboundMessagesUseCase {
       judgement.destination.kind === 'newTask' &&
       judgement.origin === 'automated'
     ) {
-      const hourStart = inboundNoticeBatchHourStartOf(this.dependencies.clock?.() ?? new Date());
+      const hourStart = inboundNoticeBatchHourStartOf(
+        this.dependencies.clock?.() ?? new Date(),
+      );
       const hourKey = `${project.taskRepository}\n${hourStart.toISOString()}`;
       let issueUrl = this.noticeBatchIssueUrlByHour.get(hourKey);
       if (issueUrl === undefined) {
@@ -641,7 +645,12 @@ export class ProcessInboundMessagesUseCase {
             taskRepository: project.taskRepository,
             title,
             body: inboundNoticeBatchBodyOf,
-            labelNames: [...new Set([...newTaskLabelNamesOf({ title, project }), INBOUND_NOTICE_BATCH_LABEL])],
+            labelNames: [
+              ...new Set([
+                ...newTaskLabelNamesOf({ title, project }),
+                INBOUND_NOTICE_BATCH_LABEL,
+              ]),
+            ],
           });
           issueUrl = created.issueUrl;
         } else issueUrl = existing.issueUrl;

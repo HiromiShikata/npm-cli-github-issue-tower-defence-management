@@ -1,17 +1,33 @@
 export const INBOUND_NOTICE_BATCH_LABEL = 'inbound-notice-batch';
 
 export const inboundNoticeBatchHourStartOf = (now: Date): Date =>
-  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours()));
+  new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate(),
+      now.getUTCHours(),
+    ),
+  );
 
 export const inboundNoticeBatchTitleOf = (hourStart: Date): string =>
   `自動の通知の確認 ${hourStart.getUTCFullYear().toString().padStart(4, '0')}-${(hourStart.getUTCMonth() + 1).toString().padStart(2, '0')}-${hourStart.getUTCDate().toString().padStart(2, '0')} ${hourStart.getUTCHours().toString().padStart(2, '0')}:00 UTC`;
 
 export const inboundNoticeBatchWindowEndOf = (title: string): Date | null => {
-  const match = /^自動の通知の確認 (\d{4})-(\d{2})-(\d{2}) (\d{2}):00 UTC$/.exec(title);
+  const match =
+    /^自動の通知の確認 (\d{4})-(\d{2})-(\d{2}) (\d{2}):00 UTC$/.exec(title);
   if (match === null) return null;
   const [, year, month, day, hour] = match;
-  const hourStart = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour)));
-  if (hourStart.getUTCFullYear() !== Number(year) || hourStart.getUTCMonth() !== Number(month) - 1 || hourStart.getUTCDate() !== Number(day) || hourStart.getUTCHours() !== Number(hour)) return null;
+  const hourStart = new Date(
+    Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour)),
+  );
+  if (
+    hourStart.getUTCFullYear() !== Number(year) ||
+    hourStart.getUTCMonth() !== Number(month) - 1 ||
+    hourStart.getUTCDate() !== Number(day) ||
+    hourStart.getUTCHours() !== Number(hour)
+  )
+    return null;
   return new Date(hourStart.getTime() + 60 * 60 * 1000);
 };
 

@@ -3,7 +3,8 @@ import type {
   InboundTriageRecord,
 } from '../../entities/inboundMessage/InboundTriageRecord';
 import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from './inboundTriage';
-export const INBOUND_NOTICE_BATCH_OPUS_NOTE = 'This record was routed to an hourly notice batch issue as an automated notice; this intended routing is not a misjudgment.';
+export const INBOUND_NOTICE_BATCH_OPUS_NOTE =
+  'This record was routed to an hourly notice batch issue as an automated notice; this intended routing is not a misjudgment.';
 export type InboundOpusError = {
   messageId: string;
   correctCategory: InboundTriageCategory;

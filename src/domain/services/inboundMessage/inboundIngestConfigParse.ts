@@ -79,7 +79,10 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   }
   const rate = raw.maxNewTasksPer10Minutes;
   const automatedNoticeBatchEnabled = raw.automatedNoticeBatchEnabled;
-  if (automatedNoticeBatchEnabled !== undefined && typeof automatedNoticeBatchEnabled !== 'boolean') {
+  if (
+    automatedNoticeBatchEnabled !== undefined &&
+    typeof automatedNoticeBatchEnabled !== 'boolean'
+  ) {
     throw new Error(`${path}.automatedNoticeBatchEnabled must be a boolean`);
   }
   if (
@@ -99,7 +102,8 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     newTaskLabelRules: newTaskLabelRulesOf(raw, path),
     maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
   };
-  if (automatedNoticeBatchEnabled !== undefined) parsed.automatedNoticeBatchEnabled = automatedNoticeBatchEnabled;
+  if (automatedNoticeBatchEnabled !== undefined)
+    parsed.automatedNoticeBatchEnabled = automatedNoticeBatchEnabled;
   return parsed;
 };
 

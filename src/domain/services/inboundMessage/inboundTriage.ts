@@ -130,8 +130,10 @@ const judgementOf = (
   const candidateUrls = candidateUrlsByMessageId.get(messageId);
   if (candidateUrls === undefined) return null;
   const origin = raw.origin;
-  if (originRequired && origin !== 'person' && origin !== 'automated') return null;
-  const validOrigin: InboundMessageOrigin = origin === 'person' ? 'person' : 'automated';
+  if (originRequired && origin !== 'person' && origin !== 'automated')
+    return null;
+  const validOrigin: InboundMessageOrigin =
+    origin === 'person' ? 'person' : 'automated';
   if (category === 'ignore') {
     return originRequired
       ? { messageId, category: 'ignore', origin: validOrigin }
@@ -151,14 +153,24 @@ const judgementOf = (
   if (category === 'record') {
     if (candidateIssueUrl === null || candidateIssueUrl === 'none')
       return originRequired
-        ? { messageId, category: 'record', destination: { kind: 'withoutDestination' }, origin: validOrigin }
-        : { messageId, category: 'record', destination: { kind: 'withoutDestination' } };
+        ? {
+            messageId,
+            category: 'record',
+            destination: { kind: 'withoutDestination' },
+            origin: validOrigin,
+          }
+        : {
+            messageId,
+            category: 'record',
+            destination: { kind: 'withoutDestination' },
+          };
     const destination = destinationOf(
       category,
       candidateIssueUrl,
       candidateUrls,
     );
-    if (destination === null || destination.kind !== 'existingTask') return null;
+    if (destination === null || destination.kind !== 'existingTask')
+      return null;
     return originRequired
       ? { messageId, category: 'record', destination, origin: validOrigin }
       : { messageId, category: 'record', destination };
@@ -206,7 +218,11 @@ export const parseInboundTriageOutput = (
     return { judgements, unjudgedMessageIds: [...unjudged] };
   }
   for (const raw of list) {
-    const judgement = judgementOf(raw, candidateUrlsByMessageId, options?.originRequired === true);
+    const judgement = judgementOf(
+      raw,
+      candidateUrlsByMessageId,
+      options?.originRequired === true,
+    );
     if (judgement === null || !unjudged.has(judgement.messageId)) continue;
     judgements.push(judgement);
     unjudged.delete(judgement.messageId);
