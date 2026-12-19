@@ -85,18 +85,31 @@ describe('extractDmarcReportXml', () => {
   });
 
   it.each([
-    { name: 'unsupported filename', filename: 'report.txt', bytes: Buffer.from(xml) },
-    { name: 'corrupt gzip', filename: 'report.xml.gz', bytes: Buffer.from('not gzip') },
+    {
+      name: 'unsupported filename',
+      filename: 'report.txt',
+      bytes: Buffer.from(xml),
+    },
+    {
+      name: 'corrupt gzip',
+      filename: 'report.xml.gz',
+      bytes: Buffer.from('not gzip'),
+    },
     {
       name: 'ZIP without XML',
       filename: 'report.zip',
       bytes: zipEntry('nested/report.txt', Buffer.from(xml), 0),
     },
-    { name: 'corrupt ZIP', filename: 'report.zip', bytes: Buffer.from('not zip') },
+    {
+      name: 'corrupt ZIP',
+      filename: 'report.zip',
+      bytes: Buffer.from('not zip'),
+    },
   ])('$name returns an error', ({ filename, bytes }) => {
     const result = extractDmarcReportXml(filename, bytes);
     expect(result.kind).toBe('error');
-    if (result.kind === 'error') expect(result.reason).toEqual(expect.any(String));
+    if (result.kind === 'error')
+      expect(result.reason).toEqual(expect.any(String));
   });
 });
 

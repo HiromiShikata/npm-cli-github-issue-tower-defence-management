@@ -181,9 +181,9 @@ describe('GmailInboundApi', () => {
     };
     const api = new GmailInboundApi(client, {});
 
-    await expect(api.getAttachment('message-1', 'attachment-1')).resolves.toEqual(
-      attachmentBytes,
-    );
+    await expect(
+      api.getAttachment('message-1', 'attachment-1'),
+    ).resolves.toEqual(attachmentBytes);
     expect(client.users.messages.attachments.get).toHaveBeenCalledWith({
       userId: 'me',
       messageId: 'message-1',
