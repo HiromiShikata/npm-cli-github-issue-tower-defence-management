@@ -1,3 +1,10 @@
+## [2.265.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.4...v2.265.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **inbound:** include recently changed open issues in candidate search ([#4129](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4129)) ([8d287fb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8d287fbf67460084efbe947f7b3d5f796134827e))
+
 ## [2.265.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.3...v2.265.4) (2026-12-19)
 
 
