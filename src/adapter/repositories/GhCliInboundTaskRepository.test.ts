@@ -427,7 +427,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/25',
         title: 'Exact match',
-        summary: 'Conversation id: thread-2 end',
+        summary: 'intro Conversation id: thread-2 end',
       },
     ]);
   });
