@@ -162,6 +162,39 @@ describe('createFileRateLimitWriteQueue', () => {
       corruptPath,
     );
   });
+
+  it('keeps the queue unchanged when the dead-letter file is corrupt', () => {
+    const filePath = join(directory, 'queue.json');
+    const item = queuedWrite();
+    const queue = createFileRateLimitWriteQueue(filePath);
+    queue.append(item);
+    const deadLetterFilePath = `${filePath}.dead-letter.json`;
+    writeFileSync(deadLetterFilePath, 'not-json');
+    const queueFileBeforeDeadLetter = readFileSync(filePath, 'utf8');
+
+    expect(() => queue.deadLetter(item.id)).toThrow(deadLetterFilePath);
+    expect(queue.list()).toEqual([item]);
+    expect(readFileSync(filePath, 'utf8')).toBe(queueFileBeforeDeadLetter);
+  });
+
+  it('appends to existing dead-letter entries without changing their order', () => {
+    const filePath = join(directory, 'queue.json');
+    const firstDeadLetter = queuedWrite({ id: 'dead-letter-1' });
+    const item = queuedWrite({ id: 'write-2' });
+    writeFileSync(
+      `${filePath}.dead-letter.json`,
+      JSON.stringify([firstDeadLetter]),
+    );
+    const queue = createFileRateLimitWriteQueue(filePath);
+    queue.append(item);
+
+    queue.deadLetter(item.id);
+
+    expect(queue.list()).toEqual([]);
+    expect(
+      JSON.parse(readFileSync(`${filePath}.dead-letter.json`, 'utf8')),
+    ).toEqual([firstDeadLetter, item]);
+  });
 });
 
 describe('resendQueuedRateLimitWrites', () => {
