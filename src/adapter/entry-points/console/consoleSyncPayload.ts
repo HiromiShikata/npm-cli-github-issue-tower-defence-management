@@ -297,7 +297,7 @@ export function buildConsoleSyncPayload(
     details,
     detailProjectItemIds: details.map((detail) => detail.projectItemId),
     completeness: {
-      itemCount: details.length,
+      itemCount: itemReferences.length,
       commentsCompleteCount: details.filter((detail) => detail.commentsComplete)
         .length,
     },

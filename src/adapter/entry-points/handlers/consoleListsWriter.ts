@@ -92,6 +92,24 @@ const readPreviousSync = (
   }
 };
 
+const readSidecarRevision = (syncPath: string): number | null => {
+  try {
+    const sidecar: unknown = JSON.parse(
+      fs.readFileSync(
+        path.join(path.dirname(syncPath), 'console-sync-revision.json'),
+        'utf8',
+      ),
+    );
+    return isRecord(sidecar) &&
+      typeof sidecar.revision === 'number' &&
+      Number.isFinite(sidecar.revision)
+      ? sidecar.revision
+      : null;
+  } catch {
+    return null;
+  }
+};
+
 const isConsoleSyncDetail = (value: unknown): value is ConsoleSyncDetail =>
   isRecord(value) &&
   typeof value.projectItemId === 'string' &&
@@ -255,21 +273,25 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
   );
   const syncPath = path.join(consoleDataOutputDir, pjcode, 'sync.json');
   const previousSync = readPreviousSync(syncPath);
+  const previousRevision =
+    previousSync.revision ?? readSidecarRevision(syncPath);
+  const payload = buildConsoleSyncPayload({
+    pjcode,
+    syncedAt: generatedAt,
+    lists: Object.fromEntries(Object.entries(lists)),
+    issues: issuesByUrl,
+    commentsByUrl: params.commentsByUrl ?? {},
+    pullRequestInfoByUrl: {
+      ...readPreviousPullRequestInfo(syncPath),
+      ...(params.pullRequestInfoByUrl ?? {}),
+    },
+    previousRevision,
+    previousDetails: previousSync.details,
+  });
+  writeJsonAtomic(syncPath, payload);
   writeJsonAtomic(
-    syncPath,
-    buildConsoleSyncPayload({
-      pjcode,
-      syncedAt: generatedAt,
-      lists: Object.fromEntries(Object.entries(lists)),
-      issues: issuesByUrl,
-      commentsByUrl: params.commentsByUrl ?? {},
-      pullRequestInfoByUrl: {
-        ...readPreviousPullRequestInfo(syncPath),
-        ...(params.pullRequestInfoByUrl ?? {}),
-      },
-      previousRevision: previousSync.revision ?? Date.now(),
-      previousDetails: previousSync.details,
-    }),
+    path.join(path.dirname(syncPath), 'console-sync-revision.json'),
+    { revision: payload.revision },
   );
 
   resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
