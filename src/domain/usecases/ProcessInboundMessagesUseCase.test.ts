@@ -282,6 +282,179 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
+  it('retries only the sent-record comment that failed', async () => {
+    const sentRecordTasks = [
+      taskB,
+      { issueUrl: 'https://github.com/o/r/issues/3', title: 'C' },
+      { issueUrl: 'https://github.com/o/r/issues/4', title: 'D' },
+    ];
+    let shouldFail = true;
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [taskA]),
+      sentRecordSearch: jest.fn(async () => sentRecordTasks),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+      comment: jest.fn(async (issueUrl: string) => {
+        if (issueUrl === taskB.issueUrl && shouldFail) {
+          throw new Error('sent comment failed');
+        }
+      }),
+    });
+
+    const firstResult = await run(fakes, [message('m1')]);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskB.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      sentRecordTasks[1].issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      sentRecordTasks[2].issueUrl,
+      expect.any(String),
+    );
+    expect(firstResult.outcomes).toEqual(
+      expect.arrayContaining([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: taskA.issueUrl,
+          createdTask: false,
+        },
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: sentRecordTasks[1].issueUrl,
+          createdTask: false,
+        },
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: sentRecordTasks[2].issueUrl,
+          createdTask: false,
+        },
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'failed',
+          reason: 'sent comment failed',
+        },
+      ]),
+    );
+    expect([...fakes.processed]).not.toContain('gmail:m1');
+
+    shouldFail = false;
+    const commentCountBeforeRetry = fakes.comment.mock.calls.length;
+    const triageCallCountBeforeRetry = fakes.triage.mock.calls.length;
+    const secondResult = await run(fakes, [message('m1')]);
+
+    expect(fakes.comment.mock.calls.slice(commentCountBeforeRetry)).toEqual([
+      [taskB.issueUrl, expect.any(String)],
+    ]);
+    expect(fakes.triage).toHaveBeenCalledTimes(triageCallCountBeforeRetry);
+    expect(secondResult.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskB.issueUrl,
+        createdTask: false,
+      },
+    ]);
+    expect([...fakes.processed]).toContain('gmail:m1');
+  });
+
+  it('stops sent-record comments at a rate limit and retries all of them', async () => {
+    const sentRecordTasks = [
+      taskB,
+      { issueUrl: 'https://github.com/o/r/issues/3', title: 'C' },
+      { issueUrl: 'https://github.com/o/r/issues/4', title: 'D' },
+    ];
+    let shouldRateLimit = true;
+    const wrapperRefusal =
+      'sent comment rate limited until 2026-12-17T02:30:21Z';
+    const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [taskA]),
+      sentRecordSearch: jest.fn(async () => sentRecordTasks),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+      comment: jest.fn(async (issueUrl: string) => {
+        if (issueUrl === taskB.issueUrl && shouldRateLimit) {
+          throw new InboundSearchRateLimitError(
+            wrapperRefusal,
+            resetAtEpochSeconds,
+          );
+        }
+      }),
+    });
+
+    const firstResult = await run(fakes, [message('m1')]);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskB.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      sentRecordTasks[1].issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      sentRecordTasks[2].issueUrl,
+      expect.any(String),
+    );
+    expect(firstResult.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'searchRateLimited',
+        reason: wrapperRefusal,
+        resetAtEpochSeconds,
+      },
+    ]);
+    expect([...fakes.processed]).not.toContain('gmail:m1');
+
+    shouldRateLimit = false;
+    const commentCountBeforeRetry = fakes.comment.mock.calls.length;
+    await run(fakes, [message('m1')]);
+
+    expect(
+      fakes.comment.mock.calls
+        .slice(commentCountBeforeRetry)
+        .map(([issueUrl]) => issueUrl),
+    ).toEqual(sentRecordTasks.map(({ issueUrl }) => issueUrl));
+    expect([...fakes.processed]).toContain('gmail:m1');
+  });
+
   it('uses one digest for two messages of the same matter in one batch', async () => {
     const fakes = fakesWith({
       triage: jest.fn(async () => ({
@@ -746,7 +919,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         },
       ]),
     );
-    expect([...fakes.processed]).toEqual(['gmail:m1']);
+    expect([...fakes.processed]).not.toContain('gmail:m1');
   });
 
   it('does not comment sent-record tasks when reserving a new task is rate limited', async () => {
