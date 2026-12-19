@@ -105,15 +105,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     return this.mergeCandidateTasks(
-      recentItems.flatMap((item) => {
-        if (!hasConversationRecordLine(item.body, conversationId)) return [];
-        if (item.body === null) return [];
-        const lines = item.body.split('\n');
-        const recordLineIndex = lines.findIndex(
-          (line) => line.trim() === `Conversation id: ${conversationId}`,
-        );
-        return [{ ...item, body: lines.slice(recordLineIndex).join('\n') }];
-      }),
+      recentItems.filter((item) =>
+        hasConversationRecordLine(item.body, conversationId),
+      ),
       items.filter((item) =>
         hasConversationRecordLine(item.body, conversationId),
       ),
