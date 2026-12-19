@@ -12,6 +12,7 @@ export type GmailMessageResource = {
   };
 };
 const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
+const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 4000;
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
 ): InboundMessage => {
@@ -21,14 +22,16 @@ export const gmailMessageToInboundMessage = (
       h.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? '';
   const walk = (p: GmailMessageResource['payload'] | undefined): string => {
     if (!p) return '';
-    if (p.mimeType === 'text/plain' && p.body?.data) return dec(p.body.data);
+    if (p.mimeType === 'text/plain' && p.body?.data)
+      return dec(p.body.data).slice(0, INBOUND_GMAIL_BODY_MAX_CHARACTERS);
     for (const q of p.parts ?? []) {
       const x = walk(q);
       if (x) return x;
     }
     if (p.mimeType === 'text/html' && p.body?.data)
       return dec(p.body.data)
-        .replace(/<[^>]*>/g, ' ')
+        .slice(0, INBOUND_GMAIL_BODY_MAX_CHARACTERS)
+        .replace(/<[^<>]*>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
     return '';

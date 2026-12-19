@@ -54,6 +54,22 @@ export type RunInboundTriageCheckResult =
     };
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+const isIssueInTaskRepository = (
+  issueUrl: string,
+  taskRepository: string,
+): boolean => {
+  const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/\d+$/.exec(
+    issueUrl,
+  );
+  return match !== null && `${match[1]}/${match[2]}` === taskRepository;
+};
+const isAllowedFollowUpDestination = (input: {
+  issueUrl: string;
+  candidateIssueUrl: string | null;
+  taskRepository: string;
+}): boolean =>
+  input.issueUrl === input.candidateIssueUrl ||
+  isIssueInTaskRepository(input.issueUrl, input.taskRepository);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
@@ -182,6 +198,20 @@ export class RunInboundTriageCheckUseCase {
     for (const pending of existingPendingFollowUps) {
       try {
         if (pending.correctCategory !== 'ignore' && !input.dryRun) {
+          if (
+            pending.correctIssueUrl !== null &&
+            !isAllowedFollowUpDestination({
+              issueUrl: pending.correctIssueUrl,
+              candidateIssueUrl: null,
+              taskRepository: input.project.taskRepository,
+            })
+          ) {
+            failedFollowUps.push({
+              messageId: pending.message.messageId,
+              reason: `destination ${pending.correctIssueUrl} is not allowed`,
+            });
+            continue;
+          }
           if (pending.correctIssueUrl !== null)
             await this.dependencies.taskRepository.commentOnTask(
               pending.correctIssueUrl,
@@ -344,6 +374,19 @@ export class RunInboundTriageCheckUseCase {
       }
       try {
         if (error.correctIssueUrl !== null) {
+          if (
+            !isAllowedFollowUpDestination({
+              issueUrl: error.correctIssueUrl,
+              candidateIssueUrl: record.issueUrl,
+              taskRepository: input.project.taskRepository,
+            })
+          ) {
+            failedFollowUps.push({
+              messageId: error.messageId,
+              reason: `destination ${error.correctIssueUrl} is not allowed`,
+            });
+            continue;
+          }
           followUps.push({
             messageId: error.messageId,
             kind: 'commentOnTask',
