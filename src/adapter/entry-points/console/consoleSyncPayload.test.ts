@@ -237,6 +237,31 @@ describe('buildConsoleSyncPayload', () => {
     });
   });
 
+  it('counts a task present in two tabs once without changing comment completeness', () => {
+    const taskUrl = 'https://github.com/o/r/issues/11';
+    const payload = buildConsoleSyncPayload({
+      pjcode: 'acme',
+      syncedAt: '2026-12-19T00:00:00.000Z',
+      lists: {
+        prs: {
+          items: [{ projectItemId: 'PVTI_shared', url: taskUrl, isPr: false }],
+        },
+        stories: {
+          items: [{ projectItemId: 'PVTI_shared', url: taskUrl, isPr: false }],
+        },
+      },
+      issues: { [taskUrl]: issue(taskUrl, 'PVTI_shared', 1) },
+      commentsByUrl: {
+        [taskUrl]: { comments: [comment(11)], commentCount: 1 },
+      },
+    });
+
+    expect(payload.completeness).toEqual({
+      itemCount: 1,
+      commentsCompleteCount: 1,
+    });
+  });
+
   it('counts a listed item with a missing issue record without counting it as a complete detail', () => {
     const payload = buildConsoleSyncPayload({
       pjcode: 'acme',
@@ -270,14 +295,30 @@ describe('buildConsoleSyncPayload', () => {
       lists: {
         prs: {
           items: [
-            { projectItemId: 'PVTI_same', url: 'https://github.com/o/r/issues/1', isPr: false },
-            { projectItemId: 'PVTI_changed', url: 'https://github.com/o/r/issues/2', isPr: false },
+            {
+              projectItemId: 'PVTI_same',
+              url: 'https://github.com/o/r/issues/1',
+              isPr: false,
+            },
+            {
+              projectItemId: 'PVTI_changed',
+              url: 'https://github.com/o/r/issues/2',
+              isPr: false,
+            },
           ],
         },
       },
       issues: {
-        'https://github.com/o/r/issues/1': issue('https://github.com/o/r/issues/1', 'PVTI_same', 0),
-        'https://github.com/o/r/issues/2': issue('https://github.com/o/r/issues/2', 'PVTI_changed', 0),
+        'https://github.com/o/r/issues/1': issue(
+          'https://github.com/o/r/issues/1',
+          'PVTI_same',
+          0,
+        ),
+        'https://github.com/o/r/issues/2': issue(
+          'https://github.com/o/r/issues/2',
+          'PVTI_changed',
+          0,
+        ),
       },
       commentsByUrl: {},
     });
@@ -289,14 +330,29 @@ describe('buildConsoleSyncPayload', () => {
       lists: {
         prs: {
           items: [
-            { projectItemId: 'PVTI_same', url: 'https://github.com/o/r/issues/1', isPr: false },
-            { projectItemId: 'PVTI_changed', url: 'https://github.com/o/r/issues/2', isPr: false },
+            {
+              projectItemId: 'PVTI_same',
+              url: 'https://github.com/o/r/issues/1',
+              isPr: false,
+            },
+            {
+              projectItemId: 'PVTI_changed',
+              url: 'https://github.com/o/r/issues/2',
+              isPr: false,
+            },
           ],
         },
       },
       issues: {
-        'https://github.com/o/r/issues/1': issue('https://github.com/o/r/issues/1', 'PVTI_same', 0),
-        'https://github.com/o/r/issues/2': { ...issue('https://github.com/o/r/issues/2', 'PVTI_changed', 0), body: 'changed-body' },
+        'https://github.com/o/r/issues/1': issue(
+          'https://github.com/o/r/issues/1',
+          'PVTI_same',
+          0,
+        ),
+        'https://github.com/o/r/issues/2': {
+          ...issue('https://github.com/o/r/issues/2', 'PVTI_changed', 0),
+          body: 'changed-body',
+        },
       },
       commentsByUrl: {},
     });
@@ -304,23 +360,63 @@ describe('buildConsoleSyncPayload', () => {
     expect(first.revision).toBe(1);
     expect(first.details.every((detail) => detail.revision === 1)).toBe(true);
     expect(second.revision).toBe(6);
-    expect(second.details.find((detail) => detail.projectItemId === 'PVTI_same')?.revision).toBe(1);
-    expect(second.details.find((detail) => detail.projectItemId === 'PVTI_changed')?.revision).toBe(6);
+    expect(
+      second.details.find((detail) => detail.projectItemId === 'PVTI_same')
+        ?.revision,
+    ).toBe(1);
+    expect(
+      second.details.find((detail) => detail.projectItemId === 'PVTI_changed')
+        ?.revision,
+    ).toBe(6);
   });
 
   it('treats a previous detail without a numeric revision as changed', () => {
+    const previousDetail: unknown = {
+      ...issue('https://github.com/o/r/issues/1', 'PVTI_1', 0),
+      revision: 'invalid',
+      comments: [],
+      commentsComplete: true,
+    };
+    const isConsoleSyncDetailLike = (
+      value: unknown,
+    ): value is ConsoleSyncDetail =>
+      typeof value === 'object' &&
+      value !== null &&
+      'projectItemId' in value &&
+      'url' in value &&
+      'isPr' in value &&
+      'body' in value &&
+      'commentCount' in value &&
+      'lastCommentId' in value &&
+      'lastCommentUpdatedAt' in value &&
+      'comments' in value &&
+      'commentsComplete' in value;
+    if (!isConsoleSyncDetailLike(previousDetail)) {
+      throw new Error('invalid previous detail fixture');
+    }
     const current = buildConsoleSyncPayload({
       pjcode: 'acme',
       syncedAt: '2026-12-19T00:00:00.000Z',
       previousRevision: 5,
-      previousDetails: [
-        {
-          ...issue('https://github.com/o/r/issues/1', 'PVTI_1', 0),
-          revision: 'invalid',
-        } as unknown as ConsoleSyncDetail,
-      ],
-      lists: { prs: { items: [{ projectItemId: 'PVTI_1', url: 'https://github.com/o/r/issues/1', isPr: false }] } },
-      issues: { 'https://github.com/o/r/issues/1': issue('https://github.com/o/r/issues/1', 'PVTI_1', 0) },
+      previousDetails: [previousDetail],
+      lists: {
+        prs: {
+          items: [
+            {
+              projectItemId: 'PVTI_1',
+              url: 'https://github.com/o/r/issues/1',
+              isPr: false,
+            },
+          ],
+        },
+      },
+      issues: {
+        'https://github.com/o/r/issues/1': issue(
+          'https://github.com/o/r/issues/1',
+          'PVTI_1',
+          0,
+        ),
+      },
       commentsByUrl: {},
     });
 
@@ -329,33 +425,49 @@ describe('buildConsoleSyncPayload', () => {
 });
 
 describe('selectConsoleSyncDelta', () => {
-  const payload = {
-    schemaVersion: 1 as const,
+  const detail = (
+    projectItemId: string,
+    revision: number,
+  ): ConsoleSyncDetail => ({
+    revision,
+    projectItemId,
+    url: `https://github.com/o/r/issues/${projectItemId}`,
+    isPr: false,
+    body: `body-${projectItemId}`,
+    commentCount: 0,
+    lastCommentId: null,
+    lastCommentUpdatedAt: null,
+    comments: [],
+    commentsComplete: true,
+  });
+  const payload: ConsoleSyncPayload = {
+    schemaVersion: 1,
     pjcode: 'acme',
     syncedAt: '2026-12-19T00:00:00.000Z',
     revision: 6,
     sinceRevision: null,
     lists: { prs: { items: [] } },
-    details: [
-      { projectItemId: 'A', revision: 1 },
-      { projectItemId: 'B', revision: 4 },
-      { projectItemId: 'C', revision: 6 },
-    ],
+    details: [detail('A', 1), detail('B', 4), detail('C', 6)],
     detailProjectItemIds: ['A', 'B', 'C'],
     completeness: { itemCount: 3, commentsCompleteCount: 3 },
-  } as unknown as ConsoleSyncPayload;
+  };
 
   it.each([
     { sinceRevision: null, expectedSince: null, expectedIds: ['A', 'B', 'C'] },
     { sinceRevision: 4, expectedSince: 4, expectedIds: ['C'] },
     { sinceRevision: 6, expectedSince: 6, expectedIds: [] },
     { sinceRevision: 7, expectedSince: null, expectedIds: ['A', 'B', 'C'] },
-  ])('selects the expected full or delta payload for sinceRevision $sinceRevision', ({ sinceRevision, expectedSince, expectedIds }) => {
-    const selected = selectConsoleSyncDelta(payload, sinceRevision);
-    expect(selected.sinceRevision).toBe(expectedSince);
-    expect(selected.details.map((detail) => detail.projectItemId)).toEqual(expectedIds);
-    expect(selected.revision).toBe(6);
-    expect(selected.detailProjectItemIds).toEqual(['A', 'B', 'C']);
-    expect(selected.completeness).toBe(payload.completeness);
-  });
+  ])(
+    'selects the expected full or delta payload for sinceRevision $sinceRevision',
+    ({ sinceRevision, expectedSince, expectedIds }) => {
+      const selected = selectConsoleSyncDelta(payload, sinceRevision);
+      expect(selected.sinceRevision).toBe(expectedSince);
+      expect(selected.details.map((detail) => detail.projectItemId)).toEqual(
+        expectedIds,
+      );
+      expect(selected.revision).toBe(6);
+      expect(selected.detailProjectItemIds).toEqual(['A', 'B', 'C']);
+      expect(selected.completeness).toBe(payload.completeness);
+    },
+  );
 });

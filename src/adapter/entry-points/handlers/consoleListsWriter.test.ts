@@ -33,6 +33,37 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isUnknownArray = (value: unknown): value is unknown[] =>
   Array.isArray(value);
 
+const isConsoleSyncPayload = (value: unknown): value is ConsoleSyncPayload => {
+  if (!isRecord(value) || typeof value.revision !== 'number') return false;
+  if (
+    value.schemaVersion !== 1 ||
+    typeof value.pjcode !== 'string' ||
+    typeof value.syncedAt !== 'string' ||
+    (value.sinceRevision !== null && typeof value.sinceRevision !== 'number') ||
+    !isRecord(value.lists) ||
+    !isUnknownArray(value.details) ||
+    !value.details.every(
+      (detail) =>
+        isRecord(detail) &&
+        typeof detail.revision === 'number' &&
+        typeof detail.projectItemId === 'string',
+    ) ||
+    !isUnknownArray(value.detailProjectItemIds) ||
+    !value.detailProjectItemIds.every((id) => typeof id === 'string') ||
+    !isRecord(value.completeness) ||
+    typeof value.completeness.itemCount !== 'number' ||
+    typeof value.completeness.commentsCompleteCount !== 'number'
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const expectNumber: (value: unknown) => asserts value is number = (value) => {
+  expect(typeof value).toBe('number');
+  if (typeof value !== 'number') throw new Error('expected a number');
+};
+
 const ASSIGNEE = 'owner-login';
 
 const option = (
@@ -193,10 +224,13 @@ describe('writeConsoleLists', () => {
       issues: [makeIssue({ status: 'Awaiting Owner' })],
       generatedAt: '2026-06-14T07:22:33Z',
     };
-    const readSync = (): Record<string, unknown> =>
-      JSON.parse(
+    const readSync = (): Record<string, unknown> => {
+      const raw: unknown = JSON.parse(
         fs.readFileSync(path.join(outDir, 'demo', 'sync.json'), 'utf8'),
-      ) as Record<string, unknown>;
+      );
+      if (!isRecord(raw)) throw new Error('expected a sync record');
+      return raw;
+    };
     const detailRevision = (): unknown => {
       const details = readSync().details;
       return Array.isArray(details) && isRecord(details[0])
@@ -222,12 +256,15 @@ describe('writeConsoleLists', () => {
       generatedAt: '2026-06-14T07:22:33Z',
     };
     const syncPath = path.join(outDir, 'demo', 'sync.json');
-    const readSync = (): Record<string, unknown> =>
-      JSON.parse(fs.readFileSync(syncPath, 'utf8')) as Record<string, unknown>;
+    const readSync = (): Record<string, unknown> => {
+      const raw: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+      if (!isRecord(raw)) throw new Error('expected a sync record');
+      return raw;
+    };
 
     writeConsoleLists({ ...base, nowMs: 1_700_000_000_000 });
     const previousRevision = readSync().revision;
-    expect(typeof previousRevision).toBe('number');
+    expectNumber(previousRevision);
     fs.rmSync(syncPath);
 
     const resetNowMs = Date.now();
@@ -236,10 +273,13 @@ describe('writeConsoleLists', () => {
       nowMs: resetNowMs,
       generatedAt: '2026-06-14T07:30:00Z',
     });
-    const resetPayload = readSync() as unknown as ConsoleSyncPayload;
+    const resetPayload: unknown = readSync();
+    if (!isConsoleSyncPayload(resetPayload)) {
+      throw new Error('expected a console sync payload');
+    }
     const resetRevision = resetPayload.revision;
-    expect(typeof resetRevision).toBe('number');
-    expect(resetRevision as number).toBeGreaterThan(previousRevision as number);
+    expectNumber(resetRevision);
+    expect(resetRevision).toBeGreaterThan(previousRevision);
     expect(
       Array.isArray(resetPayload.details)
         ? resetPayload.details.every(
@@ -248,7 +288,7 @@ describe('writeConsoleLists', () => {
         : false,
     ).toBe(true);
     expect(
-      selectConsoleSyncDelta(resetPayload, previousRevision as number).details,
+      selectConsoleSyncDelta(resetPayload, previousRevision).details,
     ).toEqual(resetPayload.details);
   });
 
@@ -262,8 +302,13 @@ describe('writeConsoleLists', () => {
       generatedAt: '2026-06-14T07:22:33Z',
     };
     const syncPath = path.join(outDir, 'demo', 'sync.json');
-    const readSync = (): ConsoleSyncPayload =>
-      JSON.parse(fs.readFileSync(syncPath, 'utf8')) as ConsoleSyncPayload;
+    const readSync = (): ConsoleSyncPayload => {
+      const raw: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+      if (!isConsoleSyncPayload(raw)) {
+        throw new Error('expected a console sync payload');
+      }
+      return raw;
+    };
 
     writeConsoleLists(base);
     writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });

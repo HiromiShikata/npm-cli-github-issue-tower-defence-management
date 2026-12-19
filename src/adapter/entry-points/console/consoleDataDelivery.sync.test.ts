@@ -15,13 +15,16 @@ describe('console sync route', () => {
     { query: new URLSearchParams('since=1.5'), sinceRevision: null },
     { query: new URLSearchParams('since='), sinceRevision: null },
     { query: new URLSearchParams('since=3'), sinceRevision: 3 },
-  ])('parses sinceRevision $sinceRevision from the project sync route', ({ query, sinceRevision }) => {
-    expect(parseConsoleDataRoute('/projects/acme/sync.json', query)).toEqual({
-      kind: 'sync',
-      pjcode: 'acme',
-      sinceRevision,
-    });
-  });
+  ])(
+    'parses sinceRevision $sinceRevision from the project sync route',
+    ({ query, sinceRevision }) => {
+      expect(parseConsoleDataRoute('/projects/acme/sync.json', query)).toEqual({
+        kind: 'sync',
+        pjcode: 'acme',
+        sinceRevision,
+      });
+    },
+  );
 
   it('returns a delta for sinceRevision and a full payload without it', () => {
     const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-'));
