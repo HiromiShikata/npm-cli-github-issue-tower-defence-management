@@ -137,7 +137,6 @@ const runDueTimer = async (args: {
   return useCase.execute({ nowIso: dueAtIso, dryRun: false });
 };
 
-// Reservation keyed by the Chat thread name, the form the schedule CLI receives.
 const threadNameDirectMessageOrigin = chatMessage({
   messageId: 'spaces/S/messages/M1',
   conversationId: 'spaces/S/threads/T1',
