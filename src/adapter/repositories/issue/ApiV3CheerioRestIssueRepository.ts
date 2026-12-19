@@ -1552,10 +1552,10 @@ export class ApiV3CheerioRestIssueRepository
       if (
         generation !== (this.refreshGenerationByProjectId.get(projectId) ?? 0)
       ) {
-        const current = this.getAllIssuesRefreshMemo.get(projectId);
-        if (current !== undefined) return current;
         const newer = this.getAllIssuesInFlight.get(projectId);
         if (newer !== undefined && newer !== refresh) return await newer;
+        const current = this.getAllIssuesRefreshMemo.get(projectId);
+        if (current !== undefined) return current;
       }
       this.getAllIssuesRefreshMemo.set(projectId, result);
       return result;

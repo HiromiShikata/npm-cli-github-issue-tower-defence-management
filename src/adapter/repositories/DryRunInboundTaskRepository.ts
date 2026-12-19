@@ -25,12 +25,12 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       conversationId,
     );
   }
-  async findTaskByExactTitleUpdatedSince(_input: {
+  findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;
     title: string;
     updatedSinceIso: string;
   }): Promise<CandidateTask | null> {
-    return null;
+    return this.reader.findTaskByExactTitleUpdatedSince(input);
   }
   async commentOnTask(issueUrl: string, _body: string): Promise<void> {
     this.intendedActions.push(`commentOnTask ${issueUrl}`);

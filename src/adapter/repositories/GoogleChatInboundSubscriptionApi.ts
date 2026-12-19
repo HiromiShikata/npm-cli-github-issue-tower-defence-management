@@ -114,7 +114,7 @@ export class GoogleChatInboundSubscriptionApi implements InboundChatSubscription
     const name = created.response?.name;
     if (typeof name !== 'string')
       throw new Error('Chat subscription creation did not return a name');
-    return this.read(name);
+    return { ...(await this.read(name)), name };
   }
   private async getOrNull(name: string): Promise<Subscription | null> {
     try {
@@ -160,6 +160,12 @@ export class GoogleChatInboundSubscriptionApi implements InboundChatSubscription
       operation = (await this.client.operations.get({ name: operation.name }))
         .data;
     }
+    if (operation.error)
+      throw new Error(
+        `Chat subscription operation failed: ${operation.error.message ?? 'unknown'}`,
+      );
+    if (operation.done === true || typeof operation.name !== 'string')
+      return operation;
     throw new Error('Chat subscription operation did not finish in time');
   }
   private async read(

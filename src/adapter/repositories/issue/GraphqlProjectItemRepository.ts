@@ -60,6 +60,7 @@ type ProjectV2ItemFieldValueNode = {
   date?: string;
   name?: string;
   optionId?: string;
+  title?: string;
   field: {
     name: string;
     id?: string;
@@ -184,7 +185,7 @@ const PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT = `
               ... on ProjectV2ItemFieldIterationValue {
                 title
                 field {
-                  ... on ProjectV2Field{
+                  ... on ProjectV2IterationField {
                     name
                   }
                 }
@@ -490,6 +491,9 @@ const projectFieldValueNodeToActualValueString = (
   }
   if (node.optionId !== undefined) {
     return node.optionId;
+  }
+  if (node.title !== undefined) {
+    return node.title;
   }
   return null;
 };
@@ -1114,6 +1118,7 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
             name: field.field.name,
             value:
               field.name ??
+              field.title ??
               field.text ??
               field.number?.toString() ??
               field.date ??
@@ -1616,7 +1621,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
               ... on ProjectV2ItemFieldIterationValue {
                 title
                 field {
-                  ... on ProjectV2Field {
+                  ... on ProjectV2IterationField {
                     name
                   }
                 }
@@ -1702,7 +1707,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
               ... on ProjectV2ItemFieldIterationValue {
                 title
                 field {
-                  ... on ProjectV2Field {
+                  ... on ProjectV2IterationField {
                     name
                   }
                 }
