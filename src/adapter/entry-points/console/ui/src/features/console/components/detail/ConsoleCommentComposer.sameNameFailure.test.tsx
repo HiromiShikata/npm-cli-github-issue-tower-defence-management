@@ -44,12 +44,9 @@ describe('ConsoleCommentComposer same-name concurrent upload failure', () => {
     rejectSecond(new Error('second failed'));
     resolveFirst('![first](https://example.test/first)');
     await waitFor(() => {
-      expect(getByPlaceholderText('Leave a comment…')).toHaveValue(
-        expect.stringContaining('![first](https://example.test/first)'),
-      );
-      expect(getByPlaceholderText('Leave a comment…')).not.toHaveValue(
-        expect.stringContaining('uploading'),
-      );
+      const draftValue = (getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement).value;
+      expect(draftValue).toContain('![first](https://example.test/first)');
+      expect(draftValue).not.toContain('uploading');
     });
   });
 });
