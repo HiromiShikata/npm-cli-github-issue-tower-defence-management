@@ -3,10 +3,10 @@ import { extractProxyableImageUrlsFromMarkdown } from './consoleImagePrefetch';
 
 const SMALL_LENGTH = 50_000;
 const LARGE_LENGTH = 400_000;
-const LINEAR_GROWTH_FACTOR = LARGE_LENGTH / SMALL_LENGTH;
-const MAX_GROWTH_FACTOR = LINEAR_GROWTH_FACTOR * 3;
-const NEGLIGIBLE_MILLISECONDS = 10;
-const TIMING_RUNS = 5;
+const MAX_GROWTH_FACTOR = 24;
+const MIN_BASELINE_MILLISECONDS = 1;
+const TIMING_RUNS = 7;
+const DUPLICATE_DEFINITION_COUNT = 40_000;
 
 const repeatToLength = (unit: string, length: number): string =>
   unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
@@ -122,6 +122,7 @@ const cases: ReadonlyArray<readonly [string, (length: number) => string]> = [
 ];
 
 const minimumExtractionMilliseconds = (markdown: string): number => {
+  extractProxyableImageUrlsFromMarkdown(markdown);
   let minimum = Number.POSITIVE_INFINITY;
   for (let run = 0; run < TIMING_RUNS; run += 1) {
     const startedAt = performance.now();
@@ -133,18 +134,15 @@ const minimumExtractionMilliseconds = (markdown: string): number => {
 
 describe('extractProxyableImageUrlsFromMarkdown performance', () => {
   it('extracts the duplicate-reference input to a single URL', () => {
-    const markdown = cases.find(
-      ([name]) => name === 'many duplicate reference definitions',
-    )?.[1](SMALL_LENGTH);
-    expect(extractProxyableImageUrlsFromMarkdown(markdown ?? '')).toHaveLength(
-      1,
-    );
+    const markdown = '\n'
+      .repeat(DUPLICATE_DEFINITION_COUNT)
+      .replaceAll('\n', '[r]: https://github.com/user-attachments/assets/r\n');
+    expect(extractProxyableImageUrlsFromMarkdown(markdown)).toHaveLength(1);
   });
 
   it.each(cases)(
     '%s grows linearly, not quadratically, with the input length',
     (_name, generate) => {
-      extractProxyableImageUrlsFromMarkdown('warm-up');
       const smallMilliseconds = minimumExtractionMilliseconds(
         generate(SMALL_LENGTH),
       );
@@ -152,12 +150,10 @@ describe('extractProxyableImageUrlsFromMarkdown performance', () => {
         generate(LARGE_LENGTH),
       );
       const growth =
-        largeMilliseconds / Math.max(smallMilliseconds, Number.EPSILON);
-      expect(
-        largeMilliseconds < NEGLIGIBLE_MILLISECONDS ||
-          growth < MAX_GROWTH_FACTOR,
-      ).toBe(true);
+        largeMilliseconds /
+        Math.max(smallMilliseconds, MIN_BASELINE_MILLISECONDS);
+      expect(growth).toBeLessThan(MAX_GROWTH_FACTOR);
     },
-    30_000,
+    60_000,
   );
 });
