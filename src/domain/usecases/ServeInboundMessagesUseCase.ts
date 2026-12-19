@@ -4,6 +4,12 @@ import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessa
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import { parseGmailPushNotification } from '../services/inboundMessage/inboundGmailPush';
 import { gmailMessageToInboundMessage } from '../services/inboundMessage/inboundGmailMessage';
+import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
+import {
+  isDmarcAggregateReportSubject,
+  extractDmarcReportXml,
+  classifyDmarcAggregateXml,
+} from '../services/inboundMessage/dmarcAggregateReport';
 import { chatMessageEventToInboundMessage } from '../services/inboundMessage/inboundChatEvent';
 import { labelNameForOutcome } from '../services/inboundMessage/inboundOutcomeLabel';
 import {
@@ -346,12 +352,15 @@ export class ServeInboundMessagesUseCase {
     let gmailLabelIds: Record<string, string> | null = null;
     if (
       source === 'gmail' &&
-      this.d.config.gmail.consumedCodeNotice !== undefined &&
+      (this.d.config.gmail.consumedCodeNotice !== undefined ||
+        this.d.config.gmail.dmarcAggregateAllPassSkip) &&
       units.some((unit) => unit.messages.length > 0) &&
       !this.d.dryRun
     ) {
       const names = [
-        this.d.config.gmail.consumedCodeNotice.labelName,
+        ...(this.d.config.gmail.consumedCodeNotice === undefined
+          ? []
+          : [this.d.config.gmail.consumedCodeNotice.labelName]),
         ...Object.values(this.d.config.gmail.receivedLabelNames),
       ];
       gmailLabelIds = await withInboundOperation(
@@ -361,7 +370,7 @@ export class ServeInboundMessagesUseCase {
       );
     }
     if (source === 'gmail')
-      units = this.prepareGmailUnits(units, gmailLabelIds);
+      units = await this.prepareGmailUnits(units, gmailLabelIds);
     let all = true;
     const ack: string[] = [];
     let rateLimited = false;
@@ -684,12 +693,76 @@ export class ServeInboundMessagesUseCase {
       excludedMessageIds,
     };
   }
-  private prepareGmailUnits(
+  private async dmarcAllPassOutcomeOf(
+    message: InboundMessage,
+  ): Promise<InboundMessageOutcome | null> {
+    const raw = await this.d.gmailApi.getMessage(message.messageId);
+    type GmailPart = Exclude<
+      NonNullable<
+        NonNullable<GmailMessageResource['payload']>['parts']
+      >[number],
+      undefined
+    >;
+    const parts: GmailPart[] = [];
+    const collect = (part: GmailPart): void => {
+      parts.push(part);
+      for (const child of part.parts ?? [])
+        if (child !== undefined) collect(child);
+    };
+    for (const part of raw?.payload?.parts ?? [])
+      if (part !== undefined) collect(part);
+    const attachment = parts.find(
+      (part) =>
+        (part.filename?.endsWith('.xml') ||
+          part.filename?.endsWith('.xml.gz') ||
+          part.filename?.endsWith('.zip')) &&
+        part.body?.attachmentId !== undefined,
+    );
+    if (attachment === undefined) {
+      this.d.logWriter.write(
+        `DMARC aggregate parse failure messageId=${message.messageId} reason=attachmentMissing`,
+      );
+      return null;
+    }
+    let bytes: Buffer;
+    try {
+      if (this.d.gmailApi.getAttachment === undefined)
+        throw new Error('Gmail attachment fetch unavailable');
+      bytes = await this.d.gmailApi.getAttachment(
+        message.messageId,
+        attachment.body!.attachmentId!,
+      );
+    } catch (error) {
+      this.d.logWriter.write(
+        `DMARC aggregate parse failure messageId=${message.messageId} reason=${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+    const extracted = extractDmarcReportXml(attachment.filename!, bytes);
+    if (extracted.kind === 'error') {
+      this.d.logWriter.write(
+        `DMARC aggregate parse failure messageId=${message.messageId} reason=${extracted.reason}`,
+      );
+      return null;
+    }
+    const classified = classifyDmarcAggregateXml(extracted.xml);
+    if (classified.kind === 'unparseable') {
+      this.d.logWriter.write(
+        `DMARC aggregate parse failure messageId=${message.messageId} reason=${classified.reason}`,
+      );
+      return null;
+    }
+    if (classified.kind === 'notAllPass') return null;
+    return {
+      messageKey: `gmail:${message.messageId}`,
+      outcome: 'dmarcAggregateAllPass',
+    };
+  }
+  private async prepareGmailUnits(
     units: Unit[],
     gmailLabelIds: Record<string, string> | null,
-  ): Unit[] {
+  ): Promise<Unit[]> {
     const notice = this.d.config.gmail.consumedCodeNotice;
-    if (notice === undefined) return units;
     const nowMilliseconds = Date.parse(this.d.clock.nowIso());
     const holdByMessageId = new Map(
       (this.namedState.load().consumedCodeHolds ?? []).map((hold) => [
@@ -703,16 +776,29 @@ export class ServeInboundMessagesUseCase {
       const precomputedOutcomes: InboundMessageOutcome[] = [];
       const rechecked = unit.recheckedMessageIds ?? new Set<string>();
       for (const message of unit.messages) {
-        const matches = notice.subjectIncludesAny.some((entry) =>
-          message.subject
-            .toLocaleLowerCase()
-            .includes(entry.toLocaleLowerCase()),
-        );
+        const matches =
+          notice?.subjectIncludesAny.some((entry) =>
+            message.subject
+              .toLocaleLowerCase()
+              .includes(entry.toLocaleLowerCase()),
+          ) ?? false;
+        if (
+          !matches &&
+          this.d.config.gmail.dmarcAggregateAllPassSkip &&
+          isDmarcAggregateReportSubject(message.subject)
+        ) {
+          const outcome = await this.dmarcAllPassOutcomeOf(message);
+          if (outcome !== null) {
+            precomputedOutcomes.push(outcome);
+            continue;
+          }
+        }
         if (!matches) {
           messages.push(message);
           continue;
         }
-        const consumedLabelId = gmailLabelIds?.[notice.labelName];
+        const consumedLabelId =
+          notice === undefined ? undefined : gmailLabelIds?.[notice.labelName];
         if (
           consumedLabelId !== undefined &&
           message.labelIds.includes(consumedLabelId)
@@ -721,6 +807,20 @@ export class ServeInboundMessagesUseCase {
             messageKey: `gmail:${message.messageId}`,
             outcome: 'consumedByAgent',
           });
+          continue;
+        }
+        if (
+          this.d.config.gmail.dmarcAggregateAllPassSkip &&
+          isDmarcAggregateReportSubject(message.subject)
+        ) {
+          const outcome = await this.dmarcAllPassOutcomeOf(message);
+          if (outcome !== null) {
+            precomputedOutcomes.push(outcome);
+            continue;
+          }
+        }
+        if (notice === undefined) {
+          messages.push(message);
           continue;
         }
         const dueAtMilliseconds =

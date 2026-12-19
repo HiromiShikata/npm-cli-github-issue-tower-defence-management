@@ -9,6 +9,7 @@ export interface InboundGmailApi {
   listMessageIdsSince(iso: string): Promise<string[]>;
   currentHistoryId(): Promise<string>;
   getMessage(id: string): Promise<GmailMessageResource | null>;
+  getAttachment?: (messageId: string, attachmentId: string) => Promise<Buffer>;
   ensureLabelIds(names: string[]): Promise<Record<string, string>>;
   addLabel(id: string, labelId: string): Promise<void>;
   renewWatch(topic: string): Promise<{ expiresAtIso: string }>;

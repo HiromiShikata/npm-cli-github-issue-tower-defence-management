@@ -4,10 +4,11 @@ export type GmailMessageResource = {
   threadId: string;
   internalDate: string;
   labelIds?: string[];
-  payload?: {
+  payload: {
     headers?: { name: string; value: string }[];
     mimeType?: string;
-    body?: { data?: string };
+    filename?: string;
+    body?: { data?: string; attachmentId?: string; size?: number };
     parts?: GmailMessageResource['payload'][];
   };
 };

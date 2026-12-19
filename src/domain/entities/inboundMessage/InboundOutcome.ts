@@ -11,5 +11,6 @@ export type InboundOutcome =
   | 'ownerReplyTaskRouted'
   | 'ignored'
   | 'consumedByAgent'
+  | 'dmarcAggregateAllPass'
   | 'unjudged'
   | 'failed';

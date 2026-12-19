@@ -4,6 +4,7 @@ export type InboundServeConfig = {
   stallThresholdMinutes: number;
   renewalMarginMinutes: number;
   gmail: {
+    dmarcAggregateAllPassSkip?: boolean;
     consumedCodeNotice?: {
       subjectIncludesAny: string[];
       labelName: string;
@@ -66,6 +67,12 @@ const consumedCodeNotice = (
     waitMinutes: value.waitMinutes,
   };
 };
+const dmarcAggregateAllPassSkip = (r: Record<string, unknown>): boolean => {
+  if (r.dmarcAggregateAllPassSkip === undefined) return false;
+  if (typeof r.dmarcAggregateAllPassSkip !== 'boolean')
+    throw new Error('dmarcAggregateAllPassSkip must be a boolean');
+  return r.dmarcAggregateAllPassSkip;
+};
 const pos = (r: Record<string, unknown>, k: string, p: string): number => {
   if (typeof r[k] !== 'number' || !Number.isInteger(r[k]) || r[k] <= 0)
     throw new Error(`${p}.${k} must be a positive integer`);
@@ -86,7 +93,10 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
     sweepIntervalMinutes: pos(raw, 'sweepIntervalMinutes', 'serve'),
     stallThresholdMinutes: pos(raw, 'stallThresholdMinutes', 'serve'),
     renewalMarginMinutes: pos(raw, 'renewalMarginMinutes', 'serve'),
-    gmail: {
+    gmail: Object.assign(Object.create({ dmarcAggregateAllPassSkip: false }), {
+      ...(gmail.dmarcAggregateAllPassSkip === undefined
+        ? {}
+        : { dmarcAggregateAllPassSkip: dmarcAggregateAllPassSkip(gmail) }),
       ...(consumedCodeNotice(gmail) === undefined
         ? {}
         : { consumedCodeNotice: consumedCodeNotice(gmail) }),
@@ -108,7 +118,7 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
         newTask: str(labels, 'newTask', 'receivedLabelNames'),
         noAction: str(labels, 'noAction', 'receivedLabelNames'),
       },
-    },
+    }),
     chat: {
       mailboxUserName: str(chat, 'mailboxUserName', 'chat'),
       subscriptionName: str(chat, 'subscriptionName', 'chat'),
