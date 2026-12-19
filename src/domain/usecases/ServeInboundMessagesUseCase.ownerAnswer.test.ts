@@ -1,4 +1,5 @@
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
 import type { InboundThreadAnswer } from '../entities/inboundMessage/InboundThreadAnswer';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
@@ -257,6 +258,72 @@ describe('ServeInboundMessagesUseCase owner answer recording', () => {
           ]
         : [],
     );
+    expect(runTriage).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+  });
+});
+
+describe('ServeInboundMessagesUseCase owner answer from Gmail', () => {
+  it('records a Gmail owner-sent message as the thread answer, makes no Gmail label call, and does not triage it', async () => {
+    const ownerSenderIds = ['user@example.com'];
+    const ownerGmail: GmailMessageResource = {
+      id: 'm1',
+      threadId: 't1',
+      internalDate: String(Date.UTC(2026, 11, 13)),
+      labelIds: ['SENT'],
+      payload: {
+        headers: [
+          { name: 'From', value: 'user@example.com' },
+          { name: 'Subject', value: 'reply' },
+        ],
+        mimeType: 'text/plain',
+        body: { data: Buffer.from('answer').toString('base64url') },
+      },
+    };
+    const answers: InboundThreadAnswer[] = [];
+    const runTriage = jest.fn();
+    const createTask = jest.fn();
+    const processMessages = realProcessMessages({
+      ownerSenderIds,
+      answers,
+      runTriage,
+      createTask,
+    });
+    const ensureLabelIds = jest.fn().mockResolvedValue({});
+    const addLabel = jest.fn(async () => undefined);
+    const { deps } = dependencies({
+      processMessages,
+      ownerSenderIds,
+      gmailApi: {
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1'],
+        }),
+        listMessageIdsSince: jest.fn().mockResolvedValue([]),
+        currentHistoryId: jest.fn().mockResolvedValue('h1'),
+        getMessage: jest.fn().mockResolvedValue(ownerGmail),
+        ensureLabelIds,
+        addLabel,
+        renewWatch: jest
+          .fn()
+          .mockResolvedValue({ expiresAtIso: '2026-12-14T00:00:00Z' }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(answers).toEqual([
+      {
+        threadKey: ownerGmail.threadId,
+        answeredAtIso: new Date(Number(ownerGmail.internalDate)).toISOString(),
+      },
+    ]);
+    expect(ensureLabelIds).not.toHaveBeenCalled();
+    expect(addLabel).not.toHaveBeenCalled();
     expect(runTriage).not.toHaveBeenCalled();
     expect(createTask).not.toHaveBeenCalled();
   });
