@@ -190,7 +190,33 @@ export const useConsoleTabData = (
         : createConsoleOfflineStore(indexedDB)),
     [suppliedStore],
   );
-  const [snapshots, setSnapshots] = useState(emptySnapshots);
+  const [stored, setStored] = useState<{
+    pjcode: string | null;
+    snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
+  }>(() => ({ pjcode, snapshots: emptySnapshots() }));
+  const snapshots = useMemo(
+    () => (stored.pjcode === pjcode ? stored.snapshots : emptySnapshots()),
+    [stored, pjcode],
+  );
+  const setSnapshots = useCallback(
+    (
+      update:
+        | Record<ConsoleTabName, ConsoleTabSnapshot | null>
+        | ((
+            current: Record<ConsoleTabName, ConsoleTabSnapshot | null>,
+          ) => Record<ConsoleTabName, ConsoleTabSnapshot | null>),
+    ) => {
+      setStored((current) => {
+        const base =
+          current.pjcode === pjcode ? current.snapshots : emptySnapshots();
+        return {
+          pjcode,
+          snapshots: typeof update === 'function' ? update(base) : update,
+        };
+      });
+    },
+    [pjcode],
+  );
   const [settledTabs, setSettledTabs] = useState(emptySettled);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -213,7 +239,7 @@ export const useConsoleTabData = (
     } finally {
       setIsLoading(false);
     }
-  }, [pjcode, store]);
+  }, [pjcode, setSnapshots, store]);
   useEffect(() => {
     setIsLoading(true);
     void readAll();
@@ -248,7 +274,7 @@ export const useConsoleTabData = (
         setLastRefreshedAt(Date.now());
       }
     },
-    [pjcode, store],
+    [pjcode, setSnapshots, store],
   );
   const snapshotsByProject = pjcode === null ? {} : { [pjcode]: snapshots };
   return {
