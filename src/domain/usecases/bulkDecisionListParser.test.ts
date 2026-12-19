@@ -264,10 +264,107 @@ describe('parseBulkDecisionList', () => {
       ],
     ],
     [
-      'a nested bare URL remains a reference inside the preceding issue block',
+      'a nested bare URL starts the nearest issue entry',
       [
         '  - https://github.com/o/r/issues/1',
         '    - https://github.com/o/r/issues/9',
+        '    - 判断 1: x 割合が最も高い選択肢は `A`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/9',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'x', approvedOptionName: 'A' },
+          ],
+        },
+      ],
+    ],
+    [
+      'a prefixed URL is not an issue line and keeps the preceding attachment',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '    - 関連: https://github.com/o/r/issues/9',
+        '    - 判断 1: x 割合が最も高い選択肢は `A`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'x', approvedOptionName: 'A' },
+          ],
+        },
+      ],
+    ],
+    [
+      'a decision before an issue line is dropped',
+      [
+        '    - 判断 1: before 割合が最も高い選択肢は `A`（60%）です。',
+        '  - https://github.com/o/r/issues/1',
+      ].join('\n'),
+      [],
+    ],
+    [
+      'an issuecomment URL does not provide an attachment',
+      [
+        '  - https://github.com/o/r/issues/5#issuecomment-9',
+        '    - 判断 1: dropped 割合が最も高い選択肢は `A`（60%）です。',
+      ].join('\n'),
+      [],
+    ],
+    [
+      'a deeper issue URL is the nearest preceding issue',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '    - https://github.com/o/r/issues/2',
+        '    - 判断 1: z 割合が最も高い選択肢は `C`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/2',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'z', approvedOptionName: 'C' },
+          ],
+        },
+      ],
+    ],
+    [
+      'a non-issue line does not reset the attachment',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '  - 判断 1: a 割合が最も高い選択肢は `A`（60%）です。',
+        '- 内容',
+        '  - 判断 2: b 割合が最も高い選択肢は `B`（60%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'a', approvedOptionName: 'A' },
+            { decisionNumber: 2, decisionText: 'b', approvedOptionName: 'B' },
+          ],
+        },
+      ],
+    ],
+    [
+      'a markdown-link issue header attaches its decision',
+      [
+        '  - [t](https://github.com/o/r/issues/2)',
+        '    - 判断 1: y 割合が最も高い選択肢は `B`（70%）です。',
+      ].join('\n'),
+      [
+        {
+          issueUrl: 'https://github.com/o/r/issues/2',
+          decisions: [
+            { decisionNumber: 1, decisionText: 'y', approvedOptionName: 'B' },
+          ],
+        },
+      ],
+    ],
+    [
+      'an issuecomment line does not replace a preceding issue',
+      [
+        '  - https://github.com/o/r/issues/1',
+        '    - https://github.com/o/r/issues/5#issuecomment-9',
         '    - 判断 1: x 割合が最も高い選択肢は `A`（60%）です。',
       ].join('\n'),
       [
@@ -342,7 +439,7 @@ describe('parseBulkDecisionList', () => {
       ],
     ],
     [
-      'a shallower non-issue bullet closes the issue block',
+      'a shallower non-issue bullet does not close the issue attachment',
       [
         '  - https://github.com/o/r/issues/1',
         '  - 判断 1: a 割合が最も高い選択肢は `A`（60%）です。',
@@ -354,12 +451,13 @@ describe('parseBulkDecisionList', () => {
           issueUrl: 'https://github.com/o/r/issues/1',
           decisions: [
             { decisionNumber: 1, decisionText: 'a', approvedOptionName: 'A' },
+            { decisionNumber: 2, decisionText: 'b', approvedOptionName: 'B' },
           ],
         },
       ],
     ],
     [
-      'an issuecomment URL after a closed block does not attach a decision',
+      'an issuecomment URL after a non-issue line keeps the attachment',
       [
         '  - https://github.com/o/r/issues/1',
         '  - 判断 1: a 割合が最も高い選択肢は `A`（60%）です。',
@@ -372,6 +470,7 @@ describe('parseBulkDecisionList', () => {
           issueUrl: 'https://github.com/o/r/issues/1',
           decisions: [
             { decisionNumber: 1, decisionText: 'a', approvedOptionName: 'A' },
+            { decisionNumber: 2, decisionText: 'b', approvedOptionName: 'B' },
           ],
         },
       ],
@@ -431,39 +530,36 @@ type OracleDecision = {
 const scanRegressionFixture = (
   body: string,
 ): { decisions: OracleDecision[] } => {
-  const issueUrlPattern =
-    /(https:\/\/github\.com\/example-owner\/example-repo\/issues\/\d+)(?![\d#])/;
+  const issueUrlPattern = 'https://github\\.com/[^/\\s]+/[^/\\s]+/issues/\\d+';
   const issueLinePattern = new RegExp(
-    `^\\s*(?:- )?(?:\\[[^\\]]+\\]\\()?(${issueUrlPattern.source})(?:\\))?\\s*$`,
+    `^(\\s*)- (?:(${issueUrlPattern})|\\[[^\\]]+\\]\\((${issueUrlPattern})\\))$`,
   );
   const oneLineDecisionPattern =
     /^\s+- 判断 (\d+): (.*?)\s*割合が最も高い選択肢は `([^`]+)`（(\d+)%）/;
   const decisionPattern = /^\s+- 判断 (\d+): (.*)$/;
   const choicePattern = /^\s+- 最も割合の高い選択肢: `([^`]+)`（(\d+)%）/;
-  let currentIssue:
-    | {
-        issueUrl: string;
-        indentation: number;
-        lineIndex: number;
-      }
-    | undefined;
+  const precedingIssues: Array<{ issueUrl: string; indentation: number }> = [];
   const lines = body.split('\n');
   const decisions: OracleDecision[] = [];
 
+  const findAttachedIssue = (decisionIndentation: number) => {
+    for (let index = precedingIssues.length - 1; index >= 0; index -= 1) {
+      const issue = precedingIssues[index];
+      if (issue.indentation <= decisionIndentation) {
+        return issue;
+      }
+    }
+    return undefined;
+  };
+
   for (const [lineIndex, line] of lines.entries()) {
     const indentation = line.search(/\S/);
-    if (
-      indentation >= 0 &&
-      currentIssue !== undefined &&
-      indentation < currentIssue.indentation
-    ) {
-      currentIssue = undefined;
-    }
     const oneLineMatch = oneLineDecisionPattern.exec(line);
     if (oneLineMatch !== null) {
-      if (currentIssue !== undefined) {
+      const issue = findAttachedIssue(indentation);
+      if (issue !== undefined) {
         decisions.push({
-          issueUrl: currentIssue.issueUrl,
+          issueUrl: issue.issueUrl,
           decisionNumber: Number(oneLineMatch[1]),
           decisionText: oneLineMatch[2],
           approvedOptionName: oneLineMatch[3],
@@ -476,9 +572,10 @@ const scanRegressionFixture = (
     const decisionMatch = decisionPattern.exec(line);
     const choiceMatch = choicePattern.exec(lines[lineIndex + 1] ?? '');
     if (decisionMatch !== null && choiceMatch !== null) {
-      if (currentIssue !== undefined) {
+      const issue = findAttachedIssue(indentation);
+      if (issue !== undefined) {
         decisions.push({
-          issueUrl: currentIssue.issueUrl,
+          issueUrl: issue.issueUrl,
           decisionNumber: Number(decisionMatch[1]),
           decisionText: decisionMatch[2],
           approvedOptionName: choiceMatch[1],
@@ -486,18 +583,18 @@ const scanRegressionFixture = (
           sourceLine: lines[lineIndex + 1],
         });
       }
+      continue;
     }
     const issueMatch = issueLinePattern.exec(line);
-    if (
-      issueMatch !== null &&
-      !line.includes('#issuecomment-') &&
-      (currentIssue === undefined || indentation <= currentIssue.indentation)
-    ) {
-      currentIssue = {
-        issueUrl: issueMatch[1],
-        indentation,
-        lineIndex,
-      };
+    if (issueMatch !== null) {
+      const issueUrl = issueMatch[2] ?? issueMatch[3];
+      if (issueUrl === undefined) {
+        continue;
+      }
+      precedingIssues.push({
+        issueUrl,
+        indentation: issueMatch[1].length,
+      });
     }
   }
   return { decisions };
