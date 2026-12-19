@@ -11,12 +11,15 @@ export type QueuedWriteRoute =
 const expectedStatusNameStorage = new AsyncLocalStorage<string | null>();
 
 export const runWithExpectedStatusName = <T>(
-  statusName: string,
+  statusName: string | null,
   task: () => Promise<T>,
 ): Promise<T> => expectedStatusNameStorage.run(statusName, task);
 
 export const currentExpectedStatusName = (): string | null =>
   expectedStatusNameStorage.getStore() ?? null;
+
+export const hasExpectedStatusNameContext = (): boolean =>
+  expectedStatusNameStorage.getStore() !== undefined;
 
 export const createLiveStatusReplayGuard =
   (params: {
@@ -25,20 +28,22 @@ export const createLiveStatusReplayGuard =
   }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
     if (item.method !== 'updateStatus') return true;
-    if (
-      item.expectedStatusName === null ||
-      item.expectedStatusName === undefined
-    ) {
+    if (!Object.prototype.hasOwnProperty.call(item, 'expectedStatusName')) {
       params.log(
         `[console-write-queue] id=${item.id} issue=${item.tokenKey} skipped unrecorded expected status`,
       );
       return false;
     }
     const liveStatusName = await params.readLiveStatusName(item.tokenKey);
-    if (liveStatusName?.toLowerCase() === item.expectedStatusName.toLowerCase())
+    const expectedStatusName = item.expectedStatusName;
+    if (expectedStatusName === null && liveStatusName === null) return true;
+    if (
+      typeof expectedStatusName === 'string' &&
+      liveStatusName?.toLowerCase() === expectedStatusName.toLowerCase()
+    )
       return true;
     params.log(
-      `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${item.expectedStatusName} liveStatus=${liveStatusName} skipped`,
+      `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${expectedStatusName} liveStatus=${liveStatusName} skipped`,
     );
     return false;
   };
