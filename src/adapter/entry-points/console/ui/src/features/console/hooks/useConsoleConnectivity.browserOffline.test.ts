@@ -22,9 +22,7 @@ it.each([
     name: 'online console receives the browser offline event',
     run: (): void => {
       const onOnline = jest.fn();
-      const probeOnline = jest.fn(
-        () => new Promise<void>(() => undefined),
-      );
+      const probeOnline = jest.fn(() => new Promise<void>(() => undefined));
       const { result } = renderHook(() =>
         useConsoleConnectivity({ probeOnline, onOnline }),
       );
@@ -44,9 +42,7 @@ it.each([
     name: 'offline console ignores a repeated browser offline event',
     run: (): void => {
       const onOnline = jest.fn();
-      const probeOnline = jest.fn(
-        () => new Promise<void>(() => undefined),
-      );
+      const probeOnline = jest.fn(() => new Promise<void>(() => undefined));
       const { result } = renderHook(() =>
         useConsoleConnectivity({ probeOnline, onOnline }),
       );
