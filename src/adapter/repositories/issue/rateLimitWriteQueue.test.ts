@@ -246,6 +246,35 @@ describe('resendQueuedRateLimitWrites', () => {
     ]);
   });
 
+  it('skips entries rejected by shouldSend and continues with the next entry', async () => {
+    const first = queuedWrite({ id: 'first', method: 'updateStatus' });
+    const second = queuedWrite({ id: 'second', method: 'createComment' });
+    const queue = inMemoryQueue([first, second]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const createComment = jest.fn<Promise<void>, unknown[]>();
+    const log: string[] = [];
+
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus, createComment }),
+      now: () => NOW,
+      log: (line) => log.push(line),
+      shouldSend: jest
+        .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true),
+    });
+
+    expect(queue.list()).toEqual([]);
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(result).toEqual({ sent: 1, failed: 0, waitingUntil: null });
+    expect(log).toEqual([
+      expect.stringMatching(new RegExp(`${first.id}.*skipped`)),
+      expect.stringMatching(new RegExp(`${second.id}.*success`)),
+    ]);
+  });
+
   it('updates a rate-limit reset in place and stops without incrementing attempts', async () => {
     const queue = inMemoryQueue([
       queuedWrite({ id: 'first', rateLimitResetAt: null }),
