@@ -1,8 +1,49 @@
 import {
   createQueuedWriteTargetResolver,
+  createLiveStatusReplayGuard,
   resolveQueuedWriteMethods,
   routeQueuedWriteTokenKey,
 } from './consoleRateLimitWriteRouting';
+import {
+  resendQueuedRateLimitWrites,
+  type RateLimitQueuedWrite,
+  type RateLimitWriteQueue,
+} from '../../repositories/issue/rateLimitWriteQueue';
+
+const queuedWrite = (
+  overrides: Partial<RateLimitQueuedWrite> = {},
+): RateLimitQueuedWrite => ({
+  id: 'write-1',
+  tokenKey: 'https://github.com/acme/portal/issues/1',
+  method: 'postComment',
+  args: ['issue-1', 'body'],
+  enqueuedAt: '2026-10-25T00:00:00.000Z',
+  rateLimitResetAt: null,
+  resendAttempts: 0,
+  ...overrides,
+});
+
+const inMemoryQueue = (
+  items: RateLimitQueuedWrite[] = [],
+): RateLimitWriteQueue => {
+  const stored = [...items];
+  return {
+    append: (item) => stored.push(item),
+    list: () => [...stored],
+    update: (item) => {
+      const index = stored.findIndex((storedItem) => storedItem.id === item.id);
+      if (index >= 0) stored[index] = item;
+    },
+    remove: (id) => {
+      const index = stored.findIndex((item) => item.id === id);
+      if (index >= 0) stored.splice(index, 1);
+    },
+    deadLetter: (id) => {
+      const index = stored.findIndex((item) => item.id === id);
+      if (index >= 0) stored.splice(index, 1);
+    },
+  };
+};
 
 describe('routeQueuedWriteTokenKey', () => {
   it('routes realistic queued-write token keys', () => {
@@ -32,6 +73,108 @@ describe('routeQueuedWriteTokenKey', () => {
     expect(
       cases.map(({ tokenKey }) => routeQueuedWriteTokenKey(tokenKey)),
     ).toEqual(cases.map(({ expected }) => expected));
+  });
+});
+
+describe('createLiveStatusReplayGuard', () => {
+  it('allows only updateStatus entries whose live status is not Preparation', async () => {
+    const cases: Array<{
+      method: string;
+      liveStatusName: string | null;
+      expected: boolean;
+      expectedReadCalls: number;
+    }> = [
+      {
+        method: 'updateStatus',
+        liveStatusName: 'Preparation',
+        expected: false,
+        expectedReadCalls: 1,
+      },
+      {
+        method: 'updateStatus',
+        liveStatusName: 'In Progress',
+        expected: true,
+        expectedReadCalls: 1,
+      },
+      {
+        method: 'updateStatus',
+        liveStatusName: null,
+        expected: true,
+        expectedReadCalls: 1,
+      },
+      {
+        method: 'createComment',
+        liveStatusName: 'Preparation',
+        expected: true,
+        expectedReadCalls: 0,
+      },
+      {
+        method: 'closeIssueByUrl',
+        liveStatusName: 'Preparation',
+        expected: true,
+        expectedReadCalls: 0,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const readLiveStatusName = jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue(testCase.liveStatusName);
+      const guard = createLiveStatusReplayGuard({
+        readLiveStatusName,
+        preparationStatusName: 'Preparation',
+      });
+
+      await expect(
+        guard(queuedWrite({ method: testCase.method })),
+      ).resolves.toBe(testCase.expected);
+      expect(readLiveStatusName).toHaveBeenCalledTimes(
+        testCase.expectedReadCalls,
+      );
+    }
+  });
+
+  it('propagates the exact live-status read error', async () => {
+    const error = new Error('status read failed');
+    const readLiveStatusName = jest
+      .fn<Promise<string | null>, [string]>()
+      .mockRejectedValue(error);
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName,
+      preparationStatusName: 'Preparation',
+    });
+
+    await expect(guard(queuedWrite({ method: 'updateStatus' }))).rejects.toBe(
+      error,
+    );
+  });
+
+  it('skips a replayed status write while sending other queued writes', async () => {
+    const queue = inMemoryQueue([
+      queuedWrite({ id: 'status', method: 'updateStatus' }),
+      queuedWrite({ id: 'comment', method: 'createComment' }),
+    ]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const createComment = jest.fn<Promise<void>, unknown[]>();
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName: jest.fn<Promise<string | null>, [string]>(() =>
+        Promise.resolve('Preparation'),
+      ),
+      preparationStatusName: 'Preparation',
+    });
+
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus, createComment }),
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+      shouldSend: guard,
+    });
+
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+    expect(result).toEqual({ sent: 1, failed: 0, waitingUntil: null });
   });
 });
 
