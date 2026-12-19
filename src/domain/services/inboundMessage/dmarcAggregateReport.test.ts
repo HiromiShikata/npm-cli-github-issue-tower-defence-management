@@ -111,6 +111,28 @@ describe('extractDmarcReportXml', () => {
     if (result.kind === 'error')
       expect(result.reason).toEqual(expect.any(String));
   });
+
+  it.each([
+    {
+      name: 'gzip exceeding the decompressed size limit',
+      filename: 'report.xml.gz',
+      bytes: gzipSync(Buffer.alloc(16 * 1024 * 1024 + 1)),
+    },
+    {
+      name: 'deflated ZIP exceeding the decompressed size limit',
+      filename: 'report.zip',
+      bytes: zipEntry(
+        'nested/report.xml',
+        Buffer.alloc(16 * 1024 * 1024 + 1),
+        8,
+      ),
+    },
+  ])('$name returns an extraction error', ({ filename, bytes }) => {
+    expect(extractDmarcReportXml(filename, bytes)).toEqual({
+      kind: 'error',
+      reason: 'decompressedSizeLimitExceeded',
+    });
+  });
 });
 
 describe('classifyDmarcAggregateXml', () => {
@@ -167,5 +189,43 @@ describe('classifyDmarcAggregateXml', () => {
       return;
     }
     expect(result).toEqual(expected);
+  });
+
+  it.each([
+    { name: 'XML declaration', prefix: '<?xml version="1.0"?>' },
+    { name: 'leading whitespace and comment', prefix: ' \n<!-- comment -->\n' },
+  ])('$name is accepted before the feedback root', ({ prefix }) => {
+    expect(
+      classifyDmarcAggregateXml(
+        `${prefix}${xmlDocument(record('pass', 'fail'))}`,
+      ),
+    ).toEqual({ kind: 'allPass' });
+    expect(
+      classifyDmarcAggregateXml(
+        `${prefix}${xmlDocument(record('fail', 'fail'))}`,
+      ),
+    ).toEqual({ kind: 'notAllPass' });
+  });
+
+  it.each([
+    {
+      name: 'a record without policy evaluated values',
+      xml: '<feedback><report_metadata /><record><row /></record><record><row><policy_evaluated><dkim>pass</dkim><spf>pass</spf></policy_evaluated></row></record></feedback>',
+      expected: 'unparseable',
+    },
+    {
+      name: 'two records that both pass',
+      xml: '<feedback><report_metadata /><record><row><policy_evaluated><dkim>pass</dkim><spf>fail</spf></policy_evaluated></row></record><record><row><policy_evaluated><dkim>fail</dkim><spf>pass</spf></policy_evaluated></row></record></feedback>',
+      expected: { kind: 'allPass' },
+    },
+    {
+      name: 'one record failing both protocols',
+      xml: '<feedback><report_metadata /><record><row><policy_evaluated><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row></record></feedback>',
+      expected: { kind: 'notAllPass' },
+    },
+  ])('$name is classified per record', ({ xml, expected }) => {
+    const result = classifyDmarcAggregateXml(xml);
+    if (expected === 'unparseable') expect(result.kind).toBe(expected);
+    else expect(result).toEqual(expected);
   });
 });

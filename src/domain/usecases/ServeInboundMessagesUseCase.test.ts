@@ -249,6 +249,20 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
 };
 
 describe('ServeInboundMessagesUseCase', () => {
+  it('passes through empty Gmail units with skipped acknowledgements when DMARC skipping is off', async () => {
+    const { deps } = dependencies();
+    const unit = {
+      ackIds: ['skipped-ack'],
+      publishTimeIso: '2026-12-13T00:00:00Z',
+      messages: [],
+    };
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    const prepared = await useCase.prepareGmailUnits([unit], null);
+    expect(prepared).toBeInstanceOf(Array);
+    expect(prepared[0]).toBe(unit);
+    expect(prepared[0].ackIds).toEqual(['skipped-ack']);
+  });
+
   it('skips an all-pass DMARC aggregate report and applies the no-action label', async () => {
     const { deps, processMessages, logs, labels } = dependencies({
       config: dmarcConfig(true),
