@@ -57,7 +57,8 @@ type Fakes = {
   triage: jest.Mock;
   search: jest.Mock;
   recordingSearch: jest.Mock;
-  sentRecordSearch: jest.Mock;
+  sentMessageSearch: jest.Mock;
+  sentMessageIdsOfThread: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock;
   findTaskByExactTitleUpdatedSince: jest.Mock;
@@ -75,7 +76,8 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
     })),
     search: jest.fn(async () => []),
     recordingSearch: jest.fn(async () => []),
-    sentRecordSearch: jest.fn(async () => []),
+    sentMessageSearch: jest.fn(async () => []),
+    sentMessageIdsOfThread: jest.fn(async () => []),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
       issueUrl: 'https://github.com/o/r/issues/9',
@@ -95,7 +97,7 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
-    searchOpenTasksWithSentRecordInConversation: fakes.sentRecordSearch,
+    searchOpenTasksMentioningSentMessages: fakes.sentMessageSearch,
     findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
@@ -108,6 +110,7 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     triageRepository,
     taskRepository,
     processedStateRepository,
+    sentMessageIdsOfThread: fakes.sentMessageIdsOfThread,
     ...(clock === undefined ? {} : { clock }),
   });
 };
@@ -291,7 +294,8 @@ describe('ProcessInboundMessagesUseCase', () => {
     let shouldFail = true;
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
-      sentRecordSearch: jest.fn(async () => sentRecordTasks),
+      sentMessageSearch: jest.fn(async () => sentRecordTasks),
+      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -391,7 +395,8 @@ describe('ProcessInboundMessagesUseCase', () => {
     const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
-      sentRecordSearch: jest.fn(async () => sentRecordTasks),
+      sentMessageSearch: jest.fn(async () => sentRecordTasks),
+      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -800,7 +805,8 @@ describe('ProcessInboundMessagesUseCase', () => {
     };
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
-      sentRecordSearch: jest.fn(async () => [sentRecordTask]),
+      sentMessageSearch: jest.fn(async () => [sentRecordTask]),
+      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -819,9 +825,9 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     const result = await run(fakes, [inboundMessage]);
 
-    expect(fakes.sentRecordSearch).toHaveBeenCalledWith(
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
       project.taskRepository,
-      conversationId,
+      ['S1'],
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
@@ -860,7 +866,8 @@ describe('ProcessInboundMessagesUseCase', () => {
     ];
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
-      sentRecordSearch: jest.fn(async () => sentRecordTasks),
+      sentMessageSearch: jest.fn(async () => sentRecordTasks),
+      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -924,7 +931,8 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('does not comment sent-record tasks when reserving a new task is rate limited', async () => {
     const fakes = fakesWith({
-      sentRecordSearch: jest.fn(async () => [taskA]),
+      sentMessageSearch: jest.fn(async () => [taskA]),
+      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -961,7 +969,8 @@ describe('ProcessInboundMessagesUseCase', () => {
       search: jest.fn(async (_repo: string, text: string) =>
         text === 'sender@example.com' ? [taskA] : [],
       ),
-      sentRecordSearch: jest.fn(async () => [taskA]),
+      sentMessageSearch: jest.fn(async () => [taskA]),
+      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -986,10 +995,40 @@ describe('ProcessInboundMessagesUseCase', () => {
     );
   });
 
+  it('searches sent-record tasks using the sent message ids of the thread', async () => {
+    const sentMessageSearch = jest.fn(async () => [taskB]);
+    const sentMessageIdsOfThread = jest.fn(async () => ['S1']);
+    const fakes = fakesWith({
+      sentMessageSearch,
+      sentMessageIdsOfThread,
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    await run(fakes, [message('m1')]);
+
+    expect(sentMessageIdsOfThread).toHaveBeenCalledWith('thread-m1');
+    expect(sentMessageSearch).toHaveBeenCalledWith(project.taskRepository, [
+      'S1',
+    ]);
+  });
+
   it('keeps the body-line match behavior when no sent-record task is found', async () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
-      sentRecordSearch: jest.fn(async () => []),
+      sentMessageSearch: jest.fn(async () => []),
+      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
