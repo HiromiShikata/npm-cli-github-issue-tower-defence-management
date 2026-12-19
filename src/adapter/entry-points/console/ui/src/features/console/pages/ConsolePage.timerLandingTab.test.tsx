@@ -101,6 +101,46 @@ const createHarness = (
   heldListResponse: HeldListResponse | null = null,
 ): jest.Mock =>
   jest.fn(async (url: string, init?: { method?: string }) => {
+    const syncMatch = url.match(/\/projects\/([^/]+)\/sync\.json/);
+    if (syncMatch !== null) {
+      const [, pjcode] = syncMatch;
+      const projectTabs = projectTabItems[pjcode] ?? {};
+      const lists = Object.fromEntries(
+        Object.entries(projectTabs).map(([tab, items]) => [
+          tab,
+          listPayload(pjcode, tab, items),
+        ]),
+      );
+      const details = Object.entries(projectTabs).flatMap(([tab, items]) =>
+        items.map((item) => ({
+          projectItemId: item.projectItemId,
+          url: `https://github.com/o/r/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
+          isPr: tab === 'prs',
+          body: '# body',
+          commentCount: 0,
+          lastCommentId: null,
+          lastCommentUpdatedAt: null,
+          comments: [],
+          commentsComplete: true,
+          relatedOpenPullRequestUrls: [],
+        })),
+      );
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          schemaVersion: 1,
+          pjcode,
+          syncedAt: snapshotGeneratedAt,
+          lists,
+          details,
+          completeness: {
+            itemCount: details.length,
+            commentsCompleteCount: details.length,
+          },
+        }),
+      };
+    }
     const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
       const [, pjcode, tab] = listMatch;
@@ -153,6 +193,7 @@ const renderTimerModeConsoleAndSwitchProject = async (
     actionableCounts,
     heldListResponse,
   ) as unknown as typeof fetch;
+  await seedConsoleOfflineStore(projectTabItems);
   const pushStateSpy = jest.spyOn(window.history, 'pushState');
   jest.useFakeTimers({ now: 0 });
   const view = render(<ConsolePage />);
@@ -181,6 +222,44 @@ const resetConsoleOfflineStore = async (): Promise<void> => {
       lists: {},
       details: [],
       completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+const seedConsoleOfflineStore = async (
+  projectTabItems: ProjectTabItems,
+): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const [pjcode, projectTabs] of Object.entries(projectTabItems)) {
+    const details = Object.entries(projectTabs).flatMap(([tab, items]) =>
+      items.map((item) => ({
+        projectItemId: item.projectItemId,
+        url: `https://github.com/o/r/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
+        isPr: tab === 'prs',
+        body: '# body',
+        commentCount: 0,
+        lastCommentId: null,
+        lastCommentUpdatedAt: null,
+        comments: [],
+        commentsComplete: true,
+        relatedOpenPullRequestUrls: [],
+      })),
+    );
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: snapshotGeneratedAt,
+      lists: Object.fromEntries(
+        Object.entries(projectTabs).map(([tab, items]) => [
+          tab,
+          listPayload(pjcode, tab, items),
+        ]),
+      ),
+      details,
+      completeness: {
+        itemCount: details.length,
+        commentsCompleteCount: details.length,
+      },
     });
   }
 };
@@ -359,6 +438,12 @@ test('with timer mode off, a tab whose fresh snapshot has no pending items stays
       awaitingOwnerCounts: { acme: 0, beta: 1 },
     },
   ) as unknown as typeof fetch;
+  await seedConsoleOfflineStore({
+    beta: {
+      'todo-by-human': [betaTodoByHumanItem],
+      prs: [betaAwaitingOwnerItem],
+    },
+  });
   const view = render(<ConsolePage />);
   await waitFor(() => {
     expect(view.getByText('Awaiting Owner')).toBeInTheDocument();
