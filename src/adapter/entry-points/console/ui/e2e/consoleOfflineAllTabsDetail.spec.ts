@@ -371,7 +371,7 @@ test.describe('console shows every tab item detail from the device store while o
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     const storyRow = page.locator('.console-story-list-row').filter({
       has: page.locator('.console-story-name-toggle', {
-        hasText: 'TDPM Console port',
+        hasText: 'Publish product documentation site',
       }),
     });
     await storyRow.getByRole('button', { name: 'Show tasks' }).click();
