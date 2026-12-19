@@ -2,6 +2,7 @@ import {
   createConsoleApiClient,
   hasLocalItemDetailCopy,
   hasLocalItemEssentialsCopy,
+  readLocalItemMarkdownSources,
 } from './consoleApi';
 import {
   createItemDetailPrefetcher,
@@ -62,6 +63,10 @@ const tick = (): Promise<void> =>
 
 const openPage = (
   device: ReturnType<typeof createDeviceStorage>,
+  options: {
+    failBodyWith?: number;
+    onMarkdownFetched?: (itemUrl: string, sources: string[]) => void;
+  } = {},
 ): { prefetcher: ItemDetailPrefetcher; requested: string[] } => {
   const requested: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -69,6 +74,13 @@ const openPage = (
     requested.push(url);
     if (url.startsWith('/api/issuetitle')) {
       return new Promise<never>(() => undefined);
+    }
+    if (url.startsWith('/api/itembody') && options.failBodyWith !== undefined) {
+      return {
+        ok: false,
+        status: options.failBodyWith,
+        json: async () => ({ error: 'failed' }),
+      } as unknown as Response;
     }
     return new FakeResponse(
       url.startsWith('/api/comments') ? '{"comments":[]}' : '{"body":"b"}',
@@ -81,6 +93,9 @@ const openPage = (
     hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
     concurrency: 4,
     onNetworkFailure: () => undefined,
+    onMarkdownFetched: options.onMarkdownFetched,
+    readLocalMarkdownSources: (target) =>
+      readLocalItemMarkdownSources(target.url),
   });
   return { prefetcher, requested };
 };
@@ -115,6 +130,50 @@ describe('item detail prefetch when the remainder stage never completes', () => 
       writable: true,
     });
     Reflect.deleteProperty(globalThis as Record<string, unknown>, 'caches');
+  });
+
+  it('does not store the signature of an item whose body request failed', async () => {
+    const first = openPage(device, { failBodyWith: 500 });
+    await first.prefetcher.enqueue(
+      itemDetailTargetsFromListPayload(
+        listPayload({ 1: '2026-12-18T00:00:00Z' }),
+        null,
+      ),
+    );
+    for (let index = 0; index < 100; index += 1) await tick();
+    first.prefetcher.flush();
+
+    expect(Object.keys(device.signatureStore.load())).toEqual([]);
+  });
+
+  it('redelivers the stored body and comments of an item whose remaining signature changed', async () => {
+    const first = openPage(device);
+    await first.prefetcher.enqueue(
+      itemDetailTargetsFromListPayload(
+        listPayload({ 1: '2026-12-18T00:00:00Z' }),
+        null,
+      ),
+    );
+    for (let index = 0; index < 100; index += 1) await tick();
+    first.prefetcher.flush();
+
+    const delivered: { url: string; sources: string[] }[] = [];
+    const second = openPage(device, {
+      onMarkdownFetched: (url, sources) => delivered.push({ url, sources }),
+    });
+    await second.prefetcher.enqueue(
+      itemDetailTargetsFromListPayload(
+        listPayload({ 1: '2026-12-19T02:00:00Z' }),
+        null,
+      ),
+    );
+    for (let index = 0; index < 100; index += 1) await tick();
+
+    expect(
+      delivered.filter(
+        (entry) => entry.url === 'https://github.com/o/r/issues/1',
+      ),
+    ).toEqual([{ url: 'https://github.com/o/r/issues/1', sources: ['b'] }]);
   });
 
   it('keeps stored bodies and comments of unchanged items across a hidden page and a reload', async () => {

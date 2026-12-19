@@ -551,7 +551,7 @@ export const pauseConsoleItemDetailPrefetch = (): void => {
   sharedPrefetcher.pause();
 };
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const flushWhenHidden = (): void => {
     if (document.visibilityState === 'hidden') sharedPrefetcher.flush();
   };
