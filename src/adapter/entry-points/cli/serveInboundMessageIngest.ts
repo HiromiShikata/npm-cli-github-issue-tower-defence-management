@@ -322,6 +322,7 @@ export const serveInboundMessageIngest = async (
     recordIngestResult: adapters.recordIngestResult,
     pendingIngestRecordRepository: adapters.pendingIngestRecordRepository,
     triageAvailability: () => tokenListJsonPath !== null,
+    ownerSenderIds: adapters.ownerSenderIds ?? [],
   });
   const sleep =
     adapters.sleep ??

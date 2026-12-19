@@ -11,6 +11,7 @@ export type InboundMessage = {
   body: string;
   labelIds: string[];
   isSentByMailbox: boolean;
+  directMessageSpaceName?: string;
 };
 
 export type CandidateTask = {
