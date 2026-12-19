@@ -16,7 +16,6 @@ import { Response as UndiciResponse } from 'undici';
 
 import {
   CONSOLE_IMAGE_CACHE_NAME,
-  hasStoredImageCopy,
   storedImageCacheKeyOf,
 } from './consoleImagePrefetch';
 import { buildImageProxyUrl } from './imageProxy';
@@ -44,6 +43,19 @@ const installFakeCaches = (
   (globalThis as GlobalWithMessaging).caches = { open };
   return { open, match };
 };
+
+const loadFreshHasStoredImageCopy =
+  (): typeof import('./consoleImagePrefetch').hasStoredImageCopy => {
+    let loaded:
+      typeof import('./consoleImagePrefetch').hasStoredImageCopy | undefined;
+    jest.isolateModules(() => {
+      loaded = jest.requireActual<typeof import('./consoleImagePrefetch')>(
+        './consoleImagePrefetch',
+      ).hasStoredImageCopy;
+    });
+    if (loaded === undefined) throw new Error('module did not load');
+    return loaded;
+  };
 
 describe('hasStoredImageCopy', () => {
   afterEach(() => {
@@ -73,7 +85,7 @@ describe('hasStoredImageCopy', () => {
     },
   ])('returns $expected for $name', async ({ stored, expected }) => {
     const fake = installFakeCaches(new Set(stored));
-    const result = await hasStoredImageCopy(
+    const result = await loadFreshHasStoredImageCopy()(
       buildImageProxyUrl(IMAGE_URL, ITEM_URL),
     );
     expect(result).toBe(expected);
@@ -82,7 +94,7 @@ describe('hasStoredImageCopy', () => {
 
   it('does not look up the cache for an item that is not a GitHub issue or pull request', async () => {
     const fake = installFakeCaches(new Set());
-    const result = await hasStoredImageCopy(
+    const result = await loadFreshHasStoredImageCopy()(
       buildImageProxyUrl(IMAGE_URL, 'https://example.com/Acme/Repo/issues/7'),
     );
     expect(result).toBe(false);
@@ -94,7 +106,7 @@ describe('hasStoredImageCopy', () => {
     (globalThis as GlobalWithMessaging).caches = {
       open: jest.fn(() => Promise.reject(new Error('storage unavailable'))),
     };
-    const result = await hasStoredImageCopy(
+    const result = await loadFreshHasStoredImageCopy()(
       buildImageProxyUrl(IMAGE_URL, ITEM_URL),
     );
     expect(result).toBe(false);
@@ -103,7 +115,9 @@ describe('hasStoredImageCopy', () => {
 
   it('returns false when the Cache API is not available', async () => {
     expect(
-      await hasStoredImageCopy(buildImageProxyUrl(IMAGE_URL, ITEM_URL)),
+      await loadFreshHasStoredImageCopy()(
+        buildImageProxyUrl(IMAGE_URL, ITEM_URL),
+      ),
     ).toBe(false);
   });
 });

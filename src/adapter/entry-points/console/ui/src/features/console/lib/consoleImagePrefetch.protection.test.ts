@@ -111,6 +111,7 @@ describe('createImagePrefetcher image protection', () => {
   ])(
     'reports again after $name',
     async ({ enqueuedItemUrl, expectedCallCount, expectedLastUrls }) => {
+      jest.useFakeTimers();
       const protectImages = jest.fn();
       const prefetcher = createImagePrefetcher({
         concurrency: 1,
@@ -122,7 +123,8 @@ describe('createImagePrefetcher image protection', () => {
       prefetcher.protectItems(['item-a']);
 
       prefetcher.enqueue(enqueuedItemUrl, [markdownOf('late')]);
-      await settle();
+      await jest.advanceTimersByTimeAsync(10000);
+      jest.useRealTimers();
 
       expect(protectImages).toHaveBeenCalledTimes(expectedCallCount);
       expect(

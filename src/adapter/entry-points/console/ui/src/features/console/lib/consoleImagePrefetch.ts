@@ -1,6 +1,9 @@
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import type { ConsoleTabName } from '../logic/types';
-import { sendConsoleImageProtectionToServiceWorker } from './consoleImageProtection';
+import {
+  sendConsoleImageProtectionAdditionToServiceWorker,
+  sendConsoleImageProtectionToServiceWorker,
+} from './consoleImageProtection';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -14,6 +17,14 @@ const destinationSuffixBeforeCloseParenthesisPattern =
   /[ \t]*(?:\r?\n[ \t]*)?(?:(?:"(?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^"\\\n]|\n(?![ \t\r]*\n))*"|'(?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^'\\\n]|\n(?![ \t\r]*\n))*'|\((?:\\[!-/:-@[-`{-~]|\\(?![!-/:-@[-`{-~])|[^()\\\n]|\n(?![ \t\r]*\n))*\))[ \t]*(?:\r?\n[ \t]*)?)?/y;
 const htmlImageSourcePattern =
   /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+const PROTECTED_IMAGES_REPORT_DEBOUNCE_MS = 1500;
+const PROTECTED_IMAGES_REPORT_MAX_WAIT_MS = 3000;
+
+const sameSet = (left: Set<string>, right: Set<string>): boolean => {
+  if (left.size !== right.size) return false;
+  for (const value of left) if (!right.has(value)) return false;
+  return true;
+};
 
 const isWhitespaceCharacter = (character: string): boolean => {
   const code = character.charCodeAt(0);
@@ -613,6 +624,10 @@ export const createImagePrefetcher = (options: {
     proxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
   ) => void;
+  protectAddedImages?: (
+    addedProxyUrls: string[],
+    boardGroups?: BoardImageProtectionGroup[],
+  ) => void;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
@@ -637,7 +652,10 @@ export const createImagePrefetcher = (options: {
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
   let boardGroups: BoardImageGroup[] | undefined;
-  let proxyUrlsByBoardKey = new Map<string, Set<string>>();
+  let lastPostedProxyUrls: Set<string> | undefined;
+  let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
+  let protectedImagesReportTimer: ReturnType<typeof setTimeout> | undefined;
+  let protectedImagesReportMaxTimer: ReturnType<typeof setTimeout> | undefined;
   const backgroundBoardItemUrls = new Map<string, string[]>();
   const isBackgroundItemUrl = (itemUrl: string): boolean =>
     Array.from(backgroundBoardItemUrls.values()).some((itemUrls) =>
@@ -658,6 +676,7 @@ export const createImagePrefetcher = (options: {
     }));
   };
   const imageSrcsByItemUrl = new Map<string, Set<string>>();
+  const proxyUrlsByItemUrl = new Map<string, Map<string, string>>();
   const gate = options.gate;
   const running = new Set<{
     item: (typeof queue)[number];
@@ -780,30 +799,68 @@ export const createImagePrefetcher = (options: {
   const proxyUrlsOf = (itemUrls: Iterable<string>): Set<string> => {
     const proxyUrls = new Set<string>();
     for (const itemUrl of itemUrls) {
-      imageSrcsByItemUrl.get(itemUrl)?.forEach((src) => {
-        proxyUrls.add(options.buildProxyUrl(src, itemUrl));
+      const imageSrcs = imageSrcsByItemUrl.get(itemUrl);
+      if (imageSrcs === undefined) continue;
+      const proxyUrlsBySrc =
+        proxyUrlsByItemUrl.get(itemUrl) ?? new Map<string, string>();
+      proxyUrlsByItemUrl.set(itemUrl, proxyUrlsBySrc);
+      imageSrcs.forEach((src) => {
+        let proxyUrl = proxyUrlsBySrc.get(src);
+        if (proxyUrl === undefined) {
+          proxyUrl = options.buildProxyUrl(src, itemUrl);
+          proxyUrlsBySrc.set(src, proxyUrl);
+        }
+        proxyUrls.add(proxyUrl);
       });
     }
     return proxyUrls;
   };
   const reportProtectedImages = (): void => {
-    const proxyUrls = Array.from(proxyUrlsOf(protectedItemUrls));
+    const proxyUrlSet = proxyUrlsOf(protectedItemUrls);
+    const proxyUrls = Array.from(proxyUrlSet);
     const groups = effectiveBoardGroups();
-    if (groups === undefined) {
-      options.protectImages?.(proxyUrls);
+    const nextProxyUrlsByBoardKey =
+      groups === undefined
+        ? undefined
+        : new Map(
+            groups.map((group) => [
+              group.boardKey,
+              proxyUrlsOf(group.itemUrls),
+            ]),
+          );
+    const boardGroupsChanged =
+      lastPostedBoardGroups === undefined ||
+      nextProxyUrlsByBoardKey === undefined ||
+      lastPostedBoardGroups.size !== nextProxyUrlsByBoardKey.size ||
+      Array.from(nextProxyUrlsByBoardKey).some(
+        ([boardKey, next]) =>
+          !sameSet(lastPostedBoardGroups?.get(boardKey) ?? new Set(), next),
+      );
+    if (
+      lastPostedProxyUrls !== undefined &&
+      sameSet(lastPostedProxyUrls, proxyUrlSet) &&
+      ((lastPostedBoardGroups === undefined &&
+        nextProxyUrlsByBoardKey === undefined) ||
+        (!boardGroupsChanged && nextProxyUrlsByBoardKey !== undefined))
+    ) {
       return;
     }
-    const nextProxyUrlsByBoardKey = new Map(
-      groups.map((group) => [group.boardKey, proxyUrlsOf(group.itemUrls)]),
-    );
+    if (options.protectImages === undefined) return;
+    if (nextProxyUrlsByBoardKey === undefined) {
+      options.protectImages(proxyUrls);
+      lastPostedProxyUrls = proxyUrlSet;
+      lastPostedBoardGroups = undefined;
+      return;
+    }
     const boardKeys = new Set([
-      ...proxyUrlsByBoardKey.keys(),
+      ...(lastPostedBoardGroups?.keys() ?? []),
       ...nextProxyUrlsByBoardKey.keys(),
     ]);
     const payload: BoardImageProtectionGroup[] = Array.from(boardKeys).map(
       (boardKey) => {
         const next = nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
-        const previous = proxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
+        const previous =
+          lastPostedBoardGroups?.get(boardKey) ?? new Set<string>();
         return {
           boardKey,
           imageProxyUrls: Array.from(next),
@@ -813,8 +870,74 @@ export const createImagePrefetcher = (options: {
         };
       },
     );
-    proxyUrlsByBoardKey = nextProxyUrlsByBoardKey;
-    options.protectImages?.(proxyUrls, payload);
+    options.protectImages(proxyUrls, payload);
+    lastPostedProxyUrls = proxyUrlSet;
+    lastPostedBoardGroups = nextProxyUrlsByBoardKey;
+  };
+  const recordProtectedImageAdditions = (
+    proxyUrls: Set<string>,
+    itemUrl: string,
+  ): void => {
+    const groups = effectiveBoardGroups();
+    const boardGroupsForAddition =
+      groups === undefined
+        ? undefined
+        : groups
+            .filter((group) => group.itemUrls.includes(itemUrl))
+            .map((group) => ({
+              boardKey: group.boardKey,
+              imageProxyUrls: Array.from(proxyUrls),
+              releasedImageProxyUrls: [],
+            }));
+    options.protectAddedImages?.(Array.from(proxyUrls), boardGroupsForAddition);
+    lastPostedProxyUrls = new Set([
+      ...(lastPostedProxyUrls ?? []),
+      ...proxyUrls,
+    ]);
+    if (groups !== undefined) {
+      const next = new Map(lastPostedBoardGroups ?? []);
+      for (const group of boardGroupsForAddition ?? []) {
+        next.set(
+          group.boardKey,
+          new Set([...(next.get(group.boardKey) ?? []), ...proxyUrls]),
+        );
+      }
+      lastPostedBoardGroups = next;
+    }
+  };
+  const flushProtectedImagesReport = (): void => {
+    if (protectedImagesReportTimer !== undefined) {
+      clearTimeout(protectedImagesReportTimer);
+      protectedImagesReportTimer = undefined;
+    }
+    if (protectedImagesReportMaxTimer !== undefined) {
+      clearTimeout(protectedImagesReportMaxTimer);
+      protectedImagesReportMaxTimer = undefined;
+    }
+    reportProtectedImages();
+  };
+  const scheduleProtectedImagesReport = (): void => {
+    if (protectedImagesReportMaxTimer === undefined) {
+      protectedImagesReportMaxTimer = setTimeout(() => {
+        protectedImagesReportMaxTimer = undefined;
+        if (protectedImagesReportTimer !== undefined) {
+          clearTimeout(protectedImagesReportTimer);
+          protectedImagesReportTimer = undefined;
+        }
+        reportProtectedImages();
+      }, PROTECTED_IMAGES_REPORT_MAX_WAIT_MS);
+    }
+    if (protectedImagesReportTimer !== undefined) {
+      clearTimeout(protectedImagesReportTimer);
+    }
+    protectedImagesReportTimer = setTimeout(() => {
+      protectedImagesReportTimer = undefined;
+      if (protectedImagesReportMaxTimer !== undefined) {
+        clearTimeout(protectedImagesReportMaxTimer);
+        protectedImagesReportMaxTimer = undefined;
+      }
+      reportProtectedImages();
+    }, PROTECTED_IMAGES_REPORT_DEBOUNCE_MS);
   };
   const prioritize = (itemUrl: string): void => {
     priorityItemUrl = itemUrl;
@@ -823,11 +946,14 @@ export const createImagePrefetcher = (options: {
   return {
     enqueue: (itemUrl, markdownSources) => {
       let queueChanged = false;
+      const addedImageSources = new Set<string>();
       for (const markdown of markdownSources) {
         for (const src of extractProxyableImageUrlsFromMarkdown(markdown)) {
           const itemSrcs = imageSrcsByItemUrl.get(itemUrl) ?? new Set<string>();
+          const isNewPair = !itemSrcs.has(src);
           itemSrcs.add(src);
           imageSrcsByItemUrl.set(itemUrl, itemSrcs);
+          if (isNewPair) addedImageSources.add(src);
           const key = keyOf(src, itemUrl);
           if (seen.has(key)) {
             const queuedItem = queuedBySrc.get(key);
@@ -848,10 +974,26 @@ export const createImagePrefetcher = (options: {
       }
       if (queueChanged) reorderQueue();
       if (
-        queueChanged &&
+        addedImageSources.size > 0 &&
         (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl))
       ) {
-        reportProtectedImages();
+        const addedProxyUrls = new Set<string>();
+        for (const src of addedImageSources) {
+          const proxyUrlsBySrc =
+            proxyUrlsByItemUrl.get(itemUrl) ?? new Map<string, string>();
+          proxyUrlsByItemUrl.set(itemUrl, proxyUrlsBySrc);
+          let proxyUrl = proxyUrlsBySrc.get(src);
+          if (proxyUrl === undefined) {
+            proxyUrl = options.buildProxyUrl(src, itemUrl);
+            proxyUrlsBySrc.set(src, proxyUrl);
+          }
+          addedProxyUrls.add(proxyUrl);
+        }
+        if (options.protectAddedImages !== undefined) {
+          recordProtectedImageAdditions(addedProxyUrls, itemUrl);
+        } else if (queueChanged) {
+          scheduleProtectedImagesReport();
+        }
       }
       pump();
     },
@@ -895,13 +1037,13 @@ export const createImagePrefetcher = (options: {
       protectedItemUrls = nextProtectedItemUrls;
       reorderQueue();
       if (protectedItemUrls.size > 0) {
-        reportProtectedImages();
+        flushProtectedImagesReport();
       }
     },
     setBackgroundBoardItemUrls: (boardKey, itemUrls) => {
       backgroundBoardItemUrls.set(boardKey, itemUrls);
       if (boardGroups !== undefined) {
-        reportProtectedImages();
+        flushProtectedImagesReport();
       }
     },
     addBackgroundBoardItemUrls: (boardKey, itemUrls) => {
@@ -910,7 +1052,7 @@ export const createImagePrefetcher = (options: {
         ...itemUrls,
       ]);
       if (boardGroups !== undefined) {
-        reportProtectedImages();
+        flushProtectedImagesReport();
       }
     },
     pendingCount: () => queue.length + inFlight,
@@ -918,6 +1060,7 @@ export const createImagePrefetcher = (options: {
 };
 
 export const CONSOLE_IMAGE_CACHE_NAME = 'console-image-v1';
+let consoleImageCachePromise: Promise<Cache> | undefined;
 
 const repositoryOfItemUrl = (itemUrl: string): string | null => {
   let parsed: URL;
@@ -952,7 +1095,20 @@ export const hasStoredImageCopy = async (
     if (typeof caches === 'undefined') return false;
     const cacheKey = storedImageCacheKeyOf(proxyUrl);
     if (cacheKey === null) return false;
-    const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+    let cachePromise = consoleImageCachePromise;
+    if (cachePromise === undefined) {
+      cachePromise = caches.open(CONSOLE_IMAGE_CACHE_NAME);
+      consoleImageCachePromise = cachePromise;
+    }
+    let cache: Cache;
+    try {
+      cache = await cachePromise;
+    } catch (cause: unknown) {
+      if (consoleImageCachePromise === cachePromise) {
+        consoleImageCachePromise = undefined;
+      }
+      throw cause;
+    }
     return (await cache.match(cacheKey)) !== undefined;
   } catch (cause: unknown) {
     console.warn(`Failed to look up the stored copy of ${proxyUrl}:`, cause);
@@ -969,6 +1125,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   dedupeKeyOf: buildImageProxyUrl,
   hasStoredCopy: 'caches' in globalThis ? hasStoredImageCopy : undefined,
   protectImages: sendConsoleImageProtectionToServiceWorker,
+  protectAddedImages: sendConsoleImageProtectionAdditionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
     const response = await fetch(proxyUrl, {
       credentials: 'same-origin',
