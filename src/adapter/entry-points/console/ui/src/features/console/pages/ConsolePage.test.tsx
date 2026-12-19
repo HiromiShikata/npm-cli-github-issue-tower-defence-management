@@ -17,6 +17,7 @@ import {
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
@@ -152,6 +153,24 @@ const listPayload = (tab: string) => ({
             },
           ]
         : [],
+});
+
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const pjcode of ['acme', 'beta', 'globex']) {
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: '2026-06-19T00:00:00.000Z',
+      lists: {},
+      details: [],
+      completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
 });
 
 afterEach(async () => {

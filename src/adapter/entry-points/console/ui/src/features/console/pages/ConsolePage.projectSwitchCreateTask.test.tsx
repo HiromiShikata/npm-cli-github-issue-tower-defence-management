@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { ConsolePage } from './ConsolePage';
 
 const listSnapshotFor = (
@@ -115,6 +116,24 @@ const switchProjectInSameSession = (pjcode: string): void => {
   window.history.pushState({}, '', `/projects/${pjcode}/stories?k=token`);
   window.dispatchEvent(new PopStateEvent('popstate'));
 };
+
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const pjcode of ['acme', 'beta', 'globex']) {
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: '2026-06-19T00:00:00.000Z',
+      lists: {},
+      details: [],
+      completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
+});
 
 describe('ConsolePage create-task dialog after switching project in one session', () => {
   beforeEach(() => {

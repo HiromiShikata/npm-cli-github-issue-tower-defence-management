@@ -1,5 +1,6 @@
-import { act, render } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import * as createdTaskUrlsHook from '../hooks/useConsoleCreatedTaskUrls';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { formatRelativeTime } from '../logic/relativeTime';
 import { ConsolePage } from './ConsolePage';
 
@@ -100,11 +101,29 @@ const installFetch = (): void => {
   global.fetch = fetchMock as unknown as typeof fetch;
 };
 
+const resetConsoleOfflineStore = async (): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  for (const pjcode of ['acme', 'beta', 'globex']) {
+    await store.replaceSync({
+      schemaVersion: 1,
+      pjcode,
+      syncedAt: '2026-06-19T00:00:00.000Z',
+      lists: {},
+      details: [],
+      completeness: { itemCount: 0, commentsCompleteCount: 0 },
+    });
+  }
+};
+
+beforeEach(async () => {
+  await resetConsoleOfflineStore();
+});
+
 describe('ConsolePage clock tick', () => {
   const realUseConsoleCreatedTaskUrls =
     createdTaskUrlsHook.useConsoleCreatedTaskUrls;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/todo-by-human?k=token');
@@ -134,11 +153,15 @@ describe('ConsolePage clock tick', () => {
         await Promise.resolve();
       }
     });
+    await waitFor(() => {
+      const timeLabel = container.querySelector('.console-item-createdat');
+      expect(timeLabel).not.toBeNull();
+      expect(timeLabel).toHaveTextContent(
+        formatRelativeTime(CREATED_AT, Date.now()),
+      );
+    });
     const timeLabel = container.querySelector('.console-item-createdat');
     expect(timeLabel).not.toBeNull();
-    expect(timeLabel).toHaveTextContent(
-      formatRelativeTime(CREATED_AT, Date.now()),
-    );
 
     const renderCountAfterMount = pageRenderProxy.mock.calls.length;
     expect(renderCountAfterMount).toBeGreaterThan(0);
