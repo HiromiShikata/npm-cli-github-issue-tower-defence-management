@@ -744,6 +744,7 @@ ${JSON.stringify(error)}
           storyObjectMap,
           now,
           blockedIssueUrls,
+          statusLabelUpdatedIssueUrls,
         );
       } catch (error) {
         if (!(error instanceof Error)) {
@@ -1101,6 +1102,7 @@ ${JSON.stringify(error)}
     storyObjectMap: StoryObjectMap,
     now: Date,
     blockedIssueUrls: Set<string> = new Set<string>(),
+    statusLabelUpdatedIssueUrls: Set<string> = new Set<string>(),
   ): Promise<void> => {
     const failures: OperationFailure[] = [];
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
@@ -1177,6 +1179,7 @@ ${JSON.stringify(error)}
           repo: input.workingReport.repo,
           storyObjectMap: storyObjectMap,
           manager: input.manager,
+          statusLabelUpdatedIssueUrls,
         }),
       failures,
     );
