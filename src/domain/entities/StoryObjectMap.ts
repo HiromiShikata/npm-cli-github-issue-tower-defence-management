@@ -33,8 +33,7 @@ export const buildStoryObjectMap = (input: {
   for (const story of stories) {
     const openIssues = input.issues.filter((issue) => !issue.isClosed);
     const exactStoryIssue = openIssues.find(
-      (issue) =>
-        issue.title === story.name && (issue.labels ?? []).includes('story'),
+      (issue) => issue.title === story.name,
     );
     const storyIssue =
       exactStoryIssue ??
