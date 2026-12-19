@@ -35,7 +35,7 @@ describe('console timer settings API', () => {
   it('reads null settings from the server', async () => {
     const fetchMock = mockFetchOnce(null);
     await expect(fetchConsoleTimerSettings()).resolves.toBeNull();
-    expect(fetchMock).toHaveBeenCalledWith('/api/timersettings', undefined);
+    expect(fetchMock).toHaveBeenCalledWith('/api/timersettings');
   });
 
   it('posts timer settings and parses the response', async () => {
