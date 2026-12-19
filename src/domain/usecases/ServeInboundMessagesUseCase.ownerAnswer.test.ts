@@ -140,6 +140,8 @@ const realProcessMessages = (args: {
   };
 };
 
+const noOwnerSenderIds: readonly string[] = [];
+
 const dependencies = (overrides: Record<string, unknown> = {}) => {
   const state = new FakeState();
   const acked: string[] = [];
@@ -205,6 +207,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     recordIngestResult,
     pendingIngestRecordRepository,
     dryRun: false,
+    ownerSenderIds: noOwnerSenderIds,
     ...overrides,
   };
   return { deps, state, acked, logs };
@@ -241,7 +244,7 @@ describe('ServeInboundMessagesUseCase owner answer recording', () => {
       runTriage,
       createTask,
     });
-    const { deps } = dependencies({ processMessages });
+    const { deps } = dependencies({ processMessages, ownerSenderIds });
     const useCase = new ServeInboundMessagesUseCase(deps);
 
     await useCase.handleChatDeliveries([delivery(ownerPost)]);
