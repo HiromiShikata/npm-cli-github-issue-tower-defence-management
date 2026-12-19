@@ -1,6 +1,9 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import type { InboundThreadAnswer } from '../../entities/inboundMessage/InboundThreadAnswer';
-import { inboundThreadKeyOf } from './inboundThreadKey';
+import {
+  inboundThreadKeyOf,
+  threadKeyMatchesAnswerKey,
+} from './inboundThreadKey';
 
 export const inboundThreadAnswerOf = (
   message: InboundMessage,
@@ -33,9 +36,9 @@ export const isThreadAnsweredAfter = (
   threadKey: string,
   receivedAtIso: string,
 ): boolean => {
-  const answer = answers.find((item) => item.threadKey === threadKey);
-  return (
-    answer !== undefined &&
-    Date.parse(answer.answeredAtIso) > Date.parse(receivedAtIso)
+  return answers.some(
+    (item) =>
+      threadKeyMatchesAnswerKey(item.threadKey, threadKey) &&
+      Date.parse(item.answeredAtIso) > Date.parse(receivedAtIso),
   );
 };

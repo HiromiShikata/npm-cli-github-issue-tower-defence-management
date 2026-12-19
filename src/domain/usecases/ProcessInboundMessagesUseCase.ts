@@ -37,7 +37,6 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
-import { inboundThreadKeyOf } from '../services/inboundMessage/inboundThreadKey';
 import {
   inboundIssueRepositoryOf,
   inboundOwnerReplyMarkerOf,
@@ -430,7 +429,7 @@ export class ProcessInboundMessagesUseCase {
     )
       return null;
     const tasks = this.dependencies.taskRepository;
-    const threadKey = inboundThreadKeyOf(message);
+    const threadKey = message.conversationId;
     const replyRepository = inboundIssueRepositoryOf(ownerHeldIssueUrl);
     const memoKey = `${replyRepository}\n${threadKey}`;
     const existing =

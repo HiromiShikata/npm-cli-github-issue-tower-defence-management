@@ -469,6 +469,7 @@ export class ServeInboundMessagesUseCase {
         const name =
           o.outcome !== 'rateLimited' &&
           o.outcome !== 'searchRateLimited' &&
+          o.outcome !== 'skipped' &&
           source === 'gmail'
             ? labelNameForOutcome(
                 o.outcome,
