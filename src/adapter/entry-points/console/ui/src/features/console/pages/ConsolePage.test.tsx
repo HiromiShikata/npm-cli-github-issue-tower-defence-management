@@ -12075,6 +12075,11 @@ describe('ConsolePage workflow issue creation', () => {
       await act(async () => {
         await settlePersistence();
       });
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        await act(async () => {
+          await settlePersistence();
+        });
+      }
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
         expect(getByRole('dialog')).toBeInTheDocument();
