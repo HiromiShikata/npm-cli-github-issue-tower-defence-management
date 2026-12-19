@@ -110,10 +110,18 @@ describe('createConsoleOfflineStore', () => {
       completeness: { itemCount: 3, commentsCompleteCount: 3 },
     });
 
-    await expect(store.readItemDetail('acme', 'A')).resolves.toMatchObject({ body: 'a' });
-    await expect(store.readItemDetail('acme', 'B')).resolves.toMatchObject({ body: 'updated' });
-    await expect(store.readItemDetail('acme', 'C')).resolves.toMatchObject({ body: 'c' });
-    await expect(store.readSyncMeta('acme')).resolves.toMatchObject({ revision: 7 });
+    await expect(store.readItemDetail('acme', 'A')).resolves.toMatchObject({
+      body: 'a',
+    });
+    await expect(store.readItemDetail('acme', 'B')).resolves.toMatchObject({
+      body: 'updated',
+    });
+    await expect(store.readItemDetail('acme', 'C')).resolves.toMatchObject({
+      body: 'c',
+    });
+    await expect(store.readSyncMeta('acme')).resolves.toMatchObject({
+      revision: 7,
+    });
 
     await store.replaceSync({
       ...full,
@@ -142,8 +150,18 @@ describe('createConsoleOfflineStore', () => {
       relatedOpenPullRequestUrls: [],
       revision: 1,
     });
-    await store.replaceSync({ ...payload('other', '2026-12-19T00:00:00.000Z', [detail('OTHER')]), revision: 1, detailProjectItemIds: ['OTHER'] });
-    await store.replaceSync({ ...payload('acme', '2026-12-19T00:00:00.000Z', [detail('ACME')]), revision: 1, detailProjectItemIds: ['ACME'] });
-    await expect(store.readItemDetail('other', 'OTHER')).resolves.toMatchObject({ body: 'OTHER' });
+    await store.replaceSync({
+      ...payload('other', '2026-12-19T00:00:00.000Z', [detail('OTHER')]),
+      revision: 1,
+      detailProjectItemIds: ['OTHER'],
+    });
+    await store.replaceSync({
+      ...payload('acme', '2026-12-19T00:00:00.000Z', [detail('ACME')]),
+      revision: 1,
+      detailProjectItemIds: ['ACME'],
+    });
+    await expect(store.readItemDetail('other', 'OTHER')).resolves.toMatchObject(
+      { body: 'OTHER' },
+    );
   });
 });

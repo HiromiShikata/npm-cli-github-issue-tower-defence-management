@@ -46,17 +46,29 @@ describe('fetchConsoleSyncPayload', () => {
   });
 
   it.each([
-    { sinceRevision: 7, expectedUrl: 'https://console.example/projects/acme/sync.json?since=7' },
-    { sinceRevision: undefined, expectedUrl: 'https://console.example/projects/acme/sync.json' },
-    { sinceRevision: null, expectedUrl: 'https://console.example/projects/acme/sync.json' },
-  ])('requests the expected sync URL for sinceRevision $sinceRevision', async ({ sinceRevision, expectedUrl }) => {
-    const fetchFn = jest.fn().mockResolvedValue(response(200, validPayload));
-    await fetchConsoleSyncPayload({
-      baseUrl: 'https://console.example',
-      pjcode: 'acme',
-      fetchFn: fetchFn as typeof fetch,
-      sinceRevision,
-    });
-    expect(fetchFn).toHaveBeenCalledWith(expectedUrl);
-  });
+    {
+      sinceRevision: 7,
+      expectedUrl: 'https://console.example/projects/acme/sync.json?since=7',
+    },
+    {
+      sinceRevision: undefined,
+      expectedUrl: 'https://console.example/projects/acme/sync.json',
+    },
+    {
+      sinceRevision: null,
+      expectedUrl: 'https://console.example/projects/acme/sync.json',
+    },
+  ])(
+    'requests the expected sync URL for sinceRevision $sinceRevision',
+    async ({ sinceRevision, expectedUrl }) => {
+      const fetchFn = jest.fn().mockResolvedValue(response(200, validPayload));
+      await fetchConsoleSyncPayload({
+        baseUrl: 'https://console.example',
+        pjcode: 'acme',
+        fetchFn: fetchFn as typeof fetch,
+        sinceRevision,
+      });
+      expect(fetchFn).toHaveBeenCalledWith(expectedUrl);
+    },
+  );
 });

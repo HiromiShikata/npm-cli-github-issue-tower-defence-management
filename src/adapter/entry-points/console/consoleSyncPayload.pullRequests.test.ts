@@ -102,9 +102,7 @@ describe('buildConsoleSyncPayload pull request information', () => {
       syncedAt: '2026-12-19T00:00:00Z',
       lists: {
         stories: {
-          items: [
-            { projectItemId: 'PVTI_story', url: storyUrl, isPr: false },
-          ],
+          items: [{ projectItemId: 'PVTI_story', url: storyUrl, isPr: false }],
         },
       },
       issues: {
