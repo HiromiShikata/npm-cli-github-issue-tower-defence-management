@@ -203,12 +203,17 @@ const ConsoleTimerSettingsModalDialogContent = ({
                                     DEFAULT_TIMER_MINUTES)
                               }
                               onChange={(e) =>
-                                onChangeMinutes(pjcode, (() => {
-                                  const minutes = Number(e.target.value);
-                                  return Number.isInteger(minutes) && minutes >= 0 && minutes <= 999
-                                    ? minutes
-                                    : 0;
-                                })())
+                                onChangeMinutes(
+                                  pjcode,
+                                  (() => {
+                                    const minutes = Number(e.target.value);
+                                    return Number.isInteger(minutes) &&
+                                      minutes >= 0 &&
+                                      minutes <= 999
+                                      ? minutes
+                                      : 0;
+                                  })(),
+                                )
                               }
                               className="console-timer-settings-minutes-input"
                             />

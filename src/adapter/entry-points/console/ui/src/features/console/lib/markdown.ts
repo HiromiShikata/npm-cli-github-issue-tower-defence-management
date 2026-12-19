@@ -279,7 +279,9 @@ const MERMAID_FENCE = /^```mermaid[^\n]*\n([\s\S]*?)\n```$/;
 const isMermaidFenceOpen = (line: string): boolean =>
   /^```mermaid\s*$/.test(line.trim());
 
-const codeFenceDelimiterOf = (line: string): { character: '`' | '~'; length: number } | null => {
+const codeFenceDelimiterOf = (
+  line: string,
+): { character: '`' | '~'; length: number } | null => {
   const match = line.trim().match(/^(`{3,}|~{3,})/);
   if (match === null || match[1] === undefined) return null;
   return { character: match[1][0] as '`' | '~', length: match[1].length };
@@ -291,7 +293,11 @@ const isFenceClose = (
 ): boolean => {
   const trimmed = line.trim();
   const match = trimmed.match(/^(`{3,}|~{3,})\s*$/);
-  return match !== null && match[1]?.[0] === delimiter.character && match[1].length >= delimiter.length;
+  return (
+    match !== null &&
+    match[1]?.[0] === delimiter.character &&
+    match[1].length >= delimiter.length
+  );
 };
 
 export const splitMarkdownSegments = (
@@ -301,7 +307,8 @@ export const splitMarkdownSegments = (
   const segments: ConsoleMarkdownSegment[] = [];
   let markdownBuffer: string[] = [];
   let mermaidBuffer: string[] | null = null;
-  let codeFenceDelimiter: { character: '`' | '~'; length: number } | null = null;
+  let codeFenceDelimiter: { character: '`' | '~'; length: number } | null =
+    null;
   let sequence = 0;
 
   const flushMarkdown = (): void => {

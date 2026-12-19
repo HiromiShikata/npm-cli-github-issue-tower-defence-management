@@ -875,7 +875,9 @@ export const useConsoleActionQueue = (
               });
               return;
             }
-            releasePersistedConsoleActions(persisted.map((submit) => submit.id));
+            releasePersistedConsoleActions(
+              persisted.map((submit) => submit.id),
+            );
             releaseReloadHoldFor(entryAction);
             const directEntryAction: ConsoleQueuedAction = {
               ...action,
