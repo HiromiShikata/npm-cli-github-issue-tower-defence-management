@@ -621,7 +621,6 @@ export const createImagePrefetcher = (options: {
   addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
   retryFailed: () => void;
-  hasFailedItem: (itemUrl: string) => boolean;
 } => {
   const queue: Array<{
     src: string;
@@ -915,8 +914,6 @@ export const createImagePrefetcher = (options: {
       }
     },
     pendingCount: () => queue.length + inFlight,
-    hasFailedItem: (itemUrl) =>
-      Array.from(failed.values()).some((item) => item.itemUrls.has(itemUrl)),
   };
 };
 

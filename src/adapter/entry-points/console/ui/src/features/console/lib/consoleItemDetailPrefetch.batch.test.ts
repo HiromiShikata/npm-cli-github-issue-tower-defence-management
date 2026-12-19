@@ -132,14 +132,14 @@ describe('createItemDetailPrefetcher large batches', () => {
     expect(onMarkdownFetched).toHaveBeenCalledTimes(0);
   });
 
-  it('re-reads and re-delivers unchanged local markdown on a later enqueue when an image of the item failed', async () => {
+  it('retries failed images once per enqueue without re-reading the unchanged markdown', async () => {
     const targets = [createTarget(1), createTarget(2)];
-    const failedItemUrls = new Set(targets.map((item) => item.url));
     const store = createSignatureStore({});
     const readLocalMarkdownSources = jest
       .fn()
       .mockResolvedValue(['stored markdown']);
     const onMarkdownFetched = jest.fn();
+    const retryFailedImages = jest.fn();
     const prefetcher = createItemDetailPrefetcher({
       client: createClient(),
       signatureStore: store,
@@ -148,18 +148,20 @@ describe('createItemDetailPrefetcher large batches', () => {
       onNetworkFailure: jest.fn(),
       readLocalMarkdownSources,
       onMarkdownFetched,
-      hasFailedImages: (itemUrl: string) => failedItemUrls.has(itemUrl),
+      retryFailedImages,
     });
 
     await prefetcher.enqueue(targets);
     await waitForPrefetchToFinish(prefetcher);
     readLocalMarkdownSources.mockClear();
     onMarkdownFetched.mockClear();
+    retryFailedImages.mockClear();
 
     await prefetcher.enqueue(targets);
 
-    expect(readLocalMarkdownSources).toHaveBeenCalledTimes(targets.length);
-    expect(onMarkdownFetched).toHaveBeenCalledTimes(targets.length);
+    expect(retryFailedImages).toHaveBeenCalledTimes(1);
+    expect(readLocalMarkdownSources).toHaveBeenCalledTimes(0);
+    expect(onMarkdownFetched).toHaveBeenCalledTimes(0);
   });
 
   it('yields to at least five macrotasks while enqueueing unchanged targets', async () => {

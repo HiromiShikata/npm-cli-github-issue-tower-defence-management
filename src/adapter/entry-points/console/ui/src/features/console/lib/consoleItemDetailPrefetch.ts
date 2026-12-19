@@ -203,7 +203,7 @@ export const createItemDetailPrefetcher = (options: {
   hasLocalEssentialsCopy?: (
     target: ItemDetailPrefetchTarget,
   ) => Promise<boolean>;
-  hasFailedImages?: (itemUrl: string) => boolean;
+  retryFailedImages?: () => void;
   concurrency: number;
   onNetworkFailure: () => void;
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
@@ -217,7 +217,7 @@ export const createItemDetailPrefetcher = (options: {
     signatureStore,
     hasLocalCopy,
     hasLocalEssentialsCopy = async () => false,
-    hasFailedImages = () => false,
+    retryFailedImages = () => {},
     concurrency,
     onNetworkFailure,
     onMarkdownFetched,
@@ -456,15 +456,13 @@ export const createItemDetailPrefetcher = (options: {
         sliceStartedAt = performance.now();
       };
       let unchangedTargetCount = 0;
+      retryFailedImages();
       for (const target of targets) {
         if (queuedUrls.has(target.url)) {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
           }
-        } else if (
-          processedSignatures.get(target.url) !== target.signature ||
-          hasFailedImages(target.url)
-        ) {
+        } else if (processedSignatures.get(target.url) !== target.signature) {
           if (!(await needsFetch(target))) {
             unchangedTargetCount += 1;
             if (unchangedTargetCount % 50 === 0) {
@@ -536,8 +534,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   signatureStore: localStorageSignatureStore,
   hasLocalCopy: hasLocalItemDetailCopy,
   hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
-  hasFailedImages: (itemUrl) =>
-    sharedConsoleImagePrefetcher.hasFailedItem(itemUrl),
+  retryFailedImages: () => sharedConsoleImagePrefetcher.retryFailed(),
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {

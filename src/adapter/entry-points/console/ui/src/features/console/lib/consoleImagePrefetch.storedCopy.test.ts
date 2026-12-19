@@ -52,7 +52,7 @@ describe('createImagePrefetcher with stored copies', () => {
     expect(hasStoredCopy).toHaveBeenCalledWith(`item-b:${asset('two')}`);
   });
 
-  it('reports an item as failed after its image failed and clears it once the retry succeeds', async () => {
+  it('fetches an image whose earlier fetch failed again on retryFailed, without a re-delivered source', async () => {
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     let failing = true;
     const fetchImage = jest.fn(() =>
@@ -66,14 +66,13 @@ describe('createImagePrefetcher with stored copies', () => {
 
     prefetcher.enqueue('item-c', [`![three](${asset('three')})`]);
     await settle();
-    expect(prefetcher.hasFailedItem('item-c')).toBe(true);
-    expect(prefetcher.hasFailedItem('item-other')).toBe(false);
+    expect(fetchImage).toHaveBeenCalledTimes(1);
 
     failing = false;
     prefetcher.retryFailed();
     await settle();
 
-    expect(prefetcher.hasFailedItem('item-c')).toBe(false);
+    expect(fetchImage).toHaveBeenCalledTimes(2);
     warning.mockRestore();
   });
 });
