@@ -6672,7 +6672,15 @@ describe('consoleOperationApi', () => {
         statusCode: 200,
         body: { ok: true, queued: true, queueEntryId: 'queue-entry-1' },
       });
-      expect(retryResponse).toEqual(firstResponse);
+      expect(retryResponse).toEqual({
+        statusCode: 200,
+        body: {
+          ok: true,
+          queued: true,
+          queueEntryId: 'queue-entry-1',
+          duplicate: true,
+        },
+      });
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
       jest.restoreAllMocks();
     });
@@ -7209,6 +7217,36 @@ describe('consoleOperationApi', () => {
         createdIssue,
         'fresh_id',
       );
+    });
+
+    it('returns a queued success instead of a failure when the issue creation was queued for resend', async () => {
+      issueRepository.createNewIssue.mockResolvedValue(
+        Object.assign(Number(42), {
+          ok: true,
+          queued: true,
+          queueEntryId: 'queue-entry-9',
+        }),
+      );
+
+      const response = await handleCreateIssue(
+        contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        {
+          actionId: 'queued-create-action',
+          pjcode: 'acme',
+          title: 'New task title',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+        },
+      );
+
+      expect(response).toEqual({
+        statusCode: 200,
+        body: { ok: true, queued: true, queueEntryId: 'queue-entry-9' },
+      });
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     });
 
     it('creates the issue once and returns the first result when the same actionId is posted again', async () => {

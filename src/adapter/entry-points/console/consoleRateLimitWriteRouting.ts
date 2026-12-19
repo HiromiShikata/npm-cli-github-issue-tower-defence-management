@@ -73,9 +73,13 @@ export const createLiveStatusReplayGuard =
       throw new Error('status hold comment target unavailable');
     }
     const requestedStatusName = requestedStatusNameOf(item.args);
+    const ownerSeenStatusDescription =
+      expectedStatusName === null
+        ? `no owner-seen status was recorded; live status: "${liveStatusName}".`
+        : 'the status had already changed.';
     await createCommentByUrl(
       item.tokenKey,
-      `The status change held because of the rate limit was not sent because the status had already changed. From: ${expectedStatusName === null ? 'no status' : `"${expectedStatusName}"`}; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
+      `The status change held because of the rate limit was not sent because ${ownerSeenStatusDescription} From: ${expectedStatusName === null ? 'no status' : `"${expectedStatusName}"`}; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
     );
     return false;
   };

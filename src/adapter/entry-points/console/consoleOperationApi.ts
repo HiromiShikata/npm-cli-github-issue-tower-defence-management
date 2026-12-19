@@ -33,6 +33,10 @@ import {
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import {
+  isQueuedRateLimitWriteError,
+  isQueuedRateLimitWriteResult,
+} from '../../repositories/issue/rateLimitWriteQueue';
+import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
@@ -2250,6 +2254,9 @@ const handleCommentImpl = async (
         url,
         appendElapsedTimeIfRecordable(url, commentBody, elapsedAction),
       );
+    if (isQueuedRateLimitWriteResult(posted)) {
+      return { statusCode: 200, body: posted };
+    }
     const resultBody = {
       ok: true,
       comment: {
@@ -2262,6 +2269,12 @@ const handleCommentImpl = async (
     return { statusCode: 200, body: resultBody };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
+    if (isQueuedRateLimitWriteError(error)) {
+      return {
+        statusCode: 200,
+        body: { ok: true, queued: true, queueEntryId: error.queueEntryId },
+      };
+    }
     console.error(
       '[handleComment] upstream comment post failed:',
       { pjcode, url },
@@ -3044,6 +3057,7 @@ const handleCreateIssueImpl = async (
     assignee: string,
   ): Promise<
     | { kind: 'created'; url: string }
+    | { kind: 'queued'; queueEntryId: string }
     | { kind: 'rejected'; error: string }
     | { kind: 'ambiguous'; error: string }
   > => {
@@ -3056,6 +3070,9 @@ const handleCreateIssueImpl = async (
         [assignee],
         [],
       );
+      if (isQueuedRateLimitWriteResult(issueNumber)) {
+        return { kind: 'queued', queueEntryId: issueNumber.queueEntryId };
+      }
       return {
         kind: 'created',
         url: `https://github.com/${nameWithOwner}/issues/${issueNumber}`,
@@ -3079,6 +3096,7 @@ const handleCreateIssueImpl = async (
     recreated: boolean,
   ): Promise<
     | string
+    | { queueEntryId: string }
     | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
   > => {
     const listing = await findCreatedIssueWithinWindow(assignee);
@@ -3097,6 +3115,9 @@ const handleCreateIssueImpl = async (
     recreatedThisRun = true;
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
+    if (retried.kind === 'queued') {
+      return { queueEntryId: retried.queueEntryId };
+    }
     if (retried.kind === 'rejected') {
       persistCreationIntent(refreshedCreatedFrom, assignee, false);
       return { error: retried.error, issueCreated: false };
@@ -3147,12 +3168,26 @@ const handleCreateIssueImpl = async (
       if (intentError !== null) return { error: intentError };
       const created = await attemptCreate(authenticatedUser);
       if (created.kind === 'created') return created.url;
+      if (created.kind === 'queued') {
+        releaseCreationIntent();
+        return { queueEntryId: created.queueEntryId };
+      }
       if (created.kind === 'rejected') {
         releaseCreationIntent();
         return { error: created.error, issueCreated: false };
       }
       return recoverUnconfirmedCreation(authenticatedUser, false);
     })());
+  if (typeof issueUrlResult !== 'string' && 'queueEntryId' in issueUrlResult) {
+    return {
+      statusCode: 200,
+      body: {
+        ok: true,
+        queued: true,
+        queueEntryId: issueUrlResult.queueEntryId,
+      },
+    };
+  }
   if (typeof issueUrlResult !== 'string') {
     if (
       actionId !== null &&
@@ -3579,6 +3614,12 @@ export const handleCreateWorkflowIssue = async (
     [],
     [],
   );
+  if (isQueuedRateLimitWriteResult(issueNumber)) {
+    return {
+      statusCode: 200,
+      body: issueNumber,
+    };
+  }
   const issueUrl = `https://github.com/${nameWithOwner}/issues/${issueNumber}`;
   return { statusCode: 200, body: { ok: true, issueUrl } };
 };

@@ -101,16 +101,19 @@ describe('wrapWithRateLimitWriteQueue', () => {
       },
     };
 
-    await expect(
-      wrapWithRateLimitWriteQueue({
-        target,
-        methodNames: ['postComment'],
-        tokenKey: 'https://github.com/acme/portal/issues/1',
-        queue,
-        now: () => NOW,
-        log: (line) => log.push(line),
-      }).postComment('issue-1', 'body'),
-    ).rejects.toBe(error);
+    const result = await wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['postComment'],
+      tokenKey: 'https://github.com/acme/portal/issues/1',
+      queue,
+      now: () => NOW,
+      log: (line) => log.push(line),
+    }).postComment('issue-1', 'body');
+    expect(result).toEqual({
+      ok: true,
+      queued: true,
+      queueEntryId: queue.list()[0]?.id,
+    });
     expect(queue.list()).toEqual([
       expect.objectContaining({
         rateLimitResetAt: RESET_AT,
@@ -140,9 +143,12 @@ describe('wrapWithRateLimitWriteQueue', () => {
       log: () => undefined,
     });
 
-    await expect(wrapped.postComment()).rejects.toBeInstanceOf(
-      GitHubRateLimitError,
-    );
+    const queuedResult = await wrapped.postComment();
+    expect(queuedResult).toEqual({
+      ok: true,
+      queued: true,
+      queueEntryId: queue.list()[0]?.id,
+    });
     await expect(wrapped.fail()).rejects.toThrow('validation failed');
     expect(queue.list()[0].rateLimitResetAt).toBe(
       new Date(
@@ -164,38 +170,47 @@ describe('wrapWithRateLimitWriteQueue', () => {
     };
 
     await runWithExpectedStatusName('Awaiting Workspace', async () => {
-      await expect(
-        wrapWithRateLimitWriteQueue({
-          target,
-          methodNames: ['updateStatus'],
-          tokenKey: 'status-token',
-          queue,
-          now: () => NOW,
-          log: () => undefined,
-        }).updateStatus(),
-      ).rejects.toBe(error);
-    });
-    await expect(
-      wrapWithRateLimitWriteQueue({
+      const statusResult = await wrapWithRateLimitWriteQueue({
         target,
         methodNames: ['updateStatus'],
-        tokenKey: 'outside-token',
+        tokenKey: 'status-token',
         queue,
         now: () => NOW,
         log: () => undefined,
-      }).updateStatus(),
-    ).rejects.toBe(error);
+      }).updateStatus();
+      expect(statusResult).toEqual({
+        ok: true,
+        queued: true,
+        queueEntryId: queue.list()[0]?.id,
+      });
+    });
+    const outsideResult = await wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['updateStatus'],
+      tokenKey: 'outside-token',
+      queue,
+      now: () => NOW,
+      log: () => undefined,
+    }).updateStatus();
+    expect(outsideResult).toEqual({
+      ok: true,
+      queued: true,
+      queueEntryId: queue.list()[1]?.id,
+    });
     await runWithExpectedStatusName('Preparation', async () => {
-      await expect(
-        wrapWithRateLimitWriteQueue({
-          target,
-          methodNames: ['createComment'],
-          tokenKey: 'comment-token',
-          queue,
-          now: () => NOW,
-          log: () => undefined,
-        }).createComment(),
-      ).rejects.toBe(error);
+      const commentResult = await wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['createComment'],
+        tokenKey: 'comment-token',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).createComment();
+      expect(commentResult).toEqual({
+        ok: true,
+        queued: true,
+        queueEntryId: queue.list()[2]?.id,
+      });
     });
 
     expect(queue.list().map((item) => item.expectedStatusName)).toEqual([

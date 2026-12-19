@@ -890,6 +890,9 @@ export type ConsoleCommentResult =
       commentPosted?: false;
     };
 
+export const COMMENT_QUEUED_MESSAGE =
+  'The comment is queued because of the GitHub rate limit and will be posted automatically. Do not post it again';
+
 const parseCommentRecord = (
   commentRecord: Record<string, unknown>,
 ): ConsoleComment => ({
@@ -928,6 +931,13 @@ export const postConsoleComment = async (
     return {
       posted: false,
       error: 'unexpected response shape',
+      rateLimitResetAt: null,
+    };
+  }
+  if (payload.queued === true) {
+    return {
+      posted: false,
+      error: COMMENT_QUEUED_MESSAGE,
       rateLimitResetAt: null,
     };
   }

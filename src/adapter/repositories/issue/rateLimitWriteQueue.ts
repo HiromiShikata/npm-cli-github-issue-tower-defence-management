@@ -32,6 +32,34 @@ export type RateLimitWriteQueue = {
   deadLetter(id: string): void;
 };
 
+export type QueuedRateLimitWriteResult = {
+  ok: true;
+  queued: true;
+  queueEntryId: string;
+};
+
+export const isQueuedRateLimitWriteResult = (
+  value: unknown,
+): value is QueuedRateLimitWriteResult =>
+  typeof value === 'object' &&
+  value !== null &&
+  'ok' in value &&
+  value.ok === true &&
+  'queued' in value &&
+  value.queued === true &&
+  'queueEntryId' in value &&
+  typeof value.queueEntryId === 'string';
+
+export const isQueuedRateLimitWriteError = (
+  value: unknown,
+): value is { queueEntryId: string } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'queued' in value &&
+  value.queued === true &&
+  'queueEntryId' in value &&
+  typeof value.queueEntryId === 'string';
+
 export const RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS = 60 * 60 * 1000;
 export const RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS = 5;
 const NEVER_QUEUED_WRITE_METHODS = new Set([
@@ -232,7 +260,11 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
           params.log(
             `[console-write-queue] enqueued id=${item.id} method=${item.method} tokenKey=${item.tokenKey}`,
           );
-          throw error;
+          return {
+            ok: true,
+            queued: true,
+            queueEntryId: item.id,
+          } satisfies QueuedRateLimitWriteResult;
         });
       };
     },
