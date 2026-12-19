@@ -34,7 +34,10 @@ export class ClearDependedIssueURLUseCase {
       | 'updateProjectTextField'
       | 'getIssueOrPullRequestComments'
       | 'getIssueOrPullRequestState'
-    >,
+    > & {
+      get?: IssueRepository['get'];
+      getIssueByUrl?: IssueRepository['getIssueByUrl'];
+    },
     private readonly sleep: Sleep = realSleep,
   ) {}
 
@@ -151,9 +154,18 @@ export class ClearDependedIssueURLUseCase {
   }): Promise<void> => {
     const {
       dependedIssueUrlSeparatedByComma,
-      issue,
       absentDependedIssueIsResolvable,
     } = input;
+    const liveIssue = absentDependedIssueIsResolvable
+      ? this.issueRepository.getIssueByUrl
+        ? await this.issueRepository.getIssueByUrl(input.issue.url, {
+            bypassCache: true,
+          })
+        : this.issueRepository.get
+          ? await this.issueRepository.get(input.issue.url, input.project)
+          : null
+      : null;
+    const issue = liveIssue ?? input.issue;
     const circularDependedIssueUrls = absentDependedIssueIsResolvable
       ? this.findCircularDependedIssueUrls(issue, input.issues)
       : [];
@@ -170,15 +182,6 @@ export class ClearDependedIssueURLUseCase {
       );
       return;
     }
-    const allowedExternalDependedIssueUrls = absentDependedIssueIsResolvable
-      ? issue.dependedIssueUrls.filter(
-          (url) =>
-            this.isFromAllowedExternalRepo(
-              url,
-              input.allowedExternalRepoNameWithOwner,
-            ) && !input.issues.some((depIssue) => depIssue.url === url),
-        )
-      : [];
     const absentFromProjectIssuesDependedIssueUrls =
       absentDependedIssueIsResolvable
         ? issue.dependedIssueUrls.filter(
@@ -216,15 +219,6 @@ export class ClearDependedIssueURLUseCase {
             depIssue.status === ICEBOX_STATUS_NAME,
         ),
     );
-    const openDependedIssueUrls = issue.dependedIssueUrls.filter(
-      (dependedIssueUrl) =>
-        input.issues.some(
-          (depIssue) =>
-            depIssue.url === dependedIssueUrl &&
-            !depIssue.isClosed &&
-            depIssue.status !== ICEBOX_STATUS_NAME,
-        ),
-    );
     const closedDependedIssueUrls = issue.dependedIssueUrls.filter(
       (dependedIssueUrl) =>
         input.issues.some(
@@ -238,16 +232,24 @@ export class ClearDependedIssueURLUseCase {
     ) {
       return;
     }
+    const removedDependedIssueUrls = new Set([
+      ...notFoundDependedIssueUrls,
+      ...closedDependedIssueUrls,
+      ...iceboxDependedIssueUrls,
+    ]);
+    const liveIssueBeforeWrite = absentDependedIssueIsResolvable
+      ? this.issueRepository.getIssueByUrl
+        ? ((await this.issueRepository.getIssueByUrl(issue.url, {
+            bypassCache: true,
+          })) ?? issue)
+        : issue
+      : issue;
     const remainingDependedIssueUrls = absentDependedIssueIsResolvable
-      ? [
-          ...openDependedIssueUrls,
-          ...allowedExternalDependedIssueUrls,
-          ...liveConfirmedOpenSameRepoDependedIssueUrls,
-        ]
-      : issue.dependedIssueUrls.filter(
-          (dependedIssueUrl) =>
-            !closedDependedIssueUrls.includes(dependedIssueUrl) &&
-            !iceboxDependedIssueUrls.includes(dependedIssueUrl),
+      ? liveIssueBeforeWrite.dependedIssueUrls.filter(
+          (dependedIssueUrl) => !removedDependedIssueUrls.has(dependedIssueUrl),
+        )
+      : liveIssueBeforeWrite.dependedIssueUrls.filter(
+          (dependedIssueUrl) => !removedDependedIssueUrls.has(dependedIssueUrl),
         );
     if (remainingDependedIssueUrls.length === 0) {
       await this.applyDependedIssueUrlFieldMutation({

@@ -33,6 +33,7 @@ export class RateLimitSnapshotRepository implements TokenRateLimitSnapshotReposi
         blocked: snapshot.blocked,
         rejected: snapshot.rejected,
         blockedUntilEpoch: snapshot.blockedUntilEpoch,
+        rateLimitBlockedUntilEpoch: snapshot.rateLimitBlockedUntilEpoch,
         modelWeeklyLimits: this.toModelWeeklyLimits(snapshot.modelWeeklyLimits),
         lastUpdatedEpoch: snapshot.lastUpdatedEpoch,
       });

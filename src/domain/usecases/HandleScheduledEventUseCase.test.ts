@@ -257,6 +257,34 @@ describe('HandleScheduledEventUseCase', () => {
       });
     });
 
+    it('dispatches when the execution history sheet contains only its header row', async () => {
+      mockSpreadsheetRepository.getSheet.mockResolvedValue([
+        ['LastExecutionDateTime'],
+      ]);
+
+      await expect(
+        useCase.run({
+          projectName: 'test-project',
+          org: 'test-org',
+          projectUrl: 'https://github.com/test-org/test-project',
+          manager: 'test-manager',
+          workingReport: {
+            repo: 'test-repo',
+            members: ['member1'],
+            spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
+          },
+          urlOfStoryView: 'https://github.com/test-org/test-project/issues',
+          disabled: false,
+          startPreparation: {
+            defaultAgentName: 'chore',
+            configFilePath: '/path/to/config.yml',
+            maximumPreparingIssuesCount: null,
+          },
+        }),
+      ).resolves.toBeDefined();
+      expect(mockStartPreparationUseCase.run).toHaveBeenCalled();
+    });
+
     it('should pass agentDesignationLabelsToKeep to agentDesignationLabelAdoptUseCase', async () => {
       const mockProject = mock<Project>();
       const mockIssues = [mock<Issue>()];
@@ -6098,7 +6126,7 @@ describe('HandleScheduledEventUseCase', () => {
       completionDate50PercentConfidence: null,
       url: 'https://github.com/user/repo/issues/1',
       assignees: [],
-      labels: [],
+      labels: ['story'],
       org: 'user',
       repo: 'repo',
       body: '',

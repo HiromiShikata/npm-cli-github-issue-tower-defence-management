@@ -24,6 +24,7 @@ export interface RateLimitSnapshot {
   modelWeeklyLimits: Record<string, ModelWeeklyLimit>;
   lastUpdatedEpoch: number;
   blockedUntilEpoch: number;
+  rateLimitBlockedUntilEpoch?: number;
   subscriptionDisabled: boolean;
 }
 
@@ -410,6 +411,8 @@ export const readRateLimit = (
       },
       lastUpdatedEpoch,
       blockedUntilEpoch,
+      rateLimitBlockedUntilEpoch:
+        typeof storedBlockedUntil === 'number' ? storedBlockedUntil : 0,
       subscriptionDisabled,
     };
   } catch {

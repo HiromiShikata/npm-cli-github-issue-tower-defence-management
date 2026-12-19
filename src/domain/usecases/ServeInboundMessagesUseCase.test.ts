@@ -224,6 +224,76 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
   };
 };
 
+describe('ServeInboundMessagesUseCase history and concurrency', () => {
+  it('processes fetched Gmail messages when only an old notification is pending', async () => {
+    const { deps, state, processMessages } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        currentHistoryId: jest.fn().mockResolvedValue('100'),
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: '101',
+          messageIds: ['m1'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    state.state.gmailHistoryId = null;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: '100' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [message()] }),
+    );
+    expect(state.state.gmailHistoryId).toBe('101');
+  });
+
+  it('loads pending ingest records once across concurrent Gmail and Chat runs', async () => {
+    let resolveLoad: ((records: PendingRecord[]) => void) | undefined;
+    const pendingRecordsLoad = new Promise<PendingRecord[]>((resolve) => {
+      resolveLoad = resolve;
+    });
+    const pendingRecord = {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' as const }],
+      messages: [message()],
+      nowIso: '2026-12-13T00:01:00Z',
+    };
+    const pendingIngestRecordRepository = {
+      records: [],
+      load: jest.fn(() => pendingRecordsLoad),
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    const { deps, recordIngestResult } = dependencies({
+      pendingIngestRecordRepository,
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [],
+          triageUsages: [],
+        }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    const gmailRun = useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+    const chatRun = useCase.handleChatDeliveries([]);
+
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(pendingIngestRecordRepository.load).toHaveBeenCalledTimes(1);
+    resolveLoad?.([pendingRecord]);
+    await Promise.all([gmailRun, chatRun]);
+
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ServeInboundMessagesUseCase', () => {
   it('applies consumedByAgent when a matching message already has the configured label', async () => {
     const appliedLabels: string[] = [];
@@ -1907,6 +1977,50 @@ describe('ServeInboundMessagesUseCase', () => {
         delivery({ emailAddress: 'u', historyId: 'h1' }),
       ]),
     ).rejects.toThrow('Gmail label ensure (message m1) failed: label down');
+  });
+
+  it('retries Gmail result labeling after a labeling failure instead of treating the message as processed', async () => {
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'taskCreated',
+            issueUrl: 'https://github.com/example/tasks/issues/9',
+          },
+        ],
+        triageUsages: [],
+      }),
+    };
+    const addLabel = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('label write failed'))
+      .mockResolvedValue(undefined);
+    const { deps, acked } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        ensureLabelIds: jest.fn().mockResolvedValue({ 'new-task': 'label-2' }),
+        addLabel,
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('label write failed');
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(acked).toEqual([]);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: 'h1' }),
+    ]);
+
+    expect(addLabel).toHaveBeenCalledTimes(2);
+    expect(processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(acked).toEqual(['ack-1']);
   });
 
   it('names the failing message and a redacted reason when triage fails', async () => {

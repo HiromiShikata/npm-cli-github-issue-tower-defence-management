@@ -417,12 +417,18 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
-  it('fails on a single record larger than the prompt limit without consuming it', async () => {
+  it('judges other records and reports an oversized record as unjudged', async () => {
     const state = {
       read: jest.fn(async () => initialState()),
       write: jest.fn(),
     };
-    const triage = { runTriage: jest.fn() };
+    const triage = {
+      runTriage: jest.fn(async (_input: { model: string; prompt: string }) => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
     const result = await new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
       triageLogRepository: {
@@ -432,6 +438,7 @@ describe('RunInboundTriageCheckUseCase', () => {
             '2026-12-13T01:00:00.000Z',
             'x'.repeat(200000),
           ),
+          makeRecord('small', '2026-12-13T01:01:00.000Z', 'small'),
         ]),
       },
       triageRepository: triage,
@@ -444,10 +451,66 @@ describe('RunInboundTriageCheckUseCase', () => {
       project,
       dryRun: false,
     });
-    expect(result.kind).toBe('failed');
-    expect(triage.runTriage).not.toHaveBeenCalled();
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        recordsChecked: 1,
+        leftoverRecordCount: 1,
+        failedFollowUps: [
+          {
+            messageId: 'too-large',
+            reason: 'Opus check prompt exceeds the byte limit',
+          },
+        ],
+      }),
+    );
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(triage.runTriage.mock.calls[0][0].prompt).toContain(
+      'messageId: small',
+    );
+    expect(triage.runTriage.mock.calls[0][0].prompt).not.toContain(
+      'messageId: too-large',
+    );
     expect(state.write).toHaveBeenLastCalledWith(
-      expect.objectContaining({ consumedRecordCount: 0, checksCompleted: 0 }),
+      expect.objectContaining({ consumedRecordCount: 2, checksCompleted: 0 }),
+    );
+  });
+
+  it('continues checking other records when one record cannot fit in a prompt batch', async () => {
+    const records = [
+      makeRecord('oversized', '2026-12-13T01:00:00.000Z', 'x'.repeat(100000)),
+      makeRecord('small', '2026-12-13T01:01:00.000Z', 'small'),
+    ];
+    const state = {
+      read: jest.fn(async () => initialState()),
+      write: jest.fn(),
+    };
+    const triage = {
+      runTriage: jest.fn(async (_input: { model: string; prompt: string }) => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => records) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    }).execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+    });
+
+    expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(triage.runTriage).toHaveBeenCalled();
+    expect(triage.runTriage.mock.calls[0][0].prompt).toContain(
+      'messageId: small',
     );
   });
 
@@ -1346,7 +1409,11 @@ describe('RunInboundTriageCheckUseCase', () => {
         reason: 'judgement was wrong',
       },
     ]);
-  const checkWithCorrection = (rawText: string, taskRepository: typeof tasks) =>
+  const checkWithCorrection = (
+    rawText: string,
+    taskRepository: typeof tasks,
+    projectOverride: InboundIngestProjectConfig = project,
+  ) =>
     new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: {
         read: jest.fn(async () => initialState()),
@@ -1370,7 +1437,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       opusModel: 'opus',
       rulesText: 'rules',
       criteriaText: 'criteria',
-      project,
+      project: projectOverride,
       dryRun: false,
     });
 
@@ -1427,6 +1494,35 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(taskRepository.createTask).toHaveBeenCalledWith(
       expect.objectContaining({
         title: inboundNewTaskTitleOf(record.message),
+      }),
+    );
+  });
+
+  it('applies title-based labels when an action correction creates a task', async () => {
+    const taskRepository = {
+      ...tasks,
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
+      commentOnTask: jest.fn(async () => {}),
+      createTask: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/9',
+        title: 'new task',
+      })),
+    };
+    await checkWithCorrection(
+      correctionOutput('message', 'action', null),
+      taskRepository,
+      {
+        ...project,
+        newTaskLabelNames: ['inbound-message'],
+        newTaskLabelRules: [
+          { titleIncludesAny: ['subject'], labelNames: ['subject-label'] },
+        ],
+      },
+    );
+
+    expect(taskRepository.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        labelNames: ['inbound-message', 'subject-label'],
       }),
     );
   });

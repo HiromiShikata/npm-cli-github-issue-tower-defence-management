@@ -206,6 +206,7 @@ describe('GetStoryObjectMapUseCase', () => {
         number: 1,
         title: 'Story 1',
         story: 'Story 1',
+        labels: ['story'],
       });
 
       mockProjectRepository.findProjectIdByUrl.mockResolvedValue('project-1');

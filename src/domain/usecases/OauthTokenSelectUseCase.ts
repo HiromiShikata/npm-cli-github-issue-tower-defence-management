@@ -14,6 +14,7 @@ export type OauthTokenCandidate = {
   fiveHourRejected?: boolean;
   fableRejected: boolean;
   blockedUntilEpoch: number;
+  rateLimitBlockedUntilEpoch?: number;
   selectionWeight?: number;
 };
 

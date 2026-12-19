@@ -559,8 +559,12 @@ export class ProcessInboundMessagesUseCase {
         ? { outcome: 'recorded', issueUrl }
         : { outcome: 'actionOnExistingTask', issueUrl };
     }
-    const matterKey = `${message.conversationId}\n${message.senderAddress}`;
-    const alreadyCreated = createdBySameMatter.get(matterKey);
+    const matterKey =
+      message.conversationId.length > 0
+        ? `${message.channel}\n${message.conversationId}\n${message.senderAddress}`
+        : null;
+    const alreadyCreated =
+      matterKey === null ? undefined : createdBySameMatter.get(matterKey);
     if (alreadyCreated !== undefined) {
       await tasks.commentOnTask(
         alreadyCreated.issueUrl,
@@ -623,7 +627,7 @@ export class ProcessInboundMessagesUseCase {
       releaseNewTaskReservation?.();
       throw error;
     }
-    createdBySameMatter.set(matterKey, created);
+    if (matterKey !== null) createdBySameMatter.set(matterKey, created);
     return threadTaskUrl !== null
       ? {
           outcome: 'threadMatchedWoken',
