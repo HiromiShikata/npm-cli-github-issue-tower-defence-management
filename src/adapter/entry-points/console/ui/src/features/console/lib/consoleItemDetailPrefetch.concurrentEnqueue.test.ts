@@ -21,15 +21,13 @@ describe('createItemDetailPrefetcher concurrent enqueue', () => {
       fetchPrFiles: jest.fn().mockResolvedValue([]),
       fetchPrCommits: jest.fn().mockResolvedValue([]),
       fetchRelatedPrs: jest.fn().mockResolvedValue([]),
-      fetchIssueState: jest
-        .fn()
-        .mockResolvedValue({
-          state: 'open',
-          merged: false,
-          isPullRequest: false,
-          title: null,
-          stateReason: null,
-        }),
+      fetchIssueState: jest.fn().mockResolvedValue({
+        state: 'open',
+        merged: false,
+        isPullRequest: false,
+        title: null,
+        stateReason: null,
+      }),
       fetchPullRequestStatus: jest
         .fn()
         .mockResolvedValue({ state: null, merged: false }),
