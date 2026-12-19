@@ -471,6 +471,52 @@ describe('resendQueuedRateLimitWrites', () => {
     ).toBe(true);
   });
 
+  it('words the held status comment by the owner-seen status form', async () => {
+    const cases: Array<{
+      expectedStatusName: string | null;
+      expectedFrom: string;
+    }> = [
+      { expectedStatusName: null, expectedFrom: 'From: no status;' },
+      {
+        expectedStatusName: 'Awaiting Workspace',
+        expectedFrom: 'From: "Awaiting Workspace";',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const queue = inMemoryQueue([
+        queuedWrite({
+          method: 'updateStatus',
+          expectedStatusName: testCase.expectedStatusName,
+          args: ['Preparation'],
+        }),
+      ]);
+      const createCommentByUrl = jest.fn<Promise<void>, unknown[]>();
+      const guard = createLiveStatusReplayGuard({
+        readLiveStatusName: jest
+          .fn<Promise<string | null>, [string]>()
+          .mockResolvedValue('Done'),
+        resolveTarget: () => ({ createCommentByUrl }),
+        log: () => undefined,
+      });
+
+      await resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => ({ createCommentByUrl }),
+        now: () => new Date('2026-10-25T00:00:00.000Z'),
+        log: () => undefined,
+        shouldSend: guard,
+      });
+
+      expect(createCommentByUrl.mock.calls).toEqual([
+        [
+          'https://github.com/acme/portal/issues/1',
+          `The status change held because of the rate limit was not sent because the status had already changed. ${testCase.expectedFrom} to: "Preparation"; owner's action time: 2026-10-25T00:00:00.000Z.`,
+        ],
+      ]);
+    }
+  });
+
   it('sends an absent owner-seen status when the live status is null', async () => {
     const item = queuedWrite({
       method: 'updateStatus',
@@ -534,7 +580,7 @@ describe('resendQueuedRateLimitWrites', () => {
     expect(createCommentByUrl).toHaveBeenCalledTimes(1);
     expect(createCommentByUrl.mock.calls[0]).toEqual([
       item.tokenKey,
-      `The status change held because of the rate limit was not sent because the status had already changed. From: "null"; to: "Preparation"; owner's action time: ${item.enqueuedAt}.`,
+      `The status change held because of the rate limit was not sent because the status had already changed. From: no status; to: "Preparation"; owner's action time: ${item.enqueuedAt}.`,
     ]);
     expect(queue.list()).toEqual([]);
   });

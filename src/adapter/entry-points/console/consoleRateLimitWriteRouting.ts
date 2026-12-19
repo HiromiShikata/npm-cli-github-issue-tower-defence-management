@@ -75,7 +75,7 @@ export const createLiveStatusReplayGuard =
     const requestedStatusName = requestedStatusNameOf(item.args);
     await createCommentByUrl(
       item.tokenKey,
-      `The status change held because of the rate limit was not sent because the status had already changed. From: "${expectedStatusName}"; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
+      `The status change held because of the rate limit was not sent because the status had already changed. From: ${expectedStatusName === null ? 'no status' : `"${expectedStatusName}"`}; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
     );
     return false;
   };
