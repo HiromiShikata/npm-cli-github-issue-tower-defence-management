@@ -73,10 +73,7 @@ const createRecordingClient = (
   return { client, calledMethods: () => [...methods] };
 };
 
-const target = (
-  url: string,
-  signature: string,
-): ItemDetailPrefetchTarget => ({
+const target = (url: string, signature: string): ItemDetailPrefetchTarget => ({
   url,
   isPr: false,
   loadsRelatedPullRequests: false,

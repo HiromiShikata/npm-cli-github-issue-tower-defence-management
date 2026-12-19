@@ -719,30 +719,29 @@ export const createImagePrefetcher = (options: {
       const requested =
         options.hasStoredCopy === undefined
           ? requestImage()
-          : options.hasStoredCopy(proxyUrl).then((stored) =>
-              stored || runningItem.controller.signal.aborted
-                ? undefined
-                : requestImage(),
-            );
+          : options
+              .hasStoredCopy(proxyUrl)
+              .then((stored) =>
+                stored || runningItem.controller.signal.aborted
+                  ? undefined
+                  : requestImage(),
+              );
       void requested.then(
-          () => {
-            if (timeoutId !== undefined) clearTimeout(timeoutId);
-            if (runningItem.abortedByForeground || !finish()) return;
-            pump();
-          },
-          (error: unknown) => {
-            if (timeoutId !== undefined) clearTimeout(timeoutId);
-            if (runningItem.abortedByForeground || !finish()) return;
-            const key = keyOf(item.src, item.itemUrl);
-            seen.delete(keyOf(item.src, item.itemUrl));
-            failed.set(key, item);
-            console.warn(
-              `Failed to prefetch console image ${item.src}:`,
-              error,
-            );
-            pump();
-          },
-        );
+        () => {
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
+          if (runningItem.abortedByForeground || !finish()) return;
+          pump();
+        },
+        (error: unknown) => {
+          if (timeoutId !== undefined) clearTimeout(timeoutId);
+          if (runningItem.abortedByForeground || !finish()) return;
+          const key = keyOf(item.src, item.itemUrl);
+          seen.delete(keyOf(item.src, item.itemUrl));
+          failed.set(key, item);
+          console.warn(`Failed to prefetch console image ${item.src}:`, error);
+          pump();
+        },
+      );
     }
   };
   if (gate !== undefined) {

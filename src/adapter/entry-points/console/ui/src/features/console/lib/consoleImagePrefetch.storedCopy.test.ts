@@ -13,7 +13,9 @@ describe('createImagePrefetcher with stored copies', () => {
   it('does not fetch an image that already has a stored copy, keeps it in the protection payload, and records no failure', async () => {
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const protectImages = jest.fn();
-    const fetchImage = jest.fn(() => Promise.reject(new Error('must not fetch')));
+    const fetchImage = jest.fn(() =>
+      Promise.reject(new Error('must not fetch')),
+    );
     const hasStoredCopy = jest.fn(() => Promise.resolve(true));
     const prefetcher = createImagePrefetcher({
       concurrency: 1,
@@ -30,9 +32,7 @@ describe('createImagePrefetcher with stored copies', () => {
     expect(fetchImage).toHaveBeenCalledTimes(0);
     expect(warning).not.toHaveBeenCalled();
     expect(protectImages).toHaveBeenCalledTimes(1);
-    expect(protectImages.mock.calls[0][0]).toEqual([
-      `item-a:${asset('one')}`,
-    ]);
+    expect(protectImages.mock.calls[0][0]).toEqual([`item-a:${asset('one')}`]);
     warning.mockRestore();
   });
 

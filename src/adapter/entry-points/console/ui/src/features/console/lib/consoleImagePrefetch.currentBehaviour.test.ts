@@ -22,9 +22,7 @@ describe('createImagePrefetcher current behaviour', () => {
     prefetcher.protectItems(['item-a']);
 
     expect(protectImages).toHaveBeenCalledTimes(1);
-    expect(protectImages.mock.calls[0][0]).toEqual([
-      `item-a:${asset('one')}`,
-    ]);
+    expect(protectImages.mock.calls[0][0]).toEqual([`item-a:${asset('one')}`]);
   });
 
   it('retries a failing image fetch up to maxAttempts and then reports a warning', async () => {
