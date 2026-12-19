@@ -72,6 +72,11 @@ export const inboundInterimReplyNoticeBodyOf = (
   dueCommentTemplate: string,
 ): string => dueCommentTemplate.split('{dueAtIso}').join(dueAtIso);
 
+export const interimReplyTimerDryRunOf = (input: {
+  dryRunGiven: boolean;
+  liveConfigured: boolean;
+}): boolean => input.dryRunGiven || !input.liveConfigured;
+
 export const interimReplyDecisionOf = (input: {
   answeredAfterReceipt: boolean;
   issue: InboundIssueStatusSnapshot | null;

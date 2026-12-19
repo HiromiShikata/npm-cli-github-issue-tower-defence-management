@@ -43,6 +43,7 @@ const stateWith = (
     readPending,
     writePending,
     upsertPending,
+    markNoticePosted: jest.fn(async () => undefined),
     removePending,
     ...overrides,
   };

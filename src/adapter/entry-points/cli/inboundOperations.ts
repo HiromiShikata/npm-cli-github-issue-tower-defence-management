@@ -67,6 +67,7 @@ import {
   RunInboundInterimReplyTimerUseCase,
   type RunInboundInterimReplyTimerResult,
 } from '../../../domain/usecases/RunInboundInterimReplyTimerUseCase';
+import { interimReplyTimerDryRunOf } from '../../../domain/services/inboundMessage/inboundInterimReply';
 import { NodeFileInboundInterimReplyStateRepository } from '../../repositories/NodeFileInboundInterimReplyStateRepository';
 import { NodeFileInboundThreadAnswerRepository } from '../../repositories/NodeFileInboundThreadAnswerRepository';
 import { GraphqlProjectInboundIssueStatusRepository } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
@@ -182,7 +183,10 @@ export const runInboundInterimReplyTimer = async (
     dueCommentTemplate: config.interimReplyDueCommentTemplate,
   }).execute({
     nowIso: options.nowIso,
-    dryRun: options.dryRun || !config.interimReplyLive,
+    dryRun: interimReplyTimerDryRunOf({
+      dryRunGiven: options.dryRun,
+      liveConfigured: config.interimReplyLive,
+    }),
   });
 };
 

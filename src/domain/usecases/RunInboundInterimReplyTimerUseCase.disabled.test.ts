@@ -16,6 +16,7 @@ describe('RunInboundInterimReplyTimerUseCase without the configured comment temp
     const readPending = jest.fn(async () => [dueEntry]);
     const writePending = jest.fn(async () => undefined);
     const upsertPending = jest.fn(async () => undefined);
+    const markNoticePosted = jest.fn(async () => undefined);
     const removePending = jest.fn(async () => undefined);
     const readIssueStatus = jest.fn(async () => null);
     const commentOnTask = jest.fn(async () => undefined);
@@ -23,6 +24,7 @@ describe('RunInboundInterimReplyTimerUseCase without the configured comment temp
       readPending,
       writePending,
       upsertPending,
+      markNoticePosted,
       removePending,
     };
     const issueStatusRepository: InboundIssueStatusRepository = {

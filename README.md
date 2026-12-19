@@ -1115,5 +1115,5 @@ inboundMessageIngest:
 - `wakeInboundRecordedIssues` also runs the interim reply timer on each run. For a due reservation, the timer decides from the thread's answers and the reply task's state:
   - An owner answer in the thread after the receipt time, a closed or missing task, or a status other than `Awaiting Owner` or `Preparation` removes the reservation without a comment.
   - `Preparation` keeps the reservation for a later run.
-  - `Awaiting Owner` comments `interimReply.dueCommentTemplate` on the owner reply task with `{dueAtIso}` replaced, removes the reservation, and then moves that task to `Awaiting Workspace`. A failed status move is reported as failed and is not retried, so the notice is never posted twice.
+  - `Awaiting Owner` comments `interimReply.dueCommentTemplate` on the owner reply task with `{dueAtIso}` replaced, marks the reservation as notified, moves that task to `Awaiting Workspace`, and then removes the reservation. A failed status move is reported as failed; the next run retries only the move and never posts the notice again.
   - Without `interimReply.live: true` the timer runs in dry-run mode: it reports the decisions and writes nothing. Nothing is commented or moved until the value is set.

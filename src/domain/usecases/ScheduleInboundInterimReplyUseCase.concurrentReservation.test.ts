@@ -24,6 +24,20 @@ class InMemoryInboundInterimReplyStateRepository implements InboundInterimReplyS
     ];
   }
 
+  async markNoticePosted(
+    entry: InboundInterimReplyPending,
+    noticePostedAtIso: string,
+  ): Promise<void> {
+    this.entries = this.entries.map((existing) =>
+      existing.issueUrl === entry.issueUrl &&
+      existing.threadKey === entry.threadKey &&
+      existing.receivedAtIso === entry.receivedAtIso &&
+      existing.dueAtIso === entry.dueAtIso
+        ? { ...existing, noticePostedAtIso }
+        : existing,
+    );
+  }
+
   async removePending(entries: InboundInterimReplyPending[]): Promise<void> {
     this.entries = this.entries.filter(
       (existing) =>

@@ -30,6 +30,7 @@ type Harness = {
   statuses: Record<string, InboundIssueStatusSnapshot | null | 'throw'>;
   commentFails?: string[];
   statusUpdateFails?: string[];
+  statusUpdateFailsOnce?: string[];
   statusReadFails?: string[];
   pendingReadFails?: boolean;
 };
@@ -43,6 +44,11 @@ const harness = (h: Harness) => {
       state = [...entries];
     },
   );
+  const failedOnce = new Set<string>();
+  const sameReservation = (
+    a: InboundInterimReplyPending,
+    b: InboundInterimReplyPending,
+  ): boolean => a.issueUrl === b.issueUrl && a.threadKey === b.threadKey;
   const stateRepository: InboundInterimReplyStateRepository = {
     readPending: async () => {
       if (h.pendingReadFails) throw new Error('pending read failed');
@@ -50,9 +56,22 @@ const harness = (h: Harness) => {
     },
     writePending,
     upsertPending: jest.fn(async () => undefined),
+    markNoticePosted: jest.fn(
+      async (entry: InboundInterimReplyPending, noticePostedAtIso: string) => {
+        state = state.map((item) =>
+          sameReservation(item, entry) &&
+          item.receivedAtIso === entry.receivedAtIso &&
+          item.dueAtIso === entry.dueAtIso
+            ? { ...item, noticePostedAtIso }
+            : item,
+        );
+      },
+    ),
     removePending: jest.fn(async (entries: InboundInterimReplyPending[]) => {
       removals.push(entries);
-      state = state.filter((entry) => !entries.includes(entry));
+      state = state.filter(
+        (entry) => !entries.some((removed) => sameReservation(removed, entry)),
+      );
     }),
   };
   const threadAnswerRepository: InboundThreadAnswerRepository = {
@@ -72,6 +91,13 @@ const harness = (h: Harness) => {
       log.push(`status:${issueUrl}:${statusName}`);
       if (h.statusUpdateFails?.includes(issueUrl))
         throw new Error(`status failed ${issueUrl}`);
+      if (
+        h.statusUpdateFailsOnce?.includes(issueUrl) &&
+        !failedOnce.has(issueUrl)
+      ) {
+        failedOnce.add(issueUrl);
+        throw new Error(`status failed ${issueUrl}`);
+      }
     }),
   };
   const commentOnTask = jest.fn(async (issueUrl: string, body: string) => {
@@ -291,6 +317,31 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
   const urlB = 'https://github.com/o/r/issues/13';
   const urlC = 'https://github.com/o/r/issues/14';
 
+  it('posts the notice once when the status move fails, and the next run completes the move', async () => {
+    const h = harness({
+      pending: [dueEntry(urlA, 'A')],
+      answers: [],
+      statuses: { [urlA]: awaitingOwner },
+      statusUpdateFailsOnce: [urlA],
+    });
+    const first = await h.useCase.execute({ nowIso, dryRun: false });
+    expect(first.failed).toEqual([
+      {
+        issueUrl: urlA,
+        threadKey: 'A',
+        reason: stringContaining('status failed'),
+      },
+    ]);
+    const second = await h.useCase.execute({ nowIso, dryRun: false });
+    expect(second.failed).toEqual([]);
+    expect(second.removed).toEqual([
+      { issueUrl: urlA, threadKey: 'A', reason: 'noticePosted' },
+    ]);
+    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(h.issueStatusRepository.updateIssueStatus).toHaveBeenCalledTimes(2);
+    expect(h.state()).toEqual([]);
+  });
+
   it('keeps the entry whose comment failed, drops the one whose status move failed after its notice, and reports both', async () => {
     const h = harness({
       pending: [dueEntry(urlA, 'A'), dueEntry(urlB, 'B'), dueEntry(urlC, 'C')],
@@ -319,7 +370,10 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
         reason: stringContaining('status failed'),
       },
     ]);
-    expect(h.state()).toEqual([dueEntry(urlA, 'A')]);
+    expect(h.state()).toEqual([
+      dueEntry(urlA, 'A'),
+      { ...dueEntry(urlC, 'C'), noticePostedAtIso: nowIso },
+    ]);
   });
 
   it('keeps an entry whose issue status read fails and reports it', async () => {

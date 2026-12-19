@@ -3,6 +3,7 @@ import {
   inboundInterimReplyNoticeBodyOf,
   inboundInterimReplyScheduleOf,
   interimReplyDecisionOf,
+  interimReplyTimerDryRunOf,
   splitInterimReplyDue,
   upsertInboundInterimReplyPending,
 } from './inboundInterimReply';
@@ -216,6 +217,19 @@ describe('interimReplyDecisionOf', () => {
   ];
   it.each(cases)('$name', ({ answeredAfterReceipt, issue, expected }) => {
     expect(interimReplyDecisionOf({ answeredAfterReceipt, issue })).toEqual(
+      expected,
+    );
+  });
+});
+
+describe('interimReplyTimerDryRunOf', () => {
+  it.each([
+    ['live configured and no dry-run flag', false, true, false],
+    ['live not configured and no dry-run flag', false, false, true],
+    ['live configured and a dry-run flag', true, true, true],
+    ['live not configured and a dry-run flag', true, false, true],
+  ])('%s', (_label, dryRunGiven, liveConfigured, expected) => {
+    expect(interimReplyTimerDryRunOf({ dryRunGiven, liveConfigured })).toBe(
       expected,
     );
   });

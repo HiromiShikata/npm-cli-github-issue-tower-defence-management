@@ -81,23 +81,29 @@ export class RunInboundInterimReplyTimerUseCase {
           });
         } else if (decision.kind === 'postNotice') {
           if (!input.dryRun) {
-            // The notice is posted once and its reservation is removed before the
-            // status move. A failed status move is reported as failed and is not
-            // retried, so a run never repeats the notice.
-            await this.dependencies.taskRepository.commentOnTask(
-              entry.issueUrl,
-              inboundInterimReplyNoticeBodyOf(
-                entry.dueAtIso,
-                dueCommentTemplate,
-              ),
-            );
-            await this.dependencies.interimReplyStateRepository.removePending([
-              entry,
-            ]);
+            // The notice is posted once: the reservation records that it was
+            // posted before the status move. A failed status move keeps the
+            // reservation, so the next run retries only the move.
+            if (entry.noticePostedAtIso === undefined) {
+              await this.dependencies.taskRepository.commentOnTask(
+                entry.issueUrl,
+                inboundInterimReplyNoticeBodyOf(
+                  entry.dueAtIso,
+                  dueCommentTemplate,
+                ),
+              );
+              await this.dependencies.interimReplyStateRepository.markNoticePosted(
+                entry,
+                input.nowIso,
+              );
+            }
             await this.dependencies.issueStatusRepository.updateIssueStatus(
               entry.issueUrl,
               AWAITING_WORKSPACE_STATUS_NAME,
             );
+            await this.dependencies.interimReplyStateRepository.removePending([
+              entry,
+            ]);
           }
           result.removed.push({
             issueUrl: entry.issueUrl,

@@ -50,6 +50,23 @@ export class NodeFileInboundInterimReplyStateRepository implements InboundInteri
     });
   }
 
+  async markNoticePosted(
+    entry: InboundInterimReplyPending,
+    noticePostedAtIso: string,
+  ): Promise<void> {
+    const key = reservationKeyOf(entry);
+    await withInboundStateFileLock(this.filePath, async () => {
+      const pending = await this.readPending();
+      await writeJsonFileAtomically(this.filePath, {
+        pending: pending.map((item) =>
+          reservationKeyOf(item) === key
+            ? { ...item, noticePostedAtIso }
+            : item,
+        ),
+      });
+    });
+  }
+
   async removePending(entries: InboundInterimReplyPending[]): Promise<void> {
     const keys = new Set(entries.map(reservationKeyOf));
     await withInboundStateFileLock(this.filePath, async () => {

@@ -3,4 +3,5 @@ export type InboundInterimReplyPending = {
   threadKey: string;
   receivedAtIso: string;
   dueAtIso: string;
+  noticePostedAtIso?: string;
 };

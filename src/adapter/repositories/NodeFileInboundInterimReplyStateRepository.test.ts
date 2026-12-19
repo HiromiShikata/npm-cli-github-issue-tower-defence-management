@@ -57,4 +57,20 @@ describe('NodeFileInboundInterimReplyStateRepository', () => {
     const repository = new NodeFileInboundInterimReplyStateRepository(filePath);
     await expect(repository.readPending()).rejects.toThrow();
   });
+
+  it('marks only the exact reservation and leaves a same-thread reservation with other dates alone', async () => {
+    const repository = new NodeFileInboundInterimReplyStateRepository(filePath);
+    const first = pending('https://github.com/o/r/issues/12', 'T1');
+    const second = {
+      ...first,
+      receivedAtIso: '2026-12-18T12:00:00Z',
+      dueAtIso: '2026-12-18T15:00:00Z',
+    };
+    await repository.writePending([first, second]);
+    await repository.markNoticePosted(first, '2026-12-18T13:00:00Z');
+    expect(await repository.readPending()).toEqual([
+      { ...first, noticePostedAtIso: '2026-12-18T13:00:00Z' },
+      second,
+    ]);
+  });
 });
