@@ -443,7 +443,16 @@ export class ServeInboundMessagesUseCase {
         if (this.d.dryRun && unit.messages.length > 0)
           this.d.logWriter.write('dryRun skipped inbound message');
         ack.push(...unit.ackIds);
-        this.releaseConsumedCodeHolds(unit);
+        if (!this.d.dryRun && unit.messages.length > 0) {
+          const messageIds = new Set(
+            unit.messages.map((message) => message.messageId),
+          );
+          this.namedState.update((current) => ({
+            consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
+              (hold) => !messageIds.has(hold.messageId),
+            ),
+          }));
+        }
         continue;
       }
       const result = unit.precomputedOutcomes
@@ -469,7 +478,6 @@ export class ServeInboundMessagesUseCase {
           await this.savePendingIngestRecords();
           throw error;
         }
-        this.releaseConsumedCodeHolds(unit);
       }
       let unitOk = true;
       for (const o of result.outcomes) {
@@ -541,6 +549,24 @@ export class ServeInboundMessagesUseCase {
             dryRun: this.d.dryRun,
           }),
         );
+        if (
+          !this.d.dryRun &&
+          o.outcome !== 'rateLimited' &&
+          o.outcome !== 'searchRateLimited' &&
+          o.outcome !== 'failed' &&
+          o.outcome !== 'unjudged' &&
+          o.messageKey.startsWith('gmail:') &&
+          (unit.releasedHoldMessageIds ?? []).includes(
+            o.messageKey.slice('gmail:'.length),
+          )
+        ) {
+          const messageId = o.messageKey.slice('gmail:'.length);
+          this.namedState.update((current) => ({
+            consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
+              (hold) => hold.messageId !== messageId,
+            ),
+          }));
+        }
       }
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
@@ -639,16 +665,6 @@ export class ServeInboundMessagesUseCase {
             ],
       excludedMessageIds,
     };
-  }
-  private releaseConsumedCodeHolds(unit: Unit): void {
-    if (this.d.dryRun || unit.releasedHoldMessageIds === undefined) return;
-    const releasedMessageIds = new Set(unit.releasedHoldMessageIds);
-    if (releasedMessageIds.size === 0) return;
-    this.namedState.update((current) => ({
-      consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
-        (hold) => !releasedMessageIds.has(hold.messageId),
-      ),
-    }));
   }
   private prepareGmailUnits(
     units: Unit[],
