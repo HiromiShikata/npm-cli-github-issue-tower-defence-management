@@ -646,6 +646,10 @@ ${JSON.stringify(error)}
     > | null = null;
     let earlyPreparationFailure: Error | null = null;
     const earlySpawnRecord = { issueUrls: [], countByToken: {} };
+    const statusLabelUpdatedIssueUrls = new Set<string>();
+    const issueStatusBeforeLabelUpdate = new Map(
+      issues.map((issue) => [issue.url, issue.status]),
+    );
     const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
       topLevel: input.labelsAsLlmAgentName,
       startPreparation: input.startPreparation?.labelsAsLlmAgentName,
@@ -664,6 +668,11 @@ ${JSON.stringify(error)}
         }),
       failures,
     );
+    for (const issue of issues) {
+      if (issueStatusBeforeLabelUpdate.get(issue.url) !== issue.status) {
+        statusLabelUpdatedIssueUrls.add(issue.url);
+      }
+    }
     if (input.startPreparation && !runSlowSweep) {
       const startPreparation = input.startPreparation;
       const earlyDispatchIssueUrls = new Set(
@@ -764,6 +773,7 @@ ${JSON.stringify(error)}
             repo: input.workingReport.repo,
             storyObjectMap,
             manager: input.manager,
+            statusLabelUpdatedIssueUrls,
           }),
         failures,
       );

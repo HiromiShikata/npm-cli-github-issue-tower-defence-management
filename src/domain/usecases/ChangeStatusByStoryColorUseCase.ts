@@ -34,6 +34,7 @@ export class ChangeStatusByStoryColorUseCase {
     repo: string;
     storyObjectMap: StoryObjectMap;
     manager: Member['name'];
+    statusLabelUpdatedIssueUrls?: ReadonlySet<string>;
   }): Promise<void> => {
     const firstStatus = input.project.status.statuses[0];
     if (!firstStatus) {
@@ -50,6 +51,9 @@ export class ChangeStatusByStoryColorUseCase {
     for (const storyObject of Array.from(input.storyObjectMap.values())) {
       const isStoryDisabled = storyObject.story.color === 'GRAY';
       for (const issue of storyObject.issues) {
+        if (input.statusLabelUpdatedIssueUrls?.has(issue.url)) {
+          continue;
+        }
         if (isStoryDisabled) {
           if (issue.status && issue.status === ICEBOX_STATUS_NAME) {
             continue;
