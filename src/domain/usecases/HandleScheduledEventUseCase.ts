@@ -67,6 +67,7 @@ import {
   isTransientApiError,
 } from './isTransientApiError';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
+import { hasStatusLabelMismatch } from './statusLabelMismatch';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -645,6 +646,10 @@ ${JSON.stringify(error)}
     > | null = null;
     let earlyPreparationFailure: Error | null = null;
     const earlySpawnRecord = { issueUrls: [], countByToken: {} };
+    const statusLabelUpdatedIssueUrls = new Set<string>();
+    const issueStatusBeforeLabelUpdate = new Map(
+      issues.map((issue) => [issue.url, issue.status]),
+    );
     const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
       topLevel: input.labelsAsLlmAgentName,
       startPreparation: input.startPreparation?.labelsAsLlmAgentName,
@@ -653,6 +658,21 @@ ${JSON.stringify(error)}
       topLevel: input.allowedIssueAuthors,
       startPreparation: input.startPreparation?.allowedIssueAuthors,
     });
+    await this.runOperationIsolated(
+      `update issue status by label for project ${project.url}`,
+      () =>
+        this.updateIssueStatusByLabelUseCase.run({
+          project,
+          issues,
+          earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
+        }),
+      failures,
+    );
+    for (const issue of issues) {
+      if (issueStatusBeforeLabelUpdate.get(issue.url) !== issue.status) {
+        statusLabelUpdatedIssueUrls.add(issue.url);
+      }
+    }
     if (input.startPreparation && !runSlowSweep) {
       const startPreparation = input.startPreparation;
       const earlyDispatchIssueUrls = new Set(
@@ -666,26 +686,7 @@ ${JSON.stringify(error)}
                 ) ||
                 (typeof startPreparation.defaultAgentName === 'string' &&
                   startPreparation.defaultAgentName.length > 0)) &&
-              issue.labels
-                .filter((label) =>
-                  label
-                    .toLowerCase()
-                    .startsWith(
-                      UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX,
-                    ),
-                )
-                .every(
-                  (label) =>
-                    UpdateIssueStatusByLabelUseCase.normalizeStatus(
-                      label.slice(
-                        UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX
-                          .length,
-                      ),
-                    ) ===
-                    UpdateIssueStatusByLabelUseCase.normalizeStatus(
-                      issue.status ?? '',
-                    ),
-                ),
+              !hasStatusLabelMismatch(issue),
           )
           .map((issue) => issue.url),
       );
@@ -743,6 +744,7 @@ ${JSON.stringify(error)}
           storyObjectMap,
           now,
           blockedIssueUrls,
+          statusLabelUpdatedIssueUrls,
         );
       } catch (error) {
         if (!(error instanceof Error)) {
@@ -772,6 +774,7 @@ ${JSON.stringify(error)}
             repo: input.workingReport.repo,
             storyObjectMap,
             manager: input.manager,
+            statusLabelUpdatedIssueUrls,
           }),
         failures,
       );
@@ -811,16 +814,6 @@ ${JSON.stringify(error)}
           project,
           issues,
           cacheUsed,
-        }),
-      failures,
-    );
-    await this.runOperationIsolated(
-      `update issue status by label for project ${project.url}`,
-      () =>
-        this.updateIssueStatusByLabelUseCase.run({
-          project,
-          issues,
-          earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
         }),
       failures,
     );
@@ -1109,6 +1102,7 @@ ${JSON.stringify(error)}
     storyObjectMap: StoryObjectMap,
     now: Date,
     blockedIssueUrls: Set<string> = new Set<string>(),
+    statusLabelUpdatedIssueUrls: Set<string> = new Set<string>(),
   ): Promise<void> => {
     const failures: OperationFailure[] = [];
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
@@ -1185,6 +1179,7 @@ ${JSON.stringify(error)}
           repo: input.workingReport.repo,
           storyObjectMap: storyObjectMap,
           manager: input.manager,
+          statusLabelUpdatedIssueUrls,
         }),
       failures,
     );

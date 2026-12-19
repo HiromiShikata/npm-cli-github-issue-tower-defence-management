@@ -202,6 +202,7 @@ describe('HandleScheduledEventUseCase current dispatch order', () => {
     expect(
       harness.callOrder.filter((entry) => entry !== 'startPreparation'),
     ).toEqual([
+      'dependency-14',
       'dependency-6',
       'dependency-5',
       'dependency-9',
@@ -209,7 +210,6 @@ describe('HandleScheduledEventUseCase current dispatch order', () => {
       'dependency-23',
       'dependency-3',
       'dependency-11',
-      'dependency-14',
       'dependency-20',
       'dependency-21',
       'dependency-19',
@@ -218,5 +218,81 @@ describe('HandleScheduledEventUseCase current dispatch order', () => {
       'dependency-18',
       'dependency-15',
     ]);
+  });
+
+  it('updates status labels before early preparation dispatch', async () => {
+    const harness = makeHarness();
+    const project: Project = {
+      id: 'project',
+      url: 'https://github.com/orgs/org/projects/1',
+      databaseId: 1,
+      name: 'Project',
+      status: { name: 'Status', fieldId: 'status', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
+      story: null,
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    };
+
+    await harness.useCase.runEachUseCases(
+      input,
+      project,
+      [
+        {
+          ...makeIssue('https://github.com/org/repo/issues/1'),
+          labels: ['status:Awaiting Workspace'],
+        },
+      ],
+      false,
+      [],
+      new Map(),
+      false,
+      new Date('2024-01-01T00:00:00Z'),
+    );
+
+    expect(harness.callOrder.indexOf('dependency-14')).toBeLessThan(
+      harness.callOrder.indexOf('startPreparation'),
+    );
+  });
+
+  it('does not early-dispatch an Awaiting Workspace issue with a Todo by human status label', async () => {
+    const harness = makeHarness();
+    const project: Project = {
+      id: 'project',
+      url: 'https://github.com/orgs/org/projects/1',
+      databaseId: 1,
+      name: 'Project',
+      status: { name: 'Status', fieldId: 'status', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
+      story: null,
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    };
+
+    await harness.useCase.runEachUseCases(
+      input,
+      project,
+      [
+        {
+          ...makeIssue('https://github.com/org/repo/issues/1'),
+          labels: ['status:todo-by-human'],
+        },
+      ],
+      false,
+      [],
+      new Map(),
+      false,
+      new Date('2024-01-01T00:00:00Z'),
+    );
+
+    expect(harness.startPreparation.mock.calls[0]?.[0]).not.toHaveProperty(
+      'onlyIssueUrls',
+    );
   });
 });

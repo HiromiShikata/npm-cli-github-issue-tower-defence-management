@@ -12,6 +12,8 @@ import { issueReactivationTriggerIsPending } from '../issueReactivationTriggerIs
 import { pullRequestReferencedIssueUrls } from '../pullRequestReferencedIssueUrls';
 import { encodeForURI } from '../utils';
 import { computeBodyDigest } from './consoleBodyDigest';
+import { UpdateIssueStatusByLabelUseCase } from '../UpdateIssueStatusByLabelUseCase';
+import { hasStatusLabelMismatch } from '../statusLabelMismatch';
 
 export type ConsoleColor = FieldOption['color'];
 
@@ -146,6 +148,31 @@ export class GenerateConsoleListsUseCase {
     const storyOptions = project.story ? project.story.stories : [];
     const storyOrder = storyOptions.map((option) => option.name);
     const statusOptions = project.status.statuses;
+    const statusLabelTargetName = (issue: Issue): string | null => {
+      if (!hasStatusLabelMismatch(issue)) {
+        return null;
+      }
+      const statusLabel = issue.labels.find((label) =>
+        label
+          .toLowerCase()
+          .startsWith(UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX),
+      );
+      if (statusLabel === undefined) {
+        return null;
+      }
+      const targetStatusName = statusLabel.slice(
+        UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX.length,
+      );
+      return (
+        statusOptions.find(
+          (statusOption) =>
+            UpdateIssueStatusByLabelUseCase.normalizeStatus(
+              statusOption.name,
+            ) ===
+            UpdateIssueStatusByLabelUseCase.normalizeStatus(targetStatusName),
+        )?.name ?? null
+      );
+    };
 
     const relatedOpenPullRequestUrlsByIssueUrl =
       this.buildRelatedOpenPullRequestUrlsByIssueUrl(issues);
@@ -271,7 +298,9 @@ export class GenerateConsoleListsUseCase {
       'todo-by-human': buildStatusTab(
         (issue) =>
           issue.status === TODO_STATUS_NAME ||
-          issue.status === LEGACY_TODO_STATUS_NAME,
+          issue.status === LEGACY_TODO_STATUS_NAME ||
+          statusLabelTargetName(issue) === TODO_STATUS_NAME ||
+          statusLabelTargetName(issue) === LEGACY_TODO_STATUS_NAME,
         ['done'],
       ),
       queued: {
@@ -290,6 +319,7 @@ export class GenerateConsoleListsUseCase {
                 issue.assignees.includes(assigneeLogin) &&
                 (issue.status === AWAITING_WORKSPACE_STATUS_NAME ||
                   issue.status === PREPARATION_STATUS_NAME) &&
+                !hasStatusLabelMismatch(issue) &&
                 issue.dependedIssueUrls.length === 0 &&
                 !issueReactivationTriggerIsPending(issue, now),
             )

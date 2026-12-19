@@ -57,6 +57,7 @@ import {
   AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
   WorkerHostCredentialRejectedError,
 } from './workerHostCredentialRejection';
+import { hasStatusLabelMismatch } from './statusLabelMismatch';
 
 export const NORMAL_CONCURRENT_LIMIT = 60;
 export const MAX_CONCURRENT_AW_LAUNCHES_PER_RUN = 8;
@@ -751,6 +752,7 @@ export class StartPreparationUseCase {
     const storiedAwaitingWorkspaceIssues = allOpenedIssues.filter(
       (issue) =>
         issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
+        !hasStatusLabelMismatch(issue) &&
         !issue.isClosed &&
         !issue.isPr &&
         !isStorylessIssue(issue),
@@ -759,6 +761,7 @@ export class StartPreparationUseCase {
       .filter(
         (issue) =>
           issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
+          !hasStatusLabelMismatch(issue) &&
           !issue.isClosed &&
           !issue.isPr &&
           isStorylessIssue(issue),
