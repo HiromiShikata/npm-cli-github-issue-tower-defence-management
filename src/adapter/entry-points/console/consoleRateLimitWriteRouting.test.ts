@@ -160,23 +160,29 @@ describe('createLiveStatusReplayGuard', () => {
     }
   });
 
-  it('allows an unrecorded status without reading live status and logs the send', async () => {
-    const readLiveStatusName = jest
-      .fn<Promise<string | null>, [string]>()
-      .mockResolvedValue(null);
-    const log: string[] = [];
-    const guard = createLiveStatusReplayGuard({
-      readLiveStatusName,
-      log: (line) => log.push(line),
-    });
-    const item = queuedWrite({ method: 'updateStatus' });
-    delete item.expectedStatusName;
+  it('treats an absent owner-seen status like null when comparing with the live status', async () => {
+    const cases: Array<{
+      liveStatusName: string | null;
+      expected: boolean;
+    }> = [
+      { liveStatusName: null, expected: true },
+      { liveStatusName: 'Preparation', expected: false },
+    ];
 
-    await expect(guard(item)).resolves.toBe(true);
-    expect(readLiveStatusName).not.toHaveBeenCalled();
-    expect(log).toEqual([
-      `[console-write-queue] id=write-1 issue=${item.tokenKey} owner-seen status not recorded, sending without status comparison`,
-    ]);
+    for (const testCase of cases) {
+      const readLiveStatusName = jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue(testCase.liveStatusName);
+      const guard = createLiveStatusReplayGuard({
+        readLiveStatusName,
+        log: () => undefined,
+      });
+      const item = queuedWrite({ method: 'updateStatus' });
+      delete item.expectedStatusName;
+
+      await expect(guard(item)).resolves.toBe(testCase.expected);
+      expect(readLiveStatusName).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('allows an explicitly null status when the live status is also null', async () => {
@@ -465,7 +471,7 @@ describe('resendQueuedRateLimitWrites', () => {
     ).toBe(true);
   });
 
-  it('sends an unrecorded status without reading the live status or commenting', async () => {
+  it('sends an absent owner-seen status when the live status is null', async () => {
     const item = queuedWrite({
       method: 'updateStatus',
       args: ['Preparation'],
@@ -474,34 +480,63 @@ describe('resendQueuedRateLimitWrites', () => {
     const queue = inMemoryQueue([item]);
     const updateStatus = jest.fn<Promise<void>, unknown[]>();
     const createCommentByUrl = jest.fn<Promise<void>, unknown[]>();
-    const readLiveStatusName = jest.fn<Promise<string | null>, [string]>();
-    const log: string[] = [];
     const guard = createLiveStatusReplayGuard({
-      readLiveStatusName,
+      readLiveStatusName: jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue(null),
       resolveTarget: () => ({ updateStatus, createCommentByUrl }),
-      log: (line) => log.push(line),
+      log: () => undefined,
     });
 
     const result = await resendQueuedRateLimitWrites({
       queue,
       resolveTarget: () => ({ updateStatus, createCommentByUrl }),
       now: () => new Date('2026-10-25T00:00:00.000Z'),
-      log: (line) => log.push(line),
+      log: () => undefined,
       shouldSend: guard,
     });
 
     expect(result).toEqual({ sent: 1, failed: 0, waitingUntil: null });
     expect(updateStatus).toHaveBeenCalledWith('Preparation');
-    expect(readLiveStatusName).not.toHaveBeenCalled();
     expect(createCommentByUrl).not.toHaveBeenCalled();
     expect(queue.list()).toEqual([]);
-    expect(
-      log.some((line) =>
-        line.includes(
-          'owner-seen status not recorded, sending without status comparison',
-        ),
-      ),
-    ).toBe(true);
+  });
+
+  it('holds an absent owner-seen status with a comment when the live status is not null and removes it only after the comment is posted', async () => {
+    const item = queuedWrite({
+      method: 'updateStatus',
+      args: ['Preparation'],
+    });
+    delete item.expectedStatusName;
+    const queue = inMemoryQueue([item]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const createCommentByUrl = jest.fn<Promise<void>, unknown[]>(() => {
+      expect(queue.list()).toHaveLength(1);
+      return Promise.resolve();
+    });
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName: jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue('Awaiting Workspace'),
+      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
+      log: () => undefined,
+    });
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+      shouldSend: guard,
+    });
+
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(createCommentByUrl.mock.calls[0]).toEqual([
+      item.tokenKey,
+      `The status change held because of the rate limit was not sent because the status had already changed. From: "null"; to: "Preparation"; owner's action time: ${item.enqueuedAt}.`,
+    ]);
+    expect(queue.list()).toEqual([]);
   });
 
   it('sends an explicitly null status when the live status is null', async () => {

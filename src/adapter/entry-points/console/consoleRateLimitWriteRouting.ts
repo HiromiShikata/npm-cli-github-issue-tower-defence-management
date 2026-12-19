@@ -55,13 +55,7 @@ export const createLiveStatusReplayGuard =
   }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
     if (item.method !== 'updateStatus') return true;
-    if (!Object.prototype.hasOwnProperty.call(item, 'expectedStatusName')) {
-      params.log(
-        `[console-write-queue] id=${item.id} issue=${item.tokenKey} owner-seen status not recorded, sending without status comparison`,
-      );
-      return true;
-    }
-    const expectedStatusName = item.expectedStatusName;
+    const expectedStatusName = item.expectedStatusName ?? null;
     const liveStatusName = await params.readLiveStatusName(item.tokenKey);
     if (expectedStatusName === null && liveStatusName === null) return true;
     if (
