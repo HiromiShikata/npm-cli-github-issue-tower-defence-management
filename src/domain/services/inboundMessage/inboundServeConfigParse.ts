@@ -88,37 +88,43 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
   if (!record(gmail.receivedLabelNames))
     throw new Error('receivedLabelNames must be an object');
   const labels = gmail.receivedLabelNames;
+  const parsedGmail: InboundServeConfig['gmail'] = {
+    mailboxAddress: '',
+    topicName: '',
+    subscriptionName: '',
+    serviceAccountKeyFilePath: '',
+    userOAuthCredentialsFilePath: '',
+    receivedLabelNames: { recorded: '', newTask: '', noAction: '' },
+  };
+  Object.setPrototypeOf(parsedGmail, { dmarcAggregateAllPassSkip: false });
+  if (gmail.dmarcAggregateAllPassSkip !== undefined)
+    parsedGmail.dmarcAggregateAllPassSkip = dmarcAggregateAllPassSkip(gmail);
+  const notice = consumedCodeNotice(gmail);
+  if (notice !== undefined) parsedGmail.consumedCodeNotice = notice;
+  parsedGmail.mailboxAddress = str(gmail, 'mailboxAddress', 'gmail');
+  parsedGmail.topicName = str(gmail, 'topicName', 'gmail');
+  parsedGmail.subscriptionName = str(gmail, 'subscriptionName', 'gmail');
+  parsedGmail.serviceAccountKeyFilePath = str(
+    gmail,
+    'serviceAccountKeyFilePath',
+    'gmail',
+  );
+  parsedGmail.userOAuthCredentialsFilePath = str(
+    gmail,
+    'userOAuthCredentialsFilePath',
+    'gmail',
+  );
+  parsedGmail.receivedLabelNames = {
+    recorded: str(labels, 'recorded', 'receivedLabelNames'),
+    newTask: str(labels, 'newTask', 'receivedLabelNames'),
+    noAction: str(labels, 'noAction', 'receivedLabelNames'),
+  };
   return {
     stateFilePath: str(raw, 'stateFilePath', 'serve'),
     sweepIntervalMinutes: pos(raw, 'sweepIntervalMinutes', 'serve'),
     stallThresholdMinutes: pos(raw, 'stallThresholdMinutes', 'serve'),
     renewalMarginMinutes: pos(raw, 'renewalMarginMinutes', 'serve'),
-    gmail: Object.assign(Object.create({ dmarcAggregateAllPassSkip: false }), {
-      ...(gmail.dmarcAggregateAllPassSkip === undefined
-        ? {}
-        : { dmarcAggregateAllPassSkip: dmarcAggregateAllPassSkip(gmail) }),
-      ...(consumedCodeNotice(gmail) === undefined
-        ? {}
-        : { consumedCodeNotice: consumedCodeNotice(gmail) }),
-      mailboxAddress: str(gmail, 'mailboxAddress', 'gmail'),
-      topicName: str(gmail, 'topicName', 'gmail'),
-      subscriptionName: str(gmail, 'subscriptionName', 'gmail'),
-      serviceAccountKeyFilePath: str(
-        gmail,
-        'serviceAccountKeyFilePath',
-        'gmail',
-      ),
-      userOAuthCredentialsFilePath: str(
-        gmail,
-        'userOAuthCredentialsFilePath',
-        'gmail',
-      ),
-      receivedLabelNames: {
-        recorded: str(labels, 'recorded', 'receivedLabelNames'),
-        newTask: str(labels, 'newTask', 'receivedLabelNames'),
-        noAction: str(labels, 'noAction', 'receivedLabelNames'),
-      },
-    }),
+    gmail: parsedGmail,
     chat: {
       mailboxUserName: str(chat, 'mailboxUserName', 'chat'),
       subscriptionName: str(chat, 'subscriptionName', 'chat'),

@@ -724,13 +724,21 @@ export class ServeInboundMessagesUseCase {
       );
       return null;
     }
+    const attachmentId = attachment.body?.attachmentId;
+    const attachmentFilename = attachment.filename;
+    if (attachmentId === undefined || attachmentFilename === undefined) {
+      this.d.logWriter.write(
+        `DMARC aggregate parse failure messageId=${message.messageId} reason=attachmentMissing`,
+      );
+      return null;
+    }
     let bytes: Buffer;
     try {
       if (this.d.gmailApi.getAttachment === undefined)
         throw new Error('Gmail attachment fetch unavailable');
       bytes = await this.d.gmailApi.getAttachment(
         message.messageId,
-        attachment.body!.attachmentId!,
+        attachmentId,
       );
     } catch (error) {
       this.d.logWriter.write(
@@ -738,7 +746,7 @@ export class ServeInboundMessagesUseCase {
       );
       return null;
     }
-    const extracted = extractDmarcReportXml(attachment.filename!, bytes);
+    const extracted = extractDmarcReportXml(attachmentFilename, bytes);
     if (extracted.kind === 'error') {
       this.d.logWriter.write(
         `DMARC aggregate parse failure messageId=${message.messageId} reason=${extracted.reason}`,
