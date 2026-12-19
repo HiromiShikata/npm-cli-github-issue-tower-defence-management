@@ -23,10 +23,6 @@ const revisionKeyOf = (pullRequest: WarmPullRequest): string | null =>
 const bodyOf = (response: { statusCode: number; body: unknown }): unknown =>
   response.statusCode === 200 ? response.body : null;
 
-// Reads the files, commits and CI status of every open pull request on the
-// board so the sync payload carries them to the device. It runs in the
-// scheduled cycle, never in a console request. Files and commits are reused
-// until the pull request is updated.
 export const warmConsolePullRequestInfo = async (
   pullRequests: readonly WarmPullRequest[],
   repository: IssueRepository,

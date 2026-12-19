@@ -46,8 +46,6 @@ export type ConsoleListsWriterParams = {
   >;
 };
 
-// A rebuild that follows a console write has no GitHub read of its own, so
-// the pull request information of the previous sync is carried forward.
 const readPreviousPullRequestInfo = (
   syncPath: string,
 ): Record<string, ConsoleSyncPullRequestInfo> => {
