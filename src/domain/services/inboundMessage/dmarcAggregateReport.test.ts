@@ -266,3 +266,59 @@ describe('classifyDmarcAggregateXml', () => {
     else expect(result).toEqual(expected);
   });
 });
+
+describe('classifyDmarcAggregateXml on unclosed or truncated XML', () => {
+  const passingRecordClosed = record('pass', 'fail');
+  const failingRecordClosed = record('fail', 'fail');
+  const failingRecordUnclosed =
+    '<record><row><policy_evaluated><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row>';
+  const feedbackOpen = '<feedback><report_metadata /><policy_published />';
+
+  it.each([
+    {
+      name: 'second failing record has no closing record or feedback tag',
+      xml: `${feedbackOpen}<record>${passingRecordClosed}</record>${failingRecordUnclosed}`,
+      expected: 'unparseable',
+    },
+    {
+      name: 'second record is truncated inside its row',
+      xml: `${feedbackOpen}<record>${passingRecordClosed}</record><record><row><source_ip>`,
+      expected: 'unparseable',
+    },
+    {
+      name: 'root feedback element has no closing tag',
+      xml: `${feedbackOpen}<record>${passingRecordClosed}</record>`,
+      expected: 'unparseable',
+    },
+    {
+      name: 'complete report with a failing record closed',
+      xml: xmlDocument(`${passingRecordClosed}${failingRecordClosed}`),
+      expected: 'notAllPass',
+    },
+    {
+      name: 'complete report with every record passing and closed',
+      xml: xmlDocument(`${passingRecordClosed}${record('pass', 'pass')}`),
+      expected: 'allPass',
+    },
+  ])('$name is classified as $expected', ({ xml, expected }) => {
+    expect(classifyDmarcAggregateXml(xml).kind).toBe(expected);
+  });
+});
+
+describe('classifyDmarcAggregateXml on hostile unclosed input', () => {
+  it.each([
+    { name: 'many unclosed record openings', repetitions: 200000 },
+    { name: 'a smaller run of unclosed record openings', repetitions: 50000 },
+  ])(
+    '$name is classified unparseable within 2000 ms',
+    ({ repetitions }) => {
+      const xml = `<feedback><report_metadata /><policy_published />${'<record>'.repeat(repetitions)}`;
+      const startedAt = performance.now();
+      const result = classifyDmarcAggregateXml(xml);
+      const elapsedMs = performance.now() - startedAt;
+      expect(elapsedMs).toBeLessThan(2000);
+      expect(result.kind).toBe('unparseable');
+    },
+    30000,
+  );
+});
