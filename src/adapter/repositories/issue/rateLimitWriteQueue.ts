@@ -35,6 +35,7 @@ const NEVER_QUEUED_WRITE_METHODS = new Set([
   'requestChangesWithInlineComment',
   'closePullRequest',
   'updateBranch',
+  'deleteAllCommentsByUrl',
 ]);
 
 const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
@@ -112,11 +113,11 @@ export const createFileRateLimitWriteQueue = (
       const item = items.find((storedItem) => storedItem.id === id);
       if (item === undefined) return;
       const deadLetterItems = readQueueItems(deadLetterFilePath);
+      writeQueueItems(deadLetterFilePath, [...deadLetterItems, item]);
       writeQueueItems(
         filePath,
         items.filter((storedItem) => storedItem.id !== id),
       );
-      writeQueueItems(deadLetterFilePath, [...deadLetterItems, item]);
     },
   };
 };
