@@ -420,6 +420,45 @@ describe('resendQueuedRateLimitWrites', () => {
     );
   });
 
+  it('counts shouldSend failures, preserves order, and dead-letters after the maximum', async () => {
+    const queue = inMemoryQueue([
+      queuedWrite({ id: 'first' }),
+      queuedWrite({ id: 'second' }),
+    ]);
+    const createComment = jest.fn<Promise<void>, unknown[]>();
+    const shouldSend = jest
+      .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+      .mockRejectedValue(new Error('guard read failed'));
+    const params = {
+      queue,
+      resolveTarget: () => ({ createComment }),
+      shouldSend,
+      now: () => NOW,
+      log: () => undefined,
+    };
+
+    await resendQueuedRateLimitWrites(params);
+    expect(queue.list()).toEqual([
+      queuedWrite({ id: 'first', resendAttempts: 1 }),
+      queuedWrite({ id: 'second' }),
+    ]);
+    expect(createComment).not.toHaveBeenCalled();
+
+    for (let pass = 1; pass < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS; pass += 1) {
+      await resendQueuedRateLimitWrites(params);
+    }
+
+    expect(queue.list()).toEqual([queuedWrite({ id: 'second' })]);
+    await resendQueuedRateLimitWrites({
+      ...params,
+      shouldSend: jest.fn<Promise<boolean>, [RateLimitQueuedWrite]>(() =>
+        Promise.resolve(true),
+      ),
+    });
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+
   it('dead-letters an entry after the maximum consecutive transient failures', async () => {
     const queue = inMemoryQueue([
       queuedWrite({ id: 'first' }),
