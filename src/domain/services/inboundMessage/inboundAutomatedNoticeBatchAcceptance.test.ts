@@ -18,11 +18,16 @@ import {
   inboundNoticeBatchTitleOf,
   inboundNoticeBatchWindowEndOf,
 } from './inboundNoticeBatchIssue';
+import { inboundTaskCommentBodyOf } from './inboundTaskComment';
 import type { InboundIngestProjectConfig } from '../../entities/inboundMessage/InboundIngestConfig';
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import type { InboundTriageRecord } from '../../entities/inboundMessage/InboundTriageRecord';
+import type { InboundTaskRepository } from '../../usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundMessageOutcome } from '../../usecases/ProcessInboundMessagesUseCase';
 import { ProcessInboundMessagesUseCase } from '../../usecases/ProcessInboundMessagesUseCase';
+
+type FindTaskByExactTitleUpdatedSince =
+  InboundTaskRepository['findTaskByExactTitleUpdatedSince'];
 
 const message: InboundMessage = {
   messageId: 'm1',
@@ -43,6 +48,8 @@ const createdIssueUrl =
   'https://github.com/example-owner/example-tasks/issues/9';
 const batchIssueUrl =
   'https://github.com/example-owner/example-tasks/issues/10';
+const existingBatchIssueUrl =
+  'https://github.com/example-owner/example-tasks/issues/12';
 const digestIssueUrl =
   'https://github.com/example-owner/example-tasks/issues/11';
 
@@ -95,8 +102,12 @@ const createUseCase = (
   useCase: ProcessInboundMessagesUseCase;
   createTask: jest.Mock;
   commentOnTask: jest.Mock;
+  findTaskByExactTitleUpdatedSince: jest.MockedFunction<FindTaskByExactTitleUpdatedSince>;
 } => {
-  const findTaskByExactTitleUpdatedSince = jest.fn(async () => null);
+  const findTaskByExactTitleUpdatedSince = jest.fn<
+    ReturnType<FindTaskByExactTitleUpdatedSince>,
+    Parameters<FindTaskByExactTitleUpdatedSince>
+  >(async () => null);
   const createTask = jest.fn(async ({ title }: { title: string }) => ({
     issueUrl: title.startsWith('自動の通知の確認')
       ? batchIssueUrl
@@ -129,7 +140,12 @@ const createUseCase = (
     },
     clock: typeof now === 'function' ? now : () => now,
   });
-  return { useCase, createTask, commentOnTask };
+  return {
+    useCase,
+    createTask,
+    commentOnTask,
+    findTaskByExactTitleUpdatedSince,
+  };
 };
 
 describe('automated notice batching acceptance', () => {
@@ -486,4 +502,53 @@ describe('automated notice batch routing', () => {
     );
     expect(commentOnTask).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    {
+      existingIssueUrl: existingBatchIssueUrl,
+      expectedTitle: '自動の通知の確認 2026-12-13 12:00 UTC',
+      expectedUpdatedSinceIso: '2026-12-13T12:00:00.000Z',
+    },
+  ])(
+    'reuses an existing notice batch issue for the clock hour',
+    async ({ existingIssueUrl, expectedTitle, expectedUpdatedSinceIso }) => {
+      const rawText = triageRawOf('action', 'new', 'automated');
+      const {
+        useCase,
+        createTask,
+        commentOnTask,
+        findTaskByExactTitleUpdatedSince,
+      } = createUseCase(rawText, new Date('2026-12-13T12:34:00Z'));
+      findTaskByExactTitleUpdatedSince.mockResolvedValue({
+        issueUrl: existingIssueUrl,
+        title: expectedTitle,
+      });
+
+      const result = await useCase.execute({
+        project: { ...project, automatedNoticeBatchEnabled: true },
+        triageModel: 'haiku',
+        criteriaText: 'criteria',
+        messages: [message],
+        reserveNewTask: jest.fn(() => true),
+      });
+
+      expect(createTask).not.toHaveBeenCalled();
+      expect(commentOnTask).toHaveBeenCalledWith(
+        existingIssueUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'recordedToNoticeBatch',
+          issueUrl: existingIssueUrl,
+        },
+      ]);
+      expect(findTaskByExactTitleUpdatedSince).toHaveBeenCalledWith({
+        taskRepository: project.taskRepository,
+        title: expectedTitle,
+        updatedSinceIso: expectedUpdatedSinceIso,
+      });
+    },
+  );
 });
