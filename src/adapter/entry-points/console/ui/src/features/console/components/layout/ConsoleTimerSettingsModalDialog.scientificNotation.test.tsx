@@ -27,4 +27,16 @@ describe('ConsoleTimerSettingsModalDialog numeric input', () => {
     fireEvent.change(getByLabelText('alpha'), { target: { value: '1e2' } });
     expect(onChangeMinutes).toHaveBeenCalledWith('alpha', 100);
   });
+
+  it('keeps integer values above 999', () => {
+    const onChangeMinutes = jest.fn();
+    const { getByLabelText } = render(
+      <ConsoleTimerSettingsModalDialog
+        {...props}
+        onChangeMinutes={onChangeMinutes}
+      />,
+    );
+    fireEvent.change(getByLabelText('alpha'), { target: { value: '1000' } });
+    expect(onChangeMinutes).toHaveBeenCalledWith('alpha', 1000);
+  });
 });

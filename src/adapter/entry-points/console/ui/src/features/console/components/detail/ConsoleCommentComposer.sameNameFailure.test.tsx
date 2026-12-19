@@ -1,6 +1,16 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
+import {
+  assertNoUnfinishedUploadPlaceholder,
+  claimPendingUploads,
+  registerPendingUploadBatch,
+  uploadingPlaceholderFor,
+} from '../../lib/pendingUploads';
 import type { ConsoleComment } from '../../logic/types';
-import { ConsoleCommentComposer } from './ConsoleCommentComposer';
+import {
+  ConsoleCommentComposer,
+  insertUploadPlaceholder,
+  replacePlaceholderWithMarkdown,
+} from './ConsoleCommentComposer';
 
 const submitComment = async (body: string): Promise<ConsoleComment> => ({
   id: 1,
@@ -51,4 +61,39 @@ describe('ConsoleCommentComposer same-name concurrent upload failure', () => {
       expect(draftValue).not.toContain('uploading');
     });
   });
+
+  it.each(['a]().png', 'Screen Shot.png'])(
+    'uses the gate-compatible placeholder for %s and does not block send after completion',
+    async (fileName) => {
+      const draft = insertUploadPlaceholder('', fileName);
+      const placeholder = uploadingPlaceholderFor(fileName);
+      expect(draft).toContain(placeholder);
+
+      registerPendingUploadBatch(
+        `placeholder-${fileName}`,
+        [fileName],
+        Promise.resolve(
+          JSON.stringify([
+            {
+              status: 'uploaded',
+              markdown: '![uploaded](https://example.test/uploaded)',
+            },
+          ]),
+        ),
+      );
+      const claim = claimPendingUploads(
+        `placeholder-${fileName}`,
+        draft,
+      );
+      const markdown = await claim.resolve();
+      const completedDraft = replacePlaceholderWithMarkdown(
+        draft,
+        fileName,
+        markdown,
+      );
+
+      expect(completedDraft).not.toContain(placeholder);
+      expect(() => assertNoUnfinishedUploadPlaceholder(completedDraft)).not.toThrow();
+    },
+  );
 });

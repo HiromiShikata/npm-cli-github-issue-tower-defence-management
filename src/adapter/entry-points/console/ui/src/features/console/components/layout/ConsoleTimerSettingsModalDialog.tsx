@@ -207,9 +207,9 @@ const ConsoleTimerSettingsModalDialogContent = ({
                                   pjcode,
                                   (() => {
                                     const minutes = Number(e.target.value);
-                                    return Number.isInteger(minutes) &&
-                                      minutes >= 0 &&
-                                      minutes <= 999
+                                    return Number.isFinite(minutes) &&
+                                      Number.isInteger(minutes) &&
+                                      minutes >= 0
                                       ? minutes
                                       : 0;
                                   })(),
