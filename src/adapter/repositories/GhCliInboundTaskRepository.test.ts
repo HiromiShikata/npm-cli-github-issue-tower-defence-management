@@ -26,13 +26,6 @@ const runnerReturning = (stdout: string, exitCode = 0) => {
   return { runner, runCommand };
 };
 
-const GhCliInboundTaskRepositoryWithClock =
-  GhCliInboundTaskRepository as unknown as new (
-    commandRunner: LocalCommandRunner,
-    assigneeLogin: string,
-    clock?: () => Date,
-  ) => GhCliInboundTaskRepository;
-
 describe('searchTermOf', () => {
   it.each([
     { name: 'plain id is kept', input: 'thread-1', expected: 'thread-1' },
@@ -173,7 +166,7 @@ describe('GhCliInboundTaskRepository', () => {
       JSON.stringify({ total_count: 0, items: [] }),
     );
     const clock = () => new Date('2026-12-19T15:00:00Z');
-    await new GhCliInboundTaskRepositoryWithClock(
+    await new GhCliInboundTaskRepository(
       runner,
       assigneeLogin,
       clock,
