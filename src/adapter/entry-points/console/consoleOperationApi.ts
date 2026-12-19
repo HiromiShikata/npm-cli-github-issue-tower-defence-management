@@ -842,6 +842,14 @@ const readExpectedStatusAtActionTime = (
   };
 };
 
+const runWithExpectedStatusAtActionTime = <T>(
+  expectedStatusAtActionTime: ExpectedStatusAtActionTime,
+  task: () => Promise<T>,
+): Promise<T> =>
+  expectedStatusAtActionTime.present
+    ? runWithExpectedStatusName(expectedStatusAtActionTime.statusName, task)
+    : task();
+
 const describeStatusNameForMismatchMessage = (
   statusName: string | null,
 ): string => (statusName === null ? 'no Status' : `"${statusName}"`);
@@ -970,7 +978,7 @@ const writeStatusForDecision = async (
   projectItemId: string,
   statusId: string,
   statusName: string,
-  expectedStatusName: string | null,
+  expectedStatusAtActionTime: ExpectedStatusAtActionTime,
   decision: { kind: 'write'; staleOverwrite: StaleOverwrite | null },
 ): Promise<void> => {
   if (decision.staleOverwrite !== null) {
@@ -988,8 +996,14 @@ const writeStatusForDecision = async (
       projectItemReference(issueUrl, projectItemId),
       statusId,
     );
-  if (expectedStatusName === null) await updateStatus();
-  else await runWithExpectedStatusName(expectedStatusName, updateStatus);
+  if (expectedStatusAtActionTime.present) {
+    await runWithExpectedStatusName(
+      expectedStatusAtActionTime.statusName,
+      updateStatus,
+    );
+  } else {
+    await updateStatus();
+  }
 };
 
 type StatusWriteOutcome =
@@ -1039,9 +1053,7 @@ const updateStatusByName = async (
       projectItemId,
       statusId,
       statusName,
-      expectedStatusAtActionTime.present
-        ? expectedStatusAtActionTime.statusName
-        : null,
+      expectedStatusAtActionTime,
       decision,
     );
   }
@@ -1125,13 +1137,17 @@ const handleReviewImpl = async (
       }
     }
     const statusFailure = isNonEmptyString(issueUrl)
-      ? await updateStatusByName(
-          context.resolveIssueRepository(issueUrl),
-          project,
-          issueUrl,
-          projectItemId,
-          AWAITING_WORKSPACE_STATUS_NAME,
+      ? await runWithExpectedStatusAtActionTime(
           expectedStatusAtActionTime,
+          () =>
+            updateStatusByName(
+              context.resolveIssueRepository(issueUrl),
+              project,
+              issueUrl,
+              projectItemId,
+              AWAITING_WORKSPACE_STATUS_NAME,
+              expectedStatusAtActionTime,
+            ),
         )
       : null;
     if (statusFailure?.kind === 'failed') {
@@ -1213,13 +1229,17 @@ const handleReviewImpl = async (
     if (labelFailure !== null) {
       return labelFailure;
     }
-    const failure = await updateStatusByName(
-      context.resolveIssueRepository(issueUrl),
-      project,
-      issueUrl,
-      projectItemId,
-      AWAITING_WORKSPACE_STATUS_NAME,
+    const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
+      () =>
+        updateStatusByName(
+          context.resolveIssueRepository(issueUrl),
+          project,
+          issueUrl,
+          projectItemId,
+          AWAITING_WORKSPACE_STATUS_NAME,
+          expectedStatusAtActionTime,
+        ),
     );
     if (failure.kind === 'failed') {
       return failure.response;
@@ -1290,13 +1310,17 @@ const handleReviewImpl = async (
             elapsedAction,
           ),
         );
-        const conflictFailure = await updateStatusByName(
-          issueRepository,
-          project,
-          prUrl,
-          projectItemId,
-          AWAITING_WORKSPACE_STATUS_NAME,
+        const conflictFailure = await runWithExpectedStatusAtActionTime(
           expectedStatusAtActionTime,
+          () =>
+            updateStatusByName(
+              issueRepository,
+              project,
+              prUrl,
+              projectItemId,
+              AWAITING_WORKSPACE_STATUS_NAME,
+              expectedStatusAtActionTime,
+            ),
         );
         if (conflictFailure.kind === 'failed') {
           return conflictFailure.response;
@@ -1359,13 +1383,17 @@ const handleReviewImpl = async (
     }
     let failure: StatusWriteOutcome;
     try {
-      failure = await updateStatusByName(
-        issueRepository,
-        project,
-        prUrl,
-        projectItemId,
-        AWAITING_WORKSPACE_STATUS_NAME,
+      failure = await runWithExpectedStatusAtActionTime(
         expectedStatusAtActionTime,
+        () =>
+          updateStatusByName(
+            issueRepository,
+            project,
+            prUrl,
+            projectItemId,
+            AWAITING_WORKSPACE_STATUS_NAME,
+            expectedStatusAtActionTime,
+          ),
       );
     } catch (error) {
       return {
@@ -1430,13 +1458,17 @@ const handleReviewImpl = async (
         appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
         inlineCommentLocation,
       );
-    const failure = await updateStatusByName(
-      context.resolveIssueRepository(prUrl),
-      project,
-      prUrl,
-      projectItemId,
-      AWAITING_WORKSPACE_STATUS_NAME,
+    const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
+      () =>
+        updateStatusByName(
+          context.resolveIssueRepository(prUrl),
+          project,
+          prUrl,
+          projectItemId,
+          AWAITING_WORKSPACE_STATUS_NAME,
+          expectedStatusAtActionTime,
+        ),
     );
     if (failure.kind === 'failed') {
       return failure.response;
@@ -1709,7 +1741,7 @@ const handleTriageImpl = async (
             projectItemId,
             statusId,
             statusName,
-            expectedStatusAtTap.present ? expectedStatusAtTap.statusName : null,
+            expectedStatusAtTap,
             decision,
           );
         }
@@ -3955,13 +3987,18 @@ export const handleIntmux = async (
   if (linkFailure !== null) {
     return linkFailure;
   }
-  const failure = await updateStatusByName(
-    context.resolveIssueRepository(issueUrl),
-    project,
-    issueUrl,
-    projectItemId,
-    IN_TMUX_BY_HUMAN_STATUS_NAME,
-    readExpectedStatusAtActionTime(body),
+  const expectedStatusAtActionTime = readExpectedStatusAtActionTime(body);
+  const failure = await runWithExpectedStatusAtActionTime(
+    expectedStatusAtActionTime,
+    () =>
+      updateStatusByName(
+        context.resolveIssueRepository(issueUrl),
+        project,
+        issueUrl,
+        projectItemId,
+        IN_TMUX_BY_HUMAN_STATUS_NAME,
+        expectedStatusAtActionTime,
+      ),
   );
   if (failure.kind === 'failed') {
     return failure.response;

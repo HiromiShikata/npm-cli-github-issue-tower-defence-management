@@ -174,7 +174,7 @@ describe('wrapWithRateLimitWriteQueue', () => {
 
     expect(queue.list().map((item) => item.expectedStatusName)).toEqual([
       'Awaiting Workspace',
-      null,
+      undefined,
       'Preparation',
     ]);
   });
@@ -219,14 +219,14 @@ describe('createFileRateLimitWriteQueue', () => {
     );
   });
 
-  it('loads a legacy entry without expectedStatusName as null', () => {
+  it('loads a legacy entry without expectedStatusName as unrecorded', () => {
     const filePath = join(directory, 'legacy.json');
     const legacyEntry = { ...queuedWrite() };
     delete legacyEntry.expectedStatusName;
     writeFileSync(filePath, JSON.stringify([legacyEntry]));
 
     expect(createFileRateLimitWriteQueue(filePath).list()).toEqual([
-      queuedWrite({ expectedStatusName: null }),
+      queuedWrite({ expectedStatusName: undefined }),
     ]);
   });
 
@@ -431,7 +431,7 @@ describe('resendQueuedRateLimitWrites', () => {
       .mockRejectedValue(new Error('guard read failed'));
     const params = {
       queue,
-      resolveTarget: () => ({ createComment }),
+      resolveTarget: () => ({ postComment: createComment }),
       shouldSend,
       now: () => NOW,
       log: () => undefined,

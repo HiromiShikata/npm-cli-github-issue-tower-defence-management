@@ -8,7 +8,10 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
-import { currentExpectedStatusName } from '../../entry-points/console/consoleRateLimitWriteRouting';
+import {
+  currentExpectedStatusName,
+  hasExpectedStatusNameContext,
+} from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 export type RateLimitQueuedWrite = {
   id: string;
@@ -48,10 +51,7 @@ const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
     if (!value.every(isRateLimitQueuedWrite)) {
       throw new Error('The queue contains an invalid entry');
     }
-    return value.map((item) => ({
-      ...item,
-      expectedStatusName: item.expectedStatusName ?? null,
-    }));
+    return value;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
@@ -222,7 +222,9 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
                 params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
               ).toISOString(),
             resendAttempts: 0,
-            expectedStatusName: readCurrentExpectedStatusName(),
+            ...(hasExpectedStatusNameContext()
+              ? { expectedStatusName: readCurrentExpectedStatusName() }
+              : {}),
           };
           params.queue.append(item);
           params.log(
@@ -255,12 +257,34 @@ export const resendQueuedRateLimitWrites = async (params: {
       waitingUntil = item.rateLimitResetAt;
       break;
     }
-    if (params.shouldSend !== undefined && !(await params.shouldSend(item))) {
-      params.queue.remove(item.id);
-      params.log(
-        `[console-write-queue] id=${item.id} method=${item.method} skipped`,
-      );
-      continue;
+    if (params.shouldSend !== undefined) {
+      let shouldSend: boolean;
+      try {
+        shouldSend = await params.shouldSend(item);
+      } catch (error) {
+        failed += 1;
+        params.log(
+          `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
+        );
+        const resendAttempts = item.resendAttempts + 1;
+        if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+          params.queue.deadLetter(item.id);
+          params.log(
+            `[console-write-queue] id=${item.id} method=${item.method} moved to dead letter after ${resendAttempts} attempts`,
+          );
+        } else {
+          params.queue.update({ ...item, resendAttempts });
+        }
+        waitingUntil = null;
+        break;
+      }
+      if (!shouldSend) {
+        params.queue.remove(item.id);
+        params.log(
+          `[console-write-queue] id=${item.id} method=${item.method} skipped`,
+        );
+        continue;
+      }
     }
     const target = params.resolveTarget(item.tokenKey);
     if (target === undefined || typeof target[item.method] !== 'function') {
