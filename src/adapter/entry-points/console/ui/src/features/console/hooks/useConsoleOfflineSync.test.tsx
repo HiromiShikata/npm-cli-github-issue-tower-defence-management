@@ -20,11 +20,12 @@ describe('useConsoleOfflineSync', () => {
     });
     const subscribe = jest.fn(() => () => undefined);
     const store = { replaceSync, subscribe } as never;
-    const fetchSpy = jest.fn().mockResolvedValue(
-      new Response(JSON.stringify(syncPayload), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
+    const fetchSpy = jest.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify(syncPayload), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
     );
     const priorFetch = globalThis.fetch;
     globalThis.fetch = fetchSpy;
@@ -41,7 +42,8 @@ describe('useConsoleOfflineSync', () => {
         expect(replaceSync).toHaveBeenCalledWith(syncPayload),
       );
       expect(fetchSpy).toHaveBeenCalledWith(
-        'https://console.example/projects/acme/sync.json',
+        'http://localhost/projects/acme/workflow-blocker/list.json',
+        undefined,
       );
       expect(subscribe).toHaveBeenCalled();
       expect(callOrder).toEqual(['replaceSync', 'listener']);
