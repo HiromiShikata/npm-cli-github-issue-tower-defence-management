@@ -157,7 +157,6 @@ export const consoleItemDetailCacheKeys = (
   const apiPaths = [
     '/api/itembody',
     '/api/comments',
-    '/api/crossreferences',
     '/api/issuetitle',
     ...(subject.isPr
       ? ['/api/prfiles', '/api/prcommits', '/api/pullrequeststatus']

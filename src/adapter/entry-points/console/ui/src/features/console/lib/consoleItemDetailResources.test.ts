@@ -75,14 +75,12 @@ describe('consoleItemDetailCacheKeys', () => {
       withRelated: [
         `/api/itembody?url=${encoded}`,
         `/api/comments?url=${encoded}`,
-        `/api/crossreferences?url=${encoded}`,
         `/api/issuetitle?url=${encoded}`,
         `/api/relatedprs?url=${encoded}`,
       ],
       pullRequest: [
         `/api/itembody?url=${encoded}`,
         `/api/comments?url=${encoded}`,
-        `/api/crossreferences?url=${encoded}`,
         `/api/issuetitle?url=${encoded}`,
         `/api/prfiles?url=${encoded}`,
         `/api/prcommits?url=${encoded}`,
@@ -104,7 +102,6 @@ describe('hasLocalItemDetailCopy', () => {
     for (const apiPath of [
       '/api/itembody',
       '/api/comments',
-      '/api/crossreferences',
       '/api/issuetitle',
     ]) {
       entries.set(keyOf(apiPath, issueUrl), '{}');
@@ -142,7 +139,6 @@ describe('hasLocalItemDetailCopy', () => {
     for (const apiPath of [
       '/api/itembody',
       '/api/comments',
-      '/api/crossreferences',
       '/api/issuetitle',
     ]) {
       entries.set(keyOf(apiPath, issueUrl), '{}');
@@ -160,7 +156,6 @@ describe('hasLocalItemDetailCopy with an unreadable stored related pull request 
     for (const apiPath of [
       '/api/itembody',
       '/api/comments',
-      '/api/crossreferences',
       '/api/issuetitle',
     ]) {
       entries.set(keyOf(apiPath, issueUrl), '{}');
