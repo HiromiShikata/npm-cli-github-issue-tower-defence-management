@@ -37,7 +37,10 @@ export const parseBulkDecisionList = (
     const oneLineDecisionMatch = ONE_LINE_DECISION_PATTERN.exec(line);
     const decisionMatch = DECISION_LINE_PATTERN.exec(line);
     const choiceMatch = CHOICE_LINE_PATTERN.exec(lines[lineIndex + 1] ?? '');
-    if (oneLineDecisionMatch === null && (decisionMatch === null || choiceMatch === null)) {
+    if (
+      oneLineDecisionMatch === null &&
+      (decisionMatch === null || choiceMatch === null)
+    ) {
       continue;
     }
     const decisionNumber = Number(
@@ -45,10 +48,7 @@ export const parseBulkDecisionList = (
     );
     const decisionText = oneLineDecisionMatch?.[2] ?? decisionMatch?.[2];
     const approvedOptionName = oneLineDecisionMatch?.[3] ?? choiceMatch?.[1];
-    if (
-      decisionText === undefined ||
-      approvedOptionName === undefined
-    ) {
+    if (decisionText === undefined || approvedOptionName === undefined) {
       continue;
     }
     const indentation = line.search(/\S/);

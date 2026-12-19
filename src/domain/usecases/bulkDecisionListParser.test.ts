@@ -80,7 +80,11 @@ describe('parseBulkDecisionList', () => {
         {
           issueUrl: 'https://github.com/example-owner/example-repo/issues/101',
           decisions: [
-            { decisionNumber: 1, decisionText: 'first', approvedOptionName: 'A' },
+            {
+              decisionNumber: 1,
+              decisionText: 'first',
+              approvedOptionName: 'A',
+            },
           ],
         },
         {
@@ -107,7 +111,11 @@ describe('parseBulkDecisionList', () => {
         {
           issueUrl: 'https://github.com/example-owner/example-repo/issues/102',
           decisions: [
-            { decisionNumber: 2, decisionText: 'kept', approvedOptionName: 'B' },
+            {
+              decisionNumber: 2,
+              decisionText: 'kept',
+              approvedOptionName: 'B',
+            },
           ],
         },
       ],
@@ -169,12 +177,7 @@ describe('parseBulkDecisionList', () => {
   });
 
   it.each([
-    [
-      '2026-12-13',
-      BULK_DECISION_LIST_2026_12_13_BODY,
-      70,
-      50,
-    ],
+    ['2026-12-13', BULK_DECISION_LIST_2026_12_13_BODY, 70, 50],
     ['2026-12-19', BULK_DECISION_LIST_2026_12_19_BODY, null, null],
   ])(
     'matches the independent oracle for the %s regression fixture',
@@ -184,14 +187,17 @@ describe('parseBulkDecisionList', () => {
         expect(oracle.decisions).toHaveLength(expectedDecisionCount);
       }
       if (expectedIssueCount !== null) {
-        expect(new Set(oracle.decisions.map((decision) => decision.issueUrl)).size).toBe(
-          expectedIssueCount,
-        );
+        expect(
+          new Set(oracle.decisions.map((decision) => decision.issueUrl)).size,
+        ).toBe(expectedIssueCount);
       }
 
       const parsed = parseBulkDecisionList(body);
       const parsedDecisions = parsed.flatMap((item) =>
-        item.decisions.map((decision) => ({ issueUrl: item.issueUrl, decision })),
+        item.decisions.map((decision) => ({
+          issueUrl: item.issueUrl,
+          decision,
+        })),
       );
       expect(parsedDecisions).toHaveLength(oracle.decisions.length);
       for (const { issueUrl, decision } of parsedDecisions) {
@@ -218,14 +224,20 @@ type OracleDecision = {
   sourceLine: string;
 };
 
-const scanRegressionFixture = (body: string): { decisions: OracleDecision[] } => {
+const scanRegressionFixture = (
+  body: string,
+): { decisions: OracleDecision[] } => {
   const issueUrlPattern =
     /(https:\/\/github\.com\/example-owner\/example-repo\/issues\/\d+)(?![\d#])/;
   const oneLineDecisionPattern =
     /^\s+- 判断 (\d+): (.*?)\s*割合が最も高い選択肢は `([^`]+)`（(\d+)%）/;
   const decisionPattern = /^\s+- 判断 (\d+): (.*)$/;
   const choicePattern = /^\s+- 最も割合の高い選択肢: `([^`]+)`（(\d+)%）/;
-  const issueLines: { issueUrl: string; indentation: number; lineIndex: number }[] = [];
+  const issueLines: {
+    issueUrl: string;
+    indentation: number;
+    lineIndex: number;
+  }[] = [];
   const lines = body.split('\n');
   const decisions: OracleDecision[] = [];
 
