@@ -5,6 +5,7 @@ import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interf
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
@@ -168,6 +169,7 @@ export const runInboundInterimReplyTimer = async (
   },
   deps: {
     taskRepository: Pick<InboundTaskRepository, 'commentOnTask'>;
+    issueStatusRepository?: InboundIssueStatusRepository;
   },
 ): Promise<RunInboundInterimReplyTimerResult> => {
   const config = readInboundOperationsConfig(options.configFilePath);
@@ -178,7 +180,9 @@ export const runInboundInterimReplyTimer = async (
       path.join(stateDirectoryPath, 'interim-reply-pending.json'),
     ),
     threadAnswerRepository: threadAnswerRepositoryOf(stateDirectoryPath),
-    issueStatusRepository: issueStatusRepositoryOf(operations.projectUrl),
+    issueStatusRepository:
+      deps.issueStatusRepository ??
+      issueStatusRepositoryOf(operations.projectUrl),
     taskRepository: deps.taskRepository,
     dueCommentTemplate: config.interimReplyDueCommentTemplate,
   }).execute({
