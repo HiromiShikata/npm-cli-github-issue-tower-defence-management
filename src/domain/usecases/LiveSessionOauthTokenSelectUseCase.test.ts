@@ -99,7 +99,11 @@ describe('LiveSessionOauthTokenSelectUseCase', () => {
   it('does not select a fallback token while its rate-limit backoff is active', () => {
     const result = useCase.run(
       [
-        { ...candidate('blocked', snapshot({})), blockedUntilEpoch: NOW + 60 },
+        {
+          ...candidate('blocked', snapshot({})),
+          blockedUntilEpoch: NOW + 60,
+          rateLimitBlockedUntilEpoch: NOW + 60,
+        },
         candidate('available', snapshot({})),
       ],
       [],

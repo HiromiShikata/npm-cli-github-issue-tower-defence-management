@@ -41,6 +41,7 @@ export const buildOauthTokenCandidates = (
           : isFiveHourRejectionActive(snapshot, nowEpochSeconds),
       fableRejected,
       blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
+      rateLimitBlockedUntilEpoch: snapshot?.rateLimitBlockedUntilEpoch ?? 0,
       selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,
     };
   });

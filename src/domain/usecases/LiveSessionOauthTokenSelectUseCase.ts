@@ -247,7 +247,7 @@ export class LiveSessionOauthTokenSelectUseCase {
           !entry.candidate.unifiedRejected &&
           !entry.candidate.fiveHourRejected &&
           !entry.candidate.fableRejected &&
-          entry.candidate.blockedUntilEpoch <= nowEpochSeconds,
+          (entry.candidate.rateLimitBlockedUntilEpoch ?? 0) <= nowEpochSeconds,
       );
 
       if (fallbackEligible.length === 0) {
