@@ -1,3 +1,10 @@
+# [2.266.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.6...v2.266.0) (2026-12-19)
+
+
+### Features
+
+* **inbound:** skip DMARC aggregate reports that pass every record ([#4128](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4128)) ([bd3052f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bd3052fb1a458a02c5ab13dcf0fa75752c22d35b))
+
 ## [2.265.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.265.5...v2.265.6) (2026-12-19)
 
 
