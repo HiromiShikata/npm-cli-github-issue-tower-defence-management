@@ -1,3 +1,10 @@
+## [2.263.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.5...v2.263.6) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console:** persist detail signatures as soon as bodies and comments are stored ([#4109](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4109)) ([1f47c08](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f47c0831010747fecef06e3207d41b7654e68ac))
+
 ## [2.263.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.4...v2.263.5) (2026-12-19)
 
 
