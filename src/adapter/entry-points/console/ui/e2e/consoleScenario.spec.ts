@@ -1305,49 +1305,49 @@ test('error toast renders with background styling when a merge operation fails',
 test('immediately shows item in Queued tab after moving to Awaiting Workspace without waiting for the polling cycle', async ({
   page,
 }) => {
-  const queuedPath = `/projects/${CONSOLE_E2E_PJCODE}/queued/list.json`;
-  let firstQueuedRequestDone = false;
+  const syncPath = `/projects/${CONSOLE_E2E_PJCODE}/sync.json`;
+  let firstSyncRequestDone = false;
 
-  await page.route(`**${queuedPath}`, async (route) => {
-    if (!firstQueuedRequestDone) {
-      firstQueuedRequestDone = true;
+  await page.route(`**${syncPath}*`, async (route) => {
+    if (!firstSyncRequestDone) {
+      firstSyncRequestDone = true;
       await route.continue();
       return;
     }
+    const response = await route.fetch();
+    const payload = (await response.json()) as {
+      lists: Record<string, Record<string, unknown>>;
+    };
+    payload.lists.queued = {
+      ...payload.lists.queued,
+      generatedAt: new Date().toISOString(),
+      items: [
+        {
+          number: 867,
+          title: 'Serve the committed console UI bundle from serveConsole',
+          url: CONSOLE_E2E_AWAITING_OWNER_PR_URL,
+          repo: 'HiromiShikata/npm-cli-github-issue-tower-defence-management',
+          nameWithOwner:
+            'HiromiShikata/npm-cli-github-issue-tower-defence-management',
+          projectItemId: 'PVTI_lADOABCD1234zgPRS00867',
+          itemId: 'PVTI_lADOABCD1234zgPRS00867',
+          isPr: true,
+          relatedOpenPullRequestUrls: [],
+          story: 'TDPM Console port',
+          status: 'Awaiting Workspace',
+          agent: 'developer',
+          nextActionDate: null,
+          nextActionHour: null,
+          dependedIssueUrls: [],
+          labels: ['claude'],
+          createdAt: '2026-06-17T23:41:08.000Z',
+        },
+      ],
+    };
     await route.fulfill({
-      status: 200,
+      response,
       contentType: 'application/json',
-      body: JSON.stringify({
-        pjcode: CONSOLE_E2E_PJCODE,
-        generatedAt: new Date().toISOString(),
-        statusOptions: [],
-        agentOptions: [],
-        storyOptions: [],
-        storyColors: {},
-        storyOrder: [],
-        items: [
-          {
-            number: 867,
-            title: 'Serve the committed console UI bundle from serveConsole',
-            url: CONSOLE_E2E_AWAITING_OWNER_PR_URL,
-            repo: 'HiromiShikata/npm-cli-github-issue-tower-defence-management',
-            nameWithOwner:
-              'HiromiShikata/npm-cli-github-issue-tower-defence-management',
-            projectItemId: 'PVTI_lADOABCD1234zgPRS00867',
-            itemId: 'PVTI_lADOABCD1234zgPRS00867',
-            isPr: true,
-            relatedOpenPullRequestUrls: [],
-            story: 'TDPM Console port',
-            status: 'Awaiting Workspace',
-            agent: 'developer',
-            nextActionDate: null,
-            nextActionHour: null,
-            dependedIssueUrls: [],
-            labels: ['claude'],
-            createdAt: '2026-06-17T23:41:08.000Z',
-          },
-        ],
-      }),
+      body: JSON.stringify(payload),
     });
   });
 
@@ -1367,7 +1367,7 @@ test('immediately shows item in Queued tab after moving to Awaiting Workspace wi
 
   await Promise.all([
     page.waitForResponse(
-      (resp) => resp.url().includes(queuedPath) && firstQueuedRequestDone,
+      (resp) => resp.url().includes(syncPath) && firstSyncRequestDone,
       { timeout: 12000 },
     ),
     listLevelButton.click(),

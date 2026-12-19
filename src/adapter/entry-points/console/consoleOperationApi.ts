@@ -3690,6 +3690,31 @@ export const createConsoleListsRebuilder =
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+      commentsByUrl: Object.fromEntries(
+        await Promise.all(
+          issues.map(async (issue) => {
+            const cached =
+              await issueRepository.readCachedIssueOrPullRequestComments?.(
+                issue.url,
+                { issueUpdatedAt: issue.updatedAt ?? undefined },
+              );
+            const comments = cached?.comments ?? [];
+            const commentCount = issue.commentCount ?? 0;
+            return [
+              issue.url,
+              {
+                comments,
+                commentCount,
+                lastCommentId: issue.lastCommentId ?? null,
+                lastCommentUpdatedAt:
+                  issue.lastCommentUpdatedAt?.toISOString() ?? null,
+                commentsComplete:
+                  cached?.current === true && comments.length === commentCount,
+              },
+            ] as const;
+          }),
+        ),
+      ),
     });
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };

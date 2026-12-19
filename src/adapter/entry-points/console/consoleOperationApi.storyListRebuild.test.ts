@@ -196,6 +196,43 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
     );
   });
 
+  it('marks the comments of an item incomplete when the cached copy is not current for its updatedAt', async () => {
+    projectRepository.getProject
+      .mockResolvedValueOnce(storyProject('BLUE'))
+      .mockResolvedValue(storyProject('GRAY'));
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [
+        consoleIssue({
+          itemId: 'item-1',
+          number: 1,
+          status: 'Awaiting Workspace',
+          commentCount: 1,
+        }),
+      ],
+      project: storyProject('GRAY'),
+      cacheUsed: false,
+    });
+    const comment = {
+      id: 1,
+      author: 'alice',
+      body: 'old body',
+      createdAt: new Date('2026-11-30T00:00:00.000Z'),
+      updatedAt: new Date('2026-11-30T00:00:00.000Z'),
+    };
+    issueRepository.readCachedIssueOrPullRequestComments = jest
+      .fn()
+      .mockResolvedValue({ comments: [comment], current: false });
+
+    await handleStoryColor(contextWith({}), storyColorRequest);
+
+    const sync: unknown = JSON.parse(
+      fs.readFileSync(path.join(dataDir, 'acme', 'sync.json'), 'utf8'),
+    );
+    expect(sync).toMatchObject({
+      completeness: { itemCount: 1, commentsCompleteCount: 0 },
+    });
+  });
+
   it('builds the queued tab from the scheduled read, not the in-process memo', async () => {
     projectRepository.getProject
       .mockResolvedValueOnce(storyProject('BLUE'))

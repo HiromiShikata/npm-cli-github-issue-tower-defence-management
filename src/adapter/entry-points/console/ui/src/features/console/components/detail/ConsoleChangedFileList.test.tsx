@@ -98,7 +98,7 @@ describe('ConsoleChangedFileList', () => {
     const { getByText, queryByRole, queryByText } = render(
       <ConsoleChangedFileList files={[]} isLoading={false} error="HTTP 502" />,
     );
-    expect(getByText('Not loaded.')).toBeInTheDocument();
+    expect(getByText('Available when online')).toBeInTheDocument();
     expect(queryByText('No changed files.')).toBeNull();
     expect(queryByRole('alert')).toBeNull();
   });

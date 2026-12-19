@@ -5,7 +5,6 @@ const now = Date.parse('2026-06-19T12:00:00.000Z');
 
 type ReadingStoredCopyCase = {
   description: string;
-  isLoading: boolean;
   isReadingStoredCopy: boolean | undefined;
   expectedLoadingText: boolean;
   expectedPlaceholder: boolean;
@@ -13,22 +12,19 @@ type ReadingStoredCopyCase = {
 
 const cases: ReadingStoredCopyCase[] = [
   {
-    description: 'loading while the stored copy is being read',
-    isLoading: true,
+    description: 'the stored copy is being read',
     isReadingStoredCopy: true,
     expectedLoadingText: false,
     expectedPlaceholder: true,
   },
   {
-    description: 'loading with no stored copy read in progress',
-    isLoading: true,
+    description: 'no stored copy read is in progress',
     isReadingStoredCopy: false,
     expectedLoadingText: true,
     expectedPlaceholder: false,
   },
   {
-    description: 'loading with the stored copy flag omitted',
-    isLoading: true,
+    description: 'the stored copy flag is omitted',
     isReadingStoredCopy: undefined,
     expectedLoadingText: true,
     expectedPlaceholder: false,
@@ -37,17 +33,12 @@ const cases: ReadingStoredCopyCase[] = [
 
 describe('ConsoleCommentList stored copy read state', () => {
   it.each(cases)(
-    'renders the loading text and the placeholder as expected when $description',
-    ({
-      isLoading,
-      isReadingStoredCopy,
-      expectedLoadingText,
-      expectedPlaceholder,
-    }) => {
+    'renders the loading text and the placeholder as expected while loading and $description',
+    ({ isReadingStoredCopy, expectedLoadingText, expectedPlaceholder }) => {
       const { container, queryByText } = render(
         <ConsoleCommentList
           comments={[]}
-          isLoading={isLoading}
+          isLoading={true}
           isReadingStoredCopy={isReadingStoredCopy}
           error={null}
           now={now}
@@ -62,7 +53,6 @@ describe('ConsoleCommentList stored copy read state', () => {
           null,
       ).toBe(expectedPlaceholder);
       expect(queryByText('No comments.')).toBeNull();
-      expect(queryByText('Not loaded.')).toBeNull();
     },
   );
 
@@ -108,7 +98,7 @@ describe('ConsoleCommentList stored copy read state', () => {
       />,
     );
 
-    expect(getByText('Not loaded.')).toBeInTheDocument();
+    expect(getByText('No copy on this device yet')).toBeInTheDocument();
     expect(
       container.querySelector('.console-comment-reading-stored-copy'),
     ).toBeNull();

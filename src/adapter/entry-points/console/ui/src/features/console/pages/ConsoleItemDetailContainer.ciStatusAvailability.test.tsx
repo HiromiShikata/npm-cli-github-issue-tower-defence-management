@@ -2,6 +2,7 @@ import { render, waitFor } from '@testing-library/react';
 import { mock } from 'jest-mock-extended';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import type { ConsoleOperationsApi } from '../hooks/useConsoleOperations';
+import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleRelatedPullRequest } from '../logic/types';
 import {
@@ -16,6 +17,33 @@ import { ConsoleItemDetailContainer } from './ConsoleItemDetailContainer';
 const issueItem = consoleListItemsFixture[2];
 const relatedPullRequestFixture = consoleRelatedPullRequestsFixture[0];
 const changedFileName = consoleChangedFilesFixture[0].path.split('/').at(-1);
+const offlineStore = createConsoleOfflineStore(indexedDB);
+
+const seedOfflineStore = async (
+  relatedPullRequest: ConsoleRelatedPullRequest,
+): Promise<void> => {
+  await offlineStore.replaceSync({
+    schemaVersion: 1,
+    pjcode: 'acme',
+    syncedAt: '2026-06-19T00:00:00.000Z',
+    lists: {},
+    details: [
+      {
+        projectItemId: issueItem.projectItemId,
+        url: issueItem.url,
+        isPr: false,
+        body: '# body',
+        commentCount: 0,
+        lastCommentId: null,
+        lastCommentUpdatedAt: null,
+        comments: [],
+        commentsComplete: true,
+        relatedOpenPullRequestUrls: [relatedPullRequest.url],
+      },
+    ],
+    completeness: { itemCount: 1, commentsCompleteCount: 1 },
+  });
+};
 
 const withCiStatusAvailability = (
   pullRequest: ConsoleRelatedPullRequest,
@@ -73,6 +101,7 @@ describe('ConsoleItemDetailContainer related pull request CI status availability
         relatedPullRequestFixture,
         ciStatusAvailability,
       );
+      await seedOfflineStore(relatedPullRequest);
       const { getByText, findAllByText } = render(
         <ConsoleItemDetailContainer
           pjcode="acme"
@@ -82,6 +111,7 @@ describe('ConsoleItemDetailContainer related pull request CI status availability
             relatedOpenPullRequestUrls: [relatedPullRequest.url],
           }}
           caches={buildCaches([relatedPullRequest])}
+          offlineStore={offlineStore}
           operations={mock<ConsoleOperationsApi>()}
           statusOptions={consoleStatusOptionsFixture}
           storyOptions={[]}

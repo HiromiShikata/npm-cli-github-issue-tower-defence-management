@@ -48,13 +48,6 @@ jest.mock('../lib/clientDiagnostics', () => {
   };
 });
 
-jest.mock('../lib/consoleItemDetailPrefetch', () => ({
-  enqueueConsoleItemDetailPrefetch: jest.fn(),
-  pauseConsoleItemDetailPrefetch: jest.fn(),
-  resumeConsoleItemDetailPrefetch: jest.fn(),
-  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
-}));
-
 const ISSUE_URL = 'https://github.com/acme-labs/portal/issues/42';
 const POLICY_REASON =
   'asset upload policy request to https://github.com/upload/policies/assets failed with HTTP 422';

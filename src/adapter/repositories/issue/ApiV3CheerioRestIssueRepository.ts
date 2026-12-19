@@ -5850,6 +5850,25 @@ export class ApiV3CheerioRestIssueRepository
     return convertStoredIssueCommentPagesToIssueComments(fetchedPages);
   };
 
+  readCachedIssueOrPullRequestComments = async (
+    url: string,
+    options?: { issueUpdatedAt?: Date },
+  ): Promise<{ comments: IssueComment[]; current: boolean }> => {
+    const { owner, repo, issueNumber } = this.parseIssueUrl(url);
+    const storedValue = await this.localStorageCacheRepository.getSingle(
+      buildStoredIssueCommentListKey(owner, repo, issueNumber),
+    );
+    if (!isStoredIssueCommentList(storedValue))
+      return { comments: [], current: false };
+    const issueUpdatedAt = options?.issueUpdatedAt?.toISOString() ?? null;
+    return {
+      comments: convertStoredIssueCommentPagesToIssueComments(
+        storedValue.pages,
+      ),
+      current: storedValue.issueUpdatedAt === issueUpdatedAt,
+    };
+  };
+
   getIssueOrPullRequestCrossReferences = async (
     url: string,
   ): Promise<IssueCrossReference[]> => {

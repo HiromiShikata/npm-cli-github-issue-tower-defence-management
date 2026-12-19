@@ -43,7 +43,8 @@ describe('shared console image prefetcher stall recovery', () => {
     jest.resetModules();
     const { sharedConsoleImagePrefetcher } =
       require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
-    const fetchMock = global.fetch as jest.Mock;
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock;
     fetchMock
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ ok: true, blob: async () => new Blob() });
@@ -52,9 +53,9 @@ describe('shared console image prefetcher stall recovery', () => {
     sharedConsoleImagePrefetcher.enqueue('https://github.com/o/r/issues/1', [
       `![image](${source})`,
     ]);
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(1000);
     window.dispatchEvent(new Event('online'));
-    await Promise.resolve();
+    await jest.advanceTimersByTimeAsync(1000);
 
     expect(
       fetchMock.mock.calls.filter(([url]) => url.includes('offline-retry')),

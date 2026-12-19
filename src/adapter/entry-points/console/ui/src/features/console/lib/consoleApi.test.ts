@@ -458,36 +458,6 @@ describe('createConsoleApiClient', () => {
     expect(cache.match).not.toHaveBeenCalled();
   });
 
-  it('returns cached comments when the network fetch rejects', async () => {
-    const cachedBody = {
-      comments: [
-        {
-          id: 9,
-          author: 'alice',
-          body: 'hello',
-          createdAt: '2026-06-19T00:00:00.000Z',
-        },
-      ],
-    };
-    installMockCaches({ json: jest.fn(async () => cachedBody) });
-    global.fetch = jest
-      .fn()
-      .mockRejectedValue(new Error('offline')) as unknown as typeof fetch;
-
-    const client = createConsoleApiClient();
-    const comments = await client.fetchComments(
-      'https://github.com/o/r/issues/1',
-    );
-    expect(comments).toEqual([
-      {
-        id: 9,
-        author: 'alice',
-        body: 'hello',
-        createdAt: '2026-06-19T00:00:00.000Z',
-      },
-    ]);
-  });
-
   it('throws when the network fails and no cache entry exists', async () => {
     installMockCaches(undefined);
     global.fetch = jest

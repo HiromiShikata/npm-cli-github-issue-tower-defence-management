@@ -1,23 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ConsoleNetworkError,
-  fetchResponseOrNetworkError,
-  runWithNetworkTimeout,
-} from '../lib/consoleApi';
-import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
-import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
-import {
-  readConsoleLastRefreshAt,
-  writeConsoleLastRefreshAt,
-} from '../lib/consoleLastRefresh';
-import {
-  type ConsoleRequestPriorityGate,
-  sharedConsoleRequestPriorityGate,
-} from '../lib/consoleRequestPriorityGate';
-import {
-  CONSOLE_LIST_READ_TIMEOUT_MS,
-  CONSOLE_TAB_REFRESH_INTERVAL_MS,
-} from '../lib/consoleTimings';
+  CONSOLE_OFFLINE_SYNC_EVENT,
+  type ConsoleOfflineStore,
+  createConsoleOfflineStore,
+} from '../lib/consoleOfflineStore';
+import { fetchConsoleSyncPayload } from '../lib/consoleSyncClient';
 import type { ConsoleCreateTaskDialogSnapshot } from '../logic/createTaskProject';
 import type {
   ConsoleFieldOption,
@@ -27,10 +14,6 @@ import type {
   ConsoleTabName,
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
-import { startLoadWithNetworkRetry } from './networkRetryingLoad';
-
-const isSameJsonValue = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
 
 export type ConsoleTabSnapshot = {
   items: ConsoleListItem[];
@@ -46,7 +29,6 @@ export type ConsoleTabSnapshot = {
   timerEndsAt: string | null;
   timerTotalSeconds: number | null;
 };
-
 export type ConsoleTabDataState = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
   snapshotsByProject: Record<
@@ -60,690 +42,250 @@ export type ConsoleTabDataState = {
   lastRefreshedAt: number | null;
   refreshSingleTab: (tabName: ConsoleTabName) => Promise<void>;
 };
-
 export type ConsoleTabDataVisibleState = {
   pjcode: string | null;
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
 };
-
-export const isConsoleActiveTabLoading = (
-  isActiveTabSettled: boolean,
-  activeSnapshot: ConsoleTabSnapshot | null,
-): boolean => activeSnapshot === null && !isActiveTabSettled;
-
-type FetchSnapshotsResult = {
-  snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
-  firstError: Error | null;
-  networkFailed: boolean;
-};
-
-class ListNetworkFailure extends ConsoleNetworkError {
-  readonly result: FetchSnapshotsResult;
-
-  constructor(result: FetchSnapshotsResult) {
-    super(result.firstError?.message ?? 'Failed to load list');
-    this.result = result;
-  }
-}
-
 export const applyTabSnapshotToVisibleState = (
   state: ConsoleTabDataVisibleState,
   pjcode: string,
   tabName: ConsoleTabName,
   snapshot: ConsoleTabSnapshot,
 ): ConsoleTabDataVisibleState =>
-  state.pjcode !== pjcode
-    ? state
-    : { pjcode, snapshots: { ...state.snapshots, [tabName]: snapshot } };
-
+  state.pjcode === pjcode
+    ? { pjcode, snapshots: { ...state.snapshots, [tabName]: snapshot } }
+    : state;
+export const isConsoleActiveTabLoading = (
+  settled: boolean,
+  snapshot: ConsoleTabSnapshot | null,
+): boolean => snapshot === null && !settled;
+const emptySnapshots = (): Record<ConsoleTabName, ConsoleTabSnapshot | null> =>
+  Object.fromEntries(CONSOLE_TABS.map((tab) => [tab.name, null])) as Record<
+    ConsoleTabName,
+    ConsoleTabSnapshot | null
+  >;
+const emptySettled = (value = false): Record<ConsoleTabName, boolean> =>
+  Object.fromEntries(CONSOLE_TABS.map((tab) => [tab.name, value])) as Record<
+    ConsoleTabName,
+    boolean
+  >;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const parseStringArray = (value: unknown): string[] =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const strings = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : [];
-
-const parseItemsArray = (value: unknown): ConsoleListItem[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter(isRecord).map(
-    (item) =>
-      ({
-        ...item,
-        relatedOpenPullRequestUrls: parseStringArray(
-          item.relatedOpenPullRequestUrls,
-        ),
-      }) as unknown as ConsoleListItem,
-  );
-};
-
-const parseItems = (payload: unknown): ConsoleListItem[] => {
-  if (!isRecord(payload) || !Array.isArray(payload.items)) {
-    return [];
-  }
-  return parseItemsArray(payload.items);
-};
-
-const parseOptions = (value: unknown): ConsoleFieldOption[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter(isRecord) as unknown as ConsoleFieldOption[];
-};
-
-const parseStoryEntries = (value: unknown): ConsoleStoryEntry[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter(isRecord).map(
-    (entry) =>
-      ({
-        ...entry,
-        items: parseItemsArray(entry.items),
-      }) as unknown as ConsoleStoryEntry,
-  );
-};
-
-const parseSnapshotData = (
-  payload: unknown,
-): Omit<ConsoleTabSnapshot, 'fromCache'> => ({
-  items: parseItems(payload),
-  generatedAt:
-    isRecord(payload) && typeof payload.generatedAt === 'string'
-      ? payload.generatedAt
-      : '',
-  statusOptions: isRecord(payload) ? parseOptions(payload.statusOptions) : [],
-  agentOptions: isRecord(payload) ? parseOptions(payload.agentOptions) : [],
-  storyOptions: isRecord(payload) ? parseOptions(payload.storyOptions) : [],
-  storyColors:
-    isRecord(payload) && isRecord(payload.storyColors)
-      ? (payload.storyColors as ConsoleStoryColorSource)
-      : {},
-  stories: isRecord(payload) ? parseStoryEntries(payload.stories) : [],
-  defaultNameWithOwner:
-    isRecord(payload) && typeof payload.defaultNameWithOwner === 'string'
-      ? payload.defaultNameWithOwner
-      : null,
-  storyOrder: isRecord(payload) ? parseStringArray(payload.storyOrder) : [],
-  timerEndsAt:
-    isRecord(payload) && typeof payload.timerEndsAt === 'string'
-      ? payload.timerEndsAt
-      : null,
-  timerTotalSeconds:
-    isRecord(payload) &&
-    typeof payload.timerTotalSeconds === 'number' &&
-    payload.timerTotalSeconds > 0
-      ? payload.timerTotalSeconds
-      : null,
-});
-
-const emptySettledTabs = (
-  settled: boolean,
-): Record<ConsoleTabName, boolean> => {
-  const result = {} as Record<ConsoleTabName, boolean>;
-  for (const tab of CONSOLE_TABS) {
-    result[tab.name] = settled;
-  }
-  return result;
-};
-
-const emptySnapshots = (): Record<
-  ConsoleTabName,
-  ConsoleTabSnapshot | null
-> => {
-  const result = {} as Record<ConsoleTabName, ConsoleTabSnapshot | null>;
-  for (const tab of CONSOLE_TABS) {
-    result[tab.name] = null;
-  }
-  return result;
-};
-
-const buildListUrl = (pjcode: string, tab: ConsoleTabName): string =>
-  `/projects/${pjcode}/${tab}/list.json`;
-
-export { CONSOLE_TAB_REFRESH_INTERVAL_MS };
-
-const CONSOLE_LIST_CACHE_NAME = 'console-list-v1';
-
-const persistListSnapshot = (url: string, payload: unknown): void => {
-  try {
-    if (!('caches' in globalThis)) {
-      return;
-    }
-    globalThis.caches
-      .open(CONSOLE_LIST_CACHE_NAME)
-      .then((cache) =>
-        cache.put(
-          url,
-          new Response(JSON.stringify(payload), {
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        ),
+const parseItems = (value: unknown): ConsoleListItem[] =>
+  isRecord(value) && Array.isArray(value.items)
+    ? value.items.filter(isRecord).map(
+        (item) =>
+          ({
+            ...item,
+            relatedOpenPullRequestUrls: strings(
+              item.relatedOpenPullRequestUrls,
+            ),
+          }) as unknown as ConsoleListItem,
       )
-      .catch((e: unknown) => {
-        console.warn('Failed to persist tab snapshot to cache:', e);
-      });
-  } catch (e: unknown) {
-    console.warn('Failed to access cache storage:', e);
-  }
+    : [];
+const parseOptions = (value: unknown): ConsoleFieldOption[] =>
+  Array.isArray(value)
+    ? (value.filter(isRecord) as unknown as ConsoleFieldOption[])
+    : [];
+const parseStories = (value: unknown): ConsoleStoryEntry[] =>
+  Array.isArray(value)
+    ? value.filter(isRecord).map(
+        (story) =>
+          ({
+            ...story,
+            items: parseItems(story),
+          }) as unknown as ConsoleStoryEntry,
+      )
+    : [];
+const snapshotFromStoredList = (stored: {
+  syncedAt: string;
+  list: unknown;
+}): ConsoleTabSnapshot => {
+  const list = isRecord(stored.list) ? stored.list : {};
+  return {
+    items: parseItems(list),
+    generatedAt: stored.syncedAt,
+    statusOptions: parseOptions(list.statusOptions),
+    agentOptions: parseOptions(list.agentOptions),
+    storyOptions: parseOptions(list.storyOptions),
+    storyColors: isRecord(list.storyColors)
+      ? (list.storyColors as ConsoleStoryColorSource)
+      : {},
+    stories: parseStories(list.stories),
+    defaultNameWithOwner:
+      typeof list.defaultNameWithOwner === 'string'
+        ? list.defaultNameWithOwner
+        : null,
+    fromCache: false,
+    storyOrder: strings(list.storyOrder),
+    timerEndsAt: typeof list.timerEndsAt === 'string' ? list.timerEndsAt : null,
+    timerTotalSeconds:
+      typeof list.timerTotalSeconds === 'number'
+        ? list.timerTotalSeconds
+        : null,
+  };
 };
-
-const loadListSnapshotFromCache = async (
-  url: string,
-): Promise<ConsoleTabSnapshot | null> => {
-  if (!('caches' in globalThis)) {
-    return null;
-  }
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_LIST_CACHE_NAME);
-    const cached = await cache.match(url);
-    if (cached === undefined) {
-      return null;
-    }
-    const payload: unknown = await cached.json();
-    return { ...parseSnapshotData(payload), fromCache: true };
-  } catch {
-    return null;
-  }
-};
-
-const loadAllSnapshotsFromCache = async (
-  pjcode: string,
-): Promise<Record<ConsoleTabName, ConsoleTabSnapshot | null>> => {
-  const results = await Promise.all(
-    CONSOLE_TABS.map(async (tab) => ({
-      tabName: tab.name,
-      snapshot: await loadListSnapshotFromCache(buildListUrl(pjcode, tab.name)),
-    })),
-  );
-  const cached = emptySnapshots();
-  for (const { tabName, snapshot } of results) {
-    cached[tabName] = snapshot;
-  }
-  return cached;
-};
-
-type SingleSnapshotResult = {
-  snapshot: ConsoleTabSnapshot | null;
-  error: Error | null;
-  networkFailed: boolean;
-};
-
-const readListPayload = (url: string): Promise<unknown> =>
-  runWithNetworkTimeout(async (signal) => {
-    const response = await fetchResponseOrNetworkError(url, signal);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    return response.json();
-  }, CONSOLE_LIST_READ_TIMEOUT_MS);
-
 export const fetchConsoleProjectCreateOptions = async (
   pjcode: string,
 ): Promise<ConsoleCreateTaskDialogSnapshot> => {
-  const data = parseSnapshotData(
-    await readListPayload(buildListUrl(pjcode, 'stories')),
-  );
+  const store =
+    typeof indexedDB === 'undefined'
+      ? null
+      : createConsoleOfflineStore(indexedDB);
+  let stored =
+    store === null ? null : await store.readTabList(pjcode, 'stories');
+  if (store !== null && stored === null && typeof fetch === 'function') {
+    const response = await fetch(`/projects/${pjcode}/sync.json`, {
+      cache: 'no-store',
+    });
+    if (response.ok) {
+      const payload = (await response.json()) as Record<string, unknown>;
+      if (
+        payload.schemaVersion === 1 &&
+        typeof payload.pjcode === 'string' &&
+        typeof payload.syncedAt === 'string' &&
+        payload.lists !== null &&
+        typeof payload.lists === 'object' &&
+        Array.isArray(payload.details) &&
+        payload.completeness !== null &&
+        typeof payload.completeness === 'object'
+      ) {
+        await store.replaceSync(payload as never);
+        stored = await store.readTabList(pjcode, 'stories');
+      }
+    }
+  }
+  const snapshot = stored === null ? null : snapshotFromStoredList(stored);
   return {
     pjcode,
-    nameWithOwner: data.defaultNameWithOwner,
-    storyEntries: data.stories,
-    agentOptions: data.agentOptions,
+    nameWithOwner: snapshot?.defaultNameWithOwner ?? null,
+    storyEntries: snapshot?.stories ?? [],
+    agentOptions: snapshot?.agentOptions ?? [],
   };
 };
-
-const projectRefreshInFlight = new Map<string, Promise<void>>();
-
-const singleSnapshotInFlight = new Map<string, Promise<SingleSnapshotResult>>();
-
-const fetchSingleSnapshotFromNetwork = async (
+const readStoredSnapshots = async (
+  store: ConsoleOfflineStore,
   pjcode: string,
-  tabName: ConsoleTabName,
-): Promise<SingleSnapshotResult> => {
-  const url = buildListUrl(pjcode, tabName);
-  try {
-    const payload = await readListPayload(url);
-    persistListSnapshot(url, payload);
-    writeConsoleLastRefreshAt(pjcode, Date.now());
-    enqueueConsoleItemDetailPrefetch(payload, tabName);
-    return {
-      snapshot: { ...parseSnapshotData(payload), fromCache: false },
-      error: null,
-      networkFailed: false,
-    };
-  } catch (e: unknown) {
-    const networkFailed = e instanceof ConsoleNetworkError;
-    const cached = await loadListSnapshotFromCache(url);
-    if (cached !== null) {
-      return { snapshot: cached, error: null, networkFailed };
-    }
-    return {
-      snapshot: null,
-      error: e instanceof Error ? e : new Error(String(e)),
-      networkFailed,
-    };
+) => {
+  const result = emptySnapshots();
+  for (const tab of CONSOLE_TABS) {
+    const stored = await store.readTabList(pjcode, tab.name);
+    if (stored !== null) result[tab.name] = snapshotFromStoredList(stored);
   }
+  return result;
 };
-
-const fetchSingleSnapshot = (
-  pjcode: string,
-  tabName: ConsoleTabName,
-): Promise<SingleSnapshotResult> => {
-  const url = buildListUrl(pjcode, tabName);
-  const existing = singleSnapshotInFlight.get(url);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const started = fetchSingleSnapshotFromNetwork(pjcode, tabName).finally(
-    () => {
-      singleSnapshotInFlight.delete(url);
-    },
-  );
-  singleSnapshotInFlight.set(url, started);
-  return started;
-};
-
-export const forgetInFlightConsoleListRequests = (): void => {
-  singleSnapshotInFlight.clear();
-  projectRefreshInFlight.clear();
-};
-
-const acquireListRequestSlot = (
-  gate: ConsoleRequestPriorityGate,
-  waitForForegroundIdle: boolean,
-): Promise<() => void> =>
-  new Promise<() => void>((resolve) => {
-    const takeSlot = (): (() => void) =>
-      gate.tryStartBackground('visible') ?? (() => undefined);
-    if (!waitForForegroundIdle || !gate.isForegroundPending()) {
-      resolve(takeSlot());
-      return;
-    }
-    const stopListening = gate.onBackgroundMayStart(() => {
-      if (gate.isForegroundPending()) {
-        return;
-      }
-      const slot = takeSlot();
-      stopListening();
-      resolve(slot);
-    }, 'visible');
-  });
-
-const startBackgroundListRequest = (
-  gate: ConsoleRequestPriorityGate,
-): (() => void) | null => {
-  if (gate.isForegroundPending()) {
-    return null;
-  }
-  return gate.tryStartBackground('visible') ?? (() => undefined);
-};
-
-export const refreshProjectTabsToCache = (
-  pjcode: string,
-  gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
-): Promise<void> => {
-  const existing = projectRefreshInFlight.get(pjcode);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const release = startBackgroundListRequest(gate);
-  if (release === null) {
-    return Promise.resolve();
-  }
-  const itemUrls: string[] = [];
-  let allTabsRefreshed = true;
-  const started = Promise.all(
-    CONSOLE_TABS.map(async (tab) => {
-      const url = buildListUrl(pjcode, tab.name);
-      try {
-        const payload = await readListPayload(url);
-        persistListSnapshot(url, payload);
-        writeConsoleLastRefreshAt(pjcode, Date.now());
-        enqueueConsoleItemDetailPrefetch(payload, tab.name);
-        const parsed = parseSnapshotData(payload);
-        itemUrls.push(
-          ...parsed.items.map((item) => item.url),
-          ...parsed.stories.flatMap((story) =>
-            story.items.map((item) => item.url),
-          ),
-        );
-      } catch (cause: unknown) {
-        allTabsRefreshed = false;
-        console.error(`Background refresh of ${tab.name} failed`, cause);
-      }
-    }),
-  )
-    .then(() => {
-      if (allTabsRefreshed) {
-        sharedConsoleImagePrefetcher.setBackgroundBoardItemUrls(
-          pjcode,
-          Array.from(new Set(itemUrls)),
-        );
-        return;
-      }
-      sharedConsoleImagePrefetcher.addBackgroundBoardItemUrls(
-        pjcode,
-        Array.from(new Set(itemUrls)),
-      );
-    })
-    .finally(() => {
-      projectRefreshInFlight.delete(pjcode);
-      release();
-    });
-  projectRefreshInFlight.set(pjcode, started);
-  return started;
-};
-
-const fetchSnapshots = async (
-  pjcode: string,
-  previous: Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
-  onSnapshot?: (
-    tabName: ConsoleTabName,
-    snapshot: ConsoleTabSnapshot | null,
-  ) => void,
-): Promise<FetchSnapshotsResult> => {
-  const results = await Promise.all(
-    CONSOLE_TABS.map(async (tab) => {
-      const { snapshot, error, networkFailed } = await fetchSingleSnapshot(
-        pjcode,
-        tab.name,
-      );
-      onSnapshot?.(tab.name, snapshot);
-      return { tabName: tab.name, snapshot, error, networkFailed };
-    }),
-  );
-
-  const snapshots = emptySnapshots();
-  let firstError: Error | null = null;
-
-  for (const { tabName, snapshot, error } of results) {
-    snapshots[tabName] = snapshot;
-    if (error !== null && firstError === null) {
-      firstError = error;
-    }
-  }
-
-  const networkFailed = results.some((result) => result.networkFailed);
-  const allNullBeforeRestore = Object.values(snapshots).every(
-    (s) => s === null,
-  );
-  let restoredFromPrevious = false;
-  for (const {
-    tabName,
-    snapshot,
-    networkFailed: tabNetworkFailed,
-  } of results) {
-    if (snapshot === null && tabNetworkFailed) {
-      const restored = previous?.[tabName] ?? null;
-      snapshots[tabName] = restored;
-      if (restored !== null) {
-        restoredFromPrevious = true;
-      }
-    }
-  }
-  const firstHttpError =
-    results.find((result) => result.error !== null && !result.networkFailed)
-      ?.error ?? null;
-  const errorToSurface = !allNullBeforeRestore
-    ? null
-    : !restoredFromPrevious
-      ? firstError
-      : firstHttpError;
-  return {
-    snapshots,
-    firstError: errorToSurface,
-    networkFailed,
-  };
-};
-
 export const useConsoleTabData = (
   pjcode: string | null,
+  suppliedStore?: ConsoleOfflineStore | null,
 ): ConsoleTabDataState => {
-  const snapshotRegistry = useRef<
-    Map<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
-  >(new Map());
-  const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => ({
-    pjcode,
-    snapshots: emptySnapshots(),
-  }));
-  const snapshots = visible.snapshots;
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [settledTabs, setSettledTabs] = useState<
-    Record<ConsoleTabName, boolean>
-  >(() => emptySettledTabs(false));
-  const [error, setError] = useState<string | null>(null);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(() =>
-    pjcode === null ? null : readConsoleLastRefreshAt(pjcode),
+  const store = useMemo(
+    () =>
+      suppliedStore ??
+      (typeof indexedDB === 'undefined'
+        ? null
+        : createConsoleOfflineStore(indexedDB)),
+    [suppliedStore],
   );
-  const [trackedPjcode, setTrackedPjcode] = useState<string | null>(pjcode);
-
-  if (trackedPjcode !== pjcode) {
-    setTrackedPjcode(pjcode);
-    setLastRefreshedAt(
-      pjcode === null ? null : readConsoleLastRefreshAt(pjcode),
-    );
-    const registryEntry =
-      pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
-    setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
-    setSettledTabs(emptySettledTabs(pjcode === null));
-    if (registryEntry !== null) {
-      setIsLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-    let freshDataReceived = false;
-    setError(null);
-
-    if (pjcode === null) {
-      setVisible({ pjcode: null, snapshots: emptySnapshots() });
-      setSettledTabs(emptySettledTabs(true));
-      setIsLoading(false);
-      setError('No project specified in the URL path.');
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const hasRegistryData = snapshotRegistry.current.has(pjcode);
-
-    loadAllSnapshotsFromCache(pjcode).then((cached) => {
-      if (cancelled) return;
-      const hasAny = Object.values(cached).some((s) => s !== null);
-      if (hasAny && !freshDataReceived) {
-        snapshotRegistry.current.set(pjcode, cached);
-        setVisible({ pjcode, snapshots: cached });
-        setIsLoading(false);
-      } else if (!hasAny && !freshDataReceived && !hasRegistryData) {
-        setIsLoading(true);
-        setVisible({ pjcode, snapshots: emptySnapshots() });
-      }
-    });
-
-    let listLoadInFlight = false;
-    let hasFinishedFirstLoad = false;
-    let releaseListRequestSlot: (() => void) | null = null;
-    const load = async (): Promise<FetchSnapshotsResult> => {
-      listLoadInFlight = true;
-      try {
-        if (releaseListRequestSlot === null) {
-          releaseListRequestSlot = await acquireListRequestSlot(
-            sharedConsoleRequestPriorityGate,
-            hasFinishedFirstLoad,
-          );
-        }
-        if (cancelled) {
-          throw new Error('The list load was cancelled');
-        }
-        return await loadSnapshots();
-      } finally {
-        hasFinishedFirstLoad = true;
-        listLoadInFlight = false;
-        releaseListRequestSlot?.();
-        releaseListRequestSlot = null;
-      }
-    };
-    const loadSnapshots = async (): Promise<FetchSnapshotsResult> => {
-      const result = await fetchSnapshots(
-        pjcode,
-        snapshotRegistry.current.get(pjcode),
-        (tabName, snapshot) => {
-          if (cancelled) {
-            return;
-          }
-          setSettledTabs((previous) => {
-            const next = { ...previous, [tabName]: true };
-            return isSameJsonValue(previous, next) ? previous : next;
-          });
-          if (snapshot === null) {
-            return;
-          }
-          if (!snapshot.fromCache) {
-            freshDataReceived = true;
-            setLastRefreshedAt(Date.now());
-          }
-          const current =
-            snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
-          const next = { ...current, [tabName]: snapshot };
-          snapshotRegistry.current.set(pjcode, next);
-          setVisible((previous) => {
-            const nextVisible = { pjcode, snapshots: next };
-            return isSameJsonValue(previous, nextVisible)
-              ? previous
-              : nextVisible;
-          });
-          setIsLoading(false);
-        },
-      );
-      if (result.networkFailed) {
-        throw new ListNetworkFailure(result);
-      }
-      return result;
-    };
-
-    const retrying = startLoadWithNetworkRetry({
-      load,
-      onSuccess: ({ snapshots: next, firstError }) => {
-        if (cancelled) {
-          return;
-        }
-        freshDataReceived = true;
-        snapshotRegistry.current.set(pjcode, next);
-        setVisible((previous) => {
-          const nextVisible = { pjcode, snapshots: next };
-          return isSameJsonValue(previous, nextVisible)
-            ? previous
-            : nextVisible;
-        });
-        setError(firstError !== null ? firstError.message : null);
-        setSettledTabs((previous) => {
-          const nextSettledTabs = emptySettledTabs(true);
-          return isSameJsonValue(previous, nextSettledTabs)
-            ? previous
-            : nextSettledTabs;
-        });
-        setIsLoading(false);
-      },
-      onFailure: (cause: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        freshDataReceived = true;
-        if (cause instanceof ListNetworkFailure) {
-          const { result } = cause;
-          const hasSnapshot = Object.values(result.snapshots).some(
-            (snapshot) => snapshot !== null,
-          );
-          if (hasSnapshot) {
-            snapshotRegistry.current.set(pjcode, result.snapshots);
-            setVisible((previous) => {
-              const nextVisible = { pjcode, snapshots: result.snapshots };
-              return isSameJsonValue(previous, nextVisible)
-                ? previous
-                : nextVisible;
-            });
-          }
-          setError(result.firstError?.message ?? null);
-        } else {
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
-        setSettledTabs((previous) => {
-          const nextSettledTabs = emptySettledTabs(true);
-          return isSameJsonValue(previous, nextSettledTabs)
-            ? previous
-            : nextSettledTabs;
-        });
-        setIsLoading(false);
-      },
-    });
-    const timer = setInterval(() => {
-      if (listLoadInFlight) {
-        return;
-      }
-      const release = startBackgroundListRequest(
-        sharedConsoleRequestPriorityGate,
-      );
-      if (release === null) {
-        return;
-      }
-      releaseListRequestSlot = release;
-      retrying.reload();
-    }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
-
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      retrying.stop();
-    };
-  }, [pjcode]);
-
-  const refreshSingleTab = useCallback(
-    async (tabName: ConsoleTabName): Promise<void> => {
-      if (pjcode === null) {
-        return;
-      }
-      const { snapshot } = await fetchSingleSnapshot(pjcode, tabName);
-      if (snapshot === null) {
-        return;
-      }
-      if (!snapshot.fromCache) {
-        setLastRefreshedAt(Date.now());
-      }
-      const registryEntry = snapshotRegistry.current.get(pjcode);
-      if (registryEntry !== undefined) {
-        snapshotRegistry.current.set(pjcode, {
-          ...registryEntry,
-          [tabName]: snapshot,
-        });
-      }
-      setVisible((previous) => {
-        const next = applyTabSnapshotToVisibleState(
-          previous,
+  const [stored, setStored] = useState<{
+    pjcode: string | null;
+    snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
+  }>(() => ({ pjcode, snapshots: emptySnapshots() }));
+  const snapshots = useMemo(
+    () => (stored.pjcode === pjcode ? stored.snapshots : emptySnapshots()),
+    [stored, pjcode],
+  );
+  const setSnapshots = useCallback(
+    (
+      update:
+        | Record<ConsoleTabName, ConsoleTabSnapshot | null>
+        | ((
+            current: Record<ConsoleTabName, ConsoleTabSnapshot | null>,
+          ) => Record<ConsoleTabName, ConsoleTabSnapshot | null>),
+    ) => {
+      setStored((current) => {
+        const base =
+          current.pjcode === pjcode ? current.snapshots : emptySnapshots();
+        return {
           pjcode,
-          tabName,
-          snapshot,
-        );
-        return isSameJsonValue(previous, next) ? previous : next;
+          snapshots: typeof update === 'function' ? update(base) : update,
+        };
       });
     },
     [pjcode],
   );
-
-  const isAllTabsSettled = CONSOLE_TABS.every((tab) => settledTabs[tab.name]);
-  const snapshotsByProject = Object.fromEntries(
-    snapshotRegistry.current,
-  ) as Record<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>;
+  const [settledTabs, setSettledTabs] = useState(emptySettled);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
+  const readAll = useCallback(async () => {
+    if (pjcode === null || store === null) {
+      setSnapshots(emptySnapshots());
+      setSettledTabs(emptySettled(true));
+      setIsLoading(false);
+      return;
+    }
+    try {
+      setSnapshots(await readStoredSnapshots(store, pjcode));
+      setSettledTabs(emptySettled(true));
+      setLastRefreshedAt(Date.now());
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      setSettledTabs(emptySettled(true));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [pjcode, setSnapshots, store]);
+  useEffect(() => {
+    setIsLoading(true);
+    void readAll();
+    const timer = window.setInterval(() => void readAll(), 60_000);
+    const onSync = (event: Event): void => {
+      const detail = (event as CustomEvent<{ pjcode?: string }>).detail;
+      if (detail?.pjcode === pjcode) void readAll();
+    };
+    window.addEventListener(CONSOLE_OFFLINE_SYNC_EVENT, onSync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(CONSOLE_OFFLINE_SYNC_EVENT, onSync);
+    };
+  }, [pjcode, readAll]);
+  const refreshSingleTab = useCallback(
+    async (tabName: ConsoleTabName) => {
+      if (pjcode === null || store === null) return;
+      if (typeof globalThis.fetch === 'function') {
+        const synced = await fetchConsoleSyncPayload({
+          baseUrl: typeof window === 'undefined' ? '' : window.location.origin,
+          pjcode,
+          fetchFn: globalThis.fetch,
+        });
+        if ('schemaVersion' in synced) await store.replaceSync(synced);
+      }
+      const stored = await store.readTabList(pjcode, tabName);
+      if (stored !== null) {
+        setSnapshots((current) => ({
+          ...current,
+          [tabName]: snapshotFromStoredList(stored),
+        }));
+        setLastRefreshedAt(Date.now());
+      }
+    },
+    [pjcode, setSnapshots, store],
+  );
+  const snapshotsByProject = pjcode === null ? {} : { [pjcode]: snapshots };
   return {
     snapshots,
     snapshotsByProject,
     isLoading,
     settledTabs,
-    isAllTabsSettled,
+    isAllTabsSettled: CONSOLE_TABS.every((tab) => settledTabs[tab.name]),
     error,
     lastRefreshedAt,
     refreshSingleTab,
   };
 };
+export { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
