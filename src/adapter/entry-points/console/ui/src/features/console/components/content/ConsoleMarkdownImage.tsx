@@ -87,7 +87,7 @@ export const ConsoleMarkdownImage = ({
           status={status}
           src={src}
           alt={alt}
-          onRetry={() => startAttempt(true)}
+          onRetry={() => startAttempt()}
         />
       )}
       <a

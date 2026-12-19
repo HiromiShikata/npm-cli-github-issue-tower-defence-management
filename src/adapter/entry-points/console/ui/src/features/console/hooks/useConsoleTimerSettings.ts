@@ -94,7 +94,9 @@ export const useConsoleTimerSettings = (): ConsoleTimerSettingsState => {
       return;
     }
     if (localSaveCountRef.current > 0) return;
+    const refreshStartedAtSaveId = latestLocalSaveIdRef.current;
     const serverSettings = await fetchConsoleTimerSettings();
+    if (latestLocalSaveIdRef.current !== refreshStartedAtSaveId) return;
     if (serverSettings !== null) {
       applyServerSettings(serverSettings);
       return;
