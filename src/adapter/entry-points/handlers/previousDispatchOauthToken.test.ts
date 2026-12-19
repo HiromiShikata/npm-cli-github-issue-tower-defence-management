@@ -1,4 +1,5 @@
 import * as crypto from 'crypto';
+import { Worker } from 'node:worker_threads';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -13,6 +14,60 @@ import {
 
 const NOW = 2_000_000;
 const SEVEN_DAYS = 604800;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const runWriterInWorker = (
+  sourcePath: string,
+  recordPath: string,
+  sessionName: string,
+  tokenFingerprint: string,
+  nowEpochSeconds: number,
+): Promise<string | null> =>
+  new Promise((resolve, reject) => {
+    const worker = new Worker(
+      `
+        const { parentPort, workerData } = require('node:worker_threads');
+        const fs = require('node:fs');
+        const typescript = require('typescript');
+        const source = fs.readFileSync(workerData.sourcePath, 'utf8');
+        const output = typescript.transpileModule(source, {
+          compilerOptions: {
+            module: typescript.ModuleKind.CommonJS,
+            target: typescript.ScriptTarget.ES2022,
+          },
+        }).outputText;
+        const module = { exports: {} };
+        new Function('require', 'exports', 'module', output)(
+          require,
+          module.exports,
+          module,
+        );
+        parentPort.postMessage(
+          module.exports.writeSelectedTokenFingerprint(
+            ...workerData.writerArguments,
+          ),
+        );
+      `,
+      {
+        eval: true,
+        workerData: {
+          sourcePath,
+          writerArguments: [
+            recordPath,
+            sessionName,
+            tokenFingerprint,
+            nowEpochSeconds,
+          ],
+        },
+      },
+    );
+    worker.once('message', (result: string | null) => {
+      void worker.terminate().then(() => resolve(result), reject);
+    });
+    worker.once('error', reject);
+  });
 
 describe('previousDispatchOauthToken', () => {
   let tempDir: string;
@@ -326,34 +381,39 @@ describe('previousDispatchOauthToken', () => {
   it('preserves both session records when concurrent writers read the same initial file', async () => {
     const recordPath = path.join(tempDir, 'concurrent.json');
     fs.writeFileSync(recordPath, '{}');
-    const originalReadFileSync = fs.readFileSync;
-    const readFileSync = jest.spyOn(fs, 'readFileSync');
-    readFileSync
-      .mockReturnValueOnce('{}')
-      .mockReturnValueOnce('{}')
-      .mockImplementation((...args) => originalReadFileSync(...args));
 
-    await Promise.all([
-      Promise.resolve(
-        writeSelectedTokenFingerprint(
-          recordPath,
-          'session-a',
-          tokenFingerprintOf('token-a'),
-          NOW,
-        ),
-      ),
-      Promise.resolve(
-        writeSelectedTokenFingerprint(
-          recordPath,
-          'session-b',
-          tokenFingerprintOf('token-b'),
-          NOW,
-        ),
-      ),
-    ]);
+    const lockPath = `${recordPath}.lock`;
+    fs.mkdirSync(lockPath);
+    const firstWriter = runWriterInWorker(
+      path.resolve(__dirname, 'previousDispatchOauthToken.ts'),
+      recordPath,
+      'session-a',
+      tokenFingerprintOf('token-a'),
+      NOW,
+    );
+    let firstWriterFinished = false;
+    void firstWriter.then(() => {
+      firstWriterFinished = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(firstWriterFinished).toBe(false);
+    fs.rmSync(lockPath, { recursive: true, force: true });
+    await expect(firstWriter).resolves.toBeNull();
 
     expect(
-      Object.keys(JSON.parse(fs.readFileSync(recordPath, 'utf8'))),
-    ).toEqual(expect.arrayContaining(['session-a', 'session-b']));
+      writeSelectedTokenFingerprint(
+        recordPath,
+        'session-b',
+        tokenFingerprintOf('token-b'),
+        NOW,
+      ),
+    ).toBeNull();
+
+    const records: unknown = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+    expect(isRecord(records)).toBe(true);
+    if (!isRecord(records)) throw new Error('Expected a record object');
+    expect(Object.keys(records)).toEqual(
+      expect.arrayContaining(['session-a', 'session-b']),
+    );
   });
 });
