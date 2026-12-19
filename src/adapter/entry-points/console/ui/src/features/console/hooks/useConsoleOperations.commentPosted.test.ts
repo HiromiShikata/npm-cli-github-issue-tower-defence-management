@@ -24,7 +24,8 @@ const rejectTriageWith = (responseBody: Record<string, unknown>): jest.Mock => {
 
 describe('useConsoleOperations move to Awaiting Workspace rejection', () => {
   it('reports a move without a project as a typed refusal that nothing was sent', async () => {
-    global.fetch = jest.fn() as unknown as typeof fetch;
+    const fetchMock = jest.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
     const { result } = renderHook(() => {
       const overlay = useConsoleOverlay('acme');
       const operations = useConsoleOperations(null);
@@ -44,7 +45,7 @@ describe('useConsoleOperations move to Awaiting Workspace rejection', () => {
         ),
     );
 
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(error).toBeInstanceOf(ConsoleOperationRejectedError);
     expect((error as ConsoleOperationRejectedError).commentPosted).toBe(false);
   });
