@@ -358,7 +358,7 @@ const parseCrossReferences = (payload: unknown): ConsoleCrossReference[] => {
   );
 };
 
-const parseFiles = (payload: unknown): ConsoleChangedFile[] => {
+export const parseFiles = (payload: unknown): ConsoleChangedFile[] => {
   if (!isRecord(payload) || !Array.isArray(payload.files)) {
     return [];
   }
@@ -372,7 +372,7 @@ const parseFiles = (payload: unknown): ConsoleChangedFile[] => {
   }));
 };
 
-const parseCommits = (payload: unknown): ConsoleCommit[] => {
+export const parseCommits = (payload: unknown): ConsoleCommit[] => {
   if (!isRecord(payload) || !Array.isArray(payload.commits)) {
     return [];
   }
@@ -444,7 +444,9 @@ const parseRelatedPrs = (payload: unknown): ConsoleRelatedPullRequest[] => {
   }));
 };
 
-const parsePullRequestStatus = (payload: unknown): ConsolePullRequestStatus => {
+export const parsePullRequestStatus = (
+  payload: unknown,
+): ConsolePullRequestStatus => {
   if (!isRecord(payload) || !isRecord(payload.status)) {
     return {
       found: false,

@@ -6,6 +6,12 @@ export type ConsoleSyncComment = {
   updatedAt: string;
 };
 
+export type ConsoleSyncPullRequestInfo = {
+  files: unknown;
+  commits: unknown;
+  status: unknown;
+};
+
 export type ConsoleSyncDetail = {
   projectItemId: string;
   url: string;
@@ -17,6 +23,7 @@ export type ConsoleSyncDetail = {
   comments: ConsoleSyncComment[];
   commentsComplete: boolean;
   relatedOpenPullRequestUrls: string[];
+  pullRequests?: Record<string, ConsoleSyncPullRequestInfo>;
 };
 
 export type ConsoleSyncPayload = {

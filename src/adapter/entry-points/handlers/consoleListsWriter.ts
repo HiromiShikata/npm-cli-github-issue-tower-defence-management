@@ -13,7 +13,10 @@ import {
   resetDoneProjectItemIdsAcrossTabs,
 } from '../console/consoleDoneStore';
 import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
-import { buildConsoleSyncPayload } from '../console/consoleSyncPayload';
+import {
+  buildConsoleSyncPayload,
+  type ConsoleSyncPullRequestInfo,
+} from '../console/consoleSyncPayload';
 import type { IssueComment } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
@@ -30,6 +33,7 @@ export type ConsoleListsWriterParams = {
   generatedAt?: string;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
+  pullRequestInfoByUrl?: Record<string, ConsoleSyncPullRequestInfo>;
   commentsByUrl?: Record<
     string,
     {
@@ -40,6 +44,33 @@ export type ConsoleListsWriterParams = {
       commentsComplete?: boolean;
     }
   >;
+};
+
+// A rebuild that follows a console write has no GitHub read of its own, so
+// the pull request information of the previous sync is carried forward.
+const readPreviousPullRequestInfo = (
+  syncPath: string,
+): Record<string, ConsoleSyncPullRequestInfo> => {
+  try {
+    const previous: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+    if (!isRecord(previous) || !Array.isArray(previous.details)) return {};
+    const carried: Record<string, ConsoleSyncPullRequestInfo> = {};
+    for (const detail of previous.details) {
+      if (!isRecord(detail) || !isRecord(detail.pullRequests)) continue;
+      for (const [url, info] of Object.entries(detail.pullRequests)) {
+        if (isRecord(info)) {
+          carried[url] = {
+            files: info.files,
+            commits: info.commits,
+            status: info.status,
+          };
+        }
+      }
+    }
+    return carried;
+  } catch {
+    return {};
+  }
 };
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
@@ -194,14 +225,19 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
   const issuesByUrl = Object.fromEntries(
     params.issues.map((issue) => [issue.url, issue]),
   );
+  const syncPath = path.join(consoleDataOutputDir, pjcode, 'sync.json');
   writeJsonAtomic(
-    path.join(consoleDataOutputDir, pjcode, 'sync.json'),
+    syncPath,
     buildConsoleSyncPayload({
       pjcode,
       syncedAt: generatedAt,
       lists: Object.fromEntries(Object.entries(lists)),
       issues: issuesByUrl,
       commentsByUrl: params.commentsByUrl ?? {},
+      pullRequestInfoByUrl: {
+        ...readPreviousPullRequestInfo(syncPath),
+        ...(params.pullRequestInfoByUrl ?? {}),
+      },
     }),
   );
 

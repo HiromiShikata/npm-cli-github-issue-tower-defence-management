@@ -121,6 +121,10 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
         await requestResult(
           details.put({
             ...detail,
+            ...(detail.pullRequests === undefined &&
+            oldDetail?.pullRequests !== undefined
+              ? { pullRequests: oldDetail.pullRequests }
+              : {}),
             pjcode: payload.pjcode,
             syncedAt: payload.syncedAt,
           } as StoredDetailRow),

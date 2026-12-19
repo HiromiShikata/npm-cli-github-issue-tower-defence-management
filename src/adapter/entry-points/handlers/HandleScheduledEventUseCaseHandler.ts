@@ -77,6 +77,7 @@ import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLo
 import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
 import { resolveCacheDirectory } from './OauthTokenSelectHandler';
 import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
+import { warmConsolePullRequestInfo } from './warmConsolePullRequestInfo';
 
 type ConsoleWarmIssue = Pick<Issue, 'url' | 'updatedAt'> &
   Partial<
@@ -803,6 +804,10 @@ export class HandleScheduledEventUseCaseHandler {
           defaultTaskNameWithOwner:
             consoleListsSettings.defaultTaskNameWithOwner,
           commentsByUrl: await warmConsoleIssueComments(
+            issues,
+            issueRepository,
+          ),
+          pullRequestInfoByUrl: await warmConsolePullRequestInfo(
             issues,
             issueRepository,
           ),

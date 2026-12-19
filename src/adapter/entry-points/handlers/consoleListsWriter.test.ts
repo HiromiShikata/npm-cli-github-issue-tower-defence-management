@@ -111,6 +111,75 @@ describe('writeConsoleLists', () => {
     }
   });
 
+  it('keeps the pull request information of the previous sync when a later write brings none, and replaces it when a write brings new information', () => {
+    const prUrl = 'https://github.com/demo/repo/pull/7';
+    const issues = [
+      makeIssue({
+        url: prUrl,
+        number: 7,
+        isPr: true,
+        status: 'Awaiting Owner',
+        itemId: 'item-pr',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+      }),
+    ];
+    const syncPath = path.join(outDir, 'demo', 'sync.json');
+    const readInfo = (): unknown => {
+      const raw: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+      if (!isRecord(raw) || !isUnknownArray(raw.details)) return undefined;
+      const detail: unknown = raw.details[0];
+      return isRecord(detail) && isRecord(detail.pullRequests)
+        ? detail.pullRequests[prUrl]
+        : undefined;
+    };
+    const base = {
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues,
+      generatedAt: '2026-06-14T07:22:33Z',
+    };
+    writeConsoleLists({
+      ...base,
+      pullRequestInfoByUrl: {
+        [prUrl]: {
+          files: { files: [] },
+          commits: { commits: [] },
+          status: null,
+        },
+      },
+    });
+    expect(readInfo()).toEqual({
+      files: { files: [] },
+      commits: { commits: [] },
+      status: null,
+    });
+    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });
+    expect(readInfo()).toEqual({
+      files: { files: [] },
+      commits: { commits: [] },
+      status: null,
+    });
+    writeConsoleLists({
+      ...base,
+      generatedAt: '2026-06-14T07:40:00Z',
+      pullRequestInfoByUrl: {
+        [prUrl]: {
+          files: { files: [{ path: 'a.ts' }] },
+          commits: { commits: [] },
+          status: null,
+        },
+      },
+    });
+    expect(readInfo()).toEqual({
+      files: { files: [{ path: 'a.ts' }] },
+      commits: { commits: [] },
+      status: null,
+    });
+  });
+
   it('writes workflow-blocker items matched by story name regardless of status or actionability', () => {
     writeConsoleLists({
       consoleDataOutputDir: outDir,

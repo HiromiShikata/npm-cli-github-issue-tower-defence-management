@@ -4,6 +4,11 @@ import {
   CONSOLE_OFFLINE_SYNC_EVENT,
   type ConsoleOfflineStore,
 } from '../lib/consoleOfflineStore';
+import {
+  parseCommits,
+  parseFiles,
+  parsePullRequestStatus,
+} from '../lib/consoleApi';
 import { readItemDetailByUrl } from '../lib/consoleScreenReads';
 import type {
   ConsoleChangedFile,
@@ -120,29 +125,37 @@ export const useConsoleItemDetailData = (
           }));
           next.commentsAreComplete = stored.commentsComplete;
           next.relatedPullRequests = stored.relatedOpenPullRequestUrls.map(
-            (url): ConsoleRelatedPullRequestView => ({
-              pullRequest: {
-                url,
-                branchName: null,
-                createdAt: '',
-                isDraft: false,
-                isConflicted: false,
-                mergeableStatus: 'UNKNOWN',
-                isPassedAllCiJob: false,
-                isCiStateSuccess: false,
-                isResolvedAllReviewComments: false,
-                isBranchOutOfDate: false,
-                missingRequiredCheckNames: [],
-                ciStatusAvailability: 'UNAVAILABLE',
-                summary: null,
-              },
-              files: [],
-              filesAreLoading: false,
-              filesError: 'Available when online',
-              commits: [],
-              commitsAreLoading: false,
-              commitsError: 'Available when online',
-            }),
+            (url): ConsoleRelatedPullRequestView => {
+              const info = stored.pullRequests?.[url];
+              const status =
+                info === undefined ? null : parsePullRequestStatus(info.status);
+              return {
+                pullRequest: {
+                  url,
+                  branchName: null,
+                  createdAt: '',
+                  isDraft: false,
+                  isConflicted: status?.isConflicted ?? false,
+                  mergeableStatus: status?.mergeableStatus ?? 'UNKNOWN',
+                  isPassedAllCiJob: status?.isPassedAllCiJob ?? false,
+                  isCiStateSuccess: status?.isCiStateSuccess ?? false,
+                  isResolvedAllReviewComments: false,
+                  isBranchOutOfDate: status?.isBranchOutOfDate ?? false,
+                  missingRequiredCheckNames:
+                    status?.missingRequiredCheckNames ?? [],
+                  ciStatusAvailability:
+                    status === null ? 'UNAVAILABLE' : 'AVAILABLE',
+                  summary: null,
+                },
+                files: info === undefined ? [] : parseFiles(info.files),
+                filesAreLoading: false,
+                filesError: info === undefined ? 'Available when online' : null,
+                commits: info === undefined ? [] : parseCommits(info.commits),
+                commitsAreLoading: false,
+                commitsError:
+                  info === undefined ? 'Available when online' : null,
+              };
+            },
           );
           if (
             !stored.isPr &&
@@ -180,7 +193,16 @@ export const useConsoleItemDetailData = (
               next.relatedPullRequestsError = message;
             }
           }
-          if (stored.isPr) {
+          const ownPullRequestInfo = stored.isPr
+            ? stored.pullRequests?.[item.url]
+            : undefined;
+          if (ownPullRequestInfo !== undefined) {
+            next.files = parseFiles(ownPullRequestInfo.files);
+            next.commits = parseCommits(ownPullRequestInfo.commits);
+            next.pullRequestStatus = parsePullRequestStatus(
+              ownPullRequestInfo.status,
+            );
+          } else if (stored.isPr) {
             if (
               typeof navigator !== 'undefined' &&
               navigator.onLine === false

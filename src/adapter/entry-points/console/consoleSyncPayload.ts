@@ -9,6 +9,12 @@ export type ConsoleSyncComment = {
   updatedAt: string;
 };
 
+export type ConsoleSyncPullRequestInfo = {
+  files: unknown;
+  commits: unknown;
+  status: unknown;
+};
+
 export type ConsoleSyncDetail = {
   projectItemId: string;
   url: string;
@@ -20,6 +26,7 @@ export type ConsoleSyncDetail = {
   comments: ConsoleSyncComment[];
   commentsComplete: boolean;
   relatedOpenPullRequestUrls?: string[];
+  pullRequests?: Record<string, ConsoleSyncPullRequestInfo>;
 };
 
 export type ConsoleSyncPayload = {
@@ -56,6 +63,7 @@ export type BuildConsoleSyncPayloadInput = {
   issues:
     Record<string, ConsoleSyncIssue | undefined> | readonly ConsoleSyncIssue[];
   commentsByUrl: Record<string, ConsoleSyncCommentRecord | undefined>;
+  pullRequestInfoByUrl?: Record<string, ConsoleSyncPullRequestInfo | undefined>;
   issueRepository?: {
     getIssueOrPullRequestComments?: (
       url: string,
@@ -211,6 +219,15 @@ export function buildConsoleSyncPayload(
             createdAt: asIso(comment.createdAt) ?? '',
             updatedAt: commentUpdatedAt(comment) ?? '',
           }));
+    const relatedOpenPullRequestUrls =
+      issue.relatedOpenPullRequestUrls ?? reference.relatedOpenPullRequestUrls;
+    const pullRequests: Record<string, ConsoleSyncPullRequestInfo> = {};
+    for (const pullRequestUrl of issue.isPr
+      ? [issue.url, ...relatedOpenPullRequestUrls]
+      : relatedOpenPullRequestUrls) {
+      const info = input.pullRequestInfoByUrl?.[pullRequestUrl];
+      if (info !== undefined) pullRequests[pullRequestUrl] = info;
+    }
     details.push({
       projectItemId: reference.projectItemId,
       url: issue.url,
@@ -224,9 +241,8 @@ export function buildConsoleSyncPayload(
         recordMatches &&
         record?.commentsComplete !== false &&
         comments.length === commentCount,
-      relatedOpenPullRequestUrls:
-        issue.relatedOpenPullRequestUrls ??
-        reference.relatedOpenPullRequestUrls,
+      relatedOpenPullRequestUrls,
+      ...(Object.keys(pullRequests).length > 0 ? { pullRequests } : {}),
     });
   }
   return {
