@@ -1,4 +1,10 @@
-const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\n]+?)\]\(\)/g;
+const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\]]+)\]\(\)/g;
+
+const placeholderIdentifierFor = (fileName: string): string =>
+  encodeURIComponent(fileName);
+
+const fileNameFromPlaceholderIdentifier = (identifier: string): string =>
+  decodeURIComponent(identifier);
 
 export class PendingUploadFailedError extends Error {
   readonly fileName: string;
@@ -14,7 +20,7 @@ export class PendingUploadFailedError extends Error {
 }
 
 export const uploadingPlaceholderFor = (fileName: string): string =>
-  `![uploading ${fileName}]()`;
+  `![uploading ${placeholderIdentifierFor(fileName)}]()`;
 
 export const assertNoUnfinishedUploadPlaceholder = (body: string): void => {
   if (body.includes('![uploading ')) {
@@ -100,7 +106,7 @@ export const claimPendingUploads = (
   body: string,
 ): ClaimedPendingUploads => {
   const fileNamesInBody = [...body.matchAll(UPLOAD_PLACEHOLDER_PATTERN)].map(
-    (match) => match[1],
+    (match) => fileNameFromPlaceholderIdentifier(match[1] ?? ''),
   );
   const claimed: { fileName: string; entry: PendingUpload }[] = [];
   const nextIndexByName = new Map<string, number>();
