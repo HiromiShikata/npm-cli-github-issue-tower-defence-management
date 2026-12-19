@@ -179,9 +179,13 @@ export const useConsoleConnectivity = (options: {
     const checkOnOnline = (): void => {
       if (!isOnlineRef.current) void checkRef.current();
     };
+    const onWindowOffline = (): void => {
+      reportOffline(new Error('browser offline event'));
+    };
     window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, onServerReachable);
     window.addEventListener(CONSOLE_LOCAL_COPY_SERVED_EVENT, onLocalCopyServed);
     window.addEventListener('online', checkOnOnline);
+    window.addEventListener('offline', onWindowOffline);
     return () => {
       window.removeEventListener(
         CONSOLE_SERVER_REACHABLE_EVENT,
@@ -192,8 +196,9 @@ export const useConsoleConnectivity = (options: {
         onLocalCopyServed,
       );
       window.removeEventListener('online', checkOnOnline);
+      window.removeEventListener('offline', onWindowOffline);
     };
-  }, [markOnline, reportNetworkFailure]);
+  }, [markOnline, reportNetworkFailure, reportOffline]);
 
   useEffect(() => {
     const checkOnResume = (): void => {
