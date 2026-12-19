@@ -351,21 +351,48 @@ const DEFAULT_DASHBOARD_DIR = '/home/hiromi/0_workspaces/workspace1/jsonpub';
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
 
 const CONSOLE_RATE_LIMIT_WRITE_METHODS = [
-  'createNewIssue', 'updateIssue', 'updateIssueTitle', 'updateIssueBody',
-  'updateIssueCommentBody', 'updateNextActionDate', 'updateNextActionHour',
-  'updateProjectTextField', 'updateStory', 'updateStoryOptionColor',
-  'updateStatus', 'clearProjectField', 'createComment', 'updateLabels',
-  'removeLabel', 'getOrCreateLabel', 'updateAssigneeList', 'update',
-  'approvePullRequest', 'mergePullRequest', 'requestChangesWithInlineComment',
-  'createPullRequestReviewComment', 'closePullRequest', 'closeIssueByUrl',
-  'reopenIssueByUrl', 'deletePullRequestBranch', 'createCommentByUrl',
-  'addIssueToProject', 'removeIssueFromProject', 'updateStoryByProjectItemId',
-  'setDependedIssueUrl', 'replaceDependedIssueUrlField', 'setIssueAgentField',
-  'updateBranch', 'deleteAllCommentsByUrl',
+  'createNewIssue',
+  'updateIssue',
+  'updateIssueTitle',
+  'updateIssueBody',
+  'updateIssueCommentBody',
+  'updateNextActionDate',
+  'updateNextActionHour',
+  'updateProjectTextField',
+  'updateStory',
+  'updateStoryOptionColor',
+  'updateStatus',
+  'clearProjectField',
+  'createComment',
+  'updateLabels',
+  'removeLabel',
+  'getOrCreateLabel',
+  'updateAssigneeList',
+  'update',
+  'approvePullRequest',
+  'mergePullRequest',
+  'requestChangesWithInlineComment',
+  'createPullRequestReviewComment',
+  'closePullRequest',
+  'closeIssueByUrl',
+  'reopenIssueByUrl',
+  'deletePullRequestBranch',
+  'createCommentByUrl',
+  'addIssueToProject',
+  'removeIssueFromProject',
+  'updateStoryByProjectItemId',
+  'setDependedIssueUrl',
+  'replaceDependedIssueUrlField',
+  'setIssueAgentField',
+  'updateBranch',
+  'deleteAllCommentsByUrl',
 ] as const;
 
 const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS = [
-  'createField', 'updateStoryList', 'updateStatusList', 'updateAgentList',
+  'createField',
+  'updateStoryList',
+  'updateStatusList',
+  'updateAgentList',
   'updateNextActionHourList',
 ] as const;
 
@@ -1614,7 +1641,9 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resolveProjectName,
     resolveGithubTokenByRepository,
   );
-  const resolveIssueRepository = (issueOrPullRequestUrl: string): IssueRepository =>
+  const resolveIssueRepository = (
+    issueOrPullRequestUrl: string,
+  ): IssueRepository =>
     wrapWithRateLimitWriteQueue({
       target: rawResolveIssueRepository(issueOrPullRequestUrl),
       methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
@@ -1650,7 +1679,9 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       buildProjectRepositoryForToken,
       resolveGithubTokenByProjectUrl,
     );
-  const resolveProjectRepository = (projectUrl: string): GraphqlProjectRepository =>
+  const resolveProjectRepository = (
+    projectUrl: string,
+  ): GraphqlProjectRepository =>
     wrapWithRateLimitWriteQueue({
       target: rawResolveProjectRepository(projectUrl),
       methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
@@ -1663,7 +1694,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     target: object,
     methodNames: readonly string[],
   ): Record<string, (...args: unknown[]) => Promise<unknown>> => {
-    const methods: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+    const methods: Record<string, (...args: unknown[]) => Promise<unknown>> =
+      {};
     for (const methodName of methodNames) {
       let current: object | null = target;
       let method: unknown;
