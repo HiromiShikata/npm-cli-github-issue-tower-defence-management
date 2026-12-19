@@ -204,8 +204,8 @@ describe('resendQueuedRateLimitWrites', () => {
     const result = await resendQueuedRateLimitWrites({
       queue,
       resolveTarget: () => ({
-        first: async (...args) => calls.push(`first:${args[0]}`),
-        second: async (...args) => calls.push(`second:${args[0]}`),
+        first: async (...args) => calls.push(`first:${String(args[0])}`),
+        second: async (...args) => calls.push(`second:${String(args[0])}`),
       }),
       now: () => NOW,
       log: (line) => log.push(line),
