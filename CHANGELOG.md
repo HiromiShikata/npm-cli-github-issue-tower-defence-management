@@ -1,3 +1,10 @@
+## [2.263.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.4...v2.263.5) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console:** stop requiring a copy that item detail prefetch never stores ([#4106](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4106)) ([c3bafed](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c3bafed08e208a63b55465b35d5efeb713e0fdd3))
+
 ## [2.263.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.3...v2.263.4) (2026-12-18)
 
 
