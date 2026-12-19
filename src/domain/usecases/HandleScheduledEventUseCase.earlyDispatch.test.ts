@@ -9,6 +9,11 @@ import { AgentDesignationLabelAdoptUseCase } from './AgentDesignationLabelAdoptU
 
 type Dependencies = ConstructorParameters<typeof HandleScheduledEventUseCase>;
 type StartPreparationRun = Dependencies[16]['run'];
+type UpdateIssueStatusByLabelRun = UpdateIssueStatusByLabelUseCase['run'];
+type AgentDesignationLabelAdoptRun = AgentDesignationLabelAdoptUseCase['run'];
+type UpdateIssueStatusByLabelInput = Parameters<UpdateIssueStatusByLabelRun>[0];
+type AgentDesignationLabelAdoptInput =
+  Parameters<AgentDesignationLabelAdoptRun>[0];
 type SpawnRecord = {
   issueUrls: string[];
   countByToken: Record<string, number>;
@@ -421,10 +426,15 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     const issue = makeIssue('candidate', {
       labels: ['status:todo-by-human'],
     });
-    const statusLabelRun = jest.fn().mockImplementation(async ({ issues }) => {
-      harness.callOrder.push('status-label');
-      issues[0].status = 'Todo by human';
-    });
+    const statusLabelRun: jest.MockedFunction<UpdateIssueStatusByLabelRun> =
+      jest
+        .fn()
+        .mockImplementation(
+          async ({ issues }: UpdateIssueStatusByLabelInput) => {
+            harness.callOrder.push('status-label');
+            issues[0].status = 'Todo by human';
+          },
+        );
     harness.dependencies[14].run = statusLabelRun;
 
     await runEach(harness, [issue]);
@@ -470,18 +480,26 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     const updateIssueStatusByLabel = new UpdateIssueStatusByLabelUseCase(
       issueRepository,
     ).run;
-    harness.dependencies[14].run = jest.fn().mockImplementation(async (params) => {
-      harness.callOrder.push('status-label');
-      return updateIssueStatusByLabel(params);
-    });
+    const statusLabelRun: jest.MockedFunction<UpdateIssueStatusByLabelRun> =
+      jest
+        .fn()
+        .mockImplementation(async (params: UpdateIssueStatusByLabelInput) => {
+          harness.callOrder.push('status-label');
+          return updateIssueStatusByLabel(params);
+        });
+    harness.dependencies[14].run = statusLabelRun;
     const adoptAgentDesignationLabel = new AgentDesignationLabelAdoptUseCase(
       projectRepository,
       issueRepository,
     ).run;
-    harness.dependencies[23].run = jest.fn().mockImplementation(async (params) => {
-      harness.callOrder.push('agent-designation');
-      return adoptAgentDesignationLabel(params);
-    });
+    const adoptAgentDesignationRun: jest.MockedFunction<AgentDesignationLabelAdoptRun> =
+      jest
+        .fn()
+        .mockImplementation(async (params: AgentDesignationLabelAdoptInput) => {
+          harness.callOrder.push('agent-designation');
+          return adoptAgentDesignationLabel(params);
+        });
+    harness.dependencies[23].run = adoptAgentDesignationRun;
     harness.startPreparation.mockImplementationOnce(async (params) => {
       harness.callOrder.push('early');
       if (!hasSpawnRecord(params)) throw new Error('spawn record missing');
