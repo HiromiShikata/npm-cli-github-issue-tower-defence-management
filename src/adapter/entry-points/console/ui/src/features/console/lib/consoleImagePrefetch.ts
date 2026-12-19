@@ -190,10 +190,7 @@ const isDestinationEndBeforeClose = (
 ): boolean => {
   destinationSuffixBeforeCloseParenthesisPattern.lastIndex = destinationEnd;
   const suffix = destinationSuffixBeforeCloseParenthesisPattern.exec(markdown);
-  return (
-    suffix !== null &&
-    markdown[destinationEnd + suffix[0].length] === ')'
-  );
+  return suffix !== null && markdown[destinationEnd + suffix[0].length] === ')';
 };
 
 const encodeMarkdownImageUrl = (value: string): string =>
