@@ -18,6 +18,25 @@ const repositoryMapsIssueSessions = (
 } => 'listSessionNamesForIssueUrl' in repository;
 
 describe('NodeTmuxSessionRepository', () => {
+  it('returns a failure when the interactive tmux launch fails', async () => {
+    const runner = createMockRunner();
+    runner.runCommand.mockResolvedValue({
+      stdout: '',
+      stderr: '',
+      exitCode: 0,
+    });
+    runner.spawnInteractive.mockImplementation(() => {
+      throw new Error('tmux launch failed');
+    });
+    const repository = new NodeTmuxSessionRepository(runner);
+
+    await expect(
+      repository.attachOrCreateInteractiveSession(
+        'https://github.com/demo/repo/issues/9',
+        null,
+      ),
+    ).rejects.toThrow('tmux launch failed');
+  });
   it.each(['names', 'activity', 'issue mapping'])(
     'returns zero %s sessions for the actual absent-socket error shape',
     async (listing) => {

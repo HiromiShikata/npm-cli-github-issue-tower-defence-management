@@ -215,6 +215,53 @@ const pendingWithIssueUrls = (
 };
 
 describe('runIngestSlackInboundMessages persistence', () => {
+  test('recovers processed keys after persistence succeeds but cursor writing fails', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner, runCommand } = createCommandRunner();
+    const originalRename = fs.promises.rename;
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (source, destination) => {
+        if (
+          destination ===
+          path.join(paths.stateDirectoryPath, 'slack-cursors.json')
+        )
+          throw new Error('cursor persistence failed');
+        return originalRename.call(fs.promises, source, destination);
+      });
+
+    await expect(
+      runIngestSlackInboundMessages(
+        {
+          configFilePath: paths.configFilePath,
+          projectCode: 'example',
+          dryRun: false,
+          nowIso: '2026-12-13T16:00:00.000Z',
+        },
+        { commandRunner: runner, slackSource: createSlackSource() },
+      ),
+    ).rejects.toThrow('cursor persistence failed');
+
+    rename.mockRestore();
+    const secondRun = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:01:00.000Z',
+      },
+      { commandRunner: runner, slackSource: createSlackSource() },
+    );
+
+    expect(secondRun.outcomes).toEqual([]);
+    expect(
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.endsWith('/comments')),
+      ),
+    ).toHaveLength(1);
+  });
+
   test.each([
     { name: 'non-dry run persists processed Slack state', dryRun: false },
     { name: 'dry run does not persist Slack state', dryRun: true },
@@ -553,6 +600,13 @@ test('advances the Slack cursor for an ignored message', async () => {
 
 test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes creates 5 and reports the rest as rateLimited, with reservations persisted', async () => {
   const paths = await createTestPaths();
+  const config = YAML.parse(
+    await fs.promises.readFile(paths.configFilePath, 'utf8'),
+  );
+  config.inboundMessageIngest.serve = {
+    stateFilePath: path.join(paths.root, 'serve-state.json'),
+  };
+  await fs.promises.writeFile(paths.configFilePath, YAML.stringify(config));
   await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
   const messages: SlackRawMessage[] = Array.from({ length: 7 }, (_, index) => ({
     ts: `${1797175801 + index}.000000`,
@@ -610,11 +664,7 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
   expect(outcomeKinds.filter((kind) => kind === 'rateLimited')).toHaveLength(2);
   expect(createdIssueUrls).toHaveLength(5);
   expect(
-    reservationsOf(
-      await readJson(
-        path.join(paths.root, 'processed.json.new-task-reservations.json'),
-      ),
-    ),
+    reservationsOf(await readJson(path.join(paths.root, 'serve-state.json'))),
   ).toEqual(Array(5).fill('2026-12-13T16:00:00.000Z'));
 });
 

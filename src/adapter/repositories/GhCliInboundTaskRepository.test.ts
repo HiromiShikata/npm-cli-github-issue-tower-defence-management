@@ -535,6 +535,37 @@ describe('GhCliInboundTaskRepository search failures', () => {
     "gh wrapper: GitHub REST core quota for the owner account has 611 left (< 1000 reserved for the owner's console); refusing until 2026-12-17T02:30:21Z. Wait until then.";
   const resetAtEpochSeconds = Date.parse('2026-12-17T02:30:21Z') / 1000;
 
+  it('uses the core reset time when an exact-title issues lookup hits the core quota', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('rate_limit')) {
+        return { stdout: '1765767601\n', stderr: '', exitCode: 0 };
+      }
+      return {
+        stdout: '',
+        stderr: 'gh: API rate limit exceeded (HTTP 403)',
+        exitCode: 1,
+      };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.findTaskByExactTitleUpdatedSince({
+        taskRepository: 'o/r',
+        title: 'target title',
+        updatedSinceIso: '2026-12-13T00:00:00Z',
+      }),
+    ).rejects.toMatchObject({ resetAtEpochSeconds: 1765767601 });
+    expect(runCommand).toHaveBeenNthCalledWith(2, 'gh', [
+      'api',
+      'rate_limit',
+      '--jq',
+      '.resources.core.reset',
+    ]);
+  });
+
   it.each([
     {
       name: 'comment posting',

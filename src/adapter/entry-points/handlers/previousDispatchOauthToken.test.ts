@@ -322,4 +322,38 @@ describe('previousDispatchOauthToken', () => {
     ).toEqual(expect.stringContaining(recordPath));
     expect(fs.readdirSync(recordPath)).toEqual([]);
   });
+
+  it('preserves both session records when concurrent writers read the same initial file', async () => {
+    const recordPath = path.join(tempDir, 'concurrent.json');
+    fs.writeFileSync(recordPath, '{}');
+    const originalReadFileSync = fs.readFileSync;
+    const readFileSync = jest.spyOn(fs, 'readFileSync');
+    readFileSync
+      .mockReturnValueOnce('{}')
+      .mockReturnValueOnce('{}')
+      .mockImplementation((...args) => originalReadFileSync(...args));
+
+    await Promise.all([
+      Promise.resolve(
+        writeSelectedTokenFingerprint(
+          recordPath,
+          'session-a',
+          tokenFingerprintOf('token-a'),
+          NOW,
+        ),
+      ),
+      Promise.resolve(
+        writeSelectedTokenFingerprint(
+          recordPath,
+          'session-b',
+          tokenFingerprintOf('token-b'),
+          NOW,
+        ),
+      ),
+    ]);
+
+    expect(
+      Object.keys(JSON.parse(fs.readFileSync(recordPath, 'utf8'))),
+    ).toEqual(expect.arrayContaining(['session-a', 'session-b']));
+  });
 });

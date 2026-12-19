@@ -234,4 +234,19 @@ describe('NodeLocalCommandRunner', () => {
       );
     });
   });
+
+  it('reports spawnInteractive errors and non-zero statuses to the caller', () => {
+    mockSpawnSync.mockReturnValueOnce({
+      error: new Error('spawn denied'),
+      status: null,
+    });
+    expect(() => runner.spawnInteractive('tmux', ['attach-session'])).toThrow(
+      'spawn denied',
+    );
+
+    mockSpawnSync.mockReturnValueOnce({ error: undefined, status: 1 });
+    expect(() => runner.spawnInteractive('tmux', ['attach-session'])).toThrow(
+      /exit code 1/,
+    );
+  });
 });

@@ -4,7 +4,10 @@ describe('DryRunInboundTaskRepository', () => {
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),
       searchOpenTasksRecordingConversation: jest.fn(async () => []),
-      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/7',
+        title: 'digest',
+      })),
       commentOnTask: jest.fn(),
       createTask: jest.fn(),
     };
@@ -24,7 +27,10 @@ describe('DryRunInboundTaskRepository', () => {
         title: 'digest',
         updatedSinceIso: '2026-12-13T00:00:00Z',
       }),
-    ).resolves.toBeNull();
+    ).resolves.toEqual({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/7',
+      title: 'digest',
+    });
     await r.commentOnTask(
       'https://github.com/example-org/example-tasks/issues/1',
       'body',

@@ -1,11 +1,16 @@
 import {
   GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES,
+  createFfmpegVideoSplitter,
   isOversizedVideoAttachment,
   parseFfmpegDurationSeconds,
   planFirstSegmentSeconds,
   videoPartFileName,
   videoPartMaxBytes,
 } from './videoAttachmentSplitter';
+import { mkdtemp, writeFile, rm } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join, basename } from 'path';
+import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 
 describe('GitHub video attachment limit', () => {
   it('should be 100 megabytes as GitHub documents for paid plans', () => {
@@ -81,5 +86,64 @@ describe('videoPartFileName', () => {
     ['noext', 2, 'noext-part-2.mp4'],
   ])('should name part %i of %s as %s', (fileName, partNumber, expected) => {
     expect(videoPartFileName(fileName, partNumber)).toBe(expected);
+  });
+});
+
+describe('createFfmpegVideoSplitter part discovery', () => {
+  it('lists four-digit ffmpeg parts in numeric order', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'video-parts-'));
+    try {
+      await writeFile(join(directory, 'input.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-1000.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-2.mp4'), Buffer.alloc(1));
+      const runner: LocalCommandRunner = {
+        runCommand: jest.fn(async (_program, args) => {
+          if (args.includes('-i'))
+            return { stdout: '', stderr: 'Duration: 00:01:00.00', exitCode: 0 };
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }),
+        spawnInteractive: jest.fn(),
+      };
+      const splitter = createFfmpegVideoSplitter(runner);
+      await expect(
+        splitter({
+          inputPath: join(directory, 'input.mp4'),
+          outputDirectory: directory,
+          partMaxBytes: 2,
+        }),
+      ).resolves.toEqual([
+        join(directory, 'part-2.mp4'),
+        join(directory, 'part-1000.mp4'),
+      ]);
+      expect(basename(join(directory, 'part-1000.mp4'))).toBe('part-1000.mp4');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a split result with a missing numbered part', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'video-parts-missing-'));
+    try {
+      await writeFile(join(directory, 'input.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-1.mp4'), Buffer.alloc(1));
+      await writeFile(join(directory, 'part-3.mp4'), Buffer.alloc(1));
+      const runner: LocalCommandRunner = {
+        runCommand: jest.fn(async (_program, args) =>
+          args.includes('-i')
+            ? { stdout: '', stderr: 'Duration: 00:01:00.00', exitCode: 0 }
+            : { stdout: '', stderr: '', exitCode: 0 },
+        ),
+        spawnInteractive: jest.fn(),
+      };
+      await expect(
+        createFfmpegVideoSplitter(runner)({
+          inputPath: join(directory, 'input.mp4'),
+          outputDirectory: directory,
+          partMaxBytes: 2,
+        }),
+      ).rejects.toThrow(/missing|part/i);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
