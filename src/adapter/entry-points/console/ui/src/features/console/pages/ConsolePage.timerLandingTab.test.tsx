@@ -1,18 +1,7 @@
-import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { whenPersistedWritesSettled } from '../hooks/consoleActionDelivery';
 import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { overlayStorageKey } from '../logic/overlay';
 import { ConsolePage } from './ConsolePage';
-
-const settlePersistence = async (): Promise<void> => {
-  for (let round = 0; round < 10; round += 1) {
-    await whenPersistedWritesSettled();
-    await new Promise<void>((resolve) => {
-      realSetImmediate(resolve);
-    });
-  }
-};
 
 type FixtureItem = {
   number: number;
@@ -207,7 +196,6 @@ const renderTimerModeConsoleAndSwitchProject = async (
   fireEvent.click(view.getByText(acmeAwaitingOwnerItem.title));
   fireEvent.click(await view.findByText('Approve & Merge'));
   await act(async () => {
-    await settlePersistence();
     await jest.advanceTimersByTimeAsync(60_000);
   });
   await waitFor(() => {
@@ -351,7 +339,7 @@ test('timer-mode switch that lands on a tab whose fresh snapshot has no pending 
       },
     },
     {
-      todoByHumanCounts: { acme: 0, beta: 1 },
+      todoByHumanCounts: { acme: 0, beta: 0 },
       awaitingOwnerCounts: { acme: 1, beta: 1 },
     },
   );
@@ -403,9 +391,6 @@ test('with timer mode off, a tab whose fresh snapshot has no pending items stays
   const view = render(<ConsolePage />);
   await waitFor(() => {
     expect(view.getByText('Awaiting Owner')).toBeInTheDocument();
-  });
-  await act(async () => {
-    await settlePersistence();
   });
 
   expect(window.location.pathname).toBe('/projects/beta/todo-by-human');
