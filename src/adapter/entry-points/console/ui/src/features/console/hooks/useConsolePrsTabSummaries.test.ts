@@ -1,4 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import type { ConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import type { ConsoleListItem } from '../logic/types';
 import { useConsolePrsTabSummaries } from './useConsolePrsTabSummaries';
@@ -89,6 +90,31 @@ describe('useConsolePrsTabSummaries', () => {
     expect(result.current['id-2']).toContain(
       'goal of https://github.com/owner/repo/issues/2',
     );
+  });
+
+  it('enqueues the images of the stored body and comments for prefetching', async () => {
+    const enqueue = jest
+      .spyOn(sharedConsoleImagePrefetcher, 'enqueue')
+      .mockImplementation(() => undefined);
+    const item = makeItem('id-1', 1);
+    const detail = {
+      ...storedDetail(item.url, summaryBody('goal')),
+      body: 'BODY-WITH-IMAGE',
+    };
+    const store = {
+      readItemDetailByUrl: jest.fn(async () => detail),
+      subscribe: () => () => undefined,
+    } as unknown as ConsoleOfflineStore;
+    try {
+      renderHook(() => useConsolePrsTabSummaries([item], store, 'acme', true));
+      await waitFor(() => expect(enqueue).toHaveBeenCalled());
+      expect(enqueue).toHaveBeenCalledWith(item.url, [
+        'BODY-WITH-IMAGE',
+        summaryBody('goal'),
+      ]);
+    } finally {
+      enqueue.mockRestore();
+    }
   });
 
   it('sets null for an item whose stored detail is missing', async () => {

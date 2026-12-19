@@ -33,10 +33,10 @@ export const useConsolePrsTabSummaries = (
             next[item.projectItemId] = null;
             return;
           }
-          sharedConsoleImagePrefetcher.enqueue(
-            item.url,
-            detail.comments.map((comment) => comment.body),
-          );
+          sharedConsoleImagePrefetcher.enqueue(item.url, [
+            detail.body,
+            ...detail.comments.map((comment) => comment.body),
+          ]);
           next[item.projectItemId] = extractLastCommentDisplayText(
             detail.comments.map((comment) => ({
               id: comment.id,

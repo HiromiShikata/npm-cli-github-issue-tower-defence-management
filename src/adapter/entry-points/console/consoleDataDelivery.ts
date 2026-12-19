@@ -82,6 +82,34 @@ export type ConsoleDataResponse = {
   body: string;
 };
 
+const withTimerInEveryList = (
+  syncData: unknown,
+  timerData: ReturnType<typeof readProjectTimer>,
+): unknown => {
+  if (
+    timerData === null ||
+    syncData === null ||
+    typeof syncData !== 'object' ||
+    !('lists' in syncData) ||
+    syncData.lists === null ||
+    typeof syncData.lists !== 'object'
+  )
+    return syncData;
+  const endsAtMs =
+    new Date(timerData.startedAt).getTime() + timerData.durationSeconds * 1000;
+  const lists: Record<string, unknown> = {};
+  for (const [tab, list] of Object.entries(syncData.lists)) {
+    lists[tab] =
+      list !== null && typeof list === 'object'
+        ? Object.assign({}, list, {
+            timerEndsAt: new Date(endsAtMs).toISOString(),
+            timerTotalSeconds: timerData.durationSeconds,
+          })
+        : list;
+  }
+  return Object.assign({}, syncData, { lists });
+};
+
 export const buildConsoleDataResponse = (
   consoleDataOutputDir: string,
   route: ConsoleDataRoute,
@@ -90,7 +118,13 @@ export const buildConsoleDataResponse = (
     const syncResult = readJsonFile(
       path.join(consoleDataOutputDir, route.pjcode, 'sync.json'),
     );
-    return syncResult.found ? okJson(syncResult.data) : notFoundJson();
+    if (!syncResult.found) return notFoundJson();
+    return okJson(
+      withTimerInEveryList(
+        syncResult.data,
+        readProjectTimer(consoleDataOutputDir, route.pjcode),
+      ),
+    );
   }
   if (route.kind === 'list') {
     const filePath = path.join(

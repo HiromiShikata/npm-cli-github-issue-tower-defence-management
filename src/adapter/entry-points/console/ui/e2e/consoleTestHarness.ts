@@ -21,10 +21,6 @@ import type {
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
-  buildConsoleSyncPayload,
-  type ConsoleSyncPullRequestInfo,
-} from '../../consoleSyncPayload';
-import {
   deleteProjectTimer,
   writeProjectTimer,
 } from '../../consoleProjectTimerStore';
@@ -32,6 +28,10 @@ import {
   IssueTitleStateCache,
   PullRequestStatusCache,
 } from '../../consoleReadApi';
+import {
+  buildConsoleSyncPayload,
+  type ConsoleSyncPullRequestInfo,
+} from '../../consoleSyncPayload';
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
