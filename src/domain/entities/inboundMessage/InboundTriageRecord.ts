@@ -5,5 +5,6 @@ export type InboundTriageRecord = {
   category: InboundTriageCategory;
   issueUrl: string | null;
   message: InboundMessage;
+  noticeBatch?: boolean;
 };
 export type InboundWakePending = { issueUrl: string; recordedAtIso: string };

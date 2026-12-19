@@ -46,6 +46,14 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: null,
         message: cappedMessage,
       });
+    else if (outcome.outcome === 'recordedToNoticeBatch')
+      records.push({
+        recordedAtIso: input.recordedAtIso,
+        category: 'action',
+        issueUrl: outcome.issueUrl,
+        noticeBatch: true,
+        message: cappedMessage,
+      });
     else if (outcome.outcome === 'threadMatchedNotWoken')
       records.push({
         recordedAtIso: input.recordedAtIso,

@@ -31,6 +31,12 @@ import {
   inboundDigestIssueBody,
   inboundDigestIssueTitleOf,
 } from '../services/inboundMessage/inboundDigestIssue';
+import {
+  INBOUND_NOTICE_BATCH_LABEL,
+  inboundNoticeBatchBodyOf,
+  inboundNoticeBatchHourStartOf,
+  inboundNoticeBatchTitleOf,
+} from '../services/inboundMessage/inboundNoticeBatchIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
@@ -50,6 +56,7 @@ export type InboundOutcomeBody =
   | { outcome: 'calendarNotificationExcluded' }
   | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recordedToDigest'; issueUrl: string }
+  | { outcome: 'recordedToNoticeBatch'; issueUrl: string }
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
@@ -103,6 +110,7 @@ export class ProcessInboundMessagesUseCase {
   ) {}
 
   private readonly digestIssueUrlByDate = new Map<string, string>();
+  private readonly noticeBatchIssueUrlByHour = new Map<string, string>();
 
   async execute(input: {
     project: InboundIngestProjectConfig;
@@ -293,6 +301,7 @@ export class ProcessInboundMessagesUseCase {
         prompt: buildInboundTriagePrompt({
           criteriaText: input.criteriaText,
           items: aiItems,
+          originEnabled: input.project.automatedNoticeBatchEnabled === true,
         }),
       });
       triageUsages.push({
@@ -302,6 +311,7 @@ export class ProcessInboundMessagesUseCase {
       ({ judgements, unjudgedMessageIds } = parseInboundTriageOutput(
         run.rawText,
         aiItems,
+        { originRequired: input.project.automatedNoticeBatchEnabled === true },
       ));
     } catch (error) {
       const reason = errorReasonOf(error);
@@ -325,6 +335,7 @@ export class ProcessInboundMessagesUseCase {
             criteriaText: input.criteriaText,
             items: unjudgedItems,
             strict: true,
+            originEnabled: input.project.automatedNoticeBatchEnabled === true,
           }),
         });
         triageUsages.push({
@@ -334,6 +345,7 @@ export class ProcessInboundMessagesUseCase {
         const retryResult = parseInboundTriageOutput(
           retryRun.rawText,
           unjudgedItems,
+          { originRequired: input.project.automatedNoticeBatchEnabled === true },
         );
         judgements = [...judgements, ...retryResult.judgements];
         unjudgedMessageIds = retryResult.unjudgedMessageIds;
@@ -607,6 +619,36 @@ export class ProcessInboundMessagesUseCase {
       }
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
       return { outcome: 'recordedToDigest', issueUrl };
+    }
+    if (
+      project.automatedNoticeBatchEnabled === true &&
+      judgement.category === 'action' &&
+      judgement.destination.kind === 'newTask' &&
+      judgement.origin === 'automated'
+    ) {
+      const hourStart = inboundNoticeBatchHourStartOf(this.dependencies.clock?.() ?? new Date());
+      const hourKey = `${project.taskRepository}\n${hourStart.toISOString()}`;
+      let issueUrl = this.noticeBatchIssueUrlByHour.get(hourKey);
+      if (issueUrl === undefined) {
+        const title = inboundNoticeBatchTitleOf(hourStart);
+        const existing = await tasks.findTaskByExactTitleUpdatedSince({
+          taskRepository: project.taskRepository,
+          title,
+          updatedSinceIso: hourStart.toISOString(),
+        });
+        if (existing === null) {
+          const created = await tasks.createTask({
+            taskRepository: project.taskRepository,
+            title,
+            body: inboundNoticeBatchBodyOf,
+            labelNames: [...new Set([...newTaskLabelNamesOf({ title, project }), INBOUND_NOTICE_BATCH_LABEL])],
+          });
+          issueUrl = created.issueUrl;
+        } else issueUrl = existing.issueUrl;
+        this.noticeBatchIssueUrlByHour.set(hourKey, issueUrl);
+      }
+      await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
+      return { outcome: 'recordedToNoticeBatch', issueUrl };
     }
     if (!reserveNewTask()) return { outcome: 'rateLimited' };
     let created: CandidateTask;

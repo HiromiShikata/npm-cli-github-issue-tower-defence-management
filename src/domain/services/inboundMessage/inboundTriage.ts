@@ -3,6 +3,7 @@ import type {
   InboundDestination,
   InboundMessage,
   InboundTriageJudgement,
+  InboundMessageOrigin,
 } from '../../entities/inboundMessage/InboundMessage';
 
 export const INBOUND_BODY_EXCERPT_MAX_CHARACTERS = 2000;
@@ -47,6 +48,7 @@ export const buildInboundTriagePrompt = (input: {
   criteriaText: string;
   items: readonly InboundTriageBatchItem[];
   strict?: boolean;
+  originEnabled?: boolean;
 }): string => {
   const itemLines = input.items.map((item) => {
     const candidateLines =
@@ -73,7 +75,9 @@ export const buildInboundTriagePrompt = (input: {
   const promptLines = [
     'You classify inbound messages. Follow the criteria below.',
     'Output only a JSON object, with no prose and no code fence, shaped as:',
-    '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>"}]}',
+    input.originEnabled === true
+      ? '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>","origin":"person|automated"}]}\nOrigin is required for every judgement. person means a named human wrote this to the company or to Shikata, including through a form or platform. automated means a machine-generated notice, delivery, report, receipt, alert or newsletter.'
+      : '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>"}]}',
     'Give exactly one judgement per messageId listed.',
     `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning the sender address and the extra term (the sender display name for a chat message, or the first phone number in the subject). Thread matches come first; the remaining candidates are balanced across the sender address and the extra term. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
     'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',
@@ -118,14 +122,20 @@ const destinationOf = (
 const judgementOf = (
   raw: unknown,
   candidateUrlsByMessageId: ReadonlyMap<string, ReadonlySet<string>>,
+  originRequired: boolean,
 ): InboundTriageJudgement | null => {
   if (!isRecord(raw)) return null;
   const { messageId, category, candidateIssueUrl } = raw;
   if (typeof messageId !== 'string') return null;
   const candidateUrls = candidateUrlsByMessageId.get(messageId);
   if (candidateUrls === undefined) return null;
+  const origin = raw.origin;
+  if (originRequired && origin !== 'person' && origin !== 'automated') return null;
+  const validOrigin: InboundMessageOrigin = origin === 'person' ? 'person' : 'automated';
   if (category === 'ignore') {
-    return { messageId, category: 'ignore' };
+    return originRequired
+      ? { messageId, category: 'ignore', origin: validOrigin }
+      : { messageId, category: 'ignore' };
   }
   if (category === 'action') {
     const destination = destinationOf(
@@ -133,24 +143,24 @@ const judgementOf = (
       candidateIssueUrl,
       candidateUrls,
     );
-    return destination === null
-      ? null
+    if (destination === null) return null;
+    return originRequired
+      ? { messageId, category: 'action', destination, origin: validOrigin }
       : { messageId, category: 'action', destination };
   }
   if (category === 'record') {
     if (candidateIssueUrl === null || candidateIssueUrl === 'none')
-      return {
-        messageId,
-        category: 'record',
-        destination: { kind: 'withoutDestination' },
-      };
+      return originRequired
+        ? { messageId, category: 'record', destination: { kind: 'withoutDestination' }, origin: validOrigin }
+        : { messageId, category: 'record', destination: { kind: 'withoutDestination' } };
     const destination = destinationOf(
       category,
       candidateIssueUrl,
       candidateUrls,
     );
-    return destination === null || destination.kind !== 'existingTask'
-      ? null
+    if (destination === null || destination.kind !== 'existingTask') return null;
+    return originRequired
+      ? { messageId, category: 'record', destination, origin: validOrigin }
       : { messageId, category: 'record', destination };
   }
   return null;
@@ -159,6 +169,7 @@ const judgementOf = (
 export const parseInboundTriageOutput = (
   rawText: string,
   items: readonly InboundTriageBatchItem[],
+  options?: { originRequired?: boolean },
 ): InboundTriageParseResult => {
   const candidateUrlsByMessageId = new Map<string, Set<string>>(
     items.map((item) => [
@@ -195,7 +206,7 @@ export const parseInboundTriageOutput = (
     return { judgements, unjudgedMessageIds: [...unjudged] };
   }
   for (const raw of list) {
-    const judgement = judgementOf(raw, candidateUrlsByMessageId);
+    const judgement = judgementOf(raw, candidateUrlsByMessageId, options?.originRequired === true);
     if (judgement === null || !unjudged.has(judgement.messageId)) continue;
     judgements.push(judgement);
     unjudged.delete(judgement.messageId);

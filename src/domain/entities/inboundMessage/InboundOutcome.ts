@@ -3,6 +3,7 @@ export type InboundOutcome =
   | 'calendarNotificationExcluded'
   | 'recordedWithoutDestination'
   | 'recordedToDigest'
+  | 'recordedToNoticeBatch'
   | 'recorded'
   | 'actionOnExistingTask'
   | 'taskCreated'

@@ -1,4 +1,5 @@
 export type InboundChannelKind = 'gmail' | 'chat' | 'slack';
+export type InboundMessageOrigin = 'person' | 'automated';
 
 export type InboundMessage = {
   messageId: string;
@@ -25,12 +26,18 @@ export type InboundDestination =
   | { kind: 'withoutDestination' };
 
 export type InboundTriageJudgement =
-  | { messageId: string; category: 'action'; destination: InboundDestination }
+  | {
+      messageId: string;
+      category: 'action';
+      destination: InboundDestination;
+      origin?: InboundMessageOrigin;
+    }
   | {
       messageId: string;
       category: 'record';
       destination:
         | { kind: 'existingTask'; issueUrl: string }
         | { kind: 'withoutDestination' };
+      origin?: InboundMessageOrigin;
     }
-  | { messageId: string; category: 'ignore' };
+  | { messageId: string; category: 'ignore'; origin?: InboundMessageOrigin };

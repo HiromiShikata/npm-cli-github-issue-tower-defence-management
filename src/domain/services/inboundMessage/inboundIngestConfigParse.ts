@@ -78,6 +78,10 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     throw new Error(`${path}.taskRepository must be owner/repo`);
   }
   const rate = raw.maxNewTasksPer10Minutes;
+  const automatedNoticeBatchEnabled = raw.automatedNoticeBatchEnabled;
+  if (automatedNoticeBatchEnabled !== undefined && typeof automatedNoticeBatchEnabled !== 'boolean') {
+    throw new Error(`${path}.automatedNoticeBatchEnabled must be a boolean`);
+  }
   if (
     rate !== undefined &&
     (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0)
@@ -86,7 +90,7 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
       `${path}.maxNewTasksPer10Minutes must be a positive safe integer`,
     );
   }
-  return {
+  const parsed: InboundIngestProjectConfig = {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
     criteriaFilePath: requiredString(raw, 'criteriaFilePath', path),
@@ -95,6 +99,8 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     newTaskLabelRules: newTaskLabelRulesOf(raw, path),
     maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
   };
+  if (automatedNoticeBatchEnabled !== undefined) parsed.automatedNoticeBatchEnabled = automatedNoticeBatchEnabled;
+  return parsed;
 };
 
 export const parseInboundIngestConfig = (raw: unknown): InboundIngestConfig => {

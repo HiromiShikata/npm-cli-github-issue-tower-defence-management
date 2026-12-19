@@ -3,6 +3,7 @@ import type {
   InboundTriageRecord,
 } from '../../entities/inboundMessage/InboundTriageRecord';
 import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from './inboundTriage';
+export const INBOUND_NOTICE_BATCH_OPUS_NOTE = 'This record was routed to an hourly notice batch issue as an automated notice; this intended routing is not a misjudgment.';
 export type InboundOpusError = {
   messageId: string;
   correctCategory: InboundTriageCategory;
@@ -42,6 +43,7 @@ export const buildInboundOpusCheckPrompt = (input: {
         `body: ${record.message.body}`,
         `Haiku category: ${record.category}`,
         `linked issue: ${record.issueUrl ?? 'none'}`,
+        ...(record.noticeBatch ? [INBOUND_NOTICE_BATCH_OPUS_NOTE] : []),
       ].join('\n'),
     ),
     'Output only JSON, no prose, no code fence, as a JSON array shaped as:',

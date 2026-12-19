@@ -1074,6 +1074,7 @@ inboundMessageIngest:
       criteriaFilePath: /etc/example/inbound-criteria.md # read at run time
       skipLabelIds: [Label_2] # messages carrying these labels are never triaged
       newTaskLabelNames: [inbound-message] # labels applied to tasks created from messages
+      automatedNoticeBatchEnabled: false # optional; batch automated notices into hourly issues
       # newTaskLabelRules: [{titleIncludesAny: [example phrase], labelNames: [example-label]}]
 ```
 
