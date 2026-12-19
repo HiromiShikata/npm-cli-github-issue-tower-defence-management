@@ -160,20 +160,75 @@ describe('createLiveStatusReplayGuard', () => {
   });
 
   it('skips an unrecorded status without reading live status', async () => {
-    const readLiveStatusName = jest.fn<Promise<string | null>, [string]>();
+    const readLiveStatusName = jest
+      .fn<Promise<string | null>, [string]>()
+      .mockResolvedValue(null);
+    const log: string[] = [];
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName,
+      log: (line) => log.push(line),
+    });
+    const item = queuedWrite({ method: 'updateStatus' });
+    delete item.expectedStatusName;
+
+    await expect(guard(item)).resolves.toBe(false);
+    expect(readLiveStatusName).not.toHaveBeenCalled();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toEqual(
+      expect.stringMatching(/write-1.*skipped.*unrecorded/),
+    );
+  });
+
+  it('allows an explicitly null status when the live status is also null', async () => {
+    const readLiveStatusName = jest
+      .fn<Promise<string | null>, [string]>()
+      .mockResolvedValue(null);
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName,
+      log: () => undefined,
+    });
+
+    await expect(
+      guard(
+        queuedWrite({
+          method: 'updateStatus',
+          expectedStatusName: null,
+        }),
+      ),
+    ).resolves.toBe(true);
+    expect(readLiveStatusName).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips an explicitly null status when the live status is non-null', async () => {
+    const readLiveStatusName = jest
+      .fn<Promise<string | null>, [string]>()
+      .mockResolvedValue('todo');
     const log: string[] = [];
     const guard = createLiveStatusReplayGuard({
       readLiveStatusName,
       log: (line) => log.push(line),
     });
 
-    await expect(
-      guard(queuedWrite({ method: 'updateStatus', expectedStatusName: null })),
-    ).resolves.toBe(false);
-    expect(readLiveStatusName).not.toHaveBeenCalled();
-    expect(log).toHaveLength(1);
+    const item = queuedWrite({
+      method: 'updateStatus',
+      expectedStatusName: null,
+    });
+    const queue = inMemoryQueue([item]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus }),
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: (line) => log.push(line),
+      shouldSend: guard,
+    });
+
+    expect(updateStatus).not.toHaveBeenCalled();
+    expect(queue.list()).toEqual([]);
     expect(log[0]).toEqual(
-      expect.stringMatching(/write-1.*skipped.*unrecorded/),
+      expect.stringMatching(
+        /https:\/\/github\.com\/acme\/portal\/issues\/1.*expectedStatus=null.*liveStatus=todo.*skipped/,
+      ),
     );
   });
 
@@ -228,6 +283,32 @@ describe('runWithExpectedStatusName', () => {
 });
 
 describe('resendQueuedRateLimitWrites', () => {
+  it('sends an explicitly null status when the live status is null', async () => {
+    const item = queuedWrite({
+      method: 'updateStatus',
+      expectedStatusName: null,
+    });
+    const queue = inMemoryQueue([item]);
+    const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName: jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue(null),
+      log: () => undefined,
+    });
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus }),
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+      shouldSend: guard,
+    });
+
+    expect(updateStatus).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+
   it('skips a replayed status write while sending other queued writes', async () => {
     const queue = inMemoryQueue([
       queuedWrite({
