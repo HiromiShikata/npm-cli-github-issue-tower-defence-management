@@ -360,6 +360,104 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(consumedCodeHoldsOf(state.state)).toEqual([]);
   });
 
+  it('releases pending consumed-code holds through normal triage when the notice is removed from config', async () => {
+    const { deps, processMessages, state } = dependencies({
+      config: consumedCodeConfig(),
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(consumedCodeMessage('m1')),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+    expect(consumedCodeHoldsOf(state.state)).toHaveLength(1);
+
+    deps.config = {
+      ...deps.config,
+      gmail: {
+        ...deps.config.gmail,
+        consumedCodeNotice: undefined,
+      } as InboundServeConfig['gmail'],
+    };
+    processMessages.execute.mockClear();
+    await useCase.sweepGmail();
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(consumedCodeHoldsOf(state.state)).toEqual([]);
+  });
+
+  it('keeps a due hold when the recheck fetch fails and retries it on the next sweep', async () => {
+    const getMessage = jest
+      .fn()
+      .mockResolvedValueOnce(consumedCodeMessage('m1'))
+      .mockRejectedValueOnce(new Error('temporary Gmail failure'))
+      .mockResolvedValueOnce(consumedCodeMessage('m1'));
+    const { deps, processMessages, state } = dependencies({
+      config: consumedCodeConfig(),
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1'],
+        }),
+        getMessage,
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:05:00Z');
+    await expect(useCase.sweepGmail()).rejects.toThrow(
+      'Gmail message get (message m1) failed: temporary Gmail failure',
+    );
+
+    expect(consumedCodeHoldsOf(state.state)).toEqual([
+      { messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' },
+    ]);
+    await useCase.sweepGmail();
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(consumedCodeHoldsOf(state.state)).toEqual([]);
+  });
+
+  it('acknowledges a delivery whose only message is consumed by the agent', async () => {
+    const { deps, acked, processMessages } = dependencies({
+      config: consumedCodeConfig(),
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest
+          .fn()
+          .mockResolvedValue(
+            consumedCodeMessage('m1', { labelIds: ['consumed-label-id'] }),
+          ),
+        ensureLabelIds: jest.fn().mockResolvedValue({
+          'consumed-code-label': 'consumed-label-id',
+          'no-action': 'no-action-id',
+        }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(deps.pushSubscription.acknowledge).toHaveBeenCalledTimes(1);
+    expect(acked).toEqual(['ack-1']);
+    expect(processMessages.execute).not.toHaveBeenCalled();
+  });
+
   it('reloads an unexpired consumed-code hold after a restart and rechecks it when due', async () => {
     const first = dependencies({
       config: consumedCodeConfig(),
