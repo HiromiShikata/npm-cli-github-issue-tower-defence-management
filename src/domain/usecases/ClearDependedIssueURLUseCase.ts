@@ -34,7 +34,7 @@ export class ClearDependedIssueURLUseCase {
       | 'updateProjectTextField'
       | 'getIssueOrPullRequestComments'
       | 'getIssueOrPullRequestState'
-    >,
+    > & { get?: IssueRepository['get'] },
     private readonly sleep: Sleep = realSleep,
   ) {}
 
@@ -151,9 +151,12 @@ export class ClearDependedIssueURLUseCase {
   }): Promise<void> => {
     const {
       dependedIssueUrlSeparatedByComma,
-      issue,
       absentDependedIssueIsResolvable,
     } = input;
+    const liveIssue = this.issueRepository.get
+      ? await this.issueRepository.get(input.issue.url, input.project)
+      : null;
+    const issue = liveIssue ?? input.issue;
     const circularDependedIssueUrls = absentDependedIssueIsResolvable
       ? this.findCircularDependedIssueUrls(issue, input.issues)
       : [];

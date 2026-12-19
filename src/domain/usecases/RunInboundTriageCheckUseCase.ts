@@ -20,6 +20,7 @@ import {
   inboundNewTaskTitleOf,
   inboundTaskCommentBodyOf,
 } from '../services/inboundMessage/inboundTaskComment';
+import { newTaskLabelNamesOf } from '../services/inboundMessage/inboundNewTaskLabelNames';
 import type { InboundOpusCheckStateRepository } from './adapter-interfaces/InboundOpusCheckStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
@@ -188,7 +189,10 @@ export class RunInboundTriageCheckUseCase {
             taskRepository: input.project.taskRepository,
             title: retriedRuleFixTask.title,
             body: retriedRuleFixTask.body,
-            labelNames: input.project.newTaskLabelNames,
+            labelNames: newTaskLabelNamesOf({
+              title: retriedRuleFixTask.title,
+              project: input.project,
+            }),
           });
         if (!input.dryRun) pendingRuleFixTask = null;
       } catch (error) {
@@ -222,7 +226,10 @@ export class RunInboundTriageCheckUseCase {
               taskRepository: input.project.taskRepository,
               title: inboundNewTaskTitleOf(pending.message),
               body: inboundNewTaskBodyOf(pending.message),
-              labelNames: input.project.newTaskLabelNames,
+              labelNames: newTaskLabelNamesOf({
+                title: inboundNewTaskTitleOf(pending.message),
+                project: input.project,
+              }),
             });
         }
         if (input.dryRun) continue;
@@ -404,7 +411,10 @@ export class RunInboundTriageCheckUseCase {
               taskRepository: input.project.taskRepository,
               title: inboundNewTaskTitleOf(record.message),
               body: inboundNewTaskBodyOf(record.message),
-              labelNames: input.project.newTaskLabelNames,
+              labelNames: newTaskLabelNamesOf({
+                title: inboundNewTaskTitleOf(record.message),
+                project: input.project,
+              }),
             });
         }
       } catch (failure) {
@@ -438,7 +448,10 @@ export class RunInboundTriageCheckUseCase {
               taskRepository: input.project.taskRepository,
               title: ruleFixTaskTitle,
               body: ruleFixTaskBody,
-              labelNames: input.project.newTaskLabelNames,
+              labelNames: newTaskLabelNamesOf({
+                title: ruleFixTaskTitle,
+                project: input.project,
+              }),
             });
         } catch (failure) {
           failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });

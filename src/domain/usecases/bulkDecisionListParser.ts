@@ -20,8 +20,18 @@ export const parseBulkDecisionList = (
 ): BulkDecisionListItem[] => {
   const decisionsByIssueUrl = new Map<string, BulkDecision[]>();
   let currentIssueUrl: string | null = null;
+  const hasSectionHeadings = /^##\s/m.test(commentBody);
+  let inCurrentReportSection = !hasSectionHeadings;
   for (const line of commentBody.split('\n')) {
     if (line.trim() === '') {
+      continue;
+    }
+    if (/^##\s/.test(line)) {
+      inCurrentReportSection = /^##\s+今の/.test(line);
+      currentIssueUrl = null;
+      continue;
+    }
+    if (!inCurrentReportSection) {
       continue;
     }
     if (!/^\s/.test(line)) {

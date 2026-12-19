@@ -107,7 +107,6 @@ export class ServeInboundMessagesUseCase {
     s: InboundServeState,
     deliveries: InboundPushDelivery[],
     sweep: boolean,
-    excludedMessageIds: Set<string> = new Set(),
   ): Promise<GmailCycle> {
     const notifications = deliveries.map((delivery) => ({
       delivery,
@@ -168,7 +167,6 @@ export class ServeInboundMessagesUseCase {
     );
     const messages: InboundMessage[] = [];
     for (const id of ids) {
-      if (excludedMessageIds.has(id)) continue;
       const raw = await withInboundOperation('Gmail message get', id, () =>
         this.d.gmailApi.getMessage(id),
       );
@@ -212,10 +210,7 @@ export class ServeInboundMessagesUseCase {
           publishTimeIso:
             processableDeliveries[0]?.publishTimeIso ?? this.d.clock.nowIso(),
           messages:
-            (!sweep && processableDeliveries.length === 0) ||
-            (baseline !== null && this.d.dryRun)
-              ? []
-              : messages,
+            baseline !== null && this.d.dryRun ? [] : messages,
         },
       ],
       cursor,
@@ -253,10 +248,7 @@ export class ServeInboundMessagesUseCase {
       this.d.logWriter.write(`skipped ${skippedCount} Chat notification(s)`);
     return units;
   }
-  private readonly locks: Record<'gmail' | 'chat', Promise<unknown>> = {
-    gmail: Promise.resolve(),
-    chat: Promise.resolve(),
-  };
+  private lock: Promise<unknown> = Promise.resolve();
   private searchRateLimitedUntilMilliseconds: number | null = null;
   private readonly pendingIngestRecords: PendingIngestRecord[] = [];
   private pendingIngestRecordsLoaded = false;
@@ -266,10 +258,10 @@ export class ServeInboundMessagesUseCase {
     source: 'gmail' | 'chat',
     sweep = false,
   ): Promise<void> {
-    const next = this.locks[source].then(() =>
+    const next = this.lock.then(() =>
       this.processExclusive(deliveries, source, sweep),
     );
-    this.locks[source] = next.catch(() => undefined);
+    this.lock = next.catch(() => undefined);
     return next;
   }
   private async processExclusive(
@@ -318,19 +310,8 @@ export class ServeInboundMessagesUseCase {
     let listed = false;
     let gmailBaseline: string | null = null;
     if (source === 'gmail') {
-      const consumedCodeHolds = s.consumedCodeHolds ?? [];
-      const rechecked =
-        source === 'gmail'
-          ? await this.recheckConsumedCodeHolds(consumedCodeHolds)
-          : { units: [], excludedMessageIds: new Set<string>() };
-      const cycle = await this.gmailCycle(
-        s,
-        deliveries,
-        sweep,
-        rechecked.excludedMessageIds,
-      );
+      const cycle = await this.gmailCycle(s, deliveries, sweep);
       units = cycle.units;
-      units.push(...rechecked.units);
       cursor = cycle.cursor;
       listed = cycle.listed;
       gmailBaseline = cycle.baseline;
@@ -341,25 +322,6 @@ export class ServeInboundMessagesUseCase {
     } else {
       units = this.chatCycle(deliveries, chatBaseline);
     }
-    let gmailLabelIds: Record<string, string> | null = null;
-    if (
-      source === 'gmail' &&
-      this.d.config.gmail.consumedCodeNotice !== undefined &&
-      units.some((unit) => unit.messages.length > 0) &&
-      !this.d.dryRun
-    ) {
-      const names = [
-        this.d.config.gmail.consumedCodeNotice.labelName,
-        ...Object.values(this.d.config.gmail.receivedLabelNames),
-      ];
-      gmailLabelIds = await withInboundOperation(
-        'Gmail label ensure',
-        null,
-        () => this.d.gmailApi.ensureLabelIds([...new Set(names)]),
-      );
-    }
-    if (source === 'gmail')
-      units = this.prepareGmailUnits(units, gmailLabelIds);
     let all = true;
     const ack: string[] = [];
     let rateLimited = false;
@@ -426,6 +388,7 @@ export class ServeInboundMessagesUseCase {
       this.pendingIngestRecords.length = 0;
       for (let index = 0; index < pending.length; index += 1) {
         try {
+          await this.applyGmailResultLabels(pending[index]);
           await this.persistIngestRecord(pending[index]);
         } catch (error) {
           this.pendingIngestRecords.push(...pending.slice(index));
@@ -443,28 +406,16 @@ export class ServeInboundMessagesUseCase {
         if (this.d.dryRun && unit.messages.length > 0)
           this.d.logWriter.write('dryRun skipped inbound message');
         ack.push(...unit.ackIds);
-        if (!this.d.dryRun && unit.messages.length > 0) {
-          const messageIds = new Set(
-            unit.messages.map((message) => message.messageId),
-          );
-          this.namedState.update((current) => ({
-            consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
-              (hold) => !messageIds.has(hold.messageId),
-            ),
-          }));
-        }
         continue;
       }
-      const result = unit.precomputedOutcomes
-        ? { outcomes: unit.precomputedOutcomes, triageUsages: [] }
-        : await this.processInbound({
-            project: this.d.project,
-            triageModel: this.d.triageModel,
-            criteriaText: this.d.loadCriteriaText(),
-            messages: processable,
-            reserveNewTask,
-            releaseNewTaskReservation,
-          });
+      const result = await this.processInbound({
+        project: this.d.project,
+        triageModel: this.d.triageModel,
+        criteriaText: this.d.loadCriteriaText(),
+        messages: processable,
+        reserveNewTask,
+        releaseNewTaskReservation,
+      });
       if (!this.d.dryRun) {
         const ingestRecord = {
           outcomes: result.outcomes,
@@ -519,10 +470,7 @@ export class ServeInboundMessagesUseCase {
           const labelIds = await withInboundOperation(
             'Gmail label ensure',
             msg.messageId,
-            () =>
-              gmailLabelIds === null
-                ? this.d.gmailApi.ensureLabelIds([name])
-                : Promise.resolve(gmailLabelIds),
+            () => this.d.gmailApi.ensureLabelIds([name]),
           );
           if (labelIds[name])
             await withInboundOperation(
@@ -549,24 +497,6 @@ export class ServeInboundMessagesUseCase {
             dryRun: this.d.dryRun,
           }),
         );
-        if (
-          !this.d.dryRun &&
-          o.outcome !== 'rateLimited' &&
-          o.outcome !== 'searchRateLimited' &&
-          o.outcome !== 'failed' &&
-          o.outcome !== 'unjudged' &&
-          o.messageKey.startsWith('gmail:') &&
-          (unit.releasedHoldMessageIds ?? []).includes(
-            o.messageKey.slice('gmail:'.length),
-          )
-        ) {
-          const messageId = o.messageKey.slice('gmail:'.length);
-          this.namedState.update((current) => ({
-            consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
-              (hold) => hold.messageId !== messageId,
-            ),
-          }));
-        }
       }
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
@@ -617,128 +547,40 @@ export class ServeInboundMessagesUseCase {
       this.d.recordIngestResult(input),
     );
   }
-  private async recheckConsumedCodeHolds(
-    holds: { messageId: string; dueAtIso: string }[],
-  ): Promise<{ units: Unit[]; excludedMessageIds: Set<string> }> {
-    const notice = this.d.config.gmail.consumedCodeNotice;
-    if (holds.length === 0)
-      return { units: [], excludedMessageIds: new Set<string>() };
-    const nowMilliseconds = Date.parse(this.d.clock.nowIso());
-    const due = holds.filter(
-      (hold) =>
-        notice === undefined || Date.parse(hold.dueAtIso) <= nowMilliseconds,
-    );
-    const excludedMessageIds = new Set(
-      (notice === undefined ? due : holds).map((hold) => hold.messageId),
-    );
-    if (due.length === 0) return { units: [], excludedMessageIds };
-    const dueIds = new Set(due.map((hold) => hold.messageId));
-    const messages: InboundMessage[] = [];
-    for (const hold of due) {
-      const raw = await withInboundOperation(
-        'Gmail message get',
-        hold.messageId,
-        () => this.d.gmailApi.getMessage(hold.messageId),
+  private async applyGmailResultLabels(input: {
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+  }): Promise<void> {
+    for (const outcome of input.outcomes) {
+      const message = input.messages.find(
+        (candidate) =>
+          `${candidate.channel}:${candidate.messageId}` === outcome.messageKey,
       );
-      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
-      else if (!this.d.dryRun)
-        this.namedState.update((current) => ({
-          consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
-            (currentHold) => currentHold.messageId !== hold.messageId,
-          ),
-        }));
-    }
-    return {
-      units:
-        messages.length === 0
-          ? []
-          : [
-              {
-                ackIds: [],
-                publishTimeIso: this.d.clock.nowIso(),
-                messages,
-                recheckedMessageIds: dueIds,
-                releasedHoldMessageIds: messages.map(
-                  (message) => message.messageId,
-                ),
-              },
-            ],
-      excludedMessageIds,
-    };
-  }
-  private prepareGmailUnits(
-    units: Unit[],
-    gmailLabelIds: Record<string, string> | null,
-  ): Unit[] {
-    const notice = this.d.config.gmail.consumedCodeNotice;
-    if (notice === undefined) return units;
-    const nowMilliseconds = Date.parse(this.d.clock.nowIso());
-    const holdByMessageId = new Map(
-      (this.namedState.load().consumedCodeHolds ?? []).map((hold) => [
-        hold.messageId,
-        hold,
-      ]),
-    );
-    const preparedUnits: Unit[] = [];
-    for (const unit of units) {
-      const messages: InboundMessage[] = [];
-      const precomputedOutcomes: InboundMessageOutcome[] = [];
-      const rechecked = unit.recheckedMessageIds ?? new Set<string>();
-      for (const message of unit.messages) {
-        const matches = notice.subjectIncludesAny.some((entry) =>
-          message.subject
-            .toLocaleLowerCase()
-            .includes(entry.toLocaleLowerCase()),
+      if (message?.channel !== 'gmail') continue;
+      if (
+        outcome.outcome === 'rateLimited' ||
+        outcome.outcome === 'searchRateLimited' ||
+        outcome.outcome === 'failed' ||
+        outcome.outcome === 'unjudged'
+      )
+        continue;
+      const name = labelNameForOutcome(
+        outcome.outcome,
+        this.d.config.gmail.receivedLabelNames,
+      );
+      if (name === null || this.d.dryRun) continue;
+      const labelIds = await withInboundOperation(
+        'Gmail label ensure',
+        message.messageId,
+        () => this.d.gmailApi.ensureLabelIds([name]),
+      );
+      if (labelIds[name])
+        await withInboundOperation(
+          'Gmail label modify',
+          message.messageId,
+          () => this.d.gmailApi.addLabel(message.messageId, labelIds[name]),
         );
-        if (!matches) {
-          messages.push(message);
-          continue;
-        }
-        const consumedLabelId = gmailLabelIds?.[notice.labelName];
-        if (
-          consumedLabelId !== undefined &&
-          message.labelIds.includes(consumedLabelId)
-        ) {
-          precomputedOutcomes.push({
-            messageKey: `gmail:${message.messageId}`,
-            outcome: 'consumedByAgent',
-          });
-          continue;
-        }
-        const dueAtMilliseconds =
-          Date.parse(message.sentAtIso) + notice.waitMinutes * 60_000;
-        if (
-          rechecked.has(message.messageId) ||
-          dueAtMilliseconds <= nowMilliseconds
-        ) {
-          messages.push(message);
-          continue;
-        }
-        const dueAtIso = new Date(dueAtMilliseconds).toISOString();
-        if (!this.d.dryRun && !holdByMessageId.has(message.messageId))
-          this.namedState.update((current) => ({
-            consumedCodeHolds: [
-              ...(current.consumedCodeHolds ?? []),
-              { messageId: message.messageId, dueAtIso },
-            ],
-          }));
-      }
-      if (messages.length > 0) preparedUnits.push({ ...unit, messages });
-      if (precomputedOutcomes.length > 0)
-        preparedUnits.push({
-          ...unit,
-          ackIds: messages.length > 0 ? [] : unit.ackIds,
-          messages: unit.messages.filter((message) =>
-            precomputedOutcomes.some(
-              (outcome) => outcome.messageKey === `gmail:${message.messageId}`,
-            ),
-          ),
-          precomputedOutcomes,
-        });
-      if (messages.length === 0 && precomputedOutcomes.length === 0)
-        preparedUnits.push({ ...unit, messages: [] });
     }
-    return preparedUnits;
   }
   private async savePendingIngestRecords(): Promise<void> {
     await withInboundOperation('Ingest record persistence', null, () =>
@@ -896,9 +738,6 @@ type Unit = {
   ackIds: string[];
   publishTimeIso: string;
   messages: InboundMessage[];
-  precomputedOutcomes?: InboundMessageOutcome[];
-  recheckedMessageIds?: Set<string>;
-  releasedHoldMessageIds?: string[];
 };
 type GmailCycle = {
   units: Unit[];

@@ -48,12 +48,21 @@ export const isCalendarNotificationInboundMessage = (
   const senderDomain = message.senderAddress
     .slice(message.senderAddress.lastIndexOf('@') + 1)
     .toLowerCase();
+  const isCalendarSender =
+    CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(senderDomain);
+  const hasCalendarSubjectPrefix = CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some(
+    (prefix) => message.subject.startsWith(prefix),
+  );
+  const hasCalendarEventSuffix =
+    message.subject.includes(' @ ') &&
+    message.subject.lastIndexOf(' (GMT') >= 0 &&
+    GOOGLE_CALENDAR_EVENT_SUBJECT_SUFFIX_PATTERN.test(
+      message.subject.slice(message.subject.lastIndexOf(' (GMT') + 1),
+    );
   return (
     message.channel === 'gmail' &&
-    (CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(senderDomain) ||
-      CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some((prefix) =>
-        message.subject.startsWith(prefix),
-      ) ||
-      isGoogleCalendarRsvpSubject(message.subject))
+    (isCalendarSender ||
+      isGoogleCalendarRsvpSubject(message.subject) ||
+      (hasCalendarSubjectPrefix && (isCalendarSender || hasCalendarEventSuffix)))
   );
 };

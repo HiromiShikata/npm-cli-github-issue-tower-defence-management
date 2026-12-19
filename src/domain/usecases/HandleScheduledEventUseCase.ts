@@ -1322,7 +1322,7 @@ ${JSON.stringify(e)}
       );
     }
     const lastExecutionDateTime =
-      sheetValues && sheetValues[1][2] ? new Date(sheetValues[1][2]) : null;
+      sheetValues && sheetValues[1]?.[2] ? new Date(sheetValues[1][2]) : null;
 
     const targetDateTimes: Date[] = lastExecutionDateTime
       ? HandleScheduledEventUseCase.createTargetDateTimes(

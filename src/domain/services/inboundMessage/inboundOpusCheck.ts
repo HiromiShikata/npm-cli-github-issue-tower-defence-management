@@ -81,16 +81,13 @@ export const packInboundOpusCheckBatches = (input: {
           'Opus check prompt exceeds the single-argument size limit',
         );
       batches.push(current);
-      current = [record];
+      current = [];
       if (
         Buffer.byteLength(
-          buildInboundOpusCheckPrompt({ ...input, records: current }),
+          buildInboundOpusCheckPrompt({ ...input, records: [record] }),
           'utf8',
-        ) > INBOUND_TRIAGE_PROMPT_MAX_BYTES
-      )
-        throw new Error(
-          'Opus check prompt exceeds the single-argument size limit',
-        );
+        ) <= INBOUND_TRIAGE_PROMPT_MAX_BYTES
+      ) current = [record];
     }
   }
   if (current.length) batches.push(current);

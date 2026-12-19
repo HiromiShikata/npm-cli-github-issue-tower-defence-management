@@ -333,7 +333,7 @@ export class BulkOkApprovalPropagationUseCase {
         continue;
       }
       if (!isAwaitingOwner(issue)) {
-        return 'not-awaiting-owner';
+        continue;
       }
       const targetStatus = project.status.statuses.find(
         (option) =>
