@@ -593,21 +593,18 @@ export class ServeInboundMessagesUseCase {
     holds: { messageId: string; dueAtIso: string }[],
   ): Promise<{ units: Unit[]; excludedMessageIds: Set<string> }> {
     const notice = this.d.config.gmail.consumedCodeNotice;
-    const excludedMessageIds = new Set(holds.map((hold) => hold.messageId));
-    if (notice === undefined || holds.length === 0)
-      return { units: [], excludedMessageIds };
+    if (holds.length === 0)
+      return { units: [], excludedMessageIds: new Set<string>() };
     const nowMilliseconds = Date.parse(this.d.clock.nowIso());
     const due = holds.filter(
-      (hold) => Date.parse(hold.dueAtIso) <= nowMilliseconds,
+      (hold) =>
+        notice === undefined || Date.parse(hold.dueAtIso) <= nowMilliseconds,
+    );
+    const excludedMessageIds = new Set(
+      (notice === undefined ? due : holds).map((hold) => hold.messageId),
     );
     if (due.length === 0) return { units: [], excludedMessageIds };
     const dueIds = new Set(due.map((hold) => hold.messageId));
-    if (!this.d.dryRun)
-      this.namedState.update((current) => ({
-        consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
-          (hold) => !dueIds.has(hold.messageId),
-        ),
-      }));
     const messages: InboundMessage[] = [];
     for (const hold of due) {
       const raw = await withInboundOperation(
@@ -615,6 +612,12 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
+      if (!this.d.dryRun)
+        this.namedState.update((current) => ({
+          consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
+            (currentHold) => currentHold.messageId !== hold.messageId,
+          ),
+        }));
       if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
     }
     return {
@@ -693,7 +696,7 @@ export class ServeInboundMessagesUseCase {
       if (precomputedOutcomes.length > 0)
         preparedUnits.push({
           ...unit,
-          ackIds: [],
+          ackIds: messages.length > 0 ? [] : unit.ackIds,
           messages: unit.messages.filter((message) =>
             precomputedOutcomes.some(
               (outcome) => outcome.messageKey === `gmail:${message.messageId}`,
