@@ -32,23 +32,118 @@ describe('isCalendarNotificationInboundMessage', () => {
       },
       expected: true,
     },
-    ...[
-      'Updated invitation: ',
-      'New invitation: ',
-      'Invitation: ',
-      'Canceled event',
-      '更新された招待',
-      '招待状',
-      'キャンセルされた予定',
-    ].map((prefix) => ({
-      name: `${prefix} subject`,
-      message: { ...baseMessage, subject: `${prefix}Weekly sync` },
+    {
+      name: 'Updated invitation subject from a normal sender',
+      message: { ...baseMessage, subject: 'Updated invitation: Weekly sync' },
+      expected: false,
+    },
+    {
+      name: 'New invitation subject from a normal sender',
+      message: { ...baseMessage, subject: 'New invitation: Weekly sync' },
+      expected: false,
+    },
+    {
+      name: 'Invitation subject from a normal sender',
+      message: { ...baseMessage, subject: 'Invitation: Weekly sync' },
+      expected: false,
+    },
+    {
+      name: 'Invitation subject from the calendar notification sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject: 'Invitation: Weekly sync',
+      },
       expected: true,
-    })),
+    },
+    {
+      name: 'Updated invitation subject from the calendar notification sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject: 'Updated invitation: Weekly sync',
+      },
+      expected: true,
+    },
+    {
+      name: 'New invitation subject from the calendar notification sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject: 'New invitation: Weekly sync',
+      },
+      expected: true,
+    },
+    {
+      name: 'Canceled event subject from a normal sender',
+      message: { ...baseMessage, subject: 'Canceled eventWeekly sync' },
+      expected: false,
+    },
+    {
+      name: '更新された招待 subject from a normal sender',
+      message: { ...baseMessage, subject: '更新された招待Weekly sync' },
+      expected: false,
+    },
+    {
+      name: '招待状 subject from a normal sender',
+      message: { ...baseMessage, subject: '招待状Weekly sync' },
+      expected: false,
+    },
+    {
+      name: 'キャンセルされた予定 subject from a normal sender',
+      message: { ...baseMessage, subject: 'キャンセルされた予定Weekly sync' },
+      expected: false,
+    },
+    {
+      name: 'Canceled event subject from the calendar notification sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject: 'Canceled eventWeekly sync',
+      },
+      expected: true,
+    },
+    {
+      name: '更新された招待 subject from the calendar notification sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '更新された招待Weekly sync',
+      },
+      expected: true,
+    },
+    {
+      name: '招待状 subject from the calendar notification sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '招待状Weekly sync',
+      },
+      expected: true,
+    },
+    {
+      name: 'キャンセルされた予定 subject from the calendar notification sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
+        subject: 'キャンセルされた予定Weekly sync',
+      },
+      expected: true,
+    },
     {
       name: 'normal domain with the full calendar subject',
       message: {
         ...baseMessage,
+        subject:
+          'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      },
+      expected: false,
+    },
+    {
+      name: 'calendar notification sender with the full calendar subject',
+      message: {
+        ...baseMessage,
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       },
@@ -203,25 +298,14 @@ describe('isCalendarNotificationInboundMessage', () => {
     ).toBe(true);
   });
 
-  it.each([
-    'Updated invitation',
-    'New invitation',
-    'Invitation: ',
-    'Canceled event',
-    '更新された招待',
-    '招待状',
-    'キャンセルされた予定',
-  ])(
-    'keeps classifying a long non-RSVP subject with the %s prefix',
-    (prefix) => {
-      expect(
-        isCalendarNotificationInboundMessage({
-          ...baseMessage,
-          subject: `${prefix}${'x'.repeat(1001)}`,
-        }),
-      ).toBe(true);
-    },
-  );
+  it('does not classify a long non-RSVP subject with a calendar prefix from a normal sender', () => {
+    expect(
+      isCalendarNotificationInboundMessage({
+        ...baseMessage,
+        subject: `Updated invitation${'x'.repeat(1001)}`,
+      }),
+    ).toBe(false);
+  });
 
   it('does not classify a long RSVP-looking subject via the RSVP rule', () => {
     expect(

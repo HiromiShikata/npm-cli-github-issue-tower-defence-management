@@ -127,26 +127,30 @@ describe('buildStoryObjectMap', () => {
   const storyIssueResolutionCases: {
     name: string;
     matchingIssueIsClosed: boolean;
+    labels: string[];
     expectStoryIssueSelected: boolean;
   }[] = [
     {
       name: 'excludes a closed issue whose title is a prefix-match of the option name from storyIssue',
       matchingIssueIsClosed: true,
+      labels: ['story'],
       expectStoryIssueSelected: false,
     },
     {
       name: 'selects an open issue whose title is a prefix-match of the option name as storyIssue',
       matchingIssueIsClosed: false,
+      labels: ['story'],
       expectStoryIssueSelected: true,
     },
   ];
   it.each(storyIssueResolutionCases)(
     '$name',
-    ({ matchingIssueIsClosed, expectStoryIssueSelected }) => {
+    ({ matchingIssueIsClosed, labels, expectStoryIssueSelected }) => {
       const matchingIssue = createBasicIssue({
         number: 1,
         title: 'Story A',
         isClosed: matchingIssueIsClosed,
+        labels,
       });
 
       const result = buildStoryObjectMap({
@@ -161,6 +165,40 @@ describe('buildStoryObjectMap', () => {
     },
   );
 
+  it.each([
+    {
+      name: 'a general issue with another label',
+      labels: ['bug'],
+      expectStoryIssueSelected: false,
+    },
+    {
+      name: 'a general issue with no labels',
+      labels: [],
+      expectStoryIssueSelected: false,
+    },
+    {
+      name: 'a story issue with the Story label',
+      labels: ['story'],
+      expectStoryIssueSelected: true,
+    },
+  ])(
+    'matches an exact story title only when $name has the Story label',
+    ({ labels, expectStoryIssueSelected }) => {
+      const matchingIssue = createBasicIssue({
+        title: 'Story A: implement feature',
+        labels,
+      });
+      const result = buildStoryObjectMap({
+        project: basicProject,
+        issues: [matchingIssue],
+      });
+
+      expect(result.get('story-1')?.storyIssue).toEqual(
+        expectStoryIssueSelected ? matchingIssue : null,
+      );
+    },
+  );
+
   const storyIssuePrefixResolutionCases: {
     name: string;
     storyOptionNames: string[];
@@ -170,23 +208,23 @@ describe('buildStoryObjectMap', () => {
     {
       name: 'assigns an open issue equal to a single option title',
       storyOptionNames: ['Expo'],
-      issues: [createBasicIssue({ title: 'Expo' })],
+      issues: [createBasicIssue({ title: 'Expo', labels: ['story'] })],
       expectedStoryIssueUrlsByOptionId: {
         'story-0': 'https://github.com/org/repo/issues/1',
       },
     },
     {
-      name: 'assigns an open prefix issue to a single suffixed option',
+      name: 'does not assign an open prefix issue to a single suffixed option',
       storyOptionNames: ['X 6/5(金)'],
       issues: [createBasicIssue({ title: 'X' })],
       expectedStoryIssueUrlsByOptionId: {
-        'story-0': 'https://github.com/org/repo/issues/1',
+        'story-0': null,
       },
     },
     {
       name: 'assigns an exact option and excludes all of its children',
       storyOptionNames: ['Expo', 'Expo payment', 'Expo panel'],
-      issues: [createBasicIssue({ title: 'Expo' })],
+      issues: [createBasicIssue({ title: 'Expo', labels: ['story'] })],
       expectedStoryIssueUrlsByOptionId: {
         'story-0': 'https://github.com/org/repo/issues/1',
         'story-1': null,
@@ -194,12 +232,12 @@ describe('buildStoryObjectMap', () => {
       },
     },
     {
-      name: 'assigns a prefix issue to the shorter child when no exact option exists',
+      name: 'does not assign a prefix issue to the shorter child when no exact option exists',
       storyOptionNames: ['Expo payment', 'Expo panel'],
       issues: [createBasicIssue({ title: 'Expo' })],
       expectedStoryIssueUrlsByOptionId: {
         'story-0': null,
-        'story-1': 'https://github.com/org/repo/issues/1',
+        'story-1': null,
       },
     },
   ];

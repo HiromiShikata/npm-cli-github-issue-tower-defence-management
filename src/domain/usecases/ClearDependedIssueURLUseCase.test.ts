@@ -2661,6 +2661,53 @@ describe('ClearDependedIssueURLUseCase', () => {
 //   });
 // });
 
+describe('ClearDependedIssueURLUseCase race conditions', () => {
+  it('preserves a blocker added after the daemon read the issue', async () => {
+    const daemonIssue = {
+      ...mock<Issue>(),
+      url: 'https://github.com/example/repo/issues/1',
+      dependedIssueUrls: ['https://github.com/other/repo/issues/2'],
+      isClosed: false,
+    };
+    const liveIssue = {
+      ...daemonIssue,
+      dependedIssueUrls: [
+        'https://github.com/other/repo/issues/2',
+        'https://github.com/other/repo/issues/3',
+      ],
+    };
+    const repository = {
+      clearProjectField: jest.fn(
+        async (_project: Project, _fieldId: string, issue: Issue) => {
+          liveIssue.dependedIssueUrls = issue.dependedIssueUrls;
+        },
+      ),
+      createComment: jest.fn().mockResolvedValue(undefined),
+      updateProjectTextField: jest.fn().mockResolvedValue(undefined),
+      getIssueOrPullRequestComments: jest.fn().mockResolvedValue([]),
+      getIssueOrPullRequestState: jest.fn(),
+    };
+    const project = {
+      ...mock<Project>(),
+      dependedIssueUrlSeparatedByComma: {
+        name: 'Dependencies',
+        fieldId: 'field-id',
+      },
+    };
+
+    await new ClearDependedIssueURLUseCase(repository).run({
+      project,
+      issues: [liveIssue],
+      cacheUsed: false,
+    });
+
+    expect(liveIssue.dependedIssueUrls).toEqual([
+      'https://github.com/other/repo/issues/2',
+      'https://github.com/other/repo/issues/3',
+    ]);
+  });
+});
+
 describe('ClearDependedIssueURLUseCase aggregate contract', () => {
   it('rejects with an AggregateError containing the original failures and preserves the joined message', async () => {
     const repository = mock<IssueRepository>();

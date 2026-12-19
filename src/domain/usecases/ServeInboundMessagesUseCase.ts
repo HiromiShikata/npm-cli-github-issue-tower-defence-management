@@ -213,11 +213,7 @@ export class ServeInboundMessagesUseCase {
           ackIds: processableDeliveries.map((delivery) => delivery.ackId),
           publishTimeIso:
             processableDeliveries[0]?.publishTimeIso ?? this.d.clock.nowIso(),
-          messages:
-            (!sweep && processableDeliveries.length === 0) ||
-            (baseline !== null && this.d.dryRun)
-              ? []
-              : messages,
+          messages: baseline !== null && this.d.dryRun ? [] : messages,
         },
       ],
       cursor,
@@ -262,6 +258,9 @@ export class ServeInboundMessagesUseCase {
   private searchRateLimitedUntilMilliseconds: number | null = null;
   private readonly pendingIngestRecords: PendingIngestRecord[] = [];
   private pendingIngestRecordsLoaded = false;
+  private pendingIngestRecordsLoadPromise: Promise<
+    PendingIngestRecord[]
+  > | null = null;
   private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
@@ -422,12 +421,23 @@ export class ServeInboundMessagesUseCase {
       });
     };
     if (!this.d.dryRun && !this.pendingIngestRecordsLoaded) {
-      this.pendingIngestRecords.push(
-        ...(await withInboundOperation('Ingest record persistence', null, () =>
-          this.d.pendingIngestRecordRepository.load(),
-        )),
-      );
-      this.pendingIngestRecordsLoaded = true;
+      if (this.pendingIngestRecordsLoadPromise === null) {
+        this.pendingIngestRecordsLoadPromise = withInboundOperation(
+          'Ingest record persistence',
+          null,
+          () => this.d.pendingIngestRecordRepository.load(),
+        );
+      }
+      try {
+        const records = await this.pendingIngestRecordsLoadPromise;
+        if (!this.pendingIngestRecordsLoaded) {
+          this.pendingIngestRecords.push(...records);
+          this.pendingIngestRecordsLoaded = true;
+        }
+      } catch (error) {
+        this.pendingIngestRecordsLoadPromise = null;
+        throw error;
+      }
     }
     if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
       const pending = [...this.pendingIngestRecords];
@@ -475,7 +485,7 @@ export class ServeInboundMessagesUseCase {
             reserveNewTask,
             releaseNewTaskReservation,
           });
-      if (!this.d.dryRun) {
+      if (!this.d.dryRun && result.outcomes.length > 0) {
         const ingestRecord = {
           outcomes: result.outcomes,
           messages: processable,
@@ -531,7 +541,7 @@ export class ServeInboundMessagesUseCase {
             'Gmail label ensure',
             msg.messageId,
             () =>
-              gmailLabelIds === null
+              gmailLabelIds === null || gmailLabelIds[name] === undefined
                 ? this.d.gmailApi.ensureLabelIds([name])
                 : Promise.resolve(gmailLabelIds),
           );

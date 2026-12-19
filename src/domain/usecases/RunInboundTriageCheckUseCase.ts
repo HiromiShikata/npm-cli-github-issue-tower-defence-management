@@ -10,6 +10,7 @@ import {
   packInboundOpusCheckBatches,
   parseInboundOpusCheckOutput,
 } from '../services/inboundMessage/inboundOpusCheck';
+import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from '../services/inboundMessage/inboundTriage';
 import {
   initialOpusCheckState,
   isOpusCheckDue,
@@ -20,6 +21,7 @@ import {
   inboundNewTaskTitleOf,
   inboundTaskCommentBodyOf,
 } from '../services/inboundMessage/inboundTaskComment';
+import { newTaskLabelNamesOf } from '../services/inboundMessage/inboundNewTaskLabelNames';
 import type { InboundOpusCheckStateRepository } from './adapter-interfaces/InboundOpusCheckStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
@@ -188,7 +190,10 @@ export class RunInboundTriageCheckUseCase {
             taskRepository: input.project.taskRepository,
             title: retriedRuleFixTask.title,
             body: retriedRuleFixTask.body,
-            labelNames: input.project.newTaskLabelNames,
+            labelNames: newTaskLabelNamesOf({
+              title: retriedRuleFixTask.title,
+              project: input.project,
+            }),
           });
         if (!input.dryRun) pendingRuleFixTask = null;
       } catch (error) {
@@ -222,7 +227,10 @@ export class RunInboundTriageCheckUseCase {
               taskRepository: input.project.taskRepository,
               title: inboundNewTaskTitleOf(pending.message),
               body: inboundNewTaskBodyOf(pending.message),
-              labelNames: input.project.newTaskLabelNames,
+              labelNames: newTaskLabelNamesOf({
+                title: inboundNewTaskTitleOf(pending.message),
+                project: input.project,
+              }),
             });
         }
         if (input.dryRun) continue;
@@ -263,7 +271,8 @@ export class RunInboundTriageCheckUseCase {
     let inputTokens = 0;
     let outputTokens = 0;
     let batchFailureReason: string | null = null;
-    let successfulBatchCount = 0;
+    let processedBatchCount = 0;
+    let consumedRecordCount = 0;
     const isolationMode = (state.consecutiveFailedChecks ?? 0) > 0;
     let batches: InboundTriageRecord[][];
     try {
@@ -306,14 +315,25 @@ export class RunInboundTriageCheckUseCase {
         : [[]];
     for (const batch of batchesToSend) {
       let outputReceived = false;
+      const prompt = buildInboundOpusCheckPrompt({
+        rulesText: input.rulesText,
+        criteriaText: input.criteriaText,
+        records: batch,
+      });
+      if (Buffer.byteLength(prompt, 'utf8') > INBOUND_TRIAGE_PROMPT_MAX_BYTES) {
+        for (const record of batch)
+          failedFollowUps.push({
+            messageId: record.message.messageId,
+            reason: 'Opus check prompt exceeds the byte limit',
+          });
+        consumedRecordCount += batch.length;
+        processedBatchCount += 1;
+        continue;
+      }
       try {
         const run = await this.dependencies.triageRepository.runTriage({
           model: input.opusModel,
-          prompt: buildInboundOpusCheckPrompt({
-            rulesText: input.rulesText,
-            criteriaText: input.criteriaText,
-            records: batch,
-          }),
+          prompt,
         });
         inputTokens += run.inputTokens;
         outputTokens += run.outputTokens;
@@ -323,10 +343,11 @@ export class RunInboundTriageCheckUseCase {
           new Set(batch.map((record) => record.message.messageId)),
         );
         sentRecords = [...sentRecords, ...batch];
+        consumedRecordCount += batch.length;
         errors = [...errors, ...batchErrors];
-        successfulBatchCount += 1;
+        processedBatchCount += 1;
       } catch (error) {
-        if (successfulBatchCount === 0) {
+        if (processedBatchCount === 0) {
           const next = opusCheckStateAfter({
             state,
             checkedAtIso: input.nowIso,
@@ -404,7 +425,10 @@ export class RunInboundTriageCheckUseCase {
               taskRepository: input.project.taskRepository,
               title: inboundNewTaskTitleOf(record.message),
               body: inboundNewTaskBodyOf(record.message),
-              labelNames: input.project.newTaskLabelNames,
+              labelNames: newTaskLabelNamesOf({
+                title: inboundNewTaskTitleOf(record.message),
+                project: input.project,
+              }),
             });
         }
       } catch (failure) {
@@ -438,7 +462,10 @@ export class RunInboundTriageCheckUseCase {
               taskRepository: input.project.taskRepository,
               title: ruleFixTaskTitle,
               body: ruleFixTaskBody,
-              labelNames: input.project.newTaskLabelNames,
+              labelNames: newTaskLabelNamesOf({
+                title: ruleFixTaskTitle,
+                project: input.project,
+              }),
             });
         } catch (failure) {
           failedFollowUps.push({ messageId: '', reason: reasonOf(failure) });
@@ -458,7 +485,7 @@ export class RunInboundTriageCheckUseCase {
           ? { kind: 'zeroErrors' }
           : { kind: 'errors', errorCount: errors.length },
       usage: { inputTokens, outputTokens },
-      sentRecordCount: sentRecords.length,
+      sentRecordCount: consumedRecordCount,
       hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
     });
     stateWithPendingFollowUps(next, pendingFollowUps);

@@ -109,9 +109,13 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
   });
 };
 
-const run = (fakes: Fakes, messages: InboundMessage[]) =>
+const run = (
+  fakes: Fakes,
+  messages: InboundMessage[],
+  projectOverride: InboundIngestProjectConfig = project,
+) =>
   useCaseWith(fakes).execute({
-    project,
+    project: projectOverride,
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
     messages,
@@ -333,6 +337,32 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes.map((o) => o.outcome)).not.toContain(
       'threadMatchedWoken',
     );
+  });
+
+  it('does not group unrelated messages that have an empty conversation id', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+            { messageId: 'm2', category: 'action', candidateIssueUrl: 'new' },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await run(fakes, [
+      message('m1', { conversationId: '' }),
+      message('m2', { conversationId: '' }),
+    ]);
+
+    expect(fakes.createTask).toHaveBeenCalledTimes(2);
+    expect(result.outcomes.map((outcome) => outcome.outcome)).toEqual([
+      'taskCreated',
+      'taskCreated',
+    ]);
   });
 
   it('reuses an open digest returned by the exact-title lookup', async () => {
@@ -645,6 +675,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-1', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),

@@ -22,8 +22,18 @@ export const parseBulkDecisionList = (
   const decisionsByIssueUrl = new Map<string, BulkDecision[]>();
   const issueLines: { issueUrl: string; indentation: number }[] = [];
   const lines = commentBody.split('\n');
+  const hasSectionHeadings = /^##\s/m.test(commentBody);
+  let inCurrentReportSection = !hasSectionHeadings;
   for (const [lineIndex, line] of lines.entries()) {
     if (line.trim() === '') {
+      continue;
+    }
+    if (/^##\s/.test(line)) {
+      inCurrentReportSection = /^##\s+今の/.test(line);
+      issueLines.length = 0;
+      continue;
+    }
+    if (!inCurrentReportSection) {
       continue;
     }
     const oneLineDecisionMatch = ONE_LINE_DECISION_PATTERN.exec(line);

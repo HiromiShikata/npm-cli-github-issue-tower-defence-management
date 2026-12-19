@@ -96,6 +96,24 @@ describe('LiveSessionOauthTokenSelectUseCase', () => {
     expect(result.selected?.name).toBe('fallback');
   });
 
+  it('does not select a fallback token while its rate-limit backoff is active', () => {
+    const result = useCase.run(
+      [
+        {
+          ...candidate('blocked', snapshot({})),
+          blockedUntilEpoch: NOW + 60,
+          rateLimitBlockedUntilEpoch: NOW + 60,
+        },
+        candidate('available', snapshot({})),
+      ],
+      [],
+      NOW,
+      SETTINGS,
+    );
+
+    expect(result.selected?.name).toBe('available');
+  });
+
   it('prefers a near-expiry token over a fresh token even when the near-expiry token has little remaining seven day capacity', () => {
     const result = useCase.run(
       [

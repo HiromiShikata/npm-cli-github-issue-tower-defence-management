@@ -13,6 +13,7 @@ export type TokenRateLimitSnapshot = {
   blocked: boolean;
   rejected: boolean;
   blockedUntilEpoch: number;
+  rateLimitBlockedUntilEpoch?: number;
   modelWeeklyLimits: TokenModelWeeklyLimit[];
   lastUpdatedEpoch: number;
 };
