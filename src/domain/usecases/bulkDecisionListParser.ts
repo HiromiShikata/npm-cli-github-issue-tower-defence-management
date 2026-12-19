@@ -26,53 +26,52 @@ export const parseBulkDecisionList = (
     if (line.trim() === '') {
       continue;
     }
+    const oneLineDecisionMatch = ONE_LINE_DECISION_PATTERN.exec(line);
+    const decisionMatch = DECISION_LINE_PATTERN.exec(line);
+    const choiceMatch = CHOICE_LINE_PATTERN.exec(lines[lineIndex + 1] ?? '');
+    if (
+      oneLineDecisionMatch !== null ||
+      (decisionMatch !== null && choiceMatch !== null)
+    ) {
+      const decisionNumber = Number(
+        oneLineDecisionMatch?.[1] ?? decisionMatch?.[1],
+      );
+      const decisionText = oneLineDecisionMatch?.[2] ?? decisionMatch?.[2];
+      const approvedOptionName = oneLineDecisionMatch?.[3] ?? choiceMatch?.[1];
+      if (decisionText === undefined || approvedOptionName === undefined) {
+        continue;
+      }
+      const indentation = line.search(/\S/);
+      const issue = [...issueLines]
+        .reverse()
+        .find((candidate) => candidate.indentation <= indentation);
+      if (issue === undefined) {
+        continue;
+      }
+      const decisions = decisionsByIssueUrl.get(issue.issueUrl) ?? [];
+      const decision: BulkDecision = {
+        decisionNumber,
+        decisionText,
+        approvedOptionName,
+      };
+      const isDuplicate = decisions.some(
+        (existing) =>
+          existing.decisionNumber === decision.decisionNumber &&
+          existing.approvedOptionName === decision.approvedOptionName,
+      );
+      if (!isDuplicate) {
+        decisions.push(decision);
+      }
+      decisionsByIssueUrl.set(issue.issueUrl, decisions);
+      continue;
+    }
     const urlMatch = GITHUB_ISSUE_URL_PATTERN.exec(line);
     if (urlMatch !== null) {
       issueLines.push({
         issueUrl: urlMatch[0],
         indentation: line.search(/\S/),
       });
-      continue;
     }
-    const oneLineDecisionMatch = ONE_LINE_DECISION_PATTERN.exec(line);
-    const decisionMatch = DECISION_LINE_PATTERN.exec(line);
-    const choiceMatch = CHOICE_LINE_PATTERN.exec(lines[lineIndex + 1] ?? '');
-    if (
-      oneLineDecisionMatch === null &&
-      (decisionMatch === null || choiceMatch === null)
-    ) {
-      continue;
-    }
-    const decisionNumber = Number(
-      oneLineDecisionMatch?.[1] ?? decisionMatch?.[1],
-    );
-    const decisionText = oneLineDecisionMatch?.[2] ?? decisionMatch?.[2];
-    const approvedOptionName = oneLineDecisionMatch?.[3] ?? choiceMatch?.[1];
-    if (decisionText === undefined || approvedOptionName === undefined) {
-      continue;
-    }
-    const indentation = line.search(/\S/);
-    const issue = [...issueLines]
-      .reverse()
-      .find((candidate) => candidate.indentation <= indentation);
-    if (issue === undefined) {
-      continue;
-    }
-    const decisions = decisionsByIssueUrl.get(issue.issueUrl) ?? [];
-    const decision: BulkDecision = {
-      decisionNumber,
-      decisionText,
-      approvedOptionName,
-    };
-    const isDuplicate = decisions.some(
-      (existing) =>
-        existing.decisionNumber === decision.decisionNumber &&
-        existing.approvedOptionName === decision.approvedOptionName,
-    );
-    if (!isDuplicate) {
-      decisions.push(decision);
-    }
-    decisionsByIssueUrl.set(issue.issueUrl, decisions);
   }
   return [...decisionsByIssueUrl.entries()].map(([issueUrl, decisions]) => ({
     issueUrl,
