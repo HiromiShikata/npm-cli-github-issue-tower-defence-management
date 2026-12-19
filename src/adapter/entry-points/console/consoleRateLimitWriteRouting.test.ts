@@ -1,7 +1,9 @@
 import {
   createQueuedWriteTargetResolver,
   createLiveStatusReplayGuard,
+  currentExpectedStatusName,
   resolveQueuedWriteMethods,
+  runWithExpectedStatusName,
   routeQueuedWriteTokenKey,
 } from './consoleRateLimitWriteRouting';
 import {
@@ -20,6 +22,7 @@ const queuedWrite = (
   enqueuedAt: '2026-10-25T00:00:00.000Z',
   rateLimitResetAt: null,
   resendAttempts: 0,
+  expectedStatusName: null,
   ...overrides,
 });
 
@@ -77,61 +80,101 @@ describe('routeQueuedWriteTokenKey', () => {
 });
 
 describe('createLiveStatusReplayGuard', () => {
-  it('allows only updateStatus entries whose live status is not Preparation', async () => {
+  it('allows updateStatus entries only when the owner saw the live status', async () => {
     const cases: Array<{
-      method: string;
+      storedStatusName: string | null;
       liveStatusName: string | null;
       expected: boolean;
       expectedReadCalls: number;
+      expectedLogParts: string[];
     }> = [
       {
-        method: 'updateStatus',
+        storedStatusName: 'Preparation',
+        liveStatusName: 'Preparation',
+        expected: true,
+        expectedReadCalls: 1,
+        expectedLogParts: [],
+      },
+      {
+        storedStatusName: 'Preparation',
+        liveStatusName: 'preparation',
+        expected: true,
+        expectedReadCalls: 1,
+        expectedLogParts: [],
+      },
+      {
+        storedStatusName: 'Awaiting Workspace',
         liveStatusName: 'Preparation',
         expected: false,
         expectedReadCalls: 1,
+        expectedLogParts: [
+          'write-1',
+          'https://github.com/acme/portal/issues/1',
+          'Awaiting Workspace',
+          'Preparation',
+          'skipped',
+        ],
       },
       {
-        method: 'updateStatus',
-        liveStatusName: 'In Progress',
-        expected: true,
-        expectedReadCalls: 1,
-      },
-      {
-        method: 'updateStatus',
+        storedStatusName: 'Preparation',
         liveStatusName: null,
-        expected: true,
+        expected: false,
         expectedReadCalls: 1,
-      },
-      {
-        method: 'createComment',
-        liveStatusName: 'Preparation',
-        expected: true,
-        expectedReadCalls: 0,
-      },
-      {
-        method: 'closeIssueByUrl',
-        liveStatusName: 'Preparation',
-        expected: true,
-        expectedReadCalls: 0,
+        expectedLogParts: [
+          'write-1',
+          'https://github.com/acme/portal/issues/1',
+          'Preparation',
+          'null',
+          'skipped',
+        ],
       },
     ];
 
     for (const testCase of cases) {
+      const log: string[] = [];
       const readLiveStatusName = jest
         .fn<Promise<string | null>, [string]>()
         .mockResolvedValue(testCase.liveStatusName);
       const guard = createLiveStatusReplayGuard({
         readLiveStatusName,
-        preparationStatusName: 'Preparation',
+        log: (line) => log.push(line),
       });
 
       await expect(
-        guard(queuedWrite({ method: testCase.method })),
+        guard(
+          queuedWrite({
+            method: 'updateStatus',
+            expectedStatusName: testCase.storedStatusName,
+          }),
+        ),
       ).resolves.toBe(testCase.expected);
       expect(readLiveStatusName).toHaveBeenCalledTimes(
         testCase.expectedReadCalls,
       );
+      if (testCase.expectedLogParts.length === 0) expect(log).toEqual([]);
+      else
+        expect(
+          testCase.expectedLogParts.every((part) => log[0]?.includes(part)),
+        ).toBe(true);
     }
+  });
+
+  it('skips an unrecorded status without reading live status', async () => {
+    const readLiveStatusName = jest.fn<Promise<string | null>, [string]>();
+    const log: string[] = [];
+    const guard = createLiveStatusReplayGuard({
+      readLiveStatusName,
+      log: (line) => log.push(line),
+    });
+
+    await expect(
+      guard(queuedWrite({ method: 'updateStatus', expectedStatusName: null })),
+    ).resolves.toBe(false);
+    expect(readLiveStatusName).not.toHaveBeenCalled();
+    expect(log).toHaveLength(1);
+    expect(log[0]).toEqual(
+      expect.stringMatching(/write-1.*skipped.*unrecorded/),
+    );
   });
 
   it('propagates the exact live-status read error', async () => {
@@ -141,33 +184,74 @@ describe('createLiveStatusReplayGuard', () => {
       .mockRejectedValue(error);
     const guard = createLiveStatusReplayGuard({
       readLiveStatusName,
-      preparationStatusName: 'Preparation',
+      log: () => undefined,
     });
 
-    await expect(guard(queuedWrite({ method: 'updateStatus' }))).rejects.toBe(
-      error,
-    );
+    await expect(
+      guard(
+        queuedWrite({
+          method: 'updateStatus',
+          expectedStatusName: 'Preparation',
+        }),
+      ),
+    ).rejects.toBe(error);
   });
 
+  it('allows non-status writes without reading or logging', async () => {
+    for (const method of ['createComment', 'closeIssueByUrl']) {
+      const readLiveStatusName = jest.fn<Promise<string | null>, [string]>();
+      const log: string[] = [];
+      const guard = createLiveStatusReplayGuard({
+        readLiveStatusName,
+        log: (line) => log.push(line),
+      });
+
+      await expect(guard(queuedWrite({ method }))).resolves.toBe(true);
+      expect(readLiveStatusName).not.toHaveBeenCalled();
+      expect(log).toEqual([]);
+    }
+  });
+});
+
+describe('runWithExpectedStatusName', () => {
+  it('provides nested expected status names only within their contexts', async () => {
+    expect(currentExpectedStatusName()).toBeNull();
+    await runWithExpectedStatusName('Preparation', async () => {
+      expect(currentExpectedStatusName()).toBe('Preparation');
+      await runWithExpectedStatusName('Awaiting Workspace', async () => {
+        expect(currentExpectedStatusName()).toBe('Awaiting Workspace');
+      });
+      expect(currentExpectedStatusName()).toBe('Preparation');
+    });
+    expect(currentExpectedStatusName()).toBeNull();
+  });
+});
+
+describe('resendQueuedRateLimitWrites', () => {
   it('skips a replayed status write while sending other queued writes', async () => {
     const queue = inMemoryQueue([
-      queuedWrite({ id: 'status', method: 'updateStatus' }),
+      queuedWrite({
+        id: 'status',
+        method: 'updateStatus',
+        expectedStatusName: 'Awaiting Workspace',
+      }),
       queuedWrite({ id: 'comment', method: 'createComment' }),
     ]);
     const updateStatus = jest.fn<Promise<void>, unknown[]>();
     const createComment = jest.fn<Promise<void>, unknown[]>();
+    const log: string[] = [];
     const guard = createLiveStatusReplayGuard({
       readLiveStatusName: jest.fn<Promise<string | null>, [string]>(() =>
         Promise.resolve('Preparation'),
       ),
-      preparationStatusName: 'Preparation',
+      log: (line) => log.push(line),
     });
 
     const result = await resendQueuedRateLimitWrites({
       queue,
       resolveTarget: () => ({ updateStatus, createComment }),
       now: () => new Date('2026-10-25T00:00:00.000Z'),
-      log: () => undefined,
+      log: (line) => log.push(line),
       shouldSend: guard,
     });
 
@@ -175,6 +259,9 @@ describe('createLiveStatusReplayGuard', () => {
     expect(createComment).toHaveBeenCalledTimes(1);
     expect(queue.list()).toEqual([]);
     expect(result).toEqual({ sent: 1, failed: 0, waitingUntil: null });
+    expect(
+      log.some((line) => line.includes('status') && line.includes('skipped')),
+    ).toBe(true);
   });
 });
 
