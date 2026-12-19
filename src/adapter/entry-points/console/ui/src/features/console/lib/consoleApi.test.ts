@@ -4,6 +4,7 @@ import { consoleListItemsFixture } from '../testing/fixtures';
 import type { ConsoleCreateIssueRequest } from './consoleApi';
 import {
   ADD_STORY_OPERATION_PATH,
+  COMMENT_QUEUED_MESSAGE,
   ConsoleNetworkError,
   createConsoleApiClient,
   DELETE_STORY_OPERATION_PATH,
@@ -1024,6 +1025,18 @@ describe('postConsoleComment', () => {
       error: 'HTTP 403 GitHub API rate limit exceeded',
       rateLimitResetAt: '2026-09-05T15:20:00.000Z',
     });
+  });
+
+  it('tells the owner a queued comment will be posted automatically and must not be posted again', async () => {
+    mockFetchOnce({ ok: true, queued: true, queueEntryId: 'entry-1' });
+    const result = await postConsoleComment(request);
+    expect(result).toEqual({
+      posted: false,
+      error: COMMENT_QUEUED_MESSAGE,
+      rateLimitResetAt: null,
+    });
+    expect(COMMENT_QUEUED_MESSAGE).toContain('queued');
+    expect(COMMENT_QUEUED_MESSAGE).toContain('Do not post it again');
   });
 
   it('returns posted false with a fallback error when the comment field is absent', async () => {

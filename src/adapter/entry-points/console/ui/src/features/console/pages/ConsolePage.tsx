@@ -644,6 +644,11 @@ const sendIssueWithAttachments = async (
           lastHttpStatus,
         );
       }
+      if (outcome.kind === 'queued') {
+        throw new TaskCreationUnconfirmedError(
+          'The task creation is queued because of the GitHub rate limit and will be created automatically. Do not create it again.',
+        );
+      }
       if (outcome.kind === 'unconfirmed') {
         console.error(
           'createIssueWithAttachments: creation state was unconfirmed',

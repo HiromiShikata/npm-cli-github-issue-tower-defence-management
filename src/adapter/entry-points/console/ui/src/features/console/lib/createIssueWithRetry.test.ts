@@ -35,6 +35,20 @@ describe('createIssueWithRetry', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('returns a queued outcome without retrying when the write was queued for resend', async () => {
+    const send = jest
+      .fn()
+      .mockResolvedValue(
+        response(200, { ok: true, queued: true, queueEntryId: 'entry-1' }),
+      );
+
+    await expect(createIssueWithRetry(send, request)).resolves.toEqual({
+      kind: 'queued',
+      queueEntryId: 'entry-1',
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     {
       name: 'not created response',
