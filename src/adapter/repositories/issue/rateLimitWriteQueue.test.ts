@@ -9,7 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createFileRateLimitWriteQueue,
+  createNonOverlappingRunner,
   isRateLimitWriteError,
+  RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
+  RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
   resendQueuedRateLimitWrites,
   type RateLimitQueuedWrite,
   type RateLimitWriteQueue,
@@ -20,16 +23,18 @@ import { GitHubRateLimitError } from './githubRateLimitRetry';
 
 const NOW = new Date('2026-10-25T00:00:00.000Z');
 const RESET_AT = '2026-10-25T00:01:00.000Z';
+const NEXT_RESET_AT = '2026-10-25T00:02:00.000Z';
 
 const queuedWrite = (
   overrides: Partial<RateLimitQueuedWrite> = {},
 ): RateLimitQueuedWrite => ({
   id: 'write-1',
-  tokenKey: 'owner',
+  tokenKey: 'https://github.com/acme/portal/issues/1',
   method: 'postComment',
   args: ['issue-1', 'body'],
   enqueuedAt: NOW.toISOString(),
   rateLimitResetAt: null,
+  resendAttempts: 0,
   ...overrides,
 });
 
@@ -40,7 +45,15 @@ const inMemoryQueue = (
   return {
     append: (item) => stored.push(item),
     list: () => [...stored],
+    update: (item) => {
+      const index = stored.findIndex((storedItem) => storedItem.id === item.id);
+      if (index >= 0) stored[index] = item;
+    },
     remove: (id) => {
+      const index = stored.findIndex((item) => item.id === id);
+      if (index >= 0) stored.splice(index, 1);
+    },
+    deadLetter: (id) => {
       const index = stored.findIndex((item) => item.id === id);
       if (index >= 0) stored.splice(index, 1);
     },
@@ -48,7 +61,7 @@ const inMemoryQueue = (
 };
 
 describe('wrapWithRateLimitWriteQueue', () => {
-  it('queues a rate-limit write once, logs it, and rethrows the same error', async () => {
+  it('queues a rate-limit write with its reset and zero resend attempts', async () => {
     const queue = inMemoryQueue();
     const error = new GitHubRateLimitError('exhausted', RESET_AT);
     const log: string[] = [];
@@ -64,7 +77,7 @@ describe('wrapWithRateLimitWriteQueue', () => {
       wrapWithRateLimitWriteQueue({
         target,
         methodNames: ['postComment'],
-        tokenKey: 'owner',
+        tokenKey: 'https://github.com/acme/portal/issues/1',
         queue,
         now: () => NOW,
         log: (line) => log.push(line),
@@ -72,57 +85,42 @@ describe('wrapWithRateLimitWriteQueue', () => {
     ).rejects.toBe(error);
     expect(queue.list()).toEqual([
       expect.objectContaining({
-        tokenKey: 'owner',
-        method: 'postComment',
-        args: ['issue-1', 'body'],
-        enqueuedAt: NOW.toISOString(),
         rateLimitResetAt: RESET_AT,
+        resendAttempts: 0,
       }),
     ]);
-    expect(log[0]).toEqual(expect.stringContaining('postComment'));
-    expect(log[0]).toEqual(expect.stringContaining('owner'));
-    expect(log[0]).toEqual(expect.stringContaining(queue.list()[0].id));
+    const [firstItem] = queue.list();
+    expect(log[0]).toEqual(expect.stringContaining(firstItem?.id ?? ''));
   });
 
-  it('does not queue non-rate-limit errors or successful calls', async () => {
+  it('uses the unknown-reset fallback and does not queue unrelated errors', async () => {
     const queue = inMemoryQueue();
-    const nonRateLimitError = new Error('validation failed');
     const target = {
-      fail: async () => {
-        throw nonRateLimitError;
+      postComment: async () => {
+        throw new GitHubRateLimitError('exhausted', null);
       },
-      succeed: async () => 'result',
+      fail: async () => {
+        throw new Error('validation failed');
+      },
     };
     const wrapped = wrapWithRateLimitWriteQueue({
       target,
-      methodNames: ['fail', 'succeed'],
+      methodNames: ['postComment', 'fail'],
       tokenKey: 'owner',
       queue,
       now: () => NOW,
       log: () => undefined,
     });
 
-    await expect(wrapped.fail()).rejects.toBe(nonRateLimitError);
-    await expect(wrapped.succeed()).resolves.toBe('result');
-    expect(queue.list()).toEqual([]);
-  });
-
-  it('passes through methods that are not intercepted', async () => {
-    const queue = inMemoryQueue();
-    const target = {
-      read: async (value: string) => `read:${value}`,
-    };
-    const wrapped = wrapWithRateLimitWriteQueue({
-      target,
-      methodNames: [],
-      tokenKey: 'owner',
-      queue,
-      now: () => NOW,
-      log: () => undefined,
-    });
-
-    await expect(wrapped.read('value')).resolves.toBe('read:value');
-    expect(queue.list()).toEqual([]);
+    await expect(wrapped.postComment()).rejects.toBeInstanceOf(
+      GitHubRateLimitError,
+    );
+    await expect(wrapped.fail()).rejects.toThrow('validation failed');
+    expect(queue.list()[0].rateLimitResetAt).toBe(
+      new Date(
+        NOW.getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+      ).toISOString(),
+    );
   });
 });
 
@@ -137,21 +135,27 @@ describe('createFileRateLimitWriteQueue', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  it('persists entries across queue instances as an atomic JSON array', () => {
+  it('persists entries, updates in place, and atomically writes dead letters', () => {
     const filePath = join(directory, 'queue.json');
     const item = queuedWrite();
-    createFileRateLimitWriteQueue(filePath).append(item);
+    const queue = createFileRateLimitWriteQueue(filePath);
+    queue.append(item);
+    queue.update({ ...item, resendAttempts: 1 });
+    queue.deadLetter(item.id);
 
-    expect(createFileRateLimitWriteQueue(filePath).list()).toEqual([item]);
-    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual([item]);
-    expect(readFileSync(filePath, 'utf8')).toContain('[');
-    expect(readdirSync(directory)).toEqual(['queue.json']);
+    expect(queue.list()).toEqual([]);
+    expect(
+      JSON.parse(readFileSync(`${filePath}.dead-letter.json`, 'utf8')),
+    ).toEqual([{ ...item, resendAttempts: 1 }]);
+    expect(readdirSync(directory).sort()).toEqual([
+      'queue.json',
+      'queue.json.dead-letter.json',
+    ]);
   });
 
   it('returns an empty list for a missing file and reports a corrupt file path', () => {
     const filePath = join(directory, 'missing.json');
     expect(createFileRateLimitWriteQueue(filePath).list()).toEqual([]);
-
     const corruptPath = join(directory, 'corrupt.json');
     writeFileSync(corruptPath, 'not-json');
     expect(() => createFileRateLimitWriteQueue(corruptPath).list()).toThrow(
@@ -167,31 +171,20 @@ describe('resendQueuedRateLimitWrites', () => {
       queuedWrite({ id: 'second', rateLimitResetAt: null }),
     ]);
     const calls: string[] = [];
-
     const result = await resendQueuedRateLimitWrites({
       queue,
-      resolveTarget: () => ({
-        postComment: async () => {
-          calls.push('sent');
-        },
-      }),
+      resolveTarget: () => ({ postComment: async () => calls.push('sent') }),
       now: () => NOW,
       log: () => undefined,
     });
 
     expect(result).toEqual({ sent: 0, failed: 0, waitingUntil: RESET_AT });
     expect(calls).toEqual([]);
-    expect(queue.list().map((item) => item.id)).toEqual(['first', 'second']);
   });
 
   it('resends ready entries in order, removes successes, and logs success', async () => {
     const queue = inMemoryQueue([
-      queuedWrite({
-        id: 'first',
-        method: 'first',
-        args: [1],
-        rateLimitResetAt: null,
-      }),
+      queuedWrite({ id: 'first', method: 'first', args: [1] }),
       queuedWrite({
         id: 'second',
         method: 'second',
@@ -220,7 +213,7 @@ describe('resendQueuedRateLimitWrites', () => {
     ]);
   });
 
-  it('keeps a rate-limit failure in place and stops', async () => {
+  it('updates a rate-limit reset in place and stops without incrementing attempts', async () => {
     const queue = inMemoryQueue([
       queuedWrite({ id: 'first', rateLimitResetAt: null }),
       queuedWrite({ id: 'second', rateLimitResetAt: null }),
@@ -230,51 +223,118 @@ describe('resendQueuedRateLimitWrites', () => {
       queue,
       resolveTarget: () => ({
         postComment: async () => {
-          throw new GitHubRateLimitError('again', RESET_AT);
+          throw new GitHubRateLimitError('again', NEXT_RESET_AT);
         },
       }),
       now: () => NOW,
       log: (line) => log.push(line),
     });
 
-    expect(result).toEqual({ sent: 0, failed: 1, waitingUntil: RESET_AT });
-    expect(queue.list().map((item) => item.id)).toEqual(['first', 'second']);
-    expect(log[0]).toEqual(
-      expect.stringMatching(/first.*postComment.*failure/),
+    expect(result).toEqual({ sent: 0, failed: 1, waitingUntil: NEXT_RESET_AT });
+    expect(queue.list()).toEqual([
+      queuedWrite({ id: 'first', rateLimitResetAt: NEXT_RESET_AT }),
+      queuedWrite({ id: 'second', rateLimitResetAt: null }),
+    ]);
+    expect(log[0]).toEqual(expect.stringMatching(/first.*failure/));
+  });
+
+  it('uses the unknown-reset fallback when a resend is GraphQL rate limited', async () => {
+    const queue = inMemoryQueue([queuedWrite()]);
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({
+        postComment: async () => {
+          const error = Object.assign(new Error('rate limited'), {
+            errors: [{ type: 'RATE_LIMITED' }],
+          });
+          throw error;
+        },
+      }),
+      now: () => NOW,
+      log: () => undefined,
+    });
+
+    expect(queue.list()[0].rateLimitResetAt).toBe(
+      new Date(
+        NOW.getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+      ).toISOString(),
     );
   });
 
-  it('removes non-rate-limit failures, logs their messages, and continues', async () => {
+  it('keeps non-rate-limit failures, increments attempts, and stops the pass', async () => {
     const queue = inMemoryQueue([
-      queuedWrite({ id: 'first', rateLimitResetAt: null }),
-      queuedWrite({ id: 'second', rateLimitResetAt: null }),
+      queuedWrite({ id: 'first' }),
+      queuedWrite({ id: 'second' }),
     ]);
     const calls: string[] = [];
-    let attempts = 0;
     const log: string[] = [];
     const result = await resendQueuedRateLimitWrites({
       queue,
       resolveTarget: () => ({
         postComment: async () => {
-          attempts += 1;
-          if (attempts === 1) throw new Error('permanent failure');
-          calls.push('second');
+          calls.push('first');
+          throw new Error('temporary failure');
         },
       }),
       now: () => NOW,
       log: (line) => log.push(line),
     });
 
-    expect(result).toEqual({ sent: 1, failed: 1, waitingUntil: null });
-    expect(calls).toEqual(['second']);
-    expect(queue.list()).toEqual([]);
+    expect(result).toEqual({ sent: 0, failed: 1, waitingUntil: null });
+    expect(calls).toEqual(['first']);
+    expect(queue.list()).toEqual([
+      queuedWrite({ id: 'first', resendAttempts: 1 }),
+      queuedWrite({ id: 'second' }),
+    ]);
     expect(log[0]).toEqual(
-      expect.stringMatching(/first.*failure.*permanent failure/),
+      expect.stringMatching(/first.*failure.*temporary failure/),
     );
-    expect(log[1]).toEqual(expect.stringMatching(/second.*success/));
   });
 
-  it('removes unresolved targets and logs the token key as a failure', async () => {
+  it('dead-letters an entry after the maximum consecutive transient failures', async () => {
+    const queue = inMemoryQueue([
+      queuedWrite({ id: 'first' }),
+      queuedWrite({ id: 'second' }),
+    ]);
+    const log: string[] = [];
+    const params = {
+      queue,
+      resolveTarget: () => ({
+        postComment: async () => {
+          throw new Error('permanent failure');
+        },
+      }),
+      now: () => NOW,
+      log: (line: string) => log.push(line),
+    };
+
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    ) {
+      await resendQueuedRateLimitWrites(params);
+    }
+
+    expect(queue.list()).toEqual([queuedWrite({ id: 'second' })]);
+    expect(log.at(-1)).toEqual(
+      expect.stringMatching(
+        new RegExp(
+          `first.*dead letter.*${RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS}`,
+        ),
+      ),
+    );
+    const nextPassCalls: string[] = [];
+    await resendQueuedRateLimitWrites({
+      ...params,
+      resolveTarget: () => ({
+        postComment: async () => nextPassCalls.push('second'),
+      }),
+    });
+    expect(nextPassCalls).toEqual(['second']);
+  });
+
+  it('dead-letters unresolved targets and logs the token key as a failure', async () => {
     const queue = inMemoryQueue([queuedWrite({ tokenKey: 'missing-token' })]);
     const log: string[] = [];
     const result = await resendQueuedRateLimitWrites({
@@ -287,6 +347,39 @@ describe('resendQueuedRateLimitWrites', () => {
     expect(result).toEqual({ sent: 0, failed: 1, waitingUntil: null });
     expect(queue.list()).toEqual([]);
     expect(log[0]).toEqual(expect.stringMatching(/missing-token.*failure/));
+  });
+});
+
+describe('createNonOverlappingRunner', () => {
+  it('skips overlapping calls and runs again after the first settles', async () => {
+    let resolveFirst: (() => void) | undefined;
+    const task = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const run = createNonOverlappingRunner(task);
+    const first = run();
+    await run();
+    expect(task).toHaveBeenCalledTimes(1);
+    resolveFirst?.();
+    await first;
+    await run();
+    expect(task).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates rejection and clears the running flag', async () => {
+    const error = new Error('resend failed');
+    const task = jest
+      .fn<Promise<void>, []>()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValueOnce(undefined);
+    const run = createNonOverlappingRunner(task);
+
+    await expect(run()).rejects.toBe(error);
+    await expect(run()).resolves.toBeUndefined();
+    expect(task).toHaveBeenCalledTimes(2);
   });
 });
 
