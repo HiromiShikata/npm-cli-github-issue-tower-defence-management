@@ -39,8 +39,11 @@ import {
   readInboundOperationsConfig,
   runInboundTriageCheck,
   runIngestSlackInboundMessages,
+  runInboundInterimReplyTimer,
   runWakeInboundRecordedIssues,
+  inboundGithubRepositories,
 } from './inboundOperations';
+import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
@@ -493,44 +496,6 @@ type InboundOperationCliOptions = {
   projectCode: string;
   dryRun: boolean;
   tokenConfigFilePath?: string;
-};
-
-const inboundGithubRepositories = () => {
-  const token = process.env.GH_TOKEN;
-  if (!token) throw new Error('GH_TOKEN environment variable is required');
-  const localStorageRepository = new LocalStorageRepository();
-  const cache = new LocalStorageCacheRepository(
-    localStorageRepository,
-    projectCacheDirectory('default'),
-  );
-  const projectRepository = new GraphqlProjectRepository(
-    localStorageRepository,
-    token,
-    cache,
-  );
-  const apiV3IssueRepository = new ApiV3IssueRepository(
-    localStorageRepository,
-    token,
-  );
-  const restIssueRepository = new RestIssueRepository(
-    localStorageRepository,
-    token,
-  );
-  const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
-    localStorageRepository,
-    token,
-  );
-  const issueRepository = new ApiV3CheerioRestIssueRepository(
-    apiV3IssueRepository,
-    restIssueRepository,
-    graphqlProjectItemRepository,
-    cache,
-    projectRepository,
-    new SystemDateRepository(),
-    localStorageRepository,
-    token,
-  );
-  return { issueRepository, projectRepository };
 };
 
 export const program = new Command();
@@ -2479,14 +2444,62 @@ const inboundOperationCommand = (name: string) =>
 inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {
     const repositories = inboundGithubRepositories();
+    const nowIso = new Date().toISOString();
     const result = await runWakeInboundRecordedIssues(
-      { ...options, nowIso: new Date().toISOString() },
+      { ...options, nowIso },
       repositories,
     );
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-    process.exitCode = result.failed.length > 0 ? 1 : 0;
+    const interimReply = await runInboundInterimReplyTimer(
+      { ...options, nowIso },
+      {
+        taskRepository: new GhCliInboundTaskRepository(
+          new NodeLocalCommandRunner(),
+          inboundAssigneeLoginOf(
+            loadConfigFile(options.configFilePath).manager,
+          ),
+        ),
+      },
+    );
+    process.stdout.write(
+      `${JSON.stringify({ ...result, interimReply }, null, 2)}\n`,
+    );
+    process.exitCode =
+      result.failed.length > 0 || interimReply.failed.length > 0 ? 1 : 0;
   },
 );
+
+program
+  .command('scheduleInboundInterimReply')
+  .requiredOption('--configFilePath <path>')
+  .requiredOption('--issueUrl <url>')
+  .requiredOption('--threadKey <key>')
+  .requiredOption('--receivedAtIso <iso>')
+  .requiredOption('--dueAtIso <iso>')
+  .option(
+    '--dryRun',
+    'Print the reservation without writing the interim reply state file',
+    false,
+  )
+  .action(
+    async (options: {
+      configFilePath: string;
+      issueUrl: string;
+      threadKey: string;
+      receivedAtIso: string;
+      dueAtIso: string;
+      dryRun: boolean;
+    }) => {
+      try {
+        const result = await runScheduleInboundInterimReply(options);
+        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      } catch (error) {
+        process.stderr.write(
+          `scheduleInboundInterimReply failed: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+        process.exitCode = 1;
+      }
+    },
+  );
 
 inboundOperationCommand('runInboundTriageCheck').action(
   async (options: InboundOperationCliOptions) => {

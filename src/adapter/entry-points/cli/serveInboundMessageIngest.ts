@@ -46,8 +46,13 @@ import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFile
 import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories/NodeFileInboundPendingIngestRecordRepository';
 import {
   createServeIngestRecorder,
+  issueStatusRepositoryOf,
+  projectOf,
   readInboundOperationsConfig,
+  threadAnswerRepositoryOf,
 } from './inboundOperations';
+import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
+import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
 
 export type ServeInboundMessageIngestOptions = {
@@ -74,11 +79,16 @@ type ServeAdapters = {
   }) => Promise<void>;
   pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   sleep?: (milliseconds: number) => Promise<void>;
+  issueStatusRepository?: InboundIssueStatusRepository;
+  threadAnswerRepository?: InboundThreadAnswerRepository;
+  ownerReplyTask?: { bodyNote: string };
+  ownerSenderIds?: string[];
 };
 export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
   configFilePath: string;
   processedStateFilePath: string;
+  projectCode: string;
   runner: LocalCommandRunner;
   tokenListJsonPath: string | null;
 }) => Promise<ServeAdapters>;
@@ -143,9 +153,11 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
   configFilePath,
   processedStateFilePath,
+  projectCode,
   runner,
   tokenListJsonPath,
 }) => {
+  const operationsConfig = readInboundOperationsConfig(configFilePath);
   const gmailAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://mail.google.com/'],
@@ -197,11 +209,21 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     pendingIngestRecordRepository:
       new NodeFileInboundPendingIngestRecordRepository(
         path.join(
-          readInboundOperationsConfig(configFilePath).operations
-            .stateDirectoryPath,
+          operationsConfig.operations.stateDirectoryPath,
           'ingest-record-retry.json',
         ),
       ),
+    issueStatusRepository: issueStatusRepositoryOf(
+      projectOf(operationsConfig, projectCode).operations.projectUrl,
+    ),
+    threadAnswerRepository: threadAnswerRepositoryOf(
+      operationsConfig.operations.stateDirectoryPath,
+    ),
+    ownerReplyTask:
+      operationsConfig.ownerReplyTaskBodyNote === null
+        ? undefined
+        : { bodyNote: operationsConfig.ownerReplyTaskBodyNote },
+    ownerSenderIds: operationsConfig.ownerSenderIds,
   };
 };
 export const serveInboundMessageIngest = async (
@@ -251,13 +273,14 @@ export const serveInboundMessageIngest = async (
     config,
     configFilePath: options.configFilePath,
     processedStateFilePath: ingest.stateFilePath,
+    projectCode: options.projectCode,
     runner,
     tokenListJsonPath,
   });
   const stateRepository = options.dryRun
     ? dryServeStateRepository(adapters.clock)
     : adapters.stateRepository;
-  const processMessages = new ProcessInboundMessagesUseCase({
+  const processUseCase = new ProcessInboundMessagesUseCase({
     triageRepository: adapters.triageRepository,
     taskRepository: options.dryRun
       ? dryTaskRepository(adapters.logWriter)
@@ -265,7 +288,23 @@ export const serveInboundMessageIngest = async (
     processedStateRepository: options.dryRun
       ? dryProcessedStateRepository()
       : adapters.processedStateRepository,
+    ...(adapters.issueStatusRepository === undefined
+      ? {}
+      : { issueStatusRepository: adapters.issueStatusRepository }),
+    ...(options.dryRun || adapters.threadAnswerRepository === undefined
+      ? {}
+      : { threadAnswerRepository: adapters.threadAnswerRepository }),
+    ...(adapters.ownerReplyTask === undefined
+      ? {}
+      : { ownerReplyTask: adapters.ownerReplyTask }),
   });
+  const processMessages = {
+    execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
+      processUseCase.execute({
+        ...input,
+        ownerSenderIds: adapters.ownerSenderIds ?? [],
+      }),
+  };
   const serve = new ServeInboundMessagesUseCase({
     processMessages,
     project,
