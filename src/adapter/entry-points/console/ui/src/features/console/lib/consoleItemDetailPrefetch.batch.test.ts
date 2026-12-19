@@ -92,10 +92,15 @@ describe('createItemDetailPrefetcher large batches', () => {
     await waitForPrefetchToFinish(prefetcher);
 
     expect(store.save.mock.calls.length).toBeLessThanOrEqual(
-      Math.ceil(900 / 25) + 2,
+      Math.ceil((900 * 2) / 25) + 2,
     );
     expect(store.data).toEqual(
-      Object.fromEntries(targets.map((item) => [item.url, item.signature])),
+      Object.fromEntries(
+        targets.flatMap((item) => [
+          [item.url, item.signature],
+          [`essentials:${item.url}`, item.signature],
+        ]),
+      ),
     );
   });
 

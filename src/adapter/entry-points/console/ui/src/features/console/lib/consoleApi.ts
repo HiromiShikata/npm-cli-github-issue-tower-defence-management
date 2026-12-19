@@ -739,6 +739,14 @@ export const hasLocalItemDetailCopy = async (
   }
 };
 
+export const hasLocalItemEssentialsCopy = (target: {
+  url: string;
+}): Promise<boolean> =>
+  hasLocalCopyForKeys([
+    consoleItemDetailCacheKey('/api/itembody', target.url),
+    consoleItemDetailCacheKey('/api/comments', target.url),
+  ]);
+
 export class ConsoleOperationRejectedError extends Error {
   readonly commentPosted: boolean | null;
   readonly httpStatus: number | null;
