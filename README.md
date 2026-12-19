@@ -1075,6 +1075,7 @@ inboundMessageIngest:
       skipLabelIds: [Label_2] # messages carrying these labels are never triaged
       newTaskLabelNames: [inbound-message] # labels applied to tasks created from messages
       automatedNoticeBatchEnabled: false # optional; batch automated notices into hourly issues
+      # When true, batch issues are created with the GitHub label inbound-notice-batch, which must already exist in the target repository before enabling this flag.
       # newTaskLabelRules: [{titleIncludesAny: [example phrase], labelNames: [example-label]}]
 ```
 
