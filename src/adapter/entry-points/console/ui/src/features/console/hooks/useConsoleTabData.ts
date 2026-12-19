@@ -4,6 +4,7 @@ import {
   type ConsoleOfflineStore,
   createConsoleOfflineStore,
 } from '../lib/consoleOfflineStore';
+import { fetchConsoleSyncPayload } from '../lib/consoleSyncClient';
 import type { ConsoleCreateTaskDialogSnapshot } from '../logic/createTaskProject';
 import type {
   ConsoleFieldOption,
@@ -230,6 +231,14 @@ export const useConsoleTabData = (
   const refreshSingleTab = useCallback(
     async (tabName: ConsoleTabName) => {
       if (pjcode === null || store === null) return;
+      if (typeof globalThis.fetch === 'function') {
+        const synced = await fetchConsoleSyncPayload({
+          baseUrl: typeof window === 'undefined' ? '' : window.location.origin,
+          pjcode,
+          fetchFn: globalThis.fetch,
+        });
+        if ('schemaVersion' in synced) await store.replaceSync(synced);
+      }
       const stored = await store.readTabList(pjcode, tabName);
       if (stored !== null) {
         setSnapshots((current) => ({
