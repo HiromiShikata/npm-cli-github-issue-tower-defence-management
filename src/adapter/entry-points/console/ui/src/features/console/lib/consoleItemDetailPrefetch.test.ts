@@ -608,7 +608,10 @@ describe('createItemDetailPrefetcher', () => {
       expect({
         recorded: Object.keys(store.data).sort(),
         pending: prefetcher.pendingCount(),
-      }).toEqual({ recorded: ['u1', 'u2'], pending: 0 });
+      }).toEqual({
+        recorded: ['essentials:u1', 'essentials:u2', 'u1', 'u2'],
+        pending: 0,
+      });
     },
   );
 

@@ -184,9 +184,11 @@ describe('item detail prefetch comment coverage of a full tab', () => {
       );
     }
     const finalSignatures = store.load();
-    expect(Object.keys(finalSignatures).sort()).toEqual(
-      targets.map((target) => target.url).sort(),
-    );
+    expect(
+      Object.keys(finalSignatures)
+        .filter((key) => !key.startsWith('essentials:'))
+        .sort(),
+    ).toEqual(targets.map((target) => target.url).sort());
   });
 
   it('does not save the signature of an item while one of its resources is still being fetched', async () => {

@@ -5,6 +5,7 @@ import {
   ConsoleUpstreamUnavailableError,
   createConsoleApiClient,
   hasLocalItemDetailCopy,
+  hasLocalItemEssentialsCopy,
   readLocalItemMarkdownSources,
 } from './consoleApi';
 import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
@@ -17,6 +18,7 @@ import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
+const ESSENTIALS_SIGNATURE_KEY_PREFIX = 'essentials:';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -116,6 +118,7 @@ export type ItemDetailPrefetcher = {
   enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
   pause: () => void;
   resume: () => void;
+  flush: () => void;
   pendingCount: () => number;
 };
 
@@ -197,6 +200,9 @@ export const createItemDetailPrefetcher = (options: {
   client: ConsoleApiClient;
   signatureStore: ItemDetailSignatureStore;
   hasLocalCopy: (target: ItemDetailPrefetchTarget) => Promise<boolean>;
+  hasLocalEssentialsCopy?: (
+    target: ItemDetailPrefetchTarget,
+  ) => Promise<boolean>;
   concurrency: number;
   onNetworkFailure: () => void;
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
@@ -209,6 +215,7 @@ export const createItemDetailPrefetcher = (options: {
     client,
     signatureStore,
     hasLocalCopy,
+    hasLocalEssentialsCopy = async () => false,
     concurrency,
     onNetworkFailure,
     onMarkdownFetched,
@@ -256,6 +263,10 @@ export const createItemDetailPrefetcher = (options: {
     try {
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] =
+          target.signature;
+        completedSinceSave += 1;
+        if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
         return;
       }
@@ -402,6 +413,31 @@ export const createItemDetailPrefetcher = (options: {
     return !(await hasLocalCopy(target));
   };
 
+  const hasStoredEssentials = async (
+    target: ItemDetailPrefetchTarget,
+  ): Promise<boolean> =>
+    signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] ===
+      target.signature && (await hasLocalEssentialsCopy(target));
+
+  const rememberLocalMarkdownSources = async (
+    target: ItemDetailPrefetchTarget,
+  ): Promise<void> => {
+    if (
+      readLocalMarkdownSources === undefined ||
+      onMarkdownFetched === undefined
+    ) {
+      return;
+    }
+    try {
+      const markdownSources = await readLocalMarkdownSources(target);
+      if (markdownSources !== null) {
+        onMarkdownFetched(target.url, markdownSources);
+      }
+    } catch (cause: unknown) {
+      console.warn(`Failed to prefetch images for ${target.url}:`, cause);
+    }
+  };
+
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
       let sliceStartedAt = performance.now();
@@ -423,22 +459,11 @@ export const createItemDetailPrefetcher = (options: {
           if (unchangedTargetCount % 50 === 0) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
           }
-          if (
-            readLocalMarkdownSources !== undefined &&
-            onMarkdownFetched !== undefined
-          ) {
-            try {
-              const markdownSources = await readLocalMarkdownSources(target);
-              if (markdownSources !== null) {
-                onMarkdownFetched(target.url, markdownSources);
-              }
-            } catch (cause: unknown) {
-              console.warn(
-                `Failed to prefetch images for ${target.url}:`,
-                cause,
-              );
-            }
-          }
+          await rememberLocalMarkdownSources(target);
+        } else if (await hasStoredEssentials(target)) {
+          queuedUrls.add(target.url);
+          queues.remainder.push(target);
+          await rememberLocalMarkdownSources(target);
         } else {
           queuedUrls.add(target.url);
           queues.essentials.push(target);
@@ -452,6 +477,9 @@ export const createItemDetailPrefetcher = (options: {
     },
     pause: (): void => {
       paused = true;
+      if (completedSinceSave > 0) saveSignatures();
+    },
+    flush: (): void => {
       if (completedSinceSave > 0) saveSignatures();
     },
     resume: (): void => {
@@ -491,6 +519,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   client: createConsoleApiClient({ localCopyFallback: false }),
   signatureStore: localStorageSignatureStore,
   hasLocalCopy: hasLocalItemDetailCopy,
+  hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
@@ -521,3 +550,11 @@ export const resumeConsoleItemDetailPrefetch = (): void => {
 export const pauseConsoleItemDetailPrefetch = (): void => {
   sharedPrefetcher.pause();
 };
+
+if (typeof window !== 'undefined') {
+  const flushWhenHidden = (): void => {
+    if (document.visibilityState === 'hidden') sharedPrefetcher.flush();
+  };
+  document.addEventListener('visibilitychange', flushWhenHidden);
+  window.addEventListener('pagehide', () => sharedPrefetcher.flush());
+}
