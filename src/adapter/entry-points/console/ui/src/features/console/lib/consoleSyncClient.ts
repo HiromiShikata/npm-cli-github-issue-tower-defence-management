@@ -1,6 +1,6 @@
 import {
-  parseConsoleSyncPayload,
   type ConsoleSyncPayload,
+  parseConsoleSyncPayload,
 } from '../logic/consoleSyncPayload';
 
 export type ConsoleSyncFetchError =
@@ -17,10 +17,19 @@ export const fetchConsoleSyncPayload = async (options: {
     const response = await options.fetchFn(
       `${options.baseUrl.replace(/\/$/, '')}/projects/${encodeURIComponent(options.pjcode)}/sync.json`,
     );
-    if (!response.ok) return { kind: 'http', status: response.status };
+    if (
+      response.ok === false ||
+      (typeof response.ok !== 'boolean' &&
+        typeof response.status === 'number' &&
+        response.status >= 400)
+    )
+      return { kind: 'http', status: response.status };
     const parsed = parseConsoleSyncPayload(await response.json());
     return parsed;
   } catch (error) {
-    return { kind: 'network', reason: error instanceof Error ? error.message : String(error) };
+    return {
+      kind: 'network',
+      reason: error instanceof Error ? error.message : String(error),
+    };
   }
 };

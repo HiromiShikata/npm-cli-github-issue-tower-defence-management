@@ -123,6 +123,7 @@ export type ConsoleCommentListProps = {
   comments: ConsoleComment[];
   isLoading: boolean;
   isReadingStoredCopy?: boolean;
+  commentsAreComplete?: boolean;
   error: string | null;
   now?: number;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
@@ -153,6 +154,7 @@ export const ConsoleCommentList = ({
   comments,
   isLoading,
   isReadingStoredCopy = false,
+  commentsAreComplete = true,
   error,
   now,
   buildImageProxyUrl,
@@ -243,7 +245,12 @@ export const ConsoleCommentList = ({
   }, [commentCreateTaskRestore, comments]);
 
   if (error !== null) {
-    return <ConsoleStoredCopyStatus syncedAt={null} nowIso={new Date().toISOString()} />;
+    return (
+      <ConsoleStoredCopyStatus
+        syncedAt={null}
+        nowIso={new Date().toISOString()}
+      />
+    );
   }
 
   if (isLoading && isReadingStoredCopy) {
@@ -252,6 +259,12 @@ export const ConsoleCommentList = ({
 
   if (isLoading) {
     return <p className="console-comment-loading">Loading comments...</p>;
+  }
+
+  if (!commentsAreComplete) {
+    return (
+      <p className="console-comment-notloaded">Comments are incomplete.</p>
+    );
   }
 
   if (comments.length === 0) {

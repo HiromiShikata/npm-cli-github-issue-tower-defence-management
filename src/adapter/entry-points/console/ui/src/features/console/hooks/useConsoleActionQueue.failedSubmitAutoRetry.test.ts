@@ -67,13 +67,6 @@ jest.mock('../lib/clientDiagnostics', () => {
   };
 });
 
-jest.mock('../lib/consoleItemDetailPrefetch', () => ({
-  enqueueConsoleItemDetailPrefetch: jest.fn(),
-  pauseConsoleItemDetailPrefetch: jest.fn(),
-  resumeConsoleItemDetailPrefetch: jest.fn(),
-  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
-}));
-
 const installCreateFetch = (
   answerFor: (attempt: number) => ReturnType<typeof jsonResponse>,
 ) => {

@@ -36,19 +36,41 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const parseConsoleSyncPayload = (
   json: unknown,
 ): ConsoleSyncPayload | ConsoleSyncParseError => {
-  if (!isRecord(json)) return { kind: 'invalid', reason: 'payload is not an object' };
-  if (json.schemaVersion !== 1) return { kind: 'invalid', reason: 'unsupported schema version' };
+  if (!isRecord(json))
+    return { kind: 'invalid', reason: 'payload is not an object' };
+  if (json.schemaVersion !== 1)
+    return { kind: 'invalid', reason: 'unsupported schema version' };
   if (typeof json.pjcode !== 'string' || typeof json.syncedAt !== 'string') {
     return { kind: 'invalid', reason: 'missing project or sync timestamp' };
   }
-  if (!isRecord(json.lists) || !Array.isArray(json.details) || !isRecord(json.completeness)) {
+  if (
+    !isRecord(json.lists) ||
+    !Array.isArray(json.details) ||
+    !isRecord(json.completeness)
+  ) {
     return { kind: 'invalid', reason: 'payload sections have invalid shapes' };
   }
   if (
     typeof json.completeness.itemCount !== 'number' ||
     typeof json.completeness.commentsCompleteCount !== 'number'
   ) {
-    return { kind: 'invalid', reason: 'payload completeness has invalid shape' };
+    return {
+      kind: 'invalid',
+      reason: 'payload completeness has invalid shape',
+    };
   }
-  return json as unknown as ConsoleSyncPayload;
+  const details = json.details.map((detail) => {
+    if (!isRecord(detail)) return detail;
+    return {
+      ...detail,
+      relatedOpenPullRequestUrls: Array.isArray(
+        detail.relatedOpenPullRequestUrls,
+      )
+        ? detail.relatedOpenPullRequestUrls.filter(
+            (url): url is string => typeof url === 'string',
+          )
+        : [],
+    };
+  });
+  return { ...json, details } as unknown as ConsoleSyncPayload;
 };

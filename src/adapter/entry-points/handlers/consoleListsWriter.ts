@@ -30,7 +30,16 @@ export type ConsoleListsWriterParams = {
   generatedAt?: string;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
-  commentsByUrl?: Record<string, { comments: readonly IssueComment[]; commentCount?: number; lastCommentId?: number | null; lastCommentUpdatedAt?: string | null }>;
+  commentsByUrl?: Record<
+    string,
+    {
+      comments: readonly IssueComment[];
+      commentCount?: number;
+      lastCommentId?: number | null;
+      lastCommentUpdatedAt?: string | null;
+      commentsComplete?: boolean;
+    }
+  >;
 };
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
@@ -182,13 +191,15 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     );
   }
 
-  const issuesByUrl = Object.fromEntries(params.issues.map((issue) => [issue.url, issue]));
+  const issuesByUrl = Object.fromEntries(
+    params.issues.map((issue) => [issue.url, issue]),
+  );
   writeJsonAtomic(
     path.join(consoleDataOutputDir, pjcode, 'sync.json'),
     buildConsoleSyncPayload({
       pjcode,
       syncedAt: generatedAt,
-      lists: lists as unknown as Record<string, unknown>,
+      lists: Object.fromEntries(Object.entries(lists)),
       issues: issuesByUrl,
       commentsByUrl: params.commentsByUrl ?? {},
     }),

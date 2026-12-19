@@ -92,7 +92,9 @@ describe('buildConsoleSyncPayload', () => {
           body: 'body-PVTI_1',
           comments: [comment(1)],
           commentsComplete: true,
-          relatedOpenPullRequestUrls: ['https://github.com/o/r/issues/1/pull/9'],
+          relatedOpenPullRequestUrls: [
+            'https://github.com/o/r/issues/1/pull/9',
+          ],
         },
         {
           projectItemId: 'PVTI_2',
@@ -106,12 +108,14 @@ describe('buildConsoleSyncPayload', () => {
           body: 'body-PVTI_3',
           comments: [comment(3)],
           commentsComplete: true,
-          relatedOpenPullRequestUrls: ['https://github.com/o/r/issues/3/pull/9'],
+          relatedOpenPullRequestUrls: [
+            'https://github.com/o/r/issues/3/pull/9',
+          ],
         },
       ],
     },
     {
-      name: 'marks a mismatched comment record incomplete and keeps comments empty',
+      name: 'marks a mismatched comment record incomplete and keeps the cached comments',
       lists: {
         prs: {
           items: [
@@ -142,9 +146,11 @@ describe('buildConsoleSyncPayload', () => {
         {
           projectItemId: 'PVTI_4',
           body: 'body-PVTI_4',
-          comments: [],
+          comments: [comment(4)],
           commentsComplete: false,
-          relatedOpenPullRequestUrls: ['https://github.com/o/r/issues/4/pull/9'],
+          relatedOpenPullRequestUrls: [
+            'https://github.com/o/r/issues/4/pull/9',
+          ],
         },
       ],
     },
@@ -164,7 +170,7 @@ describe('buildConsoleSyncPayload', () => {
         lists,
         issues,
         commentsByUrl,
-      } as never) as ConsoleSyncPayload;
+      });
 
       expect(payload.schemaVersion).toBe(1);
       expect(payload.lists).toEqual(lists);
