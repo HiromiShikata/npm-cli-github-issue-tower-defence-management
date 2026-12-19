@@ -66,6 +66,10 @@ import {
 } from './consoleOperationApi';
 import { createConsoleProjectResolver } from './consoleProjectResolver';
 import { readProjectTimer } from './consoleProjectTimerStore';
+import {
+  currentExpectedStatusName,
+  hasExpectedStatusNameContext,
+} from './consoleRateLimitWriteRouting';
 import { createWebServer } from './webServer';
 
 const hasErrorMessage = (body: unknown): body is { error: string } =>
@@ -1130,6 +1134,122 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.approvePullRequest).toHaveBeenCalledTimes(1);
       expect(issueRepository.mergePullRequest).toHaveBeenCalledTimes(1);
       expect(issueRepository.updateStatus).toHaveBeenCalledTimes(2);
+    });
+
+    it('writes a status without an owner-seen status inside the cached status context', async () => {
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.readCachedIssues.mockResolvedValue({
+        issues: [
+          { ...issue, url: 'https://github.com/o/r/issues/9', status: 'Other' },
+          { ...issue, url: prUrl, status: 'In Review' },
+        ],
+        lastFetchedAt: '2026-10-25T00:00:00.000Z',
+      });
+      const observed: Array<{
+        hasContext: boolean;
+        expectedStatusName: string | null;
+      }> = [];
+      issueRepository.updateStatus.mockImplementation(async () => {
+        observed.push({
+          hasContext: hasExpectedStatusNameContext(),
+          expectedStatusName: currentExpectedStatusName(),
+        });
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId: 'review-cached-status-context',
+        prUrl,
+        projectItemId: 'PVTI_a',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.readCachedIssues).toHaveBeenCalledWith(project.id);
+      expect(observed).toEqual([
+        { hasContext: true, expectedStatusName: 'In Review' },
+      ]);
+    });
+
+    it('writes a status for a cached issue without a status inside a null owner-seen status context', async () => {
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.readCachedIssues.mockResolvedValue({
+        issues: [{ ...issue, url: prUrl, status: null }],
+        lastFetchedAt: '2026-10-25T00:00:00.000Z',
+      });
+      const observed: Array<{
+        hasContext: boolean;
+        expectedStatusName: string | null;
+      }> = [];
+      issueRepository.updateStatus.mockImplementation(async () => {
+        observed.push({
+          hasContext: hasExpectedStatusNameContext(),
+          expectedStatusName: currentExpectedStatusName(),
+        });
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId: 'review-null-cached-status-context',
+        prUrl,
+        projectItemId: 'PVTI_a',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(observed).toEqual([
+        { hasContext: true, expectedStatusName: null },
+      ]);
+    });
+
+    it('writes a status inside a null owner-seen status context when the cache does not know the issue', async () => {
+      const cases: Array<{
+        name: string;
+        cached: Awaited<ReturnType<IssueRepository['readCachedIssues']>>;
+      }> = [
+        {
+          name: 'issue absent from cache',
+          cached: {
+            issues: [
+              {
+                ...issue,
+                url: 'https://github.com/o/r/issues/9',
+                status: 'Other',
+              },
+            ],
+            lastFetchedAt: '2026-10-25T00:00:00.000Z',
+          },
+        },
+        { name: 'cache read returns null', cached: null },
+      ];
+      for (const testCase of cases) {
+        issueRepository.readCachedIssues.mockResolvedValue(testCase.cached);
+        const observed: Array<{
+          hasContext: boolean;
+          expectedStatusName: string | null;
+        }> = [];
+        issueRepository.updateStatus.mockReset();
+        issueRepository.updateStatus.mockImplementation(async () => {
+          observed.push({
+            hasContext: hasExpectedStatusNameContext(),
+            expectedStatusName: currentExpectedStatusName(),
+          });
+        });
+
+        const response = await handleReview(context, {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          actionId: `review-unknown-cache-${testCase.name}`,
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_a',
+        });
+
+        expect([testCase.name, response.statusCode, observed]).toEqual([
+          testCase.name,
+          200,
+          [{ hasContext: true, expectedStatusName: null }],
+        ]);
+      }
     });
     const reviewProjectItemIds = [
       'PVTI_a',
@@ -6528,6 +6648,43 @@ describe('consoleOperationApi', () => {
       jest.restoreAllMocks();
     });
 
+    it('returns a queued success and reuses it when the owner retries the same action', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const queuedError = Object.assign(
+        new GitHubRateLimitError(
+          'HTTP 403 GitHub API rate limit exceeded',
+          '2026-09-05T15:20:00.000Z',
+        ),
+        { queued: true, queueEntryId: 'queue-entry-1' },
+      );
+      issueRepository.createCommentByUrl.mockRejectedValue(queuedError);
+      const body = {
+        actionId: 'queued-comment-action',
+        pjcode: 'acme',
+        url: 'https://github.com/o/r/issues/1',
+        body: 'ok',
+      };
+
+      const firstResponse = await handleComment(context, body);
+      const retryResponse = await handleComment(context, body);
+
+      expect(firstResponse).toEqual({
+        statusCode: 200,
+        body: { ok: true, queued: true, queueEntryId: 'queue-entry-1' },
+      });
+      expect(retryResponse).toEqual({
+        statusCode: 200,
+        body: {
+          ok: true,
+          queued: true,
+          queueEntryId: 'queue-entry-1',
+          duplicate: true,
+        },
+      });
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      jest.restoreAllMocks();
+    });
+
     it('logs a warning and uses null pjcode when pjcode is absent from the request body', async () => {
       const consoleWarnSpy = jest
         .spyOn(console, 'warn')
@@ -7060,6 +7217,36 @@ describe('consoleOperationApi', () => {
         createdIssue,
         'fresh_id',
       );
+    });
+
+    it('returns a queued success instead of a failure when the issue creation was queued for resend', async () => {
+      issueRepository.createNewIssue.mockResolvedValue(
+        Object.assign(Number(42), {
+          ok: true,
+          queued: true,
+          queueEntryId: 'queue-entry-9',
+        }),
+      );
+
+      const response = await handleCreateIssue(
+        contextWithCreateIssueProjectRepository(() => ({
+          getProject: jest.fn().mockResolvedValue(projectWithStory()),
+          updateStoryList: jest.fn(),
+        })),
+        {
+          actionId: 'queued-create-action',
+          pjcode: 'acme',
+          title: 'New task title',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+        },
+      );
+
+      expect(response).toEqual({
+        statusCode: 200,
+        body: { ok: true, queued: true, queueEntryId: 'queue-entry-9' },
+      });
+      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     });
 
     it('creates the issue once and returns the first result when the same actionId is posted again', async () => {

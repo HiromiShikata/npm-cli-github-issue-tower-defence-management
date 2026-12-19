@@ -1,0 +1,48 @@
+export const CONSOLE_RATE_LIMIT_WRITE_METHODS: readonly string[] = [
+  'createNewIssue',
+  'updateIssue',
+  'updateIssueTitle',
+  'updateIssueBody',
+  'updateIssueCommentBody',
+  'updateNextActionDate',
+  'updateNextActionHour',
+  'updateProjectTextField',
+  'updateStory',
+  'updateStoryOptionColor',
+  'updateStatus',
+  'clearProjectField',
+  'createComment',
+  'updateLabels',
+  'removeLabel',
+  'getOrCreateLabel',
+  'updateAssigneeList',
+  'update',
+  'createPullRequestReviewComment',
+  'closeIssueByUrl',
+  'reopenIssueByUrl',
+  'deletePullRequestBranch',
+  'createCommentByUrl',
+  'addIssueToProject',
+  'removeIssueFromProject',
+  'updateStoryByProjectItemId',
+  'setDependedIssueUrl',
+  'replaceDependedIssueUrlField',
+  'setIssueAgentField',
+] as const;
+
+export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [
+  'createField',
+  'updateStoryList',
+  'updateStatusList',
+  'updateAgentList',
+  'updateNextActionHourList',
+] as const;
+
+export const CONSOLE_NEVER_QUEUED_WRITE_METHODS: readonly string[] = [
+  'approvePullRequest',
+  'mergePullRequest',
+  'requestChangesWithInlineComment',
+  'closePullRequest',
+  'updateBranch',
+  'deleteAllCommentsByUrl',
+] as const;

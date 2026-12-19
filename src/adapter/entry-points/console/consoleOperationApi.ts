@@ -33,6 +33,10 @@ import {
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import {
+  isQueuedRateLimitWriteError,
+  isQueuedRateLimitWriteResult,
+} from '../../repositories/issue/rateLimitWriteQueue';
+import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
@@ -72,6 +76,7 @@ import {
   shouldRecordConsoleElapsedTime,
   type ConsoleElapsedTimeRecord,
 } from './consoleElapsedTimeComment';
+import { runWithExpectedStatusName } from './consoleRateLimitWriteRouting';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -841,6 +846,14 @@ const readExpectedStatusAtActionTime = (
   };
 };
 
+const runWithExpectedStatusAtActionTime = <T>(
+  expectedStatusAtActionTime: ExpectedStatusAtActionTime,
+  task: () => Promise<T>,
+): Promise<T> =>
+  expectedStatusAtActionTime.present
+    ? runWithExpectedStatusName(expectedStatusAtActionTime.statusName, task)
+    : task();
+
 const describeStatusNameForMismatchMessage = (
   statusName: string | null,
 ): string => (statusName === null ? 'no Status' : `"${statusName}"`);
@@ -969,6 +982,7 @@ const writeStatusForDecision = async (
   projectItemId: string,
   statusId: string,
   statusName: string,
+  expectedStatusAtActionTime: ExpectedStatusAtActionTime,
   decision: { kind: 'write'; staleOverwrite: StaleOverwrite | null },
 ): Promise<void> => {
   if (decision.staleOverwrite !== null) {
@@ -980,11 +994,27 @@ const writeStatusForDecision = async (
       statusName,
     );
   }
-  await issueRepository.updateStatus(
-    project,
-    projectItemReference(issueUrl, projectItemId),
-    statusId,
-  );
+  const updateStatus = () =>
+    issueRepository.updateStatus(
+      project,
+      projectItemReference(issueUrl, projectItemId),
+      statusId,
+    );
+  if (expectedStatusAtActionTime.present) {
+    await runWithExpectedStatusName(
+      expectedStatusAtActionTime.statusName,
+      updateStatus,
+    );
+  } else {
+    const cachedIssues = await issueRepository.readCachedIssues(project.id);
+    const cachedIssue = cachedIssues?.issues.find(
+      (issue) => issue.url === issueUrl,
+    );
+    await runWithExpectedStatusName(
+      typeof cachedIssue?.status === 'string' ? cachedIssue.status : null,
+      updateStatus,
+    );
+  }
 };
 
 type StatusWriteOutcome =
@@ -1034,6 +1064,7 @@ const updateStatusByName = async (
       projectItemId,
       statusId,
       statusName,
+      expectedStatusAtActionTime,
       decision,
     );
   }
@@ -1117,13 +1148,17 @@ const handleReviewImpl = async (
       }
     }
     const statusFailure = isNonEmptyString(issueUrl)
-      ? await updateStatusByName(
-          context.resolveIssueRepository(issueUrl),
-          project,
-          issueUrl,
-          projectItemId,
-          AWAITING_WORKSPACE_STATUS_NAME,
+      ? await runWithExpectedStatusAtActionTime(
           expectedStatusAtActionTime,
+          () =>
+            updateStatusByName(
+              context.resolveIssueRepository(issueUrl),
+              project,
+              issueUrl,
+              projectItemId,
+              AWAITING_WORKSPACE_STATUS_NAME,
+              expectedStatusAtActionTime,
+            ),
         )
       : null;
     if (statusFailure?.kind === 'failed') {
@@ -1205,13 +1240,17 @@ const handleReviewImpl = async (
     if (labelFailure !== null) {
       return labelFailure;
     }
-    const failure = await updateStatusByName(
-      context.resolveIssueRepository(issueUrl),
-      project,
-      issueUrl,
-      projectItemId,
-      AWAITING_WORKSPACE_STATUS_NAME,
+    const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
+      () =>
+        updateStatusByName(
+          context.resolveIssueRepository(issueUrl),
+          project,
+          issueUrl,
+          projectItemId,
+          AWAITING_WORKSPACE_STATUS_NAME,
+          expectedStatusAtActionTime,
+        ),
     );
     if (failure.kind === 'failed') {
       return failure.response;
@@ -1282,13 +1321,17 @@ const handleReviewImpl = async (
             elapsedAction,
           ),
         );
-        const conflictFailure = await updateStatusByName(
-          issueRepository,
-          project,
-          prUrl,
-          projectItemId,
-          AWAITING_WORKSPACE_STATUS_NAME,
+        const conflictFailure = await runWithExpectedStatusAtActionTime(
           expectedStatusAtActionTime,
+          () =>
+            updateStatusByName(
+              issueRepository,
+              project,
+              prUrl,
+              projectItemId,
+              AWAITING_WORKSPACE_STATUS_NAME,
+              expectedStatusAtActionTime,
+            ),
         );
         if (conflictFailure.kind === 'failed') {
           return conflictFailure.response;
@@ -1351,13 +1394,17 @@ const handleReviewImpl = async (
     }
     let failure: StatusWriteOutcome;
     try {
-      failure = await updateStatusByName(
-        issueRepository,
-        project,
-        prUrl,
-        projectItemId,
-        AWAITING_WORKSPACE_STATUS_NAME,
+      failure = await runWithExpectedStatusAtActionTime(
         expectedStatusAtActionTime,
+        () =>
+          updateStatusByName(
+            issueRepository,
+            project,
+            prUrl,
+            projectItemId,
+            AWAITING_WORKSPACE_STATUS_NAME,
+            expectedStatusAtActionTime,
+          ),
       );
     } catch (error) {
       return {
@@ -1422,13 +1469,17 @@ const handleReviewImpl = async (
         appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
         inlineCommentLocation,
       );
-    const failure = await updateStatusByName(
-      context.resolveIssueRepository(prUrl),
-      project,
-      prUrl,
-      projectItemId,
-      AWAITING_WORKSPACE_STATUS_NAME,
+    const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
+      () =>
+        updateStatusByName(
+          context.resolveIssueRepository(prUrl),
+          project,
+          prUrl,
+          projectItemId,
+          AWAITING_WORKSPACE_STATUS_NAME,
+          expectedStatusAtActionTime,
+        ),
     );
     if (failure.kind === 'failed') {
       return failure.response;
@@ -1701,6 +1752,7 @@ const handleTriageImpl = async (
             projectItemId,
             statusId,
             statusName,
+            expectedStatusAtTap,
             decision,
           );
         }
@@ -2202,6 +2254,9 @@ const handleCommentImpl = async (
         url,
         appendElapsedTimeIfRecordable(url, commentBody, elapsedAction),
       );
+    if (isQueuedRateLimitWriteResult(posted)) {
+      return { statusCode: 200, body: posted };
+    }
     const resultBody = {
       ok: true,
       comment: {
@@ -2214,6 +2269,12 @@ const handleCommentImpl = async (
     return { statusCode: 200, body: resultBody };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
+    if (isQueuedRateLimitWriteError(error)) {
+      return {
+        statusCode: 200,
+        body: { ok: true, queued: true, queueEntryId: error.queueEntryId },
+      };
+    }
     console.error(
       '[handleComment] upstream comment post failed:',
       { pjcode, url },
@@ -2996,6 +3057,7 @@ const handleCreateIssueImpl = async (
     assignee: string,
   ): Promise<
     | { kind: 'created'; url: string }
+    | { kind: 'queued'; queueEntryId: string }
     | { kind: 'rejected'; error: string }
     | { kind: 'ambiguous'; error: string }
   > => {
@@ -3008,6 +3070,9 @@ const handleCreateIssueImpl = async (
         [assignee],
         [],
       );
+      if (isQueuedRateLimitWriteResult(issueNumber)) {
+        return { kind: 'queued', queueEntryId: issueNumber.queueEntryId };
+      }
       return {
         kind: 'created',
         url: `https://github.com/${nameWithOwner}/issues/${issueNumber}`,
@@ -3031,6 +3096,7 @@ const handleCreateIssueImpl = async (
     recreated: boolean,
   ): Promise<
     | string
+    | { queueEntryId: string }
     | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
   > => {
     const listing = await findCreatedIssueWithinWindow(assignee);
@@ -3049,6 +3115,9 @@ const handleCreateIssueImpl = async (
     recreatedThisRun = true;
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
+    if (retried.kind === 'queued') {
+      return { queueEntryId: retried.queueEntryId };
+    }
     if (retried.kind === 'rejected') {
       persistCreationIntent(refreshedCreatedFrom, assignee, false);
       return { error: retried.error, issueCreated: false };
@@ -3099,12 +3168,26 @@ const handleCreateIssueImpl = async (
       if (intentError !== null) return { error: intentError };
       const created = await attemptCreate(authenticatedUser);
       if (created.kind === 'created') return created.url;
+      if (created.kind === 'queued') {
+        releaseCreationIntent();
+        return { queueEntryId: created.queueEntryId };
+      }
       if (created.kind === 'rejected') {
         releaseCreationIntent();
         return { error: created.error, issueCreated: false };
       }
       return recoverUnconfirmedCreation(authenticatedUser, false);
     })());
+  if (typeof issueUrlResult !== 'string' && 'queueEntryId' in issueUrlResult) {
+    return {
+      statusCode: 200,
+      body: {
+        ok: true,
+        queued: true,
+        queueEntryId: issueUrlResult.queueEntryId,
+      },
+    };
+  }
   if (typeof issueUrlResult !== 'string') {
     if (
       actionId !== null &&
@@ -3531,6 +3614,12 @@ export const handleCreateWorkflowIssue = async (
     [],
     [],
   );
+  if (isQueuedRateLimitWriteResult(issueNumber)) {
+    return {
+      statusCode: 200,
+      body: issueNumber,
+    };
+  }
   const issueUrl = `https://github.com/${nameWithOwner}/issues/${issueNumber}`;
   return { statusCode: 200, body: { ok: true, issueUrl } };
 };
@@ -3946,13 +4035,18 @@ export const handleIntmux = async (
   if (linkFailure !== null) {
     return linkFailure;
   }
-  const failure = await updateStatusByName(
-    context.resolveIssueRepository(issueUrl),
-    project,
-    issueUrl,
-    projectItemId,
-    IN_TMUX_BY_HUMAN_STATUS_NAME,
-    readExpectedStatusAtActionTime(body),
+  const expectedStatusAtActionTime = readExpectedStatusAtActionTime(body);
+  const failure = await runWithExpectedStatusAtActionTime(
+    expectedStatusAtActionTime,
+    () =>
+      updateStatusByName(
+        context.resolveIssueRepository(issueUrl),
+        project,
+        issueUrl,
+        projectItemId,
+        IN_TMUX_BY_HUMAN_STATUS_NAME,
+        expectedStatusAtActionTime,
+      ),
   );
   if (failure.kind === 'failed') {
     return failure.response;
