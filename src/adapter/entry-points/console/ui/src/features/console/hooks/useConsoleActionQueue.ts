@@ -859,10 +859,10 @@ export const useConsoleActionQueue = (
           (persistenceCause: unknown) => {
             persistenceSettled = true;
             persistenceFailed = true;
-            for (const submit of persisted) {
-              removePersistedConsoleAction(submit.id, 'unspecified');
-            }
             if (action.onPersistenceFailed !== undefined) {
+              for (const submit of persisted) {
+                removePersistedConsoleAction(submit.id, 'unspecified');
+              }
               pendingEntriesRef.current.delete(id);
               setPending((prev) => prev.filter((p) => p.id !== id));
               releaseReloadHoldFor(entryAction);
