@@ -160,7 +160,7 @@ describe('createLiveStatusReplayGuard', () => {
     }
   });
 
-  it('skips an unrecorded status without reading live status', async () => {
+  it('allows an unrecorded status without reading live status and logs the send', async () => {
     const readLiveStatusName = jest
       .fn<Promise<string | null>, [string]>()
       .mockResolvedValue(null);
@@ -172,12 +172,11 @@ describe('createLiveStatusReplayGuard', () => {
     const item = queuedWrite({ method: 'updateStatus' });
     delete item.expectedStatusName;
 
-    await expect(guard(item)).resolves.toBe(false);
+    await expect(guard(item)).resolves.toBe(true);
     expect(readLiveStatusName).not.toHaveBeenCalled();
-    expect(log).toHaveLength(1);
-    expect(log[0]).toEqual(
-      expect.stringMatching(/write-1.*unrecorded.*skipped/),
-    );
+    expect(log).toEqual([
+      `[console-write-queue] id=write-1 issue=${item.tokenKey} owner-seen status not recorded, sending without status comparison`,
+    ]);
   });
 
   it('allows an explicitly null status when the live status is also null', async () => {
@@ -466,7 +465,7 @@ describe('resendQueuedRateLimitWrites', () => {
     ).toBe(true);
   });
 
-  it('holds an unrecorded status with a comment and removes it only after the comment is posted', async () => {
+  it('sends an unrecorded status without reading the live status or commenting', async () => {
     const item = queuedWrite({
       method: 'updateStatus',
       args: ['Preparation'],
@@ -474,71 +473,35 @@ describe('resendQueuedRateLimitWrites', () => {
     delete item.expectedStatusName;
     const queue = inMemoryQueue([item]);
     const updateStatus = jest.fn<Promise<void>, unknown[]>();
+    const createCommentByUrl = jest.fn<Promise<void>, unknown[]>();
     const readLiveStatusName = jest.fn<Promise<string | null>, [string]>();
-    const createCommentByUrl = jest.fn<Promise<void>, unknown[]>(() => {
-      expect(queue.list()).toHaveLength(1);
-      return Promise.resolve();
-    });
+    const log: string[] = [];
     const guard = createLiveStatusReplayGuard({
       readLiveStatusName,
       resolveTarget: () => ({ updateStatus, createCommentByUrl }),
-      log: () => undefined,
-    });
-
-    await resendQueuedRateLimitWrites({
-      queue,
-      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
-      now: () => new Date('2026-10-25T00:00:00.000Z'),
-      log: () => undefined,
-      shouldSend: guard,
-    });
-
-    expect(readLiveStatusName).not.toHaveBeenCalled();
-    expect(updateStatus).not.toHaveBeenCalled();
-    expect(createCommentByUrl).toHaveBeenCalledTimes(1);
-    expect(createCommentByUrl.mock.calls[0]?.[0]).toBe(item.tokenKey);
-    expect(createCommentByUrl.mock.calls[0]?.[1]).toEqual(
-      expect.stringContaining('not recorded'),
-    );
-    expect(createCommentByUrl.mock.calls[0]?.[1]).toEqual(
-      expect.stringContaining('to: "Preparation"'),
-    );
-    expect(createCommentByUrl.mock.calls[0]?.[1]).toEqual(
-      expect.stringContaining(item.enqueuedAt),
-    );
-    expect(queue.list()).toEqual([]);
-  });
-
-  it('keeps an unrecorded held status queued when its comment is rate limited', async () => {
-    const item = queuedWrite({
-      method: 'updateStatus',
-      args: ['Preparation'],
-    });
-    delete item.expectedStatusName;
-    const queue = inMemoryQueue([item]);
-    const updateStatus = jest.fn<Promise<void>, unknown[]>();
-    const createCommentByUrl = jest.fn<Promise<void>, unknown[]>(() =>
-      Promise.reject(
-        new GitHubRateLimitError('comment limited', '2026-10-25T00:02:00.000Z'),
-      ),
-    );
-    const guard = createLiveStatusReplayGuard({
-      readLiveStatusName: jest.fn<Promise<string | null>, [string]>(),
-      resolveTarget: () => ({ updateStatus, createCommentByUrl }),
-      log: () => undefined,
+      log: (line) => log.push(line),
     });
 
     const result = await resendQueuedRateLimitWrites({
       queue,
       resolveTarget: () => ({ updateStatus, createCommentByUrl }),
       now: () => new Date('2026-10-25T00:00:00.000Z'),
-      log: () => undefined,
+      log: (line) => log.push(line),
       shouldSend: guard,
     });
 
-    expect(result.waitingUntil).toBe('2026-10-25T00:02:00.000Z');
-    expect(updateStatus).not.toHaveBeenCalled();
-    expect(queue.list()).toHaveLength(1);
+    expect(result).toEqual({ sent: 1, failed: 0, waitingUntil: null });
+    expect(updateStatus).toHaveBeenCalledWith('Preparation');
+    expect(readLiveStatusName).not.toHaveBeenCalled();
+    expect(createCommentByUrl).not.toHaveBeenCalled();
+    expect(queue.list()).toEqual([]);
+    expect(
+      log.some((line) =>
+        line.includes(
+          'owner-seen status not recorded, sending without status comparison',
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('sends an explicitly null status when the live status is null', async () => {

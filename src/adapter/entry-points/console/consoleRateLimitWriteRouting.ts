@@ -55,27 +55,23 @@ export const createLiveStatusReplayGuard =
   }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
     if (item.method !== 'updateStatus') return true;
-    const isRecorded = Object.prototype.hasOwnProperty.call(
-      item,
-      'expectedStatusName',
-    );
-    const expectedStatusName = item.expectedStatusName;
-    if (isRecorded) {
-      const liveStatusName = await params.readLiveStatusName(item.tokenKey);
-      if (expectedStatusName === null && liveStatusName === null) return true;
-      if (
-        typeof expectedStatusName === 'string' &&
-        liveStatusName?.toLowerCase() === expectedStatusName.toLowerCase()
-      )
-        return true;
+    if (!Object.prototype.hasOwnProperty.call(item, 'expectedStatusName')) {
       params.log(
-        `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${expectedStatusName} liveStatus=${liveStatusName} skipped`,
+        `[console-write-queue] id=${item.id} issue=${item.tokenKey} owner-seen status not recorded, sending without status comparison`,
       );
-    } else {
-      params.log(
-        `[console-write-queue] id=${item.id} issue=${item.tokenKey} unrecorded expected status skipped`,
-      );
+      return true;
     }
+    const expectedStatusName = item.expectedStatusName;
+    const liveStatusName = await params.readLiveStatusName(item.tokenKey);
+    if (expectedStatusName === null && liveStatusName === null) return true;
+    if (
+      typeof expectedStatusName === 'string' &&
+      liveStatusName?.toLowerCase() === expectedStatusName.toLowerCase()
+    )
+      return true;
+    params.log(
+      `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${expectedStatusName} liveStatus=${liveStatusName} skipped`,
+    );
     if (params.resolveTarget === undefined) return false;
     const target = params.resolveTarget(item.tokenKey);
     const createCommentByUrl = target?.createCommentByUrl;
@@ -83,12 +79,9 @@ export const createLiveStatusReplayGuard =
       throw new Error('status hold comment target unavailable');
     }
     const requestedStatusName = requestedStatusNameOf(item.args);
-    const ownerSeenDescription = isRecorded
-      ? `From: "${expectedStatusName}"`
-      : 'The status the owner saw was not recorded';
     await createCommentByUrl(
       item.tokenKey,
-      `The status change held because of the rate limit was not sent because the status had already changed. ${ownerSeenDescription}; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
+      `The status change held because of the rate limit was not sent because the status had already changed. From: "${expectedStatusName}"; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
     );
     return false;
   };
