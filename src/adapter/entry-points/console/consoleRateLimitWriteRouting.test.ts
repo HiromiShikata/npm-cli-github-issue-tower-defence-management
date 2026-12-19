@@ -511,7 +511,9 @@ describe('resendQueuedRateLimitWrites', () => {
       expect(createCommentByUrl.mock.calls).toEqual([
         [
           'https://github.com/acme/portal/issues/1',
-          `The status change held because of the rate limit was not sent because the status had already changed. ${testCase.expectedFrom} to: "Preparation"; owner's action time: 2026-10-25T00:00:00.000Z.`,
+          testCase.expectedStatusName === null
+            ? `The status change held because of the rate limit was not sent because no owner-seen status was recorded; live status: "Done". ${testCase.expectedFrom} to: "Preparation"; owner's action time: 2026-10-25T00:00:00.000Z.`
+            : `The status change held because of the rate limit was not sent because the status had already changed. ${testCase.expectedFrom} to: "Preparation"; owner's action time: 2026-10-25T00:00:00.000Z.`,
         ],
       ]);
     }
@@ -580,7 +582,7 @@ describe('resendQueuedRateLimitWrites', () => {
     expect(createCommentByUrl).toHaveBeenCalledTimes(1);
     expect(createCommentByUrl.mock.calls[0]).toEqual([
       item.tokenKey,
-      `The status change held because of the rate limit was not sent because the status had already changed. From: no status; to: "Preparation"; owner's action time: ${item.enqueuedAt}.`,
+      `The status change held because of the rate limit was not sent because no owner-seen status was recorded; live status: "Awaiting Workspace". From: no status; to: "Preparation"; owner's action time: ${item.enqueuedAt}.`,
     ]);
     expect(queue.list()).toEqual([]);
   });

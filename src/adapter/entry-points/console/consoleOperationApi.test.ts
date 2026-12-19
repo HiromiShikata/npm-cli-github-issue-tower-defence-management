@@ -6648,6 +6648,35 @@ describe('consoleOperationApi', () => {
       jest.restoreAllMocks();
     });
 
+    it('returns a queued success and reuses it when the owner retries the same action', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const queuedError = Object.assign(
+        new GitHubRateLimitError(
+          'HTTP 403 GitHub API rate limit exceeded',
+          '2026-09-05T15:20:00.000Z',
+        ),
+        { queued: true, queueEntryId: 'queue-entry-1' },
+      );
+      issueRepository.createCommentByUrl.mockRejectedValue(queuedError);
+      const body = {
+        actionId: 'queued-comment-action',
+        pjcode: 'acme',
+        url: 'https://github.com/o/r/issues/1',
+        body: 'ok',
+      };
+
+      const firstResponse = await handleComment(context, body);
+      const retryResponse = await handleComment(context, body);
+
+      expect(firstResponse).toEqual({
+        statusCode: 200,
+        body: { ok: true, queued: true, queueEntryId: 'queue-entry-1' },
+      });
+      expect(retryResponse).toEqual(firstResponse);
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      jest.restoreAllMocks();
+    });
+
     it('logs a warning and uses null pjcode when pjcode is absent from the request body', async () => {
       const consoleWarnSpy = jest
         .spyOn(console, 'warn')
