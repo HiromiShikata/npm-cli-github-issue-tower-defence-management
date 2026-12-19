@@ -26,6 +26,8 @@ const bodyOf = (response: { statusCode: number; body: unknown }): unknown =>
 export const warmConsolePullRequestInfo = async (
   pullRequests: readonly WarmPullRequest[],
   repository: IssueRepository,
+  reportFailure: (message: string) => void = (message) =>
+    console.error(message),
 ): Promise<Record<string, ConsoleSyncPullRequestInfo>> => {
   const result: Record<string, ConsoleSyncPullRequestInfo> = {};
   for (const pullRequest of pullRequests) {
@@ -49,8 +51,12 @@ export const warmConsolePullRequestInfo = async (
         )
           filesAndCommitsByRevision.set(revisionKey, filesAndCommits);
       }
-      if (filesAndCommits.files === null || filesAndCommits.commits === null)
+      if (filesAndCommits.files === null || filesAndCommits.commits === null) {
+        reportFailure(
+          `The files or commits of ${pullRequest.url} could not be read for the console sync; the previous copy is kept.`,
+        );
         continue;
+      }
       const status = await handlePullRequestStatus(
         repository,
         new PullRequestStatusCache(),
@@ -61,8 +67,12 @@ export const warmConsolePullRequestInfo = async (
         commits: filesAndCommits.commits,
         status: bodyOf(status),
       };
-    } catch {
-      continue;
+    } catch (error) {
+      reportFailure(
+        `Failed to read the pull request information of ${pullRequest.url} for the console sync; the previous copy is kept: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     }
   }
   return result;

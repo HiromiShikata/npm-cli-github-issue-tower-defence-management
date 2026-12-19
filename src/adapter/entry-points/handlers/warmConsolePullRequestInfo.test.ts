@@ -139,4 +139,17 @@ describe('warmConsolePullRequestInfo', () => {
     );
     expect(Object.keys(result)).toEqual(['https://github.com/o/r/pull/52']);
   });
+
+  it('reports the pull request whose read throws', async () => {
+    const repository = repositoryFor();
+    repository.getPullRequestCommits.mockRejectedValueOnce(new Error('boom'));
+    const reported: string[] = [];
+    await warmConsolePullRequestInfo(
+      [pullRequest('https://github.com/o/r/pull/53', '2026-12-19T01:00:00Z')],
+      repository,
+      (message) => reported.push(message),
+    );
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toContain('https://github.com/o/r/pull/53');
+  });
 });

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import {
-  CONSOLE_OFFLINE_SYNC_EVENT,
-  type ConsoleOfflineStore,
-} from '../lib/consoleOfflineStore';
-import {
   parseCommits,
   parseFiles,
   parsePullRequestStatus,
 } from '../lib/consoleApi';
+import {
+  CONSOLE_OFFLINE_SYNC_EVENT,
+  type ConsoleOfflineStore,
+} from '../lib/consoleOfflineStore';
 import { readItemDetailByUrl } from '../lib/consoleScreenReads';
 import type {
   ConsoleChangedFile,

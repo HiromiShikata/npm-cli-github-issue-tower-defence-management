@@ -31,6 +31,12 @@ export const useConsoleOfflineSync = ({
         pjcode,
         fetchFn: resolvedFetchFn,
       });
+      if ('kind' in result && result.kind !== 'network') {
+        console.warn(
+          `The console sync for ${pjcode} was not stored: ${JSON.stringify(result)}`,
+        );
+        return;
+      }
       if (active && 'schemaVersion' in result) await store.replaceSync(result);
     };
     void refresh();

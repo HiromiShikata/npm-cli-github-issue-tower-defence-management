@@ -51,4 +51,33 @@ describe('useConsoleOfflineSync', () => {
       globalThis.fetch = priorFetch;
     }
   });
+
+  it('warns and stores nothing when the server answers with an HTTP error', async () => {
+    const replaceSync = jest.fn(async () => undefined);
+    const store = {
+      replaceSync,
+      subscribe: jest.fn(() => () => undefined),
+    } as never;
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const fetchFn = jest.fn(
+      async () =>
+        ({ ok: false, status: 503, json: async () => ({}) }) as Response,
+    );
+    try {
+      renderHook(() =>
+        useConsoleOfflineSync({
+          store,
+          baseUrl: 'https://console.example',
+          pjcode: 'acme',
+          fetchFn,
+        }),
+      );
+      await waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(replaceSync).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

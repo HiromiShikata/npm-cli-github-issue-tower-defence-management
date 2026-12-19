@@ -124,7 +124,9 @@ describe('useConsolePrsTabSummaries', () => {
     await waitFor(() => expect(result.current['id-1']).toContain('first goal'));
 
     goal = 'second goal';
-    listeners.forEach((listener) => listener());
+    listeners.forEach((listener) => {
+      listener();
+    });
 
     await waitFor(() =>
       expect(result.current['id-1']).toContain('second goal'),

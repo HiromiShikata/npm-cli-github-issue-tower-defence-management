@@ -87,6 +87,8 @@ type ConsoleWarmIssue = Pick<Issue, 'url' | 'updatedAt'> &
 export const warmConsoleIssueComments = async (
   issues: readonly ConsoleWarmIssue[],
   repository: Pick<IssueRepository, 'getIssueOrPullRequestComments'>,
+  reportFailure: (message: string) => void = (message) =>
+    console.error(message),
 ): Promise<
   Record<
     string,
@@ -123,7 +125,12 @@ export const warmConsoleIssueComments = async (
         commentsComplete:
           comments.length === (issue.commentCount ?? comments.length),
       };
-    } catch {
+    } catch (error) {
+      reportFailure(
+        `Failed to read the comments of ${issue.url} for the console sync; it is marked incomplete: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
       result[issue.url] = {
         comments: [],
         commentCount: issue.commentCount ?? 0,

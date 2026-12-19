@@ -26,7 +26,15 @@ describe('HandleScheduledEventUseCaseHandler comment warming', () => {
     const repository: Pick<IssueRepository, 'getIssueOrPullRequestComments'> = {
       getIssueOrPullRequestComments,
     };
-    const result = await warmConsoleIssueComments([first, second], repository);
+    const reported: string[] = [];
+    const result = await warmConsoleIssueComments(
+      [first, second],
+      repository,
+      (message) => reported.push(message),
+    );
+    expect(reported).toHaveLength(1);
+    expect(reported[0]).toContain(second.url);
+    expect(reported[0]).toContain('offline');
     expect(getIssueOrPullRequestComments).toHaveBeenNthCalledWith(
       1,
       first.url,
