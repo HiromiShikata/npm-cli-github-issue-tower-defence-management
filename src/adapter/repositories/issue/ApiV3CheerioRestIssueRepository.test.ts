@@ -20789,6 +20789,64 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     ).toHaveBeenCalledTimes(2);
   });
 
+  it('awaits the newest in-flight refresh instead of returning the older memoized snapshot', async () => {
+    const created = createApiV3CheerioRestIssueRepository();
+    const project = buildTestProject('generation-project');
+    created.dateRepository.now.mockResolvedValue(
+      new Date('2026-07-07T00:00:00Z'),
+    );
+    created.projectRepository.getProject.mockResolvedValue(project);
+    created.localStorageCacheRepository.getSingle.mockResolvedValue(null);
+    created.localStorageCacheRepository.setSingle.mockResolvedValue();
+
+    const oldItem = buildProjectItem('https://github.com/o/r/issues/1', 'Old');
+    const newItem = buildProjectItem('https://github.com/o/r/issues/2', 'New');
+    created.graphqlProjectItemRepository.fetchProjectItems.mockResolvedValueOnce(
+      { issues: [oldItem], inconsistencyMessage: null },
+    );
+    await created.repository.getAllIssues('generation-project');
+
+    let resolveFirstRefresh:
+      | ((value: { issues: ProjectItem[]; inconsistencyMessage: null }) => void)
+      | undefined;
+    let resolveSecondRefresh:
+      | ((value: { issues: ProjectItem[]; inconsistencyMessage: null }) => void)
+      | undefined;
+    created.graphqlProjectItemRepository.fetchProjectItems
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFirstRefresh = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveSecondRefresh = resolve;
+        }),
+      );
+
+    const firstRefresh = created.repository.getAllIssues('generation-project', {
+      refresh: true,
+    });
+    const secondRefresh = created.repository.getAllIssues(
+      'generation-project',
+      {
+        refresh: true,
+      },
+    );
+    resolveFirstRefresh?.({ issues: [oldItem], inconsistencyMessage: null });
+    await Promise.resolve();
+    resolveSecondRefresh?.({ issues: [newItem], inconsistencyMessage: null });
+
+    const [firstResult, secondResult] = await Promise.all([
+      firstRefresh,
+      secondRefresh,
+    ]);
+    expect(firstResult.issues.map((issue) => issue.url)).toEqual([newItem.url]);
+    expect(secondResult.issues.map((issue) => issue.url)).toEqual([
+      newItem.url,
+    ]);
+  });
+
   it('delegates getProjectItemById to the GraphQL project item repository', async () => {
     const { repository, graphqlProjectItemRepository } =
       createApiV3CheerioRestIssueRepository();

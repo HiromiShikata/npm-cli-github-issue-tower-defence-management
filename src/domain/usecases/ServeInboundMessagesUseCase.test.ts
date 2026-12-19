@@ -2117,6 +2117,46 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('decides task reservation from the state passed to the update callback', async () => {
+    let reserved = false;
+    const processMessages = {
+      execute: jest.fn(async (input: { reserveNewTask: () => boolean }) => {
+        reserved = input.reserveNewTask();
+        return { outcomes: [], triageUsages: [] };
+      }),
+    };
+    const { deps, state } = dependencies({ processMessages });
+    const stateChangedByAnotherWriter = [
+      '2026-12-13T00:00:01Z',
+      '2026-12-13T00:00:02Z',
+      '2026-12-13T00:00:03Z',
+      '2026-12-13T00:00:04Z',
+      '2026-12-13T00:00:05Z',
+    ];
+    jest.spyOn(state, 'load').mockReturnValue({
+      ...state.state,
+      recentNewTaskCreatedAtIso: [],
+    });
+    jest.spyOn(state, 'update').mockImplementation((change) => {
+      state.state.recentNewTaskCreatedAtIso = stateChangedByAnotherWriter;
+      state.state = {
+        ...state.state,
+        ...change(state.state),
+      };
+      return state.state;
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: 'h1' }),
+    ]);
+
+    expect(reserved).toBe(false);
+    expect(state.state.recentNewTaskCreatedAtIso).toEqual(
+      stateChangedByAnotherWriter,
+    );
+  });
+
   it('does not rate-limit the next creation after a creation failure', async () => {
     const processed = new Set<string>();
     const createTask = jest

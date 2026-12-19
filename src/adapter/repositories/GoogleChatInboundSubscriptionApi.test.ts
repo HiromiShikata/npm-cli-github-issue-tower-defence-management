@@ -172,4 +172,59 @@ describe('GoogleChatInboundSubscriptionApi', () => {
     const api = new GoogleChatInboundSubscriptionApi(client, {});
     await expect(api.ensureSubscription(input())).rejects.toThrow('denied');
   });
+
+  it('checks the tenth and final poll result before declaring a timeout', async () => {
+    const client = clientWith({
+      create: jest.fn().mockResolvedValue({
+        data: { name: 'operations/1', done: false },
+      }),
+    });
+    client.operations.get.mockResolvedValue({
+      data: { name: 'operations/1', done: false },
+    });
+    client.operations.get
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: { name: 'operations/1', done: false },
+      }))
+      .mockImplementationOnce(async () => ({
+        data: {
+          name: 'operations/1',
+          done: true,
+          response: { name: 'subscriptions/10' },
+        },
+      }));
+    const api = new GoogleChatInboundSubscriptionApi(
+      client,
+      {},
+      async () => undefined,
+    );
+
+    await expect(api.ensureSubscription(input())).resolves.toMatchObject({
+      name: 'subscriptions/10',
+    });
+  });
 });

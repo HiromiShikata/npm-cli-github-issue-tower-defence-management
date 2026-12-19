@@ -9,7 +9,7 @@ const SEGMENT_BYTE_BUDGET_RATIO = 0.8;
 const SPLIT_ATTEMPT_LIMIT = 6;
 const FFMPEG_COMMAND_TIMEOUT_MS = 600000;
 const SPLITTABLE_VIDEO_EXTENSIONS = ['.mp4', '.mov', '.webm'];
-const PART_FILE_NAME_PATTERN = /^part-\d{3}\.(mp4|mov|webm)$/;
+const PART_FILE_NAME_PATTERN = /^part-(\d+)\.(mp4|mov|webm)$/;
 const DURATION_PATTERN = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/;
 
 export type VideoSplitRequest = {
@@ -82,8 +82,23 @@ const removeParts = async (outputDirectory: string): Promise<void> => {
 const listParts = async (outputDirectory: string): Promise<string[]> =>
   (await readdir(outputDirectory))
     .filter((fileName) => PART_FILE_NAME_PATTERN.test(fileName))
-    .sort()
+    .sort(
+      (left, right) =>
+        Number(PART_FILE_NAME_PATTERN.exec(left)?.[1]) -
+        Number(PART_FILE_NAME_PATTERN.exec(right)?.[1]),
+    )
     .map((fileName) => join(outputDirectory, fileName));
+
+const assertContiguousParts = (partPaths: string[]): void => {
+  for (const [index, partPath] of partPaths.entries()) {
+    const partNumber = Number(
+      PART_FILE_NAME_PATTERN.exec(partPath.split('/').pop() ?? '')?.[1],
+    );
+    const expectedPartNumber = index;
+    if (partNumber !== expectedPartNumber)
+      throw new Error(`missing video part ${expectedPartNumber}`);
+  }
+};
 
 export const createFfmpegVideoSplitter =
   (
@@ -114,7 +129,7 @@ export const createFfmpegVideoSplitter =
       partMaxBytes,
     );
     for (let attempt = 1; attempt <= SPLIT_ATTEMPT_LIMIT; attempt++) {
-      await removeParts(outputDirectory);
+      if (attempt > 1) await removeParts(outputDirectory);
       const split = await runner.runCommand(
         ffmpegProgram,
         [
@@ -152,6 +167,7 @@ export const createFfmpegVideoSplitter =
         );
       }
       const parts = await listParts(outputDirectory);
+      assertContiguousParts(parts);
       const partSizes = await Promise.all(
         parts.map(async (partPath) => (await stat(partPath)).size),
       );

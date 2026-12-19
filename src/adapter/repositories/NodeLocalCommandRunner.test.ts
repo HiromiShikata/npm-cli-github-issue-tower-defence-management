@@ -1,5 +1,13 @@
 const mockExecFileAsync = jest.fn();
-const mockSpawnSync = jest.fn();
+type MockSpawnSyncResult = Pick<
+  ReturnType<typeof import('child_process').spawnSync>,
+  'error' | 'status'
+> &
+  Partial<Pick<ReturnType<typeof import('child_process').spawnSync>, 'signal'>>;
+const mockSpawnSync = jest.fn<
+  MockSpawnSyncResult,
+  Parameters<typeof import('child_process').spawnSync>
+>();
 
 jest.mock('child_process', () => ({
   execFile: jest.fn(),
@@ -7,9 +15,11 @@ jest.mock('child_process', () => ({
     jest
       .requireActual<typeof import('child_process')>('child_process')
       .spawn(...args),
-  spawnSync: jest.fn((...args: unknown[]) => {
-    mockSpawnSync(...args);
-  }),
+  spawnSync: jest.fn(
+    (...args: Parameters<typeof import('child_process').spawnSync>) => {
+      return mockSpawnSync(...args);
+    },
+  ),
 }));
 
 jest.mock('util', () => ({
@@ -233,5 +243,20 @@ describe('NodeLocalCommandRunner', () => {
         { stdio: 'inherit' },
       );
     });
+  });
+
+  it('reports spawnInteractive errors and non-zero statuses to the caller', () => {
+    mockSpawnSync.mockReturnValueOnce({
+      error: new Error('spawn denied'),
+      status: null,
+    });
+    expect(() => runner.spawnInteractive('tmux', ['attach-session'])).toThrow(
+      'spawn denied',
+    );
+
+    mockSpawnSync.mockReturnValueOnce({ error: undefined, status: 1 });
+    expect(() => runner.spawnInteractive('tmux', ['attach-session'])).toThrow(
+      /exit code 1/,
+    );
   });
 });

@@ -8,7 +8,25 @@ export class NodeFileInboundServeStateRepository implements InboundServeStateRep
   constructor(private readonly file: string) {}
   load(): InboundServeState {
     try {
-      const value: unknown = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const fileDescriptor = fs.openSync(this.file, 'r');
+      let contents = '';
+      const buffer = Buffer.alloc(8192);
+      try {
+        let bytesRead: number;
+        do {
+          bytesRead = fs.readSync(
+            fileDescriptor,
+            buffer,
+            0,
+            buffer.length,
+            null,
+          );
+          contents += buffer.toString('utf8', 0, bytesRead);
+        } while (bytesRead === buffer.length);
+      } finally {
+        fs.closeSync(fileDescriptor);
+      }
+      const value: unknown = JSON.parse(contents);
       if (!isInboundServeState(value)) throw new Error('invalid serve state');
       return { ...initialState(new Date().toISOString()), ...value };
     } catch (e) {
@@ -21,10 +39,12 @@ export class NodeFileInboundServeStateRepository implements InboundServeStateRep
   update(
     change: (current: InboundServeState) => Partial<InboundServeState>,
   ): InboundServeState {
-    const current = this.load();
-    const next = { ...current, ...change(current) };
-    this.write(next);
-    return next;
+    return withServeStateFileLock(this.file, () => {
+      const current = this.load();
+      const next = { ...current, ...change(current) };
+      this.write(next);
+      return next;
+    });
   }
   private write(state: InboundServeState): void {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -33,6 +53,33 @@ export class NodeFileInboundServeStateRepository implements InboundServeStateRep
     fs.renameSync(temp, this.file);
   }
 }
+
+const withServeStateFileLock = <T>(file: string, action: () => T): T => {
+  const lockPath = `${file}.lock`;
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const waitBuffer = new Int32Array(new SharedArrayBuffer(4));
+  for (let attempt = 0; attempt < 1200; attempt += 1) {
+    try {
+      fs.mkdirSync(lockPath);
+      try {
+        return action();
+      } finally {
+        fs.rmSync(lockPath, { recursive: true, force: true });
+      }
+    } catch (error) {
+      if (!isNodeError(error) || error.code !== 'EEXIST') throw error;
+      try {
+        if (Date.now() - fs.statSync(lockPath).mtimeMs > 30000)
+          fs.rmSync(lockPath, { recursive: true, force: true });
+      } catch (statError) {
+        if (!isNodeError(statError) || statError.code !== 'ENOENT')
+          throw statError;
+      }
+      Atomics.wait(waitBuffer, 0, 0, 25);
+    }
+  }
+  throw new Error(`could not acquire inbound serve state lock: ${lockPath}`);
+};
 const initialState = (startedAtIso: string): InboundServeState => ({
   serviceStartedAtIso: startedAtIso,
   gmailHistoryId: null,

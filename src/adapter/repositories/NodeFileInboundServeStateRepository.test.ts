@@ -58,4 +58,41 @@ describe('NodeFileInboundServeStateRepository', () => {
       { messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' },
     ]);
   });
+
+  it('does not lose either reservation when concurrent updates read the same state', () => {
+    const file = path.join(directory, 'concurrent.json');
+    const initial = new NodeFileInboundServeStateRepository(file).load();
+    const originalReadFileSync = fs.readFileSync;
+    const readFileSync = jest.spyOn(fs, 'readFileSync');
+    readFileSync
+      .mockReturnValueOnce(JSON.stringify(initial))
+      .mockReturnValueOnce(JSON.stringify(initial))
+      .mockImplementation((...args) => originalReadFileSync(...args));
+
+    const first = new NodeFileInboundServeStateRepository(file).update(
+      (state) => ({
+        recentNewTaskCreatedAtIso: [
+          ...state.recentNewTaskCreatedAtIso,
+          '2026-12-19T00:00:00Z',
+        ],
+      }),
+    );
+    const second = new NodeFileInboundServeStateRepository(file).update(
+      (state) => ({
+        recentNewTaskCreatedAtIso: [
+          ...state.recentNewTaskCreatedAtIso,
+          '2026-12-19T00:01:00Z',
+        ],
+      }),
+    );
+
+    expect(first.recentNewTaskCreatedAtIso).toContain('2026-12-19T00:00:00Z');
+    expect(second.recentNewTaskCreatedAtIso).toContain('2026-12-19T00:01:00Z');
+    expect(
+      new NodeFileInboundServeStateRepository(file).load()
+        .recentNewTaskCreatedAtIso,
+    ).toEqual(
+      expect.arrayContaining(['2026-12-19T00:00:00Z', '2026-12-19T00:01:00Z']),
+    );
+  });
 });

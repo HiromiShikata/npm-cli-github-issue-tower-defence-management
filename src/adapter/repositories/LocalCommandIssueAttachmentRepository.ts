@@ -302,30 +302,48 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     }
     const markdowns: string[] = [];
     for (const [position, partPath] of partPaths.entries()) {
-      const [partResult] = await this.uploadPlainFilesAsBatch(
-        issueOrPullRequestUrl,
-        [
-          {
-            fileName: videoPartFileName(file.fileName, position + 1),
-            content: await readFile(partPath),
-          },
-        ],
-      );
-      if (partResult.status === 'failed') {
+      try {
+        const [partResult] = await this.uploadPlainFilesAsBatch(
+          issueOrPullRequestUrl,
+          [
+            {
+              fileName: videoPartFileName(file.fileName, position + 1),
+              content: await readFile(partPath),
+            },
+          ],
+        );
+        if (partResult.status === 'failed') {
+          return {
+            fileName: file.fileName,
+            status: 'failed',
+            error: `part ${position + 1} of ${partPaths.length} failed: ${partResult.error}`,
+            permanent: partResult.permanent,
+            ...(partResult.rateLimited !== undefined
+              ? { rateLimited: partResult.rateLimited }
+              : {}),
+            ...(partResult.retryNotBeforeEpochMs !== undefined
+              ? { retryNotBeforeEpochMs: partResult.retryNotBeforeEpochMs }
+              : {}),
+          };
+        }
+        markdowns.push(partResult.markdown);
+      } catch (error) {
+        const errorText =
+          error instanceof Error ? error.message : String(error);
+        this.logUploadFailure(
+          issueOrPullRequestUrl,
+          file.fileName,
+          'none',
+          errorText,
+          false,
+        );
         return {
           fileName: file.fileName,
           status: 'failed',
-          error: `part ${position + 1} of ${partPaths.length} failed: ${partResult.error}`,
-          permanent: partResult.permanent,
-          ...(partResult.rateLimited !== undefined
-            ? { rateLimited: partResult.rateLimited }
-            : {}),
-          ...(partResult.retryNotBeforeEpochMs !== undefined
-            ? { retryNotBeforeEpochMs: partResult.retryNotBeforeEpochMs }
-            : {}),
+          error: `part ${position + 1} of ${partPaths.length} failed: ${errorText}`,
+          permanent: false,
         };
       }
-      markdowns.push(partResult.markdown);
     }
     return {
       fileName: file.fileName,
