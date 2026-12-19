@@ -1,3 +1,10 @@
+## [2.263.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.6...v2.263.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* **inbound:** validate follow-up destinations and bound parsing cost ([#4110](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4110)) ([7cd2026](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7cd202690932d5ce12935d00ea28cc623c601233))
+
 ## [2.263.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.263.5...v2.263.6) (2026-12-19)
 
 
