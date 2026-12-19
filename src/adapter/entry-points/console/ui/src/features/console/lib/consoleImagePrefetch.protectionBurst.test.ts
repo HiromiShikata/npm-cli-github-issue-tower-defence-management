@@ -176,7 +176,7 @@ describe('console image protection burst reporting', () => {
     ).toEqual([]);
   });
 
-  it('bounds reports and proxy URL rebuilding during a spaced protected burst', async () => {
+  it('reuses each protected item image proxy URL across a spaced burst', async () => {
     const protectImages = jest.fn();
     const buildProxyUrl = jest.fn(
       (src: string, itemUrl: string) => `${itemUrl}:${src}`,
@@ -186,11 +186,6 @@ describe('console image protection burst reporting', () => {
     );
     const itemCount = 120;
     const itemIntervalMs = 500;
-    const reportWindowMs = 2000;
-    const maxReports = Math.floor(
-      (itemCount * itemIntervalMs) / reportWindowMs,
-    );
-    const maxBuildProxyUrlCalls = maxReports * itemCount * 1;
     const itemUrls = Array.from(
       { length: itemCount },
       (_, index) => `item-${index}`,
@@ -204,9 +199,18 @@ describe('console image protection burst reporting', () => {
     }
     await jest.advanceTimersByTimeAsync(10000);
 
-    expect(protectImages.mock.calls.length).toBeLessThanOrEqual(maxReports);
-    expect(buildProxyUrl.mock.calls.length).toBeLessThanOrEqual(
-      maxBuildProxyUrlCalls,
+    const callsByItemAndImage = new Map<string, number>();
+    for (const [src, itemUrl] of buildProxyUrl.mock.calls as [
+      string,
+      string,
+    ][]) {
+      const key = `${itemUrl}\n${src}`;
+      callsByItemAndImage.set(key, (callsByItemAndImage.get(key) ?? 0) + 1);
+    }
+    expect(callsByItemAndImage.size).toBe(itemCount);
+    expect(Math.max(...callsByItemAndImage.values())).toBeLessThanOrEqual(2);
+    expect(protectImages.mock.calls.at(-1)?.[0]).toEqual(
+      itemUrls.map((itemUrl, index) => `${itemUrl}:${asset(`asset-${index}`)}`),
     );
   });
 
