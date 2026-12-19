@@ -247,7 +247,7 @@ describe('StartPreparationUseCase.run early dispatch selection', () => {
         ...parameters(1),
       });
 
-      expect(harness.localCommandRunner.runCommand).not.toHaveBeenCalled();
+      expect(harness.runCommand).not.toHaveBeenCalled();
       expect(result.launchedWorkerCount).toBe(0);
     },
   );
