@@ -11,6 +11,7 @@ export const labelNameForOutcome = (
     : outcome === 'taskCreated'
       ? names.newTask
       : outcome === 'ignored' ||
+          outcome === 'consumedByAgent' ||
           outcome === 'skipped' ||
           outcome === 'calendarNotificationExcluded' ||
           outcome === 'recordedWithoutDestination' ||

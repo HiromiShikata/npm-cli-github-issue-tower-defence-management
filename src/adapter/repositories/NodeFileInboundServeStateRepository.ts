@@ -45,6 +45,7 @@ const initialState = (startedAtIso: string): InboundServeState => ({
   lastSweepAtIso: null,
   chatBaselineAtIso: null,
   recentNewTaskCreatedAtIso: [],
+  consumedCodeHolds: [],
 });
 const isNodeError = (error: unknown): error is { code?: string } =>
   typeof error === 'object' && error !== null && 'code' in error;
