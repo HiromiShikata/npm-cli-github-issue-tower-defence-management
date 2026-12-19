@@ -31,7 +31,10 @@ export const gmailMessageToInboundMessage = (
     if (p.mimeType === 'text/html' && p.body?.data)
       return dec(p.body.data)
         .slice(0, INBOUND_GMAIL_BODY_MAX_CHARACTERS)
-        .replace(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/gi, ' $1 ')
+        .replace(/<a\s[^<>]*>/gi, (anchorTag) => {
+          const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(anchorTag);
+          return href ? ` ${href[1]} ` : ' ';
+        })
         .replace(/<[^<>]*>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();

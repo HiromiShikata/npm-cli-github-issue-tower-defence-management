@@ -53,17 +53,10 @@ export const isCalendarNotificationInboundMessage = (
   const hasCalendarSubjectPrefix = CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some(
     (prefix) => message.subject.startsWith(prefix),
   );
-  const hasCalendarEventSuffix =
-    message.subject.includes(' @ ') &&
-    message.subject.lastIndexOf(' (GMT') >= 0 &&
-    GOOGLE_CALENDAR_EVENT_SUBJECT_SUFFIX_PATTERN.test(
-      message.subject.slice(message.subject.lastIndexOf(' (GMT') + 1),
-    );
   return (
     message.channel === 'gmail' &&
     (isCalendarSender ||
       isGoogleCalendarRsvpSubject(message.subject) ||
-      (hasCalendarSubjectPrefix &&
-        (isCalendarSender || hasCalendarEventSuffix)))
+      (hasCalendarSubjectPrefix && isCalendarSender))
   );
 };

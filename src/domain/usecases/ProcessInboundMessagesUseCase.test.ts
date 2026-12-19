@@ -675,6 +675,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-1', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),
