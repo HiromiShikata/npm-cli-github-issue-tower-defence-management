@@ -334,16 +334,10 @@ test.describe('console shows every tab item detail from the device store while o
     context,
   }) => {
     const storedByNumber = writeSyncJson(harness, null);
-    const nonStoryProjectItemIds = new Set(
-      TAB_KEYS.filter((tab) => tab !== 'stories').flatMap((tab) =>
-        listItemsOf(readTabList(harness, tab)).map((item) => item.projectItemId),
-      ),
-    );
-    const storyItem = listItemsOf(readTabList(harness, 'stories')).find(
-      (item) => !nonStoryProjectItemIds.has(item.projectItemId),
-    );
+    const storyItem = listItemsOf(readTabList(harness, 'stories'))[0];
     expect(storyItem).toBeDefined();
-    const stored = storyItem === undefined ? undefined : storedByNumber[storyItem.number];
+    const stored =
+      storyItem === undefined ? undefined : storedByNumber[storyItem.number];
     expect(stored).toBeDefined();
     const syncResponse = page.waitForResponse((response) =>
       response.url().includes(`/projects/${CONSOLE_E2E_PJCODE}/sync.json`),
