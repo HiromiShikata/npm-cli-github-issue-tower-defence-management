@@ -169,6 +169,55 @@ const resetConsoleOfflineStore = async (): Promise<void> => {
   }
 };
 
+const seedConsoleOfflineStore = async (
+  lists: Record<string, unknown>,
+  syncedAt = '2026-06-19T00:00:00.000Z',
+): Promise<void> => {
+  const store = createConsoleOfflineStore(indexedDB);
+  const details = Object.values(lists).flatMap((list) => {
+    if (
+      typeof list !== 'object' ||
+      list === null ||
+      !Array.isArray((list as { items?: unknown }).items)
+    )
+      return [];
+    return (list as { items: unknown[] }).items.flatMap((item) => {
+      if (typeof item !== 'object' || item === null) return [];
+      const record = item as Record<string, unknown>;
+      if (
+        typeof record.projectItemId !== 'string' ||
+        typeof record.url !== 'string'
+      )
+        return [];
+      return [
+        {
+          projectItemId: record.projectItemId,
+          url: record.url,
+          isPr: record.isPr === true,
+          body: '# body',
+          commentCount: 0,
+          lastCommentId: null,
+          lastCommentUpdatedAt: null,
+          comments: [],
+          commentsComplete: true,
+          relatedOpenPullRequestUrls: [],
+        },
+      ];
+    });
+  });
+  await store.replaceSync({
+    schemaVersion: 1,
+    pjcode: 'acme',
+    syncedAt,
+    lists,
+    details,
+    completeness: {
+      itemCount: details.length,
+      commentsCompleteCount: details.length,
+    },
+  });
+};
+
 beforeEach(async () => {
   await resetConsoleOfflineStore();
 });
@@ -17854,6 +17903,10 @@ describe('ConsolePage offline bar data time', () => {
     installListCache(new Date(2026, 10, 27, 8, 15).toISOString());
     const server: ServerState = { isDown: true, generatedAt: '' };
     installServer(server);
+    await seedConsoleOfflineStore(
+      { prs: listPayload('prs') },
+      new Date(2026, 10, 27, 8, 15).toISOString(),
+    );
     const view = render(<ConsolePage />);
 
     await goOfflineByFailedComment(view, server);

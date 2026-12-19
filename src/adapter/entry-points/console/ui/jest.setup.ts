@@ -36,7 +36,7 @@ const installSyncPayloadAdapter = (): void => {
           consoleTabs.map(async (tab) => ({
             tab,
             response: await original(
-              `${window.location.origin}/projects/${pjcode}/${tab}/list.json`,
+              `/projects/${pjcode}/${tab}/list.json`,
               init,
             ),
           })),
