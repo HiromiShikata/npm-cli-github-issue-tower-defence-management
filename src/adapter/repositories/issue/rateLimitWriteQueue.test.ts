@@ -353,10 +353,15 @@ describe('resendQueuedRateLimitWrites', () => {
 describe('createNonOverlappingRunner', () => {
   it('skips overlapping calls and runs again after the first settles', async () => {
     let resolveFirst: (() => void) | undefined;
+    let resolveSecond: (() => void) | undefined;
     const task = jest.fn(
       () =>
         new Promise<void>((resolve) => {
-          resolveFirst = resolve;
+          if (resolveFirst === undefined) {
+            resolveFirst = resolve;
+          } else {
+            resolveSecond = resolve;
+          }
         }),
     );
     const run = createNonOverlappingRunner(task);
@@ -365,8 +370,10 @@ describe('createNonOverlappingRunner', () => {
     expect(task).toHaveBeenCalledTimes(1);
     resolveFirst?.();
     await first;
-    await run();
+    const second = run();
     expect(task).toHaveBeenCalledTimes(2);
+    resolveSecond?.();
+    await second;
   });
 
   it('propagates rejection and clears the running flag', async () => {
