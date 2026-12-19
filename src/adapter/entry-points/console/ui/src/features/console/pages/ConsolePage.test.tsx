@@ -12095,6 +12095,16 @@ describe('ConsolePage workflow issue creation', () => {
       await act(async () => {
         await settlePersistence();
       });
+      await waitFor(
+        () => {
+          expect(
+            fetchSpy.mock.calls.filter(
+              ([callUrl]: [string]) => callUrl === '/api/createissue',
+            ).length,
+          ).toBeGreaterThan(0);
+        },
+        { timeout: 10000 },
+      );
       const createIssueCalls = fetchSpy.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/createissue',
       );
