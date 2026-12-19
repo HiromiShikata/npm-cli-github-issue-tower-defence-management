@@ -21,9 +21,36 @@ export const currentExpectedStatusName = (): string | null =>
 export const hasExpectedStatusNameContext = (): boolean =>
   expectedStatusNameStorage.getStore() !== undefined;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+const requestedStatusNameOf = (args: unknown[]): string => {
+  if (typeof args[0] === 'string') return args[0];
+  const project = args[0];
+  const statusId = args[2];
+  if (typeof statusId !== 'string' || !isRecord(project))
+    return String(statusId);
+  const statusContainer = project.status;
+  if (!isRecord(statusContainer)) return statusId;
+  const statuses = statusContainer.statuses;
+  if (!isUnknownArray(statuses)) return statusId;
+  const status = statuses.find(
+    (candidate: unknown) => isRecord(candidate) && candidate.id === statusId,
+  );
+  return isRecord(status) && typeof status.name === 'string'
+    ? status.name
+    : statusId;
+};
+
 export const createLiveStatusReplayGuard =
   (params: {
     readLiveStatusName: (tokenKey: string) => Promise<string | null>;
+    resolveTarget?: (
+      tokenKey: string,
+    ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
     log: (line: string) => void;
   }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
@@ -43,7 +70,18 @@ export const createLiveStatusReplayGuard =
     )
       return true;
     params.log(
-      `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${expectedStatusName} liveStatus=${liveStatusName} skipped`,
+      `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${expectedStatusName} storedStatus=${expectedStatusName} liveStatus=${liveStatusName} skipped`,
+    );
+    if (params.resolveTarget === undefined) return false;
+    const target = params.resolveTarget?.(item.tokenKey);
+    const createCommentByUrl = target?.createCommentByUrl;
+    if (createCommentByUrl === undefined) {
+      throw new Error('status hold comment target unavailable');
+    }
+    const requestedStatusName = requestedStatusNameOf(item.args);
+    await createCommentByUrl(
+      item.tokenKey,
+      `The status change held because of the rate limit was not sent because the status had already changed. From: "${expectedStatusName}"; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
     );
     return false;
   };

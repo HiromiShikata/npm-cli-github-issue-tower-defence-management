@@ -10,17 +10,8 @@ import {
   resendQueuedRateLimitWrites,
   type RateLimitQueuedWrite,
   type RateLimitWriteQueue,
-  wrapWithRateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
-
-const NOW = new Date('2026-10-25T00:00:00.000Z');
-const RESET_AT = '2026-10-25T00:01:00.000Z';
-type ReplayGuardOptions = Parameters<typeof createLiveStatusReplayGuard>[0] & {
-  resolveTarget: (
-    tokenKey: string,
-  ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
-};
 
 const queuedWrite = (
   overrides: Partial<RateLimitQueuedWrite> = {},
@@ -308,7 +299,7 @@ describe('resendQueuedRateLimitWrites', () => {
         .mockResolvedValue('awaiting workspace'),
       resolveTarget: () => ({ updateStatus, createCommentByUrl }),
       log: () => undefined,
-    } as ReplayGuardOptions as Parameters<typeof createLiveStatusReplayGuard>[0]);
+    });
 
     await resendQueuedRateLimitWrites({
       queue,
@@ -340,7 +331,7 @@ describe('resendQueuedRateLimitWrites', () => {
         .mockResolvedValue('Preparation'),
       resolveTarget: () => ({ updateStatus, createCommentByUrl }),
       log: (line) => log.push(line),
-    } as ReplayGuardOptions as Parameters<typeof createLiveStatusReplayGuard>[0]);
+    });
 
     await resendQueuedRateLimitWrites({
       queue,
@@ -363,11 +354,14 @@ describe('resendQueuedRateLimitWrites', () => {
       expect.stringContaining(item.enqueuedAt),
     );
     expect(queue.list()).toEqual([]);
-    expect(log.some((line) =>
-      line.includes(item.tokenKey) &&
-      line.includes('storedStatus=Awaiting Workspace') &&
-      line.includes('liveStatus=Preparation'),
-    )).toBe(true);
+    expect(
+      log.some(
+        (line) =>
+          line.includes(item.tokenKey) &&
+          line.includes('storedStatus=Awaiting Workspace') &&
+          line.includes('liveStatus=Preparation'),
+      ),
+    ).toBe(true);
   });
 
   it('keeps a held status queued when its comment is rate limited', async () => {
@@ -378,13 +372,17 @@ describe('resendQueuedRateLimitWrites', () => {
     });
     const queue = inMemoryQueue([item]);
     const createCommentByUrl = jest.fn<Promise<void>, unknown[]>(() =>
-      Promise.reject(new GitHubRateLimitError('comment limited', '2026-10-25T00:02:00.000Z')),
+      Promise.reject(
+        new GitHubRateLimitError('comment limited', '2026-10-25T00:02:00.000Z'),
+      ),
     );
     const guard = createLiveStatusReplayGuard({
-      readLiveStatusName: jest.fn().mockResolvedValue('Preparation'),
+      readLiveStatusName: jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue('Preparation'),
       resolveTarget: () => ({ createCommentByUrl }),
       log: () => undefined,
-    } as ReplayGuardOptions as Parameters<typeof createLiveStatusReplayGuard>[0]);
+    });
 
     const result = await resendQueuedRateLimitWrites({
       queue,
@@ -407,18 +405,22 @@ describe('resendQueuedRateLimitWrites', () => {
     });
     const queue = inMemoryQueue([item]);
     const guard = createLiveStatusReplayGuard({
-      readLiveStatusName: jest.fn().mockResolvedValue('Preparation'),
+      readLiveStatusName: jest
+        .fn<Promise<string | null>, [string]>()
+        .mockResolvedValue('Preparation'),
       resolveTarget: () => ({
         createCommentByUrl: jest.fn<Promise<void>, unknown[]>(() =>
           Promise.reject(new Error('comment failed')),
         ),
       }),
       log: () => undefined,
-    } as ReplayGuardOptions as Parameters<typeof createLiveStatusReplayGuard>[0]);
+    });
 
     const result = await resendQueuedRateLimitWrites({
       queue,
-      resolveTarget: () => ({ createCommentByUrl: jest.fn() }),
+      resolveTarget: () => ({
+        createCommentByUrl: jest.fn<Promise<void>, unknown[]>(),
+      }),
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
       shouldSend: guard,
@@ -426,47 +428,6 @@ describe('resendQueuedRateLimitWrites', () => {
 
     expect(result.failed).toBe(1);
     expect(queue.list()[0]?.resendAttempts).toBe(1);
-  });
-
-  it('captures a cached status for a status queued without an execution context', async () => {
-    const queue = inMemoryQueue();
-    const error = new GitHubRateLimitError('limited', RESET_AT);
-    const target = { updateStatus: jest.fn<Promise<void>, unknown[]>(() => Promise.reject(error)) };
-
-    await expect(
-      (wrapWithRateLimitWriteQueue({
-        target,
-        methodNames: ['updateStatus'],
-        tokenKey: 'https://github.com/acme/portal/issues/1',
-        queue,
-        now: () => NOW,
-        log: () => undefined,
-        readCachedStatusName: jest.fn().mockResolvedValue('Preparation'),
-      } as never) as { updateStatus: () => Promise<void> }).updateStatus(),
-    ).rejects.toBe(error);
-
-    expect(queue.list()[0]?.expectedStatusName).toBe('Preparation');
-  });
-
-  it('leaves an unrecorded status absent when no cached status exists', async () => {
-    const queue = inMemoryQueue();
-    const error = new GitHubRateLimitError('limited', RESET_AT);
-    const target = { updateStatus: jest.fn<Promise<void>, unknown[]>(() => Promise.reject(error)) };
-
-    await expect(
-      (wrapWithRateLimitWriteQueue({
-        target,
-        methodNames: ['updateStatus'],
-        tokenKey: 'https://github.com/acme/portal/issues/1',
-        queue,
-        now: () => NOW,
-        log: () => undefined,
-        readCachedStatusName: jest.fn().mockResolvedValue(null),
-      } as never) as { updateStatus: () => Promise<void> }).updateStatus(),
-    ).rejects.toBe(error);
-
-    const item = queue.list()[0];
-    expect(item).not.toHaveProperty('expectedStatusName');
   });
 
   it('sends an explicitly null status when the live status is null', async () => {

@@ -210,6 +210,10 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
           } catch {
             throw error;
           }
+          let expectedStatusName: string | null | undefined;
+          if (hasExpectedStatusNameContext()) {
+            expectedStatusName = readCurrentExpectedStatusName();
+          }
           const item: RateLimitQueuedWrite = {
             id: randomUUID(),
             tokenKey: params.tokenKey,
@@ -222,9 +226,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
                 params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
               ).toISOString(),
             resendAttempts: 0,
-            ...(hasExpectedStatusNameContext()
-              ? { expectedStatusName: readCurrentExpectedStatusName() }
-              : {}),
+            ...(expectedStatusName === undefined ? {} : { expectedStatusName }),
           };
           params.queue.append(item);
           params.log(
@@ -272,6 +274,7 @@ export const resendQueuedRateLimitWrites = async (params: {
             new Date(
               params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
             ).toISOString();
+          item.rateLimitResetAt = waitingUntil;
           params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
           break;
         }
@@ -322,6 +325,7 @@ export const resendQueuedRateLimitWrites = async (params: {
           new Date(
             params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
           ).toISOString();
+        item.rateLimitResetAt = waitingUntil;
         params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
         break;
       }

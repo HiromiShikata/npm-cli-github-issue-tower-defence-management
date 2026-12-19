@@ -1003,7 +1003,15 @@ const writeStatusForDecision = async (
       updateStatus,
     );
   } else {
-    await updateStatus();
+    const cachedIssues = await issueRepository.readCachedIssues(project.id);
+    const cachedStatus = cachedIssues?.issues.find(
+      (issue) => issue.url === issueUrl,
+    )?.status;
+    if (typeof cachedStatus === 'string') {
+      await runWithExpectedStatusName(cachedStatus, updateStatus);
+    } else {
+      await updateStatus();
+    }
   }
 };
 

@@ -66,6 +66,10 @@ import {
 } from './consoleOperationApi';
 import { createConsoleProjectResolver } from './consoleProjectResolver';
 import { readProjectTimer } from './consoleProjectTimerStore';
+import {
+  currentExpectedStatusName,
+  hasExpectedStatusNameContext,
+} from './consoleRateLimitWriteRouting';
 import { createWebServer } from './webServer';
 
 const hasErrorMessage = (body: unknown): body is { error: string } =>
@@ -1130,6 +1134,65 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.approvePullRequest).toHaveBeenCalledTimes(1);
       expect(issueRepository.mergePullRequest).toHaveBeenCalledTimes(1);
       expect(issueRepository.updateStatus).toHaveBeenCalledTimes(2);
+    });
+
+    it('writes a status without an owner-seen status inside the cached status context', async () => {
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.readCachedIssues.mockResolvedValue({
+        issues: [
+          { ...issue, url: 'https://github.com/o/r/issues/9', status: 'Other' },
+          { ...issue, url: prUrl, status: 'In Review' },
+        ],
+        lastFetchedAt: '2026-10-25T00:00:00.000Z',
+      });
+      const observed: Array<{
+        hasContext: boolean;
+        expectedStatusName: string | null;
+      }> = [];
+      issueRepository.updateStatus.mockImplementation(async () => {
+        observed.push({
+          hasContext: hasExpectedStatusNameContext(),
+          expectedStatusName: currentExpectedStatusName(),
+        });
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId: 'review-cached-status-context',
+        prUrl,
+        projectItemId: 'PVTI_a',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.readCachedIssues).toHaveBeenCalledWith(project.id);
+      expect(observed).toEqual([
+        { hasContext: true, expectedStatusName: 'In Review' },
+      ]);
+    });
+
+    it('writes a status without an owner-seen status outside any context when the issue is not cached', async () => {
+      issueRepository.readCachedIssues.mockResolvedValue({
+        issues: [
+          { ...issue, url: 'https://github.com/o/r/issues/9', status: 'Other' },
+        ],
+        lastFetchedAt: '2026-10-25T00:00:00.000Z',
+      });
+      const observed: boolean[] = [];
+      issueRepository.updateStatus.mockImplementation(async () => {
+        observed.push(hasExpectedStatusNameContext());
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId: 'review-uncached-status-context',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_a',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(observed).toEqual([false]);
     });
     const reviewProjectItemIds = [
       'PVTI_a',

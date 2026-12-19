@@ -1771,6 +1771,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
             })
           )?.status?.toLowerCase() ?? null,
         log: console.log,
+        resolveTarget: resolveQueuedWriteTarget,
       }),
     }).then(() => undefined),
   );
