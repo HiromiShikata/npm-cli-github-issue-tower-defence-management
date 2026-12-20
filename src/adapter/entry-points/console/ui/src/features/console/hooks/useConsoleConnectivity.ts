@@ -10,6 +10,9 @@ export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
 
 export const CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS = 10_000;
 
+const isBrowserOffline = (): boolean =>
+  typeof navigator !== 'undefined' && navigator.onLine === false;
+
 // Resolves on any HTTP answer, whatever its status: the console server is
 // reachable as soon as it answers. Rejects only when no answer arrives (network
 // failure or timeout), which is the one case that means the console is offline.
@@ -122,6 +125,7 @@ export const useConsoleConnectivity = (options: {
       return false;
     }
     if (!mountedRef.current) return false;
+    if (isBrowserOffline()) return true;
     if (!isOnlineRef.current) {
       markOnline();
       onOnlineRef.current();
@@ -165,7 +169,7 @@ export const useConsoleConnectivity = (options: {
 
   useEffect(() => {
     const onServerReachable = (): void => {
-      if (isOnlineRef.current) return;
+      if (isOnlineRef.current || isBrowserOffline()) return;
       markOnline();
       onOnlineRef.current();
     };
