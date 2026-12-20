@@ -87,6 +87,15 @@ export const showMermaidFrameDiagram = (
   container.style.padding = '0';
   container.style.background = 'transparent';
   container.innerHTML = svg;
+  container.querySelectorAll('[style]').forEach((element) => {
+    const declarations = element.getAttribute('style');
+    if (
+      declarations !== null &&
+      (element instanceof HTMLElement || element instanceof SVGElement)
+    ) {
+      element.style.cssText = declarations;
+    }
+  });
   const diagram = container.querySelector('svg');
   if (diagram !== null && fillWidth) {
     diagram.style.setProperty('width', '100%');

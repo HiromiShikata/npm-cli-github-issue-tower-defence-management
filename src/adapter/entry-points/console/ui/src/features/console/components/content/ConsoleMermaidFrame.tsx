@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
+import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
 import {
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
@@ -37,6 +38,15 @@ export const ConsoleMermaidFrame = ({
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
   const [isFrameLoaded, setIsFrameLoaded] = useState<boolean>(false);
+  const frameDocument = useMermaidFrameDocument(
+    frameSource.startsWith(MERMAID_FRAME_PATH),
+  );
+  const frameKey = frameDocument === null ? 'network' : 'document';
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new frame element starts unloaded whenever its key changes
+  useEffect(() => {
+    setIsFrameLoaded(false);
+  }, [frameKey]);
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
 
   useEffect(() => {
@@ -95,8 +105,10 @@ export const ConsoleMermaidFrame = ({
         </div>
       )}
       <iframe
+        key={frameKey}
         ref={frameRef}
-        src={frameSource}
+        src={frameDocument === null ? frameSource : undefined}
+        srcDoc={frameDocument ?? undefined}
         title="Mermaid diagram"
         sandbox="allow-scripts"
         className="console-mermaid-frame"

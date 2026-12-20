@@ -155,6 +155,7 @@ import {
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
+import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
   buildStaticAssetResponseBody,
@@ -2496,10 +2497,29 @@ const CONSOLE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-const applyConsoleSecurityHeaders = (response: http.ServerResponse): void => {
+const CONSOLE_SCRIPT_SOURCES = "script-src 'self' https://cdn.jsdelivr.net";
+
+const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
+  const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
+  return mermaidFrameScriptSource === null
+    ? CONSOLE_CONTENT_SECURITY_POLICY
+    : CONSOLE_CONTENT_SECURITY_POLICY.replace(
+        CONSOLE_SCRIPT_SOURCES,
+        `${CONSOLE_SCRIPT_SOURCES} ${mermaidFrameScriptSource}`,
+      );
+};
+
+const applyConsoleSecurityHeaders = (
+  response: http.ServerResponse,
+  uiDistDir: string,
+): void => {
   for (const [name, value] of Object.entries(CONSOLE_SECURITY_HEADERS)) {
     response.setHeader(name, value);
   }
+  response.setHeader(
+    'Content-Security-Policy',
+    buildConsoleContentSecurityPolicy(uiDistDir),
+  );
 };
 
 const MERMAID_FRAME_PATH = '/mermaid-frame.html';
@@ -2547,7 +2567,7 @@ const applyStaticFileHeaders = (
 const createRequestHandler =
   (options: WebServerOptions, secure: boolean, redirectQueryToken = true) =>
   (request: http.IncomingMessage, response: http.ServerResponse): void => {
-    applyConsoleSecurityHeaders(response);
+    applyConsoleSecurityHeaders(response, options.uiDistDir);
     if (secure) {
       response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     }

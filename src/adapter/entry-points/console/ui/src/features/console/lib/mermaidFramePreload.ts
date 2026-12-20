@@ -1,3 +1,4 @@
+import { loadMermaidFrameDocument } from './mermaidFrameDocumentLoader';
 import { MERMAID_FRAME_SOURCE } from './mermaidFrameSource';
 
 export const MERMAID_FRAME_PRELOAD_DELAY_MS = 2000;
@@ -18,6 +19,7 @@ export const preloadMermaidFrame = ({
     if (!isOnline()) {
       return;
     }
+    void loadMermaidFrameDocument();
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('src', MERMAID_FRAME_SOURCE);
