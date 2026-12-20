@@ -58,7 +58,8 @@ const renderBetaPrsWithHeldList = (release: Promise<void>): jest.Mock =>
       return {
         ok: true,
         status: 200,
-        json: async () => listPayload(pjcode, tab, pjcode === 'beta' && tab === 'prs' ? 1 : 0),
+        json: async () =>
+          listPayload(pjcode, tab, pjcode === 'beta' && tab === 'prs' ? 1 : 0),
       };
     }
     if (url === '/api/projects') {
@@ -78,7 +79,9 @@ const renderBetaPrsWithHeldList = (release: Promise<void>): jest.Mock =>
   }) as unknown as jest.Mock;
 
 const awaitingOwnerTab = (view: ReturnType<typeof render>): HTMLElement => {
-  const label = view.getByText('Awaiting Owner', { selector: '.console-tab *' });
+  const label = view.getByText('Awaiting Owner', {
+    selector: '.console-tab *',
+  });
   const tab = label.closest('a');
   if (tab === null) {
     throw new Error('Awaiting Owner tab link not found');
@@ -107,9 +110,7 @@ test('a tab whose list is still loading shows a placeholder badge and busy state
     expect(awaitingOwnerTab(view)).toHaveAttribute('aria-busy', 'true');
   });
   const loadingTab = awaitingOwnerTab(view);
-  expect(loadingTab.querySelector('.console-tab-badge')).toHaveTextContent(
-    '…',
-  );
+  expect(loadingTab.querySelector('.console-tab-badge')).toHaveTextContent('…');
   expect(loadingTab).not.toHaveTextContent('0');
 
   await act(async () => {
@@ -119,7 +120,7 @@ test('a tab whose list is still loading shows a placeholder badge and busy state
   await waitFor(() => {
     expect(awaitingOwnerTab(view)).not.toHaveAttribute('aria-busy');
   });
-  expect(awaitingOwnerTab(view).querySelector('.console-tab-badge')).toHaveTextContent(
-    '1',
-  );
+  expect(
+    awaitingOwnerTab(view).querySelector('.console-tab-badge'),
+  ).toHaveTextContent('1');
 });
