@@ -525,7 +525,9 @@ export class ProcessInboundMessagesUseCase {
       for (const item of aiItems) {
         if (
           unjudgedMessageIds.includes(item.message.messageId) &&
-          !deferredProcessedMessageKeys.has(inboundMessageKeyOf(item.message)) &&
+          !deferredProcessedMessageKeys.has(
+            inboundMessageKeyOf(item.message),
+          ) &&
           !(await state.isProcessed(inboundMessageKeyOf(item.message)))
         )
           unjudgedItems.push(item);
