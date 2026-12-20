@@ -313,7 +313,8 @@ const getPresentedConsoleToken = (input: {
   queryToken: string | string[] | null;
   headerToken: string | string[] | undefined;
   cookieToken: string | null;
-}): { via: ConsoleTokenSource | 'none'; token: string | null } => {
+}):
+  { via: 'none'; token: null } | { via: ConsoleTokenSource; token: string } => {
   if (typeof input.queryToken === 'string' && input.queryToken.length > 0) {
     return { via: 'query', token: input.queryToken };
   }
@@ -379,9 +380,6 @@ export const authorizeConsoleRequest = (input: {
     input.now.getTime() < input.previousAccessToken.expiresAt.getTime() &&
     isTokenValid(input.previousAccessToken.token, providedToken)
   ) {
-    if (presentedToken.via === 'none') {
-      return { outcome: 'rejected' };
-    }
     return { outcome: 'previous', via: presentedToken.via };
   }
   return { outcome: 'rejected' };
@@ -399,17 +397,27 @@ export const formatRejectedConsoleAccessTokenLog = (input: {
 export const createConsoleRejectionLogLimiter = (input: {
   intervalMs: number;
   now: () => number;
+  maxEntries: number;
 }): ((key: string) => boolean) => {
   const lastLoggedAtByKey = new Map<string, number>();
   return (key: string): boolean => {
     const currentTime = input.now();
+    const oldestLoggedAt = lastLoggedAtByKey.values().next().value;
+    if (oldestLoggedAt !== undefined && currentTime < oldestLoggedAt) {
+      lastLoggedAtByKey.clear();
+    }
     for (const [storedKey, loggedAt] of lastLoggedAtByKey) {
       if (currentTime - loggedAt >= input.intervalMs) {
         lastLoggedAtByKey.delete(storedKey);
+        continue;
       }
+      break;
     }
     const lastLoggedAt = lastLoggedAtByKey.get(key);
     if (lastLoggedAt !== undefined) {
+      return false;
+    }
+    if (lastLoggedAtByKey.size >= input.maxEntries) {
       return false;
     }
     lastLoggedAtByKey.set(key, currentTime);
@@ -420,11 +428,32 @@ export const createConsoleRejectionLogLimiter = (input: {
 const consoleRejectionLogLimiter = createConsoleRejectionLogLimiter({
   intervalMs: 60000,
   now: () => Date.now(),
+  maxEntries: 1000,
 });
+
+const redactConsoleRequestPath = (
+  pathname: string,
+  accessToken: string,
+  previousAccessToken: PreviousConsoleAccessToken | null,
+): string => {
+  const tokens = [accessToken, previousAccessToken?.token].filter(
+    (token): token is string => typeof token === 'string' && token.length > 0,
+  );
+  return pathname
+    .split('/')
+    .map((segment) =>
+      tokens.some((token) => segment.includes(token)) ||
+      /^[A-Za-z0-9_-]{20,}$/.test(segment)
+        ? ':redacted'
+        : segment,
+    )
+    .join('/');
+};
 
 const logRejectedConsoleAccessToken = (
   request: http.IncomingMessage,
   requestUrl: URL,
+  options: Pick<WebServerOptions, 'accessToken' | 'previousAccessToken'>,
   queryToken: string | null,
   headerToken: string | string[] | undefined,
   cookieToken: string | null,
@@ -435,11 +464,16 @@ const logRejectedConsoleAccessToken = (
     cookieToken,
   });
   const remoteAddress = request.socket.remoteAddress;
-  const key = `${presentedToken.tokenSha256Prefix ?? 'none'}:${requestUrl.pathname}:${remoteAddress ?? ''}`;
+  const pathname = redactConsoleRequestPath(
+    requestUrl.pathname,
+    options.accessToken,
+    options.previousAccessToken ?? null,
+  );
+  const key = `${presentedToken.tokenSha256Prefix ?? 'none'}:${pathname}:${remoteAddress ?? ''}`;
   if (!consoleRejectionLogLimiter(key)) return;
   console.info(
     formatRejectedConsoleAccessTokenLog({
-      pathname: requestUrl.pathname,
+      pathname,
       via: presentedToken.via,
       tokenSha256Prefix: presentedToken.tokenSha256Prefix,
       userAgent: request.headers['user-agent'],
@@ -2225,6 +2259,7 @@ export const handleWebRequest = async (
       logRejectedConsoleAccessToken(
         request,
         requestUrl,
+        options,
         requestUrl.searchParams.get('k'),
         request.headers[CONSOLE_TOKEN_HEADER],
         extractCookieToken(request.headers.cookie, secure),
@@ -2273,6 +2308,7 @@ export const handleWebRequest = async (
       logRejectedConsoleAccessToken(
         request,
         requestUrl,
+        options,
         requestUrl.searchParams.get('k'),
         request.headers[CONSOLE_TOKEN_HEADER],
         extractCookieToken(request.headers.cookie, secure),
@@ -2315,6 +2351,7 @@ export const handleWebRequest = async (
       logRejectedConsoleAccessToken(
         request,
         requestUrl,
+        options,
         requestUrl.searchParams.get('k'),
         request.headers[CONSOLE_TOKEN_HEADER],
         extractCookieToken(request.headers.cookie, secure),
