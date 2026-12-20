@@ -2,7 +2,6 @@ import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
-import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundThreadAnswer } from '../entities/inboundMessage/InboundThreadAnswer';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';

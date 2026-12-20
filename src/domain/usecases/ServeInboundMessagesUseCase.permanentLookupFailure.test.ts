@@ -1,4 +1,3 @@
-import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundThreadAnswer } from '../entities/inboundMessage/InboundThreadAnswer';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
