@@ -178,6 +178,22 @@ const chatSpaceRepositoryOf = (
   return new GoogleChatSpaceApi(google.chat({ version: 'v1', auth }), auth);
 };
 
+const lazyChatSpaceRepositoryOf = (
+  configFilePath: string,
+): InboundChatSpaceRepository => {
+  let loaded: InboundChatSpaceRepository | undefined;
+  return {
+    isDirectMessageSpace: async (spaceName: string): Promise<boolean> => {
+      loaded ??= chatSpaceRepositoryOf(configFilePath);
+      if (loaded === undefined)
+        throw new Error(
+          `chat space repository is not configured: the inboundMessageIngest serve section is absent, so ${spaceName} cannot be classified`,
+        );
+      return loaded.isDirectMessageSpace(spaceName);
+    },
+  };
+};
+
 export const runInboundInterimReplyTimer = async (
   options: {
     configFilePath: string;
@@ -198,10 +214,7 @@ export const runInboundInterimReplyTimer = async (
       path.join(stateDirectoryPath, 'interim-reply-pending.json'),
     ),
     threadAnswerRepository: threadAnswerRepositoryOf(stateDirectoryPath),
-    ...(() => {
-      const chatSpaceRepository = chatSpaceRepositoryOf(options.configFilePath);
-      return chatSpaceRepository === undefined ? {} : { chatSpaceRepository };
-    })(),
+    chatSpaceRepository: lazyChatSpaceRepositoryOf(options.configFilePath),
     issueStatusRepository:
       deps.issueStatusRepository ??
       issueStatusRepositoryOf(operations.projectUrl),
