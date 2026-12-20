@@ -5,6 +5,7 @@ import type { RelatedPullRequest } from '../../../domain/usecases/adapter-interf
 import {
   RELATED_PULL_REQUEST_FULL_LOOKUP_INTERVAL_MS,
   RELATED_PULL_REQUEST_SEARCH_OVERLAP_MS,
+  relatedPullRequestItemsToWarm,
   warmConsoleRelatedOpenPullRequests,
 } from './warmConsoleRelatedOpenPullRequests';
 import type {
@@ -335,5 +336,126 @@ describe('warmConsoleRelatedOpenPullRequests', () => {
 
     expect(repository.findPullRequestsUpdatedSince).not.toHaveBeenCalled();
     expect(repository.findRelatedOpenPRs).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('relatedPullRequestItemsToWarm', () => {
+  const cases = [
+    {
+      name: 'reuses files and commits for a known unchanged pull request',
+      input: {
+        relatedOpenPullRequestUrlsByIssueUrl: {
+          [issueUrl(1)]: [pullRequestUrl(7)],
+        },
+        previousBuild: {
+          [issueUrl(1)]: previous('body-1', [pullRequestUrl(7)]),
+        },
+        updatedOpenPullRequestUrls: [],
+        previousPullRequestInfoByUrl: {
+          [pullRequestUrl(7)]: { files: ['file.ts'], commits: ['commit-1'] },
+        },
+      },
+      expected: [
+        {
+          url: pullRequestUrl(7),
+          isPr: true,
+          isClosed: false,
+          unchangedFilesAndCommits: {
+            files: ['file.ts'],
+            commits: ['commit-1'],
+          },
+        },
+      ],
+    },
+    {
+      name: 'does not reuse files and commits for a new pull request',
+      input: {
+        relatedOpenPullRequestUrlsByIssueUrl: {
+          [issueUrl(1)]: [pullRequestUrl(7)],
+        },
+        previousBuild: {},
+        updatedOpenPullRequestUrls: [],
+        previousPullRequestInfoByUrl: {
+          [pullRequestUrl(7)]: { files: ['file.ts'], commits: ['commit-1'] },
+        },
+      },
+      expected: [{ url: pullRequestUrl(7), isPr: true, isClosed: false }],
+    },
+    {
+      name: 'does not reuse files and commits for an updated pull request',
+      input: {
+        relatedOpenPullRequestUrlsByIssueUrl: {
+          [issueUrl(1)]: [pullRequestUrl(7)],
+        },
+        previousBuild: {
+          [issueUrl(1)]: previous('body-1', [pullRequestUrl(7)]),
+        },
+        updatedOpenPullRequestUrls: [pullRequestUrl(7)],
+        previousPullRequestInfoByUrl: {
+          [pullRequestUrl(7)]: { files: ['file.ts'], commits: ['commit-1'] },
+        },
+      },
+      expected: [{ url: pullRequestUrl(7), isPr: true, isClosed: false }],
+    },
+    {
+      name: 'does not reuse when previous files or commits are unavailable',
+      input: {
+        relatedOpenPullRequestUrlsByIssueUrl: {
+          [issueUrl(1)]: [pullRequestUrl(7), pullRequestUrl(8)],
+        },
+        previousBuild: {
+          [issueUrl(1)]: previous('body-1', [
+            pullRequestUrl(7),
+            pullRequestUrl(8),
+          ]),
+        },
+        updatedOpenPullRequestUrls: [],
+        previousPullRequestInfoByUrl: {
+          [pullRequestUrl(7)]: { files: null, commits: ['commit-1'] },
+          [pullRequestUrl(8)]: { files: ['file.ts'], commits: undefined },
+        },
+      },
+      expected: [
+        { url: pullRequestUrl(7), isPr: true, isClosed: false },
+        { url: pullRequestUrl(8), isPr: true, isClosed: false },
+      ],
+      strict: true,
+    },
+    {
+      name: 'deduplicates pull requests related to multiple tasks and returns none when absent',
+      input: {
+        relatedOpenPullRequestUrlsByIssueUrl: {
+          [issueUrl(1)]: [pullRequestUrl(7)],
+          [issueUrl(2)]: [pullRequestUrl(7)],
+        },
+        previousBuild: {},
+        updatedOpenPullRequestUrls: [],
+        previousPullRequestInfoByUrl: {},
+      },
+      expected: [{ url: pullRequestUrl(7), isPr: true, isClosed: false }],
+    },
+    {
+      name: 'returns no items when no tasks have related pull requests',
+      input: {
+        relatedOpenPullRequestUrlsByIssueUrl: {
+          [issueUrl(1)]: [],
+          [issueUrl(2)]: undefined,
+        },
+        previousBuild: {},
+        updatedOpenPullRequestUrls: [],
+        previousPullRequestInfoByUrl: {},
+      },
+      expected: [],
+    },
+  ];
+
+  it.each(cases)('$name', ({ input, expected, strict }) => {
+    const result = relatedPullRequestItemsToWarm(input);
+
+    if (strict) {
+      expect(result).toStrictEqual(expected);
+    } else {
+      expect(result).toEqual(expected);
+    }
   });
 });
