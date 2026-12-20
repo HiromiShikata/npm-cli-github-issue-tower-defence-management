@@ -1066,6 +1066,7 @@ const createStubIssueRepository = (
       createdAt: new Date('2026-06-17T06:12:40.000Z'),
     }));
   },
+  listPullRequestReviewComments: async () => [],
   getPullRequestDetail: async (
     url: string,
   ): Promise<PullRequestDetail | null> =>

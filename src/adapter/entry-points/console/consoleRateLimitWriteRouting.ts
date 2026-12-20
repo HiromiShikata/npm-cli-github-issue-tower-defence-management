@@ -67,6 +67,7 @@ const requestedStatusNameOf = (args: unknown[]): string => {
 };
 
 type LiveIssueFields = {
+  headSha?: string | null;
   status?: string | null;
   title?: string | null;
   body?: string | null;
@@ -80,9 +81,11 @@ type LiveIssueFields = {
   projectField?: string | number | string[] | null;
 };
 
-export type ReplayField = keyof OwnerSeenIssueFields;
+export type ReplayField = Exclude<keyof OwnerSeenIssueFields, 'commentIds'>;
 
 export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
+  approvePullRequest: 'headSha',
+  mergePullRequest: 'headSha',
   updateStatus: 'status',
   updateIssueTitle: 'title',
   updateIssueBody: 'body',
@@ -181,10 +184,18 @@ export const createLiveIssueReplayGuard =
           ? 'OPEN'
           : 'CLOSED'
         : undefined;
+    const ownerSeenValue = item.ownerSeen?.[field];
     const seenValue =
-      field === 'state' && item.ownerSeen?.state === undefined
+      field === 'state' && ownerSeenValue === undefined
         ? operationSeenState
-        : item.ownerSeen?.[field];
+        : ownerSeenValue !== undefined
+          ? ownerSeenValue
+          : field === 'headSha' &&
+              (item.method === 'approvePullRequest' ||
+                item.method === 'mergePullRequest') &&
+              typeof item.args[1] === 'string'
+            ? item.args[1]
+            : undefined;
     const projectField =
       field === 'projectField' && item.ownerSeen !== undefined
         ? Object.keys(item.ownerSeen)

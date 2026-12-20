@@ -1466,9 +1466,15 @@ const handleReviewImpl = async (
     const authenticatedUser = await issueRepository.getAuthenticatedUserLogin();
     const isSelfAuthored =
       prDetail !== null && prDetail.author === authenticatedUser;
+    const runPullRequestWrite = <T>(task: () => Promise<T>): Promise<T> =>
+      typeof prDetail?.headSha === 'string'
+        ? runWithOwnerSeen({ headSha: prDetail.headSha }, task)
+        : task();
     if (!priorMerged && !isSelfAuthored) {
       try {
-        await issueRepository.approvePullRequest(prUrl);
+        await runPullRequestWrite(() =>
+          issueRepository.approvePullRequest(prUrl),
+        );
       } catch (error) {
         if (!(error instanceof Error && error.message.includes('HTTP 422'))) {
           throw error;
@@ -1476,7 +1482,11 @@ const handleReviewImpl = async (
       }
     }
     try {
-      if (!priorMerged) await issueRepository.mergePullRequest(prUrl);
+      if (!priorMerged) {
+        await runPullRequestWrite(() =>
+          issueRepository.mergePullRequest(prUrl),
+        );
+      }
     } catch (error) {
       if (
         error instanceof Error &&
@@ -4640,9 +4650,13 @@ export const handleDeleteAllComments = async (
   if (repositoryFailure !== null) {
     return repositoryFailure;
   }
-  await context
-    .resolveIssueRepository(issueUrl)
-    .deleteAllCommentsByUrl(issueUrl);
+  const issueRepository = context.resolveIssueRepository(issueUrl);
+  const comments =
+    (await issueRepository.getIssueOrPullRequestComments(issueUrl)) ?? [];
+  await runWithOwnerSeen(
+    { commentIds: comments.map((comment) => comment.id) },
+    () => issueRepository.deleteAllCommentsByUrl(issueUrl),
+  );
   return ok();
 };
 

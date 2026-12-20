@@ -16,6 +16,8 @@ import {
 } from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 export type OwnerSeenIssueFields = {
+  headSha?: string | null;
+  commentIds?: Array<number | string> | null;
   status?: string | null;
   title?: string | null;
   body?: string | null;
@@ -190,6 +192,26 @@ const projectOwnerSeenOf = (
   }
   if (method === 'setIssueAgentField') return { agentOptionId: null };
   return { dependedIssueUrls: null };
+};
+
+const argsWithOwnerSeenReplayData = (
+  method: string,
+  args: unknown[],
+  ownerSeen: OwnerSeenIssueFields | null,
+): unknown[] => {
+  if (
+    ownerSeen?.headSha !== undefined &&
+    (method === 'approvePullRequest' || method === 'mergePullRequest')
+  ) {
+    return [...args, ownerSeen.headSha];
+  }
+  if (
+    method === 'deleteAllCommentsByUrl' &&
+    ownerSeen?.commentIds !== undefined
+  ) {
+    return [args[0], ownerSeen.commentIds];
+  }
+  return args;
 };
 
 const withLegacyOwnerSeen = (
@@ -411,7 +433,9 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
           if (
             guardedField !== undefined &&
             guardedField !== 'state' &&
-            ownerSeen?.[guardedField] === undefined
+            ownerSeen?.[guardedField] === undefined &&
+            property !== 'approvePullRequest' &&
+            property !== 'mergePullRequest'
           ) {
             if (PROJECT_REPLAY_METHODS.has(property)) {
               ownerSeen = { ...ownerSeen, [guardedField]: null };
@@ -423,7 +447,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             id: randomUUID(),
             tokenKey: params.tokenKey,
             method: property,
-            args,
+            args: argsWithOwnerSeenReplayData(property, args, contextOwnerSeen),
             enqueuedAt: params.now().toISOString(),
             rateLimitResetAt:
               rateLimitResetAtOf(error) ??

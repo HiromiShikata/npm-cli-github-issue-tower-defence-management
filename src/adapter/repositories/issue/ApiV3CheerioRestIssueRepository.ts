@@ -922,7 +922,7 @@ type PullRequestDetailResponse = {
   additions: number;
   deletions: number;
   changed_files: number;
-  head: { ref: string };
+  head: { ref: string; sha: string };
   base: { ref: string };
   user: { login: string } | null;
   body: string | null;
@@ -6053,6 +6053,7 @@ export class ApiV3CheerioRestIssueRepository
       changedFiles: detailBody.changed_files,
       headRefName: detailBody.head.ref,
       baseRefName: detailBody.base.ref,
+      headSha: detailBody.head.sha,
       author: detailBody.user?.login ?? '',
       files,
     };
@@ -6303,12 +6304,19 @@ export class ApiV3CheerioRestIssueRepository
     };
   };
 
-  deleteAllCommentsByUrl = async (issueOrPrUrl: string): Promise<void> => {
+  deleteAllCommentsByUrl = async (
+    issueOrPrUrl: string,
+    commentIds?: readonly (number | string)[],
+  ): Promise<void> => {
     let deletedCommentCount = 0;
     try {
-      await this.deleteAllCommentsByUrlCountingDeletions(issueOrPrUrl, () => {
-        deletedCommentCount += 1;
-      });
+      await this.deleteAllCommentsByUrlCountingDeletions(
+        issueOrPrUrl,
+        () => {
+          deletedCommentCount += 1;
+        },
+        commentIds,
+      );
     } finally {
       if (deletedCommentCount > 0) {
         await this.markStoredIssueCommentListForRevalidation(issueOrPrUrl);
@@ -6319,9 +6327,34 @@ export class ApiV3CheerioRestIssueRepository
   private deleteAllCommentsByUrlCountingDeletions = async (
     issueOrPrUrl: string,
     onCommentDeleted: () => void,
+    commentIds?: readonly (number | string)[],
   ): Promise<void> => {
     const { owner, repo, issueNumber } = this.parseIssueUrl(issueOrPrUrl);
     const perPage = 100;
+    if (commentIds !== undefined) {
+      for (const commentId of commentIds) {
+        const deleteCommentUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/comments/${commentId}`;
+        const deleteResponse = await this.fetchWithRateLimitRetryForWrite(
+          () =>
+            fetch(deleteCommentUrl, {
+              method: 'DELETE',
+              headers: {
+                Authorization: `Bearer ${this.ghToken}`,
+                Accept: 'application/vnd.github+json',
+              },
+            }),
+          { method: 'DELETE', path: sanitizeRestPath(deleteCommentUrl) },
+        );
+        if (!deleteResponse.ok) {
+          await this.throwGitHubError(
+            `Failed to delete comment ${commentId} on ${issueOrPrUrl}`,
+            deleteResponse,
+          );
+        }
+        onCommentDeleted();
+      }
+      return;
+    }
     while (true) {
       const listCommentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}/comments?per_page=${perPage}&page=1`;
       const response = await this.fetchWithRateLimitRetry(

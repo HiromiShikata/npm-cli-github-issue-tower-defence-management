@@ -1824,6 +1824,15 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
                   dependedIssueUrls: boardIssue.dependedIssueUrls,
                 };
           }
+          if (
+            item.method === 'approvePullRequest' ||
+            item.method === 'mergePullRequest'
+          ) {
+            const pullRequest = await repository.getPullRequestDetail(tokenKey);
+            return pullRequest === null
+              ? null
+              : { headSha: pullRequest.headSha ?? null };
+          }
           const issue = await repository.getIssueByUrl(tokenKey, {
             bypassCache: true,
           });
