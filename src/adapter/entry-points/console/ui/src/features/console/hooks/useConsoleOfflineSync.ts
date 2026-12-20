@@ -35,7 +35,9 @@ export const useConsoleOfflineSync = ({
         pjcode,
         fetchFn: resolvedFetchFn,
         sinceRevision: meta?.revision ?? null,
+        knownSyncTag: meta?.syncTag ?? null,
       });
+      if ('kind' in result && result.kind === 'unchanged') return;
       if ('kind' in result && result.kind !== 'network') {
         console.warn(
           `The console sync for ${pjcode} was not stored: ${JSON.stringify(result)}`,

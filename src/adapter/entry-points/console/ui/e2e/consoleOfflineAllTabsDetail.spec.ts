@@ -273,8 +273,8 @@ const expectDetailFromDeviceStore = async (
   }
   await expect(page.getByText('Not loaded.')).toHaveCount(0);
   await expect(page.getByText(/Loading/)).toHaveCount(0);
-  await expect(page.getByText(/Stored copy · synced/)).toHaveCount(1);
-  await expect(page.getByText(/Copy from/)).toHaveCount(0);
+  await expect(page.getByText(/Copy from/)).toHaveCount(1);
+  await expect(page.getByText(/Stored copy · synced/)).toHaveCount(0);
 };
 
 test.describe('console shows every tab item detail from the device store while offline', () => {

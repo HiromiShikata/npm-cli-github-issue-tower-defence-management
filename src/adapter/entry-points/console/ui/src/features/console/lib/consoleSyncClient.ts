@@ -8,19 +8,29 @@ export type ConsoleSyncFetchError =
   | { kind: 'http'; status: number }
   | { kind: 'invalid'; reason: string };
 
+export type ConsoleSyncUnchanged = { kind: 'unchanged' };
+
 export const fetchConsoleSyncPayload = async (options: {
   baseUrl: string;
   pjcode: string;
   fetchFn: typeof fetch;
   sinceRevision?: number | null;
-}): Promise<ConsoleSyncPayload | ConsoleSyncFetchError> => {
+  knownSyncTag?: string | null;
+}): Promise<
+  ConsoleSyncPayload | ConsoleSyncFetchError | ConsoleSyncUnchanged
+> => {
   try {
     const url = `${options.baseUrl.replace(/\/$/, '')}/projects/${encodeURIComponent(options.pjcode)}/sync.json`;
-    const response = await options.fetchFn(
-      options.sinceRevision === null || options.sinceRevision === undefined
-        ? url
-        : `${url}?since=${options.sinceRevision}`,
-    );
+    const sinceUrl = `${url}?since=${options.sinceRevision}`;
+    const response = await (options.sinceRevision === null ||
+    options.sinceRevision === undefined
+      ? options.fetchFn(url)
+      : options.knownSyncTag === null || options.knownSyncTag === undefined
+        ? options.fetchFn(sinceUrl)
+        : options.fetchFn(sinceUrl, {
+            headers: { 'If-None-Match': `"${options.knownSyncTag}"` },
+          }));
+    if (response.status === 304) return { kind: 'unchanged' };
     if (
       response.ok === false ||
       (typeof response.ok !== 'boolean' &&

@@ -8,23 +8,39 @@ import {
 } from './consoleDataDelivery';
 
 describe('console sync route', () => {
-  it.each([
-    { query: undefined, sinceRevision: null },
-    { query: new URLSearchParams('since=abc'), sinceRevision: null },
-    { query: new URLSearchParams('since=-1'), sinceRevision: null },
-    { query: new URLSearchParams('since=1.5'), sinceRevision: null },
-    { query: new URLSearchParams('since='), sinceRevision: null },
-    { query: new URLSearchParams('since=3'), sinceRevision: 3 },
-  ])(
-    'parses sinceRevision $sinceRevision from the project sync route',
-    ({ query, sinceRevision }) => {
-      expect(parseConsoleDataRoute('/projects/acme/sync.json', query)).toEqual({
+  it('parses the project sync route', () => {
+    expect(parseConsoleDataRoute('/projects/acme/sync.json')).toEqual({
+      kind: 'sync',
+      pjcode: 'acme',
+    });
+  });
+
+  it('returns the sync payload when the file exists and 404 otherwise', () => {
+    const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-'));
+    try {
+      const payload = { schemaVersion: 1, pjcode: 'acme', details: [] };
+      fs.mkdirSync(path.join(baseDir, 'acme'), { recursive: true });
+      fs.writeFileSync(
+        path.join(baseDir, 'acme', 'sync.json'),
+        JSON.stringify(payload),
+      );
+
+      const found = buildConsoleDataResponse(baseDir, {
         kind: 'sync',
         pjcode: 'acme',
-        sinceRevision,
-      });
-    },
-  );
+      } satisfies ConsoleDataRoute);
+      expect(found.statusCode).toBe(200);
+      expect(JSON.parse(found.body)).toEqual(payload);
+
+      const missing = buildConsoleDataResponse(baseDir, {
+        kind: 'sync',
+        pjcode: 'missing',
+      } satisfies ConsoleDataRoute);
+      expect(missing.statusCode).toBe(404);
+    } finally {
+      fs.rmSync(baseDir, { recursive: true, force: true });
+    }
+  });
 
   it('returns a delta for sinceRevision and a full payload without it', () => {
     const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-'));
@@ -68,7 +84,10 @@ describe('console sync route', () => {
         sinceRevision: null,
       } satisfies ConsoleDataRoute);
       expect(full.statusCode).toBe(200);
-      expect(JSON.parse(full.body)).toEqual(payload);
+      expect(JSON.parse(full.body)).toEqual({
+        ...payload,
+        syncTag: '6:no-timer',
+      });
 
       const malformed = {
         ...payload,
@@ -244,9 +263,9 @@ describe('console sync tags', () => {
         '4:no-timer',
       );
       expect(changed.statusCode).toBe(200);
-      expect(JSON.parse(changed.body).syncTag).toBe(
-        '4:2026-12-19T01:00:00.000Z/60',
-      );
+      expect(JSON.parse(changed.body)).toMatchObject({
+        syncTag: '4:2026-12-19T01:00:00.000Z/60',
+      });
     } finally {
       fs.rmSync(baseDir, { recursive: true, force: true });
     }

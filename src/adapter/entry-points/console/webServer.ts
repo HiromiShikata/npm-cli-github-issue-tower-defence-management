@@ -1125,6 +1125,12 @@ const compressDataBody = (
     );
   });
 
+const knownSyncTagOf = (ifNoneMatch: string | undefined): string | null => {
+  if (ifNoneMatch === undefined) return null;
+  const candidate = stripWeakPrefix(ifNoneMatch.trim());
+  return /^".+"$/.test(candidate) ? candidate.slice(1, -1) : null;
+};
+
 const sendDataResponse = async (
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -2156,7 +2162,18 @@ const handleTokenedRequest = async (
       const dataResponse = buildConsoleDataResponse(
         options.consoleDataOutputDir,
         dataRoute,
+        knownSyncTagOf(request.headers['if-none-match']),
       );
+      if (dataResponse.statusCode === 304) {
+        response.writeHead(304, {
+          'Cache-Control': REVALIDATE_EVERY_TIME_CACHE_CONTROL,
+          ...(dataResponse.entityTag === undefined
+            ? {}
+            : { ETag: dataResponse.entityTag }),
+        });
+        response.end();
+        return;
+      }
       await sendDataResponse(
         request,
         response,

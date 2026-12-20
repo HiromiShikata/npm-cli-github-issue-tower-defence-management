@@ -19,5 +19,5 @@ export const ConsoleStoredCopyStatus = ({
     ageMinutes < 60
       ? `${ageMinutes}m ago`
       : `${Math.floor(ageMinutes / 60)}h ago`;
-  return <span>Stored copy · synced {age}</span>;
+  return <span>Copy from {age}</span>;
 };

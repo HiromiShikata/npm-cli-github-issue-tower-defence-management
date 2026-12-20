@@ -33,6 +33,7 @@ export type ConsoleSyncPayload = {
   syncedAt: string;
   revision: number;
   sinceRevision: number | null;
+  syncTag?: string;
   lists: Record<string, unknown>;
   details: readonly ConsoleSyncDetail[];
   detailProjectItemIds: string[];
@@ -68,6 +69,8 @@ export const parseConsoleSyncPayload = (
       kind: 'invalid',
       reason: 'payload revision metadata has invalid shape',
     };
+  if (json.syncTag !== undefined && typeof json.syncTag !== 'string')
+    return { kind: 'invalid', reason: 'payload sync tag has invalid shape' };
   if (
     !isRecord(json.lists) ||
     !Array.isArray(json.details) ||

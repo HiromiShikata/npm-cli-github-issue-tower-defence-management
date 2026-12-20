@@ -17,6 +17,7 @@ type StoredMetaRow = {
   itemCount: number;
   commentsCompleteCount: number;
   revision: number;
+  syncTag: string | null;
 };
 type StoredDetailRow = StoredItemDetail & { pjcode: string };
 
@@ -123,6 +124,7 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
           syncedAt: payload.syncedAt,
           ...payload.completeness,
           revision: payload.revision,
+          syncTag: payload.syncTag ?? null,
         } satisfies StoredMetaRow),
       );
       if (typeof window !== 'undefined')
@@ -188,6 +190,7 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
             itemCount: row.itemCount,
             commentsCompleteCount: row.commentsCompleteCount,
             revision: row.revision,
+            syncTag: row.syncTag ?? undefined,
           };
     },
     subscribe: (subscriber: () => void): (() => void) => {
