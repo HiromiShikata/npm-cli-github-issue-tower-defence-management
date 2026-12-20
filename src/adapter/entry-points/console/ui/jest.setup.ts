@@ -33,6 +33,13 @@ const installSyncPayloadAdapter = (): void => {
         const match = path.match(/^\/projects\/([^/]+)\/sync\.json$/);
         if (match === null) return original(...args);
         const pjcode = match[1];
+        const sinceParameter = new URL(
+          String(input),
+          window.location.origin,
+        ).searchParams.get('since');
+        const sinceRevision =
+          sinceParameter === null ? null : Number(sinceParameter);
+        const payloadRevision = sinceRevision === null ? 1 : sinceRevision + 1;
         const served = await Promise.resolve(original(...args)).catch(
           () => null,
         );
@@ -126,6 +133,7 @@ const installSyncPayloadAdapter = (): void => {
                 : [];
               return [
                 {
+                  revision: payloadRevision,
                   projectItemId: record.projectItemId,
                   url: record.url,
                   isPr: record.isPr === true,
@@ -172,6 +180,9 @@ const installSyncPayloadAdapter = (): void => {
             schemaVersion: 1,
             pjcode,
             syncedAt: newestGeneratedAt,
+            revision: payloadRevision,
+            sinceRevision,
+            detailProjectItemIds: details.map((detail) => detail.projectItemId),
             lists,
             details,
             completeness: {

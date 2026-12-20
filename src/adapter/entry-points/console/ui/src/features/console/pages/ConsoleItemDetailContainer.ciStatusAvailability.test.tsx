@@ -26,6 +26,9 @@ const seedOfflineStore = async (
     schemaVersion: 1,
     pjcode: 'acme',
     syncedAt: '2026-06-19T00:00:00.000Z',
+    revision: 1,
+    sinceRevision: null,
+    detailProjectItemIds: [issueItem.projectItemId],
     lists: {},
     details: [
       {

@@ -8,10 +8,12 @@ import {
   PullRequestStatusCache,
 } from '../console/consoleReadApi';
 
-type WarmPullRequest = Pick<Issue, 'url' | 'isPr' | 'isClosed'> &
-  Partial<Pick<Issue, 'updatedAt'>>;
-
 type FilesAndCommits = { files: unknown; commits: unknown };
+
+type WarmPullRequest = Pick<Issue, 'url' | 'isPr' | 'isClosed'> &
+  Partial<Pick<Issue, 'updatedAt'>> & {
+    unchangedFilesAndCommits?: FilesAndCommits;
+  };
 
 const filesAndCommitsByRevision = new Map<string, FilesAndCommits>();
 
@@ -35,9 +37,10 @@ export const warmConsolePullRequestInfo = async (
     try {
       const revisionKey = revisionKeyOf(pullRequest);
       let filesAndCommits =
-        revisionKey === null
+        pullRequest.unchangedFilesAndCommits ??
+        (revisionKey === null
           ? undefined
-          : filesAndCommitsByRevision.get(revisionKey);
+          : filesAndCommitsByRevision.get(revisionKey));
       if (filesAndCommits === undefined) {
         const [files, commits] = await Promise.all([
           handlePrFiles(repository, pullRequest.url),

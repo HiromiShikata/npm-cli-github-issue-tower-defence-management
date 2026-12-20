@@ -46,9 +46,10 @@ export type ConsoleListsWriterParams = {
     }
   >;
   relatedOpenPullRequestUrlsByIssueUrl?: Record<string, readonly string[]>;
+  relatedPullRequestLookupFailedCount?: number;
 };
 
-const readPreviousPullRequestInfo = (
+export const readPreviousPullRequestInfo = (
   syncPath: string,
 ): Record<string, ConsoleSyncPullRequestInfo> => {
   try {
@@ -292,6 +293,9 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     },
     previousRevision,
     previousDetails: previousSync.details,
+    revisionFloor: nowMs,
+    relatedPullRequestLookupFailedCount:
+      params.relatedPullRequestLookupFailedCount ?? 0,
   });
   writeJsonAtomic(syncPath, payload);
   writeJsonAtomic(

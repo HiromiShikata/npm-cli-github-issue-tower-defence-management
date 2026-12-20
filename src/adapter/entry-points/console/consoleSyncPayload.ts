@@ -39,7 +39,11 @@ export type ConsoleSyncPayload = {
   lists: Record<string, unknown>;
   details: ConsoleSyncDetail[];
   detailProjectItemIds: string[];
-  completeness: { itemCount: number; commentsCompleteCount: number };
+  completeness: {
+    itemCount: number;
+    commentsCompleteCount: number;
+    relatedPullRequestLookupFailedCount: number;
+  };
 };
 
 type ConsoleSyncIssue = Pick<Issue, 'url' | 'isPr' | 'body'> & {
@@ -69,7 +73,9 @@ export type BuildConsoleSyncPayloadInput = {
   commentsByUrl: Record<string, ConsoleSyncCommentRecord | undefined>;
   pullRequestInfoByUrl?: Record<string, ConsoleSyncPullRequestInfo | undefined>;
   previousRevision?: number | null;
+  revisionFloor?: number;
   previousDetails?: readonly ConsoleSyncDetail[];
+  relatedPullRequestLookupFailedCount?: number;
   issueRepository?: {
     getIssueOrPullRequestComments?: (
       url: string,
@@ -210,7 +216,10 @@ export function buildConsoleSyncPayload(
   }
   const issues = issueMapOf(input.issues);
   const itemReferences = listItems(input.lists);
-  const revision = (input.previousRevision ?? 0) + 1;
+  const revision = Math.max(
+    (input.previousRevision ?? 0) + 1,
+    input.revisionFloor ?? 0,
+  );
   const previousDetailsById = new Map(
     (input.previousDetails ?? []).map((detail) => [
       detail.projectItemId,
@@ -295,6 +304,8 @@ export function buildConsoleSyncPayload(
       itemCount: seen.size,
       commentsCompleteCount: details.filter((detail) => detail.commentsComplete)
         .length,
+      relatedPullRequestLookupFailedCount:
+        input.relatedPullRequestLookupFailedCount ?? 0,
     },
   };
 }

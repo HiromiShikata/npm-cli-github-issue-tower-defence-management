@@ -22,6 +22,9 @@ const storeStoriesList = async (
     schemaVersion: 1,
     pjcode,
     syncedAt: '2026-12-19T00:00:00.000Z',
+    revision: 1,
+    sinceRevision: null,
+    detailProjectItemIds: [],
     lists: Object.fromEntries(
       CONSOLE_TABS.map((tab) => [
         tab.name,

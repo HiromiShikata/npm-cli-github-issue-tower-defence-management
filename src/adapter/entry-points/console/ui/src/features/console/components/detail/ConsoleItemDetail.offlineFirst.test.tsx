@@ -59,7 +59,7 @@ describe('ConsoleItemDetail offline-first stored copy rendering', () => {
     const { getByText, queryByText } = render(
       createElement(ConsoleItemDetail, props),
     );
-    expect(getByText('Copy from 1h ago')).toBeVisible();
+    expect(getByText('Stored copy · synced 1h ago')).toBeVisible();
     expect(getByText(/comments.*incomplete/i)).toBeVisible();
     expect(queryByText('No comments.')).toBeNull();
   });

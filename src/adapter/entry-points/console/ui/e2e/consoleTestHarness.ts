@@ -1205,6 +1205,7 @@ const createStubIssueRepository = (
     url === CONSOLE_E2E_INLINE_COMMENT_ISSUE_URL
       ? [inlineCommentRelatedPullRequest]
       : [],
+  findPullRequestsUpdatedSince: async () => [],
   findRelatedOpenPrUrls: async (): Promise<Map<string, string[]>> => new Map(),
   getOpenPullRequest: async (
     url: string,

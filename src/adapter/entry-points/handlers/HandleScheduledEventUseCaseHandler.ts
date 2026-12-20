@@ -77,11 +77,19 @@ import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositori
 import { resolveCacheDirectory } from './OauthTokenSelectHandler';
 import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
 import { warmConsolePullRequestInfo } from './warmConsolePullRequestInfo';
-import { readPreviousSync } from './consoleListsWriter';
 import {
-  newRelatedPullRequestUrlsToWarm,
+  readPreviousPullRequestInfo,
+  readPreviousSync,
+} from './consoleListsWriter';
+import {
+  relatedPullRequestItemsToWarm,
   warmConsoleRelatedOpenPullRequests,
 } from './warmConsoleRelatedOpenPullRequests';
+import {
+  readRelatedPullRequestBuildState,
+  RELATED_PULL_REQUEST_BUILD_STATE_FILE_NAME,
+  writeRelatedPullRequestBuildState,
+} from './relatedPullRequestBuildStateFile';
 export { warmConsoleIssueComments } from './warmConsoleIssueComments';
 import { warmConsoleIssueComments } from './warmConsoleIssueComments';
 import {
@@ -738,20 +746,38 @@ export class HandleScheduledEventUseCaseHandler {
           detail.url,
           {
             body: detail.body,
+            commentCount: detail.commentCount,
+            lastCommentId: detail.lastCommentId,
             relatedOpenPullRequestUrls: detail.relatedOpenPullRequestUrls ?? [],
           },
         ]),
       );
-      const relatedOpenPullRequestUrlsByIssueUrl =
-        await warmConsoleRelatedOpenPullRequests(
-          issues,
-          issueRepository,
-          previousRelatedPullRequestRecords,
-        );
-      const relatedPullRequestItems = newRelatedPullRequestUrlsToWarm(
-        relatedOpenPullRequestUrlsByIssueUrl,
-        previousRelatedPullRequestRecords,
-      ).map((url) => ({ url, isPr: true, isClosed: false }));
+      const buildStateFilePath =
+        consoleDataOutputDir === null
+          ? null
+          : path.join(
+              consoleDataOutputDir,
+              input.projectName,
+              RELATED_PULL_REQUEST_BUILD_STATE_FILE_NAME,
+            );
+      const related = await warmConsoleRelatedOpenPullRequests({
+        issues,
+        repository: issueRepository,
+        previousBuild: previousRelatedPullRequestRecords,
+        previousState:
+          buildStateFilePath === null
+            ? null
+            : readRelatedPullRequestBuildState(buildStateFilePath),
+        now: new Date(),
+      });
+      const relatedPullRequestItems = relatedPullRequestItemsToWarm({
+        relatedOpenPullRequestUrlsByIssueUrl:
+          related.relatedOpenPullRequestUrlsByIssueUrl,
+        previousBuild: previousRelatedPullRequestRecords,
+        updatedOpenPullRequestUrls: related.updatedOpenPullRequestUrls,
+        previousPullRequestInfoByUrl:
+          syncPath === '' ? {} : readPreviousPullRequestInfo(syncPath),
+      });
       try {
         const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(
           project.id,
@@ -777,7 +803,10 @@ export class HandleScheduledEventUseCaseHandler {
           urlOfStoryView: consoleListsSettings.urlOfStoryView,
           defaultTaskNameWithOwner:
             consoleListsSettings.defaultTaskNameWithOwner,
-          relatedOpenPullRequestUrlsByIssueUrl,
+          relatedOpenPullRequestUrlsByIssueUrl:
+            related.relatedOpenPullRequestUrlsByIssueUrl,
+          relatedPullRequestLookupFailedCount:
+            related.lookupFailedIssueUrls.length,
           commentsByUrl: await warmConsoleIssueComments(
             issues,
             issueRepository,
@@ -787,6 +816,11 @@ export class HandleScheduledEventUseCaseHandler {
             issueRepository,
           ),
         });
+        if (buildStateFilePath !== null)
+          writeRelatedPullRequestBuildState(
+            buildStateFilePath,
+            related.buildState,
+          );
       } catch (error) {
         console.error(
           `Failed to write console lists: ${

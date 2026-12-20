@@ -36,7 +36,11 @@ export type ConsoleSyncPayload = {
   lists: Record<string, unknown>;
   details: readonly ConsoleSyncDetail[];
   detailProjectItemIds: string[];
-  completeness: { itemCount: number; commentsCompleteCount: number };
+  completeness: {
+    itemCount: number;
+    commentsCompleteCount: number;
+    relatedPullRequestLookupFailedCount?: number;
+  };
 };
 
 export type ConsoleSyncParseError = { kind: 'invalid'; reason: string };

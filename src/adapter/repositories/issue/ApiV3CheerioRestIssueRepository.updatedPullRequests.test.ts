@@ -32,6 +32,13 @@ const createRepository = (): ApiV3CheerioRestIssueRepository => {
   );
 };
 
+const requestUrlOf = (input: Parameters<typeof fetch>[0]): string =>
+  typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.href
+      : input.url;
+
 describe('ApiV3CheerioRestIssueRepository.findPullRequestsUpdatedSince', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -90,7 +97,7 @@ describe('ApiV3CheerioRestIssueRepository.findPullRequestsUpdatedSince', () => {
         body: null,
       },
     ]);
-    const requestUrl = String(fetchSpy.mock.calls[0][0]);
+    const requestUrl = requestUrlOf(fetchSpy.mock.calls[0][0]);
     expect(requestUrl).toContain('is%3Apr');
     expect(requestUrl).toContain('updated%3A%3E%3D2026-12-20T12%3A34%3A56Z');
     expect(requestUrl).toContain('user%3Aowner');
@@ -103,7 +110,7 @@ describe('ApiV3CheerioRestIssueRepository.findPullRequestsUpdatedSince', () => {
     const fetchSpy = jest
       .spyOn(global, 'fetch')
       .mockImplementation(async (input) => {
-        const requestUrl = String(input);
+        const requestUrl = requestUrlOf(input);
         const page = new URL(requestUrl).searchParams.get('page');
         const items = Array.from(
           { length: page === '1' ? 100 : 1 },
