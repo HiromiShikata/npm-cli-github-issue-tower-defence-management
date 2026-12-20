@@ -4,6 +4,7 @@ import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscr
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import { gzipSync } from 'node:zlib';
 import {
   ProcessInboundMessagesUseCase,
   type InboundMessageOutcome,
@@ -69,6 +70,77 @@ const dmarcMessage = (
     parts: attachment ? [attachment] : [],
   },
 });
+
+const crc32 = (bytes: Buffer) => {
+  let checksum = 0xffffffff;
+  for (const byte of bytes) {
+    checksum ^= byte;
+    for (let bit = 0; bit < 8; bit += 1)
+      checksum = (checksum >>> 1) ^ (checksum & 1 ? 0xedb88320 : 0);
+  }
+  return (checksum ^ 0xffffffff) >>> 0;
+};
+
+const zipAttachment = (filename: string, bytes: Buffer) => {
+  const filenameBytes = Buffer.from(filename);
+  const checksum = crc32(bytes);
+  const localHeader = Buffer.alloc(30 + filenameBytes.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(0, 6);
+  localHeader.writeUInt16LE(0, 8);
+  localHeader.writeUInt16LE(0, 10);
+  localHeader.writeUInt16LE(0, 12);
+  localHeader.writeUInt32LE(checksum, 14);
+  localHeader.writeUInt32LE(bytes.length, 18);
+  localHeader.writeUInt32LE(bytes.length, 22);
+  localHeader.writeUInt16LE(filenameBytes.length, 26);
+  filenameBytes.copy(localHeader, 30);
+  const centralDirectory = Buffer.alloc(46 + filenameBytes.length);
+  centralDirectory.writeUInt32LE(0x02014b50, 0);
+  centralDirectory.writeUInt16LE(20, 4);
+  centralDirectory.writeUInt16LE(20, 6);
+  centralDirectory.writeUInt16LE(0, 8);
+  centralDirectory.writeUInt16LE(0, 10);
+  centralDirectory.writeUInt16LE(0, 12);
+  centralDirectory.writeUInt16LE(0, 14);
+  centralDirectory.writeUInt32LE(checksum, 16);
+  centralDirectory.writeUInt32LE(bytes.length, 20);
+  centralDirectory.writeUInt32LE(bytes.length, 24);
+  centralDirectory.writeUInt16LE(filenameBytes.length, 28);
+  filenameBytes.copy(centralDirectory, 46);
+  const endOfCentralDirectory = Buffer.alloc(22);
+  endOfCentralDirectory.writeUInt32LE(0x06054b50, 0);
+  endOfCentralDirectory.writeUInt16LE(1, 8);
+  endOfCentralDirectory.writeUInt16LE(1, 10);
+  endOfCentralDirectory.writeUInt32LE(centralDirectory.length, 12);
+  endOfCentralDirectory.writeUInt32LE(localHeader.length + bytes.length, 16);
+  return Buffer.concat([
+    localHeader,
+    bytes,
+    centralDirectory,
+    endOfCentralDirectory,
+  ]);
+};
+
+const topLevelDmarcMessage = (
+  id: string,
+  filename: string | undefined,
+  mimeType: string,
+  attachmentId: string | undefined,
+): GmailMessageResource => {
+  const baseMessage = dmarcMessage(id, null);
+  return {
+    ...baseMessage,
+    payload: {
+      ...baseMessage.payload,
+      mimeType,
+      ...(filename ? { filename } : {}),
+      body: attachmentId ? { attachmentId } : baseMessage.payload.body,
+      parts: [],
+    },
+  };
+};
 
 const consumedCodeConfig = (waitMinutes = 5): InboundServeConfig => ({
   ...config,
@@ -379,6 +451,126 @@ describe('ServeInboundMessagesUseCase', () => {
       expect.stringContaining('dmarcAggregateAllPass'),
     );
   });
+
+  it.each([
+    {
+      filename: 'foo.zip',
+      mimeType: 'application/zip',
+      attachment: zipAttachment(
+        'aggregate.xml',
+        Buffer.from(dmarcXml('pass', 'fail')),
+      ),
+    },
+    {
+      filename: 'aggregate.xml',
+      mimeType: 'application/xml',
+      attachment: Buffer.from(dmarcXml('pass', 'fail')),
+    },
+    {
+      filename: 'aggregate.xml.gz',
+      mimeType: 'application/gzip',
+      attachment: gzipSync(Buffer.from(dmarcXml('pass', 'fail'))),
+    },
+  ])(
+    'skips an all-pass DMARC report in a top-level $filename payload',
+    async ({ filename, mimeType, attachment }) => {
+      const { deps, processMessages, logs, labels } = dependencies({
+        config: dmarcConfig(true),
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          listHistoryMessageIds: jest.fn().mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['dmarc-top-level-pass'],
+          }),
+          getMessage: jest.fn().mockResolvedValue(
+            topLevelDmarcMessage(
+              'dmarc-top-level-pass',
+              filename,
+              mimeType,
+              'attachment-top-level-pass',
+            ),
+          ),
+          getAttachment: jest.fn().mockResolvedValue(attachment),
+          ensureLabelIds: jest
+            .fn()
+            .mockResolvedValue({ 'no-action': 'no-action-id' }),
+          addLabel: jest.fn(async (_messageId: string, labelId: string) => {
+            labels.push(labelId);
+          }),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
+
+      expect(deps.gmailApi.getAttachment).toHaveBeenCalledWith(
+        'dmarc-top-level-pass',
+        'attachment-top-level-pass',
+      );
+      expect(processMessages.execute).not.toHaveBeenCalled();
+      expect(labels).toEqual(['no-action-id']);
+      expect(logs).toContainEqual(
+        expect.stringContaining('dmarcAggregateAllPass'),
+      );
+    },
+  );
+
+  it.each([
+    {
+      name: 'a zip-named payload without an attachment id',
+      message: topLevelDmarcMessage(
+        'dmarc-top-level-missing',
+        'aggregate.zip',
+        'application/zip',
+        undefined,
+      ),
+      expectedReason: 'attachmentMissing',
+      expectedFetches: 0,
+    },
+    {
+      name: 'a plain top-level payload without a filename',
+      message: topLevelDmarcMessage(
+        'dmarc-top-level-plain',
+        undefined,
+        'text/plain',
+        undefined,
+      ),
+      expectedReason: undefined,
+      expectedFetches: 0,
+    },
+  ])(
+    'triages $name without treating it as a fetched DMARC attachment',
+    async ({ message, expectedReason, expectedFetches }) => {
+      const { deps, processMessages, logs } = dependencies({
+        config: dmarcConfig(true),
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          listHistoryMessageIds: jest.fn().mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [message.id],
+          }),
+          getMessage: jest.fn().mockResolvedValue(message),
+          getAttachment: jest.fn().mockResolvedValue(Buffer.from('unused')),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
+
+      expect(processMessages.execute).toHaveBeenCalledTimes(1);
+      expect(deps.gmailApi.getAttachment).toHaveBeenCalledTimes(
+        expectedFetches,
+      );
+      if (expectedReason)
+        expect(logs.join('\n')).toContain(expectedReason);
+    },
+  );
 
   it('triages a DMARC aggregate report that has a record failing both checks', async () => {
     const { deps, processMessages } = dependencies({
