@@ -21,6 +21,10 @@ import {
   forgetInFlightConsoleListRequests,
   listSyncInFlight,
 } from '../lib/consoleInFlightRequests';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from '../lib/consoleRequestPriorityGate';
 import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
@@ -274,6 +278,28 @@ const fetchDetailPage = (
     signal,
   );
 
+/**
+ * Holds a visible-priority background slot while a list request is in flight, so item
+ * detail prefetch waits for it (the speculative tier yields to any visible slot).
+ */
+const acquireListRequestSlot = (
+  gate: ConsoleRequestPriorityGate,
+): Promise<() => void> =>
+  new Promise<() => void>((resolve) => {
+    const takeSlot = (): (() => void) =>
+      gate.tryStartBackground('visible') ?? (() => undefined);
+    if (!gate.isForegroundPending()) {
+      resolve(takeSlot());
+      return;
+    }
+    const stopListening = gate.onBackgroundMayStart(() => {
+      if (gate.isForegroundPending()) return;
+      const slot = takeSlot();
+      stopListening();
+      resolve(slot);
+    }, 'visible');
+  });
+
 /** One list sync per project at a time; every caller shares its result. */
 const refreshProjectListsOnce = (
   pjcode: string,
@@ -284,15 +310,22 @@ const refreshProjectListsOnce = (
   const previous = existing ?? Promise.resolve(undefined);
   const started = previous
     .catch(() => undefined)
-    .then(() =>
-      syncConsoleProjectLists({
-        pjcode,
-        readStored: readStoredConsoleLists,
-        writeStored: writeStoredConsoleLists,
-        fetchLists: fetchListsResponse,
-        signal: new AbortController().signal,
-      }),
-    )
+    .then(async () => {
+      const releaseListRequestSlot = await acquireListRequestSlot(
+        sharedConsoleRequestPriorityGate,
+      );
+      try {
+        return await syncConsoleProjectLists({
+          pjcode,
+          readStored: readStoredConsoleLists,
+          writeStored: writeStoredConsoleLists,
+          fetchLists: fetchListsResponse,
+          signal: new AbortController().signal,
+        });
+      } finally {
+        releaseListRequestSlot();
+      }
+    })
     .finally(() => {
       if (listSyncInFlight.get(pjcode) === started) {
         listSyncInFlight.delete(pjcode);

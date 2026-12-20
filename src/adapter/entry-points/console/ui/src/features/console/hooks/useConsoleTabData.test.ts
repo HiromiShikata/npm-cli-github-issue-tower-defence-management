@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   readStoredConsoleLists,
   writeStoredConsoleLists,
@@ -189,6 +190,38 @@ describe('useConsoleTabData device copy and delta sync', () => {
     await act(async () => {
       (release as (() => void) | null)?.();
     });
+  });
+
+  it('holds back speculative background work while a list request is in flight', async () => {
+    let release: (() => void) | null = null;
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/lists')) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return {
+          ok: true,
+          status: 200,
+          json: async () => fullPrsResponse(20, 'Title'),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+
+    renderHook(() => useConsoleTabData('acme'));
+    await waitFor(() => expect(release).not.toBeNull());
+    const speculativeSlotWhileListInFlight =
+      sharedConsoleRequestPriorityGate.tryStartBackground();
+    await act(async () => {
+      (release as (() => void) | null)?.();
+    });
+    await waitFor(() => {
+      const visibleSlot =
+        sharedConsoleRequestPriorityGate.tryStartBackground('visible');
+      expect(visibleSlot).not.toBeNull();
+      visibleSlot?.();
+    });
+    expect(speculativeSlotWhileListInFlight).toBeNull();
   });
 
   it('reports the error when offline and no device copy exists', async () => {
