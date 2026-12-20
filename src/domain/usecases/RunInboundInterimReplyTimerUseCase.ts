@@ -51,7 +51,16 @@ const isPermanentChatSpaceLookupError = (
   'retryable' in error &&
   'status' in error &&
   (typeof error.status === 'number' || error.status === null) &&
-  (error.retryable === false || error.status === 401 || error.status === 403);
+  error.retryable === false;
+
+const isChatSpaceLookupError = (
+  error: unknown,
+): error is InboundChatSpaceLookupError =>
+  error instanceof Error &&
+  'spaceName' in error &&
+  typeof error.spaceName === 'string' &&
+  'status' in error &&
+  (typeof error.status === 'number' || error.status === null);
 
 export class RunInboundInterimReplyTimerUseCase {
   constructor(
@@ -186,6 +195,16 @@ export class RunInboundInterimReplyTimerUseCase {
           });
         }
       } catch (error) {
+        if (isChatSpaceLookupError(error)) {
+          this.dependencies.errorSink?.(
+            new Error(
+              `Chat space lookup failed for ${error.spaceName} with status ${error.status}`,
+              { cause: error },
+            ),
+          );
+        } else {
+          this.dependencies.errorSink?.(error);
+        }
         result.failed.push({
           issueUrl: entry.issueUrl,
           threadKey: entry.threadKey,

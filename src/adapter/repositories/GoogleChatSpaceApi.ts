@@ -20,13 +20,36 @@ const statusOf = (error: unknown): number | null => {
     : null;
 };
 
-const retryableOf = (status: number | null): boolean =>
-  status === null ||
-  status === 401 ||
-  status === 403 ||
-  status === 408 ||
-  status === 429 ||
-  status >= 500;
+const transientNetworkErrorCodes = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EPIPE',
+]);
+
+const isTransientNoStatusError = (error: unknown): boolean => {
+  if (typeof error !== 'object' || error === null) return false;
+  const code =
+    'code' in error && typeof error.code === 'string' ? error.code : null;
+  const name =
+    'name' in error && typeof error.name === 'string' ? error.name : null;
+  return (
+    (code !== null && transientNetworkErrorCodes.has(code)) ||
+    name === 'AbortError' ||
+    name === 'TimeoutError'
+  );
+};
+
+const retryableOf = (error: unknown, status: number | null): boolean =>
+  status === null
+    ? isTransientNoStatusError(error)
+    : status === 401 ||
+      status === 403 ||
+      status === 408 ||
+      status === 429 ||
+      status >= 500;
 
 export class GoogleChatSpaceApi implements InboundChatSpaceRepository {
   private readonly directMessageByName = new Map<string, boolean>();
@@ -48,7 +71,7 @@ export class GoogleChatSpaceApi implements InboundChatSpaceRepository {
       throw new InboundChatSpaceLookupError(
         spaceName,
         status,
-        retryableOf(status),
+        retryableOf(error, status),
         `Chat spaces.get failed for ${spaceName} with status ${status ?? 'unknown'}: ${reason}`,
         { cause: error },
       );
