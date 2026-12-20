@@ -97,10 +97,15 @@ const createHarness = (error: ChatLookupError) => {
 };
 
 describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () => {
-  it.each([400, 404])(
+  it.each([
+    [400, false],
+    [404, false],
+    [401, true],
+    [403, true],
+  ])(
     'logs HTTP %s, treats the lookup as unanswered, and posts the due notice',
-    async (status) => {
-      const h = createHarness(new ChatLookupError(status, false));
+    async (status, retryable) => {
+      const h = createHarness(new ChatLookupError(status, retryable));
       const result = await h.execute();
 
       expect(h.logged.join('\n')).toEqual(
@@ -121,14 +126,17 @@ describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () =
     },
   );
 
-  it('keeps a retryable lookup failure pending', async () => {
-    const h = createHarness(new ChatLookupError(503, true));
-    const result = await h.execute();
+  it.each([408, 429, 500, 502, 503])(
+    'keeps HTTP %s lookup failure pending',
+    async (status) => {
+      const h = createHarness(new ChatLookupError(status, true));
+      const result = await h.execute();
 
-    expect(result.failed).toEqual([
-      { issueUrl, threadKey: dueEntry.threadKey, reason: 'HTTP 503' },
-    ]);
-    expect(h.commentOnTask).not.toHaveBeenCalled();
-    expect(h.pending()).toEqual([dueEntry]);
-  });
+      expect(result.failed).toEqual([
+        { issueUrl, threadKey: dueEntry.threadKey, reason: `HTTP ${status}` },
+      ]);
+      expect(h.commentOnTask).not.toHaveBeenCalled();
+      expect(h.pending()).toEqual([dueEntry]);
+    },
+  );
 });

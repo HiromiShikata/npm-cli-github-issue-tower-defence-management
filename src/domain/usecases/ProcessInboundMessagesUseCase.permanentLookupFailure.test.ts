@@ -113,6 +113,84 @@ const createHarness = (
 };
 
 describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
+  it('does not mark a deferred message processed when the batch remains unjudged', async () => {
+    const processed = new Set<string>();
+    const triage = jest.fn(async () => ({
+      rawText: '{"judgements":[]}',
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const ordinaryMessage: InboundMessage = {
+      messageId: 'ordinary-message',
+      channel: 'gmail',
+      conversationId: 'ordinary-thread',
+      senderAddress: 'ordinary@example.invalid',
+      senderDisplayName: null,
+      sentAtIso: '2026-12-18T10:00:00Z',
+      subject: 'ordinary',
+      body: 'ordinary message',
+      labelIds: [],
+      isSentByMailbox: false,
+    };
+    const deferredMessage = chatMessage(
+      'deferred-message',
+      'spaces/placeholder-deferred',
+    );
+    const useCase = new ProcessInboundMessagesUseCase({
+      triageRepository: { runTriage: triage },
+      taskRepository: {
+        searchOpenTasksMentioning: jest.fn(async () => []),
+        searchOpenTasksRecordingConversation: jest.fn(async () => []),
+        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+        commentOnTask: jest.fn(async () => undefined),
+        createTask: jest.fn(async () => ({
+          issueUrl: 'https://placeholder.invalid/tasks/1',
+          title: 'placeholder',
+        })),
+      },
+      processedStateRepository: {
+        isProcessed: async (key) => processed.has(key),
+        markProcessed: async (keys) =>
+          keys.forEach((key) => processed.add(key)),
+      },
+      threadAnswerRepository: {
+        readAnswers: async () => [],
+        recordAnswer: jest.fn(async () => undefined),
+      },
+      chatSpaceRepository: {
+        isDirectMessageSpace: async () => {
+          throw new ChatLookupError(403, true);
+        },
+      },
+    });
+
+    const result = await useCase.execute({
+      project,
+      triageModel: 'placeholder-model',
+      criteriaText: 'placeholder criteria',
+      messages: [deferredMessage, ordinaryMessage],
+      reserveNewTask: () => true,
+      ownerSenderIds: ['users/placeholder-owner'],
+    });
+
+    expect(result.outcomes).toEqual(
+      expect.arrayContaining([
+        {
+          messageKey: 'chat:deferred-message',
+          outcome: 'unjudged',
+          reason: 'triage returned no judgement for this message',
+        },
+        {
+          messageKey: 'gmail:ordinary-message',
+          outcome: 'unjudged',
+          reason: 'triage returned no judgement for this message',
+        },
+      ]),
+    );
+    expect(processed.has('chat:deferred-message')).toBe(false);
+    expect(processed.has('gmail:ordinary-message')).toBe(false);
+  });
+
   it.each([401, 403])(
     'records the thread answer, marks the message processed, logs HTTP %s, and succeeds',
     async (status) => {
