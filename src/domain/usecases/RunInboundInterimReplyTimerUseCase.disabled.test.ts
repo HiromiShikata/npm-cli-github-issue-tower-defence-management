@@ -42,7 +42,12 @@ describe('RunInboundInterimReplyTimerUseCase without the configured comment temp
       taskRepository: { commentOnTask },
       dueCommentTemplate: null,
     }).execute({ nowIso: '2026-12-18T14:00:00Z', dryRun: false });
-    expect(result).toEqual({ removed: [], retained: [], failed: [] });
+    expect(result).toEqual({
+      woken: [],
+      removed: [],
+      retained: [],
+      failed: [],
+    });
     expect(readPending).not.toHaveBeenCalled();
     expect(readIssueStatus).not.toHaveBeenCalled();
     expect(commentOnTask).not.toHaveBeenCalled();

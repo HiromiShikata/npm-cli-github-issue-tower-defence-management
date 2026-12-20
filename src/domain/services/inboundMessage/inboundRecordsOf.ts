@@ -76,22 +76,41 @@ export const inboundTriageRecordsOf = (input: {
 };
 export const inboundWakePendingOf = (input: {
   outcomes: InboundMessageOutcome[];
+  messages?: InboundMessage[];
   recordedAtIso: string;
-}): InboundWakePending[] =>
-  input.outcomes.flatMap((outcome) => {
+}): InboundWakePending[] => {
+  const messages = new Map(
+    (input.messages ?? []).map((message) => [
+      inboundMessageKeyOf(message),
+      message,
+    ]),
+  );
+  return input.outcomes.flatMap((outcome): InboundWakePending[] => {
+    const message = messages.get(outcome.messageKey);
+    const messageSource = message
+      ? { channel: message.channel, messageId: message.messageId }
+      : undefined;
     if (
       outcome.outcome === 'actionOnExistingTask' ||
       outcome.outcome === 'threadMatchedWoken'
     )
       return [
-        { issueUrl: outcome.issueUrl, recordedAtIso: input.recordedAtIso },
+        {
+          issueUrl: outcome.issueUrl,
+          recordedAtIso: input.recordedAtIso,
+          reason: outcome.outcome,
+          ...(messageSource === undefined ? {} : { messageSource }),
+        },
       ];
     if (outcome.outcome === 'ownerReplyTaskRouted')
       return [
         {
           issueUrl: outcome.ownerReplyIssueUrl,
           recordedAtIso: input.recordedAtIso,
+          reason: 'ownerReplyTaskRouted',
+          ...(messageSource === undefined ? {} : { messageSource }),
         },
       ];
     return [];
   });
+};

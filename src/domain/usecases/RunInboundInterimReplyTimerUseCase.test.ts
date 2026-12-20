@@ -1,3 +1,4 @@
+import type { InboundMessageSource } from '../entities/inboundMessage/InboundTriageRecord';
 import type { InboundInterimReplyPending } from '../entities/inboundMessage/InboundInterimReply';
 import type { InboundIssueStatusSnapshot } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundInterimReplyStateRepository } from './adapter-interfaces/InboundInterimReplyStateRepository';
@@ -205,6 +206,20 @@ describe('RunInboundInterimReplyTimerUseCase decision per status', () => {
         expect(h.commentOnTask).not.toHaveBeenCalled();
         expect(h.log).toEqual([`read:${url}`]);
       }
+      if (expectedRemovalReason === 'noticePosted') {
+        expect(result.woken).toEqual([
+          {
+            issueUrl: url,
+            threadKey: 'T1',
+            previousStatus: 'Awaiting Owner',
+            reason: 'interimReplyTimer',
+            messageSource: null,
+            recordedAtIso: '2026-12-18T10:00:00Z',
+          },
+        ]);
+      } else {
+        expect(result.woken).toEqual([]);
+      }
       expect(result.removed).toEqual(
         expectedRemovalReason === null
           ? []
@@ -276,7 +291,12 @@ describe('RunInboundInterimReplyTimerUseCase due time and untouched entries', ()
       statuses: { [url]: awaitingOwner },
     });
     const result = await h.useCase.execute({ nowIso, dryRun: false });
-    expect(result).toEqual({ removed: [], retained: [], failed: [] });
+    expect(result).toEqual({
+      woken: [],
+      removed: [],
+      retained: [],
+      failed: [],
+    });
     expect(h.issueStatusRepository.readIssueStatus).not.toHaveBeenCalled();
     expect(h.state()).toEqual([notDue]);
     expect(h.removals).toEqual([]);
@@ -410,6 +430,36 @@ describe('RunInboundInterimReplyTimerUseCase failure isolation', () => {
   });
 });
 
+it('reports the reservation message source when waking an issue', async () => {
+  const url = 'https://github.com/o/r/issues/12';
+  const sourceEntry: InboundInterimReplyPending = {
+    ...dueEntry(url),
+    messageSource: {
+      channel: 'gmail',
+      messageId: 'm-1',
+    } satisfies InboundMessageSource,
+  };
+  const h = harness({
+    pending: [sourceEntry],
+    answers: [],
+    statuses: { [url]: awaitingOwner },
+  });
+  const result = await h.useCase.execute({ nowIso, dryRun: false });
+  expect(result.woken).toEqual([
+    {
+      issueUrl: url,
+      threadKey: 'T1',
+      previousStatus: 'Awaiting Owner',
+      reason: 'interimReplyTimer',
+      messageSource: {
+        channel: 'gmail',
+        messageId: 'm-1',
+      } satisfies InboundMessageSource,
+      recordedAtIso: '2026-12-18T10:00:00Z',
+    },
+  ]);
+});
+
 describe('RunInboundInterimReplyTimerUseCase dry run', () => {
   const url = 'https://github.com/o/r/issues/12';
   it('reports the planned notice without any GitHub write or state write', async () => {
@@ -421,6 +471,16 @@ describe('RunInboundInterimReplyTimerUseCase dry run', () => {
     const result = await h.useCase.execute({ nowIso, dryRun: true });
     expect(result.removed).toEqual([
       { issueUrl: url, threadKey: 'T1', reason: 'noticePosted' },
+    ]);
+    expect(result.woken).toEqual([
+      {
+        issueUrl: url,
+        threadKey: 'T1',
+        previousStatus: 'Awaiting Owner',
+        reason: 'interimReplyTimer',
+        messageSource: null,
+        recordedAtIso: '2026-12-18T10:00:00Z',
+      },
     ]);
     expect(h.commentOnTask).not.toHaveBeenCalled();
     expect(h.issueStatusRepository.updateIssueStatus).not.toHaveBeenCalled();

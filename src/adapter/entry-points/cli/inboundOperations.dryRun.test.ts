@@ -248,6 +248,8 @@ describe('inbound operation command wrappers', () => {
         {
           issueUrl: issue.url,
           recordedAtIso: '2026-12-13T01:30:00.000Z',
+          reason: 'threadMatchedWoken',
+          messageSource: { channel: 'gmail', messageId: 'message-1' },
         },
       ],
     });
@@ -330,7 +332,15 @@ describe('inbound operation command wrappers', () => {
       { issueRepository, projectRepository },
     );
 
-    expect(result.woken).toEqual([issue.url]);
+    expect(result.woken).toEqual([
+      {
+        issueUrl: issue.url,
+        previousStatus: 'Awaiting Owner',
+        reason: null,
+        messageSource: null,
+        recordedAtIso: '2026-12-13T00:30:00.000Z',
+      },
+    ]);
     expect(issueRepository.updateStatus).not.toHaveBeenCalled();
     expect(issueRepository.clearProjectField).not.toHaveBeenCalled();
     expect(fs.readFileSync(pendingPath)).toEqual(before);
@@ -370,7 +380,15 @@ describe('inbound operation command wrappers', () => {
       { issueRepository, projectRepository },
     );
 
-    expect(result.woken).toEqual([issue.url]);
+    expect(result.woken).toEqual([
+      {
+        issueUrl: issue.url,
+        previousStatus: 'Awaiting Owner',
+        reason: null,
+        messageSource: null,
+        recordedAtIso: '2026-12-13T00:30:00.000Z',
+      },
+    ]);
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
     expect(issueRepository.updateStatus).toHaveBeenCalledWith(
       project,

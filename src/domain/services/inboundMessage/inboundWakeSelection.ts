@@ -4,6 +4,7 @@ import {
   PREPARATION_STATUS_NAME,
   TODO_STATUS_NAME,
 } from '../../entities/WorkflowStatus';
+import type { InboundWakePending } from '../../entities/inboundMessage/InboundTriageRecord';
 export const inboundHourStartIsoOf = (nowIso: string): string => {
   const date = new Date(nowIso);
   return new Date(
@@ -16,7 +17,7 @@ export const inboundHourStartIsoOf = (nowIso: string): string => {
   ).toISOString();
 };
 export const splitWakePendingDue = (
-  pending: { issueUrl: string; recordedAtIso: string }[],
+  pending: InboundWakePending[],
   nowIso: string,
 ) => {
   const hour = Date.parse(inboundHourStartIsoOf(nowIso));

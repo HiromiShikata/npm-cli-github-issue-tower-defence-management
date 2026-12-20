@@ -1,9 +1,18 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { InboundMessageSource } from '../../../domain/entities/inboundMessage/InboundTriageRecord';
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 
 const projectUrl = 'https://github.com/orgs/example/projects/1';
+
+const isPendingStateFile = (
+  value: unknown,
+): value is { pending: { messageSource?: unknown }[] } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'pending' in value &&
+  Array.isArray(value.pending);
 
 const createFixture = () => {
   const directory = fs.mkdtempSync(
@@ -89,6 +98,81 @@ describe('runScheduleInboundInterimReply', () => {
     );
     expect(result.written).toBe(false);
     expect(result.entry.dueAtIso).toBe('2026-12-18T13:00:00Z');
+    expect(fs.existsSync(pendingFile())).toBe(false);
+  });
+
+  const messageSourceCases: {
+    label: string;
+    overrides: { channel?: string; messageId?: string };
+    expectedMessageSource: InboundMessageSource | undefined;
+  }[] = [
+    {
+      label: 'both channel and messageId are given',
+      overrides: { channel: 'gmail', messageId: 'm-1' },
+      expectedMessageSource: { channel: 'gmail', messageId: 'm-1' },
+    },
+    {
+      label: 'neither channel nor messageId is given',
+      overrides: {},
+      expectedMessageSource: undefined,
+    },
+  ];
+  it.each(messageSourceCases)(
+    'stores the expected message source when $label',
+    async ({ overrides, expectedMessageSource }) => {
+      await runScheduleInboundInterimReply(
+        options(fixture.configFilePath, overrides),
+      );
+      const persisted: unknown = JSON.parse(
+        fs.readFileSync(pendingFile(), 'utf8'),
+      );
+      if (!isPendingStateFile(persisted))
+        throw new Error('pending state file has no pending array');
+      const reservation = persisted.pending[0];
+      if (expectedMessageSource === undefined) {
+        expect(reservation).not.toHaveProperty('messageSource');
+      } else {
+        expect(reservation.messageSource).toEqual(expectedMessageSource);
+      }
+    },
+  );
+
+  it.each(['gmail', 'chat', 'slack'])(
+    'accepts the valid channel %s with a messageId',
+    async (channel) => {
+      await expect(
+        runScheduleInboundInterimReply(
+          options(fixture.configFilePath, {
+            channel,
+            messageId: 'm-1',
+          }),
+        ),
+      ).resolves.toMatchObject({ written: true });
+    },
+  );
+
+  it.each([
+    [
+      'only channel is given',
+      { channel: 'gmail' },
+      '--messageId is required when --channel is given',
+    ],
+    [
+      'only messageId is given',
+      { messageId: 'm-1' },
+      '--channel is required when --messageId is given',
+    ],
+    [
+      'an invalid channel is given with messageId',
+      { channel: 'email', messageId: 'm-1' },
+      '--channel must be one of gmail, chat, slack',
+    ],
+  ])('rejects when %s', async (_label, overrides, expectedMessage) => {
+    await expect(
+      runScheduleInboundInterimReply(
+        options(fixture.configFilePath, overrides),
+      ),
+    ).rejects.toThrow(expectedMessage);
     expect(fs.existsSync(pendingFile())).toBe(false);
   });
 

@@ -375,7 +375,17 @@ describe('runIngestSlackInboundMessages persistence', () => {
       records: [expect.objectContaining({ category: 'action', issueUrl })],
     });
     expect(await readJson(wakePendingPath)).toEqual({
-      pending: [{ issueUrl, recordedAtIso: '2026-12-13T16:00:00.000Z' }],
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: '2026-12-13T16:00:00.000Z',
+          reason: 'actionOnExistingTask',
+          messageSource: {
+            channel: 'slack',
+            messageId: 'C1EXAMPLE/1797175800.000000',
+          },
+        },
+      ],
     });
     expect(await readJson(cursorPath)).toEqual({
       C1EXAMPLE: '1797175800.000000',
@@ -815,7 +825,17 @@ describe('persistInboundIngestRecords', () => {
     expect(
       await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
     ).toEqual({
-      pending: [{ issueUrl, recordedAtIso: '2026-12-13T16:00:00.000Z' }],
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: '2026-12-13T16:00:00.000Z',
+          reason: 'actionOnExistingTask',
+          messageSource: {
+            channel: 'slack',
+            messageId: 'slack:C1EXAMPLE/1797175800.000000',
+          },
+        },
+      ],
     });
   });
 });
@@ -899,8 +919,18 @@ describe('persistInboundRecords', () => {
       await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
     ).toEqual({
       pending: [
-        { issueUrl: issueUrls[1], recordedAtIso },
-        { issueUrl: issueUrls[4], recordedAtIso },
+        {
+          issueUrl: issueUrls[1],
+          recordedAtIso,
+          reason: 'actionOnExistingTask',
+          messageSource: { channel: 'slack', messageId: 'existing-task' },
+        },
+        {
+          issueUrl: issueUrls[4],
+          recordedAtIso,
+          reason: 'threadMatchedWoken',
+          messageSource: { channel: 'slack', messageId: 'thread-matched' },
+        },
       ],
     });
   });

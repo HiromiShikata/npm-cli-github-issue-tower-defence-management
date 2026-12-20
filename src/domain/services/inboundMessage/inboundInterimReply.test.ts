@@ -27,8 +27,17 @@ const pendingOf = (
 });
 
 describe('inboundInterimReplyScheduleOf', () => {
-  it('returns the entry for valid input', () => {
-    expect(inboundInterimReplyScheduleOf(validInput)).toEqual(validInput);
+  it.each([
+    ['without a message source', {}, { ...validInput }],
+    [
+      'with a message source',
+      { messageSource: { channel: 'gmail', messageId: 'm-1' } },
+      { ...validInput, messageSource: { channel: 'gmail', messageId: 'm-1' } },
+    ],
+  ])('returns the entry %s', (_name, source, expected) => {
+    expect(inboundInterimReplyScheduleOf({ ...validInput, ...source })).toEqual(
+      expected,
+    );
   });
 
   it.each([

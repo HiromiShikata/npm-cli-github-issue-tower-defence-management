@@ -322,6 +322,7 @@ export const persistInboundRecords = async (input: {
     ).appendPending(
       inboundWakePendingOf({
         outcomes: input.outcomes,
+        messages: input.messages,
         recordedAtIso: input.nowIso,
       }),
     );

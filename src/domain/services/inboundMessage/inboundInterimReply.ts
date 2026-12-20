@@ -1,4 +1,5 @@
 import type { InboundInterimReplyPending } from '../../entities/inboundMessage/InboundInterimReply';
+import type { InboundMessageSource } from '../../entities/inboundMessage/InboundTriageRecord';
 import {
   AWAITING_OWNER_STATUS_NAME,
   PREPARATION_STATUS_NAME,
@@ -18,12 +19,17 @@ const isCanonicalUtcIso = (value: string): boolean => {
     new Date(millis).toISOString().replace('.000Z', 'Z') === value
   );
 };
+const inboundChannelOf = (value: string): InboundMessageSource['channel'] => {
+  if (value === 'gmail' || value === 'chat' || value === 'slack') return value;
+  throw new Error('messageSource channel must be one of gmail, chat, slack');
+};
 
 export const inboundInterimReplyScheduleOf = (input: {
   issueUrl: string;
   threadKey: string;
   receivedAtIso: string;
   dueAtIso: string;
+  messageSource?: InboundMessageSource | { channel: string; messageId: string };
 }): InboundInterimReplyPending => {
   if (!isInboundIssueUrl(input.issueUrl))
     throw new Error(`issueUrl must be a GitHub issue URL: ${input.issueUrl}`);
@@ -40,6 +46,14 @@ export const inboundInterimReplyScheduleOf = (input: {
     threadKey: input.threadKey,
     receivedAtIso: input.receivedAtIso,
     dueAtIso: input.dueAtIso,
+    ...(input.messageSource === undefined
+      ? {}
+      : {
+          messageSource: {
+            channel: inboundChannelOf(input.messageSource.channel),
+            messageId: input.messageSource.messageId,
+          },
+        }),
   };
 };
 

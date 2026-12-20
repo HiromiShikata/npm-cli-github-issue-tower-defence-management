@@ -1,7 +1,13 @@
+import type { InboundMessageSource } from '../entities/inboundMessage/InboundTriageRecord';
 import type { InboundInterimReplyPending } from '../entities/inboundMessage/InboundInterimReply';
 import type { InboundInterimReplyStateRepository } from './adapter-interfaces/InboundInterimReplyStateRepository';
 import { ScheduleInboundInterimReplyUseCase } from './ScheduleInboundInterimReplyUseCase';
 import { upsertInboundInterimReplyPending } from '../services/inboundMessage/inboundInterimReply';
+
+const messageSource: InboundMessageSource = {
+  channel: 'gmail',
+  messageId: 'm-1',
+};
 
 const input = {
   issueUrl: 'https://github.com/o/r/issues/12',
@@ -126,6 +132,24 @@ describe('ScheduleInboundInterimReplyUseCase upsert', () => {
     },
   );
 });
+
+it.each([
+  ['with a source', messageSource, { ...input, messageSource }],
+  ['without a source', undefined, { ...input }],
+])(
+  'forwards an optional message source %s',
+  async (_name, source, expectedInput) => {
+    const { useCase } = stateWith([]);
+    const result = await useCase.execute(expectedInput);
+    expect(result.entry).toEqual({
+      issueUrl: input.issueUrl,
+      threadKey: input.threadKey,
+      receivedAtIso: input.receivedAtIso,
+      dueAtIso: input.dueAtIso,
+      ...(source === undefined ? {} : { messageSource: source }),
+    });
+  },
+);
 
 describe('ScheduleInboundInterimReplyUseCase invalid input', () => {
   it.each([
