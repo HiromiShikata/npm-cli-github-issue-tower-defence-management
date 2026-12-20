@@ -98,6 +98,7 @@ type ConsoleSyncChange = {
     row: unknown;
   }>;
   removedRows: Array<{ tab: string; itemId: string }>;
+  removedDetails: string[];
 };
 
 export type ConsoleSyncRevisionStore = {
@@ -202,6 +203,17 @@ const loadSyncSource = (
   return { snapshot, details };
 };
 
+const syncSourceFingerprint = (
+  source: ReturnType<typeof loadSyncSource>,
+): string =>
+  JSON.stringify({
+    snapshot: source.snapshot,
+    details: source.details.map(({ projectItemId, detail }) => ({
+      projectItemId,
+      detail,
+    })),
+  });
+
 export const buildConsoleSyncResponse = (
   directory: string,
   pjcode: string,
@@ -212,7 +224,7 @@ export const buildConsoleSyncResponse = (
   revisionStore: ConsoleSyncRevisionStore = createConsoleSyncRevisionStore(),
 ): { response: ConsoleDataResponse; oversized: boolean } => {
   const source = loadSyncSource(directory, pjcode);
-  const fingerprint = JSON.stringify(source);
+  const fingerprint = syncSourceFingerprint(source);
   const entry = revisionStore.get(pjcode);
   let current = entry.current;
   let changes = entry.changes;
@@ -234,6 +246,27 @@ export const buildConsoleSyncResponse = (
     const oldSnapshot = current?.snapshot ?? {};
     const changedRows: ConsoleSyncChange['changedRows'] = [];
     const removedRows: ConsoleSyncChange['removedRows'] = [];
+    const changedDetails = new Set<string>();
+    for (const detail of source.details) {
+      const previous = previousDetails.get(detail.projectItemId);
+      if (
+        previous === undefined ||
+        JSON.stringify(previous.detail) !== JSON.stringify(detail.detail)
+      ) {
+        changedDetails.add(detail.projectItemId);
+      }
+    }
+    const removedDetails = [...previousDetails.keys()].filter(
+      (projectItemId) =>
+        !source.details.some(
+          (detail) => detail.projectItemId === projectItemId,
+        ),
+    );
+    source.details = source.details.map((detail) =>
+      changedDetails.has(detail.projectItemId)
+        ? { ...detail, revision }
+        : detail,
+    );
     for (const [tab, rows] of Object.entries(source.snapshot)) {
       const oldRows = oldSnapshot[tab] ?? [];
       const oldById = new Map(oldRows.map((row) => [rowId(row), row]));
@@ -259,7 +292,10 @@ export const buildConsoleSyncResponse = (
       snapshot: source.snapshot,
       details: source.details,
     };
-    changes = [...changes, { revision, changedRows, removedRows }].slice(-200);
+    changes = [
+      ...changes,
+      { revision, changedRows, removedRows, removedDetails },
+    ].slice(-200);
     revisionStore.set(pjcode, { current, changes });
   }
   if (current === null)
@@ -296,15 +332,13 @@ export const buildConsoleSyncResponse = (
   const availableDetails =
     since === null
       ? current.details
-      : current.details.filter((detail) => {
-          const updatedAtMs = new Date(detail.updatedAt).getTime();
-          const newestUpdatedAtMs = Math.max(
-            ...current.details.map((entry) =>
-              new Date(entry.updatedAt).getTime(),
-            ),
-          );
-          return updatedAtMs > since && updatedAtMs === newestUpdatedAtMs;
-        });
+      : current.details.filter((detail) => detail.revision > since);
+  const removedDetails =
+    since === null
+      ? []
+      : changes
+          .filter((change) => change.revision > since)
+          .flatMap((change) => change.removedDetails);
   const cursorIndex =
     cursor === null
       ? -1
@@ -353,7 +387,12 @@ export const buildConsoleSyncResponse = (
       ? (selected.at(-1)?.projectItemId ?? null)
       : null;
   return {
-    response: okJson({ revision, details: selected, nextCursor }),
+    response: okJson({
+      revision,
+      details: selected,
+      ...(removedDetails.length > 0 ? { removedDetails } : {}),
+      nextCursor,
+    }),
     oversized,
   };
 };

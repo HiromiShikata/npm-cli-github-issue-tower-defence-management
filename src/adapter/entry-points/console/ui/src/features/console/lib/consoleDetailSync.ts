@@ -1,3 +1,5 @@
+import { openConsoleSyncDatabase } from './consoleSyncDatabase';
+
 export type ConsoleDetailPage = {
   revision: number;
   resetRequired?: boolean;
@@ -21,11 +23,35 @@ export const backfillConsoleDetails = async (input: {
     cursor: string | null;
     signal?: AbortSignal;
   }) => Promise<ConsoleDetailPage>;
-  saveDetails: (details: ConsoleDetailPage['details']) => Promise<void>;
+  saveDetails?: (details: ConsoleDetailPage['details']) => Promise<void>;
   saveSyncState: (state: { cursor: string | null }) => Promise<void>;
   signal?: AbortSignal;
   pageCap?: number;
 }): Promise<{ nextCursor: string | null }> => {
+  const saveDetails =
+    input.saveDetails ??
+    (async (details: ConsoleDetailPage['details']): Promise<void> => {
+      const database = await openConsoleSyncDatabase();
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const transaction = database.transaction('details', 'readwrite');
+          const store = transaction.objectStore('details');
+          for (const detail of details) {
+            store.put({
+              pjcode: input.pjcode,
+              projectItemId: detail.projectItemId,
+              revision: detail.revision,
+              updatedAt: detail.updatedAt,
+              detail: detail.detail,
+            });
+          }
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+        });
+      } finally {
+        database.close();
+      }
+    });
   let cursor = (await input.loadSyncState()).cursor;
   for (let pageNumber = 0; pageNumber < (input.pageCap ?? 1000); pageNumber++) {
     if (input.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -38,7 +64,7 @@ export const backfillConsoleDetails = async (input: {
       signal: input.signal,
     });
     if (page.resetRequired) return { nextCursor: null };
-    await input.saveDetails(page.details);
+    await saveDetails(page.details);
     cursor = page.nextCursor;
     await input.saveSyncState({ cursor });
     if (cursor === null || cursor === previousCursor)

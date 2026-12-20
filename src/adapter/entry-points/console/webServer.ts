@@ -2190,10 +2190,9 @@ const handleTokenedRequest = async (
         try {
           const isList = segments[2] === 'lists';
           const sinceValue = searchParams.get('since');
-          const since =
-            isList && sinceValue !== null ? Number(sinceValue) : null;
+          const since = sinceValue !== null ? Number(sinceValue) : null;
           const limitValue = Number(searchParams.get('limit') ?? 100);
-          if (!isList && (!Number.isInteger(limitValue) || limitValue <= 0)) {
+          if (!isList && !Number.isInteger(limitValue)) {
             sendJson(response, 400, {
               error: 'limit must be a positive integer',
             });

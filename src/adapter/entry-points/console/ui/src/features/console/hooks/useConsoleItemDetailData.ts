@@ -3,6 +3,7 @@ import type { ConsoleRelatedPullRequestView } from '../components/detail/Console
 import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
+import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -17,7 +18,6 @@ import type {
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 import type { ConsoleCaches } from './useConsoleCaches';
 import { useConsoleResource } from './useConsoleResource';
-import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 
 const EMPTY_COMMENTS: ConsoleComment[] = [];
 const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
@@ -73,6 +73,7 @@ export const useConsoleItemDetailData = (
   caches: ConsoleCaches,
   item: ConsoleListItem | null,
   tab?: ConsoleTabName | null,
+  pjcode?: string | null,
 ): ConsoleItemDetailData => {
   const key = item !== null ? `${item.repo}#${item.number}` : null;
   const url = item !== null ? item.url : null;
@@ -92,10 +93,17 @@ export const useConsoleItemDetailData = (
             resolve(
               (
                 request.result as Array<{
+                  pjcode?: string;
                   projectItemId?: string;
                   detail?: unknown;
                 }>
-              ).find((record) => record.projectItemId === item.projectItemId),
+              ).find(
+                (record) =>
+                  record.projectItemId === item.projectItemId &&
+                  (pjcode === undefined ||
+                    pjcode === null ||
+                    record.pjcode === pjcode),
+              ),
             );
           request.onerror = () => reject(request.error);
         }).finally(() => database.close()),
@@ -109,6 +117,30 @@ export const useConsoleItemDetailData = (
           caches.body.seed(key ?? '', value.body);
         if (Array.isArray(value.comments))
           caches.comments.seed(key ?? '', value.comments as ConsoleComment[]);
+        if (typeof value.state === 'object' && value.state !== null)
+          caches.state.seed(key ?? '', value.state as ConsoleIssueState);
+        if (Array.isArray(value.crossReferences))
+          caches.crossReferences.seed(
+            key ?? '',
+            value.crossReferences as ConsoleCrossReference[],
+          );
+        if (Array.isArray(value.files))
+          caches.files.seed(key ?? '', value.files as ConsoleChangedFile[]);
+        if (Array.isArray(value.commits))
+          caches.commits.seed(key ?? '', value.commits as ConsoleCommit[]);
+        if (
+          typeof value.pullRequestStatus === 'object' &&
+          value.pullRequestStatus !== null
+        )
+          caches.prStatus.seed(
+            key ?? '',
+            value.pullRequestStatus as ConsolePullRequestStatus,
+          );
+        if (Array.isArray(value.relatedPullRequests))
+          caches.relatedPrs.seed(
+            key ?? '',
+            value.relatedPullRequests as ConsoleRelatedPullRequest[],
+          );
       })
       .catch((error: unknown) =>
         console.error('Failed to read stored detail', error),
@@ -116,7 +148,7 @@ export const useConsoleItemDetailData = (
     return () => {
       active = false;
     };
-  }, [caches, item, key]);
+  }, [caches, item, key, pjcode]);
 
   const body = useConsoleResource(caches.body, key, url, '');
   const state = useConsoleResource(caches.state, key, url, DEFAULT_STATE);
