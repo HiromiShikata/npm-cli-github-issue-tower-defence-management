@@ -63,6 +63,7 @@ import {
   createNonOverlappingRunner,
   resendQueuedRateLimitWrites,
   wrapWithRateLimitWriteQueue,
+  type RateLimitQueuedWrite,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import {
   GitHubRateLimitError,
@@ -1385,6 +1386,79 @@ const buildConsoleErrorReporter = (
   };
 };
 
+const isQueuedWriteRecord = (
+  value: unknown,
+): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const confirmAcceptedConsoleCreate = async (
+  item: RateLimitQueuedWrite,
+  resolveIssueRepository: (tokenKey: string) => IssueRepository,
+): Promise<boolean> => {
+  if (item.attemptedAt === undefined) return false;
+  const attemptedAtMs = Date.parse(item.attemptedAt);
+  if (!Number.isFinite(attemptedAtMs)) {
+    throw new Error(`invalid attemptedAt for queued ${item.method}`);
+  }
+  const repository = resolveIssueRepository(item.tokenKey);
+  if (item.method === 'createNewIssue') {
+    const owner = item.args[0];
+    const repo = item.args[1];
+    const title = item.args[2];
+    if (
+      typeof owner !== 'string' ||
+      typeof repo !== 'string' ||
+      typeof title !== 'string'
+    ) {
+      throw new Error('queued createNewIssue has invalid arguments');
+    }
+    const matches = await repository.searchIssue({
+      owner,
+      repositoryName: repo,
+      type: 'issue',
+      state: 'all',
+      title,
+      createdFrom: new Date(attemptedAtMs).toISOString(),
+    });
+    for (const match of matches) {
+      if (match.title !== title) continue;
+      const issue = await repository.getIssueByUrl(match.url, {
+        bypassCache: true,
+      });
+      if (
+        issue !== null &&
+        issue.title === title &&
+        issue.createdAt.getTime() >= attemptedAtMs
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const issueUrl =
+    item.method === 'createComment'
+      ? isQueuedWriteRecord(item.args[0]) &&
+        typeof item.args[0].url === 'string'
+        ? item.args[0].url
+        : null
+      : typeof item.args[0] === 'string'
+        ? item.args[0]
+        : null;
+  const commentBody =
+    item.method === 'createPullRequestReviewComment'
+      ? item.args[4]
+      : item.args[1];
+  if (issueUrl === null || typeof commentBody !== 'string') {
+    throw new Error(`queued ${item.method} has invalid arguments`);
+  }
+  const comments = await repository.getIssueOrPullRequestComments(issueUrl);
+  return comments.some(
+    (comment) =>
+      comment.body === commentBody &&
+      comment.createdAt.getTime() >= attemptedAtMs,
+  );
+};
+
 const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const config = loadConfigFile(options.configFilePath);
 
@@ -1768,6 +1842,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resendQueuedRateLimitWrites({
       queue: rateLimitWriteQueue,
       resolveTarget: resolveQueuedWriteTarget,
+      confirmAcceptedBeforeRestart: (item) =>
+        confirmAcceptedConsoleCreate(item, rawResolveIssueRepository),
       now: () => new Date(),
       log: console.log,
       shouldSend: createLiveIssueReplayGuard({

@@ -37,6 +37,7 @@ export type RateLimitQueuedWrite = {
   enqueuedAt: string;
   rateLimitResetAt: string | null;
   resendAttempts: number;
+  attemptedAt?: string;
   completedAt?: string;
   expectedStatusName?: string | null;
   ownerSeen?: OwnerSeenIssueFields;
@@ -99,6 +100,12 @@ const PROJECT_REPLAY_METHODS = new Set([
   'replaceDependedIssueUrlField',
   'clearProjectField',
 ]);
+const CREATE_METHODS = new Set([
+  'createNewIssue',
+  'createComment',
+  'createCommentByUrl',
+  'createPullRequestReviewComment',
+]);
 const completedRateLimitWriteIdsByQueue = new WeakMap<
   RateLimitWriteQueue,
   Set<string>
@@ -106,6 +113,10 @@ const completedRateLimitWriteIdsByQueue = new WeakMap<
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
+
+const isQueueUpdateStackOverflow = (error: unknown): boolean =>
+  error instanceof RangeError &&
+  error.message === 'Maximum call stack size exceeded';
 
 const stringOrNull = (value: unknown): string | null =>
   typeof value === 'string' ? value : null;
@@ -240,6 +251,7 @@ const isRateLimitQueuedWrite = (
     typeof value.rateLimitResetAt === 'string') &&
   'resendAttempts' in value &&
   typeof value.resendAttempts === 'number' &&
+  (!('attemptedAt' in value) || typeof value.attemptedAt === 'string') &&
   (!('expectedStatusName' in value) ||
     value.expectedStatusName === null ||
     typeof value.expectedStatusName === 'string') &&
@@ -465,6 +477,9 @@ export const resendQueuedRateLimitWrites = async (params: {
     tokenKey: string,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
+  confirmAcceptedBeforeRestart?: (
+    item: RateLimitQueuedWrite,
+  ) => Promise<boolean>;
   now: () => Date;
   log: (line: string) => void;
 }): Promise<{ sent: number; failed: number; waitingUntil: string | null }> => {
@@ -484,7 +499,12 @@ export const resendQueuedRateLimitWrites = async (params: {
   for (const item of params.queue.list()) {
     if (
       item.completedAt !== undefined ||
-      completedRateLimitWriteIds.has(item.id)
+      (completedRateLimitWriteIds.has(item.id) &&
+        !(
+          CREATE_METHODS.has(item.method) &&
+          item.attemptedAt !== undefined &&
+          params.confirmAcceptedBeforeRestart !== undefined
+        ))
     ) {
       try {
         params.queue.remove(item.id);
@@ -546,6 +566,42 @@ export const resendQueuedRateLimitWrites = async (params: {
         continue;
       }
     }
+    if (
+      CREATE_METHODS.has(item.method) &&
+      item.attemptedAt !== undefined &&
+      params.confirmAcceptedBeforeRestart !== undefined
+    ) {
+      try {
+        const accepted = await params.confirmAcceptedBeforeRestart(item);
+        if (accepted) {
+          completedRateLimitWriteIds.add(item.id);
+          const completedItem = {
+            ...item,
+            completedAt: params.now().toISOString(),
+          };
+          params.queue.update(completedItem);
+          params.queue.remove(item.id);
+          locallyRemovedIds.add(item.id);
+          sent += 1;
+          params.log(
+            `[console-write-queue] id=${item.id} method=${item.method} success`,
+          );
+          continue;
+        }
+      } catch (error) {
+        if (isQueueUpdateStackOverflow(error)) {
+          params.queue.remove(item.id);
+          locallyRemovedIds.add(item.id);
+          sent += 1;
+          continue;
+        }
+        failed += 1;
+        params.log(
+          `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
+        );
+        break;
+      }
+    }
     const target = params.resolveTarget(item.tokenKey);
     if (target === undefined || typeof target[item.method] !== 'function') {
       params.queue.deadLetter(item.id);
@@ -554,6 +610,24 @@ export const resendQueuedRateLimitWrites = async (params: {
         `[console-write-queue] id=${item.id} method=${item.method} tokenKey=${item.tokenKey} failure target unavailable`,
       );
       continue;
+    }
+    const attemptedAt =
+      CREATE_METHODS.has(item.method) && item.attemptedAt === undefined
+        ? params.now().toISOString()
+        : item.attemptedAt;
+    if (attemptedAt !== item.attemptedAt) {
+      item.attemptedAt = attemptedAt;
+      try {
+        params.queue.update({ ...item, attemptedAt });
+      } catch (error) {
+        if (!isQueueUpdateStackOverflow(error)) {
+          failed += 1;
+          params.log(
+            `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
+          );
+          break;
+        }
+      }
     }
     try {
       await target[item.method](...item.args);
@@ -574,6 +648,18 @@ export const resendQueuedRateLimitWrites = async (params: {
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
       );
+      if (completedRateLimitWriteIds.has(item.id)) {
+        if (isQueueUpdateStackOverflow(error)) {
+          params.queue.remove(item.id);
+          locallyRemovedIds.add(item.id);
+          sent += 1;
+          continue;
+        }
+        break;
+      }
+      if (isQueueUpdateStackOverflow(error)) {
+        break;
+      }
       if (isRateLimitWriteError(error)) {
         waitingUntil =
           rateLimitResetAtOf(error) ??
