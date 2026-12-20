@@ -1,3 +1,5 @@
+import mermaid from 'mermaid';
+
 export type MermaidApi = {
   initialize: (config: Record<string, unknown>) => void;
   render: (id: string, code: string) => Promise<{ svg: string }>;
@@ -10,7 +12,7 @@ declare global {
 }
 
 export const MERMAID_SCRIPT_URL =
-  'https://cdn.jsdelivr.net/npm/mermaid@10.9.6/dist/mermaid.min.js';
+  '/assets/mermaid.min.js';
 
 const MERMAID_INITIALIZE_CONFIG = {
   startOnLoad: false,
@@ -24,6 +26,12 @@ const MERMAID_INITIALIZE_CONFIG = {
     lineColor: '#8b949e',
     fontSize: '14px',
   },
+};
+
+export const loadBundledMermaidApi = (): Promise<MermaidApi> => {
+  const bundledMermaid = mermaid as unknown as MermaidApi;
+  bundledMermaid.initialize(MERMAID_INITIALIZE_CONFIG);
+  return Promise.resolve(bundledMermaid);
 };
 
 export type MermaidLoaderEnvironment = {

@@ -16,11 +16,15 @@ window.fetch = wrapFetchWithVersionObserver(
   reloadGate,
 );
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch((e: unknown) => {
-    console.warn('Service worker registration failed:', e);
-  });
-}
+const serviceWorkerReady =
+  'serviceWorker' in navigator
+    ? navigator.serviceWorker
+        .register('/sw.js')
+        .then(() => navigator.serviceWorker.ready)
+        .catch((e: unknown) => {
+          console.warn('Service worker registration failed:', e);
+        })
+    : Promise.resolve();
 
 const container = document.getElementById('root');
 if (container === null) {
@@ -35,7 +39,12 @@ const renderConsolePage = (): void => {
   );
 };
 
-void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
+void Promise.all([
+  hydrateConsoleActionQueue(),
+  serviceWorkerReady,
+]).then(() => {
+  renderConsolePage();
+}, (cause: unknown) => {
   console.error('Failed to load the saved submits:', cause);
   renderConsolePage();
 });

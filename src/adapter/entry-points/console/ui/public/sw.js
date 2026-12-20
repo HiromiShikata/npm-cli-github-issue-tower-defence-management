@@ -14,6 +14,10 @@ const PRESERVED_CACHES = [
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
+const MERMAID_FRAME_URLS = [
+  '/mermaid-frame.html',
+  '/assets/mermaid-frame.js',
+];
 const NAVIGATION_NETWORK_TIMEOUT_MS = 1500;
 const IMAGE_NETWORK_TIMEOUT_MS = 20000;
 const isContentHashedAssetPathname = (pathname) =>
@@ -379,6 +383,10 @@ const cacheMissingHashedBundles = async (cache, referencedPathnames) => {
   );
 };
 
+const precacheMermaidFrame = async (cache) => {
+  await cache.addAll(MERMAID_FRAME_URLS);
+};
+
 const precacheAppShell = async () => {
   const cache = await caches.open(SHELL_CACHE);
   const response = await fetch(SHELL_DOCUMENT_URL, { cache: 'no-store' });
@@ -422,6 +430,7 @@ const precacheAppShell = async () => {
     await cache.put(url, bundle);
   }
   await pruneStaleHashedBundles(cache, bundleUrls);
+  await precacheMermaidFrame(cache);
 };
 
 self.addEventListener('install', (event) => {
@@ -635,6 +644,22 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/projects/') &&
     event.request.mode !== 'navigate'
   ) {
+    return;
+  }
+  if (MERMAID_FRAME_URLS.includes(url.pathname)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached !== undefined) {
+          return cached;
+        }
+        const response = await fetch(event.request);
+        if (response.ok) {
+          await cache.put(event.request, response.clone());
+        }
+        return response;
+      }),
+    );
     return;
   }
   if (isContentHashedAssetPathname(url.pathname)) {
