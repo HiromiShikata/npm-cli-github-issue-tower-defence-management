@@ -78,6 +78,7 @@ export const ConsoleStoryCreateModalDialog = ({
             onChange={(e) => setNameInput(e.target.value)}
             disabled={submitting}
           />
+          <span className="console-story-color-label">Color</span>
           <div className="console-story-color-palette">
             {FIELD_OPTION_COLOR_ORDER.map((color) => (
               <button
@@ -89,7 +90,13 @@ export const ConsoleStoryCreateModalDialog = ({
                 style={{ backgroundColor: CONSOLE_COLOR_PALETTE[color].dot }}
                 onClick={() => setSelectedColor(color)}
                 disabled={submitting}
-              />
+              >
+                {color === 'GRAY' && (
+                  <span className="console-story-color-swatch-label">
+                    disable
+                  </span>
+                )}
+              </button>
             ))}
           </div>
           {submitError !== null && (
