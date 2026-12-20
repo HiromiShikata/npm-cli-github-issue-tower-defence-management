@@ -3,7 +3,10 @@ import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
-import type { RateLimitQueuedWrite } from '../../repositories/issue/rateLimitWriteQueue';
+import type {
+  OwnerSeenIssueFields,
+  RateLimitQueuedWrite,
+} from '../../repositories/issue/rateLimitWriteQueue';
 
 export type QueuedWriteRoute =
   { kind: 'project' } | { kind: 'repository'; owner: string; repo: string };
@@ -20,6 +23,16 @@ export const currentExpectedStatusName = (): string | null =>
 
 export const hasExpectedStatusNameContext = (): boolean =>
   expectedStatusNameStorage.getStore() !== undefined;
+
+const ownerSeenStorage = new AsyncLocalStorage<OwnerSeenIssueFields>();
+
+export const runWithOwnerSeen = <T>(
+  fields: OwnerSeenIssueFields,
+  task: () => Promise<T>,
+): Promise<T> => ownerSeenStorage.run(fields, task);
+
+export const currentOwnerSeen = (): OwnerSeenIssueFields | null =>
+  ownerSeenStorage.getStore() ?? null;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -45,41 +58,100 @@ const requestedStatusNameOf = (args: unknown[]): string => {
     : statusId;
 };
 
-export const createLiveStatusReplayGuard =
+type LiveIssueFields = {
+  status?: string | null;
+  title?: string | null;
+  body?: string | null;
+  labels?: string[] | null;
+  state?: string | null;
+};
+
+type ReplayField = keyof OwnerSeenIssueFields;
+
+const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
+  updateStatus: 'status',
+  updateIssueTitle: 'title',
+  updateIssueBody: 'body',
+  updateLabels: 'labels',
+  removeLabel: 'labels',
+  closeIssueByUrl: 'state',
+  reopenIssueByUrl: 'state',
+};
+
+const caseInsensitiveFields: ReadonlySet<ReplayField> = new Set([
+  'status',
+  'state',
+]);
+
+const sameLabelSet = (
+  seen: readonly string[],
+  live: readonly string[],
+): boolean => {
+  const seenSet = new Set(seen);
+  const liveSet = new Set(live);
+  if (seenSet.size !== liveSet.size) return false;
+  for (const label of seenSet) {
+    if (!liveSet.has(label)) return false;
+  }
+  return true;
+};
+
+const sameFieldValue = (
+  field: ReplayField,
+  seen: string | string[] | null,
+  live: string | string[] | null,
+): boolean => {
+  if (seen === null || live === null) return seen === live;
+  if (Array.isArray(seen) || Array.isArray(live)) {
+    return (
+      Array.isArray(seen) &&
+      Array.isArray(live) &&
+      sameLabelSet(seen, live)
+    );
+  }
+  if (caseInsensitiveFields.has(field)) {
+    return seen.toLowerCase() === live.toLowerCase();
+  }
+  return seen === live;
+};
+
+const describeValue = (value: unknown): string =>
+  value === undefined ? 'unknown' : JSON.stringify(value);
+
+export const createLiveIssueReplayGuard =
   (params: {
-    readLiveStatusName: (tokenKey: string) => Promise<string | null>;
+    readLiveIssue: (tokenKey: string) => Promise<LiveIssueFields | null>;
     resolveTarget?: (
       tokenKey: string,
     ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
     log: (line: string) => void;
   }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
-    if (item.method !== 'updateStatus') return true;
-    const expectedStatusName = item.expectedStatusName ?? null;
-    const liveStatusName = await params.readLiveStatusName(item.tokenKey);
-    if (expectedStatusName === null && liveStatusName === null) return true;
-    if (
-      typeof expectedStatusName === 'string' &&
-      liveStatusName?.toLowerCase() === expectedStatusName.toLowerCase()
-    )
-      return true;
+    const field = replayFieldOfMethod[item.method];
+    if (field === undefined) return true;
+    const seenValue = item.ownerSeen?.[field];
+    if (seenValue === undefined) return true;
+    const live = await params.readLiveIssue(item.tokenKey);
+    const liveValue = live === null ? null : (live[field] ?? null);
+    if (sameFieldValue(field, seenValue, liveValue)) return true;
     params.log(
-      `[console-write-queue] id=${item.id} issue=${item.tokenKey} expectedStatus=${expectedStatusName} liveStatus=${liveStatusName} skipped`,
+      `[console-write-queue] id=${item.id} method=${item.method} issue=${item.tokenKey} field=${field} before=${describeValue(seenValue)} live=${describeValue(liveValue)} skipped because changed`,
     );
-    if (params.resolveTarget === undefined) return false;
-    const target = params.resolveTarget(item.tokenKey);
-    const createCommentByUrl = target?.createCommentByUrl;
-    if (createCommentByUrl === undefined) {
-      throw new Error('status hold comment target unavailable');
+    if (params.resolveTarget === undefined) {
+      throw new Error('changed-item comment target unavailable');
     }
-    const requestedStatusName = requestedStatusNameOf(item.args);
-    const ownerSeenStatusDescription =
-      expectedStatusName === null
-        ? `no owner-seen status was recorded; live status: "${liveStatusName}".`
-        : 'the status had already changed.';
+    const createCommentByUrl = params.resolveTarget(item.tokenKey)
+      ?.createCommentByUrl;
+    if (createCommentByUrl === undefined) {
+      throw new Error('changed-item comment target unavailable');
+    }
+    const intended =
+      item.method === 'updateStatus'
+        ? `"${requestedStatusNameOf(item.args)}"`
+        : JSON.stringify(item.args);
     await createCommentByUrl(
       item.tokenKey,
-      `The status change held because of the rate limit was not sent because ${ownerSeenStatusDescription} From: ${expectedStatusName === null ? 'no status' : `"${expectedStatusName}"`}; to: "${requestedStatusName}"; owner's action time: ${item.enqueuedAt}.`,
+      `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. Before (value the owner saw): ${describeValue(seenValue)}; intended: ${intended}; live value now: ${describeValue(liveValue)}; owner's action time: ${item.enqueuedAt}.`,
     );
     return false;
   };

@@ -10,8 +10,19 @@ import { dirname } from 'node:path';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
 import {
   currentExpectedStatusName,
+  currentOwnerSeen as currentOwnerSeenContext,
   hasExpectedStatusNameContext,
 } from '../../entry-points/console/consoleRateLimitWriteRouting';
+
+// The console's value of an issue field at the moment the owner acted.
+// A key that is absent means unknown; a key holding null means known null.
+export type OwnerSeenIssueFields = {
+  status?: string | null;
+  title?: string | null;
+  body?: string | null;
+  labels?: string[] | null;
+  state?: string | null;
+};
 
 export type RateLimitQueuedWrite = {
   id: string;
@@ -22,6 +33,7 @@ export type RateLimitQueuedWrite = {
   rateLimitResetAt: string | null;
   resendAttempts: number;
   expectedStatusName?: string | null;
+  ownerSeen?: OwnerSeenIssueFields;
 };
 
 export type RateLimitWriteQueue = {
@@ -71,6 +83,15 @@ const NEVER_QUEUED_WRITE_METHODS = new Set([
   'deleteAllCommentsByUrl',
 ]);
 
+const withLegacyOwnerSeen = (
+  item: RateLimitQueuedWrite,
+): RateLimitQueuedWrite => {
+  if (item.ownerSeen !== undefined) return item;
+  // A legacy null means no owner-seen status was recorded, which is unknown.
+  if (typeof item.expectedStatusName !== 'string') return item;
+  return { ...item, ownerSeen: { status: item.expectedStatusName } };
+};
+
 const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
   if (!existsSync(filePath)) return [];
   try {
@@ -79,7 +100,7 @@ const readQueueItems = (filePath: string): RateLimitQueuedWrite[] => {
     if (!value.every(isRateLimitQueuedWrite)) {
       throw new Error('The queue contains an invalid entry');
     }
-    return value;
+    return value.map(withLegacyOwnerSeen);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
@@ -115,13 +136,28 @@ const isRateLimitQueuedWrite = (
     value.expectedStatusName === null ||
     typeof value.expectedStatusName === 'string');
 
+// An ownerSeen that only restates a legacy expectedStatusName is derived on
+// read, so it is not written back; the stored entry keeps its original shape.
+const withoutDerivedOwnerSeen = (
+  item: RateLimitQueuedWrite,
+): RateLimitQueuedWrite => {
+  if (item.ownerSeen === undefined || typeof item.expectedStatusName !== 'string')
+    return item;
+  const keys = Object.keys(item.ownerSeen);
+  if (keys.length !== 1 || keys[0] !== 'status') return item;
+  if (item.ownerSeen.status !== item.expectedStatusName) return item;
+  const stored: RateLimitQueuedWrite = { ...item };
+  delete stored.ownerSeen;
+  return stored;
+};
+
 const writeQueueItems = (
   filePath: string,
   items: RateLimitQueuedWrite[],
 ): void => {
   mkdirSync(dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporaryPath, JSON.stringify(items));
+  writeFileSync(temporaryPath, JSON.stringify(items.map(withoutDerivedOwnerSeen)));
   renameSync(temporaryPath, filePath);
 };
 
@@ -215,10 +251,12 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   now: () => Date;
   log: (line: string) => void;
   currentExpectedStatusName?: () => string | null;
+  currentOwnerSeen?: () => OwnerSeenIssueFields | null;
 }): T => {
   const methodNames = new Set(params.methodNames);
   const readCurrentExpectedStatusName =
     params.currentExpectedStatusName ?? currentExpectedStatusName;
+  const readCurrentOwnerSeen = params.currentOwnerSeen ?? currentOwnerSeenContext;
   return new Proxy(params.target, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver);
@@ -242,6 +280,11 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
           if (hasExpectedStatusNameContext()) {
             expectedStatusName = readCurrentExpectedStatusName();
           }
+          const contextOwnerSeen = readCurrentOwnerSeen();
+          const ownerSeen: OwnerSeenIssueFields | undefined =
+            expectedStatusName === undefined
+              ? contextOwnerSeen ?? undefined
+              : { ...contextOwnerSeen, status: expectedStatusName };
           const item: RateLimitQueuedWrite = {
             id: randomUUID(),
             tokenKey: params.tokenKey,
@@ -255,6 +298,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
               ).toISOString(),
             resendAttempts: 0,
             ...(expectedStatusName === undefined ? {} : { expectedStatusName }),
+            ...(ownerSeen === undefined ? {} : { ownerSeen }),
           };
           params.queue.append(item);
           params.log(

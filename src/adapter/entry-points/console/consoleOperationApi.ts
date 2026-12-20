@@ -77,7 +77,10 @@ import {
   type ConsoleElapsedTimeRecord,
 } from './consoleElapsedTimeComment';
 import { warmConsoleIssueComments } from '../handlers/warmConsoleIssueComments';
-import { runWithExpectedStatusName } from './consoleRateLimitWriteRouting';
+import {
+  runWithExpectedStatusName,
+  runWithOwnerSeen,
+} from './consoleRateLimitWriteRouting';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -1088,10 +1091,9 @@ const addChoreLabel = async (
   if (issue.labels.includes(CHORE_LABEL_NAME)) {
     return null;
   }
-  await issueRepository.updateLabels(issue, [
-    ...issue.labels,
-    CHORE_LABEL_NAME,
-  ]);
+  await runWithOwnerSeen({ labels: issue.labels }, () =>
+    issueRepository.updateLabels(issue, [...issue.labels, CHORE_LABEL_NAME]),
+  );
   return null;
 };
 
@@ -4631,7 +4633,9 @@ export const handleIssueRename = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  await issueRepository.updateIssueTitle(issue, newTitle);
+  await runWithOwnerSeen({ title: issue.title }, () =>
+    issueRepository.updateIssueTitle(issue, newTitle),
+  );
   return ok();
 };
 
@@ -4664,7 +4668,9 @@ export const handleIssueBodyUpdate = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  await issueRepository.updateIssueBody(issue, newBody);
+  await runWithOwnerSeen({ body: issue.body }, () =>
+    issueRepository.updateIssueBody(issue, newBody),
+  );
   return ok();
 };
 

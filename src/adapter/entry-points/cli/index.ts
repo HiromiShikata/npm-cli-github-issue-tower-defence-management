@@ -110,7 +110,7 @@ import {
   createConsoleProjectRepositoryResolver,
 } from '../console/consoleGithubTokenResolver';
 import {
-  createLiveStatusReplayGuard,
+  createLiveIssueReplayGuard,
   createQueuedWriteTargetResolver,
   currentExpectedStatusName,
 } from '../console/consoleRateLimitWriteRouting';
@@ -1763,13 +1763,22 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveTarget: resolveQueuedWriteTarget,
       now: () => new Date(),
       log: console.log,
-      shouldSend: createLiveStatusReplayGuard({
-        readLiveStatusName: async (tokenKey) =>
-          (
-            await rawResolveIssueRepository(tokenKey).getIssueByUrl(tokenKey, {
-              bypassCache: true,
-            })
-          )?.status?.toLowerCase() ?? null,
+      shouldSend: createLiveIssueReplayGuard({
+        readLiveIssue: async (tokenKey) => {
+          const issue = await rawResolveIssueRepository(tokenKey).getIssueByUrl(
+            tokenKey,
+            { bypassCache: true },
+          );
+          return issue === null
+            ? null
+            : {
+                status: issue.status,
+                title: issue.title,
+                body: issue.body,
+                labels: issue.labels,
+                state: issue.state,
+              };
+        },
         log: console.log,
         resolveTarget: resolveQueuedWriteTarget,
       }),
