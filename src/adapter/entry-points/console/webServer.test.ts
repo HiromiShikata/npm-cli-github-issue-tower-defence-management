@@ -8023,63 +8023,6 @@ describe('webServer security headers', () => {
     }
   });
 
-  it('allows the Mermaid frame script by hash in the console policy and follows the file when it changes', async () => {
-    const tmpDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'console-mermaid-script-hash-'),
-    );
-    const uiDistDir = path.join(tmpDir, 'ui-dist');
-    const dashboardDir = path.join(tmpDir, 'dashboard');
-    fs.mkdirSync(path.join(uiDistDir, 'assets'), { recursive: true });
-    fs.mkdirSync(dashboardDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(uiDistDir, 'index.html'),
-      '<!doctype html><title>TDPM Console</title>',
-    );
-    const scriptPath = path.join(uiDistDir, 'assets', 'mermaid-frame.js');
-    const server = await startWebServer({
-      accessToken: securityHeaderToken,
-      uiDistDir,
-      consoleDataOutputDir: null,
-      inTmuxDataDir: null,
-      dashboardDir,
-      dashboardDataDir: null,
-      dashboardProjectNames: [],
-      port: 0,
-    });
-    const scriptSourcesOf = async (): Promise<string[]> => {
-      const response = await requestWithHeaders(server, '/assets/missing.js');
-      const policy = String(response.headers['content-security-policy']);
-      const scriptDirective = policy
-        .split(';')
-        .map((directive) => directive.trim())
-        .find((directive) => directive.startsWith('script-src'));
-      return (scriptDirective ?? '').split(' ').slice(1);
-    };
-    const hashOf = (scriptText: string): string =>
-      `'sha256-${createHash('sha256').update(scriptText).digest('base64')}'`;
-    try {
-      expect(await scriptSourcesOf()).toEqual([
-        "'self'",
-        'https://cdn.jsdelivr.net',
-      ]);
-      fs.writeFileSync(scriptPath, 'window.first = 1;');
-      expect(await scriptSourcesOf()).toEqual([
-        "'self'",
-        hashOf('window.first = 1;'),
-        'https://cdn.jsdelivr.net',
-      ]);
-      fs.writeFileSync(scriptPath, 'window.second = 22;');
-      expect(await scriptSourcesOf()).toEqual([
-        "'self'",
-        hashOf('window.second = 22;'),
-        'https://cdn.jsdelivr.net',
-      ]);
-    } finally {
-      await closeTestServer(server);
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
   it('serves the Mermaid frame with its own policy and keeps the console policy strict', async () => {
     const tmpDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-mermaid-frame-'),
@@ -8120,7 +8063,7 @@ describe('webServer security headers', () => {
       expect(frameResponse.headers['content-security-policy']).toBe(
         [
           "default-src 'none'",
-          "script-src 'self' https://cdn.jsdelivr.net",
+          "script-src 'self'",
           "style-src 'self'",
           "style-src-attr 'unsafe-inline'",
           'img-src data:',

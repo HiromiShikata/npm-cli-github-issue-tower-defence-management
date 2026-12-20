@@ -25,26 +25,6 @@ const twoCodeBlocksBody = [
   '```',
 ].join('\n');
 
-const fetchFrameDocument = jest.fn();
-
-beforeEach(() => {
-  fetchFrameDocument.mockReset();
-  fetchFrameDocument.mockResolvedValue({
-    ok: true,
-    status: 200,
-    text: () => Promise.resolve('<html></html>'),
-  });
-  Object.defineProperty(globalThis, 'fetch', {
-    configurable: true,
-    writable: true,
-    value: fetchFrameDocument,
-  });
-});
-
-afterEach(() => {
-  Reflect.deleteProperty(globalThis, 'fetch');
-});
-
 describe('ConsoleMarkdownContent', () => {
   it('renders markdown body content', () => {
     const { container } = render(
@@ -485,9 +465,8 @@ describe('ConsoleMarkdownContent', () => {
       expect(
         container
           .querySelector('iframe.console-mermaid-frame')
-          ?.getAttribute('srcdoc'),
-      ).toBe('<html></html>');
+          ?.getAttribute('src'),
+      ).toBe('data:text/html,mock');
     });
-    expect(fetchFrameDocument).toHaveBeenCalledWith('data:text/html,mock');
   });
 });

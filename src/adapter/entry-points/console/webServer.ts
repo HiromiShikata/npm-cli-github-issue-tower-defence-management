@@ -2464,74 +2464,24 @@ const sendInternalServerError = (response: http.ServerResponse): void => {
   response.end('Internal Server Error');
 };
 
-const MERMAID_FRAME_PATH = '/mermaid-frame.html';
-const MERMAID_FRAME_SCRIPT_PATH = '/assets/mermaid-frame.js';
+const CONSOLE_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://cdn.jsdelivr.net",
+  "style-src 'self'",
+  "img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
+  "media-src 'self' blob: https://github.com https://*.githubusercontent.com",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
 
-const buildConsoleContentSecurityPolicy = (
-  mermaidFrameScriptHash: string | null,
-): string =>
-  [
-    "default-src 'self'",
-    mermaidFrameScriptHash === null
-      ? "script-src 'self' https://cdn.jsdelivr.net"
-      : `script-src 'self' '${mermaidFrameScriptHash}' https://cdn.jsdelivr.net`,
-    "style-src 'self'",
-    "img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
-    "media-src 'self' blob: https://github.com https://*.githubusercontent.com",
-    "font-src 'self' data:",
-    "connect-src 'self'",
-    "worker-src 'self'",
-    "manifest-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join('; ');
-
-type MermaidFrameScriptHashCacheEntry = {
-  modifiedAtMs: number;
-  sizeBytes: number;
-  hash: string;
-};
-
-const mermaidFrameScriptHashCache = new Map<
-  string,
-  MermaidFrameScriptHashCacheEntry
->();
-
-const readMermaidFrameScriptHash = (uiDistDir: string): string | null => {
-  const filePath = resolveStaticFilePath(uiDistDir, MERMAID_FRAME_SCRIPT_PATH);
-  if (filePath === null) {
-    return null;
-  }
-  try {
-    const stat = fs.statSync(filePath);
-    if (!stat.isFile()) {
-      return null;
-    }
-    const cached = mermaidFrameScriptHashCache.get(filePath);
-    if (
-      cached !== undefined &&
-      cached.modifiedAtMs === stat.mtimeMs &&
-      cached.sizeBytes === stat.size
-    ) {
-      return cached.hash;
-    }
-    const hash = `sha256-${createHash('sha256')
-      .update(fs.readFileSync(filePath))
-      .digest('base64')}`;
-    mermaidFrameScriptHashCache.set(filePath, {
-      modifiedAtMs: stat.mtimeMs,
-      sizeBytes: stat.size,
-      hash,
-    });
-    return hash;
-  } catch {
-    return null;
-  }
-};
-
-const CONSOLE_FIXED_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+const CONSOLE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'Content-Security-Policy': CONSOLE_CONTENT_SECURITY_POLICY,
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -2543,22 +2493,17 @@ const CONSOLE_FIXED_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-const applyConsoleSecurityHeaders = (
-  response: http.ServerResponse,
-  uiDistDir: string,
-): void => {
-  response.setHeader(
-    'Content-Security-Policy',
-    buildConsoleContentSecurityPolicy(readMermaidFrameScriptHash(uiDistDir)),
-  );
-  for (const [name, value] of Object.entries(CONSOLE_FIXED_SECURITY_HEADERS)) {
+const applyConsoleSecurityHeaders = (response: http.ServerResponse): void => {
+  for (const [name, value] of Object.entries(CONSOLE_SECURITY_HEADERS)) {
     response.setHeader(name, value);
   }
 };
 
+const MERMAID_FRAME_PATH = '/mermaid-frame.html';
+const MERMAID_FRAME_SCRIPT_PATH = '/assets/mermaid-frame.js';
 const MERMAID_FRAME_CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
-  "script-src 'self' https://cdn.jsdelivr.net",
+  "script-src 'self'",
   "style-src 'self'",
   "style-src-attr 'unsafe-inline'",
   'img-src data:',
@@ -2587,7 +2532,7 @@ const applyStaticFileHeaders = (
 const createRequestHandler =
   (options: WebServerOptions, secure: boolean, redirectQueryToken = true) =>
   (request: http.IncomingMessage, response: http.ServerResponse): void => {
-    applyConsoleSecurityHeaders(response, options.uiDistDir);
+    applyConsoleSecurityHeaders(response);
     if (secure) {
       response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     }

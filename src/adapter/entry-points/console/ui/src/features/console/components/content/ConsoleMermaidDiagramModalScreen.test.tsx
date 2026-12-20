@@ -1,46 +1,22 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MERMAID_ZOOM_MAX_SCALE } from '../../lib/mermaidZoom';
 import { ConsoleMermaidDiagramModalScreen } from './ConsoleMermaidDiagramModalScreen';
 
 const codeFixture = 'graph TD; A-->B;';
 
 describe('ConsoleMermaidDiagramModalScreen', () => {
-  beforeEach(() => {
-    Object.defineProperty(globalThis, 'fetch', {
-      configurable: true,
-      writable: true,
-      value: jest.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: () => Promise.resolve('<html></html>'),
-      }),
-    });
-  });
-
-  afterEach(() => {
-    Reflect.deleteProperty(globalThis, 'fetch');
-  });
-
-  it('shows the diagram at the minimum scale first', async () => {
+  it('shows the diagram at the minimum scale first', () => {
     const { container } = render(
       <ConsoleMermaidDiagramModalScreen
         code={codeFixture}
         onClose={() => {}}
       />,
     );
-    await waitFor(() =>
-      expect(
-        container.querySelector(
-          '.console-mermaid-modal-canvas iframe[title="Mermaid diagram"]',
-        ),
-      ).not.toBeNull(),
-    );
+    expect(
+      container.querySelector(
+        '.console-mermaid-modal-canvas iframe[title="Mermaid diagram"]',
+      ),
+    ).not.toBeNull();
     expect(screen.getByText('100%')).toBeInTheDocument();
     const canvas = container.querySelector<HTMLElement>(
       '.console-mermaid-modal-canvas',
@@ -63,29 +39,23 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
     expect(canvas?.style.width).toBe('150%');
   });
 
-  it('asks the frame to fill the canvas width', async () => {
-    const postMessage = jest.fn();
-    const contentWindow = jest
-      .spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get')
-      .mockReturnValue({ postMessage } as unknown as Window);
-    try {
-      render(
-        <ConsoleMermaidDiagramModalScreen
-          code={codeFixture}
-          onClose={() => {}}
-        />,
-      );
-      const frame = await screen.findByTitle('Mermaid diagram');
-      await act(async () => {
-        fireEvent.load(frame);
-      });
-      expect(postMessage).toHaveBeenCalledWith(
-        { type: 'render', requestId: 1, code: codeFixture, fillWidth: true },
-        '*',
-      );
-    } finally {
-      contentWindow.mockRestore();
-    }
+  it('asks the frame to fill the canvas width', () => {
+    render(
+      <ConsoleMermaidDiagramModalScreen
+        code={codeFixture}
+        onClose={() => {}}
+      />,
+    );
+    const frame = screen.getByTitle('Mermaid diagram') as HTMLIFrameElement;
+    const frameWindow = frame.contentWindow as Window;
+    const postMessage = jest
+      .spyOn(frameWindow, 'postMessage')
+      .mockImplementation(() => undefined);
+    fireEvent.load(frame);
+    expect(postMessage).toHaveBeenCalledWith(
+      { type: 'render', requestId: 1, code: codeFixture, fillWidth: true },
+      '*',
+    );
   });
 
   it('cannot zoom out below the minimum', () => {

@@ -115,7 +115,7 @@ describe('static asset headers', () => {
       expect(mermaidFrame.headers['content-security-policy']).toBe(
         [
           "default-src 'none'",
-          "script-src 'self' https://cdn.jsdelivr.net",
+          "script-src 'self'",
           "style-src 'self'",
           "style-src-attr 'unsafe-inline'",
           'img-src data:',
