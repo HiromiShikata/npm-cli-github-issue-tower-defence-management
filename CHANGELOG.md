@@ -1,3 +1,10 @@
+## [2.270.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.1...v2.270.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **console:** revert offline sync to restore per-tab list loading ([#4152](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4152)) ([4de6395](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4de63950db09fef4195880759d84e472091950e2))
+
 ## [2.270.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.0...v2.270.1) (2026-12-20)
 
 
