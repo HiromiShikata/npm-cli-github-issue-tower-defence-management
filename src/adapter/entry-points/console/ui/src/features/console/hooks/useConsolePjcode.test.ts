@@ -44,7 +44,7 @@ describe('useConsolePjcode', () => {
     expect(result.current).toBe('beta');
   });
 
-  it('updates to null when navigating away from a project URL', () => {
+  it('keeps the last opened project when navigating to a path outside projects', () => {
     window.history.replaceState({}, '', '/projects/acme/prs');
     const { result } = renderHook(() => useConsolePjcode());
 
@@ -53,56 +53,24 @@ describe('useConsolePjcode', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
 
-    expect(result.current).toBeNull();
+    expect(result.current).toBe('acme');
   });
 
-  it('is null at the start URL while online even when a project was opened before', () => {
+  it('opens the last opened project from the start URL in a later session', () => {
     window.history.replaceState({}, '', '/projects/globex/prs');
     renderHook(() => useConsolePjcode()).unmount();
 
     window.history.replaceState({}, '', '/');
     const { result } = renderHook(() => useConsolePjcode());
 
-    expect(result.current).toBeNull();
+    expect(result.current).toBe('globex');
   });
 
-  describe('while the browser is offline', () => {
-    beforeEach(() => {
-      jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-    });
+  it('is null at the start URL when no project was ever opened', () => {
+    window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
+    const { result } = renderHook(() => useConsolePjcode());
 
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
-
-    it('opens the last opened project from the start URL', () => {
-      window.history.replaceState({}, '', '/projects/globex/prs');
-      renderHook(() => useConsolePjcode()).unmount();
-
-      window.history.replaceState({}, '', '/');
-      const { result } = renderHook(() => useConsolePjcode());
-
-      expect(result.current).toBe('globex');
-    });
-
-    it('keeps the last opened project when navigating to a path outside projects', () => {
-      window.history.replaceState({}, '', '/projects/acme/prs');
-      const { result } = renderHook(() => useConsolePjcode());
-
-      act(() => {
-        window.history.pushState({}, '', '/');
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      });
-
-      expect(result.current).toBe('acme');
-    });
-
-    it('is null at the start URL when no project was ever opened', () => {
-      window.localStorage.clear();
-      window.history.replaceState({}, '', '/');
-      const { result } = renderHook(() => useConsolePjcode());
-
-      expect(result.current).toBeNull();
-    });
+    expect(result.current).toBeNull();
   });
 });

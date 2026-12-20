@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
-  readConsoleStartUrlValueWhileOffline,
+  readConsoleStartUrlValue,
   writeConsoleStartUrlValue,
 } from '../lib/consoleStartUrlStorage';
 import { resolveDefaultActiveTab } from '../logic/tabAdvance';
@@ -65,9 +65,8 @@ export const useConsoleNavigation = (
     const lastOpenedPathTab =
       window.location.pathname === '/'
         ? parseTabFromPath(
-            readConsoleStartUrlValueWhileOffline(
-              LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
-            ) ?? '',
+            readConsoleStartUrlValue(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
+              '',
           )
         : null;
     return {
@@ -103,9 +102,8 @@ export const useConsoleNavigation = (
     const storedPathTab =
       window.location.pathname === '/'
         ? parseTabFromPath(
-            readConsoleStartUrlValueWhileOffline(
-              LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
-            ) ?? '',
+            readConsoleStartUrlValue(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
+              '',
           )
         : null;
     const requestedTab = urlTab ?? storedPathTab;

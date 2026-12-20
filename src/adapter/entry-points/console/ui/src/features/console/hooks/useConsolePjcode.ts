@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   LAST_OPENED_PROJECT_STORAGE_KEY,
-  readConsoleStartUrlValueWhileOffline,
+  readConsoleStartUrlValue,
   writeConsoleStartUrlValue,
 } from '../lib/consoleStartUrlStorage';
 
@@ -27,9 +27,7 @@ export const useConsolePjcode = (): string | null => {
       writeConsoleStartUrlValue(LAST_OPENED_PROJECT_STORAGE_KEY, fromPath);
       return fromPath;
     }
-    return readConsoleStartUrlValueWhileOffline(
-      LAST_OPENED_PROJECT_STORAGE_KEY,
-    );
+    return readConsoleStartUrlValue(LAST_OPENED_PROJECT_STORAGE_KEY);
   });
 
   useEffect(() => {
@@ -40,9 +38,7 @@ export const useConsolePjcode = (): string | null => {
         setPjcode(fromPath);
         return;
       }
-      setPjcode(
-        readConsoleStartUrlValueWhileOffline(LAST_OPENED_PROJECT_STORAGE_KEY),
-      );
+      setPjcode(readConsoleStartUrlValue(LAST_OPENED_PROJECT_STORAGE_KEY));
     };
     window.addEventListener('popstate', sync);
     return () => {

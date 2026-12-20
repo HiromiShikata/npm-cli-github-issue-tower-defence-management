@@ -389,19 +389,7 @@ describe('useConsoleNavigation at the start URL', () => {
     ).toBe('/projects/acme/queued');
   });
 
-  it('opens the default tab at the start URL while online even when a tab was remembered', () => {
-    window.localStorage.setItem(
-      'console-last-opened-project-path',
-      '/projects/acme/queued',
-    );
-    const { result } = renderHook(() =>
-      useConsoleNavigation('acme', counts({ queued: 2, prs: 1 })),
-    );
-    expect(result.current.activeTab).toBe('prs');
-  });
-
-  it('opens the tab remembered from the last session when the URL has no project and the browser is offline', () => {
-    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+  it('opens the tab remembered from the last session when the URL has no project', () => {
     window.localStorage.setItem(
       'console-last-opened-project-path',
       '/projects/acme/queued',

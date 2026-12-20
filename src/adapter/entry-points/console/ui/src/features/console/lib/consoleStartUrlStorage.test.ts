@@ -1,7 +1,5 @@
 import {
-  LAST_OPENED_PROJECT_STORAGE_KEY,
   readConsoleStartUrlValue,
-  readConsoleStartUrlValueWhileOffline,
   writeConsoleStartUrlValue,
 } from './consoleStartUrlStorage';
 
@@ -44,24 +42,5 @@ describe('consoleStartUrlStorage', () => {
       'Reading start-url-key from local storage failed:',
       expect.any(Error),
     );
-  });
-});
-
-describe('readConsoleStartUrlValueWhileOffline', () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
-    window.localStorage.clear();
-  });
-
-  it('reads the stored value only while the browser is offline', () => {
-    window.localStorage.setItem(LAST_OPENED_PROJECT_STORAGE_KEY, 'acme');
-    expect(
-      readConsoleStartUrlValueWhileOffline(LAST_OPENED_PROJECT_STORAGE_KEY),
-    ).toBeNull();
-
-    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-    expect(
-      readConsoleStartUrlValueWhileOffline(LAST_OPENED_PROJECT_STORAGE_KEY),
-    ).toBe('acme');
   });
 });
