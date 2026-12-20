@@ -245,24 +245,28 @@ describe('ClaudeCliInboundTriageRepository error detail', () => {
   it.each([
     { name: 'Error cause', cause: new Error('selection failed') },
     { name: 'non-Error cause', cause: 'selection failed' },
-  ])('preserves the $name message without exposing a token', async ({ cause }) => {
-    const tokenProvider: InboundTriageOauthTokenProvider = {
-      selectToken: () => {
-        throw cause;
-      },
-    };
-    const attempt = new ClaudeCliInboundTriageRepository(
-      runnerReturning({ stdout: '', stderr: '', exitCode: 0 }).runner,
-      tokenProvider,
-    ).runTriage({ model: 'm', prompt: 'p' });
-    const expectedCause = cause instanceof Error ? cause.message : 'unknown cause';
+  ])(
+    'preserves the $name message without exposing a token',
+    async ({ cause }) => {
+      const tokenProvider: InboundTriageOauthTokenProvider = {
+        selectToken: () => {
+          throw cause;
+        },
+      };
+      const attempt = new ClaudeCliInboundTriageRepository(
+        runnerReturning({ stdout: '', stderr: '', exitCode: 0 }).runner,
+        tokenProvider,
+      ).runTriage({ model: 'm', prompt: 'p' });
+      const expectedCause =
+        cause instanceof Error ? cause.message : 'unknown cause';
 
-    await expect(attempt).rejects.toThrow(
-      new Error(
-        `inbound triage OAuth token could not be selected: ${expectedCause}`,
-      ),
-    );
-  });
+      await expect(attempt).rejects.toThrow(
+        new Error(
+          `inbound triage OAuth token could not be selected: ${expectedCause}`,
+        ),
+      );
+    },
+  );
 
   it('does not expose a token when real triage selection rejects every token', async () => {
     const temporaryDirectory = fs.mkdtempSync(
@@ -272,7 +276,10 @@ describe('ClaudeCliInboundTriageRepository error detail', () => {
     const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
     const cacheDirectory = path.join(temporaryDirectory, 'cache');
     fs.mkdirSync(cacheDirectory);
-    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'rejected', token }]));
+    fs.writeFileSync(
+      tokenListPath,
+      JSON.stringify([{ name: 'rejected', token }]),
+    );
     fs.writeFileSync(
       path.join(cacheDirectory, `${hashToken(token)}.json`),
       JSON.stringify({
@@ -292,9 +299,9 @@ describe('ClaudeCliInboundTriageRepository error detail', () => {
         runnerReturning({ stdout: '', stderr: '', exitCode: 0 }).runner,
         new OauthTokenSelectForTriage(tokenListPath, () => 1_800_000_000),
       );
-      await expect(repository.runTriage({ model: 'm', prompt: 'p' })).rejects.not.toThrow(
-        token,
-      );
+      await expect(
+        repository.runTriage({ model: 'm', prompt: 'p' }),
+      ).rejects.not.toThrow(token);
     } finally {
       if (originalCacheDirectory === undefined)
         delete process.env.TDPM_RATELIMIT_CACHE_DIR;
@@ -315,9 +322,9 @@ describe('ClaudeCliInboundTriageRepository error detail', () => {
         runnerReturning({ stdout: '', stderr: '', exitCode: 0 }).runner,
         new OauthTokenSelectForTriage(tokenListPath, () => 1_800_000_000),
       );
-      await expect(repository.runTriage({ model: 'm', prompt: 'p' })).rejects.not.toThrow(
-        token,
-      );
+      await expect(
+        repository.runTriage({ model: 'm', prompt: 'p' }),
+      ).rejects.not.toThrow(token);
     } finally {
       fs.rmSync(temporaryDirectory, { recursive: true, force: true });
     }

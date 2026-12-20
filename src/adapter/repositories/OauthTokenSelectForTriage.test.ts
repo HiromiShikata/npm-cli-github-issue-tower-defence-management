@@ -145,7 +145,10 @@ describe('OauthTokenSelectForTriage', () => {
     const token = 'TEST-TOKEN-LOW-7D-FREE';
     const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
     const cacheDirectory = path.join(temporaryDirectory, 'cache');
-    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'low-7d', token }]));
+    fs.writeFileSync(
+      tokenListPath,
+      JSON.stringify([{ name: 'low-7d', token }]),
+    );
     process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
     writeCache(cacheDirectory, token, {
       sevenDayUtilization: 0.97,
@@ -161,7 +164,10 @@ describe('OauthTokenSelectForTriage', () => {
     const token = 'TEST-TOKEN-LOW-5H-FREE';
     const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
     const cacheDirectory = path.join(temporaryDirectory, 'cache');
-    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'low-5h', token }]));
+    fs.writeFileSync(
+      tokenListPath,
+      JSON.stringify([{ name: 'low-5h', token }]),
+    );
     process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
     writeCache(cacheDirectory, token, { fiveHourUtilization: 0.7 });
 
@@ -254,10 +260,19 @@ describe('OauthTokenSelectForTriage', () => {
       cache: { authFailureBlockedUntilEpoch: NOW + HOUR },
     },
   ])('throws when every token is $name', ({ name, cache }) => {
-    const tokenListPath = path.join(temporaryDirectory, `${name}-excluded.json`);
-    const cacheDirectory = path.join(temporaryDirectory, `${name}-excluded-cache`);
+    const tokenListPath = path.join(
+      temporaryDirectory,
+      `${name}-excluded.json`,
+    );
+    const cacheDirectory = path.join(
+      temporaryDirectory,
+      `${name}-excluded-cache`,
+    );
     const token = `TEST-TOKEN-ALL-${name.toUpperCase()}`;
-    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'excluded', token }]));
+    fs.writeFileSync(
+      tokenListPath,
+      JSON.stringify([{ name: 'excluded', token }]),
+    );
     process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
     writeCache(cacheDirectory, token, cache);
 
