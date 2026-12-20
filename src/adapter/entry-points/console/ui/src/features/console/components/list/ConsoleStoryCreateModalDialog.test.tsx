@@ -60,6 +60,58 @@ describe('ConsoleStoryCreateModalDialog', () => {
     ]);
   });
 
+  it('renders the Color label before the first swatch button', () => {
+    const { getByText, getAllByRole } = render(
+      <ConsoleStoryCreateModalDialog {...defaultProps} />,
+    );
+    const colorLabel = getByText('Color');
+    const firstSwatch = getAllByRole('button').filter(
+      (button) => button.getAttribute('aria-pressed') !== null,
+    )[0];
+
+    expect(
+      colorLabel.compareDocumentPosition(firstSwatch) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ['RED', ''],
+    ['YELLOW', ''],
+    ['BLUE', ''],
+    ['GREEN', ''],
+    ['ORANGE', ''],
+    ['PINK', ''],
+    ['PURPLE', ''],
+    ['GRAY', 'disable'],
+  ])('renders %s swatch with the expected text', (color, expectedText) => {
+    const { getByRole } = render(
+      <ConsoleStoryCreateModalDialog {...defaultProps} />,
+    );
+
+    expect(getByRole('button', { name: color }).textContent).toBe(expectedText);
+  });
+
+  it('keeps exactly one selected swatch across RED and BLUE clicks', () => {
+    const { getAllByRole, getByRole } = render(
+      <ConsoleStoryCreateModalDialog {...defaultProps} />,
+    );
+    const selectedColorAfterEachClick = [
+      { color: 'RED', expectedSelectedColor: 'RED' },
+      { color: 'BLUE', expectedSelectedColor: 'BLUE' },
+    ].map(({ color, expectedSelectedColor }) => {
+      fireEvent.click(getByRole('button', { name: color }));
+      const selectedSwatches = getAllByRole('button').filter(
+        (button) => button.getAttribute('aria-pressed') === 'true',
+      );
+      expect(selectedSwatches).toHaveLength(1);
+      expect(selectedSwatches[0]).toHaveAccessibleName(expectedSelectedColor);
+      return selectedSwatches[0].getAttribute('aria-label');
+    });
+
+    expect(selectedColorAfterEachClick).toEqual(['RED', 'BLUE']);
+  });
+
   it('selects BLUE without submitting or closing', () => {
     const onSubmit = jest.fn().mockResolvedValue(undefined);
     const onClose = jest.fn();
