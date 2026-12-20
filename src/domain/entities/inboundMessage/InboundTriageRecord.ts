@@ -1,4 +1,4 @@
-import type { InboundMessage } from './InboundMessage';
+import type { InboundChannelKind, InboundMessage } from './InboundMessage';
 export type InboundTriageCategory = 'action' | 'record' | 'ignore';
 export type InboundTriageRecord = {
   recordedAtIso: string;
@@ -6,4 +6,15 @@ export type InboundTriageRecord = {
   issueUrl: string | null;
   message: InboundMessage;
 };
-export type InboundWakePending = { issueUrl: string; recordedAtIso: string };
+export type InboundWakeReason =
+  'actionOnExistingTask' | 'threadMatchedWoken' | 'ownerReplyTaskRouted';
+export type InboundMessageSource = {
+  channel: InboundChannelKind;
+  messageId: string;
+};
+export type InboundWakePending = {
+  issueUrl: string;
+  recordedAtIso: string;
+  reason?: InboundWakeReason;
+  messageSource?: InboundMessageSource;
+};

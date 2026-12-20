@@ -1,10 +1,21 @@
 import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
+import type {
+  InboundMessageSource,
+  InboundWakePending,
+  InboundWakeReason,
+} from '../entities/inboundMessage/InboundTriageRecord';
 import {
   splitWakePendingDue,
   wakeDecisionOf,
 } from '../services/inboundMessage/inboundWakeSelection';
 export type WakeInboundRecordedIssuesResult = {
-  woken: string[];
+  woken: {
+    issueUrl: string;
+    previousStatus: string | null;
+    reason: InboundWakeReason | null;
+    messageSource: InboundMessageSource | null;
+    recordedAtIso: string;
+  }[];
   skipped: { issueUrl: string; reason: string }[];
   failed: { issueUrl: string; reason: string }[];
 };
@@ -14,13 +25,9 @@ export class WakeInboundRecordedIssuesUseCase {
   constructor(
     private readonly dependencies: {
       wakeStateRepository: {
-        readPending(): Promise<{ issueUrl: string; recordedAtIso: string }[]>;
-        writePending(
-          entries: { issueUrl: string; recordedAtIso: string }[],
-        ): Promise<void>;
-        removePending?(
-          entries: { issueUrl: string; recordedAtIso: string }[],
-        ): Promise<void>;
+        readPending(): Promise<InboundWakePending[]>;
+        writePending(entries: InboundWakePending[]): Promise<void>;
+        removePending?(entries: InboundWakePending[]): Promise<void>;
       };
       projectRepository: {
         findProjectIdByUrl(projectUrl: string): Promise<string | null>;
@@ -138,7 +145,13 @@ export class WakeInboundRecordedIssuesUseCase {
               issue,
             );
         }
-        result.woken.push(entry.issueUrl);
+        result.woken.push({
+          issueUrl: entry.issueUrl,
+          previousStatus: issue?.status ?? null,
+          reason: entry.reason ?? null,
+          messageSource: entry.messageSource ?? null,
+          recordedAtIso: entry.recordedAtIso,
+        });
       } catch (error) {
         failedUrls.add(entry.issueUrl);
         result.failed.push({

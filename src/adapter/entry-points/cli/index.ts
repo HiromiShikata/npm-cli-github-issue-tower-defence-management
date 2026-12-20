@@ -2475,6 +2475,8 @@ program
   .requiredOption('--threadKey <key>')
   .requiredOption('--receivedAtIso <iso>')
   .requiredOption('--dueAtIso <iso>')
+  .option('--channel <channel>')
+  .option('--messageId <id>')
   .option(
     '--dryRun',
     'Print the reservation without writing the interim reply state file',
@@ -2487,6 +2489,8 @@ program
       threadKey: string;
       receivedAtIso: string;
       dueAtIso: string;
+      channel?: string;
+      messageId?: string;
       dryRun: boolean;
     }) => {
       try {

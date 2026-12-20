@@ -1,4 +1,5 @@
 import type { InboundInterimReplyPending } from '../entities/inboundMessage/InboundInterimReply';
+import type { InboundMessageSource } from '../entities/inboundMessage/InboundTriageRecord';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundInterimReplyStateRepository } from './adapter-interfaces/InboundInterimReplyStateRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
@@ -13,6 +14,14 @@ import { isThreadAnsweredAfter } from '../services/inboundMessage/inboundThreadA
 import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
 export type RunInboundInterimReplyTimerResult = {
+  woken: {
+    issueUrl: string;
+    threadKey: string;
+    previousStatus: string | null;
+    reason: 'interimReplyTimer';
+    messageSource: InboundMessageSource | null;
+    recordedAtIso: string;
+  }[];
   removed: {
     issueUrl: string;
     threadKey: string;
@@ -42,7 +51,7 @@ export class RunInboundInterimReplyTimerUseCase {
   }): Promise<RunInboundInterimReplyTimerResult> {
     const dueCommentTemplate = this.dependencies.dueCommentTemplate;
     if (dueCommentTemplate === null)
-      return { removed: [], retained: [], failed: [] };
+      return { woken: [], removed: [], retained: [], failed: [] };
     const pending =
       await this.dependencies.interimReplyStateRepository.readPending();
     const split = splitInterimReplyDue(pending, input.nowIso);
@@ -51,6 +60,7 @@ export class RunInboundInterimReplyTimerUseCase {
         ? []
         : await this.dependencies.threadAnswerRepository.readAnswers();
     const result: RunInboundInterimReplyTimerResult = {
+      woken: [],
       removed: [],
       retained: [],
       failed: [],
@@ -109,6 +119,14 @@ export class RunInboundInterimReplyTimerUseCase {
             issueUrl: entry.issueUrl,
             threadKey: entry.threadKey,
             reason: 'noticePosted',
+          });
+          result.woken.push({
+            issueUrl: entry.issueUrl,
+            threadKey: entry.threadKey,
+            previousStatus: issue?.status ?? null,
+            reason: 'interimReplyTimer',
+            messageSource: entry.messageSource ?? null,
+            recordedAtIso: entry.receivedAtIso,
           });
         } else {
           result.retained.push({
