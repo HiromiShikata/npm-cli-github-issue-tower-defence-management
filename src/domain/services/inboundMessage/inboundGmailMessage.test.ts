@@ -1,34 +1,22 @@
-import {
-  gmailMessageToInboundMessage as toInboundMessageForMailbox,
-  gmailMessageToInboundMessageChecked,
-} from './inboundGmailMessage';
+import { gmailMessageToInboundMessage } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
 import { inboundMessageSkipReason } from './inboundMessageSkip';
 import { inboundThreadAnswerOf } from './inboundThreadAnswer';
 
-const gmailMessageToInboundMessage = (message: GmailMessageResource) =>
-  toInboundMessageForMailbox(message, 'mailbox@example.com');
-
 describe('gmailMessageToInboundMessage', () => {
   const sentByMailboxCases = [
     {
-      name: 'treats SENT mail without a group header as mailbox-sent',
-      from: 'Mailbox <mailbox@example.com>',
+      name: 'treats group-relayed mail with SENT and mailbox original sender as incoming',
       labels: ['SENT'],
-      headers: [],
-      expected: true,
+      headers: [
+        { name: 'X-Google-Group-Id', value: '123456789' },
+        { name: 'X-Original-Sender', value: 'mailbox@example.com' },
+      ],
+      expected: false,
     },
     {
-      name: 'treats SENT mail from an alias address without a group header as mailbox-sent',
-      from: 'alias@example.com',
+      name: 'treats group-relayed mail with SENT and external original sender as incoming',
       labels: ['SENT'],
-      headers: [],
-      expected: true,
-    },
-    {
-      name: 'does not treat group-relayed external mail carrying SENT as mailbox-sent',
-      from: 'Sample Group <group@example.com>',
-      labels: ['SENT', 'INBOX'],
       headers: [
         { name: 'X-Google-Group-Id', value: '123456789' },
         { name: 'X-Original-Sender', value: 'customer@example.org' },
@@ -36,203 +24,44 @@ describe('gmailMessageToInboundMessage', () => {
       expected: false,
     },
     {
-      name: 'does not treat group-relayed mail whose original sender is the mailbox as mailbox-sent',
-      from: 'Sample Group <group@example.com>',
-      labels: ['SENT'],
-      headers: [
-        { name: 'x-google-group-id', value: '123456789' },
-        { name: 'X-Original-Sender', value: 'MAILBOX@example.com' },
-      ],
-      expected: false,
-    },
-    {
-      name: 'does not use a display-name form of the original sender header',
-      from: 'Sample Group <group@example.com>',
-      labels: ['SENT'],
-      headers: [
-        { name: 'X-Google-Group-Id', value: '123456789' },
-        { name: 'X-Original-Sender', value: 'Mailbox <mailbox@example.com>' },
-      ],
-      expected: false,
-    },
-    {
-      name: 'does not fall back to the From address for group-relayed mail',
-      from: 'mailbox@example.com',
-      labels: ['SENT'],
+      name: 'treats group-relayed mail without SENT as incoming',
+      labels: ['INBOX'],
       headers: [{ name: 'X-Google-Group-Id', value: '123456789' }],
       expected: false,
     },
     {
-      name: 'does not treat group-relayed mail from another From address without an original sender header as mailbox-sent',
-      from: 'group@example.com',
+      name: 'treats mail with SENT and without a group header as mailbox-sent',
       labels: ['SENT'],
-      headers: [{ name: 'X-Google-Group-Id', value: '123456789' }],
-      expected: false,
+      headers: [],
+      expected: true,
     },
     {
-      name: 'does not treat mail without the SENT label and without a group header as mailbox-sent',
-      from: 'mailbox@example.com',
+      name: 'treats mail without SENT and without a group header as incoming',
       labels: ['INBOX'],
       headers: [],
       expected: false,
     },
   ] satisfies {
     name: string;
-    from: string;
     labels: string[];
     headers: { name: string; value: string }[];
     expected: boolean;
   }[];
-  it.each(sentByMailboxCases)(
-    '$name',
-    ({ from, labels, headers, expected }) => {
-      const result = toInboundMessageForMailbox(
-        {
-          id: 'classification',
-          threadId: 'thread-classification',
-          internalDate: '1734048000000',
-          labelIds: labels,
-          payload: { headers: [{ name: 'From', value: from }, ...headers] },
-        },
-        ' mailbox@example.com ',
-      );
-      expect(result.isSentByMailbox).toBe(expected);
-    },
-  );
-
-  it('recognizes a legitimate group-relayed mailbox message through its Message-ID', async () => {
-    const hasSentMessageWithRfcMessageId = jest.fn(
-      async (rfcMessageId: string) =>
-        rfcMessageId === '<own-sent@mail.example.com>',
-    );
-    const message = await gmailMessageToInboundMessageChecked(
-      {
-        id: 'legitimate-group',
-        threadId: 'thread-legitimate-group',
-        internalDate: '1734048000000',
-        labelIds: ['INBOX'],
-        payload: {
-          headers: [
-            { name: 'From', value: 'Sample Group <group@example.com>' },
-            { name: 'X-Google-Group-Id', value: '123456789' },
-            { name: 'X-Original-Sender', value: 'MAILBOX@example.com' },
-            { name: 'Message-ID', value: '  <own-sent@mail.example.com>  ' },
-          ],
-        },
+  it.each(sentByMailboxCases)('$name', ({ labels, headers, expected }) => {
+    const result = gmailMessageToInboundMessage({
+      id: 'classification',
+      threadId: 'thread-classification',
+      internalDate: '1734048000000',
+      labelIds: labels,
+      payload: {
+        headers: [
+          { name: 'From', value: 'Mailbox <mailbox@example.com>' },
+          ...headers,
+        ],
       },
-      'mailbox@example.com',
-      hasSentMessageWithRfcMessageId,
-    );
+    });
 
-    expect(message.isSentByMailbox).toBe(true);
-    expect(hasSentMessageWithRfcMessageId).toHaveBeenCalledTimes(1);
-    expect(hasSentMessageWithRfcMessageId).toHaveBeenCalledWith(
-      '<own-sent@mail.example.com>',
-    );
-    expect(inboundThreadAnswerOf(message, [])).not.toBeNull();
-    expect(inboundMessageSkipReason(message, [])).toBe('sentByMailbox');
-  });
-
-  it('does not recognize a group-relayed external copy without a sent mailbox copy', async () => {
-    const hasSentMessageWithRfcMessageId = jest.fn().mockResolvedValue(false);
-    const message = await gmailMessageToInboundMessageChecked(
-      {
-        id: 'external-group',
-        threadId: 'thread-external-group',
-        internalDate: '1734048000000',
-        labelIds: ['SENT', 'INBOX'],
-        payload: {
-          headers: [
-            { name: 'From', value: 'Sample Group <group@example.com>' },
-            { name: 'X-Google-Group-Id', value: '123456789' },
-            { name: 'Message-ID', value: '<external@mail.example.com>' },
-          ],
-        },
-      },
-      'mailbox@example.com',
-      hasSentMessageWithRfcMessageId,
-    );
-
-    expect(message.isSentByMailbox).toBe(false);
-    expect(hasSentMessageWithRfcMessageId).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not look up a group-relayed message without a Message-ID', async () => {
-    const hasSentMessageWithRfcMessageId = jest.fn().mockResolvedValue(true);
-    const message = await gmailMessageToInboundMessageChecked(
-      {
-        id: 'group-without-message-id',
-        threadId: 'thread-group-without-message-id',
-        internalDate: '1734048000000',
-        labelIds: ['SENT'],
-        payload: {
-          headers: [
-            { name: 'From', value: 'Sample Group <group@example.com>' },
-            { name: 'X-Google-Group-Id', value: '123456789' },
-          ],
-        },
-      },
-      'mailbox@example.com',
-      hasSentMessageWithRfcMessageId,
-    );
-
-    expect(message.isSentByMailbox).toBe(false);
-    expect(hasSentMessageWithRfcMessageId).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    {
-      name: 'keeps SENT mail marked as mailbox-sent',
-      labels: ['SENT'],
-      expected: true,
-    },
-    {
-      name: 'keeps non-SENT mail marked as incoming',
-      labels: ['INBOX'],
-      expected: false,
-    },
-  ])(
-    '$name without a group header and without a lookup',
-    async ({ labels, expected }) => {
-      const hasSentMessageWithRfcMessageId = jest.fn();
-      const message = await gmailMessageToInboundMessageChecked(
-        {
-          id: 'non-group',
-          threadId: 'thread-non-group',
-          internalDate: '1734048000000',
-          labelIds: labels,
-          payload: { headers: [{ name: 'From', value: 'sender@example.com' }] },
-        },
-        'mailbox@example.com',
-        hasSentMessageWithRfcMessageId,
-      );
-
-      expect(message.isSentByMailbox).toBe(expected);
-      expect(hasSentMessageWithRfcMessageId).not.toHaveBeenCalled();
-    },
-  );
-
-  it('propagates a Message-ID lookup rejection unchanged', async () => {
-    const error = new Error('sent message lookup failed');
-    const hasSentMessageWithRfcMessageId = jest.fn().mockRejectedValue(error);
-
-    await expect(
-      gmailMessageToInboundMessageChecked(
-        {
-          id: 'lookup-error',
-          threadId: 'thread-lookup-error',
-          internalDate: '1734048000000',
-          payload: {
-            headers: [
-              { name: 'X-Google-Group-Id', value: '123456789' },
-              { name: 'Message-ID', value: '<lookup-error@mail.example.com>' },
-            ],
-          },
-        },
-        'mailbox@example.com',
-        hasSentMessageWithRfcMessageId,
-      ),
-    ).rejects.toBe(error);
+    expect(result.isSentByMailbox).toBe(expected);
   });
 
   const cases = [

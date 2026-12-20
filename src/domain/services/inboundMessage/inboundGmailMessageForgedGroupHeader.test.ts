@@ -21,10 +21,7 @@ describe('forged group headers', () => {
       },
     },
   ])('$name', ({ message }) => {
-    const inboundMessage = gmailMessageToInboundMessage(
-      message,
-      'mailbox@example.com',
-    );
+    const inboundMessage = gmailMessageToInboundMessage(message);
 
     expect(inboundMessage.isSentByMailbox).toBe(false);
     expect(inboundThreadAnswerOf(inboundMessage, [])).toBeNull();
