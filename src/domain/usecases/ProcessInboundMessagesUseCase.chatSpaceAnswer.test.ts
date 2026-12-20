@@ -242,6 +242,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     });
     const second = chatMessage({
       messageId: 'spaces/B/messages/M2',
+      conversationId: 'spaces/B/threads/T1',
       senderAddress: 'users/123',
       chatSpaceName: 'spaces/B',
     });
