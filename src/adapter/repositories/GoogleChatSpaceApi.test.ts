@@ -32,9 +32,7 @@ describe('GoogleChatSpaceApi.isDirectMessageSpace', () => {
       expected: false,
     },
   ])('$name', async ({ data, expected }) => {
-    const client = clientReturning(
-      jest.fn().mockResolvedValue({ data }),
-    );
+    const client = clientReturning(jest.fn().mockResolvedValue({ data }));
     const api = new GoogleChatSpaceApi(client, {});
     await expect(api.isDirectMessageSpace('spaces/X')).resolves.toBe(expected);
   });

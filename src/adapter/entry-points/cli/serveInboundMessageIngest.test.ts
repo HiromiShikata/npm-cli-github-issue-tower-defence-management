@@ -193,6 +193,7 @@ const fakes = (
         },
         renewWatch,
       },
+      chatSpaceRepository: { isDirectMessageSpace: async () => false },
       chatSubscriptionApi: {
         ensureSubscription: async () => ({
           name: 'subscriptions/chat',

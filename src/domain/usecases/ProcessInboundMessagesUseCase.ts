@@ -9,6 +9,8 @@ import {
   mergeCandidateTasks,
 } from '../services/inboundMessage/inboundCandidateTaskMatch';
 import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessageSkip';
+import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
+import type { InboundChatSpaceRepository } from './adapter-interfaces/InboundChatSpaceRepository';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
   inboundMessageKeyOf,
@@ -93,6 +95,7 @@ export type ProcessInboundMessagesDependencies = {
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
+  chatSpaceRepository?: InboundChatSpaceRepository;
   ownerReplyTask?: { bodyNote: string };
 };
 
@@ -105,6 +108,34 @@ export class ProcessInboundMessagesUseCase {
   ) {}
 
   private readonly digestIssueUrlByDate = new Map<string, string>();
+
+  private async withDirectMessageSpace(
+    message: InboundMessage,
+    ownerSenderIds: readonly string[],
+  ): Promise<InboundMessage> {
+    const isAnswerSender =
+      message.isSentByMailbox || ownerSenderIds.includes(message.senderAddress);
+    if (
+      message.channel !== 'chat' ||
+      !isAnswerSender ||
+      message.directMessageSpaceName !== undefined
+    )
+      return message;
+    const spaceName =
+      message.chatSpaceName ?? spaceNameOfThreadName(message.conversationId);
+    if (spaceName === null)
+      throw new Error(
+        `chat message ${message.messageId} carries no space name to classify its space`,
+      );
+    const repository = this.dependencies.chatSpaceRepository;
+    if (repository === undefined)
+      throw new Error(
+        'chat space repository is not configured; the space of an owner reply cannot be classified',
+      );
+    return (await repository.isDirectMessageSpace(spaceName))
+      ? { ...message, directMessageSpaceName: spaceName }
+      : message;
+  }
 
   async execute(input: {
     project: InboundIngestProjectConfig;
@@ -125,19 +156,19 @@ export class ProcessInboundMessagesUseCase {
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
       if (await state.isProcessed(messageKey)) continue;
-      const threadAnswer = inboundThreadAnswerOf(
-        message,
-        input.ownerSenderIds ?? [],
-      );
       const threadAnswerRepository = this.dependencies.threadAnswerRepository;
       const ownerReplyEnabled = (input.ownerSenderIds ?? []).length > 0;
-      if (
-        ownerReplyEnabled &&
-        threadAnswer !== null &&
-        threadAnswerRepository !== undefined
-      ) {
+      if (ownerReplyEnabled && threadAnswerRepository !== undefined) {
         try {
-          await threadAnswerRepository.recordAnswer(threadAnswer);
+          const threadAnswer = inboundThreadAnswerOf(
+            await this.withDirectMessageSpace(
+              message,
+              input.ownerSenderIds ?? [],
+            ),
+            input.ownerSenderIds ?? [],
+          );
+          if (threadAnswer !== null)
+            await threadAnswerRepository.recordAnswer(threadAnswer);
         } catch (error) {
           outcomes.push({
             messageKey,

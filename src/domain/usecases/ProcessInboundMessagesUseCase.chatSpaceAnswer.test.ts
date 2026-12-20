@@ -78,8 +78,6 @@ const harness = (args: {
   const isDirectMessageSpace = jest.fn(
     args.spaceLookup ?? (async (_spaceName: string) => false),
   );
-  // Passed through a variable, not an object literal, so the test compiles
-  // before the chatSpaceRepository dependency exists on the use case.
   const dependencies = {
     triageRepository,
     taskRepository,
@@ -175,13 +173,14 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       },
     });
     const { outcomes } = await h.execute();
-    expect(outcomes).toEqual([
-      expect.objectContaining({
-        messageKey: 'chat:spaces/A/messages/M1',
-        outcome: 'failed',
-        reason: expect.stringContaining('lookup unavailable'),
-      }),
-    ]);
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]).toMatchObject({
+      messageKey: 'chat:spaces/A/messages/M1',
+      outcome: 'failed',
+    });
+    const failedReason =
+      outcomes[0]?.outcome === 'failed' ? outcomes[0].reason : '';
+    expect(failedReason).toContain('lookup unavailable');
     expect(h.recordAnswer).not.toHaveBeenCalled();
     expect(h.triage).not.toHaveBeenCalled();
     expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);

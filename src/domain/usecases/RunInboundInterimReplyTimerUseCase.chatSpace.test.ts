@@ -63,8 +63,6 @@ const harness = (args: {
   const isDirectMessageSpace = jest.fn(
     args.spaceLookup ?? (async (_spaceName: string) => false),
   );
-  // Passed through a variable, not an object literal, so the test compiles
-  // before the chatSpaceRepository dependency exists on the use case.
   const dependencies = {
     interimReplyStateRepository: stateRepository,
     threadAnswerRepository: answerRepository,
@@ -128,13 +126,12 @@ describe('RunInboundInterimReplyTimerUseCase with chat space answers', () => {
       },
     });
     const result = await h.execute();
-    expect(result.failed).toEqual([
-      expect.objectContaining({
-        issueUrl,
-        threadKey: 'spaces/X/threads/Z',
-        reason: expect.stringContaining('lookup unavailable'),
-      }),
-    ]);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]).toMatchObject({
+      issueUrl,
+      threadKey: 'spaces/X/threads/Z',
+    });
+    expect(result.failed[0]?.reason).toContain('lookup unavailable');
     expect(result.removed).toEqual([]);
     expect(h.pendingEntries()).toEqual([reservation]);
     expect(h.commentOnTask).not.toHaveBeenCalled();
