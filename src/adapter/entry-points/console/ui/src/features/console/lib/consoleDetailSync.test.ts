@@ -4,11 +4,28 @@ describe('console detail backfill', () => {
   it('commits pages in order and persists the cursor after each committed page', async () => {
     const fetchPage = jest.fn(async ({ cursor }: { cursor: string | null }) =>
       cursor === null
-        ? { revision: 7, details: [{ projectItemId: 'a', revision: 7, detail: { title: 'A' } }], nextCursor: 'after-a' }
-        : { revision: 7, details: [{ projectItemId: 'b', revision: 7, detail: { title: 'B' } }], nextCursor: null },
+        ? {
+            revision: 7,
+            details: [
+              { projectItemId: 'a', revision: 7, detail: { title: 'A' } },
+            ],
+            nextCursor: 'after-a',
+          }
+        : {
+            revision: 7,
+            details: [
+              { projectItemId: 'b', revision: 7, detail: { title: 'B' } },
+            ],
+            nextCursor: null,
+          },
     );
-    const saveDetails = jest.fn<Promise<void>, [Array<{ projectItemId: string }>]>(async () => undefined);
-    const saveSyncState = jest.fn<Promise<void>, [{ cursor: string | null }]>(async () => undefined);
+    const saveDetails = jest.fn<
+      Promise<void>,
+      [Array<{ projectItemId: string }>]
+    >(async () => undefined);
+    const saveSyncState = jest.fn<Promise<void>, [{ cursor: string | null }]>(
+      async () => undefined,
+    );
 
     await backfillConsoleDetails({
       pjcode: 'acme',
@@ -24,14 +41,23 @@ describe('console detail backfill', () => {
       null,
       'after-a',
     ]);
-    expect(saveDetails.mock.calls.map(([details]) => details[0].projectItemId)).toEqual(['a', 'b']);
-    expect(saveSyncState.mock.calls.map(([state]) => state.cursor)).toEqual(['after-a', null]);
+    expect(
+      saveDetails.mock.calls.map(([details]) => details[0].projectItemId),
+    ).toEqual(['a', 'b']);
+    expect(saveSyncState.mock.calls.map(([state]) => state.cursor)).toEqual([
+      'after-a',
+      null,
+    ]);
   });
 
   it('resumes from the persisted cursor after a dropped network', async () => {
     const fetchPage = jest.fn(async ({ cursor }: { cursor: string | null }) => {
       if (cursor === 'after-a') {
-        return { revision: 8, details: [{ projectItemId: 'b', revision: 8, detail: {} }], nextCursor: null };
+        return {
+          revision: 8,
+          details: [{ projectItemId: 'b', revision: 8, detail: {} }],
+          nextCursor: null,
+        };
       }
       throw new Error('network unavailable');
     });
@@ -46,6 +72,8 @@ describe('console detail backfill', () => {
         saveSyncState: jest.fn(),
       }),
     ).resolves.toMatchObject({ nextCursor: null });
-    expect(fetchPage).toHaveBeenCalledWith(expect.objectContaining({ cursor: 'after-a' }));
+    expect(fetchPage).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: 'after-a' }),
+    );
   });
 });

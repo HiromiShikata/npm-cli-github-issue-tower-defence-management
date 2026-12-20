@@ -78,7 +78,16 @@ export type ConsoleDataResponse = {
   body: string;
 };
 
-type ConsoleSyncRevision = { fingerprint: string; snapshot: Record<string, unknown[]>; details: Array<{ projectItemId: string; revision: number; updatedAt: string; detail: object }> };
+type ConsoleSyncRevision = {
+  fingerprint: string;
+  snapshot: Record<string, unknown[]>;
+  details: Array<{
+    projectItemId: string;
+    revision: number;
+    updatedAt: string;
+    detail: object;
+  }>;
+};
 const syncRevisions = new Map<string, ConsoleSyncRevision[]>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -95,7 +104,18 @@ const rowId = (row: unknown): string | null => {
   const id = value.projectItemId ?? value.itemId;
   return typeof id === 'string' ? id : null;
 };
-const loadSyncSource = (directory: string, pjcode: string): { snapshot: Record<string, unknown[]>; details: Array<{ projectItemId: string; revision: number; updatedAt: string; detail: object }> } => {
+const loadSyncSource = (
+  directory: string,
+  pjcode: string,
+): {
+  snapshot: Record<string, unknown[]>;
+  details: Array<{
+    projectItemId: string;
+    revision: number;
+    updatedAt: string;
+    detail: object;
+  }>;
+} => {
   const projectDirectory = path.join(directory, pjcode);
   const snapshot: Record<string, unknown[]> = {};
   let sourceCount = 0;
@@ -105,12 +125,19 @@ const loadSyncSource = (directory: string, pjcode: string): { snapshot: Record<s
     const value = readRequiredJson(filePath);
     if (!isRecord(value)) throw new Error(`Malformed list source: ${filePath}`);
     const items = value.items;
-    if (!Array.isArray(items)) throw new Error(`Malformed list source: ${filePath}`);
+    if (!Array.isArray(items))
+      throw new Error(`Malformed list source: ${filePath}`);
     snapshot[tab] = items;
     sourceCount++;
   }
-  if (sourceCount === 0) throw new Error(`Missing list source for project ${pjcode}`);
-  const details: Array<{ projectItemId: string; revision: number; updatedAt: string; detail: object }> = [];
+  if (sourceCount === 0)
+    throw new Error(`Missing list source for project ${pjcode}`);
+  const details: Array<{
+    projectItemId: string;
+    revision: number;
+    updatedAt: string;
+    detail: object;
+  }> = [];
   for (const tab of Object.keys(snapshot)) {
     const detailDirectory = path.join(projectDirectory, tab, 'detail');
     if (!fs.existsSync(detailDirectory)) continue;
@@ -119,53 +146,125 @@ const loadSyncSource = (directory: string, pjcode: string): { snapshot: Record<s
       const value = readRequiredJson(path.join(detailDirectory, name));
       if (!isRecord(value)) throw new Error(`Malformed detail source: ${name}`);
       const detail = value;
-      const projectItemId = typeof detail.projectItemId === 'string' ? detail.projectItemId : name.slice(0, -5);
-      details.push({ projectItemId, revision: 1, updatedAt: new Date(0).toISOString(), detail });
+      const projectItemId =
+        typeof detail.projectItemId === 'string'
+          ? detail.projectItemId
+          : name.slice(0, -5);
+      details.push({
+        projectItemId,
+        revision: 1,
+        updatedAt: new Date(0).toISOString(),
+        detail,
+      });
     }
   }
   return { snapshot, details };
 };
 
-export const buildConsoleSyncResponse = (directory: string, pjcode: string, since: number | null, limit: number, cursor: string | null, kind: 'lists' | 'details' = 'details'): { response: ConsoleDataResponse; oversized: boolean } => {
+export const buildConsoleSyncResponse = (
+  directory: string,
+  pjcode: string,
+  since: number | null,
+  limit: number,
+  cursor: string | null,
+  kind: 'lists' | 'details' = 'details',
+): { response: ConsoleDataResponse; oversized: boolean } => {
   const source = loadSyncSource(directory, pjcode);
   const fingerprint = JSON.stringify(source);
   const history = syncRevisions.get(pjcode) ?? [];
   let current = history.at(-1);
   if (current?.fingerprint !== fingerprint) {
-    const revision = (history.at(-1)?.details[0]?.revision ?? history.length) + 1;
+    const revision =
+      (history.at(-1)?.details[0]?.revision ?? history.length) + 1;
     source.details = source.details.map((detail) => ({ ...detail, revision }));
-    current = { fingerprint, snapshot: source.snapshot, details: source.details };
-    history.push(current); syncRevisions.set(pjcode, history.slice(-200));
+    current = {
+      fingerprint,
+      snapshot: source.snapshot,
+      details: source.details,
+    };
+    history.push(current);
+    syncRevisions.set(pjcode, history.slice(-200));
   }
   const revision = history.indexOf(current) + 1;
   if (since !== null && kind === 'lists') {
-    if (since <= 0 || since > revision || since < revision - history.length + 1) return { response: okJson({ revision, resetRequired: true }), oversized: false };
+    if (since <= 0 || since > revision || since < revision - history.length + 1)
+      return {
+        response: okJson({ revision, resetRequired: true }),
+        oversized: false,
+      };
     const previous = history[since - 1];
-    const changedRows: Array<{ tab: string; itemId: string; rowRevision: number; row: unknown }> = [];
+    const changedRows: Array<{
+      tab: string;
+      itemId: string;
+      rowRevision: number;
+      row: unknown;
+    }> = [];
     const removedRows: Array<{ tab: string; itemId: string }> = [];
     for (const [tab, rows] of Object.entries(current.snapshot)) {
       const oldRows = previous?.snapshot[tab] ?? [];
       const oldById = new Map(oldRows.map((row) => [rowId(row), row]));
-      for (const row of rows) { const id = rowId(row); if (id !== null && JSON.stringify(oldById.get(id)) !== JSON.stringify(row)) changedRows.push({ tab, itemId: id, rowRevision: revision, row }); }
-      for (const old of oldRows) { const id = rowId(old); if (id !== null && !rows.some((row) => rowId(row) === id)) removedRows.push({ tab, itemId: id }); }
+      for (const row of rows) {
+        const id = rowId(row);
+        if (
+          id !== null &&
+          JSON.stringify(oldById.get(id)) !== JSON.stringify(row)
+        )
+          changedRows.push({ tab, itemId: id, rowRevision: revision, row });
+      }
+      for (const old of oldRows) {
+        const id = rowId(old);
+        if (id !== null && !rows.some((row) => rowId(row) === id))
+          removedRows.push({ tab, itemId: id });
+      }
     }
-    return { response: okJson({ revision, resetRequired: false, changedRows, removedRows }), oversized: false };
+    return {
+      response: okJson({
+        revision,
+        resetRequired: false,
+        changedRows,
+        removedRows,
+      }),
+      oversized: false,
+    };
   }
-  if (kind === 'lists') return { response: okJson({ revision, tabs: current.snapshot }), oversized: false };
-  const availableDetails = since === null ? current.details : current.details.filter((detail) => detail.revision > since);
-  const cursorIndex = cursor === null ? -1 : availableDetails.findIndex((detail) => detail.projectItemId === cursor);
+  if (kind === 'lists')
+    return {
+      response: okJson({ revision, tabs: current.snapshot }),
+      oversized: false,
+    };
+  const availableDetails =
+    since === null
+      ? current.details
+      : current.details.filter((detail) => detail.revision > since);
+  const cursorIndex =
+    cursor === null
+      ? -1
+      : availableDetails.findIndex((detail) => detail.projectItemId === cursor);
   const start = cursorIndex + 1;
   const selected: typeof current.details = [];
   let oversized = false;
-  for (const detail of availableDetails.slice(start, start + Math.max(1, limit))) {
-    if (Buffer.byteLength(JSON.stringify({ revision, details: [detail], nextCursor: null })) > 200 * 1024) {
+  for (const detail of availableDetails.slice(
+    start,
+    start + Math.max(1, limit),
+  )) {
+    if (
+      Buffer.byteLength(
+        JSON.stringify({ revision, details: [detail], nextCursor: null }),
+      ) >
+      200 * 1024
+    ) {
       selected.length = 0;
       selected.push(detail);
       oversized = true;
       break;
     }
     const candidate = [...selected, detail];
-    if (Buffer.byteLength(JSON.stringify({ revision, details: candidate, nextCursor: null })) > 200 * 1024) {
+    if (
+      Buffer.byteLength(
+        JSON.stringify({ revision, details: candidate, nextCursor: null }),
+      ) >
+      200 * 1024
+    ) {
       if (selected.length === 0) {
         selected.push(detail);
         oversized = true;
@@ -174,8 +273,14 @@ export const buildConsoleSyncResponse = (directory: string, pjcode: string, sinc
     }
     selected.push(detail);
   }
-  const nextCursor = start + selected.length < availableDetails.length ? selected.at(-1)?.projectItemId ?? null : null;
-  return { response: okJson({ revision, details: selected, nextCursor }), oversized };
+  const nextCursor =
+    start + selected.length < availableDetails.length
+      ? (selected.at(-1)?.projectItemId ?? null)
+      : null;
+  return {
+    response: okJson({ revision, details: selected, nextCursor }),
+    oversized,
+  };
 };
 
 export const buildConsoleDataResponse = (

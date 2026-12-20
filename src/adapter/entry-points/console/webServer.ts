@@ -1204,9 +1204,20 @@ const sendConsoleSyncResponse = (
 ): void => {
   const entityTag = `"${createHash('sha256').update(body).digest('hex')}"`;
   if (doesIfNoneMatchMatch(request.headers['if-none-match'], entityTag)) {
-    response.writeHead(304, { ETag: entityTag, 'Cache-Control': 'private, no-cache' }); response.end(); return;
+    response.writeHead(304, {
+      ETag: entityTag,
+      'Cache-Control': 'private, no-cache',
+    });
+    response.end();
+    return;
   }
-  response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-cache', ETag: entityTag, ...extraHeaders }); response.end(body);
+  response.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'private, no-cache',
+    ETag: entityTag,
+    ...extraHeaders,
+  });
+  response.end(body);
 };
 
 const sendReadApiJsonResponse = async (
@@ -2163,21 +2174,45 @@ const handleTokenedRequest = async (
   }
 
   if (method === 'GET') {
-    if (requestPath === '/projects/' + requestPath.split('/')[2] + '/lists' || requestPath.endsWith('/details')) {
+    if (
+      requestPath === '/projects/' + requestPath.split('/')[2] + '/lists' ||
+      requestPath.endsWith('/details')
+    ) {
       const segments = requestPath.split('/').filter(Boolean);
-      if (segments[0] === 'projects' && segments.length === 3 && options.consoleDataOutputDir !== null) {
+      if (
+        segments[0] === 'projects' &&
+        segments.length === 3 &&
+        options.consoleDataOutputDir !== null
+      ) {
         try {
           const isList = segments[2] === 'lists';
           const sinceValue = searchParams.get('since');
-          const since = isList && sinceValue !== null ? Number(sinceValue) : null;
+          const since =
+            isList && sinceValue !== null ? Number(sinceValue) : null;
           const projectCode = segments[1];
           if (projectCode === undefined) {
             sendJson(response, 404, { error: 'Project code is required' });
             return;
           }
-          const result = buildConsoleSyncResponse(options.consoleDataOutputDir, projectCode, since, Number(searchParams.get('limit') ?? 100), searchParams.get('cursor'), isList ? 'lists' : 'details');
-          sendConsoleSyncResponse(request, response, result.response.body, result.oversized ? { 'X-Console-Oversized': '1' } : {});
-        } catch (error) { sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) }); }
+          const result = buildConsoleSyncResponse(
+            options.consoleDataOutputDir,
+            projectCode,
+            since,
+            Number(searchParams.get('limit') ?? 100),
+            searchParams.get('cursor'),
+            isList ? 'lists' : 'details',
+          );
+          sendConsoleSyncResponse(
+            request,
+            response,
+            result.response.body,
+            result.oversized ? { 'X-Console-Oversized': '1' } : {},
+          );
+        } catch (error) {
+          sendJson(response, 500, {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
         return;
       }
     }
