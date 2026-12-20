@@ -822,57 +822,197 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
-  it('counts a body mention only when the body was not edited after creation', async () => {
-    const bodyMentionSearchStdout = JSON.stringify({
+  type EditNode = { createdAt: string; diff: string };
+  type EditPage = {
+    nodes: EditNode[];
+    hasNextPage: boolean;
+    endCursor: string | null;
+  };
+  const finalEditPage = (nodes: EditNode[]): EditPage => ({
+    nodes,
+    hasNextPage: false,
+    endCursor: null,
+  });
+  const editsGraphqlResponse = (totalCount: number, page: EditPage) => ({
+    stdout: JSON.stringify({
+      data: {
+        repository: {
+          issue: {
+            userContentEdits: {
+              totalCount,
+              pageInfo: {
+                hasNextPage: page.hasNextPage,
+                endCursor: page.endCursor,
+              },
+              nodes: page.nodes,
+            },
+          },
+        },
+      },
+    }),
+    stderr: '',
+    exitCode: 0,
+  });
+  const bodyRecorderSearchResponse = (body: string) => ({
+    stdout: JSON.stringify({
       total_count: 1,
       items: [
         {
           html_url: 'https://github.com/example/tasks/issues/110',
           title: 'Body recorder',
           state: 'open',
-          body: 'a1b2c3d4e5f60002',
+          body,
           created_at: '2026-12-20T00:03:00Z',
         },
       ],
-    });
-    const cases: {
-      name: string;
-      userContentEditsTotalCount: number;
-      expectedIssueUrls: string[];
-    }[] = [
-      {
-        name: 'id in the body at creation and never edited',
-        userContentEditsTotalCount: 0,
-        expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
-      },
-      {
-        name: 'id added to the body by a later edit',
-        userContentEditsTotalCount: 1,
-        expectedIssueUrls: [],
-      },
-    ];
-    const actualIssueUrlsByCase: Record<string, string[]> = {};
-    for (const testCase of cases) {
+    }),
+    stderr: '',
+    exitCode: 0,
+  });
+  const snapshotSentId = 'a1b2c3d4e5f60002';
+  const idInBody = `Body mentions ${snapshotSentId}`;
+  const idAbsentFromBody = 'Body without the sent id';
+  const snapshotCases: {
+    name: string;
+    currentBody: string;
+    pages: EditPage[];
+    expectedIssueUrls: string[];
+  }[] = [
+    {
+      name: 'no edits: the id in the body at creation counts',
+      currentBody: idInBody,
+      pages: [finalEditPage([])],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'no edits: a body without the id does not count',
+      currentBody: idAbsentFromBody,
+      pages: [finalEditPage([])],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'one edit: the oldest diff has the id and the current body does not',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'one edit: the oldest diff and the current body both have the id',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'several edits: the oldest diff has the id and newer diffs do not',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'id added by a later edit: the oldest diff lacks it while a newer diff and the current body have it',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'paging: the oldest diff on the second page has the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        {
+          nodes: [
+            {
+              createdAt: '2026-12-20T00:20:00Z',
+              diff: idAbsentFromBody,
+            },
+          ],
+          hasNextPage: true,
+          endCursor: 'cursor-after-newest',
+        },
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'paging: the oldest diff on the second page lacks the id while the first page diff and the current body have it',
+      currentBody: idInBody,
+      pages: [
+        {
+          nodes: [
+            {
+              createdAt: '2026-12-20T00:20:00Z',
+              diff: idInBody,
+            },
+          ],
+          hasNextPage: true,
+          endCursor: 'cursor-after-newest',
+        },
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+  ];
+
+  it.each(snapshotCases)(
+    'decides the body mention by the creation-time body: $name',
+    async ({ currentBody, pages, expectedIssueUrls }) => {
+      let graphqlCallCount = 0;
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
-        if (args.includes('search/issues')) {
-          return { stdout: bodyMentionSearchStdout, stderr: '', exitCode: 0 };
-        }
+        if (args.includes('search/issues'))
+          return bodyRecorderSearchResponse(currentBody);
         if (args[0] === 'api' && args.includes('graphql')) {
-          return {
-            stdout: JSON.stringify({
-              data: {
-                repository: {
-                  issue: {
-                    userContentEdits: {
-                      totalCount: testCase.userContentEditsTotalCount,
-                    },
-                  },
-                },
-              },
-            }),
-            stderr: '',
-            exitCode: 0,
-          };
+          const page = pages[Math.min(graphqlCallCount, pages.length - 1)];
+          graphqlCallCount += 1;
+          const totalCount = pages.reduce(
+            (sum, editPage) => sum + editPage.nodes.length,
+            0,
+          );
+          return editsGraphqlResponse(totalCount, page);
         }
         return { stdout: '[]', stderr: '', exitCode: 0 };
       });
@@ -881,17 +1021,37 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
       ).searchOpenTasksMentioningSentMessages('example/tasks', [
         {
-          sentMessageId: 'a1b2c3d4e5f60002',
+          sentMessageId: snapshotSentId,
           sentAtIso: '2026-12-20T00:00:00Z',
         },
       ]);
-      actualIssueUrlsByCase[testCase.name] = tasks.map((task) => task.issueUrl);
-    }
-    expect(actualIssueUrlsByCase).toEqual(
-      Object.fromEntries(
-        cases.map((testCase) => [testCase.name, testCase.expectedIssueUrls]),
-      ),
-    );
+      expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
+    },
+  );
+
+  it('rejects when the body edit history runs beyond ten pages of 100', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idAbsentFromBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return editsGraphqlResponse(1000, {
+          nodes: [],
+          hasNextPage: true,
+          endCursor: 'cursor-next',
+        });
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow();
   });
 
   it('rejects when the body edit GraphQL call fails instead of skipping the message', async () => {
