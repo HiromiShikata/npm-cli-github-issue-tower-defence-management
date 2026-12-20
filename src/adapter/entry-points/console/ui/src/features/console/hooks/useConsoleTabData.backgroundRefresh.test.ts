@@ -20,6 +20,26 @@ const payload = {
 
 const respondOk = () => ({ ok: true, status: 200, json: async () => payload });
 
+const respondListsChanged = () => ({
+  ok: true,
+  status: 200,
+  json: async () => ({
+    revision: 1,
+    resetRequired: false,
+    changedTabs: CONSOLE_TABS.map((tab) => tab.name),
+  }),
+});
+
+const respondListsUnchanged = () => ({
+  ok: true,
+  status: 200,
+  json: async () => ({
+    revision: 1,
+    resetRequired: false,
+    changedTabs: [],
+  }),
+});
+
 const flush = async (milliseconds: number): Promise<void> => {
   await act(async () => {
     await jest.advanceTimersByTimeAsync(milliseconds);
@@ -40,7 +60,9 @@ describe('background list refresh', () => {
   });
 
   it('does not start a periodic refresh while an opened item read is pending', async () => {
-    const fetchMock = jest.fn(async () => respondOk());
+    const fetchMock = jest.fn(async (url: string) =>
+      url.includes('/lists') ? respondListsChanged() : respondOk(),
+    );
     global.fetch = fetchMock as unknown as typeof fetch;
     renderHook(() => useConsoleTabData('acme'));
     await flush(0);
@@ -68,7 +90,7 @@ describe('background list refresh', () => {
     }).toEqual({
       startup: CONSOLE_TABS.length,
       whilePending: CONSOLE_TABS.length,
-      afterSettle: CONSOLE_TABS.length * 2,
+      afterSettle: CONSOLE_TABS.length * 2 + 1,
     });
   });
 
@@ -139,7 +161,8 @@ describe('background list refresh', () => {
   it('holds back item detail prefetch while a periodic list refresh is in flight', async () => {
     let stalled = false;
     const answerList: Array<() => void> = [];
-    const fetchMock = jest.fn(async () => {
+    const fetchMock = jest.fn(async (url: string) => {
+      if (url.includes('/lists')) return respondListsUnchanged();
       if (!stalled) {
         return respondOk();
       }

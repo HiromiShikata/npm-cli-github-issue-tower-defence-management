@@ -237,7 +237,7 @@ describe('useConsoleTabData', () => {
       const periodicListRequests = fetchMock.mock.calls.filter(
         ([url]) => url.includes('/list.json'),
       );
-      expect(periodicListRequests).toHaveLength(CONSOLE_TABS.length + 1);
+      expect(periodicListRequests).toHaveLength(CONSOLE_TABS.length * 2);
       expect(
         periodicListRequests[periodicListRequests.length - 1]?.[0],
       ).toBe('/projects/ac24b/todo-by-human/list.json');
