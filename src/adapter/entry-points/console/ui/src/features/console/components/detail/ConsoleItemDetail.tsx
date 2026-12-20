@@ -196,14 +196,8 @@ export const ConsoleItemDetail = ({
     commentsAreLoading || commentsError !== null ? null : comments.length;
   const commitsCount =
     commitsAreLoading || commitsError !== null ? null : commits.length;
-  const navigationEntry = performance.getEntriesByType('navigation')[0] as
-    PerformanceNavigationTiming | undefined;
-  const isReloadNavigation = navigationEntry?.type === 'reload';
   const descriptionInitiallyCollapsed =
-    !isReloadNavigation &&
-    navigator.onLine !== false &&
-    commentsError === null &&
-    comments.length > 0;
+    commentsError === null && comments.length > 0;
   const formatReferenceFallbackText = (
     url: string,
     labelPrefix: string,

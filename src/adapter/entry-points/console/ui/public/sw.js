@@ -638,18 +638,25 @@ self.addEventListener('fetch', (event) => {
   ) {
     return;
   }
-  if (MERMAID_FRAME_URLS.includes(url.pathname)) {
+  if (
+    MERMAID_FRAME_URLS.includes(url.pathname) &&
+    event.request.mode !== 'navigate'
+  ) {
     event.respondWith(
       caches.open(SHELL_CACHE).then(async (cache) => {
-        const cached = await cache.match(event.request);
-        if (cached !== undefined) {
-          return cached;
+        try {
+          const response = await fetch(event.request);
+          if (response.ok) {
+            await cache.put(event.request, response.clone());
+          }
+          return response;
+        } catch (error) {
+          const cached = await cache.match(event.request);
+          if (cached !== undefined) {
+            return cached;
+          }
+          throw error;
         }
-        const response = await fetch(event.request);
-        if (response.ok) {
-          await cache.put(event.request, response.clone());
-        }
-        return response;
       }),
     );
     return;

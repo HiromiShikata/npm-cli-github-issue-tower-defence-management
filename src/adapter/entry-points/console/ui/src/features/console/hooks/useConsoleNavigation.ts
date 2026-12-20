@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
+  readConsoleStartUrlValue,
+  writeConsoleStartUrlValue,
+} from '../lib/consoleStartUrlStorage';
 import { resolveDefaultActiveTab } from '../logic/tabAdvance';
 import { CONSOLE_TABS, type ConsoleTabName } from '../logic/types';
 
 const TAB_NAMES = new Set<string>(CONSOLE_TABS.map((tab) => tab.name));
-const LAST_OPENED_PROJECT_PATH_STORAGE_KEY = 'console-last-opened-project-path';
 
 export const parseTabFromPath = (pathname: string): ConsoleTabName | null => {
   const segments = pathname.split('/').filter((segment) => segment.length > 0);
@@ -61,7 +65,7 @@ export const useConsoleNavigation = (
     const lastOpenedPathTab =
       window.location.pathname === '/'
         ? parseTabFromPath(
-            window.localStorage.getItem(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
+            readConsoleStartUrlValue(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
               '',
           )
         : null;
@@ -98,7 +102,7 @@ export const useConsoleNavigation = (
     const storedPathTab =
       window.location.pathname === '/'
         ? parseTabFromPath(
-            window.localStorage.getItem(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
+            readConsoleStartUrlValue(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
               '',
           )
         : null;
@@ -147,10 +151,7 @@ export const useConsoleNavigation = (
       }
       const nextPath = tabHref(tab);
       window.history.pushState({}, '', nextPath);
-      window.localStorage.setItem(
-        LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
-        nextPath,
-      );
+      writeConsoleStartUrlValue(LAST_OPENED_PROJECT_PATH_STORAGE_KEY, nextPath);
       setState({ activeTab: tab, selectedItemKey: null });
     },
     [tabHref],

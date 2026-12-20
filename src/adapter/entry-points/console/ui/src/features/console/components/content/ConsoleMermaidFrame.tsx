@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
+import { loadMermaidFrameDocument } from '../../lib/mermaidFrameDocument';
 import {
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
@@ -11,6 +12,7 @@ export type ConsoleMermaidFrameProps = {
   code: string;
   fillWidth: boolean;
   frameSource?: string;
+  loadFrameDocument?: (frameSource: string) => Promise<string>;
 };
 
 type MermaidFrameState =
@@ -25,18 +27,23 @@ const clearResponseTimer = (timerRef: MutableRefObject<number | null>) => {
   }
 };
 
+const loadFrameDocumentFromNetwork = (frameSource: string): Promise<string> =>
+  loadMermaidFrameDocument(frameSource, (url) => fetch(url));
+
 const TIMEOUT_MESSAGE = `Mermaid frame did not respond within ${MERMAID_FRAME_RESPONSE_TIMEOUT_MS / 1000} seconds`;
 
 export const ConsoleMermaidFrame = ({
   code,
   fillWidth,
   frameSource = MERMAID_FRAME_PATH,
+  loadFrameDocument = loadFrameDocumentFromNetwork,
 }: ConsoleMermaidFrameProps) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestIdRef = useRef<number>(0);
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
   const [isFrameLoaded, setIsFrameLoaded] = useState<boolean>(false);
+  const [frameDocument, setFrameDocument] = useState<string | null>(null);
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
 
   useEffect(() => {
@@ -59,6 +66,33 @@ export const ConsoleMermaidFrame = ({
       );
     }
   }, [code, fillWidth, isFrameLoaded]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    setFrameDocument(null);
+    setIsFrameLoaded(false);
+    loadFrameDocument(frameSource).then(
+      (loadedDocument) => {
+        if (isCurrent) {
+          setFrameDocument(loadedDocument);
+        }
+      },
+      (cause: unknown) => {
+        if (isCurrent) {
+          clearResponseTimer(responseTimerRef);
+          setState({
+            status: 'failed',
+            message: `Mermaid frame could not be loaded: ${
+              cause instanceof Error ? cause.message : String(cause)
+            }`,
+          });
+        }
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [frameSource, loadFrameDocument]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -94,15 +128,17 @@ export const ConsoleMermaidFrame = ({
           Mermaid render error: {state.message}
         </div>
       )}
-      <iframe
-        ref={frameRef}
-        src={frameSource}
-        title="Mermaid diagram"
-        sandbox="allow-scripts allow-same-origin"
-        className="console-mermaid-frame"
-        onLoad={() => setIsFrameLoaded(true)}
-        style={{ height: state.status === 'ready' ? state.height : 0 }}
-      />
+      {frameDocument !== null && (
+        <iframe
+          ref={frameRef}
+          srcDoc={frameDocument}
+          title="Mermaid diagram"
+          sandbox="allow-scripts"
+          className="console-mermaid-frame"
+          onLoad={() => setIsFrameLoaded(true)}
+          style={{ height: state.status === 'ready' ? state.height : 0 }}
+        />
+      )}
       {state.status === 'failed' && (
         <pre className="console-mermaid-source">
           <code>{code}</code>

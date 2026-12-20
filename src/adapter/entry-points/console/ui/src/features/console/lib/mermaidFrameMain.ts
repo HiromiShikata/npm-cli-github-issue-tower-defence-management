@@ -1,4 +1,5 @@
-import { loadBundledMermaidApi, type MermaidApi } from './mermaidFrameLoader';
+import { loadBundledMermaidApi } from './mermaidFrameBundledApi';
+import type { MermaidApi } from './mermaidFrameLoader';
 import type { MermaidFrameResponse } from './mermaidFrameProtocol';
 import {
   createMermaidFrameMessageHandler,

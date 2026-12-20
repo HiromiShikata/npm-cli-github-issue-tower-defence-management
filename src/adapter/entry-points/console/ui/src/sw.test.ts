@@ -2257,3 +2257,72 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
     expect(await served.text()).toContain('NEWHASH1');
   });
 });
+
+describe('Mermaid frame files requested by the page', () => {
+  const frameScriptRequest: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/assets/mermaid-frame.js`,
+    mode: 'cors',
+  };
+  const frameScriptKey = frameScriptRequest.url;
+
+  it('serves the network copy and keeps it for offline use while the network answers', async () => {
+    const harness = createSwHarness();
+    const networkResponse = new UndiciResponse('frame-script-new', {
+      status: 200,
+    });
+    harness.mockFetch.mockResolvedValue(networkResponse);
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      frameScriptRequest,
+      new UndiciResponse('frame-script-old'),
+    );
+
+    const event = dispatchFetchEvent(harness, frameScriptRequest);
+    const served = await event.respondWith.mock.calls[0][0];
+
+    expect(served).toBe(networkResponse);
+    const stored = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+    expect(await (stored.get(frameScriptKey) as Response).text()).toBe(
+      'frame-script-new',
+    );
+  });
+
+  it('serves the kept copy when the network is unreachable', async () => {
+    const harness = createSwHarness();
+    const keptResponse = new UndiciResponse('frame-script-kept');
+    harness.mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    harness.seedCacheEntry(SHELL_CACHE_NAME, frameScriptRequest, keptResponse);
+
+    const event = dispatchFetchEvent(harness, frameScriptRequest);
+
+    await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+      keptResponse,
+    );
+  });
+
+  it('fails the request when the network is unreachable and no copy was kept', async () => {
+    const harness = createSwHarness();
+    harness.mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    const event = dispatchFetchEvent(harness, frameScriptRequest);
+
+    await expect(event.respondWith.mock.calls[0][0]).rejects.toThrow(
+      'Failed to fetch',
+    );
+  });
+
+  it('does not keep an error response', async () => {
+    const harness = createSwHarness();
+    const notFound = new UndiciResponse('missing', { status: 404 });
+    harness.mockFetch.mockResolvedValue(notFound);
+
+    const event = dispatchFetchEvent(harness, frameScriptRequest);
+    const served = await event.respondWith.mock.calls[0][0];
+
+    expect(served).toBe(notFound);
+    expect(
+      harness.getCacheEntry(SHELL_CACHE_NAME).store.has(frameScriptKey),
+    ).toBe(false);
+  });
+});

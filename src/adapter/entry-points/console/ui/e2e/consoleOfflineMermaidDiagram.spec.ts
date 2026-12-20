@@ -21,6 +21,7 @@ test('renders a Mermaid diagram after reopening an item detail offline', async (
 
     await context.setOffline(true);
     await page.reload();
+    await page.getByRole('button', { name: 'Description' }).click();
 
     await expect(diagram.locator('svg')).toBeVisible();
     await expect(
