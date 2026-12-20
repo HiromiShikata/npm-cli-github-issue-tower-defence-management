@@ -56,4 +56,20 @@ describe('console outbox', () => {
       expect.objectContaining({ actionId: 'first', error: 'server rejected' }),
     ]);
   });
+
+  it('keeps an action after a fresh outbox module instance is created', async () => {
+    jest.resetModules();
+    const firstModule =
+      require('./consoleOutbox') as typeof import('./consoleOutbox');
+    const first = firstModule.createConsoleOutbox();
+    await first.enqueue(actions[0]);
+    await first.close();
+
+    jest.resetModules();
+    const secondModule =
+      require('./consoleOutbox') as typeof import('./consoleOutbox');
+    const second = secondModule.createConsoleOutbox();
+    await expect(second.list()).resolves.toEqual([actions[0]]);
+    await second.close();
+  });
 });

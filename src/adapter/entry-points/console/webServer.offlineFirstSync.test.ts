@@ -145,6 +145,37 @@ describe('console offline-first sync routes', () => {
     });
   });
 
+  it('merges an upsert and removal in a list delta after the stored revision', async () => {
+    const first = await requestServer(
+      server,
+      `/projects/acme/lists?k=${accessToken}`,
+    );
+    const revision = (
+      JSON.parse(first.body.toString('utf8')) as { revision: number }
+    ).revision;
+    writeJson(dataDirectory, 'acme/prs/list.json', {
+      items: [{ projectItemId: 'item-2', title: 'Added item' }],
+    });
+
+    const response = await requestServer(
+      server,
+      `/projects/acme/lists?since=${revision}&k=${accessToken}`,
+    );
+    const payload = JSON.parse(response.body.toString('utf8')) as {
+      changedRows: Array<{ itemId: string; row: unknown }>;
+      removedRows: Array<{ itemId: string }>;
+    };
+    expect(payload.changedRows).toEqual([
+      expect.objectContaining({
+        itemId: 'item-2',
+        row: { projectItemId: 'item-2', title: 'Added item' },
+      }),
+    ]);
+    expect(payload.removedRows).toEqual([
+      expect.objectContaining({ itemId: 'item-1' }),
+    ]);
+  });
+
   it('returns detail pages in projectItemId order and resumes from an opaque cursor', async () => {
     writeJson(dataDirectory, 'acme/prs/detail/item-2.json', {
       projectItemId: 'item-2',
@@ -182,6 +213,73 @@ describe('console offline-first sync routes', () => {
     });
   });
 
+  it('returns only details changed after since', async () => {
+    const first = await requestServer(
+      server,
+      `/projects/acme/details?k=${accessToken}`,
+    );
+    const revision = (
+      JSON.parse(first.body.toString('utf8')) as { revision: number }
+    ).revision;
+    writeJson(dataDirectory, 'acme/prs/detail/item-2.json', {
+      projectItemId: 'item-2',
+      body: 'Changed detail',
+    });
+
+    const response = await requestServer(
+      server,
+      `/projects/acme/details?since=${revision}&k=${accessToken}`,
+    );
+    expect(JSON.parse(response.body.toString('utf8')).details).toEqual([
+      expect.objectContaining({
+        projectItemId: 'item-2',
+        detail: { projectItemId: 'item-2', body: 'Changed detail' },
+      }),
+    ]);
+  });
+
+  it('rejects a cursor for a detail item removed between pages', async () => {
+    writeJson(dataDirectory, 'acme/prs/detail/item-2.json', {
+      projectItemId: 'item-2',
+      body: 'Second detail',
+    });
+    const first = await requestServer(
+      server,
+      `/projects/acme/details?limit=1&k=${accessToken}`,
+    );
+    const cursor = (
+      JSON.parse(first.body.toString('utf8')) as { nextCursor: string }
+    ).nextCursor;
+    fs.rmSync(path.join(dataDirectory, 'acme/prs/detail/item-1.json'));
+    const response = await requestServer(
+      server,
+      `/projects/acme/details?limit=1&cursor=${encodeURIComponent(cursor)}&k=${accessToken}`,
+    );
+    const payload = JSON.parse(response.body.toString('utf8')) as {
+      resetRequired?: boolean;
+    };
+    expect(
+      response.statusCode === 400 ||
+        response.statusCode === 409 ||
+        payload.resetRequired,
+    ).toBe(true);
+  });
+
+  it.each([
+    ['abc', 400],
+    ['0', 200],
+    ['1', 200],
+  ])(
+    'handles detail limit boundary %s with status %s',
+    async (limit, expectedStatus) => {
+      const response = await requestServer(
+        server,
+        `/projects/acme/details?limit=${limit}&k=${accessToken}`,
+      );
+      expect(response.statusCode).toBe(expectedStatus);
+    },
+  );
+
   it('limits a details response to 200 KiB unless one record alone exceeds it', async () => {
     writeJson(dataDirectory, 'acme/prs/detail/item-large.json', {
       projectItemId: 'item-large',
@@ -195,6 +293,28 @@ describe('console offline-first sync routes', () => {
     expect(response.headers['x-console-oversized']).toBe('1');
     expect(JSON.parse(response.body.toString('utf8')).details).toHaveLength(1);
   });
+
+  it.each([
+    ['within the page bound', 190 * 1024, undefined],
+    ['a single oversized record', 210 * 1024, '1'],
+  ])(
+    'marks the details page size boundary for %s',
+    async (_name, bodySize, oversizedHeader) => {
+      writeJson(dataDirectory, 'acme/prs/detail/item-boundary.json', {
+        projectItemId: 'item-boundary',
+        body: 'x'.repeat(bodySize),
+      });
+      const response = await requestServer(
+        server,
+        `/projects/acme/details?limit=100&k=${accessToken}`,
+      );
+      if (oversizedHeader === undefined) {
+        expect(response.body.length).toBeLessThanOrEqual(200 * 1024);
+      } else {
+        expect(response.headers['x-console-oversized']).toBe(oversizedHeader);
+      }
+    },
+  );
 
   it.each([
     ['missing', () => undefined],
@@ -222,6 +342,16 @@ describe('console offline-first sync routes', () => {
     },
   );
 
+  it('does not expose the source directory in a malformed-source 500 response', async () => {
+    fs.writeFileSync(path.join(dataDirectory, 'acme/prs/list.json'), '{');
+    const response = await requestServer(
+      server,
+      `/projects/acme/lists?k=${accessToken}`,
+    );
+    expect(response.statusCode).toBe(500);
+    expect(response.body.toString('utf8')).not.toContain(dataDirectory);
+  });
+
   it('revalidates the exact representation with a strong ETag and 304', async () => {
     const first = await requestServer(
       server,
@@ -236,5 +366,67 @@ describe('console offline-first sync routes', () => {
     expect(first.headers['cache-control']).toBe('private, no-cache');
     expect(second.statusCode).toBe(304);
     expect(second.body.length).toBe(0);
+  });
+
+  it('revalidates unchanged detail pages with an empty 304 response', async () => {
+    const first = await requestServer(
+      server,
+      `/projects/acme/details?k=${accessToken}`,
+    );
+    const second = await requestServer(
+      server,
+      `/projects/acme/details?k=${accessToken}`,
+      { 'If-None-Match': String(first.headers.etag) },
+    );
+    expect(first.headers.etag).toMatch(/^"[0-9a-f]{64}"$/);
+    expect(second.statusCode).toBe(304);
+    expect(second.body.length).toBe(0);
+  });
+
+  it('keeps revisions strictly increasing through 250 source changes', async () => {
+    let previousRevision = 0;
+    for (let change = 0; change < 250; change++) {
+      writeJson(dataDirectory, 'acme/prs/list.json', {
+        items: [{ projectItemId: 'item-1', title: `Change ${change}` }],
+      });
+      const response = await requestServer(
+        server,
+        `/projects/acme/lists?k=${accessToken}`,
+      );
+      const revision = (
+        JSON.parse(response.body.toString('utf8')) as { revision: number }
+      ).revision;
+      expect(revision).toBeGreaterThan(previousRevision);
+      previousRevision = revision;
+    }
+  });
+
+  it('does not lower a revision when the server is restarted with the same source', async () => {
+    const first = await requestServer(
+      server,
+      `/projects/acme/lists?k=${accessToken}`,
+    );
+    const firstRevision = (
+      JSON.parse(first.body.toString('utf8')) as { revision: number }
+    ).revision;
+    await stopWebServer(server);
+    server = await startWebServer({
+      accessToken,
+      uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
+      consoleDataOutputDir: dataDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    const second = await requestServer(
+      server,
+      `/projects/acme/lists?k=${accessToken}`,
+    );
+    const secondRevision = (
+      JSON.parse(second.body.toString('utf8')) as { revision: number }
+    ).revision;
+    expect(secondRevision).toBeGreaterThanOrEqual(firstRevision);
   });
 });

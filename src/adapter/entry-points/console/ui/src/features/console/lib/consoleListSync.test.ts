@@ -182,4 +182,87 @@ describe('console list sync', () => {
 
     expect(fetchList.mock.calls[0]?.[1].signal.aborted).toBe(true);
   });
+
+  it('aborts the old request and immediately requests the switched-to project', async () => {
+    const requests: Array<{ pjcode: string; signal: AbortSignal }> = [];
+    const fetchList = jest.fn(
+      (pjcode: string, options: { signal: AbortSignal }) => {
+        requests.push({ pjcode, signal: options.signal });
+        return new Promise<ReturnType<typeof listResponse>>(() => undefined);
+      },
+    );
+    const scheduler = createConsoleListScheduler({
+      pjcode: 'acme',
+      fetchList,
+      loadCachedLists: jest.fn(async () => listResponse(4)),
+      saveLists: jest.fn(),
+    });
+
+    scheduler.start();
+    await Promise.resolve();
+    window.dispatchEvent(new Event('online'));
+    await Promise.resolve();
+    scheduler.switchProject('beta');
+    await Promise.resolve();
+
+    expect(requests.map((request) => request.pjcode)).toEqual(['acme', 'beta']);
+    expect(requests[0]?.signal.aborted).toBe(true);
+  });
+
+  it('stops listeners and keeps a second start from duplicating requests', async () => {
+    const fetchList = jest.fn(async () => listResponse(5));
+    const scheduler = createConsoleListScheduler({
+      pjcode: 'acme',
+      fetchList,
+      loadCachedLists: jest.fn(async () => listResponse(4)),
+      saveLists: jest.fn(),
+    });
+
+    scheduler.start();
+    await Promise.resolve();
+    scheduler.start();
+    await Promise.resolve();
+    fetchList.mockClear();
+    window.dispatchEvent(new Event('online'));
+    await Promise.resolve();
+    expect(fetchList).toHaveBeenCalledTimes(1);
+
+    scheduler.stop();
+    fetchList.mockClear();
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    jest.advanceTimersByTime(60_000);
+    await Promise.resolve();
+    expect(fetchList).not.toHaveBeenCalled();
+  });
+
+  it('leaves cached lists visible after a request times out', async () => {
+    const fetchList = jest.fn(
+      (_pjcode: string, _options: { signal: AbortSignal }) =>
+        new Promise<ReturnType<typeof listResponse>>(() => undefined),
+    );
+    const states: ConsoleListSchedulerState[] = [];
+    const scheduler = createConsoleListScheduler({
+      pjcode: 'acme',
+      fetchList,
+      loadCachedLists: jest.fn(async () => listResponse(4)),
+      saveLists: jest.fn(),
+      onState: (state) => states.push(state),
+      requestTimeoutMs: 10,
+    });
+
+    await scheduler.load();
+    scheduler.start();
+    await Promise.resolve();
+    window.dispatchEvent(new Event('online'));
+    jest.advanceTimersByTime(10);
+    await Promise.resolve();
+
+    expect(states.at(-1)).toEqual(
+      expect.objectContaining({
+        lists: listResponse(4).tabs,
+        error: expect.any(Error),
+      }),
+    );
+  });
 });

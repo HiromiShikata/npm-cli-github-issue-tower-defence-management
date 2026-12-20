@@ -76,6 +76,30 @@ describe('console sync database', () => {
     });
   });
 
+  it('closes a connection that succeeds after a blocked open was rejected', async () => {
+    const openRequest = {} as IDBOpenDBRequest;
+    const database = {
+      objectStoreNames: { contains: () => true },
+      close: jest.fn(),
+    } as unknown as IDBDatabase;
+    Object.defineProperty(openRequest, 'result', {
+      configurable: true,
+      value: database,
+    });
+    const factory = {
+      open: jest.fn(() => openRequest),
+    } as unknown as IDBFactory;
+    const opening = openConsoleSyncDatabase(factory);
+
+    openRequest.onblocked?.(new Event('blocked') as IDBVersionChangeEvent);
+    await expect(opening).rejects.toMatchObject({
+      name: 'ConsoleSyncDatabaseBlockedError',
+    });
+
+    openRequest.onsuccess?.(new Event('success'));
+    expect(database.close).toHaveBeenCalledTimes(1);
+  });
+
   it('closes an open connection on versionchange', async () => {
     const database = await openConsoleSyncDatabase();
     const close = jest.spyOn(database, 'close');
