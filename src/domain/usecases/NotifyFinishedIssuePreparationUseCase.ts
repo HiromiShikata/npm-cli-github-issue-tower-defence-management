@@ -49,7 +49,7 @@ import {
 } from './dependencyNotificationCommentHeads';
 import { isGitHubIssueUrl } from './isGitHubIssueUrl';
 import { TrustedAuthorCheck } from './isAgentComment';
-import { isHumanComment } from './isHumanComment';
+import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import {
   issueReactivationTriggerIsPending,
@@ -350,7 +350,10 @@ export class NotifyFinishedIssuePreparationUseCase {
       if (
         lastOwnerCheckComment &&
         isTrustedAuthorForOwnerCheck(lastOwnerCheckComment.author) &&
-        isHumanComment(lastOwnerCheckComment, isTrustedAuthorForOwnerCheck)
+        isOwnerAnswerComment(
+          lastOwnerCheckComment,
+          isTrustedAuthorForOwnerCheck,
+        )
       ) {
         issue.status = AWAITING_WORKSPACE_STATUS_NAME;
         await this.issueRepository.update(issue, project);

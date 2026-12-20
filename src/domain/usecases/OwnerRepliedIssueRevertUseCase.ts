@@ -13,7 +13,7 @@ import { IssueCommentRepository } from './adapter-interfaces/IssueCommentReposit
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
-import { isHumanComment } from './isHumanComment';
+import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 import { issueReactivationTriggerIsPending } from './issueReactivationTriggerIsPending';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
@@ -24,7 +24,7 @@ const isOwnerReply = (
 ): boolean =>
   isTrustedAuthor(comment.author) &&
   !isAgentComment(comment, isTrustedAuthor) &&
-  isHumanComment(comment, isTrustedAuthor);
+  isOwnerAnswerComment(comment, isTrustedAuthor);
 
 const hasOwnerReplyAfterNewestAgentComment = (
   comments: Comment[],
