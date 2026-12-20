@@ -1,8 +1,8 @@
-import { gmailMessageToInboundMessage } from './inboundGmailMessage';
+import { gmailMessageToInboundMessage as toInboundMessageForMailbox } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
 
-const convert = (message: GmailMessageResource) =>
-  gmailMessageToInboundMessage(message, 'mailbox@example.com');
+const gmailMessageToInboundMessage = (message: GmailMessageResource) =>
+  toInboundMessageForMailbox(message, 'mailbox@example.com');
 
 describe('gmailMessageToInboundMessage', () => {
   const sentByMailboxCases = [
@@ -34,6 +34,13 @@ describe('gmailMessageToInboundMessage', () => {
       headers: [{ name: 'X-Google-Group-Id', value: '123456789' }],
       expected: false,
     },
+    {
+      name: 'does not classify a sent alias as mailbox-sent',
+      from: 'alias@example.com',
+      labels: ['SENT'],
+      headers: [],
+      expected: false,
+    },
   ] satisfies {
     name: string;
     from: string;
@@ -44,7 +51,7 @@ describe('gmailMessageToInboundMessage', () => {
   it.each(sentByMailboxCases)(
     '$name',
     ({ from, labels, headers, expected }) => {
-      const result = gmailMessageToInboundMessage(
+      const result = toInboundMessageForMailbox(
         {
           id: 'classification',
           threadId: 'thread-classification',
@@ -122,7 +129,7 @@ describe('gmailMessageToInboundMessage', () => {
     expected: object;
   }[];
   it.each(cases)('$name', ({ message, expected }) => {
-    expect(convert(message)).toEqual(expected);
+    expect(gmailMessageToInboundMessage(message)).toEqual(expected);
   });
 
   const bodyLimitCases = [
@@ -147,7 +154,7 @@ describe('gmailMessageToInboundMessage', () => {
   it.each(bodyLimitCases)(
     '$name',
     ({ mimeType, decodedBody, expectedBody }) => {
-      const result = convert({
+      const result = gmailMessageToInboundMessage({
         id: 'body-limit',
         threadId: 'thread-body-limit',
         internalDate: '1734048000000',
@@ -163,7 +170,7 @@ describe('gmailMessageToInboundMessage', () => {
   );
 
   it('removes quoted display-name syntax while preserving the address', () => {
-    const result = convert({
+    const result = gmailMessageToInboundMessage({
       id: 'm3',
       threadId: 't3',
       internalDate: '1734048000000',
@@ -176,7 +183,7 @@ describe('gmailMessageToInboundMessage', () => {
   });
 
   it('unescapes quotes in a quoted sender display name', () => {
-    const result = convert({
+    const result = gmailMessageToInboundMessage({
       id: 'm4',
       threadId: 't4',
       internalDate: '1734048000000',
@@ -188,7 +195,7 @@ describe('gmailMessageToInboundMessage', () => {
   });
 
   it('unescapes backslashes in a quoted sender display name', () => {
-    const result = convert({
+    const result = gmailMessageToInboundMessage({
       id: 'm5',
       threadId: 't5',
       internalDate: '1734048000000',
@@ -200,7 +207,7 @@ describe('gmailMessageToInboundMessage', () => {
   });
 
   it('pins normal HTML tag stripping', () => {
-    const result = convert({
+    const result = gmailMessageToInboundMessage({
       id: 'html-pinned',
       threadId: 'thread-html-pinned',
       internalDate: '1734048000000',
@@ -217,7 +224,7 @@ describe('gmailMessageToInboundMessage', () => {
   });
 
   it('keeps the destination URL from an HTML link in the inbound body', () => {
-    const result = convert({
+    const result = gmailMessageToInboundMessage({
       id: 'html-link',
       threadId: 'thread-html-link',
       internalDate: '1734048000000',
@@ -237,7 +244,7 @@ describe('gmailMessageToInboundMessage', () => {
   it('parses an unterminated anchor flood of 150000 characters within one second', () => {
     const body = '<a '.repeat(50000);
     const startedAt = performance.now();
-    convert({
+    gmailMessageToInboundMessage({
       id: 'html-anchor-flood',
       threadId: 'thread-html-anchor-flood',
       internalDate: '1734048000000',
@@ -253,7 +260,7 @@ describe('gmailMessageToInboundMessage', () => {
     const elapsedFor = (size: number): number => {
       const body = '<'.repeat(size);
       const startedAt = performance.now();
-      convert({
+      gmailMessageToInboundMessage({
         id: `html-scale-${size}`,
         threadId: `thread-html-scale-${size}`,
         internalDate: '1734048000000',

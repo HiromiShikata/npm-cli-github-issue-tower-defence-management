@@ -47,7 +47,7 @@ describe('inboundServeLogLine', () => {
       triageOutputTokens: 0,
       dryRun: true,
     });
-    expect(parseJson(line)).toMatchObject({
+    expect(JSON.parse(line)).toMatchObject({
       outcome: 'recordedWithoutDestination',
     });
   });
@@ -124,6 +124,6 @@ describe('inboundServeLogLine', () => {
       dryRun: false,
       reason,
     });
-    expect(parseJson(line)).toMatchObject({ reason: expected });
+    expect(JSON.parse(line)).toMatchObject({ reason: expected });
   });
 });
