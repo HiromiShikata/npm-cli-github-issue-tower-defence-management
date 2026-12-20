@@ -59,7 +59,6 @@ import {
   releaseNewTaskSlot,
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
-
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
@@ -382,10 +381,8 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
-    let firstTriageFailure: {
-      messageKey: string;
-      reason: string;
-    } | null = null;
+    let firstTriageFailure: { messageKey: string; reason: string } | null =
+      null;
     const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
@@ -656,13 +653,10 @@ export class ServeInboundMessagesUseCase {
       }
       this.d.logWriter.write('dryRun inbound message rate limit exceeded');
     }
-    if (firstTriageFailure !== null && !this.d.dryRun) {
-      const reason = redactInboundReason(firstTriageFailure.reason);
-      const error = new Error(
-        `triage failed for message ${firstTriageFailure.messageKey}: ${reason}`,
+    if (firstTriageFailure !== null && !this.d.dryRun)
+      throw new Error(
+        `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
       );
-      throw error;
-    }
   }
   private isOwnerAnswer(message: InboundMessage): boolean {
     const ownerSenderIds = this.d.ownerSenderIds ?? [];

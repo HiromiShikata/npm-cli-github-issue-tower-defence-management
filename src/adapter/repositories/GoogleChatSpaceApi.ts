@@ -27,16 +27,30 @@ const transientNetworkErrorCodes = new Set([
   'EAI_AGAIN',
   'ECONNREFUSED',
   'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ECONNABORTED',
 ]);
+
+const codeOf = (value: unknown): string | null => {
+  if (typeof value !== 'object' || value === null) return null;
+  return 'code' in value && typeof value.code === 'string' ? value.code : null;
+};
+
+const isTransientNetworkErrorCode = (code: string | null): boolean =>
+  code !== null &&
+  (transientNetworkErrorCodes.has(code) || code.startsWith('UND_ERR_'));
 
 const isTransientNoStatusError = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null) return false;
-  const code =
-    'code' in error && typeof error.code === 'string' ? error.code : null;
+  const code = codeOf(error);
+  const cause = 'cause' in error ? error.cause : null;
+  const causeCode = codeOf(cause);
   const name =
     'name' in error && typeof error.name === 'string' ? error.name : null;
   return (
-    (code !== null && transientNetworkErrorCodes.has(code)) ||
+    isTransientNetworkErrorCode(code) ||
+    isTransientNetworkErrorCode(causeCode) ||
     name === 'AbortError' ||
     name === 'TimeoutError'
   );
