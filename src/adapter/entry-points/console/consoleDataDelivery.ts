@@ -296,7 +296,9 @@ export const buildConsoleSyncResponse = (
   const availableDetails =
     since === null
       ? current.details
-      : current.details.filter((detail) => detail.revision > since);
+      : current.details.filter(
+          (detail) => new Date(detail.updatedAt).getTime() > since,
+        );
   const cursorIndex =
     cursor === null
       ? -1
