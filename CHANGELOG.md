@@ -1,3 +1,10 @@
+## [2.269.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.0...v2.269.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **owner-confirmation:** count bulk ok approval record as owner answer ([#4143](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4143)) ([fdb461c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fdb461c68065c69f7f21a1d794386cca0c779c19))
+
 # [2.269.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.268.0...v2.269.0) (2026-12-20)
 
 
