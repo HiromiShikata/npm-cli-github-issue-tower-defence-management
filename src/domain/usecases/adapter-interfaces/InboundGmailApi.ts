@@ -9,7 +9,6 @@ export interface InboundGmailApi {
   >;
   listMessageIdsSince(iso: string): Promise<string[]>;
   listSentMessagesInThread?(threadId: string): Promise<SentMessage[]>;
-  listSentMessageIdsByRfcMessageId?(rfcMessageId: string): Promise<string[]>;
   currentHistoryId(): Promise<string>;
   getMessage(id: string): Promise<GmailMessageResource | null>;
   getAttachment?: (messageId: string, attachmentId: string) => Promise<Buffer>;

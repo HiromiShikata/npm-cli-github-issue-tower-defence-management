@@ -6,7 +6,7 @@ import {
 } from '../services/inboundMessage/inboundMessageSkip';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import { parseGmailPushNotification } from '../services/inboundMessage/inboundGmailPush';
-import { gmailMessageToInboundMessageChecked } from '../services/inboundMessage/inboundGmailMessage';
+import { gmailMessageToInboundMessage } from '../services/inboundMessage/inboundGmailMessage';
 import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
 import {
   isDmarcAggregateReportSubject,
@@ -189,11 +189,7 @@ export class ServeInboundMessagesUseCase {
           `skipped Gmail message ${id}: no longer in the mailbox`,
         );
       } else {
-        const message = await gmailMessageToInboundMessageChecked(
-          raw,
-          this.d.config.gmail.mailboxAddress,
-          this.hasSentMessageWithRfcMessageId,
-        );
+        const message = gmailMessageToInboundMessage(raw);
         if (
           typeof raw.internalDate !== 'string' ||
           Date.parse(message.sentAtIso) >= listFloorMilliseconds
@@ -698,14 +694,7 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (raw !== null)
-        messages.push(
-          await gmailMessageToInboundMessageChecked(
-            raw,
-            this.d.config.gmail.mailboxAddress,
-            this.hasSentMessageWithRfcMessageId,
-          ),
-        );
+      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
@@ -731,22 +720,6 @@ export class ServeInboundMessagesUseCase {
       excludedMessageIds,
     };
   }
-  private readonly hasSentMessageWithRfcMessageId = async (
-    rfcMessageId: string,
-  ): Promise<boolean> => {
-    const listSentMessageIds =
-      this.d.gmailApi.listSentMessageIdsByRfcMessageId?.bind(this.d.gmailApi);
-    if (listSentMessageIds === undefined) return false;
-    return (
-      (
-        await withInboundOperation(
-          'Gmail sent message list',
-          rfcMessageId,
-          () => listSentMessageIds(rfcMessageId),
-        )
-      ).length > 0
-    );
-  };
   private async dmarcAllPassOutcomeOf(
     message: InboundMessage,
   ): Promise<InboundMessageOutcome | null> {
