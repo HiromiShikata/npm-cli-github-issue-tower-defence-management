@@ -3,6 +3,7 @@ import { GoogleChatSpaceApi } from './GoogleChatSpaceApi';
 type RejectedLookup = {
   response?: { status: number };
   code?: string;
+  name?: string;
   message: string;
 };
 
@@ -42,6 +43,10 @@ describe('GoogleChatSpaceApi lookup error classification', () => {
   it.each([
     { code: 'ECONNRESET', message: 'connection reset' },
     { code: 'ETIMEDOUT', message: 'request timed out' },
+    { code: 'ENOTFOUND', message: 'host not found' },
+    { code: 'EAI_AGAIN', message: 'temporary DNS failure' },
+    { code: 'ECONNREFUSED', message: 'connection refused' },
+    { code: 'EPIPE', message: 'broken pipe' },
   ])('classifies $code as retryable', async ({ code, message }) => {
     const api = new GoogleChatSpaceApi(clientRejecting({ code, message }), {});
 
@@ -51,4 +56,30 @@ describe('GoogleChatSpaceApi lookup error classification', () => {
       retryable: true,
     });
   });
+
+  it('classifies AbortError without an HTTP status as retryable', async () => {
+    const api = new GoogleChatSpaceApi(
+      clientRejecting({ name: 'AbortError', message: 'request aborted' }),
+      {},
+    );
+
+    await expect(
+      api.isDirectMessageSpace('spaces/placeholder'),
+    ).rejects.toMatchObject({ retryable: true, status: null });
+  });
+
+  it.each([
+    { message: 'missing service-account key file' },
+    { message: 'malformed credentials' },
+    { message: 'invalid argument' },
+  ])(
+    'classifies a no-status non-network error as permanent: $message',
+    async ({ message }) => {
+      const api = new GoogleChatSpaceApi(clientRejecting({ message }), {});
+
+      await expect(
+        api.isDirectMessageSpace('spaces/placeholder'),
+      ).rejects.toMatchObject({ retryable: false, status: null });
+    },
+  );
 });

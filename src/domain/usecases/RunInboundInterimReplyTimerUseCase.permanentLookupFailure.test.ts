@@ -100,8 +100,6 @@ describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () =
   it.each([
     [400, false],
     [404, false],
-    [401, true],
-    [403, true],
   ])(
     'logs HTTP %s, treats the lookup as unanswered, and posts the due notice',
     async (status, retryable) => {
@@ -125,6 +123,35 @@ describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () =
       expect(h.pending()).toEqual([]);
     },
   );
+
+  it.each([401, 403])(
+    'rethrows HTTP %s lookup failures, keeps the entry pending, and logs visibly',
+    async (status) => {
+      const h = createHarness(new ChatLookupError(status, true));
+      const result = await h.execute();
+
+      expect(result.failed).toEqual([
+        { issueUrl, threadKey: dueEntry.threadKey, reason: `HTTP ${status}` },
+      ]);
+      expect(h.logged.join('\n')).toEqual(
+        expect.stringContaining('spaces/placeholder'),
+      );
+      expect(h.logged.join('\n')).toEqual(
+        expect.stringContaining(String(status)),
+      );
+      expect(h.commentOnTask).not.toHaveBeenCalled();
+      expect(h.pending()).toEqual([dueEntry]);
+    },
+  );
+
+  it('does not post a due notice when an answered DM lookup returns HTTP 401', async () => {
+    const h = createHarness(new ChatLookupError(401, true));
+
+    await h.execute();
+
+    expect(h.commentOnTask).not.toHaveBeenCalled();
+    expect(h.pending()).toEqual([dueEntry]);
+  });
 
   it.each([408, 429, 500, 502, 503])(
     'keeps HTTP %s lookup failure pending',

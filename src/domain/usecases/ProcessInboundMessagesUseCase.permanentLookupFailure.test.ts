@@ -37,10 +37,12 @@ const chatMessage = (
 
 class ChatLookupError extends Error {
   readonly retryable: boolean;
-  readonly status: number;
+  readonly status: number | null;
 
-  constructor(status: number, retryable: boolean) {
-    super(`HTTP ${status}`);
+  constructor(status: number | null, retryable: boolean) {
+    super(
+      status === null ? 'missing service-account key file' : `HTTP ${status}`,
+    );
     this.status = status;
     this.retryable = retryable;
   }
@@ -220,6 +222,55 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
       expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
     },
   );
+
+  it('records the answer and continues triage after a permanent no-status lookup error', async () => {
+    const h = createHarness(async () => {
+      throw new ChatLookupError(null, false);
+    });
+    const message = chatMessage(
+      'spaces/placeholder-messages/transient',
+      'spaces/placeholder-permanent-no-status',
+    );
+
+    const result = await h.execute([message]);
+
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey:
+        'spaces/placeholder-permanent-no-status/threads/placeholder-thread',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
+    expect(h.processed.has('chat:spaces/placeholder-messages/transient')).toBe(
+      true,
+    );
+    expect(h.logged.join('\n')).toEqual(
+      expect.stringContaining('spaces/placeholder-permanent-no-status'),
+    );
+    expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
+  });
+
+  it('does not record or process an answer after a transient no-status network error', async () => {
+    const h = createHarness(async () => {
+      throw new ChatLookupError(null, true);
+    });
+    const message = chatMessage(
+      'spaces/placeholder-messages/transient-network',
+      'spaces/placeholder-transient-network',
+    );
+
+    const result = await h.execute([message]);
+
+    expect(h.recordAnswer).not.toHaveBeenCalled();
+    expect(
+      h.processed.has('chat:spaces/placeholder-messages/transient-network'),
+    ).toBe(false);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'chat:spaces/placeholder-messages/transient-network',
+        outcome: 'failed',
+        reason: 'missing service-account key file',
+      },
+    ]);
+  });
 
   it('leaves the answer pending and retries a transient lookup failure', async () => {
     const spaceLookup = jest

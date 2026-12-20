@@ -44,6 +44,10 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
   it.each([
     { code: 'ECONNRESET', message: 'connection reset' },
     { code: 'ETIMEDOUT', message: 'request timed out' },
+    { code: 'ENOTFOUND', message: 'host not found' },
+    { code: 'EAI_AGAIN', message: 'temporary DNS failure' },
+    { code: 'ECONNREFUSED', message: 'connection refused' },
+    { code: 'EPIPE', message: 'broken pipe' },
   ])('classifies $code as retryable', async ({ code, message }) => {
     const api = new GoogleChatSpaceApi(rejectingClient({ code, message }), {});
 
@@ -52,5 +56,16 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
     ).rejects.toMatchObject({
       retryable: true,
     });
+  });
+
+  it('classifies a no-status non-network error as permanent', async () => {
+    const api = new GoogleChatSpaceApi(
+      rejectingClient({ message: 'missing service-account key file' }),
+      {},
+    );
+
+    await expect(
+      api.isDirectMessageSpace('spaces/placeholder'),
+    ).rejects.toMatchObject({ retryable: false, status: null });
   });
 });
