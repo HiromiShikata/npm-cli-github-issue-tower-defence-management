@@ -559,6 +559,11 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.pathname.startsWith('/api/')) {
     if (url.pathname === '/api/img') {
+      const rangeHeader = event.request.headers.get?.('Range') ?? event.request.headers.get?.('range') ?? event.request.headers.Range;
+      if (rangeHeader !== null && rangeHeader !== undefined) {
+        event.respondWith(fetch(event.request, {}));
+        return;
+      }
       event.respondWith(
         (() => {
           const imageUrl = url.searchParams.get('url');

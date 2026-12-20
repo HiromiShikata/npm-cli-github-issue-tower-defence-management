@@ -57,6 +57,7 @@ import {
   buildConsoleDataResponse,
   CONSOLE_LIST_TAB_NAMES,
   parseConsoleDataRoute,
+  buildConsoleSyncResponse,
 } from './consoleDataDelivery';
 import {
   createDuplicateSweeper,
@@ -234,6 +235,7 @@ export const hasDotSegment = (requestPath: string): boolean =>
 export const requiresToken = (requestPath: string): boolean =>
   requestPath.startsWith('/api/') ||
   requestPath === '/api' ||
+  /^\/projects\/[^/]+\/(lists|details)$/.test(requestPath) ||
   requestPath.endsWith('.json') ||
   requestPath.endsWith(OWNER_CALL_FILE_EXTENSION);
 
@@ -1194,6 +1196,19 @@ const sendDataResponse = async (
   response.end(body);
 };
 
+const sendConsoleSyncResponse = (
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  body: string,
+  extraHeaders: Record<string, string> = {},
+): void => {
+  const entityTag = `"${createHash('sha256').update(body).digest('hex')}"`;
+  if (doesIfNoneMatchMatch(request.headers['if-none-match'], entityTag)) {
+    response.writeHead(304, { ETag: entityTag, 'Cache-Control': 'private, no-cache' }); response.end(); return;
+  }
+  response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-cache', ETag: entityTag, ...extraHeaders }); response.end(body);
+};
+
 const sendReadApiJsonResponse = async (
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -2148,6 +2163,19 @@ const handleTokenedRequest = async (
   }
 
   if (method === 'GET') {
+    if (requestPath === '/projects/' + requestPath.split('/')[2] + '/lists' || requestPath.endsWith('/details')) {
+      const segments = requestPath.split('/').filter(Boolean);
+      if (segments[0] === 'projects' && segments.length === 3 && options.consoleDataOutputDir !== null) {
+        try {
+          const isList = segments[2] === 'lists';
+          const sinceValue = searchParams.get('since');
+          const since = isList && sinceValue !== null ? Number(sinceValue) : null;
+          const result = buildConsoleSyncResponse(options.consoleDataOutputDir, segments[1]!, since, Number(searchParams.get('limit') ?? 100), searchParams.get('cursor'), isList ? 'lists' : 'details');
+          sendConsoleSyncResponse(request, response, result.response.body, result.oversized ? { 'X-Console-Oversized': '1' } : {});
+        } catch (error) { sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) }); }
+        return;
+      }
+    }
     const dataRoute = parseConsoleDataRoute(requestPath);
     if (dataRoute !== null && options.consoleDataOutputDir !== null) {
       const dataResponse = buildConsoleDataResponse(
