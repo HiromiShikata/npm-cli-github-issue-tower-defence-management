@@ -281,7 +281,6 @@ const refreshProjectListsOnce = (
 ): Promise<ConsoleListsApplyResult> => {
   const existing = listSyncInFlight.get(pjcode);
   if (existing !== undefined && !options.afterWrite) return existing;
-  // A read that started before a write may not see it, so an explicit refresh waits for it and reads again.
   const previous = existing ?? Promise.resolve(undefined);
   const started = previous
     .catch(() => undefined)

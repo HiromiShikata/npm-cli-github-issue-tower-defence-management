@@ -16,7 +16,6 @@ if (typeof globalThis.structuredClone === 'undefined') {
 }
 
 afterEach(async () => {
-  // Let list syncs left running by the test settle before the next test resets the device store.
   jest.useRealTimers();
   for (let tick = 0; tick < 20; tick += 1) {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
