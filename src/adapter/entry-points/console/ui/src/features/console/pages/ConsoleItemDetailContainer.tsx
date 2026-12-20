@@ -1304,7 +1304,9 @@ export const ConsoleItemDetailContainer = ({
   };
 
   const confirmedAndClose = async (): Promise<void> => {
-    const timing = consoleItemActionTiming(item, { action: 'confirmed_and_close' });
+    const timing = consoleItemActionTiming(item, {
+      action: 'confirmed_and_close',
+    });
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
     onQueueAction({
