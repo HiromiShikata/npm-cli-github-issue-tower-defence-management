@@ -33,6 +33,7 @@ import {
   type ConsoleSyncPullRequestInfo,
 } from '../../consoleSyncPayload';
 import { startWebServer, stopWebServer } from '../../webServer';
+import { readPreviousSync } from '../../../handlers/consoleListsWriter';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
 const CONSOLE_E2E_MANAGER = 'e2e-manager';
@@ -1041,9 +1042,12 @@ const writeConsoleE2eSyncSnapshot = (
           buildSyncPullRequestInfo(pullRequestUrl);
       }
     }
+    const previousSync = readPreviousSync(syncPath);
     const payload = buildConsoleSyncPayload({
       pjcode,
       syncedAt: latestListGeneratedAt(lists, syncedAt),
+      previousRevision: previousSync.revision,
+      previousDetails: previousSync.details,
       lists: { items: { items } },
       issues,
       commentsByUrl,

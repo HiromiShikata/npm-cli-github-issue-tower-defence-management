@@ -25,7 +25,7 @@ test.afterAll(async () => {
   fs.rmSync(dataDirectory, { recursive: true, force: true });
 });
 
-test('a 60 second refresh of an unchanged sync revalidates with 304 and transfers no body', async ({
+test('a 60 second refresh of an unchanged sync asks for the delta once and then revalidates with 304 and transfers no body', async ({
   page,
 }) => {
   const cdp = await page.context().newCDPSession(page);
@@ -61,8 +61,9 @@ test('a 60 second refresh of an unchanged sync revalidates with 304 and transfer
       },
       { timeout: 30_000, intervals: [500] },
     )
-    .toBeGreaterThan(firstLoadCount);
+    .toBeGreaterThan(firstLoadCount + 1);
 
   const refreshStatuses = readListWireStatuses().slice(firstLoadCount);
-  expect(refreshStatuses.every((status) => status === 304)).toBe(true);
+  expect(refreshStatuses[0]).toBe(200);
+  expect(refreshStatuses.slice(1).every((status) => status === 304)).toBe(true);
 });
