@@ -1,6 +1,12 @@
 export const CONSOLE_SYNC_DATABASE_NAME = 'tdpm-console-sync';
-export const CONSOLE_SYNC_DATABASE_VERSION = 1;
+export const CONSOLE_SYNC_DATABASE_VERSION = 2;
 export const CONSOLE_SYNC_STORE_NAMES = [
+  'projectLists',
+  'projectDetails',
+  'projectDetailSyncState',
+] as const;
+
+const OBSOLETE_STORE_NAMES = [
   'projects',
   'lists',
   'details',
@@ -17,74 +23,59 @@ export class ConsoleSyncDatabaseBlockedError extends Error {
   }
 }
 
+let legacyDeletion: Promise<void> | null = null;
+
+/**
+ * Deletes the database used by the first offline attempt. It runs once per page
+ * and never blocks opening the current database.
+ */
 export const deleteLegacyConsoleDatabase = (
   factory: IDBFactory = indexedDB,
-): Promise<void> =>
-  new Promise((resolve, reject) => {
+): Promise<void> => {
+  if (legacyDeletion !== null) return legacyDeletion;
+  legacyDeletion = new Promise<void>((resolve) => {
     if (typeof factory.deleteDatabase !== 'function') {
       resolve();
       return;
     }
     const request = factory.deleteDatabase('tdpm-console-offline');
     request.onsuccess = () => resolve();
-    request.onerror = () =>
-      reject(
-        request.error ?? new Error('Legacy console database deletion failed'),
-      );
-    request.onblocked = () => reject(new ConsoleSyncDatabaseBlockedError());
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
   });
+  return legacyDeletion;
+};
 
-export const openConsoleSyncDatabase = async (
+export const openConsoleSyncDatabase = (
   factory: IDBFactory = indexedDB,
 ): Promise<IDBDatabase> => {
-  if (typeof factory.deleteDatabase === 'function') {
-    try {
-      await deleteLegacyConsoleDatabase(factory);
-    } catch (error) {
-      if (!(error instanceof ConsoleSyncDatabaseBlockedError)) {
-        console.error('Legacy console database deletion failed', error);
-      }
-    }
-  }
+  void deleteLegacyConsoleDatabase(factory);
   return new Promise((resolve, reject) => {
-    let blocked = false;
     const request = factory.open(
       CONSOLE_SYNC_DATABASE_NAME,
       CONSOLE_SYNC_DATABASE_VERSION,
     );
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains('projects'))
-        db.createObjectStore('projects', { keyPath: 'pjcode' });
-      if (!db.objectStoreNames.contains('lists'))
-        db.createObjectStore('lists', { keyPath: ['pjcode', 'tab', 'itemId'] });
-      if (!db.objectStoreNames.contains('details'))
-        db.createObjectStore('details', {
+      for (const name of OBSOLETE_STORE_NAMES) {
+        if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+      }
+      if (!db.objectStoreNames.contains('projectLists'))
+        db.createObjectStore('projectLists', { keyPath: 'pjcode' });
+      if (!db.objectStoreNames.contains('projectDetails'))
+        db.createObjectStore('projectDetails', {
           keyPath: ['pjcode', 'projectItemId'],
         });
-      if (!db.objectStoreNames.contains('comments'))
-        db.createObjectStore('comments', {
-          keyPath: ['pjcode', 'projectItemId', 'commentId'],
-        });
-      if (!db.objectStoreNames.contains('syncState'))
-        db.createObjectStore('syncState', { keyPath: ['pjcode', 'stream'] });
-      if (!db.objectStoreNames.contains('outbox'))
-        db.createObjectStore('outbox', { keyPath: 'actionId' });
+      if (!db.objectStoreNames.contains('projectDetailSyncState'))
+        db.createObjectStore('projectDetailSyncState', { keyPath: 'pjcode' });
     };
     request.onsuccess = () => {
       const database = request.result;
       database.onversionchange = () => database.close();
-      if (blocked) {
-        database.close();
-        return;
-      }
       resolve(database);
     };
     request.onerror = () =>
       reject(request.error ?? new Error('Console sync database open failed'));
-    request.onblocked = () => {
-      blocked = true;
-      reject(new ConsoleSyncDatabaseBlockedError());
-    };
+    request.onblocked = () => reject(new ConsoleSyncDatabaseBlockedError());
   });
 };

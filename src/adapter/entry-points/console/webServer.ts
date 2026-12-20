@@ -57,10 +57,12 @@ import {
   buildConsoleDataResponse,
   CONSOLE_LIST_TAB_NAMES,
   parseConsoleDataRoute,
-  buildConsoleSyncResponse,
-  createConsoleSyncRevisionStore,
-  type ConsoleSyncRevisionStore,
 } from './consoleDataDelivery';
+import {
+  CONSOLE_SYNC_DEFAULT_PAGE_LIMIT,
+  type ConsoleSyncService,
+  createConsoleSyncService,
+} from './consoleSyncDelivery';
 import {
   createDuplicateSweeper,
   type DuplicateSweeper,
@@ -583,7 +585,7 @@ export type WebServerOptions = {
   previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
-  consoleSyncRevisionStore?: ConsoleSyncRevisionStore;
+  consoleSyncService?: ConsoleSyncService;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleActionStoreDir?: string | null;
   createdIssueListingDelaysMs?: readonly number[];
@@ -2177,55 +2179,51 @@ const handleTokenedRequest = async (
   }
 
   if (method === 'GET') {
+    const consoleSyncSegments = requestPath.split('/').filter(Boolean);
     if (
-      requestPath === '/projects/' + requestPath.split('/')[2] + '/lists' ||
-      requestPath.endsWith('/details')
+      consoleSyncSegments.length === 3 &&
+      consoleSyncSegments[0] === 'projects' &&
+      (consoleSyncSegments[2] === 'lists' ||
+        consoleSyncSegments[2] === 'details') &&
+      options.consoleDataOutputDir !== null
     ) {
-      const segments = requestPath.split('/').filter(Boolean);
-      if (
-        segments[0] === 'projects' &&
-        segments.length === 3 &&
-        options.consoleDataOutputDir !== null
-      ) {
-        try {
-          const isList = segments[2] === 'lists';
-          const sinceValue = searchParams.get('since');
-          const since = sinceValue !== null ? Number(sinceValue) : null;
-          const limitValue = Number(searchParams.get('limit') ?? 100);
-          if (!isList && !Number.isInteger(limitValue)) {
-            sendJson(response, 400, {
-              error: 'limit must be a positive integer',
-            });
-            return;
-          }
-          const projectCode = segments[1];
-          if (projectCode === undefined) {
-            sendJson(response, 404, { error: 'Project code is required' });
-            return;
-          }
-          const result = buildConsoleSyncResponse(
-            options.consoleDataOutputDir,
-            projectCode,
-            since,
-            limitValue,
-            searchParams.get('cursor'),
-            isList ? 'lists' : 'details',
-            options.consoleSyncRevisionStore,
-          );
-          sendConsoleSyncResponse(
-            request,
-            response,
-            result.response.body,
-            result.oversized ? { 'X-Console-Oversized': '1' } : {},
-          );
-        } catch (error) {
-          console.error('Console sync request failed', error);
-          sendJson(response, 500, {
-            error: 'Console sync source is unavailable',
-          });
-        }
+      const syncService = options.consoleSyncService;
+      if (syncService === undefined) {
+        sendJson(response, 500, { error: 'Console sync is unavailable' });
         return;
       }
+      const pjcode = consoleSyncSegments[1];
+      const sinceParameter = searchParams.get('since');
+      const since = sinceParameter === null ? null : Number(sinceParameter);
+      try {
+        const result =
+          consoleSyncSegments[2] === 'lists'
+            ? syncService.readLists(options.consoleDataOutputDir, pjcode, since)
+            : syncService.readDetails(
+                options.consoleDataOutputDir,
+                pjcode,
+                since,
+                Number(searchParams.get('offset') ?? 0),
+                Number(
+                  searchParams.get('limit') ?? CONSOLE_SYNC_DEFAULT_PAGE_LIMIT,
+                ),
+              );
+        if (result.kind === 'invalid') {
+          sendJson(response, 400, { error: result.message });
+          return;
+        }
+        sendConsoleSyncResponse(
+          request,
+          response,
+          JSON.stringify(result.body),
+          result.oversized ? { 'X-Console-Oversized': '1' } : {},
+        );
+      } catch {
+        sendJson(response, 500, {
+          error: 'Console sync source is unavailable',
+        });
+      }
+      return;
     }
     const dataRoute = parseConsoleDataRoute(requestPath);
     if (dataRoute !== null && options.consoleDataOutputDir !== null) {
@@ -2650,7 +2648,7 @@ const createRequestHandler =
   };
 
 export const createWebServer = (options: WebServerOptions): http.Server => {
-  options.consoleSyncRevisionStore ??= createConsoleSyncRevisionStore();
+  options.consoleSyncService ??= createConsoleSyncService();
   options.imageByteCache ??= createImageByteCache({
     maxTotalBytes: 64 * 1024 * 1024,
     maxEntryBytes: 20 * 1024 * 1024,

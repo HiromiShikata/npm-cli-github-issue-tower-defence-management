@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import { isConsoleServerSideFailure } from '../lib/consoleApi';
+import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
-import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -94,32 +94,7 @@ export const useConsoleItemDetailData = (
       return;
     let active = true;
     setStoredDetailReady(false);
-    void openConsoleSyncDatabase()
-      .then((database) =>
-        new Promise<unknown>((resolve, reject) => {
-          const request = database
-            .transaction('details')
-            .objectStore('details')
-            .getAll();
-          request.onsuccess = () =>
-            resolve(
-              (
-                request.result as Array<{
-                  pjcode?: string;
-                  projectItemId?: string;
-                  detail?: unknown;
-                }>
-              ).find(
-                (record) =>
-                  record.projectItemId === item.projectItemId &&
-                  (pjcode === undefined ||
-                    pjcode === null ||
-                    record.pjcode === pjcode),
-              ),
-            );
-          request.onerror = () => reject(request.error);
-        }).finally(() => database.close()),
-      )
+    void readStoredConsoleDetail(pjcode, item.projectItemId)
       .then((record: unknown) => {
         if (!active || record === null || typeof record !== 'object') return;
         const detail = (record as { detail?: unknown }).detail;

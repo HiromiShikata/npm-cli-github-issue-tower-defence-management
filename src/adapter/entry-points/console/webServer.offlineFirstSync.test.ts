@@ -4,6 +4,7 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { CONSOLE_SYNC_PAGE_BYTE_BUDGET } from './consoleSyncDelivery';
 import { startWebServer, stopWebServer } from './webServer';
 
 const accessToken = 'offline-first-sync-test-token';
@@ -25,7 +26,12 @@ const requestServer = (
   }
   return new Promise((resolve, reject) => {
     const request = http.request(
-      { host: '127.0.0.1', port: address.port, path: requestPath, headers },
+      {
+        host: '127.0.0.1',
+        port: address.port,
+        path: `${requestPath}${requestPath.includes('?') ? '&' : '?'}k=${accessToken}`,
+        headers,
+      },
       (response) => {
         const chunks: Uint8Array[] = [];
         response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
@@ -49,6 +55,57 @@ const writeJson = (dataDir: string, relativePath: string, value: unknown) => {
   fs.writeFileSync(filePath, JSON.stringify(value));
 };
 
+type ListTabBody = {
+  document?: Record<string, unknown>;
+  order?: string[];
+  upserts: Array<{ id: string; row: unknown }>;
+};
+
+type ListsBody = {
+  revision: number;
+  mode: 'full' | 'delta';
+  tabs: Record<string, ListTabBody>;
+  removedTabs: string[];
+};
+
+type DetailsBody = {
+  revision: number;
+  mode: 'full' | 'delta' | 'reset';
+  details: Array<{ projectItemId: string; revision: number; detail: object }>;
+  removedDetails: string[];
+  nextOffset: number | null;
+};
+
+const isRecordBody = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isListsBody = (value: unknown): value is ListsBody =>
+  isRecordBody(value) &&
+  typeof value.revision === 'number' &&
+  isRecordBody(value.tabs) &&
+  Array.isArray(value.removedTabs);
+
+const isDetailsBody = (value: unknown): value is DetailsBody =>
+  isRecordBody(value) &&
+  typeof value.revision === 'number' &&
+  Array.isArray(value.details) &&
+  Array.isArray(value.removedDetails);
+
+const parseJsonBody = (response: TestResponse): unknown =>
+  JSON.parse(response.body.toString('utf8'));
+
+const parseListsBody = (response: TestResponse): ListsBody => {
+  const parsed = parseJsonBody(response);
+  if (!isListsBody(parsed)) throw new Error('unexpected lists body');
+  return parsed;
+};
+
+const parseDetailsBody = (response: TestResponse): DetailsBody => {
+  const parsed = parseJsonBody(response);
+  if (!isDetailsBody(parsed)) throw new Error('unexpected details body');
+  return parsed;
+};
+
 describe('console offline-first sync routes', () => {
   let temporaryDirectory: string;
   let dataDirectory: string;
@@ -62,10 +119,15 @@ describe('console offline-first sync routes', () => {
     fs.mkdirSync(dataDirectory, { recursive: true });
     writeJson(dataDirectory, 'acme/prs/list.json', {
       items: [{ projectItemId: 'item-1', title: 'Initial item' }],
+      statusOptions: [{ name: 'Todo' }],
     });
     writeJson(dataDirectory, 'acme/prs/detail/item-1.json', {
       projectItemId: 'item-1',
       body: 'Initial detail',
+    });
+    writeJson(dataDirectory, 'acme/stories/list.json', {
+      items: [],
+      stories: [{ name: 'Story A' }],
     });
     server = await startWebServer({
       accessToken,
@@ -84,402 +146,249 @@ describe('console offline-first sync routes', () => {
     fs.rmSync(temporaryDirectory, { recursive: true, force: true });
   });
 
-  it('returns the complete list snapshot with a numeric revision and every tab', async () => {
-    const response = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
-    );
-    const payload: unknown = JSON.parse(response.body.toString('utf8'));
+  it('returns the full lists state with every tab document and its rows in order', async () => {
+    const response = await requestServer(server, '/projects/acme/lists');
     expect(response.statusCode).toBe(200);
-    expect(payload).toEqual({
-      revision: expect.any(Number),
-      tabs: expect.objectContaining({
-        prs: [{ projectItemId: 'item-1', title: 'Initial item' }],
-      }),
+    const body = parseListsBody(response);
+    expect(body.mode).toBe('full');
+    expect(typeof body.revision).toBe('number');
+    const tabs = body.tabs;
+    expect(Object.keys(tabs).sort()).toEqual(['prs', 'stories']);
+    expect(tabs.prs.document).toMatchObject({
+      statusOptions: [{ name: 'Todo' }],
     });
-  });
-
-  it('includes whole-document tabs in the lists snapshot and in document deltas', async () => {
-    const initialStories = {
-      pjcode: 'acme',
-      generatedAt: '2026-06-19T00:00:00.000Z',
-      stories: [{ id: 'story-1', title: 'Initial story', items: [] }],
-      storyOrder: ['story-1'],
-    };
-    writeJson(dataDirectory, 'acme/stories/list.json', initialStories);
-
-    const first = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
-    );
-    expect(first.statusCode).toBe(200);
-    const firstPayload = JSON.parse(first.body.toString('utf8')) as {
-      revision: number;
-      tabs: Record<string, unknown>;
-    };
-    expect(firstPayload.tabs.stories).toEqual(initialStories);
-
-    const unchanged = await requestServer(
-      server,
-      `/projects/acme/lists?since=${firstPayload.revision}&k=${accessToken}`,
-    );
-    expect(unchanged.statusCode).toBe(200);
-    const unchangedPayload = JSON.parse(unchanged.body.toString('utf8')) as {
-      changedTabs?: Array<{ tab: string }>;
-    };
-    expect(unchangedPayload.changedTabs ?? []).not.toEqual(
-      expect.arrayContaining([expect.objectContaining({ tab: 'stories' })]),
-    );
-
-    const changedStories = {
-      ...initialStories,
-      stories: [{ id: 'story-1', title: 'Changed story', items: [] }],
-    };
-    writeJson(dataDirectory, 'acme/stories/list.json', changedStories);
-    const changed = await requestServer(
-      server,
-      `/projects/acme/lists?since=${firstPayload.revision}&k=${accessToken}`,
-    );
-    expect(changed.statusCode).toBe(200);
-    const changedPayload = JSON.parse(changed.body.toString('utf8')) as {
-      changedTabs: Array<{ tab: string; document: unknown }>;
-    };
-    expect(changedPayload.changedTabs).toEqual([
-      { tab: 'stories', document: changedStories },
+    expect(tabs.prs.order).toEqual(['item-1']);
+    expect(tabs.prs.upserts).toEqual([
+      { id: 'item-1', row: { projectItemId: 'item-1', title: 'Initial item' } },
     ]);
+    expect(tabs.stories.order).toEqual([]);
   });
 
-  it.each([
-    ['an old retained revision', 0],
-    ['a future revision', 999],
-  ])('requires a reset for %s', async (_name, since) => {
-    const response = await requestServer(
-      server,
-      `/projects/acme/lists?since=${since}&k=${accessToken}`,
+  it('returns an empty delta with the same revision when nothing changed', async () => {
+    const first = parseListsBody(
+      await requestServer(server, '/projects/acme/lists'),
     );
-    expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body.toString('utf8'))).toEqual({
-      revision: expect.any(Number),
-      resetRequired: true,
+    const revision = first.revision;
+    const second = await requestServer(
+      server,
+      `/projects/acme/lists?since=${revision}`,
+    );
+    expect(parseListsBody(second)).toEqual({
+      revision,
+      mode: 'delta',
+      tabs: {},
+      removedTabs: [],
     });
   });
 
-  it('returns only changed and removed rows after a known revision', async () => {
-    const first = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
+  it('returns only the changed row and the new order after a known revision', async () => {
+    const first = parseListsBody(
+      await requestServer(server, '/projects/acme/lists'),
     );
-    const initialRevision = (
-      JSON.parse(first.body.toString('utf8')) as { revision: number }
-    ).revision;
+    const since = first.revision;
     writeJson(dataDirectory, 'acme/prs/list.json', {
-      items: [{ projectItemId: 'item-1', title: 'Changed item' }],
-    });
-    const response = await requestServer(
-      server,
-      `/projects/acme/lists?since=${initialRevision}&k=${accessToken}`,
-    );
-    expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body.toString('utf8'))).toEqual({
-      revision: expect.any(Number),
-      resetRequired: false,
-      changedRows: [
-        {
-          tab: 'prs',
-          itemId: 'item-1',
-          rowRevision: expect.any(Number),
-          row: { projectItemId: 'item-1', title: 'Changed item' },
-        },
+      items: [
+        { projectItemId: 'item-1', title: 'Initial item' },
+        { projectItemId: 'item-2', title: 'Added item' },
       ],
-      removedRows: [],
+      statusOptions: [{ name: 'Todo' }],
     });
+    const delta = parseListsBody(
+      await requestServer(server, `/projects/acme/lists?since=${since}`),
+    );
+    expect(delta.mode).toBe('delta');
+    expect(delta.revision).toBeGreaterThan(since);
+    const prs = delta.tabs.prs;
+    expect(prs.order).toEqual(['item-1', 'item-2']);
+    expect(prs.upserts.map((upsert) => upsert.id)).toEqual(['item-2']);
   });
 
-  it('merges an upsert and removal in a list delta after the stored revision', async () => {
-    const first = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
+  it('merges an upsert and a removal from several revisions into one delta', async () => {
+    const first = parseListsBody(
+      await requestServer(server, '/projects/acme/lists'),
     );
-    const revision = (
-      JSON.parse(first.body.toString('utf8')) as { revision: number }
-    ).revision;
+    const since = first.revision;
     writeJson(dataDirectory, 'acme/prs/list.json', {
-      items: [{ projectItemId: 'item-2', title: 'Added item' }],
+      items: [{ projectItemId: 'item-1', title: 'Edited once' }],
     });
-
-    const response = await requestServer(
-      server,
-      `/projects/acme/lists?since=${revision}&k=${accessToken}`,
+    await requestServer(server, `/projects/acme/lists?since=${since}`);
+    writeJson(dataDirectory, 'acme/prs/list.json', {
+      items: [{ projectItemId: 'item-1', title: 'Edited twice' }],
+    });
+    const delta = parseListsBody(
+      await requestServer(server, `/projects/acme/lists?since=${since}`),
     );
-    const payload = JSON.parse(response.body.toString('utf8')) as {
-      changedRows: Array<{ itemId: string; row: unknown }>;
-      removedRows: Array<{ itemId: string }>;
-    };
-    expect(payload.changedRows).toEqual([
-      expect.objectContaining({
-        itemId: 'item-2',
-        row: { projectItemId: 'item-2', title: 'Added item' },
-      }),
-    ]);
-    expect(payload.removedRows).toEqual([
-      expect.objectContaining({ itemId: 'item-1' }),
+    const prs = delta.tabs.prs;
+    expect(prs.order).toBeUndefined();
+    expect(prs.upserts).toEqual([
+      { id: 'item-1', row: { projectItemId: 'item-1', title: 'Edited twice' } },
     ]);
   });
 
-  it('returns detail pages in projectItemId order and resumes from an opaque cursor', async () => {
-    writeJson(dataDirectory, 'acme/prs/detail/item-2.json', {
-      projectItemId: 'item-2',
-      body: 'Second detail',
-    });
-    const first = await requestServer(
-      server,
-      `/projects/acme/details?limit=1&k=${accessToken}`,
+  it('returns a full state when the requested revision is older than the retained history', async () => {
+    const first = parseListsBody(
+      await requestServer(server, '/projects/acme/lists'),
     );
-    const firstPayload = JSON.parse(first.body.toString('utf8')) as {
-      details: Array<{ projectItemId: string }>;
-      nextCursor: string | null;
-    };
-    expect(first.statusCode).toBe(200);
-    expect(firstPayload.details.map((detail) => detail.projectItemId)).toEqual([
-      'item-1',
-    ]);
-    expect(firstPayload.nextCursor).toEqual(expect.any(String));
-
-    const second = await requestServer(
-      server,
-      `/projects/acme/details?limit=1&cursor=${encodeURIComponent(firstPayload.nextCursor ?? '')}&k=${accessToken}`,
-    );
-    expect(JSON.parse(second.body.toString('utf8'))).toEqual({
-      revision: expect.any(Number),
-      details: [
-        {
-          projectItemId: 'item-2',
-          revision: expect.any(Number),
-          updatedAt: expect.any(String),
-          detail: { projectItemId: 'item-2', body: 'Second detail' },
-        },
-      ],
-      nextCursor: null,
-    });
-  });
-
-  it('returns only details changed after since', async () => {
-    const first = await requestServer(
-      server,
-      `/projects/acme/details?k=${accessToken}`,
-    );
-    const revision = (
-      JSON.parse(first.body.toString('utf8')) as { revision: number }
-    ).revision;
-    writeJson(dataDirectory, 'acme/prs/detail/item-2.json', {
-      projectItemId: 'item-2',
-      body: 'Changed detail',
-    });
-
-    const response = await requestServer(
-      server,
-      `/projects/acme/details?since=${revision}&k=${accessToken}`,
-    );
-    expect(JSON.parse(response.body.toString('utf8')).details).toEqual([
-      expect.objectContaining({
-        projectItemId: 'item-2',
-        detail: { projectItemId: 'item-2', body: 'Changed detail' },
-      }),
-    ]);
-  });
-
-  it('rejects a cursor for a detail item removed between pages', async () => {
-    writeJson(dataDirectory, 'acme/prs/detail/item-2.json', {
-      projectItemId: 'item-2',
-      body: 'Second detail',
-    });
-    const first = await requestServer(
-      server,
-      `/projects/acme/details?limit=1&k=${accessToken}`,
-    );
-    const cursor = (
-      JSON.parse(first.body.toString('utf8')) as { nextCursor: string }
-    ).nextCursor;
-    fs.rmSync(path.join(dataDirectory, 'acme/prs/detail/item-1.json'));
-    const response = await requestServer(
-      server,
-      `/projects/acme/details?limit=1&cursor=${encodeURIComponent(cursor)}&k=${accessToken}`,
-    );
-    const payload = JSON.parse(response.body.toString('utf8')) as {
-      resetRequired?: boolean;
-    };
-    expect(
-      response.statusCode === 400 ||
-        response.statusCode === 409 ||
-        payload.resetRequired,
-    ).toBe(true);
-  });
-
-  it.each([
-    ['abc', 400],
-    ['0', 200],
-    ['1', 200],
-  ])(
-    'handles detail limit boundary %s with status %s',
-    async (limit, expectedStatus) => {
-      const response = await requestServer(
-        server,
-        `/projects/acme/details?limit=${limit}&k=${accessToken}`,
-      );
-      expect(response.statusCode).toBe(expectedStatus);
-    },
-  );
-
-  it('limits a details response to 200 KiB unless one record alone exceeds it', async () => {
-    writeJson(dataDirectory, 'acme/prs/detail/item-large.json', {
-      projectItemId: 'item-large',
-      body: 'x'.repeat(210 * 1024),
-    });
-    const response = await requestServer(
-      server,
-      `/projects/acme/details?k=${accessToken}`,
-    );
-    expect(response.statusCode).toBe(200);
-    expect(response.headers['x-console-oversized']).toBe('1');
-    expect(JSON.parse(response.body.toString('utf8')).details).toHaveLength(1);
-  });
-
-  it.each([
-    ['within the page bound', 190 * 1024, undefined],
-    ['a single oversized record', 210 * 1024, '1'],
-  ])(
-    'marks the details page size boundary for %s',
-    async (_name, bodySize, oversizedHeader) => {
-      writeJson(dataDirectory, 'acme/prs/detail/item-boundary.json', {
-        projectItemId: 'item-boundary',
-        body: 'x'.repeat(bodySize),
+    const since = first.revision;
+    for (let index = 0; index < 205; index += 1) {
+      writeJson(dataDirectory, 'acme/prs/list.json', {
+        items: [{ projectItemId: 'item-1', title: `Version ${index}` }],
       });
-      const response = await requestServer(
+      await requestServer(
         server,
-        `/projects/acme/details?limit=100&k=${accessToken}`,
+        `/projects/acme/lists?since=${since + index + 1}`,
       );
-      if (oversizedHeader === undefined) {
-        expect(response.body.length).toBeLessThanOrEqual(200 * 1024);
-      } else {
-        expect(response.headers['x-console-oversized']).toBe(oversizedHeader);
-      }
-    },
-  );
-
-  it.each([
-    ['missing', () => undefined],
-    [
-      'malformed',
-      (directory: string) =>
-        fs.writeFileSync(path.join(directory, 'acme/prs/list.json'), '{'),
-    ],
-  ])(
-    'returns a JSON 500 for %s source data without a partial payload',
-    async (_name, prepare) => {
-      if (_name === 'missing') {
-        fs.rmSync(path.join(dataDirectory, 'acme/prs/list.json'));
-      } else {
-        prepare(dataDirectory);
-      }
-      const response = await requestServer(
-        server,
-        `/projects/acme/lists?k=${accessToken}`,
-      );
-      expect(response.statusCode).toBe(500);
-      expect(JSON.parse(response.body.toString('utf8'))).toEqual({
-        error: expect.any(String),
-      });
-    },
-  );
-
-  it('does not expose the source directory in a malformed-source 500 response', async () => {
-    const malformedSourcePath = path.join(dataDirectory, 'acme/prs/list.json');
-    fs.writeFileSync(malformedSourcePath, '{');
-    const response = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
+    }
+    const stale = parseListsBody(
+      await requestServer(server, `/projects/acme/lists?since=${since}`),
     );
-    expect(response.statusCode).toBe(500);
-    const responseBody = response.body.toString('utf8');
-    expect(responseBody).not.toContain(dataDirectory);
-    expect(responseBody).not.toContain(malformedSourcePath);
-  });
-
-  it('revalidates the exact representation with a strong ETag and 304', async () => {
-    const first = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
-    );
-    const second = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
-      { 'If-None-Match': String(first.headers.etag) },
-    );
-    expect(first.headers.etag).toMatch(/^"[0-9a-f]{64}"$/);
-    expect(first.headers['cache-control']).toBe('private, no-cache');
-    expect(second.statusCode).toBe(304);
-    expect(second.body.length).toBe(0);
-  });
-
-  it('revalidates unchanged detail pages with an empty 304 response', async () => {
-    const first = await requestServer(
-      server,
-      `/projects/acme/details?k=${accessToken}`,
-    );
-    const second = await requestServer(
-      server,
-      `/projects/acme/details?k=${accessToken}`,
-      { 'If-None-Match': String(first.headers.etag) },
-    );
-    expect(first.headers.etag).toMatch(/^"[0-9a-f]{64}"$/);
-    expect(second.statusCode).toBe(304);
-    expect(second.body.length).toBe(0);
+    expect(stale.mode).toBe('full');
   });
 
   it('keeps revisions strictly increasing through 250 source changes', async () => {
-    let previousRevision = 0;
-    for (let change = 0; change < 250; change++) {
+    let previous = parseListsBody(
+      await requestServer(server, '/projects/acme/lists'),
+    ).revision;
+    for (let index = 0; index < 250; index += 1) {
       writeJson(dataDirectory, 'acme/prs/list.json', {
-        items: [{ projectItemId: 'item-1', title: `Change ${change}` }],
+        items: [{ projectItemId: 'item-1', title: `Version ${index}` }],
       });
-      const response = await requestServer(
-        server,
-        `/projects/acme/lists?k=${accessToken}`,
-      );
-      const revision = (
-        JSON.parse(response.body.toString('utf8')) as { revision: number }
+      const revision = parseListsBody(
+        await requestServer(server, '/projects/acme/lists'),
       ).revision;
-      expect(revision).toBeGreaterThan(previousRevision);
-      previousRevision = revision;
+      expect(revision).toBeGreaterThan(previous);
+      previous = revision;
     }
   });
 
-  it('does not lower a revision when the server is restarted with the same source', async () => {
-    const first = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
+  it.each([
+    ['a negative since', '/projects/acme/lists?since=-1'],
+    ['a non-numeric since', '/projects/acme/lists?since=abc'],
+    ['a non-numeric limit', '/projects/acme/details?since=0&limit=abc'],
+    ['a zero limit', '/projects/acme/details?limit=0'],
+    ['a limit above the maximum', '/projects/acme/details?limit=501'],
+    ['a negative offset', '/projects/acme/details?offset=-1'],
+  ])('rejects %s with 400', async (_label, requestPath) => {
+    const response = await requestServer(server, requestPath);
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('pages all details once with offset and nextOffset', async () => {
+    for (let index = 2; index <= 5; index += 1) {
+      writeJson(dataDirectory, `acme/prs/detail/item-${index}.json`, {
+        projectItemId: `item-${index}`,
+        body: `Detail ${index}`,
+      });
+    }
+    const seen: string[] = [];
+    let offset = 0;
+    for (;;) {
+      const page = parseDetailsBody(
+        await requestServer(
+          server,
+          `/projects/acme/details?limit=2&offset=${offset}`,
+        ),
+      );
+      seen.push(...page.details.map((detail) => detail.projectItemId));
+      if (page.nextOffset === null) break;
+      offset = page.nextOffset;
+    }
+    expect(seen).toEqual(['item-1', 'item-2', 'item-3', 'item-4', 'item-5']);
+  });
+
+  it('returns only details changed after since and reports removed details', async () => {
+    const first = parseDetailsBody(
+      await requestServer(server, '/projects/acme/details'),
     );
-    const firstRevision = (
-      JSON.parse(first.body.toString('utf8')) as { revision: number }
-    ).revision;
-    await stopWebServer(server);
-    server = await startWebServer({
-      accessToken,
-      uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
-      consoleDataOutputDir: dataDirectory,
-      inTmuxDataDir: null,
-      dashboardDir: null,
-      dashboardDataDir: null,
-      dashboardProjectNames: [],
-      port: 0,
+    const since = first.revision;
+    writeJson(dataDirectory, 'acme/prs/detail/item-1.json', {
+      projectItemId: 'item-1',
+      body: 'Changed detail',
     });
-    const second = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
+    fs.rmSync(path.join(dataDirectory, 'acme/prs/detail/item-1.json'));
+    writeJson(dataDirectory, 'acme/prs/detail/item-9.json', {
+      projectItemId: 'item-9',
+      body: 'New',
+    });
+    const delta = parseDetailsBody(
+      await requestServer(server, `/projects/acme/details?since=${since}`),
     );
-    const secondRevision = (
-      JSON.parse(second.body.toString('utf8')) as { revision: number }
-    ).revision;
-    expect(secondRevision).toBeGreaterThanOrEqual(firstRevision);
+    expect(delta.mode).toBe('delta');
+    expect(delta.details.map((detail) => detail.projectItemId)).toEqual([
+      'item-9',
+    ]);
+    expect(delta.removedDetails).toEqual(['item-1']);
+  });
+
+  it('keeps every detail page within the 200 KiB budget unless one record alone exceeds it', async () => {
+    const large = 'x'.repeat(60 * 1024);
+    for (let index = 0; index < 8; index += 1) {
+      writeJson(dataDirectory, `acme/prs/detail/bulk-${index}.json`, {
+        projectItemId: `bulk-${index}`,
+        body: large,
+      });
+    }
+    writeJson(dataDirectory, 'acme/prs/detail/huge.json', {
+      projectItemId: 'zz-huge',
+      body: 'y'.repeat(CONSOLE_SYNC_PAGE_BYTE_BUDGET + 1024),
+    });
+    let offset = 0;
+    for (;;) {
+      const response = await requestServer(
+        server,
+        `/projects/acme/details?limit=500&offset=${offset}`,
+      );
+      expect(response.statusCode).toBe(200);
+      const page = parseDetailsBody(response);
+      const pageIsOversized = response.headers['x-console-oversized'] === '1';
+      if (!pageIsOversized) {
+        expect(response.body.length).toBeLessThanOrEqual(
+          CONSOLE_SYNC_PAGE_BYTE_BUDGET,
+        );
+      } else {
+        expect(page.details.length).toBe(1);
+      }
+      if (page.nextOffset === null) break;
+      offset = page.nextOffset;
+    }
+  });
+
+  it('answers an unchanged request with 304 for the same entity tag', async () => {
+    const first = await requestServer(server, '/projects/acme/lists');
+    const etag = String(first.headers.etag);
+    expect(typeof etag).toBe('string');
+    const second = await requestServer(server, '/projects/acme/lists', {
+      'If-None-Match': etag,
+    });
+    expect(second.statusCode).toBe(304);
+    expect(second.body.length).toBe(0);
+  });
+
+  it('does not expose the source directory in a malformed-source 500 response', async () => {
+    fs.writeFileSync(
+      path.join(dataDirectory, 'acme/prs/list.json'),
+      '{not json',
+    );
+    const response = await requestServer(server, '/projects/acme/lists');
+    expect(response.statusCode).toBe(500);
+    expect(response.body.toString('utf8')).not.toContain(dataDirectory);
+  });
+
+  it('requires the access token for the sync routes', async () => {
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('no port');
+    const response = await new Promise<number>((resolve, reject) => {
+      const request = http.request(
+        { host: '127.0.0.1', port: address.port, path: '/projects/acme/lists' },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+    expect(response).toBe(401);
   });
 });

@@ -1,309 +1,220 @@
 import {
-  createConsoleListScheduler,
-  type ConsoleListSchedulerState,
+  applyConsoleListsResponse,
+  buildConsoleTabPayload,
+  type ConsoleListsResponse,
+  type ConsoleStoredLists,
+  syncConsoleProjectLists,
 } from './consoleListSync';
 
-const listResponse = (revision: number) => ({
-  revision,
-  tabs: { todo: [{ itemId: 'item-1', title: `revision-${revision}` }] },
+const fullResponse: ConsoleListsResponse = {
+  revision: 10,
+  mode: 'full',
+  tabs: {
+    prs: {
+      document: { statusOptions: [{ name: 'Todo' }] },
+      order: ['a', 'b'],
+      upserts: [
+        { id: 'a', row: { projectItemId: 'a', title: 'A' } },
+        { id: 'b', row: { projectItemId: 'b', title: 'B' } },
+      ],
+    },
+    stories: { document: { stories: [] }, upserts: [] },
+  },
+  removedTabs: [],
+};
+
+const storedFrom = (response: ConsoleListsResponse): ConsoleStoredLists => {
+  const result = applyConsoleListsResponse('acme', null, response);
+  if (result === 'resync') throw new Error('unexpected resync');
+  return result.stored;
+};
+
+describe('applyConsoleListsResponse', () => {
+  it.each([
+    [
+      'a full response rebuilds every tab payload in order',
+      'full',
+      (stored: ConsoleStoredLists) => ({
+        prs: buildConsoleTabPayload(stored.tabs.prs),
+        stories: buildConsoleTabPayload(stored.tabs.stories),
+      }),
+      {
+        prs: {
+          statusOptions: [{ name: 'Todo' }],
+          items: [
+            { projectItemId: 'a', title: 'A' },
+            { projectItemId: 'b', title: 'B' },
+          ],
+        },
+        stories: { stories: [] },
+      },
+    ],
+  ])('%s', (_label, _mode, build, expected) => {
+    expect(build(storedFrom(fullResponse))).toEqual(expected);
+  });
+
+  it('replaces only the changed row and keeps the order of unchanged rows', () => {
+    const stored = storedFrom(fullResponse);
+    const result = applyConsoleListsResponse('acme', stored, {
+      revision: 11,
+      mode: 'delta',
+      tabs: {
+        prs: {
+          upserts: [{ id: 'b', row: { projectItemId: 'b', title: 'B2' } }],
+        },
+      },
+      removedTabs: [],
+    });
+    if (result === 'resync') throw new Error('unexpected resync');
+    expect(result.changedTabs).toEqual(['prs']);
+    expect(result.stored.revision).toBe(11);
+    expect(buildConsoleTabPayload(result.stored.tabs.prs).items).toEqual([
+      { projectItemId: 'a', title: 'A' },
+      { projectItemId: 'b', title: 'B2' },
+    ]);
+  });
+
+  it('drops a removed row when the new order no longer lists it', () => {
+    const stored = storedFrom(fullResponse);
+    const result = applyConsoleListsResponse('acme', stored, {
+      revision: 12,
+      mode: 'delta',
+      tabs: { prs: { order: ['b'], upserts: [] } },
+      removedTabs: [],
+    });
+    if (result === 'resync') throw new Error('unexpected resync');
+    expect(buildConsoleTabPayload(result.stored.tabs.prs).items).toEqual([
+      { projectItemId: 'b', title: 'B' },
+    ]);
+  });
+
+  it('keeps the stored items when a delta changes only the document', () => {
+    const stored = storedFrom(fullResponse);
+    const result = applyConsoleListsResponse('acme', stored, {
+      revision: 13,
+      mode: 'delta',
+      tabs: {
+        prs: { document: { statusOptions: [{ name: 'Done' }] }, upserts: [] },
+      },
+      removedTabs: [],
+    });
+    if (result === 'resync') throw new Error('unexpected resync');
+    expect(buildConsoleTabPayload(result.stored.tabs.prs)).toEqual({
+      statusOptions: [{ name: 'Done' }],
+      items: [
+        { projectItemId: 'a', title: 'A' },
+        { projectItemId: 'b', title: 'B' },
+      ],
+    });
+  });
+
+  it('removes a tab listed in removedTabs', () => {
+    const stored = storedFrom(fullResponse);
+    const result = applyConsoleListsResponse('acme', stored, {
+      revision: 14,
+      mode: 'delta',
+      tabs: {},
+      removedTabs: ['stories'],
+    });
+    if (result === 'resync') throw new Error('unexpected resync');
+    expect(Object.keys(result.stored.tabs)).toEqual(['prs']);
+  });
+
+  it.each([
+    [
+      'a delta with no stored state',
+      null,
+      { revision: 1, mode: 'delta' as const, tabs: {}, removedTabs: [] },
+    ],
+    [
+      'a delta that orders a row it never received',
+      storedFrom(fullResponse),
+      {
+        revision: 2,
+        mode: 'delta' as const,
+        tabs: { prs: { order: ['missing'], upserts: [] } },
+        removedTabs: [],
+      },
+    ],
+    [
+      'a delta that carries no document for a new tab',
+      storedFrom(fullResponse),
+      {
+        revision: 2,
+        mode: 'delta' as const,
+        tabs: { queued: { upserts: [] } },
+        removedTabs: [],
+      },
+    ],
+  ])('asks for a full resync on %s', (_label, stored, response) => {
+    expect(applyConsoleListsResponse('acme', stored, response)).toBe('resync');
+  });
 });
 
-describe('console list sync', () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-    Object.defineProperty(navigator, 'onLine', {
-      configurable: true,
-      value: true,
-    });
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
-  });
-
-  it('renders cached lists before waiting for any network request', async () => {
-    const fetchList = jest.fn(() => new Promise(() => undefined));
-    const scheduler = createConsoleListScheduler({
+describe('syncConsoleProjectLists', () => {
+  it('asks for the delta since the stored revision and writes the merged state', async () => {
+    const stored = storedFrom(fullResponse);
+    const written: ConsoleStoredLists[] = [];
+    const requests: Array<number | null> = [];
+    const result = await syncConsoleProjectLists({
       pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
+      readStored: async () => stored,
+      writeStored: async (value) => {
+        written.push(value);
+      },
+      fetchLists: async (_pjcode, since) => {
+        requests.push(since);
+        return {
+          revision: 11,
+          mode: 'delta',
+          tabs: {
+            prs: {
+              upserts: [{ id: 'a', row: { projectItemId: 'a', title: 'A2' } }],
+            },
+          },
+          removedTabs: [],
+        };
+      },
+      signal: new AbortController().signal,
     });
-
-    const state = await scheduler.load();
-
-    expect(state.lists).toEqual(listResponse(4).tabs);
-    expect(fetchList).not.toHaveBeenCalled();
+    expect(requests).toEqual([10]);
+    expect(result.changedTabs).toEqual(['prs']);
+    expect(written).toHaveLength(1);
+    expect(written[0].revision).toBe(11);
   });
 
-  it.each([
-    {
-      trigger: 'online event',
-      dispatch: () => window.dispatchEvent(new Event('online')),
-    },
-    {
-      trigger: 'visible event',
-      dispatch: () => document.dispatchEvent(new Event('visibilitychange')),
-    },
-    {
-      trigger: 'sixty second interval',
-      dispatch: () => jest.advanceTimersByTime(60_000),
-    },
-  ])(
-    'starts one delta request for the $trigger',
-    async ({ trigger, dispatch }) => {
-      if (trigger === 'visible event') {
-        Object.defineProperty(document, 'visibilityState', {
-          configurable: true,
-          value: 'visible',
-        });
-      }
-      const requests: Array<() => void> = [];
-      const fetchList = jest.fn(
-        () =>
-          new Promise<
-            typeof listResponse extends (...args: never[]) => infer T ? T : never
-          >((resolve) => requests.push(() => resolve(listResponse(5)))),
-      );
-      const scheduler = createConsoleListScheduler({
+  it('falls back to the full state when the delta cannot be applied', async () => {
+    const stored = storedFrom(fullResponse);
+    const requests: Array<number | null> = [];
+    await syncConsoleProjectLists({
+      pjcode: 'acme',
+      readStored: async () => stored,
+      writeStored: async () => undefined,
+      fetchLists: async (_pjcode, since) => {
+        requests.push(since);
+        return since === null
+          ? fullResponse
+          : {
+              revision: 12,
+              mode: 'delta',
+              tabs: { prs: { order: ['x'], upserts: [] } },
+              removedTabs: [],
+            };
+      },
+      signal: new AbortController().signal,
+    });
+    expect(requests).toEqual([10, null]);
+  });
+
+  it('rejects a body that is not a lists response', async () => {
+    await expect(
+      syncConsoleProjectLists({
         pjcode: 'acme',
-        fetchList,
-        loadCachedLists: jest.fn(async () => listResponse(4)),
-        saveLists: jest.fn(),
-      });
-      scheduler.start();
-      await Promise.resolve();
-      fetchList.mockClear();
-
-      dispatch();
-
-      expect(fetchList).toHaveBeenCalledTimes(1);
-      requests[0]?.();
-      await Promise.resolve();
-    },
-  );
-
-  it('coalesces triggers while a request is in flight into one follow-up pass', async () => {
-    let resolveRequest: (value: ReturnType<typeof listResponse>) => void = () =>
-      undefined;
-    const fetchList = jest.fn(
-      () =>
-        new Promise<ReturnType<typeof listResponse>>((resolve) => {
-          resolveRequest = resolve;
-        }),
-    );
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-    });
-    scheduler.start();
-    await Promise.resolve();
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      value: 'visible',
-    });
-    window.dispatchEvent(new Event('online'));
-    document.dispatchEvent(new Event('visibilitychange'));
-    jest.advanceTimersByTime(60_000);
-    expect(fetchList).toHaveBeenCalledTimes(1);
-
-    resolveRequest(listResponse(5));
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(fetchList).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([
-    { failure: 'timeout', error: new DOMException('aborted', 'AbortError') },
-    { failure: 'network failure', error: new Error('network unavailable') },
-  ])('reports $failure as an error state', async ({ error }) => {
-    const fetchList = jest.fn(async () => {
-      throw error;
-    });
-    const onState = jest.fn<void, [ConsoleListSchedulerState]>();
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-      onState,
-      requestTimeoutMs: 10,
-    });
-    scheduler.start();
-    await Promise.resolve();
-    window.dispatchEvent(new Event('online'));
-    await Promise.resolve();
-
-    expect(onState).toHaveBeenLastCalledWith(
-      expect.objectContaining({ error: expect.any(Error) }),
-    );
-  });
-
-  it('aborts a request at the configured timeout and reports the timeout', async () => {
-    let requestSignal: AbortSignal | undefined;
-    const fetchList = jest.fn(
-      (_pjcode: string, options: { signal: AbortSignal }) => {
-        requestSignal = options.signal;
-        return new Promise<typeof listResponse>(() => undefined);
-      },
-    );
-    const onState = jest.fn<void, [ConsoleListSchedulerState]>();
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-      onState,
-      requestTimeoutMs: 10,
-    });
-    scheduler.start();
-    await Promise.resolve();
-    window.dispatchEvent(new Event('online'));
-    jest.advanceTimersByTime(10);
-    await Promise.resolve();
-
-    expect(requestSignal?.aborted).toBe(true);
-    expect(onState).toHaveBeenLastCalledWith(
-      expect.objectContaining({ error: expect.any(Error) }),
-    );
-  });
-
-  it('aborts the previous project request when switching projects', async () => {
-    const fetchList = jest.fn(
-      (_pjcode: string, options: { signal: AbortSignal }) =>
-        new Promise<typeof listResponse>((resolve, reject) => {
-          options.signal.addEventListener('abort', () =>
-            reject(new DOMException('aborted', 'AbortError')),
-          );
-          void resolve;
-        }),
-    );
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-    });
-    scheduler.start();
-    await Promise.resolve();
-
-    scheduler.switchProject('beta');
-
-    expect(fetchList.mock.calls[0]?.[1].signal.aborted).toBe(true);
-  });
-
-  it('aborts the old request and immediately requests the switched-to project', async () => {
-    const requests: Array<{ pjcode: string; signal: AbortSignal }> = [];
-    const fetchList = jest.fn(
-      (pjcode: string, options: { signal: AbortSignal }) => {
-        requests.push({ pjcode, signal: options.signal });
-        return new Promise<ReturnType<typeof listResponse>>(() => undefined);
-      },
-    );
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-    });
-
-    scheduler.start();
-    await Promise.resolve();
-    window.dispatchEvent(new Event('online'));
-    await Promise.resolve();
-    scheduler.switchProject('beta');
-    await Promise.resolve();
-
-    expect(requests.map((request) => request.pjcode)).toEqual(['acme', 'beta']);
-    expect(requests[0]?.signal.aborted).toBe(true);
-  });
-
-  it('stops listeners and keeps a second start from duplicating requests', async () => {
-    const fetchList = jest.fn(async () => listResponse(5));
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-    });
-
-    scheduler.start();
-    await Promise.resolve();
-    scheduler.start();
-    await Promise.resolve();
-    fetchList.mockClear();
-    window.dispatchEvent(new Event('online'));
-    await Promise.resolve();
-    expect(fetchList).toHaveBeenCalledTimes(1);
-
-    scheduler.stop();
-    fetchList.mockClear();
-    window.dispatchEvent(new Event('online'));
-    document.dispatchEvent(new Event('visibilitychange'));
-    jest.advanceTimersByTime(60_000);
-    await Promise.resolve();
-    expect(fetchList).not.toHaveBeenCalled();
-  });
-
-  it('removes the exact online and visibilitychange listeners on stop', async () => {
-    const windowAdd = jest.spyOn(window, 'addEventListener');
-    const documentAdd = jest.spyOn(document, 'addEventListener');
-    const windowRemove = jest.spyOn(window, 'removeEventListener');
-    const documentRemove = jest.spyOn(document, 'removeEventListener');
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList: jest.fn(async () => listResponse(5)),
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-    });
-
-    scheduler.start();
-    await Promise.resolve();
-    scheduler.stop();
-
-    const onlineHandler = windowAdd.mock.calls.find(
-      ([eventName]) => eventName === 'online',
-    )?.[1];
-    const visibilityHandler = documentAdd.mock.calls.find(
-      ([eventName]) => eventName === 'visibilitychange',
-    )?.[1];
-    expect(windowRemove).toHaveBeenCalledWith('online', onlineHandler);
-    expect(documentRemove).toHaveBeenCalledWith(
-      'visibilitychange',
-      visibilityHandler,
-    );
-  });
-
-  it('leaves cached lists visible after a request times out', async () => {
-    const fetchList = jest.fn(
-      (_pjcode: string, _options: { signal: AbortSignal }) =>
-        new Promise<ReturnType<typeof listResponse>>(() => undefined),
-    );
-    const states: ConsoleListSchedulerState[] = [];
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-      onState: (state) => states.push(state),
-      requestTimeoutMs: 10,
-    });
-
-    await scheduler.load();
-    scheduler.start();
-    await Promise.resolve();
-    window.dispatchEvent(new Event('online'));
-    jest.advanceTimersByTime(10);
-    await Promise.resolve();
-
-    expect(states.at(-1)).toEqual(
-      expect.objectContaining({
-        lists: listResponse(4).tabs,
-        error: expect.any(Error),
+        readStored: async () => null,
+        writeStored: async () => undefined,
+        fetchLists: async () => ({ unexpected: true }),
+        signal: new AbortController().signal,
       }),
-    );
+    ).rejects.toThrow('Invalid console list response');
   });
 });

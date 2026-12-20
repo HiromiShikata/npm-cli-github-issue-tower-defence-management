@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import * as createdTaskUrlsHook from '../hooks/useConsoleCreatedTaskUrls';
 import { formatRelativeTime } from '../logic/relativeTime';
 import { ConsolePage } from './ConsolePage';
@@ -129,10 +129,8 @@ describe('ConsolePage clock tick', () => {
       .mockImplementation(realUseConsoleCreatedTaskUrls);
 
     const { container } = render(<ConsolePage />);
-    await act(async () => {
-      for (let round = 0; round < 10; round += 1) {
-        await Promise.resolve();
-      }
+    await waitFor(() => {
+      expect(container.querySelector('.console-item-createdat')).not.toBeNull();
     });
     const timeLabel = container.querySelector('.console-item-createdat');
     expect(timeLabel).not.toBeNull();

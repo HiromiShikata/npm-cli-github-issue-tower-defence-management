@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ConsoleApiClient } from '../lib/consoleApi';
+import { writeConsoleDetails } from '../lib/consoleDeviceStore';
 import { ResourceCache } from '../lib/resourceCache';
-import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -82,11 +82,8 @@ const buildCachesWithHeldStoredReads = () => {
 
 describe('useConsoleItemDetailData stored copy read state', () => {
   it('returns the stored detail body when every network request is rejected', async () => {
-    const database = await openConsoleSyncDatabase();
-    await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction('details', 'readwrite');
-      transaction.objectStore('details').put({
-        pjcode: 'acme-offline',
+    await writeConsoleDetails('acme-offline', [
+      {
         projectItemId: issueItem.projectItemId,
         revision: 4,
         detail: {
@@ -101,11 +98,8 @@ describe('useConsoleItemDetailData stored copy read state', () => {
           },
           crossReferences: [],
         },
-      });
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-    });
-    database.close();
+      },
+    ]);
 
     const rejectNetwork = async (): Promise<never> => {
       await new Promise((resolve) => setTimeout(resolve, 25));
@@ -134,10 +128,17 @@ describe('useConsoleItemDetailData stored copy read state', () => {
     };
 
     const { result } = renderHook(() =>
-      useConsoleItemDetailData(caches, issueItem, 'todo-by-human', 'acme-offline'),
+      useConsoleItemDetailData(
+        caches,
+        issueItem,
+        'todo-by-human',
+        'acme-offline',
+      ),
     );
 
-    await waitFor(() => expect(result.current.body).toBe('stored offline body'));
+    await waitFor(() =>
+      expect(result.current.body).toBe('stored offline body'),
+    );
     expect(result.current.bodyError).toBeNull();
   });
 
