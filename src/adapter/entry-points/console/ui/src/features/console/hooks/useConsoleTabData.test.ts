@@ -86,6 +86,49 @@ describe('useConsoleTabData device copy and delta sync', () => {
     expect(result.current.isLoading).toBe(false);
   });
 
+  it('shows the device copy of the project switched to, and a sync of the previous project does not empty it', async () => {
+    await writeStoredConsoleLists({
+      ...deviceCopy(10, 'cmg device title'),
+      pjcode: 'cmg',
+    });
+    await writeStoredConsoleLists({
+      ...deviceCopy(10, 'acme device title'),
+      pjcode: 'acme',
+    });
+    const cmgRequests: string[] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/projects/acme/lists')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => fullPrsResponse(11, 'acme network title'),
+        };
+      }
+      cmgRequests.push(url);
+      return new Promise<never>(() => undefined);
+    }) as unknown as typeof fetch;
+
+    const { result, rerender } = renderHook(
+      ({ pjcode }: { pjcode: string }) => useConsoleTabData(pjcode),
+      { initialProps: { pjcode: 'acme' } },
+    );
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'acme network title',
+      ),
+    );
+
+    rerender({ pjcode: 'cmg' });
+
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'cmg device title',
+      ),
+    );
+    expect(result.current.isLoading).toBe(false);
+    expect(cmgRequests.length).toBeGreaterThan(0);
+  });
+
   it('keeps showing the device copy offline without an error', async () => {
     await writeStoredConsoleLists(deviceCopy(10, 'Cached title'));
     const offlineFetch = jest.fn(async () => {
