@@ -12,6 +12,7 @@ import {
   sentMessageOwnersOf,
   type SentMessageMention,
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
@@ -121,12 +122,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
 
   async searchOpenTasksMentioningSentMessages(
     taskRepository: string,
-    sentMessageIds: string[],
+    sentMessages: SentMessage[],
   ): Promise<CandidateTask[]> {
-    if (sentMessageIds.length === 0) return [];
+    if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
     const mentions: SentMessageMention[] = [];
-    for (const sentMessageId of sentMessageIds) {
+    for (const { sentMessageId } of sentMessages) {
       const items = await this.searchOpenTasksByTerm(
         taskRepository,
         sentMessageId,
@@ -183,9 +184,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         }
       }
     }
-    const owners = new Set(sentMessageOwnersOf(mentions));
+    const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
-      .filter((item) => (item.state ?? 'open') === 'open')
+      .filter((item) => item.state === 'open')
       .filter((item) => owners.has(item.htmlUrl))
       .map((item) => ({ issueUrl: item.htmlUrl, title: item.title }));
   }

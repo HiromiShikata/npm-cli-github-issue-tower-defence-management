@@ -1,5 +1,6 @@
 import type { GmailMessageResource } from '../../domain/services/inboundMessage/inboundGmailMessage';
 import type { InboundGmailApi } from '../../domain/usecases/adapter-interfaces/InboundGmailApi';
+import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 export class GmailInboundApi implements InboundGmailApi {
   constructor(
     private readonly client: GmailClient,
@@ -62,17 +63,25 @@ export class GmailInboundApi implements InboundGmailApi {
     } while (pageToken !== undefined);
     return ids;
   }
-  async listSentMessageIdsInThread(threadId: string): Promise<string[]> {
+  async listSentMessagesInThread(threadId: string): Promise<SentMessage[]> {
     const response = await this.client.users.threads.get({
       userId: 'me',
       id: threadId,
-      format: 'minimal',
+      format: 'metadata',
     });
-    return (response.data.messages ?? []).flatMap((message) =>
-      message.labelIds?.includes('SENT') && typeof message.id === 'string'
-        ? [message.id]
-        : [],
-    );
+    return (response.data.messages ?? []).flatMap((message) => {
+      const internalDate = Number(message.internalDate);
+      return message.labelIds?.includes('SENT') &&
+        typeof message.id === 'string' &&
+        Number.isFinite(internalDate)
+        ? [
+            {
+              sentMessageId: message.id,
+              sentAtIso: new Date(internalDate).toISOString(),
+            },
+          ]
+        : [];
+    });
   }
   async currentHistoryId() {
     if (typeof this.client.users.getProfile !== 'function')
@@ -170,7 +179,12 @@ type GmailClient = {
       get(input: { userId: string; id: string; format: string }): Promise<{
         data: {
           messages?:
-            { id?: string | null; labelIds?: string[] | null }[] | null;
+            | {
+                id?: string | null;
+                internalDate?: string | null;
+                labelIds?: string[] | null;
+              }[]
+            | null;
         };
       }>;
     };

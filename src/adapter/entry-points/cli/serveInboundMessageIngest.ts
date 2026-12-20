@@ -289,10 +289,10 @@ export const serveInboundMessageIngest = async (
     processedStateRepository: options.dryRun
       ? dryProcessedStateRepository()
       : adapters.processedStateRepository,
-    sentMessageIdsOfThread: async (threadId) =>
-      adapters.gmailApi.listSentMessageIdsInThread === undefined
+    sentMessagesOfThread: async (threadId) =>
+      adapters.gmailApi.listSentMessagesInThread === undefined
         ? []
-        : adapters.gmailApi.listSentMessageIdsInThread(threadId),
+        : adapters.gmailApi.listSentMessagesInThread(threadId),
     ...(adapters.issueStatusRepository === undefined
       ? {}
       : { issueStatusRepository: adapters.issueStatusRepository }),

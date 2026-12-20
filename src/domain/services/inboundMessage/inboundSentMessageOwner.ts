@@ -1,3 +1,8 @@
+export type SentMessage = {
+  sentMessageId: string;
+  sentAtIso: string;
+};
+
 export type SentMessageMention = {
   sentMessageId: string;
   issueUrl: string;
@@ -11,20 +16,28 @@ export const mentionsSentMessageId = (
   new RegExp(`(?<![0-9a-z])${sentMessageId}(?![0-9a-z])`).test(text);
 
 export const sentMessageOwnersOf = (
+  sentMessages: readonly SentMessage[],
   mentions: readonly SentMessageMention[],
 ): string[] => {
-  const ownerBySentMessageId = new Map<string, SentMessageMention>();
-  for (const mention of mentions) {
-    const current = ownerBySentMessageId.get(mention.sentMessageId);
-    if (
-      current === undefined ||
-      mention.mentionedAtIso < current.mentionedAtIso ||
-      (mention.mentionedAtIso === current.mentionedAtIso &&
-        mention.issueUrl < current.issueUrl)
-    )
-      ownerBySentMessageId.set(mention.sentMessageId, mention);
+  const owners = new Set<string>();
+  for (const sentMessage of sentMessages) {
+    const sentAt = Date.parse(sentMessage.sentAtIso);
+    const earliest = mentions
+      .filter((mention) => mention.sentMessageId === sentMessage.sentMessageId)
+      .sort((a, b) => {
+        const timeDifference =
+          Date.parse(a.mentionedAtIso) - Date.parse(b.mentionedAtIso);
+        return timeDifference === 0
+          ? a.issueUrl.localeCompare(b.issueUrl)
+          : timeDifference;
+      })[0];
+    if (earliest !== undefined) owners.add(earliest.issueUrl);
+    for (const mention of mentions) {
+      if (mention.sentMessageId !== sentMessage.sentMessageId) continue;
+      const mentionedAt = Date.parse(mention.mentionedAtIso);
+      if (mentionedAt >= sentAt && mentionedAt <= sentAt + 60 * 60 * 1000)
+        owners.add(mention.issueUrl);
+    }
   }
-  return [
-    ...new Set([...ownerBySentMessageId.values()].map((x) => x.issueUrl)),
-  ].sort();
+  return [...owners].sort();
 };

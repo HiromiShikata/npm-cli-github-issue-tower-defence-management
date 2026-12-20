@@ -33,6 +33,7 @@ import {
 } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
@@ -94,7 +95,7 @@ export type ProcessInboundMessagesDependencies = {
   issueStatusRepository?: InboundIssueStatusRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
   ownerReplyTask?: { bodyNote: string };
-  sentMessageIdsOfThread?: (threadId: string) => Promise<string[]>;
+  sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -533,25 +534,17 @@ export class ProcessInboundMessagesUseCase {
     if (message.channel !== 'gmail') return [];
     const conversationId = candidateSearchTermsOf(message).conversationId;
     if (conversationId === null) return [];
-    const sentMessageIds =
-      this.dependencies.sentMessageIdsOfThread === undefined
+    const sentMessages =
+      this.dependencies.sentMessagesOfThread === undefined
         ? []
-        : await this.dependencies.sentMessageIdsOfThread(conversationId);
+        : await this.dependencies.sentMessagesOfThread(conversationId);
     if (
       this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages !==
       undefined
     )
       return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
         project.taskRepository,
-        sentMessageIds,
-      );
-    if (
-      this.dependencies.taskRepository
-        .searchOpenTasksWithSentRecordInConversation !== undefined
-    )
-      return this.dependencies.taskRepository.searchOpenTasksWithSentRecordInConversation(
-        project.taskRepository,
-        conversationId,
+        sentMessages,
       );
     return [];
   }

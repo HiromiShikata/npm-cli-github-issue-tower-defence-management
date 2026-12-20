@@ -1,4 +1,5 @@
 import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage';
+import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 
 export interface InboundTaskRepository {
   searchOpenTasksMentioning(
@@ -11,11 +12,7 @@ export interface InboundTaskRepository {
   ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningSentMessages?(
     taskRepository: string,
-    sentMessageIds: string[],
-  ): Promise<CandidateTask[]>;
-  searchOpenTasksWithSentRecordInConversation?(
-    taskRepository: string,
-    conversationId: string,
+    sentMessages: SentMessage[],
   ): Promise<CandidateTask[]>;
   findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;
