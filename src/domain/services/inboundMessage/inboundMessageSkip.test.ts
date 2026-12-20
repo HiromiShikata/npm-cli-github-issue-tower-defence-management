@@ -1,16 +1,10 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-import * as inboundMessageSkipModule from './inboundMessageSkip';
-import { isSkippedInboundMessage } from './inboundMessageSkip';
+import {
+  inboundMessageSkipReason,
+  isSkippedInboundMessage,
+} from './inboundMessageSkip';
 
 type InboundSkipReason = 'sentByMailbox' | 'draft' | 'skipLabel';
-const inboundMessageSkipReason = (
-  inboundMessageSkipModule as typeof inboundMessageSkipModule & {
-    inboundMessageSkipReason: (
-      message: InboundMessage,
-      skipLabelIds: readonly string[],
-    ) => InboundSkipReason | null;
-  }
-).inboundMessageSkipReason;
 
 const baseMessage: InboundMessage = {
   messageId: 'm1',
@@ -34,17 +28,17 @@ describe('inboundMessageSkipReason', () => {
         isSentByMailbox: true,
         labelIds: ['DRAFT', 'Label_3'],
       },
-      expected: 'sentByMailbox' as InboundSkipReason,
+      expected: 'sentByMailbox',
     },
     {
       name: 'prioritizes draft over a configured skip label',
       message: { ...baseMessage, labelIds: ['DRAFT', 'Label_3'] },
-      expected: 'draft' as InboundSkipReason,
+      expected: 'draft',
     },
     {
       name: 'returns skip label for a message with only a configured skip label',
       message: { ...baseMessage, labelIds: ['Label_3'] },
-      expected: 'skipLabel' as InboundSkipReason,
+      expected: 'skipLabel',
     },
     {
       name: 'returns null for a message with no skip reason',

@@ -1,17 +1,7 @@
 import { inboundServeLogLine } from './inboundServeLogLine';
-import * as inboundServeLogLineModule from './inboundServeLogLine';
+import { inboundSkipLogLine } from './inboundServeLogLine';
 
-type InboundSkipReason = 'sentByMailbox' | 'draft' | 'skipLabel';
-const inboundSkipLogLine = (
-  inboundServeLogLineModule as typeof inboundServeLogLineModule & {
-    inboundSkipLogLine: (input: {
-      source: 'gmail' | 'chat';
-      messageId: string;
-      reason: InboundSkipReason;
-      dryRun: boolean;
-    }) => string;
-  }
-).inboundSkipLogLine;
+const parseJson = (line: string): unknown => JSON.parse(line);
 
 describe('inboundSkipLogLine', () => {
   it('writes the exact skipped JSON record followed by a newline', () => {
@@ -23,14 +13,18 @@ describe('inboundSkipLogLine', () => {
     });
 
     expect(line.endsWith('\n')).toBe(true);
-    expect(Object.keys(JSON.parse(line))).toEqual([
+    const parsed = parseJson(line);
+    if (typeof parsed !== 'object' || parsed === null) {
+      throw new Error('Expected a JSON object');
+    }
+    expect(Object.keys(parsed)).toEqual([
       'source',
       'messageId',
       'outcome',
       'reason',
       'dryRun',
     ]);
-    expect(JSON.parse(line)).toEqual({
+    expect(parsed).toEqual({
       source: 'gmail',
       messageId: 'm1',
       outcome: 'skipped',
@@ -53,7 +47,7 @@ describe('inboundServeLogLine', () => {
       triageOutputTokens: 0,
       dryRun: true,
     });
-    expect(JSON.parse(line)).toMatchObject({
+    expect(parseJson(line)).toMatchObject({
       outcome: 'recordedWithoutDestination',
     });
   });
@@ -130,6 +124,6 @@ describe('inboundServeLogLine', () => {
       dryRun: false,
       reason,
     });
-    expect(JSON.parse(line)).toMatchObject({ reason: expected });
+    expect(parseJson(line)).toMatchObject({ reason: expected });
   });
 });

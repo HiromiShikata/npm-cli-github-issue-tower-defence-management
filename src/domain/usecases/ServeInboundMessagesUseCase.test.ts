@@ -15,6 +15,9 @@ type PendingRecord = {
   nowIso: string;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
 const config = {
   stateFilePath: '/tmp/state.json',
   sweepIntervalMinutes: 15,
@@ -280,8 +283,8 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     const pendingRecordsLoad = new Promise<PendingRecord[]>((resolve) => {
       resolveLoad = resolve;
     });
-    const pendingRecord = {
-      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' as const }],
+    const pendingRecord: PendingRecord = {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
       messages: [message()],
       nowIso: '2026-12-13T00:01:00Z',
     };
@@ -1784,7 +1787,8 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(
       logs.filter((line) => {
         try {
-          const parsed = JSON.parse(line);
+          const parsed: unknown = JSON.parse(line);
+          if (!isRecord(parsed)) return false;
           return (
             parsed.outcome === 'skipped' && parsed.reason === 'sentByMailbox'
           );
@@ -2920,8 +2924,8 @@ describe('ServeInboundMessagesUseCase', () => {
   });
 
   it.each([
-    { outcome: 'failed' as const, reason: 'triage failed' },
-    { outcome: 'unjudged' as const, reason: undefined },
+    { outcome: 'failed', reason: 'triage failed' },
+    { outcome: 'unjudged', reason: undefined },
   ])(
     'retries $outcome messages beyond five attempts and acknowledges after success',
     async ({ outcome, reason }) => {
