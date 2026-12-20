@@ -33,9 +33,6 @@ const chatMessage = (overrides: Partial<ChatMessage>): ChatMessage => ({
   ...overrides,
 });
 
-const ignoreJudgement = (messageId: string) =>
-  JSON.stringify({ judgements: [{ messageId, category: 'ignore' }] });
-
 const harness = (args: {
   messages: ChatMessage[];
   ownerSenderIds?: readonly string[];
