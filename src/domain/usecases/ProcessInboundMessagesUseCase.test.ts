@@ -455,7 +455,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(
       fakes.comment.mock.calls
         .slice(commentCountBeforeRetry)
-        .map(([issueUrl]) => issueUrl),
+        .map((call: unknown[]) => String(call[0])),
     ).toEqual(sentRecordTasks.map(({ issueUrl }) => issueUrl));
     expect([...fakes.processed]).toContain('gmail:m1');
   });

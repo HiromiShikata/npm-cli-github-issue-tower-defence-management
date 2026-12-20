@@ -394,28 +394,26 @@ describe('GhCliInboundTaskRepository', () => {
     const sentMessageId = 'a1b2c3d4e5f60001';
     const searchItems = [
       {
-        html_url:
-          'https://github.com/example/tasks/issues/1001',
+        html_url: 'https://github.com/example/tasks/issues/1001',
         title: 'Earlier comment mention',
         body: 'Body without the sent message id',
         created_at: '2026-12-18T15:49:55Z',
       },
       {
-        html_url:
-          'https://github.com/example/tasks/issues/1003',
+        html_url: 'https://github.com/example/tasks/issues/1003',
         title: 'Later comment mention',
         body: 'Body without the sent message id',
         created_at: '2026-12-19T21:41:04Z',
       },
     ];
     const commentsByIssueNumber: Record<string, unknown[]> = {
-      '37288': [
+      '1001': [
         {
           body: `同じスレッドで送信済みのメッセージ ${sentMessageId} を記録した。`,
           created_at: '2026-12-18T15:49:55Z',
         },
       ],
-      '36262': [
+      '1003': [
         {
           body: `後から ${sentMessageId} を引用した。`,
           created_at: '2026-12-19T21:41:04Z',
@@ -452,10 +450,7 @@ describe('GhCliInboundTaskRepository', () => {
       new GhCliInboundTaskRepository(
         { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
-      ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
-        [sentMessageId],
-      ),
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessageId]),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
