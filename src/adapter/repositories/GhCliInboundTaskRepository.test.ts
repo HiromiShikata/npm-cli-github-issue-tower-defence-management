@@ -26,6 +26,14 @@ const runnerReturning = (stdout: string, exitCode = 0) => {
   return { runner, runCommand };
 };
 
+const noBodyEditsResponse = {
+  stdout: JSON.stringify({
+    data: { repository: { issue: { userContentEdits: { totalCount: 0 } } } },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('searchTermOf', () => {
   it.each([
     { name: 'plain id is kept', input: 'thread-1', expected: 'thread-1' },
@@ -423,6 +431,7 @@ describe('GhCliInboundTaskRepository', () => {
       ],
     };
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('search/issues')) {
         return {
           stdout: JSON.stringify({
@@ -618,6 +627,7 @@ describe('GhCliInboundTaskRepository', () => {
       ],
     };
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -676,33 +686,35 @@ describe('GhCliInboundTaskRepository', () => {
     'returns an issue for the free-form mention %s',
     async (commentBody, sentMessageId) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) =>
-        args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({
-                total_count: 1,
-                items: [
+        args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({
+                  total_count: 1,
+                  items: [
+                    {
+                      html_url: 'https://github.com/o/r/issues/40',
+                      title: 'Free-form mention',
+                      state: 'open',
+                      body: 'No sent message id in body',
+                      created_at: '2026-12-19T00:00:00Z',
+                    },
+                  ],
+                }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : {
+                stdout: JSON.stringify([
                   {
-                    html_url: 'https://github.com/o/r/issues/40',
-                    title: 'Free-form mention',
-                    state: 'open',
-                    body: 'No sent message id in body',
-                    created_at: '2026-12-19T00:00:00Z',
+                    body: commentBody,
+                    created_at: '2026-12-19T00:01:00Z',
                   },
-                ],
-              }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : {
-              stdout: JSON.stringify([
-                {
-                  body: commentBody,
-                  created_at: '2026-12-19T00:01:00Z',
-                },
-              ]),
-              stderr: '',
-              exitCode: 0,
-            },
+                ]),
+                stderr: '',
+                exitCode: 0,
+              },
       );
       await expect(
         new GhCliInboundTaskRepository(
@@ -744,19 +756,24 @@ describe('GhCliInboundTaskRepository', () => {
     },
   ])('$name', async ({ item, expected }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({ total_count: 1, items: [item] }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : {
-            stdout: JSON.stringify([
-              { body: 'a1b2c3d4e5f60001', created_at: '2026-12-20T00:03:00Z' },
-            ]),
-            stderr: '',
-            exitCode: 0,
-          },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 1, items: [item] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : {
+              stdout: JSON.stringify([
+                {
+                  body: 'a1b2c3d4e5f60001',
+                  created_at: '2026-12-20T00:03:00Z',
+                },
+              ]),
+              stderr: '',
+              exitCode: 0,
+            },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -773,36 +790,38 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('returns a body mention created within the window', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({
-              total_count: 1,
-              items: [
-                {
-                  html_url: 'https://github.com/example/tasks/issues/106',
-                  title: 'Body recorder',
-                  state: 'open',
-                  body: 'a1b2c3d4e5f60001',
-                  created_at: '2026-12-20T00:03:00Z',
-                },
-              ],
-            }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : args.includes('graphql')
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
           ? {
               stdout: JSON.stringify({
-                data: {
-                  repository: {
-                    issue: { userContentEdits: { totalCount: 0 } },
+                total_count: 1,
+                items: [
+                  {
+                    html_url: 'https://github.com/example/tasks/issues/106',
+                    title: 'Body recorder',
+                    state: 'open',
+                    body: 'a1b2c3d4e5f60001',
+                    created_at: '2026-12-20T00:03:00Z',
                   },
-                },
+                ],
               }),
               stderr: '',
               exitCode: 0,
             }
-          : { stdout: '[]', stderr: '', exitCode: 0 },
+          : args.includes('graphql')
+            ? {
+                stdout: JSON.stringify({
+                  data: {
+                    repository: {
+                      issue: { userContentEdits: { totalCount: 0 } },
+                    },
+                  },
+                }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : { stdout: '[]', stderr: '', exitCode: 0 },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -1097,49 +1116,51 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('excludes a later quote when an in-window recorder exists', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({
-              total_count: 2,
-              items: [
-                {
-                  html_url: 'https://github.com/example/tasks/issues/107',
-                  title: 'In-window recorder',
-                  state: 'open',
-                  body: 'No id in body',
-                  created_at: '2026-12-20T00:03:00Z',
-                },
-                {
-                  html_url: 'https://github.com/example/tasks/issues/108',
-                  title: 'Later quote',
-                  state: 'open',
-                  body: 'No id in body',
-                  created_at: '2026-12-20T03:00:00Z',
-                },
-              ],
-            }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : {
-            stdout: JSON.stringify(
-              args.includes('/107/')
-                ? [
-                    {
-                      body: 'a1b2c3d4e5f60001',
-                      created_at: '2026-12-20T00:03:00Z',
-                    },
-                  ]
-                : [
-                    {
-                      body: 'a1b2c3d4e5f60001',
-                      created_at: '2026-12-20T03:00:00Z',
-                    },
-                  ],
-            ),
-            stderr: '',
-            exitCode: 0,
-          },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({
+                total_count: 2,
+                items: [
+                  {
+                    html_url: 'https://github.com/example/tasks/issues/107',
+                    title: 'In-window recorder',
+                    state: 'open',
+                    body: 'No id in body',
+                    created_at: '2026-12-20T00:03:00Z',
+                  },
+                  {
+                    html_url: 'https://github.com/example/tasks/issues/108',
+                    title: 'Later quote',
+                    state: 'open',
+                    body: 'No id in body',
+                    created_at: '2026-12-20T03:00:00Z',
+                  },
+                ],
+              }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : {
+              stdout: JSON.stringify(
+                args.includes('/107/')
+                  ? [
+                      {
+                        body: 'a1b2c3d4e5f60001',
+                        created_at: '2026-12-20T00:03:00Z',
+                      },
+                    ]
+                  : [
+                      {
+                        body: 'a1b2c3d4e5f60001',
+                        created_at: '2026-12-20T03:00:00Z',
+                      },
+                    ],
+              ),
+              stderr: '',
+              exitCode: 0,
+            },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -1185,16 +1206,18 @@ describe('GhCliInboundTaskRepository', () => {
       },
     ];
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({
-              total_count: searchItems.length,
-              items: searchItems,
-            }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : { stdout: '[]', stderr: '', exitCode: 0 },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({
+                total_count: searchItems.length,
+                items: searchItems,
+              }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '[]', stderr: '', exitCode: 0 },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -1494,13 +1517,15 @@ describe('GhCliInboundTaskRepository search failures', () => {
     const recentRateLimitStderr =
       'gh wrapper: GitHub REST core quota has 0 left; refusing until 2026-12-19T16:00:00Z. Wait until then.';
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({ total_count: 0, items: [] }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -1517,13 +1542,15 @@ describe('GhCliInboundTaskRepository search failures', () => {
 
   it('throws a plain error for a non-rate-limit REST recent-list failure', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({ total_count: 0, items: [] }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -1712,6 +1739,7 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
     exitCode: number;
   }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('rate_limit'))
         return { stdout: '1765767600\n', stderr: '', exitCode: 0 };
       if (args.includes('search/issues'))
@@ -1765,13 +1793,15 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
 describe('GhCliInboundTaskRepository sent-record search batching', () => {
   it('sends one open-task search per batch of five sent ids instead of one per id', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({ total_count: 0, items: [] }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : { stdout: '[]', stderr: '', exitCode: 0 },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '[]', stderr: '', exitCode: 0 },
     );
     const sentMessages = Array.from({ length: 31 }, (_, index) => ({
       sentMessageId: `a1b2c3d4e5f6${String(index).padStart(4, '0')}`,
