@@ -134,7 +134,6 @@ const realProcessMessages = (args: {
         taskRepository,
         processedStateRepository,
         threadAnswerRepository,
-        chatSpaceRepository: { isDirectMessageSpace: async () => false },
       }).execute({ ...input, ownerSenderIds: args.ownerSenderIds }),
   };
 };

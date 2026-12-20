@@ -40,9 +40,6 @@ import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboun
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { GmailInboundApi } from '../../repositories/GmailInboundApi';
 import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatInboundSubscriptionApi';
-import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
-import { userOAuthClient } from './googleUserOAuthClient';
-import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
@@ -68,7 +65,6 @@ type ServeAdapters = {
   pushSubscription: InboundPushSubscription;
   gmailApi: InboundGmailApi;
   chatSubscriptionApi: InboundChatSubscriptionApi;
-  chatSpaceRepository: InboundChatSpaceRepository;
   stateRepository: InboundServeStateRepository;
   stallIssueRepository: InboundStallIssueRepository;
   taskRepository: InboundTaskRepository;
@@ -136,6 +132,23 @@ const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
   };
   return { load: () => state, update: () => state };
 };
+const userOAuthClient = (
+  file: string,
+): InstanceType<typeof google.auth.OAuth2> => {
+  const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (
+    !record(value) ||
+    typeof value.client_id !== 'string' ||
+    typeof value.client_secret !== 'string' ||
+    typeof value.refresh_token !== 'string'
+  )
+    throw new Error(
+      `user OAuth credential file must contain client_id, client_secret and refresh_token: ${file}`,
+    );
+  const client = new google.auth.OAuth2(value.client_id, value.client_secret);
+  client.setCredentials({ refresh_token: value.refresh_token });
+  return client;
+};
 const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
   configFilePath,
@@ -173,10 +186,6 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     ),
     chatSubscriptionApi: new GoogleChatInboundSubscriptionApi(
       google.workspaceevents({ version: 'v1', auth: chatAuth }),
-      chatAuth,
-    ),
-    chatSpaceRepository: new GoogleChatSpaceApi(
-      google.chat({ version: 'v1', auth: chatAuth }),
       chatAuth,
     ),
     stateRepository: new NodeFileInboundServeStateRepository(
@@ -282,7 +291,6 @@ export const serveInboundMessageIngest = async (
     ...(adapters.issueStatusRepository === undefined
       ? {}
       : { issueStatusRepository: adapters.issueStatusRepository }),
-    chatSpaceRepository: adapters.chatSpaceRepository,
     ...(options.dryRun || adapters.threadAnswerRepository === undefined
       ? {}
       : { threadAnswerRepository: adapters.threadAnswerRepository }),

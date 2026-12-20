@@ -77,7 +77,6 @@ const run = (args: {
     triageRepository,
     taskRepository,
     processedStateRepository,
-    chatSpaceRepository: { isDirectMessageSpace: async () => false },
     ...(args.withThreadAnswers === false ? {} : { threadAnswerRepository }),
   });
   return useCase
