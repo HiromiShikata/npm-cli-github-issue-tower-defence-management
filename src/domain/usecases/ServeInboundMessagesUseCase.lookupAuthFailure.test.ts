@@ -61,12 +61,12 @@ const delivery: InboundPushDelivery = {
   ).toString('base64'),
 };
 
-describe('ServeInboundMessagesUseCase retryable chat lookup failures', () => {
+describe('ServeInboundMessagesUseCase permanent chat lookup failures', () => {
   it.each([401, 403])(
-    'records a thread-key answer, processes the message, runs triage, and does not stop the serve run after a chat space lookup HTTP %s failure',
+    'records a thread-key answer, processes the message, runs triage, and does not stop the serve run after a permanent chat space lookup HTTP %s failure',
     async (status) => {
       const lookupError = Object.assign(new Error(`HTTP ${status}`), {
-        retryable: true,
+        retryable: false,
         status,
         spaceName: 'spaces/example',
       });

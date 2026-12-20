@@ -38,13 +38,15 @@ const chatMessage = (
 class ChatLookupError extends Error {
   readonly retryable: boolean;
   readonly status: number | null;
+  readonly code?: string;
 
-  constructor(status: number | null, retryable: boolean) {
+  constructor(status: number | null, retryable: boolean, code?: string) {
     super(
       status === null ? 'missing service-account key file' : `HTTP ${status}`,
     );
     this.status = status;
     this.retryable = retryable;
+    this.code = code;
   }
 }
 
@@ -195,11 +197,9 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
   });
 
   it('does not mark the only deferred message processed when triage returns no judgement', async () => {
-    const h = createHarness(
-      async () => {
-        throw new ChatLookupError(403, false);
-      },
-    );
+    const h = createHarness(async () => {
+      throw new ChatLookupError(403, false);
+    });
     const message = chatMessage(
       'spaces/placeholder-messages/deferred-only',
       'spaces/placeholder-deferred-only',
@@ -254,7 +254,7 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
   it('does not record, process, or triage after a retryable no-status lookup error, then records under the direct-message-space key after success', async () => {
     const spaceLookup = jest
       .fn<Promise<boolean>, [string]>()
-      .mockRejectedValueOnce(new ChatLookupError(null, true))
+      .mockRejectedValueOnce(new ChatLookupError(null, true, 'ESOCKETTIMEDOUT'))
       .mockResolvedValueOnce(true);
     const h = createHarness(spaceLookup);
     const message = chatMessage(

@@ -59,7 +59,7 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
   it.each([
     { code: 'ECONNRESET', message: 'connection reset' },
     { code: 'ESOCKETTIMEDOUT', message: 'socket request timed out' },
-    { code: 'UNRECOGNISED_ERROR', message: 'unrecognised transport error' },
+    { code: 'EPROTO', message: 'protocol error' },
   ])('classifies $code as retryable', async ({ code, message }) => {
     const api = new GoogleChatSpaceApi(rejectingClient({ code, message }), {});
 
@@ -70,7 +70,23 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
     });
   });
 
-  it('classifies a no-status error without a code as retryable', async () => {
+  it.each([
+    { code: 'UNRECOGNISED_ERROR', message: 'unrecognised transport error' },
+  ])(
+    'classifies $code as a permanent no-status error',
+    async ({ code, message }) => {
+      const api = new GoogleChatSpaceApi(
+        rejectingClient({ code, message }),
+        {},
+      );
+
+      await expect(
+        api.isDirectMessageSpace('spaces/placeholder'),
+      ).rejects.toMatchObject({ retryable: false, status: null });
+    },
+  );
+
+  it('classifies a no-status error without a code as a permanent configuration error', async () => {
     const api = new GoogleChatSpaceApi(
       rejectingClient({ message: 'missing service-account key file' }),
       {},
@@ -78,6 +94,6 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
 
     await expect(
       api.isDirectMessageSpace('spaces/placeholder'),
-    ).rejects.toMatchObject({ retryable: true, status: null });
+    ).rejects.toMatchObject({ retryable: false, status: null });
   });
 });

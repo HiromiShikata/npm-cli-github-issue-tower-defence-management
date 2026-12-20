@@ -15,8 +15,8 @@ const clientRejecting = (error: RejectedLookup) => ({
 describe('GoogleChatSpaceApi lookup error classification', () => {
   it.each([
     { status: 400, retryable: false },
-    { status: 401, retryable: true },
-    { status: 403, retryable: true },
+    { status: 401, retryable: false },
+    { status: 403, retryable: false },
     { status: 404, retryable: false },
     { status: 429, retryable: true },
     { status: 500, retryable: true },
