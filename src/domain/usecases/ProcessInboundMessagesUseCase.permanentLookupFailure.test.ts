@@ -224,7 +224,7 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
     async (status) => {
       const h = createHarness(
         async () => {
-          throw new ChatLookupError(status, true);
+          throw new ChatLookupError(status, false);
         },
         undefined,
         `spaces/placeholder-messages/permanent-${status}`,
@@ -251,82 +251,59 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
     },
   );
 
-  it('records the answer and continues triage after a permanent no-status lookup error', async () => {
-    const h = createHarness(async () => {
-      throw new ChatLookupError(null, false);
-    });
+  it('does not record, process, or triage after a retryable no-status lookup error, then records under the direct-message-space key after success', async () => {
+    const spaceLookup = jest
+      .fn<Promise<boolean>, [string]>()
+      .mockRejectedValueOnce(new ChatLookupError(null, true))
+      .mockResolvedValueOnce(true);
+    const h = createHarness(spaceLookup);
     const message = chatMessage(
-      'spaces/placeholder-messages/transient',
-      'spaces/placeholder-permanent-no-status',
+      'spaces/placeholder-messages/transient-no-status',
+      'spaces/placeholder-transient-no-status',
     );
 
-    const result = await h.execute([message]);
+    await h.execute([message]);
+
+    expect(h.recordAnswer).not.toHaveBeenCalled();
+    expect(h.triage).not.toHaveBeenCalled();
+    expect(
+      h.processed.has('chat:spaces/placeholder-messages/transient-no-status'),
+    ).toBe(false);
+
+    await h.execute([message]);
 
     expect(h.recordAnswer).toHaveBeenCalledWith({
-      threadKey:
-        'spaces/placeholder-permanent-no-status/threads/placeholder-thread',
-      answeredAtIso: '2026-12-18T10:00:00Z',
-    });
-    expect(h.processed.has('chat:spaces/placeholder-messages/transient')).toBe(
-      true,
-    );
-    expect(h.logged.join('\n')).toEqual(
-      expect.stringContaining('spaces/placeholder-permanent-no-status'),
-    );
-    expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
-  });
-
-  it('records a thread-key fallback answer and processes a transient no-status network error', async () => {
-    const h = createHarness(
-      async () => {
-        throw new ChatLookupError(null, true);
-      },
-      undefined,
-      'spaces/placeholder-messages/transient-network',
-    );
-    const message = chatMessage(
-      'spaces/placeholder-messages/transient-network',
-      'spaces/placeholder-transient-network',
-    );
-
-    const result = await h.execute([message]);
-
-    expect(h.recordAnswer).toHaveBeenCalledWith({
-      threadKey:
-        'spaces/placeholder-transient-network/threads/placeholder-thread',
+      threadKey: 'directMessageSpace:spaces/placeholder-transient-no-status',
       answeredAtIso: '2026-12-18T10:00:00Z',
     });
     expect(
-      h.processed.has('chat:spaces/placeholder-messages/transient-network'),
+      h.processed.has('chat:spaces/placeholder-messages/transient-no-status'),
     ).toBe(true);
-    expect(result.outcomes).toEqual([
-      {
-        messageKey: 'chat:spaces/placeholder-messages/transient-network',
-        outcome: 'ignored',
-      },
-    ]);
   });
 
-  it('records a thread-key fallback answer and processes a transient lookup failure', async () => {
+  it('does not record, process, or triage after a retryable HTTP 503 lookup failure, then records under the direct-message-space key after success', async () => {
     const spaceLookup = jest
       .fn<Promise<boolean>, [string]>()
-      .mockRejectedValueOnce(new ChatLookupError(503, true));
+      .mockRejectedValueOnce(new ChatLookupError(503, true))
+      .mockResolvedValueOnce(true);
     const h = createHarness(spaceLookup);
     const message = chatMessage(
       'spaces/placeholder-messages/transient',
       'spaces/placeholder-transient',
     );
 
-    const first = await h.execute([message]);
+    await h.execute([message]);
 
-    expect(first.outcomes).toEqual([
-      {
-        messageKey: 'chat:spaces/placeholder-messages/transient',
-        outcome: 'ignored',
-      },
-    ]);
+    expect(h.recordAnswer).not.toHaveBeenCalled();
+    expect(h.triage).not.toHaveBeenCalled();
+    expect(h.processed.has('chat:spaces/placeholder-messages/transient')).toBe(
+      false,
+    );
+
+    await h.execute([message]);
+
     expect(h.recordAnswer).toHaveBeenCalledWith({
-      threadKey: 'spaces/placeholder-transient/threads/placeholder-thread',
+      threadKey: 'directMessageSpace:spaces/placeholder-transient',
       answeredAtIso: '2026-12-18T10:00:00Z',
     });
     expect(h.processed.has('chat:spaces/placeholder-messages/transient')).toBe(

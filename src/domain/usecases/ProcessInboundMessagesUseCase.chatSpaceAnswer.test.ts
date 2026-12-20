@@ -250,35 +250,6 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     },
   );
 
-  it('records a thread-key answer, processes the message, and runs triage when a chat space lookup fails before triage', async () => {
-    const h = harness({
-      messages: [
-        chatMessage({ senderAddress: 'users/123', chatSpaceName: 'spaces/A' }),
-      ],
-      spaceLookup: async () => {
-        throw Object.assign(new Error('HTTP 403'), {
-          retryable: true,
-          status: 403,
-          spaceName: 'spaces/A',
-        });
-      },
-    });
-    const { outcomes } = await h.execute();
-
-    expect(h.recordAnswer).toHaveBeenCalledWith({
-      threadKey: 'spaces/A/threads/T1',
-      answeredAtIso: '2026-12-18T10:00:00Z',
-    });
-    expect(outcomes).toEqual([
-      {
-        messageKey: 'chat:spaces/A/messages/M1',
-        outcome: 'ignored',
-      },
-    ]);
-    expect(h.triage).toHaveBeenCalledTimes(1);
-    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
-  });
-
   it('records and processes a later owner answer after an earlier non-auth triage failure', async () => {
     const first = chatMessage({
       messageId: 'spaces/A/messages/M1',
@@ -297,7 +268,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       spaceLookup: async (spaceName) => {
         if (spaceName === 'spaces/B')
           throw Object.assign(new Error('HTTP 403'), {
-            retryable: true,
+            retryable: false,
             status: 403,
             spaceName,
           });

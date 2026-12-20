@@ -46,7 +46,12 @@ class ChatLookupError extends Error {
   }
 }
 
-const createHarness = (error: ChatLookupError) => {
+const createHarness = (
+  error: ChatLookupError,
+  spaceLookup: (spaceName: string) => Promise<boolean> = async () => {
+    throw error;
+  },
+) => {
   const processed = new Set<string>();
   const recorded: InboundThreadAnswer[] = [];
   const logged: string[] = [];
@@ -87,9 +92,7 @@ const createHarness = (error: ChatLookupError) => {
       },
     } satisfies InboundThreadAnswerRepository,
     chatSpaceRepository: {
-      isDirectMessageSpace: async () => {
-        throw error;
-      },
+      isDirectMessageSpace: spaceLookup,
     },
     errorSink: (value: unknown) => {
       logged.push(String(value));
@@ -147,7 +150,7 @@ describe('ProcessInboundMessagesUseCase chat lookup failure handling', () => {
   it.each([401, 403])(
     'records a thread-key answer, processes the message, and runs triage after HTTP %s lookup failure',
     async (status) => {
-      const h = createHarness(new ChatLookupError(status, true));
+      const h = createHarness(new ChatLookupError(status, false));
       const result = await h.execute();
 
       expect(h.recorded).toEqual([
@@ -170,27 +173,32 @@ describe('ProcessInboundMessagesUseCase chat lookup failure handling', () => {
   );
 
   it.each([408, 429, 500])(
-    'records a thread-key answer, processes the message, and runs triage after HTTP %s lookup failure',
+    'does not record, process, or triage after retryable HTTP %s lookup failure, then records under the direct-message-space key after success',
     async (status) => {
-      const h = createHarness(new ChatLookupError(status, true));
-      const result = await h.execute();
+      const spaceLookup = jest
+        .fn<Promise<boolean>, [string]>()
+        .mockRejectedValueOnce(new ChatLookupError(status, true))
+        .mockResolvedValueOnce(true);
+      const h = createHarness(new ChatLookupError(status, true), spaceLookup);
+      await h.execute();
+
+      expect(h.recorded).toEqual([]);
+      expect(
+        h.processed.has(`chat:spaces/placeholder/messages/${status}`),
+      ).toBe(false);
+      expect(h.triage).not.toHaveBeenCalled();
+
+      await h.execute();
 
       expect(h.recorded).toEqual([
         {
-          threadKey: 'spaces/placeholder/threads/placeholder',
+          threadKey: 'directMessageSpace:spaces/placeholder',
           answeredAtIso: '2026-12-18T10:00:00Z',
         },
       ]);
       expect(
         h.processed.has(`chat:spaces/placeholder/messages/${status}`),
       ).toBe(true);
-      expect(h.triage).toHaveBeenCalledTimes(1);
-      expect(result.outcomes).toEqual([
-        {
-          messageKey: `chat:spaces/placeholder/messages/${status}`,
-          outcome: 'ignored',
-        },
-      ]);
     },
   );
 });
