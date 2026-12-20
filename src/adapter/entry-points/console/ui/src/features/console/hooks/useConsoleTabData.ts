@@ -967,11 +967,38 @@ export const useConsoleTabData = (
             },
           );
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const payload = (await response.json()) as Record<string, unknown>;
-          if (typeof payload.revision !== 'number')
+          const responseBody: unknown = await response.json();
+          if (!isRecord(responseBody))
+            throw new Error('Invalid console list response');
+          const payload = responseBody;
+          if (
+            typeof payload.revision !== 'number' ||
+            !Number.isInteger(payload.revision) ||
+            payload.revision < 0
+          )
+            throw new Error('Invalid console list response');
+          if (
+            (payload.reset !== undefined &&
+              typeof payload.reset !== 'boolean') ||
+            (payload.resetRequired !== undefined &&
+              typeof payload.resetRequired !== 'boolean') ||
+            (payload.changedTabs !== undefined &&
+              (!Array.isArray(payload.changedTabs) ||
+                payload.changedTabs.some(
+                  (change) =>
+                    typeof change !== 'string' &&
+                    (!isRecord(change) || typeof change.tab !== 'string'),
+                ))) ||
+            (payload.changedRows !== undefined &&
+              (!Array.isArray(payload.changedRows) ||
+                payload.changedRows.some(
+                  (change) =>
+                    !isRecord(change) || typeof change.tab !== 'string',
+                )))
+          )
             throw new Error('Invalid console list response');
           storedListRevision = payload.revision;
-          if (payload.resetRequired === true) {
+          if (payload.reset === true || payload.resetRequired === true) {
             await refreshTabsFromPeriodicSync(
               CONSOLE_TABS.map((tab) => tab.name),
             );
@@ -1004,11 +1031,7 @@ export const useConsoleTabData = (
           void backfillProjectDetails(pjcode);
           return { revision: storedListRevision, tabs: {} };
         } catch (error) {
-          const fullRefresh = await loadSnapshots();
-          if (fullRefresh.networkFailed) {
-            retrying.retryAfterFailure();
-            throw error;
-          }
+          console.error('Periodic console lists delta failed', error);
           return { revision: storedListRevision ?? 0, tabs: {} };
         }
       },
