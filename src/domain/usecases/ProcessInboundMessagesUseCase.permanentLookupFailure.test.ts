@@ -48,6 +48,7 @@ class ChatLookupError extends Error {
 
 const createHarness = (
   spaceLookup: (spaceName: string) => Promise<boolean>,
+  triageFailure?: Error,
 ) => {
   const processed = new Set<string>();
   const recorded: InboundThreadAnswer[] = [];
@@ -56,18 +57,21 @@ const createHarness = (
     recorded.push(answer);
   });
   const triageRepository: InboundTriageRepository = {
-    runTriage: jest.fn(async () => ({
-      rawText: JSON.stringify({
-        judgements: [
-          {
-            messageId: 'spaces/placeholder-messages/transient',
-            category: 'ignore',
-          },
-        ],
-      }),
-      inputTokens: 1,
-      outputTokens: 1,
-    })),
+    runTriage:
+      triageFailure === undefined
+        ? jest.fn(async () => ({
+            rawText: JSON.stringify({
+              judgements: [
+                {
+                  messageId: 'spaces/placeholder-messages/transient',
+                  category: 'ignore',
+                },
+              ],
+            }),
+            inputTokens: 1,
+            outputTokens: 1,
+          }))
+        : jest.fn().mockRejectedValue(triageFailure),
   };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
@@ -166,5 +170,32 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
       threadKey: 'directMessageSpace:spaces/placeholder-transient',
       answeredAtIso: '2026-12-18T10:00:00Z',
     });
+  });
+
+  it('leaves the message unprocessed when triage fails after a permanent lookup failure', async () => {
+    const h = createHarness(async () => {
+      throw new ChatLookupError(404, false);
+    }, new Error('triage failed'));
+    const message = chatMessage(
+      'spaces/placeholder-messages/triage-failure',
+      'spaces/placeholder-lookup-failure',
+    );
+
+    const result = await h.execute([message]);
+
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey: 'spaces/placeholder-lookup-failure/threads/placeholder-thread',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
+    expect(
+      h.processed.has('chat:spaces/placeholder-messages/triage-failure'),
+    ).toBe(false);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'chat:spaces/placeholder-messages/triage-failure',
+        outcome: 'failed',
+        reason: 'triage failed',
+      },
+    ]);
   });
 });
