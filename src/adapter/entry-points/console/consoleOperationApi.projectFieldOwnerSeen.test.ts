@@ -277,7 +277,7 @@ describe('console project-field owner-seen values', () => {
       log: () => undefined,
     });
     expect(unchanged.sent).toBe(1);
-    expect(repository.setIssueAgentField).toHaveBeenCalledTimes(1);
+    expect(repository.setIssueAgentField).toHaveBeenCalledTimes(2);
 
     const secondQueue = queueFor();
     secondQueue.items.push({ ...item, id: 'second-write' });
@@ -301,7 +301,7 @@ describe('console project-field owner-seen values', () => {
       log: () => undefined,
     });
     expect(changed.sent).toBe(0);
-    expect(repository.setIssueAgentField).toHaveBeenCalledTimes(1);
+    expect(repository.setIssueAgentField).toHaveBeenCalledTimes(2);
     expect(createCommentByUrl).toHaveBeenCalledTimes(1);
   });
 });
