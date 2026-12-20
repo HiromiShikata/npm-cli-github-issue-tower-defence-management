@@ -1,4 +1,4 @@
-import { sortFieldOptionsByColor } from './FieldOptionColorOrder';
+import { FIELD_OPTION_COLOR_ORDER, sortFieldOptionsByColor } from './FieldOptionColorOrder';
 import type { FieldOption } from './Project';
 import {
   fieldOptionColorRank,
@@ -13,6 +13,19 @@ const option = (id: string, color: FieldOption['color']): FieldOption => ({
 });
 
 describe('sortFieldOptionsByColor', () => {
+  it('exports the sort-by-color order', () => {
+    expect(FIELD_OPTION_COLOR_ORDER).toEqual([
+      'RED',
+      'YELLOW',
+      'BLUE',
+      'GREEN',
+      'ORANGE',
+      'PINK',
+      'PURPLE',
+      'GRAY',
+    ]);
+  });
+
   it.each<{
     name: string;
     input: FieldOption['color'][];
