@@ -477,13 +477,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       comment: jest.fn(async (issueUrl: string) => {
         if (runNumber === 1 && issueUrl === taskB.issueUrl)
           throw new Error('sent comment failed');
-        if (runNumber === 2 && issueUrl === sentRecordTasks[1].issueUrl)
-          throw new Error('sent comment failed again');
       }),
     });
 
     await run(fakes, [message('m1')]);
     runNumber = 2;
+    const commentCountBeforeSecondRun = fakes.comment.mock.calls.length;
     await useCaseWith(fakes).execute({
       project,
       triageModel: 'claude-haiku-5-5',
@@ -503,9 +502,14 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     expect(
       fakes.comment.mock.calls
+        .slice(commentCountBeforeSecondRun, commentCountBeforeThirdRun)
+        .map((call: unknown[]) => String(call[0])),
+    ).toEqual([sentRecordTasks[0].issueUrl]);
+    expect(
+      fakes.comment.mock.calls
         .slice(commentCountBeforeThirdRun)
         .map((call: unknown[]) => String(call[0])),
-    ).toEqual([sentRecordTasks[1].issueUrl]);
+    ).toEqual([]);
     expect(
       fakes.comment.mock.calls.reduce<Record<string, number>>(
         (counts, call: unknown[]) => {
@@ -518,7 +522,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     ).toEqual({
       [taskA.issueUrl]: 1,
       [taskB.issueUrl]: 2,
-      [sentRecordTasks[1].issueUrl]: 3,
+      [sentRecordTasks[1].issueUrl]: 1,
       [sentRecordTasks[2].issueUrl]: 1,
     });
     expect([...fakes.processed]).toContain('gmail:m1');
@@ -606,6 +610,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       expect.any(String),
     );
     expect(firstResult.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+        createdTask: false,
+      },
       {
         messageKey: 'gmail:m1',
         outcome: 'searchRateLimited',
