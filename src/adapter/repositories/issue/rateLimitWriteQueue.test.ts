@@ -719,11 +719,11 @@ describe('resendQueuedRateLimitWrites', () => {
       method: 'updateStatus',
     });
     const stored = [item];
+    const list = () =>
+      stored.filter((queuedItem) => queuedItem.id !== 'removed');
     const queue: RateLimitWriteQueue = {
       append: (queuedItem) => stored.push(queuedItem),
-      list() {
-        return stored.filter((queuedItem) => queuedItem.id !== 'removed');
-      },
+      list,
       update(updatedItem) {
         this.list();
         const index = stored.findIndex(({ id }) => id === updatedItem.id);
@@ -738,7 +738,7 @@ describe('resendQueuedRateLimitWrites', () => {
         if (index >= 0) stored.splice(index, 1);
       },
     };
-    const originalList = Object.getOwnPropertyDescriptor(queue, 'list')?.value;
+    const originalList = list;
     const updateStatus = jest
       .fn<Promise<void>, unknown[]>()
       .mockResolvedValue();
