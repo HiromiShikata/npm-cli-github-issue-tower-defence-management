@@ -6702,16 +6702,28 @@ describe('consoleOperationApi', () => {
       jest.restoreAllMocks();
     });
 
-    it('returns a queued success and reuses it when the owner retries the same action', async () => {
-      jest.spyOn(console, 'error').mockImplementation(() => {});
-      const queuedError = Object.assign(
-        new GitHubRateLimitError(
-          'HTTP 403 GitHub API rate limit exceeded',
-          '2026-09-05T15:20:00.000Z',
-        ),
-        { queued: true, queueEntryId: 'queue-entry-1' },
+    it('returns main rate-limit failure response and stores a queued comment', async () => {
+      const rateLimitError = new GitHubRateLimitError(
+        'HTTP 403 GitHub API rate limit exceeded',
+        '2026-09-05T15:20:00.000Z',
       );
-      issueRepository.createCommentByUrl.mockRejectedValue(queuedError);
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queue: RateLimitWriteQueue = {
+        append: (item) => queuedItems.push(item),
+        list: () => queuedItems,
+        update: () => undefined,
+        remove: () => undefined,
+        deadLetter: () => undefined,
+      };
+      issueRepository.createCommentByUrl.mockRejectedValue(rateLimitError);
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['createCommentByUrl'],
+        tokenKey: 'owner-token',
+        queue,
+        now: () => new Date('2026-09-05T15:19:00.000Z'),
+        log: () => undefined,
+      });
       const body = {
         actionId: 'queued-comment-action',
         pjcode: 'acme',
@@ -6719,24 +6731,22 @@ describe('consoleOperationApi', () => {
         body: 'ok',
       };
 
-      const firstResponse = await handleComment(context, body);
-      const retryResponse = await handleComment(context, body);
+      const response = await handleComment(
+        { ...context, resolveIssueRepository: () => queuedRepository },
+        body,
+      );
 
-      expect(firstResponse).toEqual({
-        statusCode: 200,
-        body: { ok: true, queued: true, queueEntryId: 'queue-entry-1' },
-      });
-      expect(retryResponse).toEqual({
+      expect(response).toEqual({
         statusCode: 200,
         body: {
-          ok: true,
-          queued: true,
-          queueEntryId: 'queue-entry-1',
-          duplicate: true,
+          ok: false,
+          error: rateLimitError.message,
+          rateLimitResetAt: rateLimitError.rateLimitResetAt,
         },
       });
-      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-      jest.restoreAllMocks();
+      expect(queue.list()).toEqual([
+        expect.objectContaining({ method: 'createCommentByUrl' }),
+      ]);
     });
 
     it('logs a warning and uses null pjcode when pjcode is absent from the request body', async () => {
@@ -7273,20 +7283,38 @@ describe('consoleOperationApi', () => {
       );
     });
 
-    it('returns a queued success instead of a failure when the issue creation was queued for resend', async () => {
-      issueRepository.createNewIssue.mockResolvedValue(
-        Object.assign(Number(42), {
-          ok: true,
-          queued: true,
-          queueEntryId: 'queue-entry-9',
-        }),
+    it('returns main rate-limit failure response and stores a queued task creation', async () => {
+      const rateLimitError = new GitHubRateLimitError(
+        'HTTP 403 GitHub API rate limit exceeded',
+        '2026-09-05T15:20:00.000Z',
       );
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queue: RateLimitWriteQueue = {
+        append: (item) => queuedItems.push(item),
+        list: () => queuedItems,
+        update: () => undefined,
+        remove: () => undefined,
+        deadLetter: () => undefined,
+      };
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+      issueRepository.createNewIssue.mockRejectedValue(rateLimitError);
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['createNewIssue'],
+        tokenKey: 'owner-token',
+        queue,
+        now: () => new Date('2026-09-05T15:19:00.000Z'),
+        log: () => undefined,
+      });
 
       const response = await handleCreateIssue(
-        contextWithCreateIssueProjectRepository(() => ({
-          getProject: jest.fn().mockResolvedValue(projectWithStory()),
-          updateStoryList: jest.fn(),
-        })),
+        {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          resolveIssueRepository: () => queuedRepository,
+        },
         {
           actionId: 'queued-create-action',
           pjcode: 'acme',
@@ -7298,9 +7326,15 @@ describe('consoleOperationApi', () => {
 
       expect(response).toEqual({
         statusCode: 200,
-        body: { ok: true, queued: true, queueEntryId: 'queue-entry-9' },
+        body: {
+          ok: false,
+          error: rateLimitError.message,
+          rateLimitResetAt: rateLimitError.rateLimitResetAt,
+        },
       });
-      expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(queue.list()).toEqual([
+        expect.objectContaining({ method: 'createNewIssue' }),
+      ]);
     });
 
     it('creates the issue once and returns the first result when the same actionId is posted again', async () => {
