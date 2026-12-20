@@ -469,7 +469,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it.each([
     {
-      name: 'does not return a closed earliest owner',
+      name: 'uses the earliest open mention when the earliest mention is closed',
       searchItems: [
         {
           html_url: 'https://github.com/example/tasks/issues/101',
@@ -495,7 +495,12 @@ describe('GhCliInboundTaskRepository', () => {
         ],
         '102': [],
       },
-      expected: [],
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          title: 'Open later mention',
+        },
+      ],
     },
     {
       name: 'returns an open earliest owner',
@@ -1460,4 +1465,36 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
       );
     },
   );
+});
+
+describe('GhCliInboundTaskRepository sent-record search batching', () => {
+  it('sends one open-task search per batch of five sent ids instead of one per id', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : { stdout: '[]', stderr: '', exitCode: 0 },
+    );
+    const sentMessages = Array.from({ length: 31 }, (_, index) => ({
+      sentMessageId: `a1b2c3d4e5f6${String(index).padStart(4, '0')}`,
+      sentAtIso: '2026-12-18T15:46:46Z',
+    }));
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+    ).resolves.toEqual([]);
+
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(7);
+    expect(searchCalls[0][1].join(' ')).toContain(' is:open ');
+    expect(searchCalls[0][1].join(' ')).toContain(' OR ');
+  });
 });

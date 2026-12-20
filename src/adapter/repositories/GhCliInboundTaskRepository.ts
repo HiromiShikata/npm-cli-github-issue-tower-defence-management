@@ -15,6 +15,10 @@ import {
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
+const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
+
+type SearchComment = { body: string; createdAtIso: string };
+
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
 export const RECENT_OPEN_ISSUE_WINDOW_MS = 10 * 60 * 1000;
@@ -126,69 +130,91 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<CandidateTask[]> {
     if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
+    const commentsByUrl = new Map<string, SearchComment[]>();
     const mentions: SentMessageMention[] = [];
-    for (const { sentMessageId } of sentMessages) {
-      const items = await this.searchOpenTasksByTerm(
+    for (
+      let start = 0;
+      start < sentMessages.length;
+      start += SENT_RECORD_SEARCH_BATCH_SIZE
+    ) {
+      const batch = sentMessages.slice(
+        start,
+        start + SENT_RECORD_SEARCH_BATCH_SIZE,
+      );
+      const items = await this.searchOpenTasksByAnyTerm(
         taskRepository,
-        sentMessageId,
+        batch.map(({ sentMessageId }) => sentMessageId),
         100,
-        false,
-        false,
       );
       for (const item of items) {
+        if (item.state !== 'open') continue;
         itemsByUrl.set(item.htmlUrl, item);
-        if (
-          item.body !== null &&
-          mentionsSentMessageId(item.body, sentMessageId)
-        )
-          mentions.push({
-            sentMessageId,
-            issueUrl: item.htmlUrl,
-            mentionedAtIso: item.createdAtIso,
-          });
-        const { repository, number } = issueRepositoryAndNumberOf(item.htmlUrl);
-        const result = await this.commandRunner.runCommand('gh', [
-          'api',
-          '--paginate',
-          `repos/${repository}/issues/${number}/comments`,
-        ]);
-        if (result.exitCode !== 0) {
-          const message = failureMessageOf('gh issue comments lookup', result);
-          if (isSearchRateLimitStderr(result.stderr))
-            throw new InboundSearchRateLimitError(
-              message,
-              rateLimitResetEpochSecondsOf(result.stderr) ??
-                (await this.rateLimitResetEpochSeconds('core')),
-            );
-          throw new Error(message);
-        }
-        const comments = jsonValuesOf(result.stdout).flatMap((value) =>
-          isUnknownArray(value) ? value : [value],
-        );
-        for (const comment of comments) {
+        for (const { sentMessageId } of batch) {
           if (
-            typeof comment !== 'object' ||
-            comment === null ||
-            !('body' in comment) ||
-            typeof comment.body !== 'string' ||
-            !('created_at' in comment) ||
-            typeof comment.created_at !== 'string'
+            item.body !== null &&
+            mentionsSentMessageId(item.body, sentMessageId)
           )
-            continue;
-          if (mentionsSentMessageId(comment.body, sentMessageId))
             mentions.push({
               sentMessageId,
               issueUrl: item.htmlUrl,
-              mentionedAtIso: comment.created_at,
+              mentionedAtIso: item.createdAtIso,
             });
+        }
+        let comments = commentsByUrl.get(item.htmlUrl);
+        if (comments === undefined) {
+          comments = await this.issueCommentsOf(item.htmlUrl);
+          commentsByUrl.set(item.htmlUrl, comments);
+        }
+        for (const comment of comments) {
+          for (const { sentMessageId } of batch) {
+            if (mentionsSentMessageId(comment.body, sentMessageId))
+              mentions.push({
+                sentMessageId,
+                issueUrl: item.htmlUrl,
+                mentionedAtIso: comment.createdAtIso,
+              });
+          }
         }
       }
     }
     const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
-      .filter((item) => item.state === 'open')
       .filter((item) => owners.has(item.htmlUrl))
       .map((item) => ({ issueUrl: item.htmlUrl, title: item.title }));
+  }
+
+  private async issueCommentsOf(htmlUrl: string): Promise<SearchComment[]> {
+    const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      '--paginate',
+      `repos/${repository}/issues/${number}/comments`,
+    ]);
+    if (result.exitCode !== 0) {
+      const message = failureMessageOf('gh issue comments lookup', result);
+      if (isSearchRateLimitStderr(result.stderr))
+        throw new InboundSearchRateLimitError(
+          message,
+          rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('core')),
+        );
+      throw new Error(message);
+    }
+    const values = jsonValuesOf(result.stdout).flatMap((value) =>
+      isUnknownArray(value) ? value : [value],
+    );
+    return values.flatMap((comment): SearchComment[] => {
+      if (
+        typeof comment !== 'object' ||
+        comment === null ||
+        !('body' in comment) ||
+        typeof comment.body !== 'string' ||
+        !('created_at' in comment) ||
+        typeof comment.created_at !== 'string'
+      )
+        return [];
+      return [{ body: comment.body, createdAtIso: comment.created_at }];
+    });
   }
 
   async findTaskByExactTitleUpdatedSince(input: {
@@ -243,9 +269,31 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
-    const query = `repo:${taskRepository} is:issue${
-      searchOpenOnly ? ' is:open' : ''
-    } "${term}"${searchInBody ? ' in:body' : ''}`;
+    return this.searchIssueItems(
+      `repo:${taskRepository} is:issue${
+        searchOpenOnly ? ' is:open' : ''
+      } "${term}"${searchInBody ? ' in:body' : ''}`,
+      perPage,
+    );
+  }
+
+  private async searchOpenTasksByAnyTerm(
+    taskRepository: string,
+    searchTexts: string[],
+    perPage: number,
+  ): Promise<SearchItem[]> {
+    const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
+    if (terms.length === 0) return [];
+    return this.searchIssueItems(
+      `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`,
+      perPage,
+    );
+  }
+
+  private async searchIssueItems(
+    query: string,
+    perPage: number,
+  ): Promise<SearchItem[]> {
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       '-X',
