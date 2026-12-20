@@ -1,7 +1,6 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   readStoredConsoleLists,
   writeStoredConsoleLists,
@@ -10,6 +9,7 @@ import {
   buildConsoleTabPayload,
   type ConsoleStoredLists,
 } from '../lib/consoleListSync';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
   forgetInFlightConsoleListRequests,

@@ -16,16 +16,12 @@ import {
   writeConsoleDetails,
   writeStoredConsoleLists,
 } from '../lib/consoleDeviceStore';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import {
   detailSyncInFlight,
   forgetInFlightConsoleListRequests,
   listSyncInFlight,
 } from '../lib/consoleInFlightRequests';
-import {
-  type ConsoleRequestPriorityGate,
-  sharedConsoleRequestPriorityGate,
-} from '../lib/consoleRequestPriorityGate';
-import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
   readConsoleLastRefreshAt,
@@ -37,6 +33,10 @@ import {
   type ConsoleStoredLists,
   syncConsoleProjectLists,
 } from '../lib/consoleListSync';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from '../lib/consoleRequestPriorityGate';
 import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
