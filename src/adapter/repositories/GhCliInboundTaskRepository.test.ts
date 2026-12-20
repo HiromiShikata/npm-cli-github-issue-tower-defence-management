@@ -1455,7 +1455,9 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(Error);
       expect(error instanceof InboundSearchRateLimitError).toBe(rateLimited);
-      expect((error as Error).message).toContain(stderr.trim());
+      expect(error instanceof Error ? error.message : '').toContain(
+        stderr.trim(),
+      );
     },
   );
 });

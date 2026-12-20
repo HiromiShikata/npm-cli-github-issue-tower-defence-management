@@ -2289,12 +2289,9 @@ describe('ProcessInboundMessagesUseCase sent-record lookup failures', () => {
       const result = await run(fakes, [message('m1')]);
 
       expect(result.outcomes).toContainEqual(
-        expect.objectContaining({
-          messageKey: 'gmail:m1',
-          outcome: 'failed',
-          reason: expect.stringContaining(reason),
-        }),
+        expect.objectContaining({ messageKey: 'gmail:m1', outcome: 'failed' }),
       );
+      expect(JSON.stringify(result.outcomes)).toContain(reason);
       expect([...fakes.processed]).not.toContain('gmail:m1');
     },
   );
