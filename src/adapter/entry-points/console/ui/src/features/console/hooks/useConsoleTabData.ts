@@ -14,7 +14,6 @@ import {
   readConsoleLastRefreshAt,
   writeConsoleLastRefreshAt,
 } from '../lib/consoleLastRefresh';
-import { createConsoleListScheduler } from '../lib/consoleListSync';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -823,9 +822,11 @@ export const useConsoleTabData = (
       }
     });
 
+    let listLoadInFlight = false;
     let hasFinishedFirstLoad = false;
     let releaseListRequestSlot: (() => void) | null = null;
     const load = async (): Promise<FetchSnapshotsResult> => {
+      listLoadInFlight = true;
       try {
         if (releaseListRequestSlot === null) {
           releaseListRequestSlot = await acquireListRequestSlot(
@@ -839,6 +840,7 @@ export const useConsoleTabData = (
         return await loadSnapshots();
       } finally {
         hasFinishedFirstLoad = true;
+        listLoadInFlight = false;
         releaseListRequestSlot?.();
         releaseListRequestSlot = null;
       }
@@ -937,198 +939,149 @@ export const useConsoleTabData = (
         setIsLoading(false);
       },
     });
-    let storedListRevision: number | null = null;
-    const refreshTabsFromPeriodicSync = async (
-      tabNames: ConsoleTabName[],
-    ): Promise<void> => {
-      await Promise.all(
-        tabNames.map(async (tabName) => {
-          const result = await fetchSingleSnapshot(pjcode, tabName);
-          if (result.snapshot === null) return;
-          if (!result.snapshot.fromCache) setLastRefreshedAt(Date.now());
-          const current =
-            snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
-          const nextSnapshot = isSameJsonValue(
-            current[tabName],
-            result.snapshot,
-          )
-            ? current[tabName]
-            : result.snapshot;
-          const next =
-            nextSnapshot === current[tabName]
-              ? current
-              : { ...current, [tabName]: nextSnapshot };
-          snapshotRegistry.current.set(pjcode, next);
-          if (!cancelled && next !== current) {
-            setVisible({ pjcode, snapshots: next });
-            setSettledTabs(emptySettledTabs(true));
-            setIsLoading(false);
-          }
-        }),
+    let storedListRevision: number | null =
+      consoleListRevisionByProject.get(pjcode) ?? null;
+    void openConsoleSyncDatabase()
+      .then(
+        (database) =>
+          new Promise<void>((resolve, reject) => {
+            const request = database
+              .transaction('syncState')
+              .objectStore('syncState')
+              .get([pjcode, 'lists']);
+            request.onsuccess = () => {
+              if (storedListRevision === null) {
+                const revision = request.result?.revision;
+                if (typeof revision === 'number') {
+                  storedListRevision = revision;
+                  consoleListRevisionByProject.set(pjcode, revision);
+                }
+              }
+              database.close();
+              resolve();
+            };
+            request.onerror = () => {
+              database.close();
+              reject(request.error);
+            };
+          }),
+      )
+      .catch((cause: unknown) =>
+        console.error('Failed to read console list revision', cause),
       );
-    };
-    const scheduler = createConsoleListScheduler({
-      pjcode,
-      fetchList: async (projectCode, options) => {
-        const releaseListRequestSlot =
-          sharedConsoleRequestPriorityGate.tryStartBackground('visible');
-        if (releaseListRequestSlot === null)
-          return { revision: storedListRevision ?? 0, tabs: {} };
-        storedListRevision ??=
-          consoleListRevisionByProject.get(projectCode) ?? null;
-        const suffix =
-          storedListRevision === null ? '' : `?since=${storedListRevision}`;
-        try {
-          const response = await fetch(
-            `/projects/${projectCode}/lists${suffix}`,
-            {
-              signal: options.signal,
-            },
-          );
+
+    let listsRefreshInFlight = false;
+    const runPeriodicRefresh = (): void => {
+      if (listsRefreshInFlight) return;
+      if (listLoadInFlight) return;
+      listsRefreshInFlight = true;
+      let releaseListsRequest = startBackgroundListRequest(
+        sharedConsoleRequestPriorityGate,
+      );
+      if (releaseListsRequest === null) {
+        listsRefreshInFlight = false;
+        return;
+      }
+      const startPeriodicRefresh = (): void => {
+        releaseListsRequest?.();
+        releaseListsRequest = null;
+        const releasePeriodicRefresh = startBackgroundListRequest(
+          sharedConsoleRequestPriorityGate,
+        );
+        if (releasePeriodicRefresh === null) return;
+        releaseListRequestSlot = releasePeriodicRefresh;
+        retrying.reload();
+      };
+      storedListRevision ??= consoleListRevisionByProject.get(pjcode) ?? null;
+      const suffix =
+        storedListRevision === null ? '' : `?since=${storedListRevision}`;
+      const listsController = new AbortController();
+      void fetchResponseOrNetworkError(
+        `/projects/${pjcode}/lists${suffix}`,
+        listsController.signal,
+      )
+        .then((response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const responseBody: unknown = await response.json();
+          return response.json();
+        })
+        .then((responseBody) => {
           if (!isRecord(responseBody))
             throw new Error('Invalid console list response');
-          const payload = responseBody;
           if (
-            typeof payload.revision !== 'number' ||
-            !Number.isInteger(payload.revision) ||
-            payload.revision < 0
-          )
-            throw new Error('Invalid console list response');
-          if (
-            (payload.reset !== undefined &&
-              typeof payload.reset !== 'boolean') ||
-            (payload.resetRequired !== undefined &&
-              typeof payload.resetRequired !== 'boolean') ||
-            (payload.changedTabs !== undefined &&
-              (!Array.isArray(payload.changedTabs) ||
-                payload.changedTabs.some(
+            typeof responseBody.revision !== 'number' ||
+            !Number.isInteger(responseBody.revision) ||
+            responseBody.revision < 0 ||
+            (responseBody.reset !== undefined &&
+              typeof responseBody.reset !== 'boolean') ||
+            (responseBody.resetRequired !== undefined &&
+              typeof responseBody.resetRequired !== 'boolean') ||
+            (responseBody.changedTabs !== undefined &&
+              (!Array.isArray(responseBody.changedTabs) ||
+                responseBody.changedTabs.some(
                   (change) =>
                     typeof change !== 'string' &&
                     (!isRecord(change) || typeof change.tab !== 'string'),
                 ))) ||
-            (payload.changedRows !== undefined &&
-              (!Array.isArray(payload.changedRows) ||
-                payload.changedRows.some(
+            (responseBody.changedRows !== undefined &&
+              (!Array.isArray(responseBody.changedRows) ||
+                responseBody.changedRows.some(
                   (change) =>
                     !isRecord(change) || typeof change.tab !== 'string',
                 )))
           )
             throw new Error('Invalid console list response');
-          storedListRevision = payload.revision;
+          storedListRevision = responseBody.revision;
+          consoleListRevisionByProject.set(pjcode, storedListRevision);
+          void openConsoleSyncDatabase()
+            .then((database) => {
+              const transaction = database.transaction(
+                'syncState',
+                'readwrite',
+              );
+              transaction.objectStore('syncState').put({
+                pjcode,
+                stream: 'lists',
+                revision: storedListRevision,
+              });
+              transaction.oncomplete = () => database.close();
+              transaction.onerror = () => database.close();
+            })
+            .catch((cause: unknown) =>
+              console.error('Failed to persist console list revision', cause),
+            );
+          const changedTabs = [
+            ...(Array.isArray(responseBody.changedTabs)
+              ? responseBody.changedTabs
+              : []),
+            ...(Array.isArray(responseBody.changedRows)
+              ? responseBody.changedRows
+              : []),
+          ];
           if (
-            payload.reset === true ||
-            payload.resetRequired === true ||
-            (storedListRevision === null && isRecord(payload.tabs)) ||
-            (payload.reset === undefined &&
-              payload.resetRequired === undefined &&
-              payload.changedTabs === undefined &&
-              payload.changedRows === undefined &&
-              !isRecord(payload.tabs))
-          ) {
-            await refreshTabsFromPeriodicSync(
-              CONSOLE_TABS.map((tab) => tab.name),
-            );
-          } else {
-            const changedTabNames = new Set<ConsoleTabName>();
-            for (const change of Array.isArray(payload.changedTabs)
-              ? payload.changedTabs
-              : []) {
-              const tabName =
-                typeof change === 'string'
-                  ? change
-                  : isRecord(change) && typeof change.tab === 'string'
-                    ? change.tab
-                    : null;
-              if (
-                tabName !== null &&
-                CONSOLE_TABS.some((tab) => tab.name === tabName)
-              )
-                changedTabNames.add(tabName as ConsoleTabName);
-            }
-            for (const change of Array.isArray(payload.changedRows)
-              ? payload.changedRows
-              : []) {
-              if (!isRecord(change) || typeof change.tab !== 'string') continue;
-              if (CONSOLE_TABS.some((tab) => tab.name === change.tab))
-                changedTabNames.add(change.tab as ConsoleTabName);
-            }
-            await refreshTabsFromPeriodicSync([...changedTabNames]);
-          }
-          void backfillProjectDetails(pjcode);
-          return { revision: storedListRevision, tabs: {} };
-        } catch {
-          let fullRefresh: FetchSnapshotsResult;
-          try {
-            fullRefresh = await loadSnapshots();
-          } catch (cause: unknown) {
-            if (!(cause instanceof ListNetworkFailure)) throw cause;
-            fullRefresh = cause.result;
-          }
-          setError(fullRefresh.firstError?.message ?? null);
-          if (fullRefresh.networkFailed) {
-            retrying.retryAfterFailure();
-          }
-          return {
-            revision: storedListRevision ?? 0,
-            tabs: {},
-          };
-        } finally {
-          releaseListRequestSlot();
-        }
-      },
-      loadCachedLists: async () => {
-        const knownRevision = consoleListRevisionByProject.get(pjcode);
-        if (knownRevision !== undefined) {
-          storedListRevision = knownRevision;
-        } else {
-          const database = await openConsoleSyncDatabase();
-          try {
-            const stored = await new Promise<{ revision?: unknown } | null>(
-              (resolve, reject) => {
-                const request = database
-                  .transaction('syncState')
-                  .objectStore('syncState')
-                  .get([pjcode, 'lists']);
-                request.onsuccess = () => resolve(request.result ?? null);
-                request.onerror = () => reject(request.error);
-              },
-            );
-            storedListRevision =
-              typeof stored?.revision === 'number' ? stored.revision : null;
-            if (storedListRevision !== null)
-              consoleListRevisionByProject.set(pjcode, storedListRevision);
-          } finally {
-            database.close();
-          }
-        }
-        return { revision: storedListRevision ?? 0, tabs: {} };
-      },
-      saveLists: async (snapshot) => {
-        const database = await openConsoleSyncDatabase();
-        await new Promise<void>((resolve, reject) => {
-          const transaction = database.transaction('syncState', 'readwrite');
-          transaction
-            .objectStore('syncState')
-            .put({ pjcode, stream: 'lists', revision: snapshot.revision });
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-        }).finally(() => database.close());
-      },
-      refreshOnEvents: false,
-      enablePeriodicRefresh: false,
-    });
-    scheduler.start();
+            responseBody.reset !== true &&
+            responseBody.resetRequired !== true &&
+            changedTabs.length === 0
+          )
+            return;
+          startPeriodicRefresh();
+        })
+        .catch((cause: unknown) => {
+          console.error('Background console lists refresh failed', cause);
+          startPeriodicRefresh();
+        })
+        .finally(() => {
+          releaseListsRequest?.();
+          listsRefreshInFlight = false;
+        });
+    };
     const timer = setInterval(() => {
       if (cancelled) return;
-      void scheduler.refresh();
+      runPeriodicRefresh();
     }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
 
     return () => {
       cancelled = true;
       clearInterval(timer);
-      scheduler.stop();
       retrying.stop();
     };
   }, [pjcode]);
