@@ -452,13 +452,19 @@ describe('operation-implied seen state for queued close and reopen', () => {
 
 describe('live read receives the queued item', () => {
   it('passes the queued item to readLiveIssue so a status can be read from its own board', async () => {
-    const readLiveIssue = jest.fn().mockResolvedValue(liveIssue({ status: 'Preparation' }));
+    const readLiveIssue = jest
+      .fn()
+      .mockResolvedValue(liveIssue({ status: 'Preparation' }));
     const guard = createLiveIssueReplayGuardTyped({
       readLiveIssue,
       resolveTarget: () => ({ createCommentByUrl: jest.fn() }),
       log: () => undefined,
     });
-    const item = queuedWrite({ method: 'updateStatus', ownerSeen: { status: 'Preparation' }, args: ['Done'] });
+    const item = queuedWrite({
+      method: 'updateStatus',
+      ownerSeen: { status: 'Preparation' },
+      args: ['Done'],
+    });
 
     await expect(guard(item)).resolves.toBe(true);
     expect(readLiveIssue).toHaveBeenCalledWith(item.tokenKey, item);
