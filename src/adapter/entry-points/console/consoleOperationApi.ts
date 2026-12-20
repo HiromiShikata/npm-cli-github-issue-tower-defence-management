@@ -76,7 +76,6 @@ import {
   shouldRecordConsoleElapsedTime,
   type ConsoleElapsedTimeRecord,
 } from './consoleElapsedTimeComment';
-import { warmConsoleIssueComments } from '../handlers/warmConsoleIssueComments';
 import {
   runWithExpectedStatusName,
   runWithOwnerSeen,

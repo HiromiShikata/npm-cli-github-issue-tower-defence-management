@@ -558,8 +558,11 @@ export const resendQueuedRateLimitWrites = async (params: {
     try {
       await target[item.method](...item.args);
       completedRateLimitWriteIds.add(item.id);
-      item.completedAt = params.now().toISOString();
-      params.queue.update(item);
+      const completedItem = {
+        ...item,
+        completedAt: params.now().toISOString(),
+      };
+      params.queue.update(completedItem);
       params.queue.remove(item.id);
       locallyRemovedIds.add(item.id);
       sent += 1;
