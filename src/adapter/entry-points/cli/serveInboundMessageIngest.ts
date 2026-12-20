@@ -97,6 +97,7 @@ const dryTaskRepository = (
 ): InboundTaskRepository => ({
   searchOpenTasksMentioning: async () => [],
   searchOpenTasksRecordingConversation: async () => [],
+  searchOpenTasksMentioningSentMessages: async () => [],
   findTaskByExactTitleUpdatedSince: async () => null,
   commentOnTask: async (url) => logWriter.write(`would comment on ${url}`),
   createTask: async (input) => {
@@ -288,6 +289,10 @@ export const serveInboundMessageIngest = async (
     processedStateRepository: options.dryRun
       ? dryProcessedStateRepository()
       : adapters.processedStateRepository,
+    sentMessagesOfThread: async (threadId) =>
+      adapters.gmailApi.listSentMessagesInThread === undefined
+        ? []
+        : adapters.gmailApi.listSentMessagesInThread(threadId),
     ...(adapters.issueStatusRepository === undefined
       ? {}
       : { issueStatusRepository: adapters.issueStatusRepository }),

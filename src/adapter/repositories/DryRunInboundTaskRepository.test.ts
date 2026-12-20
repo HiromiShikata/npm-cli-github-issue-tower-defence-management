@@ -51,6 +51,48 @@ describe('DryRunInboundTaskRepository', () => {
     expect(summary).toBe('');
   });
 
+  it('forwards sent-record searches with send times to the reader and returns none without one', async () => {
+    const sentMessages = [
+      { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-18T15:46:46Z' },
+    ];
+    const awaiting = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      title: 'awaiting reply',
+    };
+    const reader = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksMentioningSentMessages: jest.fn(async () => [awaiting]),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const withSearch = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+    await expect(
+      withSearch.searchOpenTasksMentioningSentMessages(
+        'example-org/example-tasks',
+        sentMessages,
+      ),
+    ).resolves.toEqual([awaiting]);
+    expect(reader.searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(
+      'example-org/example-tasks',
+      sentMessages,
+    );
+    const withoutSearch = new DryRunInboundTaskRepository({
+      reader: { ...reader, searchOpenTasksMentioningSentMessages: undefined },
+      intendedActions: [],
+    });
+    await expect(
+      withoutSearch.searchOpenTasksMentioningSentMessages(
+        'example-org/example-tasks',
+        sentMessages,
+      ),
+    ).resolves.toEqual([]);
+  });
+
   it('delegates exact-title search to the reader', async () => {
     const task = {
       issueUrl: 'https://github.com/example-org/example-tasks/issues/7',

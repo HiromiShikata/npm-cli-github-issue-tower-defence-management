@@ -1,5 +1,6 @@
 import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 export class DryRunInboundTaskRepository implements InboundTaskRepository {
   private readonly reader: InboundTaskRepository;
   private readonly intendedActions: string[];
@@ -23,6 +24,17 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     return this.reader.searchOpenTasksRecordingConversation(
       taskRepository,
       conversationId,
+    );
+  }
+  searchOpenTasksMentioningSentMessages(
+    taskRepository: string,
+    sentMessages: SentMessage[],
+  ): Promise<CandidateTask[]> {
+    if (this.reader.searchOpenTasksMentioningSentMessages === undefined)
+      return Promise.resolve([]);
+    return this.reader.searchOpenTasksMentioningSentMessages(
+      taskRepository,
+      sentMessages,
     );
   }
   findTaskByExactTitleUpdatedSince(input: {

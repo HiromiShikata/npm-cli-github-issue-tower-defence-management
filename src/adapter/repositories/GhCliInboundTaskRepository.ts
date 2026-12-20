@@ -7,7 +7,18 @@ import {
   rateLimitResetEpochSecondsOf,
 } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import { redactInboundReason } from '../../domain/services/inboundMessage/inboundServeLogLine';
+import {
+  mentionsSentMessageId,
+  sentMessageOwnersOf,
+  type SentMessageMention,
+} from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+
+const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
+const SENT_RECORD_SEARCH_MAX_PAGES = 10;
+
+type SearchComment = { body: string; createdAtIso: string };
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
@@ -39,6 +50,90 @@ const hasConversationRecordLine = (
   text
     .split('\n')
     .some((line) => line.trim() === `Conversation id: ${conversationId}`);
+
+const ISSUE_BODY_EDITS_QUERY =
+  'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
+const ISSUE_BODY_EDITS_MAX_PAGES = 10;
+
+type IssueBodyEdit = { createdAtIso: string; diff: string };
+type IssueBodyEditsPage = {
+  totalCount: number;
+  hasNextPage: boolean;
+  endCursor: string | null;
+  nodes: IssueBodyEdit[];
+};
+
+const issueBodyEditOfNode = (node: unknown): IssueBodyEdit | null => {
+  if (typeof node !== 'object' || node === null) return null;
+  if (!('createdAt' in node) || typeof node.createdAt !== 'string') return null;
+  if (!('diff' in node) || typeof node.diff !== 'string') return null;
+  return { createdAtIso: node.createdAt, diff: node.diff };
+};
+
+const issueBodyEditsPageOfResponse = (
+  stdout: string,
+): IssueBodyEditsPage | null => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || !('data' in parsed))
+    return null;
+  const data = parsed.data;
+  if (typeof data !== 'object' || data === null || !('repository' in data))
+    return null;
+  const repository = data.repository;
+  if (
+    typeof repository !== 'object' ||
+    repository === null ||
+    !('issue' in repository)
+  )
+    return null;
+  const issue = repository.issue;
+  if (
+    typeof issue !== 'object' ||
+    issue === null ||
+    !('userContentEdits' in issue)
+  )
+    return null;
+  const edits = issue.userContentEdits;
+  if (
+    typeof edits !== 'object' ||
+    edits === null ||
+    !('totalCount' in edits) ||
+    typeof edits.totalCount !== 'number'
+  )
+    return null;
+  if (edits.totalCount === 0)
+    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
+  if (
+    !('pageInfo' in edits) ||
+    typeof edits.pageInfo !== 'object' ||
+    edits.pageInfo === null ||
+    !('hasNextPage' in edits.pageInfo) ||
+    typeof edits.pageInfo.hasNextPage !== 'boolean' ||
+    !('endCursor' in edits.pageInfo) ||
+    (typeof edits.pageInfo.endCursor !== 'string' &&
+      edits.pageInfo.endCursor !== null) ||
+    !('nodes' in edits) ||
+    !Array.isArray(edits.nodes)
+  )
+    return null;
+  const nodes: IssueBodyEdit[] = [];
+  for (const node of edits.nodes) {
+    const edit = issueBodyEditOfNode(node);
+    if (edit === null) return null;
+    nodes.push(edit);
+  }
+  return {
+    totalCount: edits.totalCount,
+    hasNextPage: edits.pageInfo.hasNextPage,
+    endCursor: edits.pageInfo.endCursor,
+    nodes,
+  };
+};
 
 const failureMessageOf = (
   action: string,
@@ -114,6 +209,158 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
   }
 
+  async searchOpenTasksMentioningSentMessages(
+    taskRepository: string,
+    sentMessages: SentMessage[],
+  ): Promise<CandidateTask[]> {
+    if (sentMessages.length === 0) return [];
+    const itemsByUrl = new Map<string, SearchItem>();
+    const commentsByUrl = new Map<string, SearchComment[]>();
+    const creationTimeBodiesByUrl = new Map<string, string>();
+    const mentions: SentMessageMention[] = [];
+    for (
+      let start = 0;
+      start < sentMessages.length;
+      start += SENT_RECORD_SEARCH_BATCH_SIZE
+    ) {
+      const batch = sentMessages.slice(
+        start,
+        start + SENT_RECORD_SEARCH_BATCH_SIZE,
+      );
+      const items = await this.searchOpenTasksByAnyTerm(
+        taskRepository,
+        batch.map(({ sentMessageId }) => sentMessageId),
+        100,
+      );
+      for (const item of items) {
+        if (item.state !== 'open') continue;
+        itemsByUrl.set(item.htmlUrl, item);
+        const body = item.body;
+        if (body !== null) {
+          const creationTimeBody = await this.creationTimeBodyOf(
+            item.htmlUrl,
+            body,
+            creationTimeBodiesByUrl,
+          );
+          for (const { sentMessageId } of batch)
+            if (mentionsSentMessageId(creationTimeBody, sentMessageId))
+              mentions.push({
+                sentMessageId,
+                issueUrl: item.htmlUrl,
+                mentionedAtIso: item.createdAtIso,
+              });
+        }
+        let comments = commentsByUrl.get(item.htmlUrl);
+        if (comments === undefined) {
+          comments = await this.issueCommentsOf(item.htmlUrl);
+          commentsByUrl.set(item.htmlUrl, comments);
+        }
+        for (const comment of comments) {
+          for (const { sentMessageId } of batch) {
+            if (mentionsSentMessageId(comment.body, sentMessageId))
+              mentions.push({
+                sentMessageId,
+                issueUrl: item.htmlUrl,
+                mentionedAtIso: comment.createdAtIso,
+              });
+          }
+        }
+      }
+    }
+    const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
+    return [...itemsByUrl.values()]
+      .filter((item) => owners.has(item.htmlUrl))
+      .map((item) => ({ issueUrl: item.htmlUrl, title: item.title }));
+  }
+
+  private async creationTimeBodyOf(
+    htmlUrl: string,
+    currentBody: string,
+    cache: Map<string, string>,
+  ): Promise<string> {
+    const cached = cache.get(htmlUrl);
+    if (cached !== undefined) return cached;
+    const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
+    const [owner, repo] = repository.split('/');
+    let oldest: IssueBodyEdit | null = null;
+    let firstPageTotalCount: number | null = null;
+    let cursor: string | null = null;
+    for (let page = 1; ; page += 1) {
+      if (page > ISSUE_BODY_EDITS_MAX_PAGES)
+        throw new Error(
+          `gh issue body edit history of ${htmlUrl} runs beyond ${ISSUE_BODY_EDITS_MAX_PAGES} pages of 100`,
+        );
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        'graphql',
+        '-f',
+        `query=${ISSUE_BODY_EDITS_QUERY}`,
+        '-F',
+        `owner=${owner}`,
+        '-F',
+        `repo=${repo}`,
+        '-F',
+        `number=${number}`,
+        '-F',
+        `cursor=${cursor ?? 'null'}`,
+      ]);
+      if (result.exitCode !== 0)
+        throw new Error(failureMessageOf('gh issue body edit lookup', result));
+      const editsPage = issueBodyEditsPageOfResponse(result.stdout);
+      if (editsPage === null)
+        throw new Error(
+          'gh issue body edit lookup returned no userContentEdits page',
+        );
+      firstPageTotalCount ??= editsPage.totalCount;
+      for (const edit of editsPage.nodes)
+        if (oldest === null || edit.createdAtIso < oldest.createdAtIso)
+          oldest = edit;
+      if (!editsPage.hasNextPage || editsPage.endCursor === null) break;
+      cursor = editsPage.endCursor;
+    }
+    if (oldest === null && firstPageTotalCount !== 0)
+      throw new Error(
+        `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
+      );
+    const creationTimeBody = oldest === null ? currentBody : oldest.diff;
+    cache.set(htmlUrl, creationTimeBody);
+    return creationTimeBody;
+  }
+
+  private async issueCommentsOf(htmlUrl: string): Promise<SearchComment[]> {
+    const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      '--paginate',
+      `repos/${repository}/issues/${number}/comments`,
+    ]);
+    if (result.exitCode !== 0) {
+      const message = failureMessageOf('gh issue comments lookup', result);
+      if (isSearchRateLimitStderr(result.stderr))
+        throw new InboundSearchRateLimitError(
+          message,
+          rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('core')),
+        );
+      throw new Error(message);
+    }
+    const values = jsonValuesOf(result.stdout).flatMap((value) =>
+      isUnknownArray(value) ? value : [value],
+    );
+    return values.flatMap((comment): SearchComment[] => {
+      if (
+        typeof comment !== 'object' ||
+        comment === null ||
+        !('body' in comment) ||
+        typeof comment.body !== 'string' ||
+        !('created_at' in comment) ||
+        typeof comment.created_at !== 'string'
+      )
+        return [];
+      return [{ body: comment.body, createdAtIso: comment.created_at }];
+    });
+  }
+
   async findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;
     title: string;
@@ -161,10 +408,43 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     searchText: string,
     perPage: number,
+    searchInBody = true,
+    searchOpenOnly = true,
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
-    const query = `repo:${taskRepository} is:issue is:open "${term}" in:body`;
+    return this.searchIssueItems(
+      `repo:${taskRepository} is:issue${
+        searchOpenOnly ? ' is:open' : ''
+      } "${term}"${searchInBody ? ' in:body' : ''}`,
+      perPage,
+    );
+  }
+
+  private async searchOpenTasksByAnyTerm(
+    taskRepository: string,
+    searchTexts: string[],
+    perPage: number,
+  ): Promise<SearchItem[]> {
+    const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
+    if (terms.length === 0) return [];
+    const query = `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
+    const items: SearchItem[] = [];
+    for (let page = 1; page <= SENT_RECORD_SEARCH_MAX_PAGES; page += 1) {
+      const pageItems = await this.searchIssueItems(query, perPage, page);
+      items.push(...pageItems);
+      if (pageItems.length < perPage) return items;
+    }
+    throw new Error(
+      `sent-record search has more than ${SENT_RECORD_SEARCH_MAX_PAGES * perPage} results for ${terms.length} sent ids`,
+    );
+  }
+
+  private async searchIssueItems(
+    query: string,
+    perPage: number,
+    page?: number,
+  ): Promise<SearchItem[]> {
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       '-X',
@@ -178,6 +458,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       'order=desc',
       '-f',
       `per_page=${perPage}`,
+      ...(page === undefined ? [] : ['-f', `page=${page}`]),
     ]);
     if (result.exitCode !== 0) {
       const message = failureMessageOf('gh search', result);
@@ -222,8 +503,16 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       return {
         htmlUrl: item.html_url,
         title: item.title,
+        state:
+          'state' in item && (item.state === 'open' || item.state === 'closed')
+            ? item.state
+            : undefined,
         hasBody: 'body' in item,
         body,
+        createdAtIso:
+          'created_at' in item && typeof item.created_at === 'string'
+            ? item.created_at
+            : new Date(0).toISOString(),
       };
     });
   }
@@ -272,6 +561,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           title: item.title,
           hasBody: 'body' in item,
           body: item.body,
+          createdAtIso:
+            'created_at' in item && typeof item.created_at === 'string'
+              ? item.created_at
+              : new Date(0).toISOString(),
         },
       ];
     });
@@ -400,6 +693,8 @@ const jsonValuesOf = (text: string): unknown[] => {
 type SearchItem = {
   htmlUrl: string;
   title: string;
+  state?: 'open' | 'closed';
   hasBody: boolean;
   body: string | null;
+  createdAtIso: string;
 };

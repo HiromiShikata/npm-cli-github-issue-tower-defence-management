@@ -10,6 +10,7 @@ import type {
 } from '../../../domain/entities/inboundMessage/InboundMessage';
 import { InboundSearchRateLimitError } from '../../../domain/services/inboundMessage/inboundSearchRateLimit';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
+import type { SentMessage } from '../../../domain/services/inboundMessage/inboundSentMessageOwner';
 import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
@@ -124,6 +125,13 @@ const fakes = (
   searchOpenTasksRecordingConversation: () => Promise<
     CandidateTask[]
   > = async () => [],
+  listSentMessagesInThread: (
+    threadId: string,
+  ) => Promise<SentMessage[]> = async () => [],
+  searchOpenTasksMentioningSentMessages: (
+    taskRepository: string,
+    sentMessages: SentMessage[],
+  ) => Promise<CandidateTask[]> = async () => [],
 ) => {
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
@@ -192,6 +200,7 @@ const fakes = (
           labels.push(labelId);
         },
         renewWatch,
+        listSentMessagesInThread,
       },
       chatSubscriptionApi: {
         ensureSubscription: async () => ({
@@ -217,6 +226,7 @@ const fakes = (
       taskRepository: {
         searchOpenTasksMentioning,
         searchOpenTasksRecordingConversation,
+        searchOpenTasksMentioningSentMessages,
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
         commentOnTask: async () => undefined,
         createTask: async (task) => ({
@@ -304,6 +314,47 @@ describe('serveInboundMessageIngest', () => {
       ],
       nowIso: '2026-12-13T00:01:00Z',
     });
+  });
+
+  it('passes the sent messages of the thread from the Gmail adapter to the sent-record task search', async () => {
+    let gmailPulls = 0;
+    const sentMessagesInThread = jest.fn(async () => [
+      { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-18T15:46:46Z' },
+    ]);
+    const searchSentMessages = jest.fn(async () => []);
+    const f = fakes(
+      async (name) => {
+        if (name.endsWith('/gmail')) {
+          gmailPulls += 1;
+          if (gmailPulls === 1) return [notification('h1')];
+          throw Object.assign(new Error('invalid_grant: token revoked'), {
+            code: 400,
+          });
+        }
+        return [];
+      },
+      [],
+      () => undefined,
+      async () => [],
+      async () => [],
+      sentMessagesInThread,
+      searchSentMessages,
+    );
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(sentMessagesInThread).toHaveBeenCalledWith('t1');
+    expect(searchSentMessages).toHaveBeenCalledWith(expect.any(String), [
+      { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-18T15:46:46Z' },
+    ]);
   });
 
   it('reloads the criteria file between processing batches', async () => {

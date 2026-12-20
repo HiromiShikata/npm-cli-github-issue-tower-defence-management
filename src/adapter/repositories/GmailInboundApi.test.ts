@@ -1,5 +1,11 @@
 import { GmailInboundApi } from './GmailInboundApi';
 
+declare module './GmailInboundApi' {
+  interface GmailInboundApi {
+    listSentMessagesInThread(threadId: string): Promise<unknown>;
+  }
+}
+
 const gmailMessageResource = {
   id: 'm1',
   threadId: 't1',
@@ -35,6 +41,7 @@ describe('GmailInboundApi', () => {
       });
     const client = {
       users: {
+        threads: { get: jest.fn() },
         history: { list: historyList },
         messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
         getProfile: jest.fn(),
@@ -67,6 +74,7 @@ describe('GmailInboundApi', () => {
   it('lists messages of history records that change labels, so unprocessed inbox mail is not dropped', async () => {
     const client = {
       users: {
+        threads: { get: jest.fn() },
         history: {
           list: jest.fn().mockResolvedValue({
             data: {
@@ -106,6 +114,7 @@ describe('GmailInboundApi', () => {
   it('maps history.list messageAdded records and returns historyExpired for 404', async () => {
     const client = {
       users: {
+        threads: { get: jest.fn() },
         history: {
           list: jest.fn().mockResolvedValue({
             data: {
@@ -137,6 +146,7 @@ describe('GmailInboundApi', () => {
   it('maps message data and sends label modifications', async () => {
     const client = {
       users: {
+        threads: { get: jest.fn() },
         history: { list: jest.fn() },
         messages: {
           get: jest.fn().mockResolvedValue({ data: gmailMessageResource }),
@@ -163,6 +173,7 @@ describe('GmailInboundApi', () => {
     const attachmentBytes = Buffer.from('synthetic attachment');
     const client = {
       users: {
+        threads: { get: jest.fn() },
         history: { list: jest.fn() },
         messages: {
           list: jest.fn(),
@@ -194,6 +205,7 @@ describe('GmailInboundApi', () => {
   it('returns null for a message that no longer exists', async () => {
     const client = {
       users: {
+        threads: { get: jest.fn() },
         history: { list: jest.fn() },
         messages: {
           get: jest
@@ -212,6 +224,7 @@ describe('GmailInboundApi', () => {
   it('caches label ids after the first lookup and drops the cache when labelling fails', async () => {
     const client = {
       users: {
+        threads: { get: jest.fn() },
         history: { list: jest.fn() },
         messages: {
           get: jest.fn(),
@@ -233,5 +246,79 @@ describe('GmailInboundApi', () => {
     await expect(api.addLabel('m1', 'l1')).rejects.toThrow('gone');
     await api.ensureLabelIds(['recorded']);
     expect(client.users.labels.list).toHaveBeenCalledTimes(2);
+  });
+  it('returns SENT messages with send times and skips unusable messages', async () => {
+    const threadsGet = jest.fn().mockResolvedValue({
+      data: {
+        messages: [
+          {
+            id: 'a1b2c3d4e5f60001',
+            internalDate: '1734048000000',
+            labelIds: ['INBOX', 'SENT'],
+          },
+          {
+            id: 'a1b2c3d4e5f60002',
+            internalDate: '1734048060000',
+            labelIds: ['INBOX'],
+          },
+          { id: 'a1b2c3d4e5f60003', labelIds: ['SENT'] },
+          { internalDate: '1734048120000', labelIds: ['SENT'] },
+          {
+            id: 'a1b2c3d4e5f60004',
+            internalDate: '1734048120000',
+            labelIds: ['SENT'],
+          },
+        ],
+      },
+    });
+    const client = {
+      users: {
+        threads: { get: threadsGet },
+        history: { list: jest.fn() },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+
+    await expect(
+      new GmailInboundApi(client, {}).listSentMessagesInThread('thread-1'),
+    ).resolves.toEqual([
+      {
+        sentMessageId: 'a1b2c3d4e5f60001',
+        sentAtIso: '2024-12-13T00:00:00.000Z',
+      },
+      {
+        sentMessageId: 'a1b2c3d4e5f60004',
+        sentAtIso: '2024-12-13T00:02:00.000Z',
+      },
+    ]);
+    expect(threadsGet).toHaveBeenCalledWith({
+      userId: 'me',
+      id: 'thread-1',
+      format: 'metadata',
+    });
+  });
+});
+
+describe('GmailInboundApi sent-message lookup failure', () => {
+  it('rejects when the thread read fails so the message stays unprocessed for retry', async () => {
+    const threadsGet = jest
+      .fn()
+      .mockRejectedValue(new Error('thread read failed'));
+    const client = {
+      users: {
+        threads: { get: threadsGet },
+        history: { list: jest.fn() },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    await expect(
+      new GmailInboundApi(client, {}).listSentMessagesInThread('thread-1'),
+    ).rejects.toThrow('thread read failed');
   });
 });

@@ -1,4 +1,5 @@
 import type { GmailMessageResource } from '../../services/inboundMessage/inboundGmailMessage';
+import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 export interface InboundGmailApi {
   listHistoryMessageIds(
     id: string,
@@ -7,6 +8,7 @@ export interface InboundGmailApi {
     | { kind: 'historyExpired' }
   >;
   listMessageIdsSince(iso: string): Promise<string[]>;
+  listSentMessagesInThread?(threadId: string): Promise<SentMessage[]>;
   currentHistoryId(): Promise<string>;
   getMessage(id: string): Promise<GmailMessageResource | null>;
   getAttachment?: (messageId: string, attachmentId: string) => Promise<Buffer>;

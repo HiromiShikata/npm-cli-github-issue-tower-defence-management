@@ -1,5 +1,6 @@
 import type { GmailMessageResource } from '../../domain/services/inboundMessage/inboundGmailMessage';
 import type { InboundGmailApi } from '../../domain/usecases/adapter-interfaces/InboundGmailApi';
+import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 export class GmailInboundApi implements InboundGmailApi {
   constructor(
     private readonly client: GmailClient,
@@ -61,6 +62,26 @@ export class GmailInboundApi implements InboundGmailApi {
       pageToken = r.data.nextPageToken ?? undefined;
     } while (pageToken !== undefined);
     return ids;
+  }
+  async listSentMessagesInThread(threadId: string): Promise<SentMessage[]> {
+    const response = await this.client.users.threads.get({
+      userId: 'me',
+      id: threadId,
+      format: 'metadata',
+    });
+    return (response.data.messages ?? []).flatMap((message) => {
+      const internalDate = Number(message.internalDate);
+      return message.labelIds?.includes('SENT') &&
+        typeof message.id === 'string' &&
+        Number.isFinite(internalDate)
+        ? [
+            {
+              sentMessageId: message.id,
+              sentAtIso: new Date(internalDate).toISOString(),
+            },
+          ]
+        : [];
+    });
   }
   async currentHistoryId() {
     if (typeof this.client.users.getProfile !== 'function')
@@ -154,6 +175,19 @@ const isResponseError = (
   typeof error === 'object' && error !== null && 'response' in error;
 type GmailClient = {
   users: {
+    threads: {
+      get(input: { userId: string; id: string; format: string }): Promise<{
+        data: {
+          messages?:
+            | {
+                id?: string | null;
+                internalDate?: string | null;
+                labelIds?: string[] | null;
+              }[]
+            | null;
+        };
+      }>;
+    };
     history: {
       list(input: {
         userId: string;

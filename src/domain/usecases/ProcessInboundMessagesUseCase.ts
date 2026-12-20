@@ -33,6 +33,7 @@ import {
 } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
@@ -94,10 +95,26 @@ export type ProcessInboundMessagesDependencies = {
   issueStatusRepository?: InboundIssueStatusRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
   ownerReplyTask?: { bodyNote: string };
+  sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
 };
 
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
+  if (body.outcome === 'ownerReplyTaskRouted')
+    return [body.issueUrl, body.ownerReplyIssueUrl];
+  if (body.outcome === 'threadMatchedWoken' && body.createdTask) return [];
+  if (
+    body.outcome === 'threadMatchedWoken' ||
+    body.outcome === 'threadMatchedNotWoken' ||
+    body.outcome === 'recordedToDigest' ||
+    body.outcome === 'recorded' ||
+    body.outcome === 'actionOnExistingTask'
+  )
+    return [body.issueUrl];
+  return [];
+};
 
 export class ProcessInboundMessagesUseCase {
   constructor(
@@ -119,12 +136,57 @@ export class ProcessInboundMessagesUseCase {
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
+    const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
       if (await state.isProcessed(messageKey)) continue;
+      const bodyDoneKey = `inbound-body-done:${messageKey}`;
+      if (await this.isRetryMarkerProcessed(bodyDoneKey)) {
+        try {
+          const sentRecordTasks = await this.sentRecordTasksOf(
+            message,
+            input.project,
+          );
+          sentRecordTasksByMessageKey.set(messageKey, sentRecordTasks);
+          const retrySentRecordResult = await this.postSentRecordComments(
+            message,
+            sentRecordTasks,
+            new Set(),
+          );
+          outcomes.push(...retrySentRecordResult.outcomes);
+          if (
+            !retrySentRecordResult.rateLimited &&
+            retrySentRecordResult.failures.length === 0
+          )
+            await state.markProcessed([messageKey]);
+          else {
+            await this.markSentRecordFailureMarkers(
+              messageKey,
+              new Set(),
+              retrySentRecordResult.succeededIssueUrls,
+            );
+            if (retrySentRecordResult.rateLimited)
+              outcomes.push({
+                messageKey,
+                outcome: 'searchRateLimited',
+                reason: retrySentRecordResult.reason,
+                resetAtEpochSeconds: retrySentRecordResult.resetAtEpochSeconds,
+              });
+            else
+              outcomes.push({
+                messageKey,
+                outcome: 'failed',
+                reason: retrySentRecordResult.failures.join('\n'),
+              });
+          }
+        } catch (error) {
+          this.pushFailureOutcome(outcomes, messageKey, error);
+        }
+        continue;
+      }
       const threadAnswer = inboundThreadAnswerOf(
         message,
         input.ownerSenderIds ?? [],
@@ -164,6 +226,7 @@ export class ProcessInboundMessagesUseCase {
         const item = await this.candidatesOf(message, input.project);
         if (item.singleThreadMatchUrl !== null)
           threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
+        sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
         aiItems.push(item.item);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
@@ -193,6 +256,7 @@ export class ProcessInboundMessagesUseCase {
         triageUsages,
         createdBySameMatter,
         threadTaskByMessageKey,
+        sentRecordTasksByMessageKey,
         ownerReplyTaskUrlByThread,
         input.reserveNewTask,
         input.releaseNewTaskReservation,
@@ -207,6 +271,7 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<{
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
+    sentRecordTasks: CandidateTask[];
   }> {
     const terms = candidateSearchTermsOf(message);
     const threadMatched =
@@ -216,11 +281,13 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.conversationId,
           );
+    const sentRecordTasks = await this.sentRecordTasksOf(message, project);
     const match = findSingleThreadMatchedTask(message, threadMatched);
     if (match.kind === 'singleThreadMatch')
       return {
         item: { message, candidates: [match.task] },
         singleThreadMatchUrl: match.task.issueUrl,
+        sentRecordTasks,
       };
     const senderAddressMatches =
       terms.senderAddress === null
@@ -268,6 +335,7 @@ export class ProcessInboundMessagesUseCase {
         candidates,
       },
       singleThreadMatchUrl: null,
+      sentRecordTasks,
     };
   }
 
@@ -282,6 +350,7 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
+    sentRecordTasksByMessageKey: Map<string, CandidateTask[]>,
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
@@ -380,9 +449,45 @@ export class ProcessInboundMessagesUseCase {
           reserveNewTask,
           releaseNewTaskReservation,
         );
-        if (body.outcome !== 'rateLimited')
-          await state.markProcessed([messageKey]);
-        outcomes.push({ messageKey, ...body });
+        if (body.outcome === 'rateLimited') {
+          outcomes.push({ messageKey, ...body });
+          continue;
+        }
+        const commentedIssueUrls = new Set(commentedIssueUrlsOf(body));
+        const sentRecordResult = await this.postSentRecordComments(
+          message,
+          sentRecordTasksByMessageKey.get(messageKey) ?? [],
+          commentedIssueUrls,
+        );
+        if (sentRecordResult.rateLimited) {
+          await this.markSentRecordFailureMarkers(
+            messageKey,
+            commentedIssueUrls,
+            sentRecordResult.succeededIssueUrls,
+          );
+          outcomes.push({ messageKey, ...body }, ...sentRecordResult.outcomes, {
+            messageKey,
+            outcome: 'searchRateLimited',
+            reason: sentRecordResult.reason,
+            resetAtEpochSeconds: sentRecordResult.resetAtEpochSeconds,
+          });
+          continue;
+        }
+        outcomes.push({ messageKey, ...body }, ...sentRecordResult.outcomes);
+        if (sentRecordResult.failures.length > 0) {
+          await this.markSentRecordFailureMarkers(
+            messageKey,
+            commentedIssueUrls,
+            sentRecordResult.succeededIssueUrls,
+          );
+          outcomes.push({
+            messageKey,
+            outcome: 'failed',
+            reason: sentRecordResult.failures.join('\n'),
+          });
+          continue;
+        }
+        await state.markProcessed([messageKey]);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           outcomes.push({
@@ -400,6 +505,139 @@ export class ProcessInboundMessagesUseCase {
         });
       }
     }
+  }
+
+  private pushFailureOutcome(
+    outcomes: InboundMessageOutcome[],
+    messageKey: string,
+    error: unknown,
+  ): void {
+    if (error instanceof InboundSearchRateLimitError)
+      outcomes.push({
+        messageKey,
+        outcome: 'searchRateLimited',
+        reason: error.message,
+        resetAtEpochSeconds: error.resetAtEpochSeconds,
+      });
+    else
+      outcomes.push({
+        messageKey,
+        outcome: 'failed',
+        reason: errorReasonOf(error),
+      });
+  }
+
+  private async sentRecordTasksOf(
+    message: InboundMessage,
+    project: InboundIngestProjectConfig,
+  ): Promise<CandidateTask[]> {
+    if (message.channel !== 'gmail') return [];
+    const conversationId = candidateSearchTermsOf(message).conversationId;
+    if (conversationId === null) return [];
+    const sentMessages =
+      this.dependencies.sentMessagesOfThread === undefined
+        ? []
+        : await this.dependencies.sentMessagesOfThread(conversationId);
+    if (
+      this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages !==
+      undefined
+    )
+      return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
+        project.taskRepository,
+        sentMessages,
+      );
+    return [];
+  }
+
+  private async postSentRecordComments(
+    message: InboundMessage,
+    tasks: CandidateTask[],
+    bodyCommentedIssueUrls: ReadonlySet<string>,
+  ): Promise<{
+    failures: string[];
+    rateLimited: boolean;
+    reason: string;
+    resetAtEpochSeconds: number | null;
+    outcomes: InboundMessageOutcome[];
+    succeededIssueUrls: string[];
+  }> {
+    const messageKey = inboundMessageKeyOf(message);
+    const failures: string[] = [];
+    const outcomes: InboundMessageOutcome[] = [];
+    const succeededIssueUrls: string[] = [];
+    for (const task of tasks) {
+      if (bodyCommentedIssueUrls.has(task.issueUrl)) continue;
+      if (
+        await this.isRetryMarkerProcessed(
+          `inbound-body-commented:${messageKey}:${task.issueUrl}`,
+        )
+      )
+        continue;
+      if (
+        await this.isRetryMarkerProcessed(
+          `inbound-sent-record:${messageKey}:${task.issueUrl}`,
+        )
+      ) {
+        succeededIssueUrls.push(task.issueUrl);
+        continue;
+      }
+      try {
+        await this.dependencies.taskRepository.commentOnTask(
+          task.issueUrl,
+          inboundTaskCommentBodyOf(message),
+        );
+        succeededIssueUrls.push(task.issueUrl);
+        outcomes.push({
+          messageKey,
+          outcome: 'threadMatchedWoken',
+          issueUrl: task.issueUrl,
+          createdTask: false,
+        });
+      } catch (error) {
+        if (error instanceof InboundSearchRateLimitError)
+          return {
+            failures,
+            rateLimited: true,
+            reason: error.message,
+            resetAtEpochSeconds: error.resetAtEpochSeconds,
+            outcomes,
+            succeededIssueUrls,
+          };
+        failures.push(errorReasonOf(error));
+      }
+    }
+    return {
+      failures,
+      rateLimited: false,
+      reason: '',
+      resetAtEpochSeconds: null,
+      outcomes,
+      succeededIssueUrls,
+    };
+  }
+
+  private async markSentRecordFailureMarkers(
+    messageKey: string,
+    bodyCommentedIssueUrls: ReadonlySet<string>,
+    succeededSentRecordIssueUrls: readonly string[],
+  ): Promise<void> {
+    await this.markRetryMarkers([
+      `inbound-body-done:${messageKey}`,
+      ...[...bodyCommentedIssueUrls].map(
+        (issueUrl) => `inbound-body-commented:${messageKey}:${issueUrl}`,
+      ),
+      ...succeededSentRecordIssueUrls.map(
+        (issueUrl) => `inbound-sent-record:${messageKey}:${issueUrl}`,
+      ),
+    ]);
+  }
+
+  private async isRetryMarkerProcessed(key: string): Promise<boolean> {
+    return this.dependencies.processedStateRepository.isProcessed(key);
+  }
+
+  private async markRetryMarkers(keys: string[]): Promise<void> {
+    await this.dependencies.processedStateRepository.markProcessed(keys);
   }
 
   private async settleWithoutJudgement(

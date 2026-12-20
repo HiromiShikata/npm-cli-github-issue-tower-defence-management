@@ -48,6 +48,26 @@ describe('DeferredInboundProcessedStateRepository', () => {
     expect(real.markProcessedCalls).toEqual([['first', 'second', 'third']]);
   });
 
+  it('writes inbound keys immediately and buffers other keys until flush', async () => {
+    const real = new InMemoryInboundProcessedStateRepository();
+    const repository = new DeferredInboundProcessedStateRepository(real);
+
+    await repository.markProcessed(['inbound-immediate', 'buffered']);
+
+    expect(real.markProcessedCalls).toEqual([['inbound-immediate']]);
+    await expect(repository.isProcessed('inbound-immediate')).resolves.toBe(
+      true,
+    );
+    await expect(repository.isProcessed('buffered')).resolves.toBe(true);
+
+    await repository.flush();
+
+    expect(real.markProcessedCalls).toEqual([
+      ['inbound-immediate'],
+      ['buffered'],
+    ]);
+  });
+
   it('keeps buffered keys when the real repository rejects during flush', async () => {
     const real = new InMemoryInboundProcessedStateRepository();
     const failure = new Error('persist failed');

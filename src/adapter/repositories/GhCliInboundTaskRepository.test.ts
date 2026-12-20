@@ -26,6 +26,14 @@ const runnerReturning = (stdout: string, exitCode = 0) => {
   return { runner, runCommand };
 };
 
+const noBodyEditsResponse = {
+  stdout: JSON.stringify({
+    data: { repository: { issue: { userContentEdits: { totalCount: 0 } } } },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('searchTermOf', () => {
   it.each([
     { name: 'plain id is kept', input: 'thread-1', expected: 'thread-1' },
@@ -390,6 +398,846 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
+  it('returns the task with the earliest mention of a sent message id', async () => {
+    const sentMessageId = 'a1b2c3d4e5f60001';
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/1001',
+        title: 'Earlier comment mention',
+        state: 'open',
+        body: 'Body without the sent message id',
+        created_at: '2026-12-18T15:49:55Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/1003',
+        title: 'Later comment mention',
+        state: 'open',
+        body: 'Body without the sent message id',
+        created_at: '2026-12-19T21:41:04Z',
+      },
+    ];
+    const commentsByIssueNumber: Record<string, unknown[]> = {
+      '1001': [
+        {
+          body: `同じスレッドで送信済みのメッセージ ${sentMessageId} を記録した。`,
+          created_at: '2026-12-18T15:49:55Z',
+        },
+      ],
+      '1003': [
+        {
+          body: `後から ${sentMessageId} を引用した。`,
+          created_at: '2026-12-19T21:41:04Z',
+        },
+      ],
+    };
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      const commentsPath = args.find((arg) =>
+        /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
+      );
+      if (commentsPath !== undefined) {
+        return {
+          stdout: JSON.stringify(
+            commentsByIssueNumber[commentsPath.split('/')[4]] ?? [],
+          ),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: searchItems[0].html_url,
+        title: searchItems[0].title,
+      },
+    ]);
+    expect(runCommand.mock.calls[0][1].join(' ')).toContain(
+      `"${sentMessageId}"`,
+    );
+    expect(runCommand.mock.calls[0][1].join(' ')).not.toContain(' in:');
+  });
+
+  it.each([
+    {
+      name: 'uses the earliest open mention when the earliest mention is closed',
+      searchItems: [
+        {
+          html_url: 'https://github.com/example/tasks/issues/101',
+          title: 'Closed owner',
+          state: 'closed',
+          body: 'No sent id in body',
+          created_at: '2026-12-18T15:49:55Z',
+        },
+        {
+          html_url: 'https://github.com/example/tasks/issues/102',
+          title: 'Open later mention',
+          state: 'open',
+          body: 'a1b2c3d4e5f60001',
+          created_at: '2026-12-19T21:41:04Z',
+        },
+      ],
+      commentsByIssueNumber: {
+        '101': [
+          {
+            body: 'a1b2c3d4e5f60001',
+            created_at: '2026-12-18T15:49:55Z',
+          },
+        ],
+        '102': [],
+      },
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          title: 'Open later mention',
+        },
+      ],
+    },
+    {
+      name: 'returns an open earliest owner',
+      searchItems: [
+        {
+          html_url: 'https://github.com/example/tasks/issues/101',
+          title: 'Open owner',
+          state: 'open',
+          body: 'No sent id in body',
+          created_at: '2026-12-18T15:49:55Z',
+        },
+        {
+          html_url: 'https://github.com/example/tasks/issues/102',
+          title: 'Open later mention',
+          state: 'open',
+          body: 'a1b2c3d4e5f60001',
+          created_at: '2026-12-19T21:41:04Z',
+        },
+      ],
+      commentsByIssueNumber: {
+        '101': [
+          {
+            body: 'a1b2c3d4e5f60001',
+            created_at: '2026-12-18T15:49:55Z',
+          },
+        ],
+        '102': [],
+      },
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          title: 'Open owner',
+        },
+      ],
+    },
+  ])('$name', async ({ searchItems, commentsByIssueNumber, expected }) => {
+    const commentsOfIssue: Record<string, unknown[]> = commentsByIssueNumber;
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('graphql'))
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: { issue: { userContentEdits: { totalCount: 0 } } },
+            },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      const commentsPath = args.find((arg) =>
+        /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
+      );
+      return {
+        stdout: JSON.stringify(
+          commentsOfIssue[commentsPath?.split('/')[4] ?? ''] ?? [],
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-18T15:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual(expected);
+  });
+
+  it('returns the earliest open owner for each sent id and excludes a later task quoting both', async () => {
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/101',
+        title: 'Owner A',
+        state: 'open',
+        body: 'No sent id in body',
+        created_at: '2026-12-18T15:49:55Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/102',
+        title: 'Owner B',
+        state: 'open',
+        body: 'No sent id in body',
+        created_at: '2026-12-18T16:02:10Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/103',
+        title: 'Later quote',
+        state: 'open',
+        body: 'No sent ids in body',
+        created_at: '2026-12-19T21:41:04Z',
+      },
+    ];
+    const commentsByIssueNumber: Record<string, unknown[]> = {
+      '101': [{ body: 'a1b2c3d4e5f60001', created_at: '2026-12-18T15:49:55Z' }],
+      '102': [{ body: 'a1b2c3d4e5f60002', created_at: '2026-12-18T16:02:10Z' }],
+      '103': [
+        {
+          body: 'a1b2c3d4e5f60001 a1b2c3d4e5f60002',
+          created_at: '2026-12-19T21:41:04Z',
+        },
+      ],
+    };
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      const commentsPath = args.find((arg) =>
+        /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
+      );
+      return {
+        stdout: JSON.stringify(
+          commentsByIssueNumber[commentsPath?.split('/')[4] ?? ''] ?? [],
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    const result = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      { sentMessageId: 'a1b2c3d4e5f60001', sentAtIso: '2026-12-18T15:00:00Z' },
+      { sentMessageId: 'a1b2c3d4e5f60002', sentAtIso: '2026-12-18T15:00:00Z' },
+    ]);
+
+    expect(result).toEqual(
+      expect.arrayContaining([
+        { issueUrl: searchItems[0].html_url, title: searchItems[0].title },
+        { issueUrl: searchItems[1].html_url, title: searchItems[1].title },
+      ]),
+    );
+    expect(result).toHaveLength(2);
+    expect(result).not.toEqual(
+      expect.arrayContaining([
+        { issueUrl: searchItems[2].html_url, title: searchItems[2].title },
+      ]),
+    );
+  });
+
+  it.each([
+    ['| Gmail のメッセージ | a1b2c3d4e5f60003 |', 'a1b2c3d4e5f60003'],
+    ['| スレッド | a1b2c3d4e5f60004 |', 'a1b2c3d4e5f60004'],
+    ['スレッド ID は `a1b2c3d4e5f60004` です。', 'a1b2c3d4e5f60004'],
+    ['送信済みのメッセージ a1b2c3d4e5f60005', 'a1b2c3d4e5f60005'],
+    ['| Gmail スレッド ID | `a1b2c3d4e5f60006` |', 'a1b2c3d4e5f60006'],
+    ['| Gmail メッセージ ID | `a1b2c3d4e5f60007` |', 'a1b2c3d4e5f60007'],
+    [
+      '| example recipient email | Gmail id a1b2c3d4e5f60008、SENT |',
+      'a1b2c3d4e5f60008',
+    ],
+  ])(
+    'returns an issue for the free-form mention %s',
+    async (commentBody, sentMessageId) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) =>
+        args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({
+                  total_count: 1,
+                  items: [
+                    {
+                      html_url: 'https://github.com/o/r/issues/40',
+                      title: 'Free-form mention',
+                      state: 'open',
+                      body: 'No sent message id in body',
+                      created_at: '2026-12-19T00:00:00Z',
+                    },
+                  ],
+                }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : {
+                stdout: JSON.stringify([
+                  {
+                    body: commentBody,
+                    created_at: '2026-12-19T00:01:00Z',
+                  },
+                ]),
+                stderr: '',
+                exitCode: 0,
+              },
+      );
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioningSentMessages('o/r', [
+          { sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' },
+        ]),
+      ).resolves.toEqual([
+        {
+          issueUrl: 'https://github.com/o/r/issues/40',
+          title: 'Free-form mention',
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: 'excludes an item without a state field',
+      item: {
+        html_url: 'https://github.com/example/tasks/issues/104',
+        title: 'Missing state',
+        body: 'No id in body',
+        created_at: '2026-12-20T00:03:00Z',
+      },
+      expected: [],
+    },
+    {
+      name: 'excludes a closed item',
+      item: {
+        html_url: 'https://github.com/example/tasks/issues/105',
+        title: 'Closed task',
+        state: 'closed',
+        body: 'No id in body',
+        created_at: '2026-12-20T00:03:00Z',
+      },
+      expected: [],
+    },
+  ])('$name', async ({ item, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 1, items: [item] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : {
+              stdout: JSON.stringify([
+                {
+                  body: 'a1b2c3d4e5f60001',
+                  created_at: '2026-12-20T00:03:00Z',
+                },
+              ]),
+              stderr: '',
+              exitCode: 0,
+            },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual(expected);
+  });
+
+  it('returns a body mention created within the window', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({
+                total_count: 1,
+                items: [
+                  {
+                    html_url: 'https://github.com/example/tasks/issues/106',
+                    title: 'Body recorder',
+                    state: 'open',
+                    body: 'a1b2c3d4e5f60001',
+                    created_at: '2026-12-20T00:03:00Z',
+                  },
+                ],
+              }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : args.includes('graphql')
+            ? {
+                stdout: JSON.stringify({
+                  data: {
+                    repository: {
+                      issue: { userContentEdits: { totalCount: 0 } },
+                    },
+                  },
+                }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : { stdout: '[]', stderr: '', exitCode: 0 },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/106',
+        title: 'Body recorder',
+      },
+    ]);
+  });
+
+  type EditNode = { createdAt: string; diff: string };
+  type EditPage = {
+    nodes: EditNode[];
+    hasNextPage: boolean;
+    endCursor: string | null;
+  };
+  const finalEditPage = (nodes: EditNode[]): EditPage => ({
+    nodes,
+    hasNextPage: false,
+    endCursor: null,
+  });
+  const editsGraphqlResponse = (totalCount: number, page: EditPage) => ({
+    stdout: JSON.stringify({
+      data: {
+        repository: {
+          issue: {
+            userContentEdits: {
+              totalCount,
+              pageInfo: {
+                hasNextPage: page.hasNextPage,
+                endCursor: page.endCursor,
+              },
+              nodes: page.nodes,
+            },
+          },
+        },
+      },
+    }),
+    stderr: '',
+    exitCode: 0,
+  });
+  const bodyRecorderSearchResponse = (body: string) => ({
+    stdout: JSON.stringify({
+      total_count: 1,
+      items: [
+        {
+          html_url: 'https://github.com/example/tasks/issues/110',
+          title: 'Body recorder',
+          state: 'open',
+          body,
+          created_at: '2026-12-20T00:03:00Z',
+        },
+      ],
+    }),
+    stderr: '',
+    exitCode: 0,
+  });
+  const snapshotSentId = 'a1b2c3d4e5f60002';
+  const idInBody = `Body mentions ${snapshotSentId}`;
+  const idAbsentFromBody = 'Body without the sent id';
+  const snapshotCases: {
+    name: string;
+    currentBody: string;
+    pages: EditPage[];
+    expectedIssueUrls: string[];
+  }[] = [
+    {
+      name: 'no edits: the id in the body at creation counts',
+      currentBody: idInBody,
+      pages: [finalEditPage([])],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'no edits: a body without the id does not count',
+      currentBody: idAbsentFromBody,
+      pages: [finalEditPage([])],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'one edit: the oldest diff has the id and the current body does not',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'one edit: the oldest diff and the current body both have the id',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'several edits: the oldest diff has the id and newer diffs do not',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'id added by a later edit: the oldest diff lacks it while a newer diff and the current body have it',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'paging: the oldest diff on the second page has the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        {
+          nodes: [
+            {
+              createdAt: '2026-12-20T00:20:00Z',
+              diff: idAbsentFromBody,
+            },
+          ],
+          hasNextPage: true,
+          endCursor: 'cursor-after-newest',
+        },
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'paging: the oldest diff on the second page lacks the id while the first page diff and the current body have it',
+      currentBody: idInBody,
+      pages: [
+        {
+          nodes: [
+            {
+              createdAt: '2026-12-20T00:20:00Z',
+              diff: idInBody,
+            },
+          ],
+          hasNextPage: true,
+          endCursor: 'cursor-after-newest',
+        },
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+  ];
+
+  it.each(snapshotCases)(
+    'decides the body mention by the creation-time body: $name',
+    async ({ currentBody, pages, expectedIssueUrls }) => {
+      let graphqlCallCount = 0;
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.includes('search/issues'))
+          return bodyRecorderSearchResponse(currentBody);
+        if (args[0] === 'api' && args.includes('graphql')) {
+          const page = pages[Math.min(graphqlCallCount, pages.length - 1)];
+          graphqlCallCount += 1;
+          const totalCount = pages.reduce(
+            (sum, editPage) => sum + editPage.nodes.length,
+            0,
+          );
+          return editsGraphqlResponse(totalCount, page);
+        }
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+      const tasks = await new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]);
+      expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
+    },
+  );
+
+  it('rejects when the body edit history runs beyond ten pages of 100', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idAbsentFromBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return editsGraphqlResponse(1000, {
+          nodes: [],
+          hasNextPage: true,
+          endCursor: 'cursor-next',
+        });
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow();
+  });
+
+  it('rejects when the body edit GraphQL call fails instead of skipping the message', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: 'https://github.com/example/tasks/issues/111',
+                title: 'Body recorder',
+                state: 'open',
+                body: 'a1b2c3d4e5f60003',
+                created_at: '2026-12-20T00:03:00Z',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (args[0] === 'api' && args.includes('graphql')) {
+        return { stdout: '', stderr: 'graphql request failed', exitCode: 1 };
+      }
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60003',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow();
+    expect(
+      runCommand.mock.calls.some(([, args]) => args.includes('graphql')),
+    ).toBe(true);
+  });
+
+  it('excludes a later quote when an in-window recorder exists', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({
+                total_count: 2,
+                items: [
+                  {
+                    html_url: 'https://github.com/example/tasks/issues/107',
+                    title: 'In-window recorder',
+                    state: 'open',
+                    body: 'No id in body',
+                    created_at: '2026-12-20T00:03:00Z',
+                  },
+                  {
+                    html_url: 'https://github.com/example/tasks/issues/108',
+                    title: 'Later quote',
+                    state: 'open',
+                    body: 'No id in body',
+                    created_at: '2026-12-20T03:00:00Z',
+                  },
+                ],
+              }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : {
+              stdout: JSON.stringify(
+                args.includes('/107/')
+                  ? [
+                      {
+                        body: 'a1b2c3d4e5f60001',
+                        created_at: '2026-12-20T00:03:00Z',
+                      },
+                    ]
+                  : [
+                      {
+                        body: 'a1b2c3d4e5f60001',
+                        created_at: '2026-12-20T03:00:00Z',
+                      },
+                    ],
+              ),
+              stderr: '',
+              exitCode: 0,
+            },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/107',
+        title: 'In-window recorder',
+      },
+    ]);
+  });
+
+  it('returns no sent-record matches and runs no command for empty sent ids', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('o/r', []),
+    ).resolves.toEqual([]);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('keeps body-line conversation search separate from sent-record search', async () => {
+    const conversationId = 'a1b2c3d4e5f60002';
+    const searchItems = [
+      {
+        html_url: 'https://github.com/o/r/issues/1002',
+        title: 'Body conversation record',
+        body: `Conversation id: ${conversationId}`,
+      },
+      {
+        html_url: 'https://github.com/o/r/issues/1001',
+        title: 'Comment sent record',
+        body: 'Body without the conversation record table',
+      },
+    ];
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({
+                total_count: searchItems.length,
+                items: searchItems,
+              }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '[]', stderr: '', exitCode: 0 },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksRecordingConversation('o/r', conversationId),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/1002',
+        title: 'Body conversation record',
+        summary: `Conversation id: ${conversationId}`,
+      },
+    ]);
+    expect(runCommand.mock.calls[0][1]).toEqual(
+      expect.arrayContaining([
+        `q=repo:o/r is:issue is:open "${conversationId}" in:body`,
+      ]),
+    );
+  });
+
   it('returns an exact conversation record line from the recent REST list but not near matches', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => ({
       stdout: args.includes('search/issues')
@@ -669,13 +1517,15 @@ describe('GhCliInboundTaskRepository search failures', () => {
     const recentRateLimitStderr =
       'gh wrapper: GitHub REST core quota has 0 left; refusing until 2026-12-19T16:00:00Z. Wait until then.';
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({ total_count: 0, items: [] }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -692,13 +1542,15 @@ describe('GhCliInboundTaskRepository search failures', () => {
 
   it('throws a plain error for a non-rate-limit REST recent-list failure', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('search/issues')
-        ? {
-            stdout: JSON.stringify({ total_count: 0, items: [] }),
-            stderr: '',
-            exitCode: 0,
-          }
-        : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -866,5 +1718,161 @@ describe('GhCliInboundTaskRepository search failures', () => {
       ),
     );
     expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GhCliInboundTaskRepository sent-record comment lookup failures', () => {
+  const assigneeLogin = 'hs-test-login';
+  const sentMessageId = 'a1b2c3d4e5f60001';
+  const searchItems = [
+    {
+      html_url: 'https://github.com/example/tasks/issues/1001',
+      title: 'Recorder',
+      state: 'open',
+      body: 'Body without the sent message id',
+      created_at: '2026-12-18T15:49:55Z',
+    },
+  ];
+
+  const runnerWithCommentLookup = (lookup: {
+    stderr: string;
+    exitCode: number;
+  }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
+      if (args.includes('rate_limit'))
+        return { stdout: '1765767600\n', stderr: '', exitCode: 0 };
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 1, items: searchItems }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (
+        args.some((arg) =>
+          /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
+        )
+      )
+        return { stdout: '', stderr: lookup.stderr, exitCode: lookup.exitCode };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    return { runCommand, spawnInteractive: () => undefined };
+  };
+
+  it.each([
+    {
+      name: 'a plain comment lookup failure',
+      stderr: 'gh: Not Found (HTTP 404)\n',
+      rateLimited: false,
+    },
+    {
+      name: 'a comment lookup rate limit',
+      stderr: 'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n',
+      rateLimited: true,
+    },
+  ])(
+    'fails the sent-record search for $name without returning partial owners',
+    async ({ stderr, rateLimited }) => {
+      const error = await new GhCliInboundTaskRepository(
+        runnerWithCommentLookup({ stderr, exitCode: 1 }),
+        assigneeLogin,
+      )
+        .searchOpenTasksMentioningSentMessages('example/tasks', [
+          { sentMessageId, sentAtIso: '2026-12-18T15:46:46Z' },
+        ])
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect(error instanceof InboundSearchRateLimitError).toBe(rateLimited);
+      expect(error instanceof Error ? error.message : '').toContain(
+        stderr.trim(),
+      );
+    },
+  );
+});
+
+describe('GhCliInboundTaskRepository sent-record search batching', () => {
+  it('sends one open-task search per batch of five sent ids instead of one per id', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('graphql')
+        ? noBodyEditsResponse
+        : args.includes('search/issues')
+          ? {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '[]', stderr: '', exitCode: 0 },
+    );
+    const sentMessages = Array.from({ length: 31 }, (_, index) => ({
+      sentMessageId: `a1b2c3d4e5f6${String(index).padStart(4, '0')}`,
+      sentAtIso: '2026-12-18T15:46:46Z',
+    }));
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+    ).resolves.toEqual([]);
+
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(7);
+    expect(searchCalls[0][1].join(' ')).toContain(' is:open ');
+    expect(searchCalls[0][1].join(' ')).toContain(' OR ');
+  });
+});
+
+describe('GhCliInboundTaskRepository sent-record search paging', () => {
+  const openItem = (index: number) => ({
+    html_url: `https://github.com/example/tasks/issues/${index}`,
+    title: `Task ${index}`,
+    state: 'open',
+    body: null,
+    created_at: '2026-12-18T15:49:55Z',
+  });
+  const sentMessages = [
+    { sentMessageId: 'a1b2c3d4e5f60001', sentAtIso: '2026-12-18T15:46:46Z' },
+  ];
+  const pagedRunner = (pageSize: (page: number) => number) =>
+    jest.fn(async (_program: string, args: string[]) => {
+      if (!args.includes('search/issues'))
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      const pageArg = args.find((arg) => arg.startsWith('page='));
+      const page = pageArg === undefined ? 1 : Number(pageArg.slice(5));
+      const items = Array.from({ length: pageSize(page) }, (_, index) =>
+        openItem(page * 1000 + index),
+      );
+      return {
+        stdout: JSON.stringify({ total_count: 1000, items }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+  it('reads the next page while a page is full and stops at a short page', async () => {
+    const runCommand = pagedRunner((page) => (page === 1 ? 100 : 3));
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+    ).resolves.toEqual([]);
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(2);
+    expect(searchCalls[1][1]).toContain('page=2');
+  });
+
+  it('fails instead of dropping results when the search exceeds the page limit', async () => {
+    const runCommand = pagedRunner(() => 100);
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+    ).rejects.toThrow('more than 1000 results');
   });
 });
