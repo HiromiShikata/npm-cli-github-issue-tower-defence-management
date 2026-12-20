@@ -191,23 +191,26 @@ describe('gmailMessageToInboundMessage', () => {
       labels: ['INBOX'],
       expected: false,
     },
-  ])('$name without a group header and without a lookup', async ({ labels, expected }) => {
-    const hasSentMessageWithRfcMessageId = jest.fn();
-    const message = await gmailMessageToInboundMessageChecked(
-      {
-        id: 'non-group',
-        threadId: 'thread-non-group',
-        internalDate: '1734048000000',
-        labelIds: labels,
-        payload: { headers: [{ name: 'From', value: 'sender@example.com' }] },
-      },
-      'mailbox@example.com',
-      hasSentMessageWithRfcMessageId,
-    );
+  ])(
+    '$name without a group header and without a lookup',
+    async ({ labels, expected }) => {
+      const hasSentMessageWithRfcMessageId = jest.fn();
+      const message = await gmailMessageToInboundMessageChecked(
+        {
+          id: 'non-group',
+          threadId: 'thread-non-group',
+          internalDate: '1734048000000',
+          labelIds: labels,
+          payload: { headers: [{ name: 'From', value: 'sender@example.com' }] },
+        },
+        'mailbox@example.com',
+        hasSentMessageWithRfcMessageId,
+      );
 
-    expect(message.isSentByMailbox).toBe(expected);
-    expect(hasSentMessageWithRfcMessageId).not.toHaveBeenCalled();
-  });
+      expect(message.isSentByMailbox).toBe(expected);
+      expect(hasSentMessageWithRfcMessageId).not.toHaveBeenCalled();
+    },
+  );
 
   it('propagates a Message-ID lookup rejection unchanged', async () => {
     const error = new Error('sent message lookup failed');

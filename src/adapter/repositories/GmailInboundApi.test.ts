@@ -340,31 +340,29 @@ describe('GmailInboundApi', () => {
     });
   });
 
-  it.each([
-    '<a OR b@x>',
-    '<a(b@x>',
-    '<a"b@x>',
-    '<>',
-  ])('rejects an unsafe Message-ID without calling Gmail: %s', async (rfcMessageId) => {
-    const messagesList = jest.fn();
-    const client = {
-      users: {
-        threads: { get: jest.fn() },
-        history: { list: jest.fn() },
-        messages: { list: messagesList, get: jest.fn(), modify: jest.fn() },
-        getProfile: jest.fn(),
-        labels: { list: jest.fn(), create: jest.fn() },
-        watch: jest.fn(),
-      },
-    };
+  it.each(['<a OR b@x>', '<a(b@x>', '<a"b@x>', '<>'])(
+    'rejects an unsafe Message-ID without calling Gmail: %s',
+    async (rfcMessageId) => {
+      const messagesList = jest.fn();
+      const client = {
+        users: {
+          threads: { get: jest.fn() },
+          history: { list: jest.fn() },
+          messages: { list: messagesList, get: jest.fn(), modify: jest.fn() },
+          getProfile: jest.fn(),
+          labels: { list: jest.fn(), create: jest.fn() },
+          watch: jest.fn(),
+        },
+      };
 
-    await expect(
-      new GmailInboundApi(client, {}).listSentMessageIdsByRfcMessageId(
-        rfcMessageId,
-      ),
-    ).resolves.toEqual([]);
-    expect(messagesList).not.toHaveBeenCalled();
-  });
+      await expect(
+        new GmailInboundApi(client, {}).listSentMessageIdsByRfcMessageId(
+          rfcMessageId,
+        ),
+      ).resolves.toEqual([]);
+      expect(messagesList).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('GmailInboundApi sent-message lookup failure', () => {
