@@ -1,7 +1,5 @@
 import { gmailMessageToInboundMessage } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
-import { inboundMessageSkipReason } from './inboundMessageSkip';
-import { inboundThreadAnswerOf } from './inboundThreadAnswer';
 
 describe('gmailMessageToInboundMessage', () => {
   const sentByMailboxCases = [
