@@ -249,7 +249,7 @@ describe('console write pre-reads use the App read-token path', () => {
     },
   ])(
     'reads the issue for $name through getIssueByUrlForWritePreRead',
-    async ({ arrange, writeMethod }) => {
+    async ({ arrange }) => {
       const repository = mock<WritePreReadIssueRepository>();
       repository.getIssueByUrl.mockResolvedValue(issue);
       repository.getIssueByUrlForWritePreRead.mockResolvedValue(issue);
@@ -331,18 +331,17 @@ describe('console write pre-reads use the App read-token path', () => {
         isPr: true,
       });
       const queuedItems: RateLimitQueuedWrite[] = [];
-      const queuedRepository = wrapWithRateLimitWriteQueue({
-        target: repository,
-        methodNames: [methodName],
-        tokenKey: issueUrl,
-        queue: queueFor(queuedItems),
-        now: () => new Date('2026-12-20T00:00:00.000Z'),
-        log: () => undefined,
-      });
+      const queuedRepository: WritePreReadIssueRepository =
+        wrapWithRateLimitWriteQueue({
+          target: repository,
+          methodNames: [methodName],
+          tokenKey: issueUrl,
+          queue: queueFor(queuedItems),
+          now: () => new Date('2026-12-20T00:00:00.000Z'),
+          log: () => undefined,
+        });
 
-      const response = await run(
-        queuedRepository as WritePreReadIssueRepository,
-      );
+      const response = await run(queuedRepository);
 
       expect(response).toMatchObject({
         statusCode: 200,

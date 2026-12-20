@@ -111,6 +111,12 @@ type WritePreReadIssueRepository = IssueRepository & {
   getIssueByUrlForWritePreRead: (url: string) => Promise<Issue | null>;
 };
 
+const isWritePreReadIssueRepository = (
+  repository: IssueRepository,
+): repository is WritePreReadIssueRepository =>
+  'getIssueByUrlForWritePreRead' in repository &&
+  typeof repository.getIssueByUrlForWritePreRead === 'function';
+
 type ProjectsV2ReadCase = RoutedReadCase & {
   resolvedAppTokenShapes: AppTokenShape[];
 };
@@ -349,7 +355,10 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
         const rotatingRepository = createReadOnlyTokenRotatingIssueRepository(
           repositories,
           writeRepository,
-        ) as WritePreReadIssueRepository;
+        );
+        if (!isWritePreReadIssueRepository(rotatingRepository)) {
+          throw new Error('Expected a write pre-read issue repository');
+        }
 
         await expect(
           rotatingRepository.getIssueByUrlForWritePreRead(
@@ -379,7 +388,10 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
       const rotatingRepository = createReadOnlyTokenRotatingIssueRepository(
         [readRepository],
         writeRepository,
-      ) as WritePreReadIssueRepository;
+      );
+      if (!isWritePreReadIssueRepository(rotatingRepository)) {
+        throw new Error('Expected a write pre-read issue repository');
+      }
 
       await expect(
         rotatingRepository.getIssueByUrlForWritePreRead(
