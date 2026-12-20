@@ -1502,6 +1502,11 @@ describe('consoleOperationApi', () => {
             url: 'https://github.com/o/r/issues/1',
             labels: [],
           });
+          issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+            ...issue,
+            url: 'https://github.com/o/r/issues/1',
+            labels: [],
+          });
         }
         const response = await handleReview(context, {
           pjcode: 'acme',
@@ -2117,6 +2122,12 @@ describe('consoleOperationApi', () => {
         itemId: 'PVTI_row5_review',
         status: 'Done',
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/9',
+        itemId: 'PVTI_row5_review',
+        status: 'Done',
+      });
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'close',
@@ -2131,6 +2142,12 @@ describe('consoleOperationApi', () => {
 
     it('updateStatusByName treats a review close with a linked issue as success without writing the Status when the live Status already equals Awaiting workspace, and still closes the pull request, comments and records done', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/9',
+        itemId: 'PVTI_review_already_target',
+        status: 'Awaiting workspace',
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/9',
         itemId: 'PVTI_review_already_target',
@@ -2159,6 +2176,14 @@ describe('consoleOperationApi', () => {
 
     it('marks a pull request unnecessary by closing it, labelling the item chore and moving it to Awaiting workspace', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/7',
+        org: 'o',
+        repo: 'r',
+        number: 7,
+        labels: ['bug'],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/7',
         org: 'o',
@@ -2231,6 +2256,14 @@ describe('consoleOperationApi', () => {
         number: 7,
         labels: [],
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/HiromiShikata/r/issues/7',
+        org: 'HiromiShikata',
+        repo: 'r',
+        number: 7,
+        labels: [],
+      });
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'unnecessary',
@@ -2261,6 +2294,14 @@ describe('consoleOperationApi', () => {
 
     it('tells the linked issue that the unnecessary pull request must not be created again', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/9',
+        org: 'o',
+        repo: 'r',
+        number: 9,
+        labels: ['bug'],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/9',
         org: 'o',
@@ -2305,6 +2346,14 @@ describe('consoleOperationApi', () => {
 
     it('keeps the chore label once when the unnecessary item already carries it', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/8',
+        org: 'o',
+        repo: 'r',
+        number: 8,
+        labels: ['chore'],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/8',
         org: 'o',
@@ -15397,6 +15446,12 @@ describe('consoleOperationApi', () => {
         deadLetter: () => undefined,
       };
       issueRepository.getIssueByUrl.mockResolvedValue(issueToRename);
+      issueRepository.getIssueByUrlForWritePreRead.mockImplementation(
+        async (url) => {
+          await issueRepository.getIssueByUrl(url);
+          return issueToRename;
+        },
+      );
       issueRepository.updateIssueTitle.mockRejectedValue(
         new GitHubRateLimitError('rate limited', '2026-09-05T15:20:00.000Z'),
       );
@@ -15426,6 +15481,12 @@ describe('consoleOperationApi', () => {
         title: 'Old title',
       };
       issueRepository.getIssueByUrl.mockResolvedValue(issueToRename);
+      issueRepository.getIssueByUrlForWritePreRead.mockImplementation(
+        async (url) => {
+          await issueRepository.getIssueByUrl(url);
+          return issueToRename;
+        },
+      );
       issueRepository.updateIssueTitle.mockResolvedValue(undefined);
       const response = await handleIssueRename(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
@@ -15444,6 +15505,7 @@ describe('consoleOperationApi', () => {
 
     it('returns 404 when the issue is not found', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue(null);
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(null);
       const response = await handleIssueRename(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
         newTitle: 'New title',
@@ -15471,6 +15533,11 @@ describe('consoleOperationApi', () => {
         url: 'https://github.com/o/r/issues/42',
         title: 'Old title',
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/42',
+        title: 'Old title',
+      });
       issueRepository.updateIssueTitle.mockRejectedValue(
         new Error('API failure'),
       );
@@ -15494,6 +15561,12 @@ describe('consoleOperationApi', () => {
         body: 'Old body',
       };
       issueRepository.getIssueByUrl.mockResolvedValue(issueToUpdate);
+      issueRepository.getIssueByUrlForWritePreRead.mockImplementation(
+        async (url) => {
+          await issueRepository.getIssueByUrl(url);
+          return issueToUpdate;
+        },
+      );
       issueRepository.updateIssueBody.mockResolvedValue(undefined);
       const response = await handleIssueBodyUpdate(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
@@ -15511,6 +15584,7 @@ describe('consoleOperationApi', () => {
 
     it('returns 404 when the issue is not found', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue(null);
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(null);
       const response = await handleIssueBodyUpdate(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
         body: '- [x] New body',
@@ -15534,6 +15608,10 @@ describe('consoleOperationApi', () => {
 
     it('propagates an error from updateIssueBody (resulting in 502 from webServer)', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/42',
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/42',
       });
@@ -16076,6 +16154,13 @@ describe('consoleOperationApi', () => {
         repo: 'r',
         number: 1,
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/1',
+        org: 'o',
+        repo: 'r',
+        number: 1,
+      });
       issueRepository.createNewIssue.mockResolvedValue(42);
       issueRepository.setDependedIssueUrl.mockResolvedValue(undefined);
       attachmentUpload.mockClear();
@@ -16336,6 +16421,11 @@ describe('consoleOperationApi', () => {
         },
       ]);
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/1',
+        labels: [],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/1',
         labels: [],

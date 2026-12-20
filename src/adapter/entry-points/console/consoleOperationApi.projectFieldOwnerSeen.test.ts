@@ -166,6 +166,9 @@ describe('console project-field owner-seen values', () => {
     async (testCase) => {
       const repository = mock<IssueRepository>();
       repository.getIssueByUrl.mockResolvedValue(testCase.cachedIssue);
+      repository.getIssueByUrlForWritePreRead.mockResolvedValue(
+        testCase.cachedIssue,
+      );
       repository.getProjectItemById.mockResolvedValue({
         itemId: 'PVTI_item',
         projectId: project.id,
@@ -255,6 +258,9 @@ describe('console project-field owner-seen values', () => {
   it('replays an unchanged queued project write and skips a changed one with a comment', async () => {
     const repository = mock<IssueRepository>();
     repository.getIssueByUrl.mockResolvedValue(
+      issueWith({ agentOptionId: 'agent-before' }),
+    );
+    repository.getIssueByUrlForWritePreRead.mockResolvedValue(
       issueWith({ agentOptionId: 'agent-before' }),
     );
     repository.getProjectItemById.mockResolvedValue({

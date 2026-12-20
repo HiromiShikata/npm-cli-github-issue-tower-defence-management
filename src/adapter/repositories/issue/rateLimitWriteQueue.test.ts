@@ -248,7 +248,7 @@ describe('wrapWithRateLimitWriteQueue', () => {
 
 describe('legacy rate-limit write queue entries', () => {
   it('loads expectedStatusName as ownerSeen.status for legacy entries', () => {
-    const directory = mkdtempSync(tmpdir());
+    const directory = mkdtempSync(join(tmpdir(), 'rate-limit-queue-'));
     try {
       const filePath = join(directory, 'queue.json');
       writeFileSync(
@@ -271,7 +271,7 @@ describe('createFileRateLimitWriteQueue', () => {
   let directory: string;
 
   beforeEach(() => {
-    directory = mkdtempSync(tmpdir());
+    directory = mkdtempSync(join(tmpdir(), 'rate-limit-queue-'));
   });
 
   afterEach(() => {
