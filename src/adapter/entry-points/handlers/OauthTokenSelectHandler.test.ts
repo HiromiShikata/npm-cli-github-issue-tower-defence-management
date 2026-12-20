@@ -196,6 +196,31 @@ describe('OauthTokenSelectHandler', () => {
     );
   });
 
+  it('keeps excluding a token below the default seven-day free-ratio threshold', () => {
+    writeTokenList([{ name: 'warning', token: 'fake-warning' }]);
+    writeCacheWithHeaders('fake-warning', {
+      'anthropic-ratelimit-unified-status': 'allowed',
+      'anthropic-ratelimit-unified-5h-status': 'allowed',
+      'anthropic-ratelimit-unified-5h-reset': String(NOW + HOUR),
+      'anthropic-ratelimit-unified-5h-utilization': '0.1',
+      'anthropic-ratelimit-unified-7d-status': 'allowed_warning',
+      'anthropic-ratelimit-unified-7d-reset': String(NOW + 7 * DAY),
+      'anthropic-ratelimit-unified-7d-utilization': '0.97',
+    });
+
+    const output = new OauthTokenSelectHandler().handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      logsDirectory,
+      nowEpochSeconds: NOW,
+    });
+
+    expect(output.selectedToken).toBeNull();
+    expect(output.diagnostics.join('\n')).toContain(
+      'No eligible token passed the rate-limit filter.',
+    );
+  });
+
   it('returns a diagnostic when no token list path is resolvable', () => {
     const handler = new OauthTokenSelectHandler();
     const output = handler.handle({

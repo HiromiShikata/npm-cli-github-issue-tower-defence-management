@@ -4,6 +4,58 @@ import * as path from 'path';
 import { hashToken } from '../proxy/RateLimitCache';
 import { OauthTokenSelectForTriage } from './OauthTokenSelectForTriage';
 
+const NOW = 1_800_000_000;
+const HOUR = 3600;
+const DAY = 86400;
+
+const writeCache = (
+  cacheDirectory: string,
+  token: string,
+  input: {
+    fiveHourUtilization?: number;
+    sevenDayUtilization?: number;
+    unifiedStatus?: string;
+    fiveHourStatus?: string;
+    sevenDayStatus?: string;
+    subscriptionDisabledEpoch?: number;
+    authFailureBlockedUntilEpoch?: number;
+    fableRejected?: boolean;
+  } = {},
+): void => {
+  const payload = {
+    ts: NOW,
+    headers: {
+      'anthropic-ratelimit-unified-status': input.unifiedStatus ?? 'allowed',
+      'anthropic-ratelimit-unified-5h-status':
+        input.fiveHourStatus ?? 'allowed',
+      'anthropic-ratelimit-unified-5h-reset': String(NOW + 5 * HOUR),
+      'anthropic-ratelimit-unified-5h-utilization': String(
+        input.fiveHourUtilization ?? 0.1,
+      ),
+      'anthropic-ratelimit-unified-7d-status':
+        input.sevenDayStatus ?? 'allowed',
+      'anthropic-ratelimit-unified-7d-reset': String(NOW + 7 * DAY),
+      'anthropic-ratelimit-unified-7d-utilization': String(
+        input.sevenDayUtilization ?? 0.1,
+      ),
+    },
+    modelWeeklyLimits: input.fableRejected
+      ? { seven_day_fable: { rejected: true, resetsAt: NOW + DAY } }
+      : {},
+    ...(input.subscriptionDisabledEpoch === undefined
+      ? {}
+      : { subscriptionDisabledEpoch: input.subscriptionDisabledEpoch }),
+    ...(input.authFailureBlockedUntilEpoch === undefined
+      ? {}
+      : { authFailureBlockedUntilEpoch: input.authFailureBlockedUntilEpoch }),
+  };
+  fs.mkdirSync(cacheDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(cacheDirectory, `${hashToken(token)}.json`),
+    JSON.stringify(payload),
+  );
+};
+
 describe('OauthTokenSelectForTriage', () => {
   let temporaryDirectory: string;
   beforeEach(() => {
@@ -87,6 +139,131 @@ describe('OauthTokenSelectForTriage', () => {
       logsDirectory,
     ).selectToken();
     expect(selected).toBe(activeToken);
+  });
+
+  it('returns an allowed_warning token below the seven-day ratio threshold', () => {
+    const token = 'TEST-TOKEN-LOW-7D-FREE';
+    const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
+    const cacheDirectory = path.join(temporaryDirectory, 'cache');
+    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'low-7d', token }]));
+    process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
+    writeCache(cacheDirectory, token, {
+      sevenDayUtilization: 0.97,
+      sevenDayStatus: 'allowed_warning',
+    });
+
+    expect(
+      new OauthTokenSelectForTriage(tokenListPath, () => NOW).selectToken(),
+    ).toBe(token);
+  });
+
+  it('returns a token below the five-hour ratio threshold', () => {
+    const token = 'TEST-TOKEN-LOW-5H-FREE';
+    const tokenListPath = path.join(temporaryDirectory, 'tokens.json');
+    const cacheDirectory = path.join(temporaryDirectory, 'cache');
+    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'low-5h', token }]));
+    process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
+    writeCache(cacheDirectory, token, { fiveHourUtilization: 0.7 });
+
+    expect(
+      new OauthTokenSelectForTriage(tokenListPath, () => NOW).selectToken(),
+    ).toBe(token);
+  });
+
+  it.each([
+    {
+      name: 'subscription-disabled',
+      cache: { subscriptionDisabledEpoch: NOW + HOUR },
+    },
+    { name: 'unified-rejected', cache: { unifiedStatus: 'rejected' } },
+    { name: 'five-hour-rejected', cache: { fiveHourStatus: 'rejected' } },
+    { name: 'fable-rejected', cache: { fableRejected: true } },
+    {
+      name: 'auth-blocked',
+      cache: { authFailureBlockedUntilEpoch: NOW + HOUR },
+    },
+  ])('$name is never selected', ({ name, cache }) => {
+    const excludedToken = `TEST-TOKEN-${name}`;
+    const activeToken = `TEST-TOKEN-${name}-ACTIVE`;
+    const tokenListPath = path.join(temporaryDirectory, `${name}.json`);
+    const cacheDirectory = path.join(temporaryDirectory, `${name}-cache`);
+    fs.writeFileSync(
+      tokenListPath,
+      JSON.stringify([
+        { name: 'excluded', token: excludedToken },
+        { name: 'active', token: activeToken },
+      ]),
+    );
+    process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
+    writeCache(cacheDirectory, excludedToken, cache);
+    writeCache(cacheDirectory, activeToken);
+
+    expect(
+      new OauthTokenSelectForTriage(tokenListPath, () => NOW).selectToken(),
+    ).toBe(activeToken);
+  });
+
+  it('selects the greatest five-hour free ratio, then the greatest seven-day free ratio', () => {
+    const tokenListPath = path.join(temporaryDirectory, 'ranking.json');
+    const cacheDirectory = path.join(temporaryDirectory, 'ranking-cache');
+    const tokens = [
+      { name: 'highest-7d-tiebreak', token: 'TEST-TOKEN-HIGHEST-7D' },
+      { name: 'highest-5h', token: 'TEST-TOKEN-HIGHEST-5H' },
+      { name: 'hard-excluded', token: 'TEST-TOKEN-HARD-EXCLUDED' },
+      { name: 'lower-5h', token: 'TEST-TOKEN-LOWER-5H' },
+    ];
+    fs.writeFileSync(tokenListPath, JSON.stringify(tokens));
+    process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
+    writeCache(cacheDirectory, tokens[0].token, {
+      fiveHourUtilization: 0.1,
+      sevenDayUtilization: 0.1,
+    });
+    writeCache(cacheDirectory, tokens[1].token, {
+      fiveHourUtilization: 0.1,
+      sevenDayUtilization: 0.2,
+    });
+    writeCache(cacheDirectory, tokens[2].token, {
+      fiveHourUtilization: 0,
+      sevenDayUtilization: 0,
+      fiveHourStatus: 'rejected',
+    });
+    writeCache(cacheDirectory, tokens[3].token, {
+      fiveHourUtilization: 0.4,
+      sevenDayUtilization: 0.1,
+    });
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0.999999);
+    try {
+      expect(
+        new OauthTokenSelectForTriage(tokenListPath, () => NOW).selectToken(),
+      ).toBe(tokens[0].token);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it.each([
+    {
+      name: 'subscription-disabled',
+      cache: { subscriptionDisabledEpoch: NOW + HOUR },
+    },
+    { name: 'unified-rejected', cache: { unifiedStatus: 'rejected' } },
+    { name: 'five-hour-rejected', cache: { fiveHourStatus: 'rejected' } },
+    { name: 'fable-rejected', cache: { fableRejected: true } },
+    {
+      name: 'auth-blocked',
+      cache: { authFailureBlockedUntilEpoch: NOW + HOUR },
+    },
+  ])('throws when every token is $name', ({ name, cache }) => {
+    const tokenListPath = path.join(temporaryDirectory, `${name}-excluded.json`);
+    const cacheDirectory = path.join(temporaryDirectory, `${name}-excluded-cache`);
+    const token = `TEST-TOKEN-ALL-${name.toUpperCase()}`;
+    fs.writeFileSync(tokenListPath, JSON.stringify([{ name: 'excluded', token }]));
+    process.env.TDPM_RATELIMIT_CACHE_DIR = cacheDirectory;
+    writeCache(cacheDirectory, token, cache);
+
+    expect(() =>
+      new OauthTokenSelectForTriage(tokenListPath, () => NOW).selectToken(),
+    ).toThrow('no usable OAuth token for inbound triage');
   });
 
   it.each([
