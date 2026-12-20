@@ -1220,10 +1220,7 @@ describe('rejected console access token logging', () => {
     intervalMs: number;
     now: () => number;
     maxEntries: number;
-  }) =>
-    createConsoleRejectionLogLimiter(
-      input as Parameters<typeof createConsoleRejectionLogLimiter>[0],
-    );
+  }) => createConsoleRejectionLogLimiter(input);
 
   it('rate-limits identical rejection keys for one interval', () => {
     let now = 1000;
