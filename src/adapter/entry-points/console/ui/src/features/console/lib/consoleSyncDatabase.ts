@@ -37,9 +37,17 @@ export const deleteLegacyConsoleDatabase = (
 export const openConsoleSyncDatabase = async (
   factory: IDBFactory = indexedDB,
 ): Promise<IDBDatabase> => {
-  if (typeof factory.deleteDatabase === 'function')
-    await deleteLegacyConsoleDatabase(factory);
+  if (typeof factory.deleteDatabase === 'function') {
+    try {
+      await deleteLegacyConsoleDatabase(factory);
+    } catch (error) {
+      if (!(error instanceof ConsoleSyncDatabaseBlockedError)) {
+        console.error('Legacy console database deletion failed', error);
+      }
+    }
+  }
   return new Promise((resolve, reject) => {
+    let blocked = false;
     const request = factory.open(
       CONSOLE_SYNC_DATABASE_NAME,
       CONSOLE_SYNC_DATABASE_VERSION,
@@ -64,11 +72,19 @@ export const openConsoleSyncDatabase = async (
         db.createObjectStore('outbox', { keyPath: 'actionId' });
     };
     request.onsuccess = () => {
-      request.result.onversionchange = () => request.result.close();
-      resolve(request.result);
+      const database = request.result;
+      database.onversionchange = () => database.close();
+      if (blocked) {
+        database.close();
+        return;
+      }
+      resolve(database);
     };
     request.onerror = () =>
       reject(request.error ?? new Error('Console sync database open failed'));
-    request.onblocked = () => reject(new ConsoleSyncDatabaseBlockedError());
+    request.onblocked = () => {
+      blocked = true;
+      reject(new ConsoleSyncDatabaseBlockedError());
+    };
   });
 };

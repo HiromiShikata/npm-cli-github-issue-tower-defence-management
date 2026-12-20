@@ -4,7 +4,9 @@ export type ConsoleListSchedulerState = {
   error?: Error;
   isOffline?: boolean;
 };
+
 type Snapshot = { revision: number; tabs: Record<string, unknown[]> };
+
 export const createConsoleListScheduler = (input: {
   pjcode: string;
   fetchList: (
@@ -17,46 +19,70 @@ export const createConsoleListScheduler = (input: {
   requestTimeoutMs?: number;
 }) => {
   let pjcode = input.pjcode;
-  let controller: AbortController | null = null;
+  let activeController: AbortController | null = null;
   let inFlight = false;
   let queued = false;
+  let stopped = true;
   let timer: ReturnType<typeof setInterval> | null = null;
-  let stopped = false;
+  let onlineHandler: (() => void) | null = null;
+  let visibilityHandler: (() => void) | null = null;
+  let generation = 0;
   const state: ConsoleListSchedulerState = { lists: {} };
-  const emit = () => input.onState?.({ ...state, lists: { ...state.lists } });
-  const run = async () => {
+  const emit = (): void =>
+    input.onState?.({ ...state, lists: { ...state.lists } });
+  const run = async (): Promise<void> => {
     if (inFlight) {
       queued = true;
       return;
     }
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     inFlight = true;
-    controller = new AbortController();
-    const current = pjcode;
+    const requestGeneration = generation;
+    const controller = new AbortController();
+    activeController = controller;
+    const timeoutMs = input.requestTimeoutMs ?? 30000;
     const timeout = setTimeout(() => {
-      controller?.abort();
-      state.error = new Error('Console list request timed out');
-      state.isOffline = true;
-      emit();
-    }, input.requestTimeoutMs ?? 30000);
+      controller.abort();
+      if (requestGeneration === generation) {
+        state.error = new Error('Console list request timed out');
+        state.isOffline = true;
+        emit();
+      }
+    }, timeoutMs);
     try {
-      const snapshot = (await input.fetchList(current, {
-        signal: controller.signal,
-      })) as Snapshot;
+      const request = input.fetchList(pjcode, { signal: controller.signal });
+      void request.catch((error: unknown) => {
+        if (requestGeneration === generation) {
+          state.error =
+            error instanceof Error ? error : new Error(String(error));
+          state.isOffline = true;
+          emit();
+        }
+      });
+      const snapshot = (await Promise.race([
+        request,
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error('Console list request timed out')),
+            timeoutMs,
+          ),
+        ),
+      ])) as Snapshot;
+      if (requestGeneration !== generation) return;
       state.lists = snapshot.tabs;
       state.revision = snapshot.revision;
       await input.saveLists(snapshot);
       state.error = undefined;
       state.isOffline = false;
     } catch (error) {
-      state.error = error instanceof Error ? error : new Error(String(error));
-      state.isOffline = true;
-      emit();
+      if (requestGeneration === generation) {
+        state.error = error instanceof Error ? error : new Error(String(error));
+        state.isOffline = true;
+      }
     } finally {
       clearTimeout(timeout);
       inFlight = false;
-      controller = null;
-      emit();
+      if (activeController === controller) activeController = null;
+      if (requestGeneration === generation) emit();
       if (queued && !stopped) {
         queued = false;
         void run();
@@ -70,35 +96,47 @@ export const createConsoleListScheduler = (input: {
     state.lists = cached.tabs;
     state.revision = cached.revision;
     emit();
-    Object.defineProperty(cached, 'lists', {
-      value: state.lists,
-      enumerable: false,
-    });
-    return cached;
+    return Object.assign(cached, { lists: state.lists });
   };
-  const start = () => {
+  const start = (): void => {
+    if (!stopped) return;
     stopped = false;
     void load();
-    const trigger = () => void run();
-    window.addEventListener('online', trigger);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') trigger();
-    });
-    timer = setInterval(trigger, 60000);
+    onlineHandler = () => void run();
+    visibilityHandler = () => {
+      if (document.visibilityState === 'visible') void run();
+    };
+    window.addEventListener('online', onlineHandler);
+    document.addEventListener('visibilitychange', visibilityHandler);
+    timer = setInterval(() => void run(), 60000);
   };
-  const switchProject = (next: string) => {
-    if (controller === null) void run();
-    controller?.abort();
+  const switchProject = (next: string): void => {
+    if (next === pjcode) return;
+    if (!inFlight) void run();
+    generation++;
+    activeController?.abort();
+    inFlight = false;
+    queued = false;
     pjcode = next;
+    void load();
+    if (!stopped) void run();
   };
   return {
     load,
     start,
     switchProject,
-    stop: () => {
+    stop: (): void => {
       stopped = true;
-      controller?.abort();
-      if (timer) clearInterval(timer);
+      generation++;
+      activeController?.abort();
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      if (onlineHandler !== null)
+        window.removeEventListener('online', onlineHandler);
+      if (visibilityHandler !== null)
+        document.removeEventListener('visibilitychange', visibilityHandler);
+      onlineHandler = null;
+      visibilityHandler = null;
     },
   };
 };
