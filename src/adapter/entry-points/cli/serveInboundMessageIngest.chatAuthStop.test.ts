@@ -60,7 +60,7 @@ const writeConfig = (): string => {
             },
           },
           chat: {
-            mailboxUserName: 'users/placeholder-owner',
+            mailboxUserName: 'users/placeholder-mailbox',
             subscriptionName: 'subscriptions/placeholder-chat',
             targetResource: '//chat.googleapis.com/spaces/-',
             eventType: 'google.workspace.chat.message.v1.created',
@@ -134,10 +134,23 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
         outputTokens: 1,
       }));
       const recordAnswer = jest.fn(async () => undefined);
+      let answerRecorded = false;
+      recordAnswer.mockImplementation(async () => {
+        answerRecorded = true;
+      });
+      const terminationError = Object.assign(
+        new Error('placeholder termination sentinel'),
+        { response: { status: 401 } },
+      );
       const logWriter = { write: jest.fn() };
       const factory: ServeInboundMessageAdapterFactory = async () => ({
         pushSubscription: {
-          pull: async (name) => (name.endsWith('/chat') ? [chatDelivery] : []),
+          pull: async (name) => {
+            if (name.endsWith('/chat'))
+              return answerRecorded ? [] : [chatDelivery];
+            if (answerRecorded) throw terminationError;
+            return [];
+          },
           acknowledge: jest.fn(async () => undefined),
         },
         gmailApi: {
@@ -208,12 +221,12 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
           {
             configFilePath: writeConfig(),
             projectCode: 'placeholder',
-            dryRun: true,
+            dryRun: false,
           },
           { runCommand: jest.fn(), spawnInteractive: jest.fn() },
           factory,
         ),
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow('placeholder termination sentinel');
 
       expect(chatClient.spaces.get).toHaveBeenCalledTimes(1);
       expect(triage).toHaveBeenCalledTimes(1);
