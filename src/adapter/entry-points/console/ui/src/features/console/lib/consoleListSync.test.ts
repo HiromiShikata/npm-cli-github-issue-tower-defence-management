@@ -50,31 +50,39 @@ describe('console list sync', () => {
       trigger: 'sixty second interval',
       dispatch: () => jest.advanceTimersByTime(60_000),
     },
-  ])('starts one delta request for the $trigger', async ({ dispatch }) => {
-    const requests: Array<() => void> = [];
-    const fetchList = jest.fn(
-      () =>
-        new Promise<
-          typeof listResponse extends (...args: never[]) => infer T ? T : never
-        >((resolve) => requests.push(() => resolve(listResponse(5)))),
-    );
-    const scheduler = createConsoleListScheduler({
-      pjcode: 'acme',
-      fetchList,
-      loadCachedLists: jest.fn(async () => listResponse(4)),
-      saveLists: jest.fn(),
-    });
-    scheduler.start();
-    await Promise.resolve();
-    fetchList.mockClear();
+  ])(
+    'starts one delta request for the $trigger',
+    async ({ trigger, dispatch }) => {
+      if (trigger === 'visible event') {
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          value: 'visible',
+        });
+      }
+      const requests: Array<() => void> = [];
+      const fetchList = jest.fn(
+        () =>
+          new Promise<
+            typeof listResponse extends (...args: never[]) => infer T ? T : never
+          >((resolve) => requests.push(() => resolve(listResponse(5)))),
+      );
+      const scheduler = createConsoleListScheduler({
+        pjcode: 'acme',
+        fetchList,
+        loadCachedLists: jest.fn(async () => listResponse(4)),
+        saveLists: jest.fn(),
+      });
+      scheduler.start();
+      await Promise.resolve();
+      fetchList.mockClear();
 
-    dispatch();
-    dispatch();
+      dispatch();
 
-    expect(fetchList).toHaveBeenCalledTimes(1);
-    requests[0]?.();
-    await Promise.resolve();
-  });
+      expect(fetchList).toHaveBeenCalledTimes(1);
+      requests[0]?.();
+      await Promise.resolve();
+    },
+  );
 
   it('coalesces triggers while a request is in flight into one follow-up pass', async () => {
     let resolveRequest: (value: ReturnType<typeof listResponse>) => void = () =>
@@ -93,6 +101,10 @@ describe('console list sync', () => {
     });
     scheduler.start();
     await Promise.resolve();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
     window.dispatchEvent(new Event('online'));
     document.dispatchEvent(new Event('visibilitychange'));
     jest.advanceTimersByTime(60_000);
@@ -234,6 +246,35 @@ describe('console list sync', () => {
     jest.advanceTimersByTime(60_000);
     await Promise.resolve();
     expect(fetchList).not.toHaveBeenCalled();
+  });
+
+  it('removes the exact online and visibilitychange listeners on stop', async () => {
+    const windowAdd = jest.spyOn(window, 'addEventListener');
+    const documentAdd = jest.spyOn(document, 'addEventListener');
+    const windowRemove = jest.spyOn(window, 'removeEventListener');
+    const documentRemove = jest.spyOn(document, 'removeEventListener');
+    const scheduler = createConsoleListScheduler({
+      pjcode: 'acme',
+      fetchList: jest.fn(async () => listResponse(5)),
+      loadCachedLists: jest.fn(async () => listResponse(4)),
+      saveLists: jest.fn(),
+    });
+
+    scheduler.start();
+    await Promise.resolve();
+    scheduler.stop();
+
+    const onlineHandler = windowAdd.mock.calls.find(
+      ([eventName]) => eventName === 'online',
+    )?.[1];
+    const visibilityHandler = documentAdd.mock.calls.find(
+      ([eventName]) => eventName === 'visibilitychange',
+    )?.[1];
+    expect(windowRemove).toHaveBeenCalledWith('online', onlineHandler);
+    expect(documentRemove).toHaveBeenCalledWith(
+      'visibilitychange',
+      visibilityHandler,
+    );
   });
 
   it('leaves cached lists visible after a request times out', async () => {

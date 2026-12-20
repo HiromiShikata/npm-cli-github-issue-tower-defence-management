@@ -343,13 +343,16 @@ describe('console offline-first sync routes', () => {
   );
 
   it('does not expose the source directory in a malformed-source 500 response', async () => {
-    fs.writeFileSync(path.join(dataDirectory, 'acme/prs/list.json'), '{');
+    const malformedSourcePath = path.join(dataDirectory, 'acme/prs/list.json');
+    fs.writeFileSync(malformedSourcePath, '{');
     const response = await requestServer(
       server,
       `/projects/acme/lists?k=${accessToken}`,
     );
     expect(response.statusCode).toBe(500);
-    expect(response.body.toString('utf8')).not.toContain(dataDirectory);
+    const responseBody = response.body.toString('utf8');
+    expect(responseBody).not.toContain(dataDirectory);
+    expect(responseBody).not.toContain(malformedSourcePath);
   });
 
   it('revalidates the exact representation with a strong ETag and 304', async () => {

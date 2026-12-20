@@ -103,6 +103,7 @@ describe('service worker range requests', () => {
     const mockFetch = jest.fn(async () => {
       throw new TypeError('network unavailable');
     });
+    const cacheMatch = jest.fn(async () => new UndiciResponse('cached'));
     const context = vm.createContext({
       self: {
         location: { origin: 'http://localhost' },
@@ -116,9 +117,9 @@ describe('service worker range requests', () => {
       },
       caches: {
         open: jest.fn(async () => ({
-          match: jest.fn(async () => new UndiciResponse('cached')),
+          match: cacheMatch,
         })),
-        match: jest.fn(async () => new UndiciResponse('cached')),
+        match: cacheMatch,
       },
       fetch: mockFetch,
       URL,
@@ -146,5 +147,6 @@ describe('service worker range requests', () => {
       'network unavailable',
     );
     expect(mockFetch).toHaveBeenCalled();
+    expect(cacheMatch).not.toHaveBeenCalled();
   });
 });
