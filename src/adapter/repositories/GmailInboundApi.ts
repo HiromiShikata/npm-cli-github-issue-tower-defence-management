@@ -62,6 +62,18 @@ export class GmailInboundApi implements InboundGmailApi {
     } while (pageToken !== undefined);
     return ids;
   }
+  async listSentMessageIdsInThread(threadId: string): Promise<string[]> {
+    const response = await this.client.users.threads.get({
+      userId: 'me',
+      id: threadId,
+      format: 'minimal',
+    });
+    return (response.data.messages ?? []).flatMap((message) =>
+      message.labelIds?.includes('SENT') && typeof message.id === 'string'
+        ? [message.id]
+        : [],
+    );
+  }
   async currentHistoryId() {
     if (typeof this.client.users.getProfile !== 'function')
       throw new Error('Gmail client does not support getProfile');
@@ -154,6 +166,14 @@ const isResponseError = (
   typeof error === 'object' && error !== null && 'response' in error;
 type GmailClient = {
   users: {
+    threads: {
+      get(input: { userId: string; id: string; format: string }): Promise<{
+        data: {
+          messages?:
+            { id?: string | null; labelIds?: string[] | null }[] | null;
+        };
+      }>;
+    };
     history: {
       list(input: {
         userId: string;

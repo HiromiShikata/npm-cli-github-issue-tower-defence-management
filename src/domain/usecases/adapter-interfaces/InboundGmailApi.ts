@@ -7,6 +7,7 @@ export interface InboundGmailApi {
     | { kind: 'historyExpired' }
   >;
   listMessageIdsSince(iso: string): Promise<string[]>;
+  listSentMessageIdsInThread?(threadId: string): Promise<string[]>;
   currentHistoryId(): Promise<string>;
   getMessage(id: string): Promise<GmailMessageResource | null>;
   getAttachment?: (messageId: string, attachmentId: string) => Promise<Buffer>;

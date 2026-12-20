@@ -9,7 +9,11 @@ export interface InboundTaskRepository {
     taskRepository: string,
     conversationId: string,
   ): Promise<CandidateTask[]>;
-  searchOpenTasksWithSentRecordInConversation(
+  searchOpenTasksMentioningSentMessages?(
+    taskRepository: string,
+    sentMessageIds: string[],
+  ): Promise<CandidateTask[]>;
+  searchOpenTasksWithSentRecordInConversation?(
     taskRepository: string,
     conversationId: string,
   ): Promise<CandidateTask[]>;
