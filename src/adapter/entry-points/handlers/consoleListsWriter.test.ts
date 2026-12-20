@@ -246,6 +246,35 @@ describe('writeConsoleLists', () => {
     expect(detailRevision()).toBe(1);
   });
 
+  it('writes warmed related pull request urls to the task sync detail', () => {
+    const taskUrl = 'https://github.com/demo/repo/issues/1';
+    const pullRequestUrl = 'https://github.com/demo/repo/pull/508';
+    const syncPath = path.join(outDir, 'demo', 'sync.json');
+
+    writeConsoleLists({
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [makeIssue({ status: 'Awaiting Owner', url: taskUrl })],
+      generatedAt: '2026-06-14T07:22:33Z',
+      relatedOpenPullRequestUrlsByIssueUrl: {
+        [taskUrl]: [pullRequestUrl],
+      },
+    });
+
+    const raw: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+    const details: unknown = isRecord(raw) ? raw.details : undefined;
+    const detail = isUnknownArray(details)
+      ? details.find(
+          (candidate) => isRecord(candidate) && candidate.url === taskUrl,
+        )
+      : undefined;
+    expect(
+      isRecord(detail) ? detail.relatedOpenPullRequestUrls : undefined,
+    ).toEqual([pullRequestUrl]);
+  });
+
   it('resets to a revision newer than the previous one when sync.json is deleted', () => {
     const base = {
       consoleDataOutputDir: outDir,

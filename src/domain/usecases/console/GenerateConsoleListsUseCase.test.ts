@@ -632,6 +632,78 @@ describe('GenerateConsoleListsUseCase', () => {
       const projected = result.prs.items.find((item) => item.url === issue.url);
       expect(projected?.relatedOpenPullRequestUrls).toEqual([]);
     });
+
+    it.each([
+      {
+        name: 'adds a warmed pull request when no pull request is derived',
+        build: () => {
+          const issue = awaitingOwnerIssue();
+          return {
+            issues: [issue],
+            taskUrl: issue.url,
+            relatedOpenPullRequestUrlsByIssueUrl: {
+              [issue.url]: ['https://github.com/demo/repo/pull/505'],
+            },
+            expected: ['https://github.com/demo/repo/pull/505'],
+          };
+        },
+      },
+      {
+        name: 'keeps a derived pull request only once when it is also warmed',
+        build: () => {
+          const issue = awaitingOwnerIssue();
+          const pullRequest = makeIssue({
+            isPr: true,
+            url: 'https://github.com/demo/repo/pull/506',
+            closingIssueReferenceUrls: [issue.url],
+          });
+          return {
+            issues: [issue, pullRequest],
+            taskUrl: issue.url,
+            relatedOpenPullRequestUrlsByIssueUrl: {
+              [issue.url]: [pullRequest.url],
+            },
+            expected: [pullRequest.url],
+          };
+        },
+      },
+      {
+        name: 'ignores a warmed pull request for a task outside the issue set',
+        build: () => {
+          const issue = awaitingOwnerIssue();
+          return {
+            issues: [issue],
+            taskUrl: 'https://github.com/demo/repo/issues/999',
+            relatedOpenPullRequestUrlsByIssueUrl: {
+              'https://github.com/demo/repo/issues/999': [
+                'https://github.com/demo/repo/pull/507',
+              ],
+            },
+            expected: [],
+          };
+        },
+      },
+    ])('$name', ({ build }) => {
+      const input = build();
+      const result = usecase.run({
+        project: projectWithStory,
+        issues: input.issues,
+        pjcode: 'demo',
+        assigneeLogin: ASSIGNEE,
+        generatedAt,
+        workflowBlockerStoryName: 'regular / WORKFLOW BLOCKER',
+        urlOfStoryView: null,
+        now: NOW,
+        relatedOpenPullRequestUrlsByIssueUrl:
+          input.relatedOpenPullRequestUrlsByIssueUrl,
+      });
+      const projected = result.prs.items.find(
+        (item) => item.url === input.taskUrl,
+      );
+      expect(projected?.relatedOpenPullRequestUrls ?? []).toEqual(
+        input.expected,
+      );
+    });
   });
 
   describe('project without a story field', () => {
