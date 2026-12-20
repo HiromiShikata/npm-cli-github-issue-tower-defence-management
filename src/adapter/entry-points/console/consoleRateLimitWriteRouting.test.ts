@@ -475,12 +475,22 @@ describe('a known-null owner-seen status is still compared', () => {
   it('skips a queued status seen as null when the item now has a status', async () => {
     const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
     const guard = createLiveIssueReplayGuardTyped({
-      readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ status: 'In Progress' })),
+      readLiveIssue: jest
+        .fn()
+        .mockResolvedValue(liveIssue({ status: 'In Progress' })),
       resolveTarget: () => ({ createCommentByUrl }),
       log: () => undefined,
     });
 
-    await expect(guard(queuedWrite({ method: 'updateStatus', ownerSeen: { status: null }, args: ['Done'] }))).resolves.toBe(false);
+    await expect(
+      guard(
+        queuedWrite({
+          method: 'updateStatus',
+          ownerSeen: { status: null },
+          args: ['Done'],
+        }),
+      ),
+    ).resolves.toBe(false);
     expect(createCommentByUrl).toHaveBeenCalledTimes(1);
   });
 });
