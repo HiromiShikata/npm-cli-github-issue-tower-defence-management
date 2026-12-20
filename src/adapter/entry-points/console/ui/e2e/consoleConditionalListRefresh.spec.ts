@@ -25,44 +25,49 @@ test.afterAll(async () => {
   fs.rmSync(dataDirectory, { recursive: true, force: true });
 });
 
-test('a 60 second refresh of an unchanged list revalidates with 304 and transfers no body', async ({
+test('a 60 second refresh of an unchanged list asks for a delta and receives an empty one', async ({
   page,
 }) => {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Network.enable');
-  const listRequestIds: string[] = [];
-  const wireStatusByRequestId = new Map<string, number>();
-  cdp.on('Network.requestWillBeSent', (event) => {
-    if (/\/projects\/dev\/todo-by-human\/list\.json/.test(event.request.url)) {
-      listRequestIds.push(event.requestId);
+  const listResponses: { url: string; status: number; body: string }[] = [];
+  page.on('response', async (response) => {
+    if (!/\/projects\/dev\/lists(\?|$)/.test(response.url())) {
+      return;
     }
-  });
-  cdp.on('Network.responseReceivedExtraInfo', (event) => {
-    wireStatusByRequestId.set(event.requestId, event.statusCode);
-  });
-  const readListWireStatuses = (): number[] =>
-    listRequestIds.flatMap((requestId) => {
-      const wireStatus = wireStatusByRequestId.get(requestId);
-      return wireStatus === undefined ? [] : [wireStatus];
+    const body = await response.text().catch(() => '');
+    listResponses.push({
+      url: response.url(),
+      status: response.status(),
+      body,
     });
+  });
+  const readModes = (): string[] =>
+    listResponses.map(
+      (entry) =>
+        (JSON.parse(entry.body || '{}') as { mode?: string }).mode ?? '',
+    );
 
   await page.clock.install();
   await page.goto(environment.url);
-  await expect.poll(() => readListWireStatuses().length).toBeGreaterThan(0);
-  const wireStatuses = readListWireStatuses();
-  expect(wireStatuses[0]).toBe(200);
-  const firstLoadCount = wireStatuses.length;
+  await expect.poll(() => listResponses.length).toBeGreaterThan(0);
+  expect(listResponses[0].status).toBe(200);
+  expect(readModes()[0]).toBe('full');
+  const firstLoadCount = listResponses.length;
 
   await expect
     .poll(
       async () => {
         await page.clock.runFor(REFRESH_INTERVAL_MS + 1_000);
-        return readListWireStatuses().length;
+        return listResponses.length;
       },
       { timeout: 30_000, intervals: [500] },
     )
     .toBeGreaterThan(firstLoadCount);
 
-  const refreshStatuses = readListWireStatuses().slice(firstLoadCount);
-  expect(refreshStatuses.every((status) => status === 304)).toBe(true);
+  const refresh = listResponses[firstLoadCount];
+  expect(refresh.url).toContain('since=');
+  expect(refresh.status).toBe(200);
+  expect(readModes()[firstLoadCount]).toBe('delta');
+  expect(
+    (JSON.parse(refresh.body) as { tabs: Record<string, unknown> }).tabs,
+  ).toEqual({});
 });

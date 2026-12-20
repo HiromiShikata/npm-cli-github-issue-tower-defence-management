@@ -13,6 +13,8 @@ const commentBody = `${videoUrl}\n\n${imageUrl}\n\nSee ${sentenceUrl}`;
 const fixture = path.join(__dirname, 'fixtures', 'csp-sample.webm');
 let harness: ConsoleE2eHarness;
 
+test.use({ serviceWorkers: 'block' });
+
 test.beforeAll(async () => {
   harness = await startConsoleE2eHarness({
     getIssueOrPullRequestComments: async () => [
