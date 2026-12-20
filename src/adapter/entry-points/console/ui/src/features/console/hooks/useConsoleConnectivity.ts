@@ -125,7 +125,6 @@ export const useConsoleConnectivity = (options: {
       return false;
     }
     if (!mountedRef.current) return false;
-    if (isBrowserOffline()) return true;
     if (!isOnlineRef.current) {
       markOnline();
       onOnlineRef.current();
