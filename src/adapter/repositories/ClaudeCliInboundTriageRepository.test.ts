@@ -242,12 +242,38 @@ describe('parseClaudeCliJsonOutput', () => {
 });
 
 describe('ClaudeCliInboundTriageRepository error detail', () => {
-  it.each([
-    { name: 'Error cause', cause: new Error('selection failed') },
-    { name: 'non-Error cause', cause: 'selection failed' },
-  ])(
+  const errorDetailCases: Array<{
+    name: string;
+    cause: unknown;
+    expectedMessage: string;
+    tokenLike?: string;
+  }> = [
+    {
+      name: 'Error cause',
+      cause: new Error('selection failed'),
+      expectedMessage:
+        'inbound triage OAuth token could not be selected: selection failed',
+    },
+    {
+      name: 'non-Error cause',
+      cause: 'selection failed',
+      expectedMessage:
+        'inbound triage OAuth token could not be selected: unknown cause',
+    },
+    {
+      name: 'Error cause with a token-like message',
+      cause: new Error(
+        'failed to read DISTINCTIVE-SECRET-TOKEN-VALUE-0123456789',
+      ),
+      expectedMessage:
+        'inbound triage OAuth token could not be selected: failed to read [redacted]',
+      tokenLike: 'DISTINCTIVE-SECRET-TOKEN-VALUE-0123456789',
+    },
+  ];
+
+  it.each(errorDetailCases)(
     'preserves the $name message without exposing a token',
-    async ({ cause }) => {
+    async ({ cause, expectedMessage, tokenLike }) => {
       const tokenProvider: InboundTriageOauthTokenProvider = {
         selectToken: () => {
           throw cause;
@@ -257,14 +283,9 @@ describe('ClaudeCliInboundTriageRepository error detail', () => {
         runnerReturning({ stdout: '', stderr: '', exitCode: 0 }).runner,
         tokenProvider,
       ).runTriage({ model: 'm', prompt: 'p' });
-      const expectedCause =
-        cause instanceof Error ? cause.message : 'unknown cause';
 
-      await expect(attempt).rejects.toThrow(
-        new Error(
-          `inbound triage OAuth token could not be selected: ${expectedCause}`,
-        ),
-      );
+      await expect(attempt).rejects.toThrow(expectedMessage);
+      if (tokenLike) await expect(attempt).rejects.not.toThrow(tokenLike);
     },
   );
 
