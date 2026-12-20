@@ -489,6 +489,15 @@ export const resendQueuedRateLimitWrites = async (params: {
     params.queue,
     completedRateLimitWriteIds,
   );
+  const originalList = params.queue.list.bind(params.queue);
+  const removeLocally = (id: string): void => {
+    params.queue.remove(id);
+    locallyRemovedIds.add(id);
+    if (originalList().some((item) => item.id === id)) {
+      params.queue.list = () =>
+        originalList().filter((item) => !locallyRemovedIds.has(item.id));
+    }
+  };
   const queueItems = params.queue.list();
   for (const item of queueItems) {
     if (locallyRemovedIds.has(item.id)) continue;
@@ -502,8 +511,7 @@ export const resendQueuedRateLimitWrites = async (params: {
         ))
     ) {
       try {
-        params.queue.remove(item.id);
-        locallyRemovedIds.add(item.id);
+        removeLocally(item.id);
         sent += 1;
       } catch (error) {
         failed += 1;
@@ -553,8 +561,7 @@ export const resendQueuedRateLimitWrites = async (params: {
         break;
       }
       if (!shouldSend) {
-        params.queue.remove(item.id);
-        locallyRemovedIds.add(item.id);
+        removeLocally(item.id);
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} skipped`,
         );
@@ -575,8 +582,7 @@ export const resendQueuedRateLimitWrites = async (params: {
             completedAt: params.now().toISOString(),
           };
           params.queue.update(completedItem);
-          params.queue.remove(item.id);
-          locallyRemovedIds.add(item.id);
+          removeLocally(item.id);
           sent += 1;
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} success`,
@@ -624,8 +630,7 @@ export const resendQueuedRateLimitWrites = async (params: {
         completedAt: params.now().toISOString(),
       };
       params.queue.update(completedItem);
-      params.queue.remove(item.id);
-      locallyRemovedIds.add(item.id);
+      removeLocally(item.id);
       sent += 1;
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} success`,
