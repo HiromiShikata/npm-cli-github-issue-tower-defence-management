@@ -1022,6 +1022,31 @@ const writeStatusForDecision = async (
   }
 };
 
+const ownerSeenForProjectField = async (
+  issueRepository: IssueRepository,
+  issueUrl: string,
+  field:
+    | 'story'
+    | 'nextActionDate'
+    | 'nextActionHour'
+    | 'agentOptionId'
+    | 'dependedIssueUrls',
+): Promise<{
+  story?: string | null;
+  nextActionDate?: string | null;
+  nextActionHour?: number | null;
+  agentOptionId?: string | null;
+  dependedIssueUrls?: string[] | null;
+}> => {
+  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  if (field === 'nextActionDate') {
+    return {
+      nextActionDate: issue?.nextActionDate?.toISOString().slice(0, 10) ?? null,
+    };
+  }
+  return { [field]: issue?.[field] ?? null };
+};
+
 type StatusWriteOutcome =
   | { kind: 'failed'; response: ConsoleOperationResponse }
   | { kind: 'applied' }
@@ -1870,12 +1895,20 @@ const handleTriageImpl = async (
     if (project.story === null) {
       return badRequest('project does not have a story field');
     }
+    const storyField = project.story;
     const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'story',
+    );
     try {
-      await issueRepo.updateStory(
-        { ...project, story: project.story },
-        projectItemReference(issueUrl, projectItemId),
-        storyOptionId,
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateStory(
+          { ...project, story: storyField },
+          projectItemReference(issueUrl, projectItemId),
+          storyOptionId,
+        ),
       );
     } catch (error) {
       if (
@@ -1889,6 +1922,7 @@ const handleTriageImpl = async (
       if (freshProject === null || freshProject.story === null) {
         throw error;
       }
+      const freshStoryField = freshProject.story;
       const staleName = project.story.stories.find(
         (s) => s.id === storyOptionId,
       )?.name;
@@ -1897,10 +1931,12 @@ const handleTriageImpl = async (
           ? storyOptionId
           : (freshProject.story.stories.find((s) => s.name === staleName)?.id ??
             storyOptionId);
-      await issueRepo.updateStory(
-        { ...freshProject, story: freshProject.story },
-        projectItemReference(issueUrl, projectItemId),
-        freshOptionId,
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateStory(
+          { ...freshProject, story: freshStoryField },
+          projectItemReference(issueUrl, projectItemId),
+          freshOptionId,
+        ),
       );
       context.updateProjectCacheEntry?.(pjcode, freshProject);
     }
@@ -1939,10 +1975,16 @@ const handleTriageImpl = async (
     if (project.agent === null) {
       return badRequest('project does not have an agent field');
     }
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'agentOptionId',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .setIssueAgentField(issueUrl, project, agentOptionId);
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.setIssueAgentField(issueUrl, project, agentOptionId),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -1982,6 +2024,7 @@ const handleTriageImpl = async (
     if (project.nextActionHour === null) {
       return badRequest('project does not have a nextActionHour field');
     }
+    const nextActionHourField = project.nextActionHour;
     const hoursToAdd =
       action === 'snooze_1hour' ? 1 : action === 'snooze_3hours' ? 3 : 6;
     const now = Date.now();
@@ -1989,21 +2032,35 @@ const handleTriageImpl = async (
     const crossesMidnight = rawHour >= 24;
     const targetHour = rawHour % 24;
     const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeenHour = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionHour',
+    );
     try {
-      await issueRepo.updateNextActionHour(
-        { ...project, nextActionHour: project.nextActionHour },
-        projectItemReference(issueUrl, projectItemId),
-        targetHour,
+      await runWithOwnerSeen(ownerSeenHour, () =>
+        issueRepo.updateNextActionHour(
+          { ...project, nextActionHour: nextActionHourField },
+          projectItemReference(issueUrl, projectItemId),
+          targetHour,
+        ),
       );
       if (crossesMidnight) {
         const tomorrow = new Date(now);
         tomorrow.setUTCHours(0, 0, 0, 0);
         tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-        await issueRepo.updateNextActionDate(
+        const ownerSeenDate = await ownerSeenForProjectField(
+          issueRepo,
           issueUrl,
-          project,
-          tomorrow,
-          projectItemId,
+          'nextActionDate',
+        );
+        await runWithOwnerSeen(ownerSeenDate, () =>
+          issueRepo.updateNextActionDate(
+            issueUrl,
+            project,
+            tomorrow,
+            projectItemId,
+          ),
         );
       }
     } catch (error) {
@@ -2055,10 +2112,21 @@ const handleTriageImpl = async (
               ? 5
               : 7;
     const target = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionDate',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionDate(issueUrl, project, target, projectItemId);
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionDate(
+          issueUrl,
+          project,
+          target,
+          projectItemId,
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -2083,10 +2151,21 @@ const handleTriageImpl = async (
     ).getUTCDate();
     const targetDay = Math.min(sourceDay, lastDayOfTargetMonth);
     const target = new Date(Date.UTC(targetYear, targetMonth, targetDay));
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionDate',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionDate(issueUrl, project, target, projectItemId);
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionDate(
+          issueUrl,
+          project,
+          target,
+          projectItemId,
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -2106,15 +2185,22 @@ const handleTriageImpl = async (
     if (project.nextActionDate === null) {
       return badRequest('project does not have a nextActionDate field');
     }
+    const nextActionDateField = project.nextActionDate;
     if (nextActionDate === '') {
+      const issueRepo = context.resolveIssueRepository(issueUrl);
+      const ownerSeen = await ownerSeenForProjectField(
+        issueRepo,
+        issueUrl,
+        'nextActionDate',
+      );
       try {
-        await context
-          .resolveIssueRepository(issueUrl)
-          .clearProjectField(
+        await runWithOwnerSeen(ownerSeen, () =>
+          issueRepo.clearProjectField(
             project,
-            project.nextActionDate.fieldId,
+            nextActionDateField.fieldId,
             projectItemReference(issueUrl, projectItemId),
-          );
+          ),
+        );
       } catch (error) {
         if (!(error instanceof StaleProjectItemError)) throw error;
         return badRequest(
@@ -2142,10 +2228,21 @@ const handleTriageImpl = async (
         'nextActionDate must be a valid YYYY-MM-DD date for set_next_action_date',
       );
     }
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionDate',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionDate(issueUrl, project, target, projectItemId);
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionDate(
+          issueUrl,
+          project,
+          target,
+          projectItemId,
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -2165,15 +2262,22 @@ const handleTriageImpl = async (
     if (project.nextActionHour === null) {
       return badRequest('project does not have a nextActionHour field');
     }
+    const nextActionHourField = project.nextActionHour;
     if (nextActionHour === null) {
+      const issueRepo = context.resolveIssueRepository(issueUrl);
+      const ownerSeen = await ownerSeenForProjectField(
+        issueRepo,
+        issueUrl,
+        'nextActionHour',
+      );
       try {
-        await context
-          .resolveIssueRepository(issueUrl)
-          .clearProjectField(
+        await runWithOwnerSeen(ownerSeen, () =>
+          issueRepo.clearProjectField(
             project,
-            project.nextActionHour.fieldId,
+            nextActionHourField.fieldId,
             projectItemReference(issueUrl, projectItemId),
-          );
+          ),
+        );
       } catch (error) {
         if (!(error instanceof StaleProjectItemError)) throw error;
         return badRequest(
@@ -2197,14 +2301,20 @@ const handleTriageImpl = async (
         'nextActionHour must be an integer from 0 to 23 for set_next_action_hour',
       );
     }
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionHour',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionHour(
-          { ...project, nextActionHour: project.nextActionHour },
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionHour(
+          { ...project, nextActionHour: nextActionHourField },
           projectItemReference(issueUrl, projectItemId),
           nextActionHour,
-        );
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -4347,14 +4457,20 @@ export const handleSetDependedIssueUrl = async (
     if (linkFailure !== null) {
       return linkFailure;
     }
+    const issueRepository = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepository,
+      issueUrl,
+      'dependedIssueUrls',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .replaceDependedIssueUrlField(
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepository.replaceDependedIssueUrlField(
           project,
           projectItemReference(issueUrl, projectItemId),
           dependedIssueUrl === '' ? null : dependedIssueUrl,
-        );
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -4381,9 +4497,15 @@ export const handleSetDependedIssueUrl = async (
       return linkFailure;
     }
   }
-  await context
-    .resolveIssueRepository(issueUrl)
-    .setDependedIssueUrl(issueUrl, project, dependedIssueUrl);
+  const issueRepository = context.resolveIssueRepository(issueUrl);
+  const ownerSeen = await ownerSeenForProjectField(
+    issueRepository,
+    issueUrl,
+    'dependedIssueUrls',
+  );
+  await runWithOwnerSeen(ownerSeen, () =>
+    issueRepository.setDependedIssueUrl(issueUrl, project, dependedIssueUrl),
+  );
   return successAfterElapsedTimeComment(
     context.resolveIssueRepository(issueUrl),
     issueUrl,
