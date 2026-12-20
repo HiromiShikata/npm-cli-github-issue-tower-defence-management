@@ -1,3 +1,8 @@
+type SentMessage = {
+  sentMessageId: string;
+  sentAtIso: string;
+};
+
 import {
   mentionsSentMessageId,
   sentMessageOwnersOf,
@@ -44,7 +49,7 @@ describe('mentionsSentMessageId', () => {
     },
     {
       name: 'accepts a Gmail id in a free-form table',
-      text: '| タイミーへのメール | Gmail id a1b2c3d4e5f60008、SENT |',
+      text: '| example recipient email | Gmail id a1b2c3d4e5f60008、SENT |',
       sentMessageId: 'a1b2c3d4e5f60008',
       expected: true,
     },
@@ -66,42 +71,137 @@ describe('mentionsSentMessageId', () => {
 });
 
 describe('sentMessageOwnersOf', () => {
-  it('chooses the earliest mention per sent id, breaks ties by issue URL, deduplicates, and sorts', () => {
-    const mentions: SentMessageMention[] = [
-      {
-        sentMessageId: 'S1',
-        issueUrl: 'https://github.com/o/r/issues/2',
-        mentionedAtIso: '2026-12-19T00:00:00Z',
-      },
-      {
-        sentMessageId: 'S1',
-        issueUrl: 'https://github.com/o/r/issues/1',
-        mentionedAtIso: '2026-12-19T00:00:00Z',
-      },
-      {
-        sentMessageId: 'S2',
-        issueUrl: 'https://github.com/o/r/issues/3',
-        mentionedAtIso: '2026-12-18T00:00:00Z',
-      },
-      {
-        sentMessageId: 'S2',
-        issueUrl: 'https://github.com/o/r/issues/4',
-        mentionedAtIso: '2026-12-17T00:00:00Z',
-      },
-      {
-        sentMessageId: 'S3',
-        issueUrl: 'https://github.com/o/r/issues/2',
-        mentionedAtIso: '2026-12-20T00:00:00Z',
-      },
-    ];
-    expect(sentMessageOwnersOf(mentions)).toEqual([
-      'https://github.com/o/r/issues/1',
-      'https://github.com/o/r/issues/2',
-      'https://github.com/o/r/issues/4',
-    ]);
+  const sentMessage: SentMessage = {
+    sentMessageId: 'a1b2c3d4e5f60001',
+    sentAtIso: '2026-12-20T00:00:00Z',
+  };
+
+  it.each([
+    {
+      name: 'selects a recorder three minutes after sending',
+      mentions: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          mentionedAtIso: '2026-12-20T00:03:00Z',
+        },
+      ],
+      expected: ['https://github.com/example/tasks/issues/101'],
+    },
+    {
+      name: 'selects both recorders within the window',
+      mentions: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          mentionedAtIso: '2026-12-20T00:03:00Z',
+        },
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          mentionedAtIso: '2026-12-20T00:10:00Z',
+        },
+      ],
+      expected: [
+        'https://github.com/example/tasks/issues/101',
+        'https://github.com/example/tasks/issues/102',
+      ],
+    },
+    {
+      name: 'includes the exact boundary and excludes a later mention',
+      mentions: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          mentionedAtIso: '2026-12-20T01:00:00Z',
+        },
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          mentionedAtIso: '2026-12-20T01:01:00Z',
+        },
+      ],
+      expected: ['https://github.com/example/tasks/issues/101'],
+    },
+    {
+      name: 'does not select a later quoting task after an in-window recorder',
+      mentions: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          mentionedAtIso: '2026-12-20T00:03:00Z',
+        },
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          mentionedAtIso: '2026-12-20T03:00:00Z',
+        },
+      ],
+      expected: ['https://github.com/example/tasks/issues/101'],
+    },
+    {
+      name: 'uses the earliest mention as fallback when none is in the window',
+      mentions: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          mentionedAtIso: '2026-12-20T03:00:00Z',
+        },
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          mentionedAtIso: '2026-12-20T02:00:00Z',
+        },
+      ],
+      expected: ['https://github.com/example/tasks/issues/101'],
+    },
+    {
+      name: 'excludes a pre-send mention from the window but keeps fallback',
+      mentions: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          mentionedAtIso: '2026-12-19T23:59:00Z',
+        },
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          mentionedAtIso: '2026-12-20T03:00:00Z',
+        },
+      ],
+      expected: ['https://github.com/example/tasks/issues/101'],
+    },
+  ])('$name', ({ mentions, expected }) => {
+    expect(
+      sentMessageOwnersOf(
+        [sentMessage],
+        mentions.map((mention) => ({
+          ...mention,
+          sentMessageId: sentMessage.sentMessageId,
+        })),
+      ),
+    ).toEqual(expected);
   });
 
-  it('ignores sent ids without mentions', () => {
-    expect(sentMessageOwnersOf([])).toEqual([]);
+  it('decides sent messages independently and returns sorted, de-duplicated owners', () => {
+    const sentMessages: SentMessage[] = [
+      sentMessage,
+      { sentMessageId: 'a1b2c3d4e5f60002', sentAtIso: '2026-12-20T02:00:00Z' },
+    ];
+    const mentions: SentMessageMention[] = [
+      {
+        sentMessageId: 'a1b2c3d4e5f60001',
+        issueUrl: 'https://github.com/example/tasks/issues/102',
+        mentionedAtIso: '2026-12-20T00:03:00Z',
+      },
+      {
+        sentMessageId: 'a1b2c3d4e5f60001',
+        issueUrl: 'https://github.com/example/tasks/issues/101',
+        mentionedAtIso: '2026-12-20T00:10:00Z',
+      },
+      {
+        sentMessageId: 'a1b2c3d4e5f60002',
+        issueUrl: 'https://github.com/example/tasks/issues/101',
+        mentionedAtIso: '2026-12-20T02:03:00Z',
+      },
+      {
+        sentMessageId: 'a1b2c3d4e5f60002',
+        issueUrl: 'https://github.com/example/tasks/issues/103',
+        mentionedAtIso: '2026-12-20T03:01:00Z',
+      },
+    ];
+    expect(sentMessageOwnersOf(sentMessages, mentions)).toEqual([
+      'https://github.com/example/tasks/issues/101',
+      'https://github.com/example/tasks/issues/102',
+    ]);
   });
 });

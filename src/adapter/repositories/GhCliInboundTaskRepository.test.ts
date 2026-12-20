@@ -396,12 +396,14 @@ describe('GhCliInboundTaskRepository', () => {
       {
         html_url: 'https://github.com/example/tasks/issues/1001',
         title: 'Earlier comment mention',
+        state: 'open',
         body: 'Body without the sent message id',
         created_at: '2026-12-18T15:49:55Z',
       },
       {
         html_url: 'https://github.com/example/tasks/issues/1003',
         title: 'Later comment mention',
+        state: 'open',
         body: 'Body without the sent message id',
         created_at: '2026-12-19T21:41:04Z',
       },
@@ -450,7 +452,9 @@ describe('GhCliInboundTaskRepository', () => {
       new GhCliInboundTaskRepository(
         { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessageId]),
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
+      ]),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -556,7 +560,10 @@ describe('GhCliInboundTaskRepository', () => {
         { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
       ).searchOpenTasksMentioningSentMessages('example/tasks', [
-        'a1b2c3d4e5f60001',
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-18T15:00:00Z',
+        },
       ]),
     ).resolves.toEqual(expected);
   });
@@ -621,8 +628,8 @@ describe('GhCliInboundTaskRepository', () => {
       { runCommand, spawnInteractive: () => undefined },
       assigneeLogin,
     ).searchOpenTasksMentioningSentMessages('example/tasks', [
-      'a1b2c3d4e5f60001',
-      'a1b2c3d4e5f60002',
+      { sentMessageId: 'a1b2c3d4e5f60001', sentAtIso: '2026-12-18T15:00:00Z' },
+      { sentMessageId: 'a1b2c3d4e5f60002', sentAtIso: '2026-12-18T15:00:00Z' },
     ]);
 
     expect(result).toEqual(
@@ -647,7 +654,7 @@ describe('GhCliInboundTaskRepository', () => {
     ['| Gmail スレッド ID | `a1b2c3d4e5f60006` |', 'a1b2c3d4e5f60006'],
     ['| Gmail メッセージ ID | `a1b2c3d4e5f60007` |', 'a1b2c3d4e5f60007'],
     [
-      '| タイミーへのメール | Gmail id a1b2c3d4e5f60008、SENT |',
+      '| example recipient email | Gmail id a1b2c3d4e5f60008、SENT |',
       'a1b2c3d4e5f60008',
     ],
   ])(
@@ -662,6 +669,7 @@ describe('GhCliInboundTaskRepository', () => {
                   {
                     html_url: 'https://github.com/o/r/issues/40',
                     title: 'Free-form mention',
+                    state: 'open',
                     body: 'No sent message id in body',
                     created_at: '2026-12-19T00:00:00Z',
                   },
@@ -685,7 +693,9 @@ describe('GhCliInboundTaskRepository', () => {
         new GhCliInboundTaskRepository(
           { runCommand, spawnInteractive: () => undefined },
           assigneeLogin,
-        ).searchOpenTasksMentioningSentMessages('o/r', [sentMessageId]),
+        ).searchOpenTasksMentioningSentMessages('o/r', [
+          { sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' },
+        ]),
       ).resolves.toEqual([
         {
           issueUrl: 'https://github.com/o/r/issues/40',
@@ -694,6 +704,160 @@ describe('GhCliInboundTaskRepository', () => {
       ]);
     },
   );
+
+  it.each([
+    {
+      name: 'excludes an item without a state field',
+      item: {
+        html_url: 'https://github.com/example/tasks/issues/104',
+        title: 'Missing state',
+        body: 'No id in body',
+        created_at: '2026-12-20T00:03:00Z',
+      },
+      expected: [],
+    },
+    {
+      name: 'excludes a closed item',
+      item: {
+        html_url: 'https://github.com/example/tasks/issues/105',
+        title: 'Closed task',
+        state: 'closed',
+        body: 'No id in body',
+        created_at: '2026-12-20T00:03:00Z',
+      },
+      expected: [],
+    },
+  ])('$name', async ({ item, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({ total_count: 1, items: [item] }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : {
+            stdout: JSON.stringify([
+              { body: 'a1b2c3d4e5f60001', created_at: '2026-12-20T00:03:00Z' },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual(expected);
+  });
+
+  it('returns a body mention created within the window', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url: 'https://github.com/example/tasks/issues/106',
+                  title: 'Body recorder',
+                  state: 'open',
+                  body: 'a1b2c3d4e5f60001',
+                  created_at: '2026-12-20T00:03:00Z',
+                },
+              ],
+            }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : { stdout: '[]', stderr: '', exitCode: 0 },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/106',
+        title: 'Body recorder',
+      },
+    ]);
+  });
+
+  it('excludes a later quote when an in-window recorder exists', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      args.includes('search/issues')
+        ? {
+            stdout: JSON.stringify({
+              total_count: 2,
+              items: [
+                {
+                  html_url: 'https://github.com/example/tasks/issues/107',
+                  title: 'In-window recorder',
+                  state: 'open',
+                  body: 'No id in body',
+                  created_at: '2026-12-20T00:03:00Z',
+                },
+                {
+                  html_url: 'https://github.com/example/tasks/issues/108',
+                  title: 'Later quote',
+                  state: 'open',
+                  body: 'No id in body',
+                  created_at: '2026-12-20T03:00:00Z',
+                },
+              ],
+            }),
+            stderr: '',
+            exitCode: 0,
+          }
+        : {
+            stdout: JSON.stringify(
+              args.includes('/107/')
+                ? [
+                    {
+                      body: 'a1b2c3d4e5f60001',
+                      created_at: '2026-12-20T00:03:00Z',
+                    },
+                  ]
+                : [
+                    {
+                      body: 'a1b2c3d4e5f60001',
+                      created_at: '2026-12-20T03:00:00Z',
+                    },
+                  ],
+            ),
+            stderr: '',
+            exitCode: 0,
+          },
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/107',
+        title: 'In-window recorder',
+      },
+    ]);
+  });
 
   it('returns no sent-record matches and runs no command for empty sent ids', async () => {
     const { runner, runCommand } = runnerReturning('{}');

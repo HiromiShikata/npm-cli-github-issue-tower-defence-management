@@ -58,7 +58,7 @@ type Fakes = {
   search: jest.Mock;
   recordingSearch: jest.Mock;
   sentMessageSearch: jest.Mock;
-  sentMessageIdsOfThread: jest.Mock;
+  sentMessagesOfThread: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock;
   findTaskByExactTitleUpdatedSince: jest.Mock;
@@ -77,7 +77,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
     search: jest.fn(async () => []),
     recordingSearch: jest.fn(async () => []),
     sentMessageSearch: jest.fn(async () => []),
-    sentMessageIdsOfThread: jest.fn(async () => []),
+    sentMessagesOfThread: jest.fn(async () => []),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
       issueUrl: 'https://github.com/o/r/issues/9',
@@ -110,7 +110,7 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     triageRepository,
     taskRepository,
     processedStateRepository,
-    sentMessageIdsOfThread: fakes.sentMessageIdsOfThread,
+    sentMessagesOfThread: fakes.sentMessagesOfThread,
     ...(clock === undefined ? {} : { clock }),
   });
 };
@@ -295,7 +295,9 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => sentRecordTasks),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -388,7 +390,12 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => [taskB]),
-      sentMessageIdsOfThread: jest.fn(async () => ['a1b2c3d4e5f60001']),
+      sentMessagesOfThread: jest.fn(async () => [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-13T00:00:00Z',
+        },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -460,7 +467,9 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => sentRecordTasks),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -529,11 +538,11 @@ describe('ProcessInboundMessagesUseCase', () => {
   });
 
   it('does not look up Gmail sent ids for a Slack message with a conversation', async () => {
-    const sentMessageIdsOfThread = jest.fn(async () => {
+    const sentMessagesOfThread = jest.fn(async () => {
       throw new Error('gmail thread lookup failed');
     });
     const fakes = fakesWith({
-      sentMessageIdsOfThread,
+      sentMessagesOfThread,
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [{ messageId: 'm1', category: 'ignore' }],
@@ -547,7 +556,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       message('m1', { channel: 'slack', conversationId: 'slack-thread-1' }),
     ]);
 
-    expect(sentMessageIdsOfThread).not.toHaveBeenCalled();
+    expect(sentMessagesOfThread).not.toHaveBeenCalled();
     expect(fakes.triage).toHaveBeenCalled();
     expect(result.outcomes).not.toContainEqual(
       expect.objectContaining({ messageKey: 'slack:m1', outcome: 'failed' }),
@@ -567,7 +576,9 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => sentRecordTasks),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -644,7 +655,12 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => [taskB]),
-      sentMessageIdsOfThread: jest.fn(async () => ['a1b2c3d4e5f60001']),
+      sentMessagesOfThread: jest.fn(async () => [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-13T00:00:00Z',
+        },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -698,7 +714,9 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => sentRecordTasks),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -770,11 +788,14 @@ describe('ProcessInboundMessagesUseCase', () => {
       issueUrl: 'https://github.com/example/tasks/issues/9',
       title: 'Q',
     };
-    const sentIds = ['S1', 'S2'];
+    const sentIds = [
+      { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      { sentMessageId: 'S2', sentAtIso: '2026-12-13T00:10:00Z' },
+    ];
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => [taskB, taskC]),
-      sentMessageIdsOfThread: jest.fn(async () => sentIds),
+      sentMessagesOfThread: jest.fn(async () => sentIds),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -1165,7 +1186,9 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => [sentRecordTask]),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -1186,7 +1209,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
       project.taskRepository,
-      ['S1'],
+      [{ sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' }],
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
@@ -1217,6 +1240,72 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:m1']);
   });
 
+  it('routes an inbound reply to both in-window sent-record tasks, not a later quote', async () => {
+    const recorderA: CandidateTask = {
+      issueUrl: 'https://github.com/example/tasks/issues/101',
+      title: 'Recorder A',
+    };
+    const recorderB: CandidateTask = {
+      issueUrl: 'https://github.com/example/tasks/issues/102',
+      title: 'Recorder B',
+    };
+    const laterQuote: CandidateTask = {
+      issueUrl: 'https://github.com/example/tasks/issues/103',
+      title: 'Later quote',
+    };
+    const fakes = fakesWith({
+      sentMessageSearch: jest.fn(async () => [recorderA, recorderB]),
+      sentMessagesOfThread: jest.fn(async () => [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'a1b2c3d4e5f60009',
+              category: 'action',
+              candidateIssueUrl: recorderA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    await run(fakes, [
+      message('a1b2c3d4e5f60009', {
+        conversationId: 'a1b2c3d4e5f60010',
+        sentAtIso: '2026-12-20T04:00:00Z',
+      }),
+    ]);
+
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
+      project.taskRepository,
+      [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ],
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      recorderA.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      recorderB.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      laterQuote.issueUrl,
+      expect.any(String),
+    );
+  });
+
   it('attempts every sent-record comment after one sent-record comment fails', async () => {
     const sentRecordTasks = [
       { issueUrl: 'https://github.com/o/r/issues/10', title: 'Sent record 1' },
@@ -1226,7 +1315,9 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => sentRecordTasks),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -1291,7 +1382,9 @@ describe('ProcessInboundMessagesUseCase', () => {
   it('does not comment sent-record tasks when reserving a new task is rate limited', async () => {
     const fakes = fakesWith({
       sentMessageSearch: jest.fn(async () => [taskA]),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -1329,7 +1422,9 @@ describe('ProcessInboundMessagesUseCase', () => {
         text === 'sender@example.com' ? [taskA] : [],
       ),
       sentMessageSearch: jest.fn(async () => [taskA]),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -1356,10 +1451,12 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('searches sent-record tasks using the sent message ids of the thread', async () => {
     const sentMessageSearch = jest.fn(async () => [taskB]);
-    const sentMessageIdsOfThread = jest.fn(async () => ['S1']);
+    const sentMessagesOfThread = jest.fn(async () => [
+      { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+    ]);
     const fakes = fakesWith({
       sentMessageSearch,
-      sentMessageIdsOfThread,
+      sentMessagesOfThread,
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -1377,9 +1474,9 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     await run(fakes, [message('m1')]);
 
-    expect(sentMessageIdsOfThread).toHaveBeenCalledWith('thread-m1');
+    expect(sentMessagesOfThread).toHaveBeenCalledWith('thread-m1');
     expect(sentMessageSearch).toHaveBeenCalledWith(project.taskRepository, [
-      'S1',
+      { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
     ]);
   });
 
@@ -1387,7 +1484,9 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [taskA]),
       sentMessageSearch: jest.fn(async () => []),
-      sentMessageIdsOfThread: jest.fn(async () => ['S1']),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [

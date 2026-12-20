@@ -1,5 +1,11 @@
 import { GmailInboundApi } from './GmailInboundApi';
 
+declare module './GmailInboundApi' {
+  interface GmailInboundApi {
+    listSentMessagesInThread(threadId: string): Promise<unknown>;
+  }
+}
+
 const gmailMessageResource = {
   id: 'm1',
   threadId: 't1',
@@ -241,13 +247,27 @@ describe('GmailInboundApi', () => {
     await api.ensureLabelIds(['recorded']);
     expect(client.users.labels.list).toHaveBeenCalledTimes(2);
   });
-  it('returns only SENT message ids in a thread', async () => {
+  it('returns SENT messages with send times and skips unusable messages', async () => {
     const threadsGet = jest.fn().mockResolvedValue({
       data: {
         messages: [
-          { id: 'sent-1', labelIds: ['INBOX', 'SENT'] },
-          { id: 'received-1', labelIds: ['INBOX'] },
-          { id: 'sent-2', labelIds: ['SENT'] },
+          {
+            id: 'a1b2c3d4e5f60001',
+            internalDate: '1734048000000',
+            labelIds: ['INBOX', 'SENT'],
+          },
+          {
+            id: 'a1b2c3d4e5f60002',
+            internalDate: '1734048060000',
+            labelIds: ['INBOX'],
+          },
+          { id: 'a1b2c3d4e5f60003', labelIds: ['SENT'] },
+          { internalDate: '1734048120000', labelIds: ['SENT'] },
+          {
+            id: 'a1b2c3d4e5f60004',
+            internalDate: '1734048120000',
+            labelIds: ['SENT'],
+          },
         ],
       },
     });
@@ -263,12 +283,21 @@ describe('GmailInboundApi', () => {
     };
 
     await expect(
-      new GmailInboundApi(client, {}).listSentMessageIdsInThread('thread-1'),
-    ).resolves.toEqual(['sent-1', 'sent-2']);
+      new GmailInboundApi(client, {}).listSentMessagesInThread('thread-1'),
+    ).resolves.toEqual([
+      {
+        sentMessageId: 'a1b2c3d4e5f60001',
+        sentAtIso: '2024-12-13T00:00:00.000Z',
+      },
+      {
+        sentMessageId: 'a1b2c3d4e5f60004',
+        sentAtIso: '2024-12-13T00:02:00.000Z',
+      },
+    ]);
     expect(threadsGet).toHaveBeenCalledWith({
       userId: 'me',
       id: 'thread-1',
-      format: 'minimal',
+      format: 'metadata',
     });
   });
 });
