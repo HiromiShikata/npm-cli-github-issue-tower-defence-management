@@ -548,6 +548,16 @@ describe('GhCliInboundTaskRepository', () => {
           stderr: '',
           exitCode: 0,
         };
+      if (args.includes('graphql'))
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: { issue: { userContentEdits: { totalCount: 0 } } },
+            },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
       const commentsPath = args.find((arg) =>
         /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
       );
@@ -780,7 +790,19 @@ describe('GhCliInboundTaskRepository', () => {
             stderr: '',
             exitCode: 0,
           }
-        : { stdout: '[]', stderr: '', exitCode: 0 },
+        : args.includes('graphql')
+          ? {
+              stdout: JSON.stringify({
+                data: {
+                  repository: {
+                    issue: { userContentEdits: { totalCount: 0 } },
+                  },
+                },
+              }),
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '[]', stderr: '', exitCode: 0 },
     );
     await expect(
       new GhCliInboundTaskRepository(

@@ -51,6 +51,41 @@ const hasConversationRecordLine = (
     .split('\n')
     .some((line) => line.trim() === `Conversation id: ${conversationId}`);
 
+const ISSUE_BODY_EDIT_COUNT_QUERY =
+  'query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:1){totalCount}}}}';
+
+const bodyEditTotalCountOfResponse = (stdout: string): number | null => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || !('data' in parsed))
+    return null;
+  const data = parsed.data;
+  if (typeof data !== 'object' || data === null || !('repository' in data))
+    return null;
+  const repository = data.repository;
+  if (
+    typeof repository !== 'object' ||
+    repository === null ||
+    !('issue' in repository)
+  )
+    return null;
+  const issue = repository.issue;
+  if (
+    typeof issue !== 'object' ||
+    issue === null ||
+    !('userContentEdits' in issue)
+  )
+    return null;
+  const edits = issue.userContentEdits;
+  if (typeof edits !== 'object' || edits === null || !('totalCount' in edits))
+    return null;
+  return typeof edits.totalCount === 'number' ? edits.totalCount : null;
+};
+
 const failureMessageOf = (
   action: string,
   result: { stderr: string; exitCode: number },
@@ -132,6 +167,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
+    const bodyEditTotalCountsByUrl = new Map<string, number>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -150,17 +186,26 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       for (const item of items) {
         if (item.state !== 'open') continue;
         itemsByUrl.set(item.htmlUrl, item);
-        for (const { sentMessageId } of batch) {
-          if (
-            item.body !== null &&
-            mentionsSentMessageId(item.body, sentMessageId)
-          )
+        const body = item.body;
+        const bodyMentionedBatch =
+          body === null
+            ? []
+            : batch.filter(({ sentMessageId }) =>
+                mentionsSentMessageId(body, sentMessageId),
+              );
+        if (
+          bodyMentionedBatch.length > 0 &&
+          (await this.bodyEditTotalCountOf(
+            item.htmlUrl,
+            bodyEditTotalCountsByUrl,
+          )) === 0
+        )
+          for (const { sentMessageId } of bodyMentionedBatch)
             mentions.push({
               sentMessageId,
               issueUrl: item.htmlUrl,
               mentionedAtIso: item.createdAtIso,
             });
-        }
         let comments = commentsByUrl.get(item.htmlUrl);
         if (comments === undefined) {
           comments = await this.issueCommentsOf(item.htmlUrl);
@@ -182,6 +227,37 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return [...itemsByUrl.values()]
       .filter((item) => owners.has(item.htmlUrl))
       .map((item) => ({ issueUrl: item.htmlUrl, title: item.title }));
+  }
+
+  private async bodyEditTotalCountOf(
+    htmlUrl: string,
+    cache: Map<string, number>,
+  ): Promise<number> {
+    const cached = cache.get(htmlUrl);
+    if (cached !== undefined) return cached;
+    const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
+    const [owner, repo] = repository.split('/');
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      'graphql',
+      '-f',
+      `query=${ISSUE_BODY_EDIT_COUNT_QUERY}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `number=${number}`,
+    ]);
+    if (result.exitCode !== 0)
+      throw new Error(failureMessageOf('gh issue body edit lookup', result));
+    const totalCount = bodyEditTotalCountOfResponse(result.stdout);
+    if (totalCount === null)
+      throw new Error(
+        'gh issue body edit lookup returned no userContentEdits totalCount',
+      );
+    cache.set(htmlUrl, totalCount);
+    return totalCount;
   }
 
   private async issueCommentsOf(htmlUrl: string): Promise<SearchComment[]> {
