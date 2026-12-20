@@ -1,0 +1,171 @@
+import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type { InboundThreadAnswer } from '../entities/inboundMessage/InboundThreadAnswer';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'placeholder',
+  taskRepository: 'placeholder/tasks',
+  criteriaFilePath: '/placeholder',
+  skipLabelIds: [],
+  newTaskLabelNames: ['placeholder'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+
+type ChatMessage = InboundMessage & { chatSpaceName?: string };
+
+const chatMessage = (
+  messageId: string,
+  chatSpaceName: string,
+): ChatMessage => ({
+  messageId,
+  channel: 'chat',
+  conversationId: `${chatSpaceName}/threads/placeholder-thread`,
+  senderAddress: 'users/placeholder-owner',
+  senderDisplayName: 'Placeholder Owner',
+  sentAtIso: '2026-12-18T10:00:00Z',
+  subject: '',
+  body: 'placeholder answer',
+  labelIds: [],
+  isSentByMailbox: false,
+  chatSpaceName,
+});
+
+class ChatLookupError extends Error {
+  readonly retryable: boolean;
+  readonly status: number;
+
+  constructor(status: number, retryable: boolean) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+const createHarness = (
+  spaceLookup: (spaceName: string) => Promise<boolean>,
+) => {
+  const processed = new Set<string>();
+  const recorded: InboundThreadAnswer[] = [];
+  const logged: string[] = [];
+  const recordAnswer = jest.fn(async (answer: InboundThreadAnswer) => {
+    recorded.push(answer);
+  });
+  const triageRepository: InboundTriageRepository = {
+    runTriage: jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'spaces/placeholder-messages/transient',
+            category: 'ignore',
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    })),
+  };
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+    commentOnTask: jest.fn(async () => undefined),
+    createTask: jest.fn(async () => ({
+      issueUrl: 'https://placeholder.invalid/tasks/1',
+      title: 'placeholder',
+    })),
+  };
+  const processedStateRepository: InboundProcessedStateRepository = {
+    isProcessed: async (key) => processed.has(key),
+    markProcessed: async (keys) => keys.forEach((key) => processed.add(key)),
+  };
+  const dependencies = {
+    triageRepository,
+    taskRepository,
+    processedStateRepository,
+    threadAnswerRepository: { readAnswers: async () => recorded, recordAnswer },
+    chatSpaceRepository: { isDirectMessageSpace: spaceLookup },
+    errorSink: (error: unknown) => logged.push(String(error)),
+  };
+  const useCase = new ProcessInboundMessagesUseCase(dependencies);
+  return {
+    execute: (messages: ChatMessage[]) =>
+      useCase.execute({
+        project,
+        triageModel: 'placeholder-model',
+        criteriaText: 'placeholder criteria',
+        messages,
+        reserveNewTask: () => true,
+        ownerSenderIds: ['users/placeholder-owner'],
+      }),
+    recordAnswer,
+    logged,
+    processed,
+  };
+};
+
+describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
+  it('records the thread answer, marks the message processed, logs the lookup, and succeeds', async () => {
+    const h = createHarness(async () => {
+      throw new ChatLookupError(403, false);
+    });
+    const message = chatMessage(
+      'spaces/placeholder-messages/permanent',
+      'spaces/placeholder-permanent',
+    );
+
+    const result = await h.execute([message]);
+
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey: 'spaces/placeholder-permanent/threads/placeholder-thread',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
+    expect(h.processed.has('chat:spaces/placeholder-messages/permanent')).toBe(
+      true,
+    );
+    expect(h.logged.join('\n')).toEqual(
+      expect.stringContaining('spaces/placeholder-permanent'),
+    );
+    expect(h.logged.join('\n')).toEqual(expect.stringContaining('403'));
+    expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
+  });
+
+  it('leaves the answer pending and retries a transient lookup failure', async () => {
+    const spaceLookup = jest
+      .fn<Promise<boolean>, [string]>()
+      .mockRejectedValueOnce(new ChatLookupError(503, true))
+      .mockResolvedValueOnce(true);
+    const h = createHarness(spaceLookup);
+    const message = chatMessage(
+      'spaces/placeholder-messages/transient',
+      'spaces/placeholder-transient',
+    );
+
+    const first = await h.execute([message]);
+
+    expect(first.outcomes).toEqual([
+      {
+        messageKey: 'chat:spaces/placeholder-messages/transient',
+        outcome: 'failed',
+        reason: 'HTTP 503',
+      },
+    ]);
+    expect(h.recordAnswer).not.toHaveBeenCalled();
+    expect(h.processed.has('chat:spaces/placeholder-messages/transient')).toBe(
+      false,
+    );
+
+    const second = await h.execute([message]);
+
+    expect(second.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey: 'directMessageSpace:spaces/placeholder-transient',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
+  });
+});
