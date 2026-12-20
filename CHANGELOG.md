@@ -1,3 +1,10 @@
+## [2.269.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.1...v2.269.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **inbound:** record messages to open tasks holding a sent record of the thread ([#4133](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4133)) ([0b35156](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0b35156a58f784d04a047d68477b50cc301577fe))
+
 ## [2.269.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.0...v2.269.1) (2026-12-20)
 
 
