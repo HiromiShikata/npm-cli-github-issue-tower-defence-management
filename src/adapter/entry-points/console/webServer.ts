@@ -307,24 +307,49 @@ export const extractCookieToken = (
   return null;
 };
 
+export type ConsoleTokenSource = 'query' | 'header' | 'cookie';
+
+const getPresentedConsoleToken = (input: {
+  queryToken: string | string[] | null;
+  headerToken: string | string[] | undefined;
+  cookieToken: string | null;
+}): { via: ConsoleTokenSource | 'none'; token: string | null } => {
+  if (typeof input.queryToken === 'string' && input.queryToken.length > 0) {
+    return { via: 'query', token: input.queryToken };
+  }
+  if (typeof input.headerToken === 'string' && input.headerToken.length > 0) {
+    return { via: 'header', token: input.headerToken };
+  }
+  if (input.cookieToken !== null && input.cookieToken.length > 0) {
+    return { via: 'cookie', token: input.cookieToken };
+  }
+  return { via: 'none', token: null };
+};
+
 export const extractProvidedToken = (
   queryToken: string | string[] | null,
   headerToken: string | string[] | undefined,
   cookieToken: string | null,
-): string | null => {
-  if (typeof queryToken === 'string' && queryToken.length > 0) {
-    return queryToken;
-  }
-  if (typeof headerToken === 'string' && headerToken.length > 0) {
-    return headerToken;
-  }
-  if (cookieToken !== null && cookieToken.length > 0) {
-    return cookieToken;
-  }
-  return null;
-};
+): string | null =>
+  getPresentedConsoleToken({ queryToken, headerToken, cookieToken }).token;
 
-export type ConsoleTokenSource = 'query' | 'header' | 'cookie';
+export const describePresentedConsoleToken = (input: {
+  queryToken: string | null;
+  headerToken: string | string[] | undefined;
+  cookieToken: string | null;
+}): { via: ConsoleTokenSource | 'none'; tokenSha256Prefix: string | null } => {
+  const presentedToken = getPresentedConsoleToken(input);
+  return {
+    via: presentedToken.via,
+    tokenSha256Prefix:
+      presentedToken.token === null
+        ? null
+        : createHash('sha256')
+            .update(presentedToken.token, 'utf8')
+            .digest('hex')
+            .slice(0, 8),
+  };
+};
 
 export type ConsoleRequestAuthorization =
   | { outcome: 'rejected' }
@@ -340,20 +365,11 @@ export const authorizeConsoleRequest = (input: {
   headerToken: string | string[] | undefined;
   cookieToken: string | null;
 }): ConsoleRequestAuthorization => {
-  const providedToken = extractProvidedToken(
-    input.queryToken,
-    input.headerToken,
-    input.cookieToken,
-  );
+  const presentedToken = getPresentedConsoleToken(input);
+  const providedToken = presentedToken.token;
   if (providedToken === null) {
     return { outcome: 'rejected' };
   }
-  const via: ConsoleTokenSource =
-    input.queryToken !== null && input.queryToken.length > 0
-      ? 'query'
-      : typeof input.headerToken === 'string' && input.headerToken.length > 0
-        ? 'header'
-        : 'cookie';
   if (isTokenValid(input.accessToken, providedToken)) {
     return { outcome: 'current' };
   }
@@ -363,9 +379,73 @@ export const authorizeConsoleRequest = (input: {
     input.now.getTime() < input.previousAccessToken.expiresAt.getTime() &&
     isTokenValid(input.previousAccessToken.token, providedToken)
   ) {
-    return { outcome: 'previous', via };
+    if (presentedToken.via === 'none') {
+      return { outcome: 'rejected' };
+    }
+    return { outcome: 'previous', via: presentedToken.via };
   }
   return { outcome: 'rejected' };
+};
+
+export const formatRejectedConsoleAccessTokenLog = (input: {
+  pathname: string;
+  via: ConsoleTokenSource | 'none';
+  tokenSha256Prefix: string | null;
+  userAgent: string | undefined;
+  remoteAddress?: string;
+}): string =>
+  `consoleAuth: rejected access token path=${input.pathname} via=${input.via} tokenSha256Prefix=${input.tokenSha256Prefix ?? 'none'} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+
+export const createConsoleRejectionLogLimiter = (input: {
+  intervalMs: number;
+  now: () => number;
+}): ((key: string) => boolean) => {
+  const lastLoggedAtByKey = new Map<string, number>();
+  return (key: string): boolean => {
+    const currentTime = input.now();
+    for (const [storedKey, loggedAt] of lastLoggedAtByKey) {
+      if (currentTime - loggedAt >= input.intervalMs) {
+        lastLoggedAtByKey.delete(storedKey);
+      }
+    }
+    const lastLoggedAt = lastLoggedAtByKey.get(key);
+    if (lastLoggedAt !== undefined) {
+      return false;
+    }
+    lastLoggedAtByKey.set(key, currentTime);
+    return true;
+  };
+};
+
+const consoleRejectionLogLimiter = createConsoleRejectionLogLimiter({
+  intervalMs: 60000,
+  now: () => Date.now(),
+});
+
+const logRejectedConsoleAccessToken = (
+  request: http.IncomingMessage,
+  requestUrl: URL,
+  queryToken: string | null,
+  headerToken: string | string[] | undefined,
+  cookieToken: string | null,
+): void => {
+  const presentedToken = describePresentedConsoleToken({
+    queryToken,
+    headerToken,
+    cookieToken,
+  });
+  const remoteAddress = request.socket.remoteAddress;
+  const key = `${presentedToken.tokenSha256Prefix ?? 'none'}:${requestUrl.pathname}:${remoteAddress ?? ''}`;
+  if (!consoleRejectionLogLimiter(key)) return;
+  console.info(
+    formatRejectedConsoleAccessTokenLog({
+      pathname: requestUrl.pathname,
+      via: presentedToken.via,
+      tokenSha256Prefix: presentedToken.tokenSha256Prefix,
+      userAgent: request.headers['user-agent'],
+      remoteAddress,
+    }),
+  );
 };
 
 export const formatPreviousConsoleAccessTokenLog = (input: {
@@ -2142,6 +2222,13 @@ export const handleWebRequest = async (
       cookieToken: extractCookieToken(request.headers.cookie, secure),
     });
     if (authorization.outcome === 'rejected') {
+      logRejectedConsoleAccessToken(
+        request,
+        requestUrl,
+        requestUrl.searchParams.get('k'),
+        request.headers[CONSOLE_TOKEN_HEADER],
+        extractCookieToken(request.headers.cookie, secure),
+      );
       sendUnauthorized(response);
       return;
     }
@@ -2183,6 +2270,13 @@ export const handleWebRequest = async (
       cookieToken: extractCookieToken(request.headers.cookie, secure),
     });
     if (authorization.outcome === 'rejected') {
+      logRejectedConsoleAccessToken(
+        request,
+        requestUrl,
+        requestUrl.searchParams.get('k'),
+        request.headers[CONSOLE_TOKEN_HEADER],
+        extractCookieToken(request.headers.cookie, secure),
+      );
       sendUnauthorized(response);
       return;
     }
@@ -2218,6 +2312,13 @@ export const handleWebRequest = async (
       cookieToken: extractCookieToken(request.headers.cookie, secure),
     });
     if (authorization.outcome === 'rejected') {
+      logRejectedConsoleAccessToken(
+        request,
+        requestUrl,
+        requestUrl.searchParams.get('k'),
+        request.headers[CONSOLE_TOKEN_HEADER],
+        extractCookieToken(request.headers.cookie, secure),
+      );
       sendUnauthorized(response);
       return;
     }
