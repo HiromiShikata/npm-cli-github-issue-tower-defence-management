@@ -597,6 +597,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+type PullRequestReviewCommentResponseItem = {
+  path: string;
+  line: number;
+  side: PullRequestReviewCommentSide;
+  body: string;
+  created_at: string;
+};
+
+function isPullRequestReviewCommentResponseItem(
+  value: unknown,
+): value is PullRequestReviewCommentResponseItem {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.path === 'string' &&
+    typeof value.line === 'number' &&
+    (value.side === 'LEFT' || value.side === 'RIGHT') &&
+    typeof value.body === 'string' &&
+    typeof value.created_at === 'string'
+  );
+}
+
 type IssueEventResponseItem = {
   event: string;
   created_at: string;
@@ -5602,21 +5623,12 @@ export class ApiV3CheerioRestIssueRepository
       );
     }
     return body.flatMap((entry) => {
-      if (
-        typeof entry !== 'object' ||
-        entry === null ||
-        typeof entry.path !== 'string' ||
-        typeof entry.line !== 'number' ||
-        typeof entry.side !== 'string' ||
-        typeof entry.body !== 'string' ||
-        typeof entry.created_at !== 'string'
-      )
-        return [];
+      if (!isPullRequestReviewCommentResponseItem(entry)) return [];
       return [
         {
           path: entry.path,
           line: entry.line,
-          side: entry.side as PullRequestReviewCommentSide,
+          side: entry.side,
           body: entry.body,
           createdAt: new Date(entry.created_at),
         },
