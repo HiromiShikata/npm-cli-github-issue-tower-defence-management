@@ -1,3 +1,10 @@
+## [2.271.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.2...v2.271.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **inbound:** match direct-message answers through a service-account space lookup ([#4138](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4138)) ([af30837](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/af3083731084651a86cbb4dbb4ddb0ad9b8608f2))
+
 ## [2.271.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.1...v2.271.2) (2026-12-20)
 
 
