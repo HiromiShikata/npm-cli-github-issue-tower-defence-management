@@ -681,6 +681,81 @@ describe('resendQueuedRateLimitWrites', () => {
     expect(queue.list()).toEqual([]);
     expect(log[0]).toEqual(expect.stringMatching(/missing-token.*failure/));
   });
+
+  it('does not send when persisting attemptedAt fails with a stack overflow', async () => {
+    const item = queuedWrite({
+      id: 'create-comment-attempted-at-failure',
+      method: 'createComment',
+      args: ['issue-1', 'Body'],
+    });
+    const queue = inMemoryQueue([item]);
+    queue.update = jest.fn(() => {
+      throw new RangeError('Maximum call stack size exceeded');
+    });
+    const createComment = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+    const log: string[] = [];
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ createComment }),
+      now: () => NOW,
+      log: (line) => log.push(line),
+    });
+
+    expect(createComment).not.toHaveBeenCalled();
+    expect(queue.list()).toEqual([item]);
+    expect(log).toContainEqual(
+      expect.stringMatching(
+        /\[console-write-queue\].*create-comment-attempted-at-failure.*failure.*Maximum call stack size exceeded/,
+      ),
+    );
+  });
+
+  it('does not replace the queue list method while resending', async () => {
+    const item = queuedWrite({
+      id: 'update-status-list-method',
+      method: 'updateStatus',
+    });
+    const stored = [item];
+    const queue: RateLimitWriteQueue = {
+      append: (queuedItem) => stored.push(queuedItem),
+      list() {
+        return stored.filter((queuedItem) => queuedItem.id !== 'removed');
+      },
+      update(updatedItem) {
+        this.list();
+        const index = stored.findIndex(({ id }) => id === updatedItem.id);
+        if (index >= 0) stored[index] = updatedItem;
+      },
+      remove(id) {
+        const index = stored.findIndex((queuedItem) => queuedItem.id === id);
+        if (index >= 0) stored.splice(index, 1);
+      },
+      deadLetter(id) {
+        const index = stored.findIndex((queuedItem) => queuedItem.id === id);
+        if (index >= 0) stored.splice(index, 1);
+      },
+    };
+    const originalList = Object.getOwnPropertyDescriptor(queue, 'list')?.value;
+    const updateStatus = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus }),
+      now: () => NOW,
+      log: () => undefined,
+    });
+
+    expect(result.sent).toBe(1);
+    expect(updateStatus).toHaveBeenCalledTimes(1);
+    expect(Object.getOwnPropertyDescriptor(queue, 'list')?.value).toBe(
+      originalList,
+    );
+  });
 });
 
 describe('resendQueuedRateLimitWrites restart confirmation', () => {
@@ -857,6 +932,49 @@ describe('resendQueuedRateLimitWrites restart confirmation', () => {
     });
 
     expect(createNewIssue).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('reports a completion-mark failure and confirms the POST on the next pass', async () => {
+    const item = queuedWrite({
+      id: 'create-comment-completion-mark-failure',
+      method: 'createComment',
+      args: ['issue-1', 'Body'],
+    });
+    const queue = queueThatFailsCompletedUpdate(item);
+    const createComment = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+    const log: string[] = [];
+    const params = {
+      queue,
+      resolveTarget: () => ({ createComment }),
+      now: () => NOW,
+      log: (line: string) => log.push(line),
+    };
+
+    const firstPass = await resendQueuedRateLimitWrites(params);
+
+    expect(firstPass).toEqual({ sent: 0, failed: 1, waitingUntil: null });
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([
+      expect.objectContaining({ attemptedAt: NOW.toISOString() }),
+    ]);
+    expect(log).toContainEqual(
+      expect.stringMatching(
+        /\[console-write-queue\].*create-comment-completion-mark-failure.*failure.*simulated process stop/,
+      ),
+    );
+
+    const secondPass = await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart: jest
+        .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+        .mockResolvedValue(true),
+    });
+
+    expect(secondPass.sent).toBe(1);
+    expect(createComment).toHaveBeenCalledTimes(1);
     expect(queue.list()).toEqual([]);
   });
 });
