@@ -15,6 +15,9 @@ type PendingRecord = {
   nowIso: string;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
 const config = {
   stateFilePath: '/tmp/state.json',
   sweepIntervalMinutes: 15,
@@ -280,8 +283,8 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     const pendingRecordsLoad = new Promise<PendingRecord[]>((resolve) => {
       resolveLoad = resolve;
     });
-    const pendingRecord = {
-      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' as const }],
+    const pendingRecord: PendingRecord = {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
       messages: [message()],
       nowIso: '2026-12-13T00:01:00Z',
     };
@@ -1280,8 +1283,8 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(acked).toEqual(['ack-1']);
   });
 
-  it('does not triage a Gmail message carrying a configured skip label', async () => {
-    const { deps, processMessages } = dependencies({
+  it('logs the reason and acknowledges a Gmail message carrying a configured skip label', async () => {
+    const { deps, processMessages, logs, acked } = dependencies({
       project: {
         ...dependencies().deps.project,
         skipLabelIds: ['SKIP_LABEL'],
@@ -1301,10 +1304,18 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
 
     expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(acked).toEqual(['ack-1']);
+    expect(logs).toEqual([
+      '{"source":"gmail","messageId":"m1","outcome":"skipped","reason":"skipLabel","dryRun":false}\n',
+    ]);
   });
 
-  it('processes group-relayed SENT mail and skips SENT mail without a group header', async () => {
+  it('processes a group-relayed Gmail message with SENT without writing a skip line', async () => {
     const { deps, processMessages, logs } = dependencies({
+      config: {
+        ...config,
+        gmail: { ...config.gmail, mailboxAddress: 'mailbox@example.com' },
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue({
@@ -1323,32 +1334,12 @@ describe('ServeInboundMessagesUseCase', () => {
     const useCase = new ServeInboundMessagesUseCase(deps);
 
     await useCase.handleGmailDeliveries([
-      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      delivery({ emailAddress: 'mailbox@example.com', historyId: 'h1' }),
     ]);
 
     expect(processMessages.execute).toHaveBeenCalled();
     expect(logs.filter((line) => line.includes('"outcome":"skipped"'))).toEqual(
       [],
-    );
-
-    const sentWithoutGroup = dependencies({
-      gmailApi: {
-        ...dependencies().deps.gmailApi,
-        getMessage: jest.fn().mockResolvedValue({
-          ...gmailResource(),
-          labelIds: ['SENT'],
-        }),
-      },
-    });
-    const sentUseCase = new ServeInboundMessagesUseCase(sentWithoutGroup.deps);
-
-    await sentUseCase.handleGmailDeliveries([
-      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
-    ]);
-
-    expect(sentWithoutGroup.processMessages.execute).not.toHaveBeenCalled();
-    expect(sentWithoutGroup.logs).toContain(
-      '{"source":"gmail","messageId":"m1","outcome":"skipped","reason":"sentByMailbox","dryRun":false}\n',
     );
   });
 
@@ -1775,12 +1766,17 @@ describe('ServeInboundMessagesUseCase', () => {
   );
 
   it('does not triage duplicate or SENT messages', async () => {
-    const { deps, processMessages } = dependencies({
+    const { deps, processMessages, logs } = dependencies({
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        getMessage: jest
-          .fn()
-          .mockResolvedValue({ ...gmailResource(), labelIds: ['SENT'] }),
+        getMessage: jest.fn().mockResolvedValue({
+          ...gmailResource(),
+          labelIds: ['SENT'],
+          payload: {
+            ...gmailResource().payload,
+            headers: [{ name: 'From', value: 'user@example.com' }],
+          },
+        }),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -1788,6 +1784,19 @@ describe('ServeInboundMessagesUseCase', () => {
       delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
     ]);
     expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(
+      logs.filter((line) => {
+        try {
+          const parsed: unknown = JSON.parse(line);
+          if (!isRecord(parsed)) return false;
+          return (
+            parsed.outcome === 'skipped' && parsed.reason === 'sentByMailbox'
+          );
+        } catch {
+          return false;
+        }
+      }),
+    ).toHaveLength(1);
   });
 
   it('performs zero writes in dry run while logging intended processing', async () => {
@@ -2915,8 +2924,8 @@ describe('ServeInboundMessagesUseCase', () => {
   });
 
   it.each([
-    { outcome: 'failed' as const, reason: 'triage failed' },
-    { outcome: 'unjudged' as const, reason: undefined },
+    { outcome: 'failed', reason: 'triage failed' },
+    { outcome: 'unjudged', reason: undefined },
   ])(
     'retries $outcome messages beyond five attempts and acknowledges after success',
     async ({ outcome, reason }) => {

@@ -16,6 +16,7 @@ const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
+  mailboxAddress: string,
 ): InboundMessage => {
   const labels = m.labelIds ?? [],
     h = m.payload?.headers ?? [],
@@ -63,6 +64,7 @@ export const gmailMessageToInboundMessage = (
     labelIds: labels,
     isSentByMailbox:
       labels.includes('SENT') &&
+      senderAddress.toLowerCase() === mailboxAddress.trim().toLowerCase() &&
       !h.some(
         (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
       ),
