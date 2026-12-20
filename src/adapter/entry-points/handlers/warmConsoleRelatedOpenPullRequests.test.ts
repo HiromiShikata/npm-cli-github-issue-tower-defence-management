@@ -47,9 +47,7 @@ describe('warmConsoleRelatedOpenPullRequests', () => {
     {
       name: 'excludes a URL present in the previous build',
       current: {
-        'https://github.com/o/r/issues/1': [
-          'https://github.com/o/r/pull/9',
-        ],
+        'https://github.com/o/r/issues/1': ['https://github.com/o/r/pull/9'],
       },
       previous: {
         'https://github.com/o/r/issues/1': {
@@ -62,12 +60,8 @@ describe('warmConsoleRelatedOpenPullRequests', () => {
     {
       name: 'includes a current URL only once when two tasks list it',
       current: {
-        'https://github.com/o/r/issues/1': [
-          'https://github.com/o/r/pull/9',
-        ],
-        'https://github.com/o/r/issues/2': [
-          'https://github.com/o/r/pull/9',
-        ],
+        'https://github.com/o/r/issues/1': ['https://github.com/o/r/pull/9'],
+        'https://github.com/o/r/issues/2': ['https://github.com/o/r/pull/9'],
       },
       previous: {},
       expected: ['https://github.com/o/r/pull/9'],
@@ -92,7 +86,9 @@ describe('warmConsoleRelatedOpenPullRequests', () => {
       ],
     },
   ])('$name', ({ current, previous, expected }) => {
-    expect(newRelatedPullRequestUrlsToWarm(current, previous)).toEqual(expected);
+    expect(newRelatedPullRequestUrlsToWarm(current, previous)).toEqual(
+      expected,
+    );
   });
 
   it('looks up only changed open tasks and carries unchanged related PR URLs forward', async () => {
