@@ -10,6 +10,7 @@ import {
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { createReadOnlyTokenRotatingIssueRepository } from './readOnlyTokenRotator';
 import {
+  handleComment,
   handleIssueBodyUpdate,
   handleIssueRename,
   handleReview,
@@ -353,4 +354,102 @@ describe('console write pre-reads use the App read-token path', () => {
       expect(queuedItems).toHaveLength(1);
     },
   );
+});
+
+describe('console writes with both pre-read repositories rate limited', () => {
+  it.each([
+    {
+      name: 'title',
+      methodName: 'updateIssueTitle' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleIssueRename(contextFor(repository), {
+          issueUrl,
+          newTitle: 'New title',
+        }),
+    },
+    {
+      name: 'body',
+      methodName: 'updateIssueBody' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleIssueBodyUpdate(contextFor(repository), {
+          issueUrl,
+          body: 'New body',
+        }),
+    },
+  ])(
+    'keeps the $name write queued when both pre-read repositories are rate limited',
+    async ({ methodName, run }) => {
+      const repository = mock<WritePreReadIssueRepository>();
+      repository.getIssueByUrl.mockRejectedValue(
+        new GitHubRateLimitError('all read tokens are rate limited'),
+      );
+      repository.getIssueByUrlForWritePreRead.mockRejectedValue(
+        new GitHubRateLimitError('all read tokens are rate limited'),
+      );
+      repository[methodName].mockRejectedValue(
+        new GitHubRateLimitError('owner token is rate limited'),
+      );
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queuedRepository: WritePreReadIssueRepository =
+        wrapWithRateLimitWriteQueue({
+          target: repository,
+          methodNames: [methodName],
+          tokenKey: issueUrl,
+          queue: queueFor(queuedItems),
+          now: () => new Date('2026-12-20T00:00:00.000Z'),
+          log: () => undefined,
+        });
+
+      await expect(run(queuedRepository)).resolves.toEqual({
+        statusCode: 200,
+        body: { ok: true, queued: true },
+      });
+      expect(queuedItems).toHaveLength(1);
+      expect(repository.getIssueByUrlForWritePreRead).toHaveBeenCalledWith(
+        issueUrl,
+      );
+      expect(repository.getIssueByUrl).toHaveBeenCalledWith(issueUrl);
+    },
+  );
+});
+
+describe('console comment writes rate limited on the owner token', () => {
+  it('keeps the origin response shape while storing the comment in the queue', async () => {
+    const repository = mock<IssueRepository>();
+    repository.createCommentByUrl.mockRejectedValue(
+      new GitHubRateLimitError(
+        'HTTP 403 GitHub API rate limit exceeded',
+        '2026-12-20T01:00:00.000Z',
+      ),
+    );
+    const queuedItems: RateLimitQueuedWrite[] = [];
+    const queuedRepository = wrapWithRateLimitWriteQueue({
+      target: repository,
+      methodNames: ['createCommentByUrl'],
+      tokenKey: issueUrl,
+      queue: queueFor(queuedItems),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+
+    const response = await handleComment(contextFor(queuedRepository), {
+      pjcode: 'acme',
+      url: issueUrl,
+      body: 'Comment body',
+    });
+
+    consoleErrorSpy.mockRestore();
+    expect(response).toEqual({
+      statusCode: 200,
+      body: {
+        ok: false,
+        error: 'HTTP 403 GitHub API rate limit exceeded',
+        rateLimitResetAt: '2026-12-20T01:00:00.000Z',
+      },
+    });
+    expect(queuedItems).toHaveLength(1);
+  });
 });
