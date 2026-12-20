@@ -960,8 +960,22 @@ export const useConsoleTabData = (
     const scheduler = createConsoleListScheduler({
       pjcode,
       fetchList: async (projectCode, options) => {
+        const releaseListRequestSlot =
+          sharedConsoleRequestPriorityGate.tryStartBackground('visible');
+        if (releaseListRequestSlot === null)
+          return { revision: storedListRevision ?? 0, tabs: {} };
         storedListRevision ??=
           consoleListRevisionByProject.get(projectCode) ?? null;
+        if (storedListRevision === null) {
+          try {
+            await refreshTabsFromPeriodicSync(
+              CONSOLE_TABS.map((tab) => tab.name),
+            );
+            return { revision: 0, tabs: {} };
+          } finally {
+            releaseListRequestSlot();
+          }
+        }
         const suffix =
           storedListRevision === null ? '' : `?since=${storedListRevision}`;
         try {
@@ -1051,6 +1065,8 @@ export const useConsoleTabData = (
             revision: storedListRevision ?? 0,
             tabs: {},
           };
+        } finally {
+          releaseListRequestSlot();
         }
       },
       loadCachedLists: async () => {

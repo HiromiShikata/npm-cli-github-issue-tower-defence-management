@@ -100,6 +100,8 @@ export const createConsoleListScheduler = (input: {
     Snapshot & { lists?: Record<string, unknown> }
   > => {
     const cached = await input.loadCachedLists(pjcode);
+    if (input.refreshOnEvents !== false)
+      void Promise.resolve(input.saveLists(cached)).catch(() => undefined);
     state.lists = cached.tabs;
     state.revision = cached.revision;
     emit();
