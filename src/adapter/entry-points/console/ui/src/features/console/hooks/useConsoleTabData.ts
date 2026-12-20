@@ -974,17 +974,17 @@ export const useConsoleTabData = (
     const runPeriodicRefresh = (): void => {
       if (listsRefreshInFlight) return;
       if (listLoadInFlight) return;
-      listsRefreshInFlight = true;
-      let releaseListsRequest = startBackgroundListRequest(
+      const releaseListsRequest = startBackgroundListRequest(
         sharedConsoleRequestPriorityGate,
       );
-      if (releaseListsRequest === null) {
-        listsRefreshInFlight = false;
-        return;
-      }
+      if (releaseListsRequest === null) return;
+      listsRefreshInFlight = true;
+      let listsRequestReleased = false;
       const startPeriodicRefresh = (): void => {
-        releaseListsRequest?.();
-        releaseListsRequest = null;
+        if (!listsRequestReleased) {
+          releaseListsRequest();
+          listsRequestReleased = true;
+        }
         const releasePeriodicRefresh = startBackgroundListRequest(
           sharedConsoleRequestPriorityGate,
         );
@@ -1070,7 +1070,10 @@ export const useConsoleTabData = (
           startPeriodicRefresh();
         })
         .finally(() => {
-          releaseListsRequest?.();
+          if (!listsRequestReleased) {
+            releaseListsRequest();
+            listsRequestReleased = true;
+          }
           listsRefreshInFlight = false;
         });
     };
