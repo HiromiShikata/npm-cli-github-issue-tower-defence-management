@@ -67,6 +67,12 @@ test('opening the bare start URL online shows the last opened project list', asy
     await launchedPage.goto(`${harness.baseUrl}/`);
 
     await expect(
+      launchedPage.locator('.console-tab-pjname-button'),
+    ).toContainText(CONSOLE_E2E_PJCODE);
+    await launchedPage
+      .locator('.console-tab', { hasText: 'Workflow Blocker' })
+      .click();
+    await expect(
       launchedPage.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toBeVisible();
     await expect(
