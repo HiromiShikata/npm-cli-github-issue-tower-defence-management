@@ -78,6 +78,17 @@ export const handleMermaidFrameRequest = async (
   });
 };
 
+export const restoreBlockedStyleAttributes = (root: Element): void => {
+  root
+    .querySelectorAll<HTMLElement | SVGElement>('[style]')
+    .forEach((element) => {
+      const styleText = element.getAttribute('style');
+      if (styleText !== null && element.style.cssText === '') {
+        element.style.cssText = styleText;
+      }
+    });
+};
+
 export const showMermaidFrameDiagram = (
   container: HTMLElement,
   svg: string,
@@ -87,6 +98,7 @@ export const showMermaidFrameDiagram = (
   container.style.padding = '0';
   container.style.background = 'transparent';
   container.innerHTML = svg;
+  restoreBlockedStyleAttributes(container);
   const diagram = container.querySelector('svg');
   if (diagram !== null && fillWidth) {
     diagram.style.setProperty('width', '100%');

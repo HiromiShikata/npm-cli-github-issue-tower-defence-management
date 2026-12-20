@@ -4,6 +4,7 @@ import {
   handleMermaidFrameRequest,
   renderMermaidFrameRequest,
   sanitizeMermaidFrameSvg,
+  restoreBlockedStyleAttributes,
   showMermaidFrameDiagram,
 } from './mermaidFrameRender';
 
@@ -271,5 +272,40 @@ describe('superseded render requests', () => {
     const secondIsLatest = handle.mock.calls[1][1];
     expect(firstIsLatest()).toBe(false);
     expect(secondIsLatest()).toBe(true);
+  });
+});
+
+describe('restoreBlockedStyleAttributes', () => {
+  const rootHolding = (...elements: unknown[]): Element =>
+    ({ querySelectorAll: () => elements }) as unknown as Element;
+
+  it('applies a style attribute the page policy left unapplied through the style object', () => {
+    const blocked = {
+      getAttribute: () => 'max-width: 70px;',
+      style: { cssText: '' },
+    };
+
+    restoreBlockedStyleAttributes(rootHolding(blocked));
+
+    expect(blocked.style.cssText).toBe('max-width: 70px;');
+  });
+
+  it('keeps a style that is already applied', () => {
+    const applied = {
+      getAttribute: () => 'color: red;',
+      style: { cssText: 'color: blue;' },
+    };
+
+    restoreBlockedStyleAttributes(rootHolding(applied));
+
+    expect(applied.style.cssText).toBe('color: blue;');
+  });
+
+  it('leaves an element without a style attribute alone', () => {
+    const plain = { getAttribute: () => null, style: { cssText: '' } };
+
+    restoreBlockedStyleAttributes(rootHolding(plain));
+
+    expect(plain.style.cssText).toBe('');
   });
 });

@@ -24,6 +24,8 @@ test('renders a Mermaid diagram after reopening an item detail offline', async (
     await page.getByRole('button', { name: 'Description' }).click();
 
     await expect(diagram.locator('svg')).toBeVisible();
+    const diagramBox = await diagram.locator('svg').boundingBox();
+    expect(diagramBox?.width ?? Number.POSITIVE_INFINITY).toBeLessThan(400);
     await expect(
       page.getByText('Mermaid render error', { exact: false }),
     ).toHaveCount(0);
