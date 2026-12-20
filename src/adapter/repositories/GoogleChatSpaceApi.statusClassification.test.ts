@@ -13,8 +13,6 @@ const rejectingClient = (error: LookupErrorInput) => ({
 describe('GoogleChatSpaceApi lookup status classification', () => {
   it.each([
     { status: 400, retryable: false },
-    { status: 401, retryable: true },
-    { status: 403, retryable: true },
     { status: 404, retryable: false },
     { status: 408, retryable: true },
     { status: 429, retryable: true },
@@ -41,13 +39,27 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
     },
   );
 
+  it.each([401, 403])(
+    'classifies authorization HTTP %s failures as permanent lookup errors',
+    async (status) => {
+      const api = new GoogleChatSpaceApi(
+        rejectingClient({
+          response: { status },
+          message: `HTTP ${status}`,
+        }),
+        {},
+      );
+
+      await expect(
+        api.isDirectMessageSpace('spaces/placeholder'),
+      ).rejects.toMatchObject({ retryable: false, status });
+    },
+  );
+
   it.each([
     { code: 'ECONNRESET', message: 'connection reset' },
-    { code: 'ETIMEDOUT', message: 'request timed out' },
-    { code: 'ENOTFOUND', message: 'host not found' },
-    { code: 'EAI_AGAIN', message: 'temporary DNS failure' },
-    { code: 'ECONNREFUSED', message: 'connection refused' },
-    { code: 'EPIPE', message: 'broken pipe' },
+    { code: 'ESOCKETTIMEDOUT', message: 'socket request timed out' },
+    { code: 'UNRECOGNISED_ERROR', message: 'unrecognised transport error' },
   ])('classifies $code as retryable', async ({ code, message }) => {
     const api = new GoogleChatSpaceApi(rejectingClient({ code, message }), {});
 
@@ -58,7 +70,7 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
     });
   });
 
-  it('classifies a no-status non-network error as permanent', async () => {
+  it('classifies a no-status error without a code as retryable', async () => {
     const api = new GoogleChatSpaceApi(
       rejectingClient({ message: 'missing service-account key file' }),
       {},
@@ -66,6 +78,6 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
 
     await expect(
       api.isDirectMessageSpace('spaces/placeholder'),
-    ).rejects.toMatchObject({ retryable: false, status: null });
+    ).rejects.toMatchObject({ retryable: true, status: null });
   });
 });

@@ -26,11 +26,11 @@ const awaitingOwner: InboundIssueStatusSnapshot = {
 
 class ChatLookupError extends Error {
   readonly retryable: boolean;
-  readonly status: number;
+  readonly status: number | null;
   readonly spaceName: string;
 
-  constructor(status: number, retryable: boolean) {
-    super(`HTTP ${status}`);
+  constructor(status: number | null, retryable: boolean, message?: string) {
+    super(message ?? `HTTP ${status}`);
     this.retryable = retryable;
     this.status = status;
     this.spaceName = 'spaces/placeholder';
@@ -97,13 +97,10 @@ const createHarness = (error: ChatLookupError) => {
 };
 
 describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () => {
-  it.each([
-    [400, false],
-    [404, false],
-  ])(
-    'logs HTTP %s, treats the lookup as unanswered, and posts the due notice',
-    async (status, retryable) => {
-      const h = createHarness(new ChatLookupError(status, retryable));
+  it.each([400, 401, 403, 404, 408, 429, 500, 503])(
+    'keeps HTTP %s lookup failure pending without posting a due notice or changing issue status',
+    async (status) => {
+      const h = createHarness(new ChatLookupError(status, false));
       const result = await h.execute();
 
       expect(h.logged.join('\n')).toEqual(
@@ -112,15 +109,12 @@ describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () =
       expect(h.logged.join('\n')).toEqual(
         expect.stringContaining(String(status)),
       );
-      expect(h.commentOnTask).toHaveBeenCalledWith(
-        issueUrl,
-        'Interim reply due at 2026-12-18T13:00:00Z; no owner reply in the thread yet.',
-      );
-      expect(h.issueStatusRepository.updateIssueStatus).toHaveBeenCalled();
-      expect(result.removed).toEqual([
-        { issueUrl, threadKey: dueEntry.threadKey, reason: 'noticePosted' },
+      expect(h.commentOnTask).not.toHaveBeenCalled();
+      expect(h.issueStatusRepository.updateIssueStatus).not.toHaveBeenCalled();
+      expect(result.failed).toEqual([
+        { issueUrl, threadKey: dueEntry.threadKey, reason: `HTTP ${status}` },
       ]);
-      expect(h.pending()).toEqual([]);
+      expect(h.pending()).toEqual([dueEntry]);
     },
   );
 
@@ -150,6 +144,21 @@ describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () =
     await h.execute();
 
     expect(h.commentOnTask).not.toHaveBeenCalled();
+    expect(h.pending()).toEqual([dueEntry]);
+  });
+
+  it('keeps a no-status ESOCKETTIMEDOUT lookup failure pending without posting or changing status', async () => {
+    const h = createHarness(
+      new ChatLookupError(null, true, 'ESOCKETTIMEDOUT'),
+    );
+
+    const result = await h.execute();
+
+    expect(result.failed).toEqual([
+      { issueUrl, threadKey: dueEntry.threadKey, reason: 'ESOCKETTIMEDOUT' },
+    ]);
+    expect(h.commentOnTask).not.toHaveBeenCalled();
+    expect(h.issueStatusRepository.updateIssueStatus).not.toHaveBeenCalled();
     expect(h.pending()).toEqual([dueEntry]);
   });
 

@@ -194,6 +194,33 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
     expect(processed.has('gmail:ordinary-message')).toBe(false);
   });
 
+  it('does not mark the only deferred message processed when triage returns no judgement', async () => {
+    const h = createHarness(
+      async () => {
+        throw new ChatLookupError(403, false);
+      },
+      undefined,
+      'spaces/placeholder-messages/unrelated',
+    );
+    const message = chatMessage(
+      'spaces/placeholder-messages/deferred-only',
+      'spaces/placeholder-deferred-only',
+    );
+
+    const result = await h.execute([message]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'chat:spaces/placeholder-messages/deferred-only',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
+      },
+    ]);
+    expect(
+      h.processed.has('chat:spaces/placeholder-messages/deferred-only'),
+    ).toBe(false);
+  });
+
   it.each([401, 403])(
     'records a thread-key answer, processes the message, and runs triage after HTTP %s lookup failure',
     async (status) => {

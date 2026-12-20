@@ -108,6 +108,7 @@ const harness = (args: {
     triage,
     recordAnswer,
     isDirectMessageSpace,
+    taskRepository,
     processed,
   };
 };
@@ -182,7 +183,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
         ],
         spaceLookup: async () => {
           throw Object.assign(new Error(`HTTP ${status}`), {
-            retryable: true,
+            retryable: false,
             status,
             spaceName: 'spaces/A',
           });
@@ -199,6 +200,52 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
         answeredAtIso: '2026-12-18T10:00:00Z',
       });
       expect(h.triage).toHaveBeenCalledTimes(1);
+      expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
+    },
+  );
+
+  it.each([
+    { name: 'HTTP 408', status: 408, code: undefined },
+    { name: 'HTTP 429', status: 429, code: undefined },
+    { name: 'HTTP 500', status: 500, code: undefined },
+    { name: 'HTTP 503', status: 503, code: undefined },
+    { name: 'ECONNRESET', status: null, code: 'ECONNRESET' },
+    { name: 'ESOCKETTIMEDOUT', status: null, code: 'ESOCKETTIMEDOUT' },
+  ])(
+    'does not record, process, triage, or act on a transient $name owner reply, then records it after a successful retry',
+    async ({ status, code }) => {
+      const spaceLookup = jest
+        .fn<Promise<boolean>, [string]>()
+        .mockRejectedValueOnce(
+          Object.assign(new Error(`lookup ${status ?? code}`), {
+            retryable: true,
+            status,
+            code,
+            spaceName: 'spaces/A',
+          }),
+        )
+        .mockResolvedValueOnce(true);
+      const h = harness({
+        messages: [
+          chatMessage({ senderAddress: 'users/123', chatSpaceName: 'spaces/A' }),
+        ],
+        spaceLookup,
+      });
+
+      await h.execute();
+
+      expect(h.recordAnswer).not.toHaveBeenCalled();
+      expect(h.triage).not.toHaveBeenCalled();
+      expect(h.taskRepository.searchOpenTasksMentioning).not.toHaveBeenCalled();
+      expect(h.taskRepository.searchOpenTasksRecordingConversation).not.toHaveBeenCalled();
+      expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
+
+      await h.execute();
+
+      expect(h.recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'directMessageSpace:spaces/A',
+        answeredAtIso: '2026-12-18T10:00:00Z',
+      });
       expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
     },
   );
