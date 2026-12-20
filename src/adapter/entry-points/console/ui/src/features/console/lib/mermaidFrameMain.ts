@@ -1,4 +1,5 @@
-import { loadMermaidApi, type MermaidApi } from './mermaidFrameLoader';
+import { loadBundledMermaidApi } from './mermaidFrameBundledApi';
+import type { MermaidApi } from './mermaidFrameLoader';
 import type { MermaidFrameResponse } from './mermaidFrameProtocol';
 import {
   createMermaidFrameMessageHandler,
@@ -18,11 +19,7 @@ let mermaidApiPromise: Promise<MermaidApi> | null = null;
 
 const loadMermaid = (): Promise<MermaidApi> => {
   if (mermaidApiPromise === null) {
-    mermaidApiPromise = loadMermaidApi({
-      createScript: () => document.createElement('script'),
-      appendScript: (script) => document.head.appendChild(script),
-      readMermaid: () => window.mermaid,
-    });
+    mermaidApiPromise = loadBundledMermaidApi();
   }
   return mermaidApiPromise;
 };

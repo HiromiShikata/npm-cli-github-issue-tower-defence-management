@@ -1,6 +1,10 @@
-import { expect, type Page, test } from '@playwright/test';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { chromium, devices, expect, type Page, test } from '@playwright/test';
 import {
   CONSOLE_E2E_PJCODE,
+  CONSOLE_E2E_TAB_ITEMS,
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
@@ -22,6 +26,24 @@ const waitForServiceWorkerControl = (page: Page) =>
     },
     { timeout: 10_000 },
   );
+
+const offlineTabCases = [
+  { name: 'workflow-blocker', label: 'Workflow Blocker' },
+  { name: 'prs', label: 'Awaiting Owner' },
+  { name: 'failed-preparation', label: 'Failed Preparation' },
+  { name: 'todo-by-human', label: 'Todo by human' },
+  { name: 'queued', label: 'Queued' },
+] as const;
+
+const assertOfflineTabLists = async (page: Page) => {
+  for (const tabCase of offlineTabCases) {
+    await page.locator('.console-tab', { hasText: tabCase.label }).click();
+    await expect(activeTabLabel(page)).toHaveText(tabCase.label);
+    for (const item of CONSOLE_E2E_TAB_ITEMS[tabCase.name]) {
+      await expect(itemRowByText(page, item.title)).toBeVisible();
+    }
+  }
+};
 
 test('navigating offline to a previously visited /projects/acme/prs URL renders the cached console UI instead of a blank page (direct-URL deep-link, the exact offline navigation defect fixed by #3213, not a general navigation shortcut)', async ({
   page,
@@ -185,5 +207,62 @@ test('after one online visit with the item detail prefetched, navigating offline
   } finally {
     await page.context().setOffline(false);
     await harness.stop();
+  }
+});
+
+test('after an online visit, offline tab lists and an unopened item detail survive direct navigation, reload, and browser restart', async () => {
+  const harness: ConsoleE2eHarness = await startConsoleE2eHarness();
+  const userDataDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'console-offline-navigation-'),
+  );
+  let firstContext:
+    Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+  let secondContext:
+    Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined;
+  try {
+    firstContext = await chromium.launchPersistentContext(userDataDir, {
+      ...devices['Desktop Chrome'],
+      headless: true,
+    });
+    const firstPage = firstContext.pages()[0] ?? (await firstContext.newPage());
+    await firstPage.goto(harness.appUrl);
+    await waitForServiceWorkerControl(firstPage);
+    await expect(firstPage.locator('.console-item-row')).not.toHaveCount(0);
+    await assertOfflineTabLists(firstPage);
+    await expect
+      .poll(() =>
+        firstPage.evaluate(async () => {
+          const cache = await caches.open('console-api-v1');
+          const keys = await cache.keys();
+          return keys.filter((request) => request.url.includes('/api/comments'))
+            .length;
+        }),
+      )
+      .toBeGreaterThan(0);
+
+    const itemKey = CONSOLE_E2E_TAB_ITEMS.prs[0].projectItemId;
+    const directDetailUrl = `${harness.appUrl}#item/${encodeURIComponent(itemKey)}`;
+    await firstContext.setOffline(true);
+    await firstPage.goto(directDetailUrl);
+    await assertOfflineTabLists(firstPage);
+    await firstPage.goto(directDetailUrl);
+    await firstPage.reload();
+
+    await firstContext.close();
+    firstContext = undefined;
+    secondContext = await chromium.launchPersistentContext(userDataDir, {
+      ...devices['Desktop Chrome'],
+      headless: true,
+    });
+    await secondContext.setOffline(true);
+    const secondPage =
+      secondContext.pages()[0] ?? (await secondContext.newPage());
+    await secondPage.goto(directDetailUrl);
+    await assertOfflineTabLists(secondPage);
+  } finally {
+    await secondContext?.close();
+    await firstContext?.close();
+    await harness.stop();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });

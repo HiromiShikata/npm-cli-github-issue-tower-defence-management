@@ -1,4 +1,7 @@
-import { toClassicMermaidFrameHtml } from './mermaidFrameClassicScript';
+import {
+  toClassicMermaidFrameHtml,
+  toVersionedMermaidFrameHtml,
+} from './mermaidFrameClassicScript';
 
 describe('toClassicMermaidFrameHtml', () => {
   it('turns the module script that Vite emits into a classic script', () => {
@@ -30,5 +33,20 @@ describe('toClassicMermaidFrameHtml', () => {
     expect(result).not.toMatch(/type="module"/i);
     expect(result).not.toMatch(/crossorigin/i);
     expect(result).toContain('src="/assets/mermaid-frame.js"');
+  });
+});
+
+describe('toVersionedMermaidFrameHtml', () => {
+  it('adds the content version to the frame script address', () => {
+    const html =
+      '<!doctype html><html><head><script src="/assets/mermaid-frame.js"></script></head><body></body></html>';
+    expect(toVersionedMermaidFrameHtml(html, 'AbCd1234')).toBe(
+      '<!doctype html><html><head><script src="/assets/mermaid-frame.js?v=AbCd1234" crossorigin="anonymous"></script></head><body></body></html>',
+    );
+  });
+
+  it('leaves a document without the frame script untouched', () => {
+    const html = '<!doctype html><html><head></head><body></body></html>';
+    expect(toVersionedMermaidFrameHtml(html, 'AbCd1234')).toBe(html);
   });
 });

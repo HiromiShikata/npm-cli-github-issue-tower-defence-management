@@ -44,7 +44,7 @@ describe('useConsolePjcode', () => {
     expect(result.current).toBe('beta');
   });
 
-  it('updates to null when navigating away from a project URL', () => {
+  it('keeps the last opened project when navigating to a path outside projects', () => {
     window.history.replaceState({}, '', '/projects/acme/prs');
     const { result } = renderHook(() => useConsolePjcode());
 
@@ -52,6 +52,24 @@ describe('useConsolePjcode', () => {
       window.history.pushState({}, '', '/');
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
+
+    expect(result.current).toBe('acme');
+  });
+
+  it('opens the last opened project from the start URL in a later session', () => {
+    window.history.replaceState({}, '', '/projects/globex/prs');
+    renderHook(() => useConsolePjcode()).unmount();
+
+    window.history.replaceState({}, '', '/');
+    const { result } = renderHook(() => useConsolePjcode());
+
+    expect(result.current).toBe('globex');
+  });
+
+  it('is null at the start URL when no project was ever opened', () => {
+    window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
+    const { result } = renderHook(() => useConsolePjcode());
 
     expect(result.current).toBeNull();
   });

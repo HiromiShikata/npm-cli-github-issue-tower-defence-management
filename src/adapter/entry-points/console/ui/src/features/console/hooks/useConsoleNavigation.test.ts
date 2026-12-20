@@ -367,3 +367,67 @@ describe('useConsoleNavigation project switch', () => {
     expect(result.current.activeTab).toBe('failed-preparation');
   });
 });
+
+describe('useConsoleNavigation at the start URL', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    jest.restoreAllMocks();
+  });
+
+  it('remembers the tab path when a tab is selected', () => {
+    const { result } = renderHook(() => useConsoleNavigation('acme', counts()));
+    act(() => {
+      result.current.selectTab('queued');
+    });
+    expect(
+      window.localStorage.getItem('console-last-opened-project-path'),
+    ).toBe('/projects/acme/queued');
+  });
+
+  it('opens the default tab at the start URL while online even when a tab was remembered', () => {
+    window.localStorage.setItem(
+      'console-last-opened-project-path',
+      '/projects/acme/queued',
+    );
+    const { result } = renderHook(() =>
+      useConsoleNavigation('acme', counts({ queued: 2, prs: 1 })),
+    );
+    expect(result.current.activeTab).toBe('prs');
+  });
+
+  it('opens the tab remembered from the last session when the URL has no project and the browser is offline', () => {
+    jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    window.localStorage.setItem(
+      'console-last-opened-project-path',
+      '/projects/acme/queued',
+    );
+    const { result } = renderHook(() =>
+      useConsoleNavigation('acme', counts({ queued: 2, prs: 1 })),
+    );
+    expect(result.current.activeTab).toBe('queued');
+  });
+
+  it('opens the default tab at the start URL when no tab was remembered', () => {
+    const { result } = renderHook(() =>
+      useConsoleNavigation('acme', counts({ prs: 1 })),
+    );
+    expect(result.current.activeTab).toBe('prs');
+  });
+
+  it('keeps the selected tab when the browser refuses to remember it', () => {
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded');
+    });
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderHook(() => useConsoleNavigation('acme', counts()));
+    act(() => {
+      result.current.selectTab('queued');
+    });
+    expect(result.current.activeTab).toBe('queued');
+  });
+});

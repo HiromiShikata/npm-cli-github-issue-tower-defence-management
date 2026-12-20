@@ -12,7 +12,7 @@ declare global {
 export const MERMAID_SCRIPT_URL =
   'https://cdn.jsdelivr.net/npm/mermaid@10.9.6/dist/mermaid.min.js';
 
-const MERMAID_INITIALIZE_CONFIG = {
+export const MERMAID_INITIALIZE_CONFIG = {
   startOnLoad: false,
   securityLevel: 'strict',
   theme: 'dark',

@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
+  readConsoleStartUrlValueWhileOffline,
+  writeConsoleStartUrlValue,
+} from '../lib/consoleStartUrlStorage';
 import { resolveDefaultActiveTab } from '../logic/tabAdvance';
 import { CONSOLE_TABS, type ConsoleTabName } from '../logic/types';
 
@@ -49,12 +54,24 @@ export const useConsoleNavigation = (
     activeTab: ConsoleTabName;
     selectedItemKey: string | null;
   } => {
-    const fallbackTab = resolveDefaultActiveTab(counts);
     if (typeof window === 'undefined') {
-      return { activeTab: fallbackTab, selectedItemKey: null };
+      return {
+        activeTab: resolveDefaultActiveTab(counts),
+        selectedItemKey: null,
+      };
     }
+    const fallbackTab = resolveDefaultActiveTab(counts);
+    const pathTab = parseTabFromPath(window.location.pathname);
+    const lastOpenedPathTab =
+      window.location.pathname === '/'
+        ? parseTabFromPath(
+            readConsoleStartUrlValueWhileOffline(
+              LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
+            ) ?? '',
+          )
+        : null;
     return {
-      activeTab: parseTabFromPath(window.location.pathname) ?? fallbackTab,
+      activeTab: pathTab ?? lastOpenedPathTab ?? fallbackTab,
       selectedItemKey: parseItemKeyFromHash(window.location.hash),
     };
   }, [counts]);
@@ -83,18 +100,27 @@ export const useConsoleNavigation = (
       return;
     }
     const urlTab = parseTabFromPath(window.location.pathname);
+    const storedPathTab =
+      window.location.pathname === '/'
+        ? parseTabFromPath(
+            readConsoleStartUrlValueWhileOffline(
+              LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
+            ) ?? '',
+          )
+        : null;
+    const requestedTab = urlTab ?? storedPathTab;
     const hasData = Object.values(counts).some((c) => c > 0);
     const rawCounts = snapshotCounts ?? counts;
-    if (urlTab !== null) {
-      if (counts[urlTab] > 0 || rawCounts[urlTab] > 0) {
+    if (requestedTab !== null) {
+      if (counts[requestedTab] > 0 || rawCounts[requestedTab] > 0) {
         setState((current) =>
-          current.activeTab === urlTab
+          current.activeTab === requestedTab
             ? current
-            : { ...current, activeTab: urlTab },
+            : { ...current, activeTab: requestedTab },
         );
         return;
       }
-      if (!loadedTabs.has(urlTab)) {
+      if (!loadedTabs.has(requestedTab)) {
         return;
       }
     }
@@ -125,7 +151,9 @@ export const useConsoleNavigation = (
         setState({ activeTab: tab, selectedItemKey: null });
         return;
       }
-      window.history.pushState({}, '', tabHref(tab));
+      const nextPath = tabHref(tab);
+      window.history.pushState({}, '', nextPath);
+      writeConsoleStartUrlValue(LAST_OPENED_PROJECT_PATH_STORAGE_KEY, nextPath);
       setState({ activeTab: tab, selectedItemKey: null });
     },
     [tabHref],

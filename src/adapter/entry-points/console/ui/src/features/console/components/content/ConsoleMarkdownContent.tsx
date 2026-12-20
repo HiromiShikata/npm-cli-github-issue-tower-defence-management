@@ -12,6 +12,7 @@ import {
   splitMarkdownSegments,
 } from '../../lib/markdown';
 import { countMarkdownCheckboxes } from '../../lib/markdownCheckboxToggle';
+import { MERMAID_FRAME_SOURCE } from '../../lib/mermaidFrameSource';
 import { parseGitHubReferenceUrl } from '../../logic/references';
 import { ConsoleInlineCodeCopy } from '../shared/ConsoleInlineCodeCopy';
 import { ConsoleCopyCodeButton } from './ConsoleCopyCodeButton';
@@ -315,7 +316,7 @@ const ConsoleMarkdownHtmlBlock = ({
 
 export const ConsoleMarkdownContent = ({
   body,
-  mermaidFrameSource,
+  mermaidFrameSource = MERMAID_FRAME_SOURCE,
   buildImageProxyUrl,
   renderReferenceLink,
   repoContext,

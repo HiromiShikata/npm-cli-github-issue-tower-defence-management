@@ -28,6 +28,19 @@ const compressedFormsByFilePath = new Map<string, CachedCompressedForms>();
 export const isContentHashedAssetPath = (requestPath: string): boolean =>
   CONTENT_HASHED_ASSET_PATH.test(requestPath);
 
+const MERMAID_FRAME_REQUEST_PATHS = new Set([
+  '/mermaid-frame.html',
+  '/assets/mermaid-frame.js',
+]);
+const MERMAID_FRAME_VERSION = /^[A-Za-z0-9_.-]{4,64}$/;
+
+export const isVersionedMermaidFrameRequest = (
+  requestPath: string,
+  searchParams: URLSearchParams,
+): boolean =>
+  MERMAID_FRAME_REQUEST_PATHS.has(requestPath) &&
+  MERMAID_FRAME_VERSION.test(searchParams.get('v') ?? '');
+
 export const isCompressibleStaticAssetPath = (filePath: string): boolean =>
   COMPRESSIBLE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
