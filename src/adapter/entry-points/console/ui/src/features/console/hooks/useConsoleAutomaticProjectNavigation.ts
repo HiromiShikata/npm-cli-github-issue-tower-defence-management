@@ -126,6 +126,9 @@ export const useConsoleAutomaticProjectNavigation = (
     skipCountRef.current = decision.nextSkipCount;
     evaluatedPjcodeRef.current = decision.nextEvaluatedPjcode;
     if (decision.targetPjcode !== null) {
+      if (actionNewlyEnqueued) {
+        evaluatedPjcodeRef.current = pjcode;
+      }
       const targetTab = consoleAutomaticProjectNavigationTargetTabDecide(
         decision.targetPjcode,
         projectTodoByHumanCounts,
