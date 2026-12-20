@@ -136,7 +136,10 @@ const isRateLimitQueuedWrite = (
 const withoutDerivedOwnerSeen = (
   item: RateLimitQueuedWrite,
 ): RateLimitQueuedWrite => {
-  if (item.ownerSeen === undefined || typeof item.expectedStatusName !== 'string')
+  if (
+    item.ownerSeen === undefined ||
+    typeof item.expectedStatusName !== 'string'
+  )
     return item;
   const keys = Object.keys(item.ownerSeen);
   if (keys.length !== 1 || keys[0] !== 'status') return item;
@@ -152,7 +155,10 @@ const writeQueueItems = (
 ): void => {
   mkdirSync(dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporaryPath, JSON.stringify(items.map(withoutDerivedOwnerSeen)));
+  writeFileSync(
+    temporaryPath,
+    JSON.stringify(items.map(withoutDerivedOwnerSeen)),
+  );
   renameSync(temporaryPath, filePath);
 };
 
@@ -251,7 +257,8 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   const methodNames = new Set(params.methodNames);
   const readCurrentExpectedStatusName =
     params.currentExpectedStatusName ?? currentExpectedStatusName;
-  const readCurrentOwnerSeen = params.currentOwnerSeen ?? currentOwnerSeenContext;
+  const readCurrentOwnerSeen =
+    params.currentOwnerSeen ?? currentOwnerSeenContext;
   return new Proxy(params.target, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver);
@@ -278,7 +285,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
           const contextOwnerSeen = readCurrentOwnerSeen();
           const ownerSeen: OwnerSeenIssueFields | undefined =
             expectedStatusName === undefined
-              ? contextOwnerSeen ?? undefined
+              ? (contextOwnerSeen ?? undefined)
               : { ...contextOwnerSeen, status: expectedStatusName };
           const item: RateLimitQueuedWrite = {
             id: randomUUID(),

@@ -15383,7 +15383,11 @@ describe('consoleOperationApi', () => {
   describe('handleIssueRename', () => {
     it('captures the console cached title as ownerSeen when the rename is queued', async () => {
       const issueUrl = 'https://github.com/o/r/issues/42';
-      const issueToRename: Issue = { ...issue, url: issueUrl, title: 'Cached title' };
+      const issueToRename: Issue = {
+        ...issue,
+        url: issueUrl,
+        title: 'Cached title',
+      };
       const queuedItems: RateLimitQueuedWrite[] = [];
       const queue: RateLimitWriteQueue = {
         append: (item) => queuedItems.push(item),

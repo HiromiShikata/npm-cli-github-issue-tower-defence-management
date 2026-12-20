@@ -104,9 +104,7 @@ const sameFieldValue = (
   if (seen === null || live === null) return seen === live;
   if (Array.isArray(seen) || Array.isArray(live)) {
     return (
-      Array.isArray(seen) &&
-      Array.isArray(live) &&
-      sameLabelSet(seen, live)
+      Array.isArray(seen) && Array.isArray(live) && sameLabelSet(seen, live)
     );
   }
   if (caseInsensitiveFields.has(field)) {
@@ -146,8 +144,9 @@ export const createLiveIssueReplayGuard =
     if (params.resolveTarget === undefined) {
       throw new Error('changed-item comment target unavailable');
     }
-    const createCommentByUrl = params.resolveTarget(item.tokenKey)
-      ?.createCommentByUrl;
+    const createCommentByUrl = params.resolveTarget(
+      item.tokenKey,
+    )?.createCommentByUrl;
     if (createCommentByUrl === undefined) {
       throw new Error('changed-item comment target unavailable');
     }

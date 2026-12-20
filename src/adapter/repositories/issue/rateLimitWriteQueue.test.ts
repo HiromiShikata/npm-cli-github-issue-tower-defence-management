@@ -261,7 +261,9 @@ describe('legacy rate-limit write queue entries', () => {
         JSON.stringify([queuedWrite({ expectedStatusName: 'Preparation' })]),
       );
 
-      expect(createFileRateLimitWriteQueue(filePath).list()[0]?.ownerSeen).toEqual({
+      expect(
+        createFileRateLimitWriteQueue(filePath).list()[0]?.ownerSeen,
+      ).toEqual({
         status: 'Preparation',
       });
     } finally {
