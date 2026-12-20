@@ -40,6 +40,8 @@ import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboun
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { GmailInboundApi } from '../../repositories/GmailInboundApi';
 import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatInboundSubscriptionApi';
+import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
+import { googleServiceAccountClient } from './googleServiceAccountClient';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
@@ -53,6 +55,7 @@ import {
 } from './inboundOperations';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
+import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
 
 export type ServeInboundMessageIngestOptions = {
@@ -65,6 +68,7 @@ type ServeAdapters = {
   pushSubscription: InboundPushSubscription;
   gmailApi: InboundGmailApi;
   chatSubscriptionApi: InboundChatSubscriptionApi;
+  chatSpaceRepository?: InboundChatSpaceRepository;
   stateRepository: InboundServeStateRepository;
   stallIssueRepository: InboundStallIssueRepository;
   taskRepository: InboundTaskRepository;
@@ -150,6 +154,32 @@ const userOAuthClient = (
   client.setCredentials({ refresh_token: value.refresh_token });
   return client;
 };
+const lazyChatSpaceRepository = (
+  config: InboundServeConfig,
+): InboundChatSpaceRepository | undefined => {
+  if (
+    config.chat.chatServiceAccountKeyFilePath === undefined ||
+    config.chat.chatDelegatedUserEmail === undefined
+  )
+    return undefined;
+  const keyFile = config.chat.chatServiceAccountKeyFilePath;
+  const subject = config.chat.chatDelegatedUserEmail;
+  let repository: InboundChatSpaceRepository | undefined;
+  return {
+    isDirectMessageSpace: async (spaceName) => {
+      repository ??= new GoogleChatSpaceApi(
+        google.chat({
+          version: 'v1',
+          auth: googleServiceAccountClient({
+            chatServiceAccountKeyFilePath: keyFile,
+            chatDelegatedUserEmail: subject,
+          }),
+        }),
+      );
+      return repository.isDirectMessageSpace(spaceName);
+    },
+  };
+};
 const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   config,
   configFilePath,
@@ -189,6 +219,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
       google.workspaceevents({ version: 'v1', auth: chatAuth }),
       chatAuth,
     ),
+    chatSpaceRepository: lazyChatSpaceRepository(config),
     stateRepository: new NodeFileInboundServeStateRepository(
       config.stateFilePath,
     ),
@@ -296,12 +327,19 @@ export const serveInboundMessageIngest = async (
     ...(adapters.issueStatusRepository === undefined
       ? {}
       : { issueStatusRepository: adapters.issueStatusRepository }),
+    ...(adapters.chatSpaceRepository === undefined
+      ? {}
+      : { chatSpaceRepository: adapters.chatSpaceRepository }),
     ...(options.dryRun || adapters.threadAnswerRepository === undefined
       ? {}
       : { threadAnswerRepository: adapters.threadAnswerRepository }),
     ...(adapters.ownerReplyTask === undefined
       ? {}
       : { ownerReplyTask: adapters.ownerReplyTask }),
+    errorSink: (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      adapters.logWriter.write(`inbound ingest failed: ${message}`);
+    },
   });
   const processMessages = {
     execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>

@@ -46,6 +46,10 @@ inboundMessageIngest:
       newTaskLabelNames: [inbound-message]
 ```
 
+The optional chat service-account settings `chatServiceAccountKeyFilePath` and
+`chatDelegatedUserEmail` provide delegated credentials for classifying Chat
+spaces. The delegated credential uses the Google Chat spaces scope.
+
 The Slack bot token needs the read scope matching the configured channel types:
 `groups:read` for `private_channel` and `channels:read` for `public_channel`.
 

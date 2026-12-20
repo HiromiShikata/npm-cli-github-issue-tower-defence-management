@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import YAML from 'yaml';
+import { google } from 'googleapis';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -10,6 +11,7 @@ import type { InboundMessage } from '../../../domain/entities/inboundMessage/Inb
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
+import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
 import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
 import {
@@ -70,6 +72,9 @@ import {
 import { interimReplyTimerDryRunOf } from '../../../domain/services/inboundMessage/inboundInterimReply';
 import { NodeFileInboundInterimReplyStateRepository } from '../../repositories/NodeFileInboundInterimReplyStateRepository';
 import { NodeFileInboundThreadAnswerRepository } from '../../repositories/NodeFileInboundThreadAnswerRepository';
+import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
+import { googleServiceAccountClient } from './googleServiceAccountClient';
+import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import { GraphqlProjectInboundIssueStatusRepository } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
@@ -120,6 +125,56 @@ export const issueStatusRepositoryOf = (projectUrl: string) =>
     projectUrl,
     githubRepositories: inboundGithubRepositories,
   });
+
+const lazyChatSpaceRepositoryOf = (
+  configFilePath: string,
+): InboundChatSpaceRepository | undefined => {
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  if (!isRecord(document) || !isRecord(document.inboundMessageIngest))
+    return undefined;
+  const serve = document.inboundMessageIngest.serve;
+  if (!isRecord(serve) || !isRecord(serve.chat)) return undefined;
+  if (
+    typeof serve.chat.chatServiceAccountKeyFilePath !== 'string' ||
+    typeof serve.chat.chatDelegatedUserEmail !== 'string'
+  )
+    return undefined;
+  let loaded: InboundChatSpaceRepository | undefined;
+  return {
+    isDirectMessageSpace: async (spaceName) => {
+      loaded ??= (() => {
+        const document: unknown = YAML.parse(
+          fs.readFileSync(configFilePath, 'utf8'),
+        );
+        if (!isRecord(document) || !isRecord(document.inboundMessageIngest))
+          return undefined;
+        const serve = document.inboundMessageIngest.serve;
+        if (serve === undefined) return undefined;
+        const parsed = parseInboundServeConfig(serve).chat;
+        if (
+          parsed.chatServiceAccountKeyFilePath === undefined ||
+          parsed.chatDelegatedUserEmail === undefined
+        )
+          return undefined;
+        return new GoogleChatSpaceApi(
+          google.chat({
+            version: 'v1',
+            auth: googleServiceAccountClient({
+              chatServiceAccountKeyFilePath:
+                parsed.chatServiceAccountKeyFilePath,
+              chatDelegatedUserEmail: parsed.chatDelegatedUserEmail,
+            }),
+          }),
+        );
+      })();
+      if (loaded === undefined)
+        throw new Error(
+          `chat space repository is not configured; the space of a reservation cannot be classified: ${spaceName}`,
+        );
+      return loaded.isDirectMessageSpace(spaceName);
+    },
+  };
+};
 
 export const inboundGithubRepositories = () => {
   const token = process.env.GH_TOKEN;
@@ -174,16 +229,22 @@ export const runInboundInterimReplyTimer = async (
   const config = readInboundOperationsConfig(options.configFilePath);
   const { operations } = projectOf(config, options.projectCode);
   const stateDirectoryPath = config.operations.stateDirectoryPath;
+  const chatSpaceRepository = lazyChatSpaceRepositoryOf(options.configFilePath);
   return new RunInboundInterimReplyTimerUseCase({
     interimReplyStateRepository: new NodeFileInboundInterimReplyStateRepository(
       path.join(stateDirectoryPath, 'interim-reply-pending.json'),
     ),
     threadAnswerRepository: threadAnswerRepositoryOf(stateDirectoryPath),
+    ...(chatSpaceRepository === undefined ? {} : { chatSpaceRepository }),
     issueStatusRepository:
       deps.issueStatusRepository ??
       issueStatusRepositoryOf(operations.projectUrl),
     taskRepository: deps.taskRepository,
     dueCommentTemplate: config.interimReplyDueCommentTemplate,
+    errorSink: (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stdout.write(`inbound ingest failed: ${message}\n`);
+    },
   }).execute({
     nowIso: options.nowIso,
     dryRun: interimReplyTimerDryRunOf({

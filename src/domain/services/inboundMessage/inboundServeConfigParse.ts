@@ -26,6 +26,8 @@ export type InboundServeConfig = {
     subscriptionPullName: string;
     serviceAccountKeyFilePath: string;
     userOAuthCredentialsFilePath: string;
+    chatServiceAccountKeyFilePath?: string;
+    chatDelegatedUserEmail?: string;
   };
 };
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -134,6 +136,20 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
         'userOAuthCredentialsFilePath',
         'chat',
       ),
+      ...(chat.chatServiceAccountKeyFilePath === undefined
+        ? {}
+        : {
+            chatServiceAccountKeyFilePath: str(
+              chat,
+              'chatServiceAccountKeyFilePath',
+              'chat',
+            ),
+          }),
+      ...(chat.chatDelegatedUserEmail === undefined
+        ? {}
+        : {
+            chatDelegatedUserEmail: str(chat, 'chatDelegatedUserEmail', 'chat'),
+          }),
     },
   };
 };

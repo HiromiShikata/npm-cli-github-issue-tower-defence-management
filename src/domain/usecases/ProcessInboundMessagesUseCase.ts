@@ -13,6 +13,7 @@ import {
   isSkippedInboundMessage,
   type InboundSkipReason,
 } from '../services/inboundMessage/inboundMessageSkip';
+import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
   inboundMessageKeyOf,
@@ -41,6 +42,10 @@ import type { SentMessage } from '../services/inboundMessage/inboundSentMessageO
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
+import {
+  InboundChatSpaceLookupError,
+  type InboundChatSpaceRepository,
+} from './adapter-interfaces/InboundChatSpaceRepository';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import {
   inboundIssueRepositoryOf,
@@ -98,12 +103,45 @@ export type ProcessInboundMessagesDependencies = {
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
+  chatSpaceRepository?: InboundChatSpaceRepository;
+  errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
 };
 
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const isChatSpaceLookupError = (
+  error: unknown,
+): error is InboundChatSpaceLookupError =>
+  error instanceof InboundChatSpaceLookupError ||
+  (error instanceof Error &&
+    'status' in error &&
+    (typeof error.status === 'number' || error.status === null) &&
+    'retryable' in error &&
+    typeof error.retryable === 'boolean');
+
+const chatSpaceLookupFailureReasonOf = (
+  error: unknown,
+  message: InboundMessage,
+): string => {
+  const spaceName =
+    error instanceof Error &&
+    'spaceName' in error &&
+    typeof error.spaceName === 'string'
+      ? error.spaceName
+      : (message.chatSpaceName ??
+        spaceNameOfThreadName(message.conversationId) ??
+        'unknown');
+  const status =
+    error instanceof Error &&
+    'status' in error &&
+    (typeof error.status === 'number' || error.status === null)
+      ? error.status
+      : 'unknown';
+  return `Chat space lookup failed for ${spaceName} with status ${status}`;
+};
 
 const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   if (body.outcome === 'ownerReplyTaskRouted')
@@ -127,6 +165,31 @@ export class ProcessInboundMessagesUseCase {
 
   private readonly digestIssueUrlByDate = new Map<string, string>();
 
+  private async withDirectMessageSpace(
+    message: InboundMessage,
+    ownerSenderIds: readonly string[],
+  ): Promise<InboundMessage> {
+    const isAnswerSender =
+      message.isSentByMailbox || ownerSenderIds.includes(message.senderAddress);
+    if (
+      message.channel !== 'chat' ||
+      !isAnswerSender ||
+      message.directMessageSpaceName !== undefined
+    )
+      return message;
+    const repository = this.dependencies.chatSpaceRepository;
+    if (repository === undefined) return message;
+    const spaceName =
+      message.chatSpaceName ?? spaceNameOfThreadName(message.conversationId);
+    if (spaceName === null)
+      throw new Error(
+        `chat message ${message.messageId} carries no space name to classify its space`,
+      );
+    return (await repository.isDirectMessageSpace(spaceName))
+      ? { ...message, directMessageSpaceName: spaceName }
+      : message;
+  }
+
   async execute(input: {
     project: InboundIngestProjectConfig;
     triageModel: string;
@@ -143,6 +206,7 @@ export class ProcessInboundMessagesUseCase {
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
+    const deferredProcessedMessageKeys = new Set<string>();
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -191,26 +255,73 @@ export class ProcessInboundMessagesUseCase {
         }
         continue;
       }
-      const threadAnswer = inboundThreadAnswerOf(
-        message,
-        input.ownerSenderIds ?? [],
-      );
       const threadAnswerRepository = this.dependencies.threadAnswerRepository;
       const ownerReplyEnabled = (input.ownerSenderIds ?? []).length > 0;
-      if (
-        ownerReplyEnabled &&
-        threadAnswer !== null &&
-        threadAnswerRepository !== undefined
-      ) {
+      if (ownerReplyEnabled && threadAnswerRepository !== undefined) {
+        let threadAnswer: ReturnType<typeof inboundThreadAnswerOf>;
+        let answerRecorded = false;
         try {
-          await threadAnswerRepository.recordAnswer(threadAnswer);
+          threadAnswer = inboundThreadAnswerOf(
+            await this.withDirectMessageSpace(
+              message,
+              input.ownerSenderIds ?? [],
+            ),
+            input.ownerSenderIds ?? [],
+          );
         } catch (error) {
-          outcomes.push({
-            messageKey,
-            outcome: 'failed',
-            reason: errorReasonOf(error),
-          });
-          continue;
+          if (!isChatSpaceLookupError(error)) {
+            outcomes.push({
+              messageKey,
+              outcome: 'failed',
+              reason: errorReasonOf(error),
+            });
+            continue;
+          }
+          this.dependencies.errorSink?.(
+            new Error(chatSpaceLookupFailureReasonOf(error, message), {
+              cause: error,
+            }),
+          );
+          if (error.retryable) continue;
+          try {
+            threadAnswer = inboundThreadAnswerOf(
+              message,
+              input.ownerSenderIds ?? [],
+            );
+          } catch (recordError) {
+            outcomes.push({
+              messageKey,
+              outcome: 'failed',
+              reason: errorReasonOf(recordError),
+            });
+            continue;
+          }
+          if (threadAnswer !== null) {
+            try {
+              await threadAnswerRepository.recordAnswer(threadAnswer);
+            } catch (recordError) {
+              outcomes.push({
+                messageKey,
+                outcome: 'failed',
+                reason: errorReasonOf(recordError),
+              });
+              continue;
+            }
+            answerRecorded = true;
+          }
+          deferredProcessedMessageKeys.add(messageKey);
+        }
+        if (threadAnswer !== null && !answerRecorded) {
+          try {
+            await threadAnswerRepository.recordAnswer(threadAnswer);
+          } catch (recordError) {
+            outcomes.push({
+              messageKey,
+              outcome: 'failed',
+              reason: errorReasonOf(recordError),
+            });
+            continue;
+          }
         }
       }
       if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
@@ -273,9 +384,28 @@ export class ProcessInboundMessagesUseCase {
         ownerReplyTaskUrlByThread,
         input.reserveNewTask,
         input.releaseNewTaskReservation,
+        deferredProcessedMessageKeys,
       );
     }
-    return { outcomes, triageUsages };
+    const retryableOutcomes = new Set([
+      'failed',
+      'searchRateLimited',
+      'unjudged',
+    ]);
+    const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
+      (messageKey) =>
+        !outcomes.some(
+          (outcome) =>
+            outcome.messageKey === messageKey &&
+            retryableOutcomes.has(outcome.outcome),
+        ),
+    );
+    if (processedMessageKeys.length > 0)
+      await state.markProcessed(processedMessageKeys);
+    return {
+      outcomes,
+      triageUsages,
+    };
   }
 
   private async candidatesOf(
@@ -367,6 +497,7 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
+    deferredProcessedMessageKeys: Set<string> = new Set(),
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -399,38 +530,85 @@ export class ProcessInboundMessagesUseCase {
       return;
     }
     if (unjudgedMessageIds.length > 0) {
-      const unjudgedItems = aiItems.filter((item) =>
-        unjudgedMessageIds.includes(item.message.messageId),
+      const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
+        (messageId) =>
+          aiItems.some(
+            (item) =>
+              item.message.messageId === messageId &&
+              deferredProcessedMessageKeys.has(
+                inboundMessageKeyOf(item.message),
+              ),
+          ),
       );
-      try {
-        const retryRun = await this.dependencies.triageRepository.runTriage({
-          model: input.triageModel,
-          prompt: buildInboundTriagePrompt({
-            criteriaText: input.criteriaText,
-            items: unjudgedItems,
-            strict: true,
-          }),
-        });
-        triageUsages.push({
-          inputTokens: retryRun.inputTokens,
-          outputTokens: retryRun.outputTokens,
-        });
-        const retryResult = parseInboundTriageOutput(
-          retryRun.rawText,
-          unjudgedItems,
-        );
-        judgements = [...judgements, ...retryResult.judgements];
-        unjudgedMessageIds = retryResult.unjudgedMessageIds;
-      } catch (error) {
-        const reason = errorReasonOf(error);
-        for (const item of unjudgedItems) {
+      const unjudgedItems: InboundTriageBatchItem[] = [];
+      for (const item of aiItems) {
+        if (
+          unjudgedMessageIds.includes(item.message.messageId) &&
+          !deferredProcessedMessageKeys.has(
+            inboundMessageKeyOf(item.message),
+          ) &&
+          !(await state.isProcessed(inboundMessageKeyOf(item.message)))
+        )
+          unjudgedItems.push(item);
+      }
+      if (unjudgedItems.length === 0) {
+        for (const item of aiItems) {
+          if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
           await this.settleWithoutJudgement(
             item,
-            { outcome: 'failed', reason },
+            {
+              outcome: 'unjudged',
+              reason: 'triage returned no judgement for this message',
+            },
             outcomes,
           );
         }
         unjudgedMessageIds = [];
+      } else {
+        for (const messageId of deferredUnjudgedMessageIds) {
+          const item = aiItems.find(
+            (candidate) => candidate.message.messageId === messageId,
+          );
+          if (item !== undefined)
+            deferredProcessedMessageKeys.delete(
+              inboundMessageKeyOf(item.message),
+            );
+        }
+        try {
+          const retryRun = await this.dependencies.triageRepository.runTriage({
+            model: input.triageModel,
+            prompt: buildInboundTriagePrompt({
+              criteriaText: input.criteriaText,
+              items: unjudgedItems,
+              strict: true,
+            }),
+          });
+          triageUsages.push({
+            inputTokens: retryRun.inputTokens,
+            outputTokens: retryRun.outputTokens,
+          });
+          const retryResult = parseInboundTriageOutput(
+            retryRun.rawText,
+            unjudgedItems,
+          );
+          judgements = [...judgements, ...retryResult.judgements];
+          unjudgedMessageIds = [
+            ...new Set([
+              ...retryResult.unjudgedMessageIds,
+              ...deferredUnjudgedMessageIds,
+            ]),
+          ];
+        } catch (error) {
+          const reason = errorReasonOf(error);
+          for (const item of unjudgedItems) {
+            await this.settleWithoutJudgement(
+              item,
+              { outcome: 'failed', reason },
+              outcomes,
+            );
+          }
+          unjudgedMessageIds = [];
+        }
       }
     }
     const messageById = new Map(
