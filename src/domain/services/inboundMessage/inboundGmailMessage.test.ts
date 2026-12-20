@@ -36,6 +36,30 @@ describe('gmailMessageToInboundMessage', () => {
       expected: true,
     },
     {
+      name: 'treats SENT mail from an alias address without a group header as mailbox-sent',
+      from: 'alias@example.com',
+      labels: ['SENT'],
+      headers: [],
+      expected: true,
+    },
+    {
+      name: 'does not treat group-relayed external mail carrying SENT as mailbox-sent',
+      from: 'Sample Group <group@example.com>',
+      labels: ['SENT', 'INBOX'],
+      headers: [
+        { name: 'X-Google-Group-Id', value: '123456789' },
+        { name: 'X-Original-Sender', value: 'customer@example.org' },
+      ],
+      expected: false,
+    },
+    {
+      name: 'does not treat group-relayed mail from another From address without an original sender header as mailbox-sent',
+      from: 'group@example.com',
+      labels: ['SENT'],
+      headers: [{ name: 'X-Google-Group-Id', value: '123456789' }],
+      expected: false,
+    },
+    {
       name: 'treats mail without SENT and without a group header as incoming',
       labels: ['INBOX'],
       headers: [],
@@ -43,26 +67,27 @@ describe('gmailMessageToInboundMessage', () => {
     },
   ] satisfies {
     name: string;
+    from?: string;
     labels: string[];
     headers: { name: string; value: string }[];
     expected: boolean;
   }[];
-  it.each(sentByMailboxCases)('$name', ({ labels, headers, expected }) => {
-    const result = gmailMessageToInboundMessage({
-      id: 'classification',
-      threadId: 'thread-classification',
-      internalDate: '1734048000000',
-      labelIds: labels,
-      payload: {
-        headers: [
-          { name: 'From', value: 'Mailbox <mailbox@example.com>' },
-          ...headers,
-        ],
-      },
-    });
+  it.each(sentByMailboxCases)(
+    '$name',
+    ({ from = 'Mailbox <mailbox@example.com>', labels, headers, expected }) => {
+      const result = gmailMessageToInboundMessage({
+        id: 'classification',
+        threadId: 'thread-classification',
+        internalDate: '1734048000000',
+        labelIds: labels,
+        payload: {
+          headers: [{ name: 'From', value: from }, ...headers],
+        },
+      });
 
-    expect(result.isSentByMailbox).toBe(expected);
-  });
+      expect(result.isSentByMailbox).toBe(expected);
+    },
+  );
 
   const cases = [
     {
