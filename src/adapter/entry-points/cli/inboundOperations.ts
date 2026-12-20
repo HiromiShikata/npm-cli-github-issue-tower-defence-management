@@ -128,7 +128,17 @@ export const issueStatusRepositoryOf = (projectUrl: string) =>
 
 const lazyChatSpaceRepositoryOf = (
   configFilePath: string,
-): InboundChatSpaceRepository => {
+): InboundChatSpaceRepository | undefined => {
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  if (!isRecord(document) || !isRecord(document.inboundMessageIngest))
+    return undefined;
+  const serve = document.inboundMessageIngest.serve;
+  if (!isRecord(serve) || !isRecord(serve.chat)) return undefined;
+  if (
+    typeof serve.chat.chatServiceAccountKeyFilePath !== 'string' ||
+    typeof serve.chat.chatDelegatedUserEmail !== 'string'
+  )
+    return undefined;
   let loaded: InboundChatSpaceRepository | undefined;
   return {
     isDirectMessageSpace: async (spaceName) => {
@@ -219,12 +229,17 @@ export const runInboundInterimReplyTimer = async (
   const config = readInboundOperationsConfig(options.configFilePath);
   const { operations } = projectOf(config, options.projectCode);
   const stateDirectoryPath = config.operations.stateDirectoryPath;
+  const chatSpaceRepository = lazyChatSpaceRepositoryOf(
+    options.configFilePath,
+  );
   return new RunInboundInterimReplyTimerUseCase({
     interimReplyStateRepository: new NodeFileInboundInterimReplyStateRepository(
       path.join(stateDirectoryPath, 'interim-reply-pending.json'),
     ),
     threadAnswerRepository: threadAnswerRepositoryOf(stateDirectoryPath),
-    chatSpaceRepository: lazyChatSpaceRepositoryOf(options.configFilePath),
+    ...(chatSpaceRepository === undefined
+      ? {}
+      : { chatSpaceRepository }),
     issueStatusRepository:
       deps.issueStatusRepository ??
       issueStatusRepositoryOf(operations.projectUrl),

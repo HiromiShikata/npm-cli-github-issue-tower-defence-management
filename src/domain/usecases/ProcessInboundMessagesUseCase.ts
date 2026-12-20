@@ -142,14 +142,14 @@ export class ProcessInboundMessagesUseCase {
       message.directMessageSpaceName !== undefined
     )
       return message;
+    const repository = this.dependencies.chatSpaceRepository;
+    if (repository === undefined) return message;
     const spaceName =
       message.chatSpaceName ?? spaceNameOfThreadName(message.conversationId);
     if (spaceName === null)
       throw new Error(
         `chat message ${message.messageId} carries no space name to classify its space`,
       );
-    const repository = this.dependencies.chatSpaceRepository;
-    if (repository === undefined) return message;
     return (await repository.isDirectMessageSpace(spaceName))
       ? { ...message, directMessageSpaceName: spaceName }
       : message;
