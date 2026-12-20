@@ -98,7 +98,7 @@ export const ConsoleMermaidFrame = ({
         ref={frameRef}
         src={frameSource}
         title="Mermaid diagram"
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-same-origin"
         className="console-mermaid-frame"
         onLoad={() => setIsFrameLoaded(true)}
         style={{ height: state.status === 'ready' ? state.height : 0 }}

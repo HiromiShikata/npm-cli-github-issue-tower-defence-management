@@ -380,10 +380,6 @@ const cacheMissingHashedBundles = async (cache, referencedPathnames) => {
   );
 };
 
-const precacheMermaidFrame = async (cache) => {
-  await cache.addAll(MERMAID_FRAME_URLS);
-};
-
 const precacheAppShell = async () => {
   const cache = await caches.open(SHELL_CACHE);
   const response = await fetch(SHELL_DOCUMENT_URL, { cache: 'no-store' });
@@ -427,7 +423,6 @@ const precacheAppShell = async () => {
     await cache.put(url, bundle);
   }
   await pruneStaleHashedBundles(cache, bundleUrls);
-  await precacheMermaidFrame(cache);
 };
 
 self.addEventListener('install', (event) => {

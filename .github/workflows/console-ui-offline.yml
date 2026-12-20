@@ -33,7 +33,7 @@ jobs:
         run: npm ci
       - name: Cache Playwright Chromium
         id: playwright-cache
-        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/.cache/ms-playwright
           key: playwright-1.65.2-${{ runner.os }}
