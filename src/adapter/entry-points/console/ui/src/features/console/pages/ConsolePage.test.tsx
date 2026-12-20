@@ -17004,7 +17004,9 @@ describe('ConsolePage story status filter counts', () => {
 
     const { container, findByText } = render(<ConsolePage />);
     expect(await findByText('Stories')).toBeInTheDocument();
-    expect(storiesTabBadgeText(container)).toBe('0');
+    await waitFor(() => {
+      expect(storiesTabBadgeText(container)).toBe('0');
+    });
   });
 
   it('restores the filtered counts from the status parameters in the URL', async () => {
