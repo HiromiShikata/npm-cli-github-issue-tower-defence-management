@@ -1,3 +1,10 @@
+## [2.269.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.2...v2.269.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **inbound:** treat group-relayed Gmail mail as incoming and log every skip ([#4141](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4141)) ([0128aec](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0128aec334ba53ecda69c8e8424e2a381b121b7a))
+
 ## [2.269.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.1...v2.269.2) (2026-12-20)
 
 
