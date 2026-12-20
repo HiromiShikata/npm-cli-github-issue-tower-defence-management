@@ -1,3 +1,10 @@
+## [2.270.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.2...v2.270.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **triage:** select the triage OAuth token by free capacity and keep the failure cause ([#4153](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4153)) ([1629821](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/16298215909a9eee2d051e5581e41925df1b28fa))
+
 ## [2.270.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.1...v2.270.2) (2026-12-20)
 
 
