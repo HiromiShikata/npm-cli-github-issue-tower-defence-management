@@ -1,4 +1,44 @@
 import { inboundServeLogLine } from './inboundServeLogLine';
+import * as inboundServeLogLineModule from './inboundServeLogLine';
+
+type InboundSkipReason = 'sentByMailbox' | 'draft' | 'skipLabel';
+const inboundSkipLogLine = (
+  inboundServeLogLineModule as typeof inboundServeLogLineModule & {
+    inboundSkipLogLine: (input: {
+      source: 'gmail' | 'chat';
+      messageId: string;
+      reason: InboundSkipReason;
+      dryRun: boolean;
+    }) => string;
+  }
+).inboundSkipLogLine;
+
+describe('inboundSkipLogLine', () => {
+  it('writes the exact skipped JSON record followed by a newline', () => {
+    const line = inboundSkipLogLine({
+      source: 'gmail',
+      messageId: 'm1',
+      reason: 'sentByMailbox',
+      dryRun: false,
+    });
+
+    expect(line.endsWith('\n')).toBe(true);
+    expect(Object.keys(JSON.parse(line))).toEqual([
+      'source',
+      'messageId',
+      'outcome',
+      'reason',
+      'dryRun',
+    ]);
+    expect(JSON.parse(line)).toEqual({
+      source: 'gmail',
+      messageId: 'm1',
+      outcome: 'skipped',
+      reason: 'sentByMailbox',
+      dryRun: false,
+    });
+  });
+});
 
 describe('inboundServeLogLine', () => {
   it('serializes a destination-free record outcome like no action', () => {

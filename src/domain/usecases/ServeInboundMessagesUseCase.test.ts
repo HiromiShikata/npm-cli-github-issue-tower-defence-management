@@ -1280,8 +1280,8 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(acked).toEqual(['ack-1']);
   });
 
-  it('does not triage a Gmail message carrying a configured skip label', async () => {
-    const { deps, processMessages } = dependencies({
+  it('logs the reason and acknowledges a Gmail message carrying a configured skip label', async () => {
+    const { deps, processMessages, logs, acked } = dependencies({
       project: {
         ...dependencies().deps.project,
         skipLabelIds: ['SKIP_LABEL'],
@@ -1301,6 +1301,41 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
 
     expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(acked).toEqual(['ack-1']);
+    expect(logs).toEqual([
+      '{"source":"gmail","messageId":"m1","outcome":"skipped","reason":"skipLabel","dryRun":false}\n',
+    ]);
+  });
+
+  it('processes a group-relayed Gmail message with SENT without writing a skip line', async () => {
+    const { deps, processMessages, logs } = dependencies({
+      config: {
+        ...config,
+        gmail: { ...config.gmail, mailboxAddress: 'mailbox@example.com' },
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue({
+          ...gmailResource(),
+          labelIds: ['SENT'],
+          payload: {
+            ...gmailResource().payload,
+            headers: [
+              { name: 'From', value: 'Sample Sender <group@example.com>' },
+              { name: 'X-Google-Group-Id', value: '123456789' },
+            ],
+          },
+        }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'mailbox@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalled();
+    expect(logs).toEqual([]);
   });
 
   it('passes criteria reloaded between processing batches to processMessages', async () => {
