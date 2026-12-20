@@ -182,3 +182,69 @@ describe('console offline sync tags', () => {
     expect(meta?.syncTag).toBeUndefined();
   });
 });
+
+describe('console offline incomplete comments', () => {
+  const completeDetail = {
+    projectItemId: 'PVTI_1',
+    url: 'https://github.com/o/r/issues/1',
+    isPr: false,
+    body: 'old body',
+    commentCount: 1,
+    lastCommentId: 11,
+    lastCommentUpdatedAt: '2026-12-18T00:00:00.000Z',
+    comments: [
+      {
+        id: 11,
+        authorLogin: 'a',
+        body: 'first',
+        createdAt: '2026-12-18T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+      },
+    ],
+    commentsComplete: true,
+    revision: 1,
+    relatedOpenPullRequestUrls: [],
+  };
+
+  it('keeps the stored complete comments but takes the new body when the incoming comments are incomplete', async () => {
+    const store = createConsoleOfflineStore(new IDBFactory());
+    await store.replaceSync(
+      payload('acme', '2026-12-18T00:00:00.000Z', [completeDetail]),
+    );
+    await store.replaceSync({
+      ...payload('acme', '2026-12-19T00:00:00.000Z', [
+        {
+          ...completeDetail,
+          body: 'new body',
+          commentCount: 2,
+          comments: [],
+          lastCommentId: null,
+          lastCommentUpdatedAt: null,
+          commentsComplete: false,
+          revision: 2,
+        },
+      ]),
+      revision: 2,
+    });
+    await expect(store.readItemDetail('acme', 'PVTI_1')).resolves.toMatchObject(
+      {
+        body: 'new body',
+        comments: completeDetail.comments,
+        commentsComplete: true,
+        revision: 2,
+      },
+    );
+  });
+
+  it('stores an incomplete detail as it arrives when no complete copy exists yet', async () => {
+    const store = createConsoleOfflineStore(new IDBFactory());
+    await store.replaceSync(
+      payload('acme', '2026-12-19T00:00:00.000Z', [
+        { ...completeDetail, comments: [], commentsComplete: false },
+      ]),
+    );
+    await expect(store.readItemDetail('acme', 'PVTI_1')).resolves.toMatchObject(
+      { body: 'old body', comments: [], commentsComplete: false },
+    );
+  });
+});

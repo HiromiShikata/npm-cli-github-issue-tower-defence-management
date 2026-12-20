@@ -101,14 +101,21 @@ export const createConsoleOfflineStore = (indexedDb: IDBFactory) => {
         )
           continue;
         const oldDetail = oldDetailsById.get(detail.projectItemId);
-        if (
+        const keepsStoredComments =
           oldDetail?.commentsComplete === true &&
-          detail.commentsComplete === false
-        )
-          continue;
+          detail.commentsComplete === false;
         await requestResult(
           details.put({
             ...detail,
+            ...(keepsStoredComments
+              ? {
+                  commentCount: oldDetail.commentCount,
+                  lastCommentId: oldDetail.lastCommentId,
+                  lastCommentUpdatedAt: oldDetail.lastCommentUpdatedAt,
+                  comments: oldDetail.comments,
+                  commentsComplete: true,
+                }
+              : {}),
             ...(detail.pullRequests === undefined &&
             oldDetail?.pullRequests !== undefined
               ? { pullRequests: oldDetail.pullRequests }
