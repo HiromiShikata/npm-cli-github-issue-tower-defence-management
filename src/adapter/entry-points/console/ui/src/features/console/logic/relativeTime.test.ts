@@ -109,6 +109,38 @@ describe('formatFullTimestamp', () => {
   it('returns empty string for invalid input', () => {
     expect(formatFullTimestamp('nonsense')).toBe('');
   });
+
+  it.each([
+    '2026-12-05T03:07:00.000Z',
+    '2026-06-19T09:05:00.000Z',
+    '2025-01-09T18:00:00.000Z',
+  ])(
+    'formats %s exactly as the ja-JP UTC locale string of that instant',
+    (iso) => {
+      const expected = new Date(Date.parse(iso)).toLocaleString('ja-JP', {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      expect(formatFullTimestamp(iso)).toBe(expected);
+    },
+  );
+
+  it('calls Date.prototype.toLocaleString at most once when formatting 200 rows', () => {
+    const base = Date.parse('2026-06-19T09:05:00.000Z');
+    const spy = jest.spyOn(Date.prototype, 'toLocaleString');
+    try {
+      for (let row = 0; row < 200; row++) {
+        formatFullTimestamp(new Date(base + row * 60000).toISOString());
+      }
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('formatRefreshInterval', () => {

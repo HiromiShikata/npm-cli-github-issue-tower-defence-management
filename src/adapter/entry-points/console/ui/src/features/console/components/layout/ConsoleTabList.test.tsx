@@ -700,3 +700,84 @@ describe('ConsoleTabList refresh info', () => {
     expect(document.querySelector('.console-tab-refreshinfo')).toBeNull();
   });
 });
+
+describe('ConsoleTabList loading tabs', () => {
+  it('keeps a tab listed in loadingTabs rendered while its count is 0', () => {
+    const { queryByText } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        loadingTabs={['failed-preparation']}
+      />,
+    );
+    expect(queryByText('Failed Preparation')).not.toBeNull();
+  });
+
+  it('shows the single-character loading marker as the badge of a loading tab with count 0', () => {
+    const { getByText } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        loadingTabs={['failed-preparation']}
+      />,
+    );
+    const badge = getByText('Failed Preparation')
+      .closest('a')
+      ?.querySelector('.console-tab-badge');
+    expect(badge?.textContent).toBe('…');
+    expect(badge?.textContent).not.toBe('0');
+  });
+
+  it('sets aria-busy="true" on the anchor of a loading tab', () => {
+    const { getByText } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        loadingTabs={['failed-preparation']}
+      />,
+    );
+    expect(getByText('Failed Preparation').closest('a')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+  });
+
+  it('shows the positive count instead of the loading marker when a loading tab has a positive count', () => {
+    const { getByText } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="todo-by-human"
+        counts={counts}
+        loadingTabs={['prs']}
+      />,
+    );
+    const badge = getByText('Awaiting Owner')
+      .closest('a')
+      ?.querySelector('.console-tab-badge');
+    expect(badge?.textContent).toBe('3');
+  });
+
+  it.each([
+    [0, false, false, false],
+    [0, true, false, true],
+    [2, false, false, true],
+    [2, true, false, true],
+    [0, false, true, true],
+  ])(
+    'with count %i, loading %s, active %s: Stories tab shown is %s',
+    (count, loading, active, shown) => {
+      const { queryByText } = render(
+        <ConsoleTabList
+          {...baseProps}
+          activeTab={active ? 'stories' : 'prs'}
+          counts={{ ...counts, stories: count }}
+          loadingTabs={loading ? ['stories'] : []}
+        />,
+      );
+      expect(queryByText('Stories') !== null).toBe(shown);
+    },
+  );
+});

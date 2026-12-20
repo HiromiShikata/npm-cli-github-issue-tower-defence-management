@@ -953,6 +953,14 @@ export const ConsolePage = () => {
     return result;
   }, [snapshots, effectiveOverlay]);
 
+  const loadingTabs = useMemo(
+    () =>
+      CONSOLE_TABS.filter(
+        (tab) => snapshots[tab.name] === null && !settledTabs[tab.name],
+      ).map((tab) => tab.name),
+    [snapshots, settledTabs],
+  );
+
   const loadedTabs = useMemo(() => {
     const result = new Set<ConsoleTabName>();
     for (const tab of CONSOLE_TABS) {
@@ -3208,6 +3216,7 @@ export const ConsolePage = () => {
         activeTab={activeTab}
         counts={counts}
         badgeCounts={storyTabBadgeCounts}
+        loadingTabs={loadingTabs}
         pjcode={pjcode}
         pjcodes={pjcodes}
         disabledPjcodes={disabledPjcodes}
