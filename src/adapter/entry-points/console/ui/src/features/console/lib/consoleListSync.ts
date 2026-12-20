@@ -7,6 +7,9 @@ export type ConsoleListSchedulerState = {
 
 type Snapshot = { revision: number; tabs: Record<string, unknown[]> };
 
+const isAbortError = (error: unknown): boolean =>
+  error instanceof Error && error.name === 'AbortError';
+
 export const createConsoleListScheduler = (input: {
   pjcode: string;
   fetchList: (
@@ -51,13 +54,21 @@ export const createConsoleListScheduler = (input: {
     }, timeoutMs);
     try {
       const request = input.fetchList(pjcode, { signal: controller.signal });
-      void request.then((value) => {
-        if (requestGeneration === generation) {
-          void input.saveLists(value as Snapshot);
-        }
-      });
+      void request.then(
+        (value) => {
+          if (requestGeneration === generation) {
+            void Promise.resolve(input.saveLists(value as Snapshot)).catch(
+              () => undefined,
+            );
+          }
+        },
+        () => undefined,
+      );
       void request.catch((error: unknown) => {
-        if (requestGeneration === generation) {
+        if (
+          requestGeneration === generation &&
+          !(controller.signal.aborted && isAbortError(error))
+        ) {
           state.error =
             error instanceof Error ? error : new Error(String(error));
           state.isOffline = true;
