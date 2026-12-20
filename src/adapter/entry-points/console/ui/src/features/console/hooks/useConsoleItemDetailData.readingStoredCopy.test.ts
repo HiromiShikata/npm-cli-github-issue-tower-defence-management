@@ -1,6 +1,8 @@
+import 'fake-indexeddb/auto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ConsoleApiClient } from '../lib/consoleApi';
 import { ResourceCache } from '../lib/resourceCache';
+import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -79,6 +81,66 @@ const buildCachesWithHeldStoredReads = () => {
 };
 
 describe('useConsoleItemDetailData stored copy read state', () => {
+  it('returns the stored detail body when every network request is rejected', async () => {
+    const database = await openConsoleSyncDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('details', 'readwrite');
+      transaction.objectStore('details').put({
+        pjcode: 'acme-offline',
+        projectItemId: issueItem.projectItemId,
+        revision: 4,
+        detail: {
+          body: 'stored offline body',
+          comments: [],
+          state: {
+            state: 'open',
+            merged: false,
+            isPullRequest: false,
+            title: 'Issue',
+            stateReason: '',
+          },
+          crossReferences: [],
+        },
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+
+    const rejectNetwork = async (): Promise<never> => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      throw new Error('offline');
+    };
+    const client = {
+      fetchItemBody: rejectNetwork,
+      fetchCrossReferences: rejectNetwork,
+      fetchComments: rejectNetwork,
+      fetchPrFiles: rejectNetwork,
+      fetchPrCommits: rejectNetwork,
+      fetchRelatedPrs: rejectNetwork,
+      fetchIssueState: rejectNetwork,
+      fetchPullRequestStatus: rejectNetwork,
+    } as unknown as ConsoleApiClient;
+    const caches: ConsoleCaches = {
+      client,
+      crossReferences: new ResourceCache(client.fetchCrossReferences),
+      body: new ResourceCache(client.fetchItemBody),
+      comments: new ResourceCache(client.fetchComments),
+      files: new ResourceCache(client.fetchPrFiles),
+      commits: new ResourceCache(client.fetchPrCommits),
+      relatedPrs: new ResourceCache(client.fetchRelatedPrs),
+      state: new ResourceCache(client.fetchIssueState),
+      prStatus: new ResourceCache(client.fetchPullRequestStatus),
+    };
+
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, issueItem, 'todo-by-human', 'acme-offline'),
+    );
+
+    await waitFor(() => expect(result.current.body).toBe('stored offline body'));
+    expect(result.current.bodyError).toBeNull();
+  });
+
   it('maps the stored copy read state of the comments and of the description independently', async () => {
     const { caches, commentsRead, bodyRead } = buildCachesWithHeldStoredReads();
     const { result } = renderHook(() =>

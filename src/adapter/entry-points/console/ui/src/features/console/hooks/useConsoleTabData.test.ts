@@ -1,4 +1,6 @@
+import 'fake-indexeddb/auto';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 import { CONSOLE_TABS } from '../logic/types';
 import {
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
@@ -93,6 +95,78 @@ describe('useConsoleTabData', () => {
     expect(result.current.snapshots.prs?.generatedAt).toBe(
       '2026-06-19T00:00:00.000Z',
     );
+  });
+
+  it('backfills project details after a successful list refresh', async () => {
+    const database = await openConsoleSyncDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('syncState', 'readwrite');
+      transaction.objectStore('syncState').put({
+        pjcode: 'acme-backfill',
+        stream: 'details',
+        revision: 7,
+        cursor: null,
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+
+    const fetchMock = jest.fn(async (url: string) => {
+      if (url.includes('/projects/acme-backfill/details')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            revision: 8,
+            details: [
+              {
+                projectItemId: 'PVTI_BACKFILL',
+                revision: 8,
+                detail: { body: 'backfilled body' },
+              },
+            ],
+            nextCursor: null,
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => makeTabPayload({ pjcode: 'acme-backfill' }),
+      };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    renderHook(() => useConsoleTabData('acme-backfill'));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/projects/acme-backfill/details'),
+        expect.objectContaining({ signal: expect.anything() }),
+      ),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('since=7'),
+      expect.anything(),
+    );
+
+    const storedDatabase = await openConsoleSyncDatabase();
+    const records = await new Promise<unknown[]>((resolve, reject) => {
+      const request = storedDatabase
+        .transaction('details')
+        .objectStore('details')
+        .getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    storedDatabase.close();
+    expect(records).toEqual([
+      expect.objectContaining({
+        pjcode: 'acme-backfill',
+        projectItemId: 'PVTI_BACKFILL',
+        detail: { body: 'backfilled body' },
+      }),
+    ]);
   });
 
   it('renders a tab as soon as its list response arrives', async () => {
