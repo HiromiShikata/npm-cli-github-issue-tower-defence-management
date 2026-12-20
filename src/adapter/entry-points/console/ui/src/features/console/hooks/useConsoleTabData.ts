@@ -782,8 +782,13 @@ export const useConsoleTabData = (
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
     setSettledTabs(emptySettledTabs(pjcode === null));
-    if (registryEntry !== null) {
+    if (
+      registryEntry !== null &&
+      Object.values(registryEntry).every((snapshot) => snapshot !== null)
+    ) {
       setIsLoading(false);
+    } else if (!('caches' in globalThis)) {
+      setIsLoading(true);
     }
   }
 
@@ -1030,9 +1035,22 @@ export const useConsoleTabData = (
           }
           void backfillProjectDetails(pjcode);
           return { revision: storedListRevision, tabs: {} };
-        } catch (error) {
-          console.error('Periodic console lists delta failed', error);
-          return { revision: storedListRevision ?? 0, tabs: {} };
+        } catch {
+          let fullRefresh: FetchSnapshotsResult;
+          try {
+            fullRefresh = await loadSnapshots();
+          } catch (cause: unknown) {
+            if (!(cause instanceof ListNetworkFailure)) throw cause;
+            fullRefresh = cause.result;
+          }
+          setError(fullRefresh.firstError?.message ?? null);
+          if (fullRefresh.networkFailed) {
+            retrying.retryAfterFailure();
+          }
+          return {
+            revision: storedListRevision ?? 0,
+            tabs: {},
+          };
         }
       },
       loadCachedLists: async () => {
@@ -1073,7 +1091,7 @@ export const useConsoleTabData = (
           transaction.onerror = () => reject(transaction.error);
         }).finally(() => database.close());
       },
-      refreshOnEvents: true,
+      refreshOnEvents: false,
     });
     scheduler.start();
 
