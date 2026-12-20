@@ -97,6 +97,71 @@ describe('useConsoleTabData', () => {
     );
   });
 
+  it('loads the list screen from the lists route and applies its scheduled delta', async () => {
+    jest.useFakeTimers();
+    try {
+      const initialStories = {
+        pjcode: 'acme',
+        stories: [{ id: 'story-1', title: 'Story one', items: [] }],
+        storyOrder: ['story-1'],
+      };
+      const initialResponse = {
+        revision: 41,
+        tabs: {
+          prs: [{ projectItemId: 'item-1', title: 'Initial item' }],
+          stories: initialStories,
+        },
+      };
+      const fetchMock = jest.fn(async (url: string) => {
+        if (url === '/projects/acme/lists') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => initialResponse,
+          };
+        }
+        if (url === '/projects/acme/lists?since=41') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ revision: 41, changedRows: [], removedRows: [] }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { result } = renderHook(() => useConsoleTabData('acme'));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/projects/acme/lists',
+        expect.objectContaining({ signal: expect.anything() }),
+      );
+      expect(result.current.snapshots.prs?.items).toEqual([
+        expect.objectContaining({ projectItemId: 'item-1' }),
+      ]);
+      expect(result.current.snapshots.stories?.stories).toEqual(
+        initialStories.stories,
+      );
+
+      await act(async () => {
+        jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/projects/acme/lists?since=41',
+        expect.objectContaining({ signal: expect.anything() }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('backfills project details after a successful list refresh', async () => {
     const database = await openConsoleSyncDatabase();
     await new Promise<void>((resolve, reject) => {
