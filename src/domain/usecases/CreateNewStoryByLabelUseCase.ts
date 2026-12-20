@@ -163,7 +163,7 @@ export class CreateNewStoryByLabelUseCase {
     return [...newStoryIssues]
       .reverse()
       .reduce<StoryListEntry[]>(
-        (acc, issue) => buildStoryListWithNew(acc, issue.title),
+        (acc, issue) => buildStoryListWithNew(acc, issue.title, 'RED'),
         [...projectStory.stories],
       );
   };

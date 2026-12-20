@@ -375,7 +375,7 @@ export type ConsoleStoryListProps = {
   hideArchived: boolean;
   showDone: boolean;
   onCreateIssue: (storyName: string, title: string) => Promise<void>;
-  onAddStory: (storyName: string) => Promise<void>;
+  onAddStory: (storyName: string, color: ConsoleColor) => Promise<void>;
   onSelectColor: (storyOptionId: string, newColor: ConsoleColor) => void;
   onToggleHideArchived: () => void;
   hideTriggered: boolean;
@@ -934,7 +934,7 @@ export const ConsoleStoryList = ({
       )}
       {storyCreateDialogOpen && (
         <ConsoleStoryCreateModalDialog
-          onSubmit={(storyName) => onAddStory(storyName)}
+          onSubmit={(storyName, color) => onAddStory(storyName, color)}
           onClose={() => setStoryCreateDialogOpen(false)}
         />
       )}

@@ -4126,6 +4126,10 @@ const handleStoryAddUnlocked = async (
   if (!isNonEmptyString(storyName)) {
     return badRequest('storyName is required');
   }
+  const color = body.color === undefined ? 'RED' : body.color;
+  if (!isStoryColor(color)) {
+    return badRequest('color must be one of the story colors');
+  }
   const binding = await resolveBinding(context, body);
   if (isOperationResponse(binding)) {
     return binding;
@@ -4144,6 +4148,7 @@ const handleStoryAddUnlocked = async (
   const newStoryList = buildStoryListWithNew(
     freshProject.story.stories,
     storyName,
+    color,
   );
   const savedStories = await projectRepository.updateStoryList(
     freshProject,

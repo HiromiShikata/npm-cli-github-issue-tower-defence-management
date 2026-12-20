@@ -2761,11 +2761,13 @@ export const ConsolePage = () => {
   }, [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite]);
 
   const handleStoryAdd = useCallback(
-    async (storyName: string): Promise<void> => {
+    async (storyName: string, color: ConsoleColor): Promise<void> => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await runStoryWrite(() => postConsoleAddStory({ pjcode, storyName }));
+      await runStoryWrite(() =>
+        postConsoleAddStory({ pjcode, storyName, color }),
+      );
     },
     [pjcode, runStoryWrite],
   );

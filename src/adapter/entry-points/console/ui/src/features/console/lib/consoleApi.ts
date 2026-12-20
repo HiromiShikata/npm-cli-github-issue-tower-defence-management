@@ -878,6 +878,7 @@ export const ADD_STORY_OPERATION_PATH = '/api/addstory';
 export type ConsoleAddStoryRequest = {
   pjcode: string;
   storyName: string;
+  color: ConsoleColor;
 };
 
 export const postConsoleAddStory = async (
