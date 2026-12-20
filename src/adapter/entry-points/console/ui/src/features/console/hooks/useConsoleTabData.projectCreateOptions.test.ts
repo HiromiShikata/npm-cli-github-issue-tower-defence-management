@@ -1,5 +1,3 @@
-import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
-import { CONSOLE_TABS } from '../logic/types';
 import { fetchConsoleProjectCreateOptions } from './useConsoleTabData';
 
 const storyEntry = {
@@ -14,61 +12,87 @@ const storyEntry = {
 
 const agentOption = { id: 'agent-dev', name: 'developer', color: 'GREEN' };
 
-const storeStoriesList = async (
-  pjcode: string,
-  stories: Record<string, unknown>,
-): Promise<void> => {
-  await createConsoleOfflineStore(indexedDB).replaceSync({
-    schemaVersion: 1,
-    pjcode,
-    syncedAt: '2026-12-19T00:00:00.000Z',
-    revision: 1,
-    sinceRevision: null,
-    detailProjectItemIds: [],
-    lists: Object.fromEntries(
-      CONSOLE_TABS.map((tab) => [
-        tab.name,
-        tab.name === 'stories' ? stories : { items: [] },
-      ]),
-    ),
-    details: [],
-    completeness: { itemCount: 0, commentsCompleteCount: 0 },
-  });
+const installFetch = (response: {
+  ok: boolean;
+  status: number;
+  payload?: unknown;
+}): jest.Mock => {
+  const fetchMock = jest.fn(async () => ({
+    ok: response.ok,
+    status: response.status,
+    json: async () => response.payload ?? {},
+  }));
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
 };
 
 describe('fetchConsoleProjectCreateOptions', () => {
-  it('maps the stored payload to pjcode, nameWithOwner, story entries and agent options', async () => {
-    await storeStoriesList('createoptionsfull', {
-      items: [],
-      defaultNameWithOwner: 'owner/beta-repo',
-      stories: [storyEntry],
-      agentOptions: [agentOption],
-    });
-
-    const snapshot =
-      await fetchConsoleProjectCreateOptions('createoptionsfull');
-
-    expect(snapshot.pjcode).toBe('createoptionsfull');
-    expect(snapshot.nameWithOwner).toBe('owner/beta-repo');
-    expect(snapshot.storyEntries).toHaveLength(1);
-    expect(snapshot.storyEntries[0]).toMatchObject({
-      storyName: 'regular / ops',
-      storyOptionId: 'opt-ops',
-    });
-    expect(snapshot.agentOptions).toEqual([agentOption]);
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/?k=token');
   });
 
-  it('returns null nameWithOwner and empty options when the stored payload omits them', async () => {
-    await storeStoriesList('createoptionsempty', { items: [] });
+  it('requests the stories list.json of the given project', async () => {
+    const fetchMock = installFetch({ ok: true, status: 200, payload: {} });
 
-    const snapshot =
-      await fetchConsoleProjectCreateOptions('createoptionsempty');
+    await fetchConsoleProjectCreateOptions('beta');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/beta/stories/list.json'),
+      expect.anything(),
+    );
+  });
+
+  it('maps the payload to pjcode, nameWithOwner, story entries and agent options', async () => {
+    installFetch({
+      ok: true,
+      status: 200,
+      payload: {
+        defaultNameWithOwner: 'owner/beta-repo',
+        stories: [storyEntry],
+        agentOptions: [agentOption],
+      },
+    });
+
+    const snapshot = await fetchConsoleProjectCreateOptions('beta');
 
     expect(snapshot).toEqual({
-      pjcode: 'createoptionsempty',
+      pjcode: 'beta',
+      nameWithOwner: 'owner/beta-repo',
+      storyEntries: [storyEntry],
+      agentOptions: [agentOption],
+    });
+  });
+
+  it('returns null nameWithOwner and empty options when the payload omits them', async () => {
+    installFetch({ ok: true, status: 200, payload: {} });
+
+    const snapshot = await fetchConsoleProjectCreateOptions('beta');
+
+    expect(snapshot).toEqual({
+      pjcode: 'beta',
       nameWithOwner: null,
       storyEntries: [],
       agentOptions: [],
     });
+  });
+
+  it.each([
+    [404, 'HTTP 404'],
+    [500, 'HTTP 500'],
+  ])('rejects with an Error on HTTP %i', async (status, message) => {
+    installFetch({ ok: false, status });
+
+    await expect(fetchConsoleProjectCreateOptions('beta')).rejects.toThrow(
+      message,
+    );
+  });
+
+  it('rejects with an Error instance on HTTP error', async () => {
+    installFetch({ ok: false, status: 503 });
+
+    await expect(
+      fetchConsoleProjectCreateOptions('beta'),
+    ).rejects.toBeInstanceOf(Error);
   });
 });

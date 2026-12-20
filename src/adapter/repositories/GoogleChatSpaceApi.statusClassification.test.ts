@@ -58,7 +58,7 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
     });
   });
 
-  it('classifies a no-status non-network error as permanent', async () => {
+  it('classifies a no-status error as retryable by default', async () => {
     const api = new GoogleChatSpaceApi(
       rejectingClient({ message: 'missing service-account key file' }),
       {},
@@ -66,6 +66,6 @@ describe('GoogleChatSpaceApi lookup status classification', () => {
 
     await expect(
       api.isDirectMessageSpace('spaces/placeholder'),
-    ).rejects.toMatchObject({ retryable: false, status: null });
+    ).rejects.toMatchObject({ retryable: true, status: null });
   });
 });

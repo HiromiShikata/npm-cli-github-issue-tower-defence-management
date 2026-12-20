@@ -2,16 +2,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
 import { readProjectTimer } from './consoleProjectTimerStore';
-import {
-  selectConsoleSyncDelta,
-  type ConsoleSyncPayload,
-} from './consoleSyncPayload';
 
 export { CONSOLE_LIST_TAB_NAMES };
 
 export type ConsoleDataRoute =
   | { kind: 'list'; pjcode: string; tab: string }
-  | { kind: 'sync'; pjcode: string; sinceRevision?: number | null }
   | { kind: 'detail'; pjcode: string; tab: string; key: string }
   | { kind: 'in-tmux'; pjcode: string; relativePath: string };
 
@@ -22,7 +17,6 @@ const isSafeSegment = (segment: string): boolean =>
 
 export const parseConsoleDataRoute = (
   requestPath: string,
-  searchParams?: URLSearchParams,
 ): ConsoleDataRoute | null => {
   const segments = requestPath
     .split('/')
@@ -44,12 +38,6 @@ export const parseConsoleDataRoute = (
       return null;
     }
     return { kind: 'in-tmux', pjcode, relativePath: rest.join('/') };
-  }
-  if (tab === 'sync.json' && segments.length === 3) {
-    const since = searchParams?.get('since') ?? null;
-    return since !== null && /^(0|[1-9]\d*)$/.test(since)
-      ? { kind: 'sync', pjcode, sinceRevision: Number(since) }
-      : { kind: 'sync', pjcode };
   }
   if (!CONSOLE_LIST_TAB_NAMES.some((name) => name === tab)) {
     return null;
@@ -88,72 +76,12 @@ export type ConsoleDataResponse = {
   statusCode: number;
   contentType: string;
   body: string;
-  entityTag?: string;
 };
-
-const withTimerInEveryList = (
-  syncData: unknown,
-  timerData: ReturnType<typeof readProjectTimer>,
-): unknown => {
-  if (
-    timerData === null ||
-    syncData === null ||
-    typeof syncData !== 'object' ||
-    !('lists' in syncData) ||
-    syncData.lists === null ||
-    typeof syncData.lists !== 'object'
-  )
-    return syncData;
-  const endsAtMs =
-    new Date(timerData.startedAt).getTime() + timerData.durationSeconds * 1000;
-  const lists: Record<string, unknown> = {};
-  for (const [tab, list] of Object.entries(syncData.lists)) {
-    lists[tab] =
-      list !== null && typeof list === 'object'
-        ? Object.assign({}, list, {
-            timerEndsAt: new Date(endsAtMs).toISOString(),
-            timerTotalSeconds: timerData.durationSeconds,
-          })
-        : list;
-  }
-  return Object.assign({}, syncData, { lists });
-};
-
-export const consoleSyncTagOf = (
-  revision: number,
-  timerData: { startedAt: string; durationSeconds: number } | null,
-): string =>
-  timerData === null
-    ? `${revision}:no-timer`
-    : `${revision}:${timerData.startedAt}/${timerData.durationSeconds}`;
 
 export const buildConsoleDataResponse = (
   consoleDataOutputDir: string,
   route: ConsoleDataRoute,
-  knownSyncTag: string | null = null,
 ): ConsoleDataResponse => {
-  if (route.kind === 'sync') {
-    const syncResult = readJsonFile(
-      path.join(consoleDataOutputDir, route.pjcode, 'sync.json'),
-    );
-    if (!syncResult.found) return notFoundJson();
-    const timerData = readProjectTimer(consoleDataOutputDir, route.pjcode);
-    if (!isConsoleSyncPayload(syncResult.data))
-      return okJson(withTimerInEveryList(syncResult.data, timerData));
-    const syncTag = consoleSyncTagOf(syncResult.data.revision, timerData);
-    const sinceRevision = route.sinceRevision ?? null;
-    if (sinceRevision !== null && knownSyncTag === syncTag)
-      return notModifiedJson(syncTag);
-    const responseData =
-      sinceRevision !== null
-        ? selectConsoleSyncDelta(syncResult.data, sinceRevision)
-        : syncResult.data;
-    return okJson(
-      Object.assign({}, withTimerInEveryList(responseData, timerData), {
-        syncTag,
-      }),
-    );
-  }
   if (route.kind === 'list') {
     const filePath = path.join(
       consoleDataOutputDir,
@@ -215,28 +143,8 @@ const okJson = (data: unknown): ConsoleDataResponse => ({
   body: JSON.stringify(data),
 });
 
-const notModifiedJson = (syncTag: string): ConsoleDataResponse => ({
-  statusCode: 304,
-  contentType: 'application/json; charset=utf-8',
-  body: '',
-  entityTag: `"${syncTag}"`,
-});
-
 const notFoundJson = (): ConsoleDataResponse => ({
   statusCode: 404,
   contentType: 'text/plain; charset=utf-8',
   body: 'Not Found',
 });
-
-const isConsoleSyncPayload = (value: unknown): value is ConsoleSyncPayload =>
-  typeof value === 'object' &&
-  value !== null &&
-  'revision' in value &&
-  typeof value.revision === 'number' &&
-  'details' in value &&
-  Array.isArray(value.details) &&
-  'lists' in value &&
-  typeof value.lists === 'object' &&
-  value.lists !== null &&
-  'detailProjectItemIds' in value &&
-  Array.isArray(value.detailProjectItemIds);

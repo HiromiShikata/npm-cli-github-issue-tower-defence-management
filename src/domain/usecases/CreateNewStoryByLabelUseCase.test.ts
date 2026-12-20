@@ -314,6 +314,86 @@ describe('CreateNewStoryByLabelUseCase', () => {
   });
 
   describe('run', () => {
+    it('creates a RED option before an existing RED option', async () => {
+      const basicStory = basicProject.story;
+      if (basicStory === null) {
+        throw new Error('fixture must carry a story field');
+      }
+      const projectWithRegularAndRedStory: Project = {
+        ...basicProject,
+        story: {
+          ...basicStory,
+          stories: [
+            { id: 'regular', name: 'No story', color: 'GRAY', description: '' },
+            {
+              id: 'existing-red',
+              name: 'Existing red',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'yellow',
+              name: 'Yellow story',
+              color: 'YELLOW',
+              description: '',
+            },
+          ],
+        },
+      };
+      const issue = {
+        ...issueWithNewStoryLabel,
+        title: 'Created red story',
+      };
+
+      mockProjectRepository.getProject.mockResolvedValue(
+        projectWithRegularAndRedStory,
+      );
+      mockProjectRepository.updateStoryList.mockResolvedValue([]);
+
+      await useCase.run({
+        project: projectWithRegularAndRedStory,
+        cacheUsed: false,
+        org: 'testOrg',
+        repo: 'testRepo',
+        storyObjectMap: new Map([
+          [
+            'Story 1',
+            {
+              story: mock<StoryOption>(),
+              storyIssue: mock<Issue>(),
+              issues: [issue],
+            },
+          ],
+        ]),
+        issues: [],
+      });
+
+      expect(mockProjectRepository.updateStoryList).toHaveBeenCalledWith(
+        projectWithRegularAndRedStory,
+        [
+          { id: 'regular', name: 'No story', color: 'GRAY', description: '' },
+          {
+            id: null,
+            name: 'Created red story',
+            color: 'RED',
+            description: '',
+          },
+          {
+            id: 'existing-red',
+            name: 'Existing red',
+            color: 'RED',
+            description: '',
+          },
+          {
+            id: 'yellow',
+            name: 'Yellow story',
+            color: 'YELLOW',
+            description: '',
+          },
+        ],
+      );
+    });
+
     it('should not process anything when project has no story field', async () => {
       const projectWithoutStory: Project = {
         ...basicProject,

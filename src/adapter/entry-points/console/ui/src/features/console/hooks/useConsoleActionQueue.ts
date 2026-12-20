@@ -17,6 +17,11 @@ import {
   isNetworkError,
   setElapsedCommentFailureHandler,
 } from '../lib/consoleApi';
+import {
+  pauseConsoleItemDetailPrefetch,
+  resumeConsoleItemDetailPrefetch,
+  setItemDetailPrefetchNetworkFailureHandler,
+} from '../lib/consoleItemDetailPrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   ACTION_TOAST_DELAY_MS,
@@ -303,6 +308,7 @@ export const useConsoleActionQueue = (
         offlineJudgedRef.current = false;
         reconnectedAtRef.current = Date.now();
       }
+      resumeConsoleItemDetailPrefetch();
       replayRef.current();
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
@@ -324,6 +330,7 @@ export const useConsoleActionQueue = (
     networkRetryFailuresRef.current += 1;
     networkRetryTimerRef.current = setTimeout(() => {
       networkRetryTimerRef.current = null;
+      resumeConsoleItemDetailPrefetch();
       replayRef.current();
     }, delayMs);
   }, []);
@@ -332,6 +339,14 @@ export const useConsoleActionQueue = (
       if (reachable) scheduleNetworkRetry();
     });
   }, [connectivity.reportNetworkFailure, scheduleNetworkRetry]);
+  useEffect(() => {
+    setItemDetailPrefetchNetworkFailureHandler(() => {
+      reportNetworkFailure();
+    });
+    return () => {
+      setItemDetailPrefetchNetworkFailureHandler(null);
+    };
+  }, [reportNetworkFailure]);
   useEffect(() => {
     return () => {
       if (networkRetryTimerRef.current !== null) {
@@ -538,6 +553,7 @@ export const useConsoleActionQueue = (
           offlinePayloads.map((payload) => String(payload.id)),
         );
         syncPersistedSubmits();
+        pauseConsoleItemDetailPrefetch();
         void connectivity.reportNetworkFailure().then((reachable) => {
           if (reachable) {
             scheduleNetworkRetry();
@@ -578,6 +594,7 @@ export const useConsoleActionQueue = (
             runCommitRef.current(action, sentStepCount, errorId, true);
             return;
           }
+          pauseConsoleItemDetailPrefetch();
           waitingForDrainRef.current.push({ action, sentStepCount, errorId });
           void connectivity.reportNetworkFailure().then((reachable) => {
             if (reachable) {
@@ -931,6 +948,7 @@ export const useConsoleActionQueue = (
         scheduleFailedSubmitAutoRetry();
         if (outcome === 'offline') {
           reconnectedAtRef.current = null;
+          pauseConsoleItemDetailPrefetch();
           reportNetworkFailure();
           return;
         }
@@ -1054,6 +1072,7 @@ export const useConsoleActionQueue = (
           onFailed: reportSubmitFailure,
         }).then((outcome) => {
           if (outcome === 'offline') {
+            pauseConsoleItemDetailPrefetch();
             reportNetworkFailure();
           }
         });
@@ -1113,6 +1132,7 @@ export const useConsoleActionQueue = (
     replayRef.current();
   }, [syncPersistedSubmits]);
   const reportNetworkUnavailable = useCallback((): void => {
+    pauseConsoleItemDetailPrefetch();
     reportNetworkFailure();
     syncPersistedSubmits();
   }, [reportNetworkFailure, syncPersistedSubmits]);

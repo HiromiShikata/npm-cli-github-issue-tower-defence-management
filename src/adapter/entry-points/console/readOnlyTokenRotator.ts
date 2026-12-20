@@ -223,13 +223,6 @@ export const createReadOnlyTokenRotatingIssueRepository = (
           ? r.findRelatedOpenPRs(issueUrl, options)
           : r.findRelatedOpenPRs(issueUrl),
       ),
-    findPullRequestsUpdatedSince: (
-      ownerLogins: readonly string[],
-      since: Date,
-    ) =>
-      rotate(ownerLogins.join(' '), (r) =>
-        r.findPullRequestsUpdatedSince(ownerLogins, since),
-      ),
     findRelatedOpenPrUrls: (issueUrls: string[]) =>
       rotate(issueUrls.join(' '), (r) => r.findRelatedOpenPrUrls(issueUrls)),
     getOpenPullRequest: (prUrl: string) =>

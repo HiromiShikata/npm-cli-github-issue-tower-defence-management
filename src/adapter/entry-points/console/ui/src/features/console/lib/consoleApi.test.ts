@@ -458,6 +458,36 @@ describe('createConsoleApiClient', () => {
     expect(cache.match).not.toHaveBeenCalled();
   });
 
+  it('returns cached comments when the network fetch rejects', async () => {
+    const cachedBody = {
+      comments: [
+        {
+          id: 9,
+          author: 'alice',
+          body: 'hello',
+          createdAt: '2026-06-19T00:00:00.000Z',
+        },
+      ],
+    };
+    installMockCaches({ json: jest.fn(async () => cachedBody) });
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(new Error('offline')) as unknown as typeof fetch;
+
+    const client = createConsoleApiClient();
+    const comments = await client.fetchComments(
+      'https://github.com/o/r/issues/1',
+    );
+    expect(comments).toEqual([
+      {
+        id: 9,
+        author: 'alice',
+        body: 'hello',
+        createdAt: '2026-06-19T00:00:00.000Z',
+      },
+    ]);
+  });
+
   it('throws when the network fails and no cache entry exists', async () => {
     installMockCaches(undefined);
     global.fetch = jest
@@ -743,13 +773,18 @@ describe('story write helpers return the story list the server answered with', (
 describe('postConsoleAddStory', () => {
   it('posts the story name to the addstory endpoint', async () => {
     const fetchMock = mockFetchOnce({ ok: true });
-    await postConsoleAddStory({ pjcode: 'acme', storyName: 'My new story' });
+    await postConsoleAddStory({
+      pjcode: 'acme',
+      storyName: 'My new story',
+      color: 'GREEN',
+    });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(ADD_STORY_OPERATION_PATH);
     expect(init).toMatchObject({ method: 'POST' });
     expect(JSON.parse((init as { body: string }).body)).toEqual({
       pjcode: 'acme',
       storyName: 'My new story',
+      color: 'GREEN',
     });
   });
 
@@ -762,6 +797,7 @@ describe('postConsoleAddStory', () => {
     const result = await postConsoleAddStory({
       pjcode: 'acme',
       storyName: 'My new story',
+      color: 'RED',
     });
     expect(result).toEqual([
       { id: 'opt_first', name: 'First story', color: 'BLUE' },
@@ -774,6 +810,7 @@ describe('postConsoleAddStory', () => {
     const result = await postConsoleAddStory({
       pjcode: 'acme',
       storyName: 'My new story',
+      color: 'RED',
     });
     expect(result).toBeNull();
   });
@@ -784,7 +821,7 @@ describe('postConsoleAddStory', () => {
       JSON.stringify({ error: 'storyName is required' }),
     );
     await expect(
-      postConsoleAddStory({ pjcode: 'acme', storyName: '' }),
+      postConsoleAddStory({ pjcode: 'acme', storyName: '', color: 'RED' }),
     ).rejects.toThrow('storyName is required');
   });
 });

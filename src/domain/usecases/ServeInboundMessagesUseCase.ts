@@ -653,7 +653,15 @@ export class ServeInboundMessagesUseCase {
       }
       this.d.logWriter.write('dryRun inbound message rate limit exceeded');
     }
-    if (firstTriageFailure !== null && !this.d.dryRun)
+    const isChatAuthenticationLookupFailure =
+      source === 'chat' &&
+      firstTriageFailure !== null &&
+      /^HTTP (401|403)$/.test(firstTriageFailure.reason);
+    if (
+      firstTriageFailure !== null &&
+      !isChatAuthenticationLookupFailure &&
+      !this.d.dryRun
+    )
       throw new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
       );

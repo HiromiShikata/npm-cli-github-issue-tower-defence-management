@@ -492,7 +492,7 @@ describe('ConsoleStoryList', () => {
     });
     fireEvent.click(getByRole('button', { name: 'Create' }));
     await waitFor(() =>
-      expect(onAddStory).toHaveBeenCalledWith('My new story'),
+      expect(onAddStory).toHaveBeenCalledWith('My new story', 'RED'),
     );
     await waitFor(() =>
       expect(queryByPlaceholderText('Story name')).toBeNull(),

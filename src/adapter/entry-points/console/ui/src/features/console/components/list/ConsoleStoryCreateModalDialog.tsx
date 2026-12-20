@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { FIELD_OPTION_COLOR_ORDER } from '../../../../../../../../../domain/entities/FieldOptionColorOrder';
+import { CONSOLE_COLOR_PALETTE } from '../../logic/colors';
+import type { ConsoleColor } from '../../logic/types';
 
 export type ConsoleStoryCreateModalDialogProps = {
-  onSubmit: (storyName: string) => Promise<void>;
+  onSubmit: (storyName: string, color: ConsoleColor) => Promise<void>;
   onClose: () => void;
 };
 
@@ -10,6 +13,7 @@ export const ConsoleStoryCreateModalDialog = ({
   onClose,
 }: ConsoleStoryCreateModalDialogProps) => {
   const [nameInput, setNameInput] = useState('');
+  const [selectedColor, setSelectedColor] = useState<ConsoleColor>('RED');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,7 +39,7 @@ export const ConsoleStoryCreateModalDialog = ({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await onSubmit(trimmed);
+      await onSubmit(trimmed, selectedColor);
       onClose();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : String(err));
@@ -74,6 +78,27 @@ export const ConsoleStoryCreateModalDialog = ({
             onChange={(e) => setNameInput(e.target.value)}
             disabled={submitting}
           />
+          <span className="console-story-color-label">Color</span>
+          <div className="console-story-color-palette">
+            {FIELD_OPTION_COLOR_ORDER.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className="console-story-color-swatch"
+                aria-label={color}
+                aria-pressed={selectedColor === color}
+                style={{ backgroundColor: CONSOLE_COLOR_PALETTE[color].dot }}
+                onClick={() => setSelectedColor(color)}
+                disabled={submitting}
+              >
+                {color === 'GRAY' && (
+                  <span className="console-story-color-swatch-label">
+                    disable
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
           {submitError !== null && (
             <p role="alert" className="console-list-error">
               {submitError}

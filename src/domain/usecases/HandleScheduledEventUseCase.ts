@@ -328,17 +328,7 @@ export class HandleScheduledEventUseCase {
       );
     }
     if (input.afterIssuesFetched) {
-      try {
-        await input.afterIssuesFetched(project, issues);
-      } catch (afterIssuesFetchedError) {
-        console.error(
-          `[HandleScheduledEvent] afterIssuesFetched failed for project ${project.url}; the run continues: ${
-            afterIssuesFetchedError instanceof Error
-              ? afterIssuesFetchedError.message
-              : String(afterIssuesFetchedError)
-          }`,
-        );
-      }
+      await input.afterIssuesFetched(project, issues);
     }
     const storyOptionWriteFailures: string[] = [];
     let openStoryIssueSummaries: IssueSummary[] | null = null;

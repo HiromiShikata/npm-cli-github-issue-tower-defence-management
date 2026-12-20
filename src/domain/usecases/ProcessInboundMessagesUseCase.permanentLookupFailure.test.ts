@@ -115,25 +115,13 @@ const createHarness = (
 };
 
 describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
-  it('does not mark a deferred message processed when the batch remains unjudged', async () => {
+  it('re-triages a deferred message that remains unjudged instead of marking it processed', async () => {
     const processed = new Set<string>();
     const triage = jest.fn(async () => ({
       rawText: '{"judgements":[]}',
       inputTokens: 1,
       outputTokens: 1,
     }));
-    const ordinaryMessage: InboundMessage = {
-      messageId: 'ordinary-message',
-      channel: 'gmail',
-      conversationId: 'ordinary-thread',
-      senderAddress: 'ordinary@example.invalid',
-      senderDisplayName: null,
-      sentAtIso: '2026-12-18T10:00:00Z',
-      subject: 'ordinary',
-      body: 'ordinary message',
-      labelIds: [],
-      isSentByMailbox: false,
-    };
     const deferredMessage = chatMessage(
       'deferred-message',
       'spaces/placeholder-deferred',
@@ -161,40 +149,57 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
       },
       chatSpaceRepository: {
         isDirectMessageSpace: async () => {
-          throw new ChatLookupError(403, true);
+          throw new ChatLookupError(404, false);
         },
       },
     });
 
-    const result = await useCase.execute({
+    const first = await useCase.execute({
       project,
       triageModel: 'placeholder-model',
       criteriaText: 'placeholder criteria',
-      messages: [deferredMessage, ordinaryMessage],
+      messages: [deferredMessage],
       reserveNewTask: () => true,
       ownerSenderIds: ['users/placeholder-owner'],
     });
 
-    expect(result.outcomes).toEqual(
-      expect.arrayContaining([
-        {
-          messageKey: 'chat:deferred-message',
-          outcome: 'unjudged',
-          reason: 'triage returned no judgement for this message',
-        },
-        {
-          messageKey: 'gmail:ordinary-message',
-          outcome: 'unjudged',
-          reason: 'triage returned no judgement for this message',
-        },
-      ]),
-    );
+    expect(first.outcomes).toEqual([
+      {
+        messageKey: 'chat:deferred-message',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
+      },
+    ]);
+    expect(triage).toHaveBeenCalledTimes(2);
     expect(processed.has('chat:deferred-message')).toBe(false);
-    expect(processed.has('gmail:ordinary-message')).toBe(false);
+
+    triage.mockResolvedValueOnce({
+      rawText: JSON.stringify({
+        judgements: [{ messageId: 'deferred-message', category: 'ignore' }],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+
+    const second = await useCase.execute({
+      project,
+      triageModel: 'placeholder-model',
+      criteriaText: 'placeholder criteria',
+      messages: [deferredMessage],
+      reserveNewTask: () => true,
+      ownerSenderIds: ['users/placeholder-owner'],
+    });
+
+    expect(triage).toHaveBeenCalledTimes(3);
+    expect(second.outcomes[0]).toMatchObject({
+      messageKey: 'chat:deferred-message',
+      outcome: 'ignored',
+    });
+    expect(processed.has('chat:deferred-message')).toBe(true);
   });
 
   it.each([401, 403])(
-    'records the thread answer, marks the message processed, logs HTTP %s, and succeeds',
+    'leaves an HTTP %s lookup failure pending without recording a fallback answer',
     async (status) => {
       const h = createHarness(async () => {
         throw new ChatLookupError(status, true);
@@ -206,20 +211,17 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
 
       const result = await h.execute([message]);
 
-      expect(h.recordAnswer).toHaveBeenCalledWith({
-        threadKey: 'spaces/placeholder-permanent/threads/placeholder-thread',
-        answeredAtIso: '2026-12-18T10:00:00Z',
-      });
+      expect(h.recordAnswer).not.toHaveBeenCalled();
       expect(
         h.processed.has(`chat:spaces/placeholder-messages/permanent-${status}`),
-      ).toBe(true);
-      expect(h.logged.join('\n')).toEqual(
-        expect.stringContaining('spaces/placeholder-permanent'),
-      );
-      expect(h.logged.join('\n')).toEqual(
-        expect.stringContaining(String(status)),
-      );
-      expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
+      ).toBe(false);
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: `chat:spaces/placeholder-messages/permanent-${status}`,
+          outcome: 'failed',
+          reason: `HTTP ${status}`,
+        },
+      ]);
     },
   );
 

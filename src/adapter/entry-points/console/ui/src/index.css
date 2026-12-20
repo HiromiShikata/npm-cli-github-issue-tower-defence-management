@@ -945,6 +945,17 @@ body {
   border-color: #e6edf3;
 }
 
+.console-story-color-swatch[aria-pressed='true'] {
+  border-color: #ffffff;
+}
+
+.console-story-color-label {
+  font-size: 0.75rem;
+  color: #8b949e;
+  display: block;
+  margin: 0 0 4px;
+}
+
 .console-story-color-swatch:disabled {
   opacity: 0.4;
   cursor: not-allowed;

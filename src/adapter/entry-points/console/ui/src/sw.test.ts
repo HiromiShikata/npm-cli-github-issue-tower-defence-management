@@ -1007,6 +1007,58 @@ it('clones the network response synchronously, before caches.open(SHELL_CACHE) h
   expect(mockResponse.clone).toHaveBeenCalled();
 });
 
+describe('sw.js activate listener cache preservation', () => {
+  const CONSOLE_LIST_CACHE_NAME = 'console-list-v1';
+  const AIRPLANE_CACHE_NAME = 'tdpm-airplane-v1';
+  const ITEM_DETAIL_CACHE_NAME = 'console-api-v1';
+  const STALE_CACHE_NAME = 'console-shell-v0';
+
+  function dispatchActivateEvent(harness: SwHarness): {
+    waitUntil: jest.Mock;
+  } {
+    const event = createActivateEvent();
+    const handler = harness.listeners.activate;
+    if (handler === undefined) {
+      throw new Error('sw.js did not register an activate listener');
+    }
+    handler(event);
+    return event;
+  }
+
+  it('preserves the shell, board-data, and item-detail caches while deleting a stale cache name and the retired airplane cache', async () => {
+    const harness = createSwHarness();
+    harness.seedCacheEntry(SHELL_CACHE_NAME, 'k1', 'v1');
+    harness.seedCacheEntry(CONSOLE_LIST_CACHE_NAME, 'k2', 'v2');
+    harness.seedCacheEntry(ITEM_DETAIL_CACHE_NAME, 'k3', 'v3');
+    harness.seedCacheEntry(AIRPLANE_CACHE_NAME, 'k4', 'v4');
+    harness.seedCacheEntry(STALE_CACHE_NAME, 'k5', 'v5');
+
+    const event = dispatchActivateEvent(harness);
+    expect(event.waitUntil).toHaveBeenCalledTimes(1);
+    await event.waitUntil.mock.calls[0][0];
+
+    expect(harness.mockCacheStorage.delete.mock.calls.flat().sort()).toEqual(
+      [AIRPLANE_CACHE_NAME, STALE_CACHE_NAME].sort(),
+    );
+  });
+
+  it('deletes the retired airplane cache even when no other stale cache exists', async () => {
+    const harness = createSwHarness();
+    harness.seedCacheEntry(SHELL_CACHE_NAME, 'k1', 'v1');
+    harness.seedCacheEntry(CONSOLE_LIST_CACHE_NAME, 'k2', 'v2');
+    harness.seedCacheEntry(ITEM_DETAIL_CACHE_NAME, 'k3', 'v3');
+    harness.seedCacheEntry(AIRPLANE_CACHE_NAME, 'k4', 'v4');
+
+    const event = dispatchActivateEvent(harness);
+    expect(event.waitUntil).toHaveBeenCalledTimes(1);
+    await event.waitUntil.mock.calls[0][0];
+
+    expect(harness.mockCacheStorage.delete.mock.calls.flat()).toEqual([
+      AIRPLANE_CACHE_NAME,
+    ]);
+  });
+});
+
 describe('sw.js install precaches the console app shell for a first visit', () => {
   const SHELL_DOCUMENT_HTML = `<!doctype html><html><head><link rel="stylesheet" href="/assets/index-test.css"><script type="module" src="/assets/index-test.js"></script></head><body><div id="root"></div></body></html>`;
 

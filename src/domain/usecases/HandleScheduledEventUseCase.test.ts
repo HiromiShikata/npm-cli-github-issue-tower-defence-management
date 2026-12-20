@@ -4212,50 +4212,6 @@ describe('HandleScheduledEventUseCase', () => {
     });
 
     describe('afterIssuesFetched callback', () => {
-      it('keeps the scheduled run going and logs the error when afterIssuesFetched rejects', async () => {
-        const mockProject = mock<Project>();
-        mockIssueRepository.getAllIssues.mockResolvedValue({
-          issues: [mock<Issue>()],
-          project: mockProject,
-          cacheUsed: false,
-        });
-        const afterIssuesFetched = jest
-          .fn()
-          .mockRejectedValue(new Error('related lookup exploded'));
-        const errorSpy = jest
-          .spyOn(console, 'error')
-          .mockImplementation(() => undefined);
-        const runEachUseCasesSpy = jest
-          .spyOn(useCase, 'runEachUseCases')
-          .mockImplementation(async () => ({ rotationOrder: null }));
-
-        try {
-          await expect(
-            useCase.run({
-              projectName: 'test-project',
-              org: 'test-org',
-              projectUrl: 'https://github.com/test-org/test-project',
-              manager: 'test-manager',
-              workingReport: {
-                repo: 'test-repo',
-                members: ['member1'],
-                spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
-              },
-              urlOfStoryView: 'https://github.com/test-org/test-project/issues',
-              disabled: false,
-              afterIssuesFetched,
-            }),
-          ).resolves.toBeDefined();
-          expect(runEachUseCasesSpy).toHaveBeenCalled();
-          expect(errorSpy).toHaveBeenCalledWith(
-            expect.stringContaining('related lookup exploded'),
-          );
-        } finally {
-          runEachUseCasesSpy.mockRestore();
-          errorSpy.mockRestore();
-        }
-      });
-
       it('calls the callback with project and issues from getAllIssues, before runEachUseCases', async () => {
         const callOrder: string[] = [];
         const mockProject = mock<Project>();

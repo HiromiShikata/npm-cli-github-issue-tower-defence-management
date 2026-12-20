@@ -144,7 +144,9 @@ const expectStoryPlacement = async (
 
 const refreshStoriesList = async (page: Page): Promise<void> => {
   const storiesListResponse = page.waitForResponse((response) =>
-    response.url().includes(`/projects/${CONSOLE_E2E_PJCODE}/sync.json`),
+    response
+      .url()
+      .includes(`/projects/${CONSOLE_E2E_PJCODE}/stories/list.json`),
   );
   await page.clock.fastForward(60_000);
   await storiesListResponse;

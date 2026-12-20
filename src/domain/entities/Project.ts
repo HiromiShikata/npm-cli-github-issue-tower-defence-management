@@ -1,3 +1,5 @@
+import { fieldOptionColorRank } from './FieldOptionColorOrder';
+
 export const FIELD_OPTION_COLORS = [
   'GRAY',
   'BLUE',
@@ -23,6 +25,7 @@ export type StoryListEntry = Omit<FieldOption, 'id'> & {
 export const buildStoryListWithNew = (
   existingStories: StoryListEntry[],
   newName: string,
+  color: FieldOption['color'],
 ): StoryListEntry[] => {
   if (existingStories.some((s) => s.name === newName)) {
     return [...existingStories];
@@ -30,13 +33,31 @@ export const buildStoryListWithNew = (
   const newEntry: StoryListEntry = {
     id: null,
     name: newName,
-    color: 'RED',
+    color,
     description: '',
   };
   if (existingStories.length === 0) {
     return [newEntry];
   }
-  return [existingStories[0], newEntry, ...existingStories.slice(1)];
+  const sameColorIndex = existingStories.findIndex(
+    (story, index) => index >= 1 && story.color === color,
+  );
+  const firstGreaterColorIndex = existingStories.findIndex(
+    (story, index) =>
+      index >= 1 &&
+      fieldOptionColorRank(story.color) > fieldOptionColorRank(color),
+  );
+  const insertIndex =
+    sameColorIndex >= 1
+      ? sameColorIndex
+      : firstGreaterColorIndex >= 1
+        ? firstGreaterColorIndex
+        : existingStories.length;
+  return [
+    ...existingStories.slice(0, insertIndex),
+    newEntry,
+    ...existingStories.slice(insertIndex),
+  ];
 };
 
 export const isOrganizationOwnedProjectUrl = (projectUrl: string): boolean =>

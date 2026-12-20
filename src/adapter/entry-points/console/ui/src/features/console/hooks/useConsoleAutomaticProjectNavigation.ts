@@ -18,8 +18,8 @@ export const useConsoleAutomaticProjectNavigation = (
   projectMinutes: Record<string, number>,
   prsSnapshotLoaded: boolean,
   todoByHumanSnapshotLoaded: boolean,
-  _prsSnapshotFromCache: boolean,
-  _todoByHumanSnapshotFromCache: boolean,
+  prsSnapshotFromCache: boolean,
+  todoByHumanSnapshotFromCache: boolean,
   explicitlySelectedPjcode: string | null,
   enqueueSequence: number,
   openTaskItemKey: string | null,
@@ -102,7 +102,11 @@ export const useConsoleAutomaticProjectNavigation = (
         projectMinutes[pjcode] ?? DEFAULT_TIMER_MINUTES,
       ),
       remainingCountIsZero: prsCount === 0 && todoByHumanCount === 0,
-      snapshotsReady: prsSnapshotLoaded && todoByHumanSnapshotLoaded,
+      snapshotsReady:
+        prsSnapshotLoaded &&
+        todoByHumanSnapshotLoaded &&
+        !prsSnapshotFromCache &&
+        !todoByHumanSnapshotFromCache,
       explicitlySelectedPjcodeMatchesCurrent:
         explicitlySelectedPjcode !== null &&
         pjcode === explicitlySelectedPjcode,
@@ -138,6 +142,8 @@ export const useConsoleAutomaticProjectNavigation = (
     projectMinutes,
     prsSnapshotLoaded,
     todoByHumanSnapshotLoaded,
+    prsSnapshotFromCache,
+    todoByHumanSnapshotFromCache,
     explicitlySelectedPjcode,
     enqueueSequence,
     openTaskItemKey,

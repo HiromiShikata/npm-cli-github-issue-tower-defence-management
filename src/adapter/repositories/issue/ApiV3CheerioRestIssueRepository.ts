@@ -1,7 +1,6 @@
 import {
   IssueRepository,
   RelatedPullRequest,
-  UpdatedPullRequest,
   OpenPullRequestCiStatus,
   IssueComment,
   IssueCrossReference,
@@ -84,42 +83,6 @@ export const INCREMENTAL_FETCH_SKEW_BUFFER_MS = 5 * 60 * 1000;
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export const REQUIRED_CHECKS_CACHE_TTL_MS = 10 * 60 * 1000;
 export const RELATED_OPEN_PRS_CACHE_TTL_MS = 10 * 60 * 1000;
-
-type UpdatedPullRequestSearchResponse = {
-  total_count: number;
-  incomplete_results: boolean;
-  items: {
-    html_url: string;
-    state: string;
-    updated_at: string;
-    body: string | null;
-  }[];
-};
-
-const isUpdatedPullRequestSearchResponse = (
-  value: unknown,
-): value is UpdatedPullRequestSearchResponse =>
-  typeof value === 'object' &&
-  value !== null &&
-  'total_count' in value &&
-  typeof value.total_count === 'number' &&
-  'incomplete_results' in value &&
-  typeof value.incomplete_results === 'boolean' &&
-  'items' in value &&
-  Array.isArray(value.items) &&
-  value.items.every(
-    (item: unknown) =>
-      typeof item === 'object' &&
-      item !== null &&
-      'html_url' in item &&
-      typeof item.html_url === 'string' &&
-      'state' in item &&
-      typeof item.state === 'string' &&
-      'updated_at' in item &&
-      typeof item.updated_at === 'string' &&
-      'body' in item &&
-      (item.body === null || typeof item.body === 'string'),
-  );
 
 const buildStoryIssueUrlByOptionName = (
   issues: Issue[],
@@ -3686,59 +3649,6 @@ export class ApiV3CheerioRestIssueRepository
     return lastResult;
   };
 
-  findPullRequestsUpdatedSince = async (
-    ownerLogins: readonly string[],
-    since: Date,
-  ): Promise<UpdatedPullRequest[]> => {
-    if (ownerLogins.length === 0) return [];
-    const perPage = 100;
-    const maximumSearchResults = 1000;
-    const query = `is:pr updated:>=${since.toISOString().replace(/\.\d{3}Z$/, 'Z')} ${ownerLogins
-      .map((ownerLogin) => `user:${ownerLogin}`)
-      .join(' ')}`;
-    const updatedPullRequests: UpdatedPullRequest[] = [];
-    for (let page = 1; ; page++) {
-      const searchUrl = `https://api.github.com/search/issues?q=${encodeURIComponent(query)}&sort=updated&order=desc&per_page=${perPage}&page=${page}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
-          fetch(searchUrl, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${this.ghToken}`,
-              Accept: 'application/vnd.github+json',
-            },
-          }),
-        { method: 'GET', path: sanitizeRestPath(searchUrl) },
-      );
-      if (!response.ok) {
-        await this.throwGitHubError(
-          `Failed to search the pull requests updated since ${since.toISOString()}`,
-          response,
-        );
-      }
-      const body: unknown = await response.json();
-      if (!isUpdatedPullRequestSearchResponse(body)) {
-        throw new Error(
-          `Unexpected response shape when searching the pull requests updated since ${since.toISOString()}`,
-        );
-      }
-      if (body.total_count > maximumSearchResults || body.incomplete_results) {
-        throw new Error(
-          `The search for pull requests updated since ${since.toISOString()} is not complete: total_count ${body.total_count}, incomplete_results ${body.incomplete_results}`,
-        );
-      }
-      for (const item of body.items) {
-        updatedPullRequests.push({
-          url: item.html_url,
-          isOpen: item.state === 'open',
-          updatedAt: new Date(item.updated_at),
-          body: item.body,
-        });
-      }
-      if (body.items.length < perPage) return updatedPullRequests;
-    }
-  };
-
   findRelatedOpenPRs = async (
     issueUrl: string,
     options?: {
@@ -5938,25 +5848,6 @@ export class ApiV3CheerioRestIssueRepository
       },
     );
     return convertStoredIssueCommentPagesToIssueComments(fetchedPages);
-  };
-
-  readCachedIssueOrPullRequestComments = async (
-    url: string,
-    options?: { issueUpdatedAt?: Date },
-  ): Promise<{ comments: IssueComment[]; current: boolean }> => {
-    const { owner, repo, issueNumber } = this.parseIssueUrl(url);
-    const storedValue = await this.localStorageCacheRepository.getSingle(
-      buildStoredIssueCommentListKey(owner, repo, issueNumber),
-    );
-    if (!isStoredIssueCommentList(storedValue))
-      return { comments: [], current: false };
-    const issueUpdatedAt = options?.issueUpdatedAt?.toISOString() ?? null;
-    return {
-      comments: convertStoredIssueCommentPagesToIssueComments(
-        storedValue.pages,
-      ),
-      current: storedValue.issueUpdatedAt === issueUpdatedAt,
-    };
   };
 
   getIssueOrPullRequestCrossReferences = async (

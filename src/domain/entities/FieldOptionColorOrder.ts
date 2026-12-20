@@ -1,6 +1,6 @@
 import type { FieldOption } from './Project';
 
-const FIELD_OPTION_COLOR_ORDER: readonly FieldOption['color'][] = [
+export const FIELD_OPTION_COLOR_ORDER: readonly FieldOption['color'][] = [
   'RED',
   'YELLOW',
   'BLUE',

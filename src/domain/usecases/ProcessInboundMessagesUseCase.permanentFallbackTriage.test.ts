@@ -145,29 +145,23 @@ describe('ProcessInboundMessagesUseCase chat lookup failure handling', () => {
   );
 
   it.each([401, 403])(
-    'records a thread answer, marks the message processed, logs HTTP %s, and still runs triage when authentication lookup fails',
+    'leaves an HTTP %s authentication lookup failure pending without triage',
     async (status) => {
       const h = createHarness(new ChatLookupError(status, true));
       const result = await h.execute();
 
-      expect(h.recorded).toEqual([
-        {
-          threadKey: 'spaces/placeholder/threads/placeholder',
-          answeredAtIso: '2026-12-18T10:00:00Z',
-        },
-      ]);
+      expect(h.recorded).toEqual([]);
       expect(
         h.processed.has(`chat:spaces/placeholder/messages/${status}`),
-      ).toBe(true);
-      expect(h.logged.join('\n')).toEqual(
-        expect.stringContaining(String(status)),
-      );
-      expect(h.triage).toHaveBeenCalledTimes(1);
-      expect(result.outcomes).not.toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ outcome: 'failed' }),
-        ]),
-      );
+      ).toBe(false);
+      expect(h.triage).not.toHaveBeenCalled();
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: `chat:spaces/placeholder/messages/${status}`,
+          outcome: 'failed',
+          reason: `HTTP ${status}`,
+        },
+      ]);
     },
   );
 

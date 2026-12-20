@@ -182,17 +182,15 @@ describe('ServeInboundMessagesUseCase retryable chat lookup failures', () => {
       await expect(
         useCase.handleChatDeliveries([delivery]),
       ).resolves.toBeUndefined();
-      expect(recordAnswer).toHaveBeenCalledWith({
-        threadKey: 'spaces/example/threads/thread',
-        answeredAtIso: '2026-12-20T00:00:00Z',
-      });
-      expect(processed.has('chat:spaces/example/messages/answer')).toBe(true);
+      expect(recordAnswer).not.toHaveBeenCalled();
+      expect(processed.has('chat:spaces/example/messages/answer')).toBe(false);
       expect(recordIngestResult).toHaveBeenCalledWith(
         expect.objectContaining({
           outcomes: [
             {
               messageKey: 'chat:spaces/example/messages/answer',
-              outcome: 'ignored',
+              outcome: 'failed',
+              reason: `HTTP ${status}`,
             },
           ],
         }),

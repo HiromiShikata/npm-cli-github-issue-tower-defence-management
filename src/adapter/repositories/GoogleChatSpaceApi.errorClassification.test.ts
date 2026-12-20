@@ -93,13 +93,13 @@ describe('GoogleChatSpaceApi lookup error classification', () => {
     { message: 'malformed credentials' },
     { message: 'invalid argument' },
   ])(
-    'classifies a no-status non-network error as permanent: $message',
+    'classifies a no-status error as retryable by default: $message',
     async ({ message }) => {
       const api = new GoogleChatSpaceApi(clientRejecting({ message }), {});
 
       await expect(
         api.isDirectMessageSpace('spaces/placeholder'),
-      ).rejects.toMatchObject({ retryable: false, status: null });
+      ).rejects.toMatchObject({ retryable: true, status: null });
     },
   );
 });

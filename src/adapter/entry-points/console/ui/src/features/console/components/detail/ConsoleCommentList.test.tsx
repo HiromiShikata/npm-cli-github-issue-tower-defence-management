@@ -234,6 +234,20 @@ describe('ConsoleCommentList', () => {
     expect(getByText('No comments.')).toBeInTheDocument();
   });
 
+  it('reports a failed read as not loaded, leaving the alert to the detail', () => {
+    const { getByText, queryByRole, queryByText } = render(
+      <ConsoleCommentList
+        comments={[]}
+        isLoading={false}
+        error="HTTP 500"
+        now={now}
+      />,
+    );
+    expect(getByText('Not loaded.')).toBeInTheDocument();
+    expect(queryByText('No comments.')).toBeNull();
+    expect(queryByRole('alert')).toBeNull();
+  });
+
   it('renders an image from markdown in the comment body when the comment is expanded', () => {
     const imageUrl =
       'https://github.com/user-attachments/assets/1f363cda-b9e6-4e59-b3d6-6343a7fa4554';

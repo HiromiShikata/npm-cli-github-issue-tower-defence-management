@@ -13,12 +13,6 @@ import {
   resetDoneProjectItemIdsAcrossTabs,
 } from '../console/consoleDoneStore';
 import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
-import {
-  buildConsoleSyncPayload,
-  type ConsoleSyncDetail,
-  type ConsoleSyncPullRequestInfo,
-} from '../console/consoleSyncPayload';
-import type { IssueComment } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
 
@@ -34,94 +28,7 @@ export type ConsoleListsWriterParams = {
   generatedAt?: string;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
-  pullRequestInfoByUrl?: Record<string, ConsoleSyncPullRequestInfo>;
-  commentsByUrl?: Record<
-    string,
-    {
-      comments: readonly IssueComment[];
-      commentCount?: number;
-      lastCommentId?: number | null;
-      lastCommentUpdatedAt?: string | null;
-      commentsComplete?: boolean;
-    }
-  >;
-  relatedOpenPullRequestUrlsByIssueUrl?: Record<string, readonly string[]>;
-  relatedPullRequestLookupFailedCount?: number;
 };
-
-export const readPreviousPullRequestInfo = (
-  syncPath: string,
-): Record<string, ConsoleSyncPullRequestInfo> => {
-  try {
-    const previous: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
-    if (!isRecord(previous) || !Array.isArray(previous.details)) return {};
-    const carried: Record<string, ConsoleSyncPullRequestInfo> = {};
-    for (const detail of previous.details) {
-      if (!isRecord(detail) || !isRecord(detail.pullRequests)) continue;
-      for (const [url, info] of Object.entries(detail.pullRequests)) {
-        if (isRecord(info)) {
-          carried[url] = {
-            files: info.files,
-            commits: info.commits,
-            status: info.status,
-          };
-        }
-      }
-    }
-    return carried;
-  } catch {
-    return {};
-  }
-};
-
-const readPreviousSync = (
-  syncPath: string,
-): { revision: number | null; details: ConsoleSyncDetail[] } => {
-  try {
-    const previous: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
-    if (!isRecord(previous) || !Array.isArray(previous.details))
-      return { revision: null, details: [] };
-    return {
-      revision:
-        typeof previous.revision === 'number' &&
-        Number.isFinite(previous.revision)
-          ? previous.revision
-          : null,
-      details: previous.details.filter(isConsoleSyncDetail),
-    };
-  } catch {
-    return { revision: null, details: [] };
-  }
-};
-
-export { readPreviousSync };
-
-const readSidecarRevision = (syncPath: string): number | null => {
-  try {
-    const sidecar: unknown = JSON.parse(
-      fs.readFileSync(
-        path.join(path.dirname(syncPath), 'console-sync-revision.json'),
-        'utf8',
-      ),
-    );
-    return isRecord(sidecar) &&
-      typeof sidecar.revision === 'number' &&
-      Number.isFinite(sidecar.revision)
-      ? sidecar.revision
-      : null;
-  } catch {
-    return null;
-  }
-};
-
-const isConsoleSyncDetail = (value: unknown): value is ConsoleSyncDetail =>
-  isRecord(value) &&
-  typeof value.projectItemId === 'string' &&
-  typeof value.url === 'string' &&
-  typeof value.revision === 'number' &&
-  typeof value.isPr === 'boolean' &&
-  typeof value.body === 'string' &&
-  Array.isArray(value.comments);
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
   date.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -263,8 +170,6 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     urlOfStoryView: params.urlOfStoryView ?? null,
     now: new Date(nowMs),
     defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
-    relatedOpenPullRequestUrlsByIssueUrl:
-      params.relatedOpenPullRequestUrlsByIssueUrl,
   });
 
   for (const tab of CONSOLE_LIST_TAB_NAMES) {
@@ -273,35 +178,6 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
       lists[tab],
     );
   }
-
-  const issuesByUrl = Object.fromEntries(
-    params.issues.map((issue) => [issue.url, issue]),
-  );
-  const syncPath = path.join(consoleDataOutputDir, pjcode, 'sync.json');
-  const previousSync = readPreviousSync(syncPath);
-  const previousRevision =
-    previousSync.revision ?? readSidecarRevision(syncPath);
-  const payload = buildConsoleSyncPayload({
-    pjcode,
-    syncedAt: generatedAt,
-    lists: Object.fromEntries(Object.entries(lists)),
-    issues: issuesByUrl,
-    commentsByUrl: params.commentsByUrl ?? {},
-    pullRequestInfoByUrl: {
-      ...readPreviousPullRequestInfo(syncPath),
-      ...(params.pullRequestInfoByUrl ?? {}),
-    },
-    previousRevision,
-    previousDetails: previousSync.details,
-    revisionFloor: nowMs,
-    relatedPullRequestLookupFailedCount:
-      params.relatedPullRequestLookupFailedCount ?? 0,
-  });
-  writeJsonAtomic(syncPath, payload);
-  writeJsonAtomic(
-    path.join(path.dirname(syncPath), 'console-sync-revision.json'),
-    { revision: payload.revision },
-  );
 
   resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
 };
