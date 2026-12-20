@@ -78,7 +78,10 @@ import { resolveCacheDirectory } from './OauthTokenSelectHandler';
 import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
 import { warmConsolePullRequestInfo } from './warmConsolePullRequestInfo';
 import { readPreviousSync } from './consoleListsWriter';
-import { warmConsoleRelatedOpenPullRequests } from './warmConsoleRelatedOpenPullRequests';
+import {
+  newRelatedPullRequestUrlsToWarm,
+  warmConsoleRelatedOpenPullRequests,
+} from './warmConsoleRelatedOpenPullRequests';
 export { warmConsoleIssueComments } from './warmConsoleIssueComments';
 import { warmConsoleIssueComments } from './warmConsoleIssueComments';
 import {
@@ -745,9 +748,10 @@ export class HandleScheduledEventUseCaseHandler {
           issueRepository,
           previousRelatedPullRequestRecords,
         );
-      const relatedPullRequestItems = [
-        ...new Set(Object.values(relatedOpenPullRequestUrlsByIssueUrl).flat()),
-      ].map((url) => ({ url, isPr: true, isClosed: false }));
+      const relatedPullRequestItems = newRelatedPullRequestUrlsToWarm(
+        relatedOpenPullRequestUrlsByIssueUrl,
+        previousRelatedPullRequestRecords,
+      ).map((url) => ({ url, isPr: true, isClosed: false }));
       try {
         const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(
           project.id,
