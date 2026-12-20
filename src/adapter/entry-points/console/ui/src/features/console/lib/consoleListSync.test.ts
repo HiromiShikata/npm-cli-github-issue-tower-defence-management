@@ -38,19 +38,25 @@ describe('console list sync', () => {
   });
 
   it.each([
-    { trigger: 'online event', dispatch: () => window.dispatchEvent(new Event('online')) },
+    {
+      trigger: 'online event',
+      dispatch: () => window.dispatchEvent(new Event('online')),
+    },
     {
       trigger: 'visible event',
       dispatch: () => document.dispatchEvent(new Event('visibilitychange')),
     },
-    { trigger: 'sixty second interval', dispatch: () => jest.advanceTimersByTime(60_000) },
+    {
+      trigger: 'sixty second interval',
+      dispatch: () => jest.advanceTimersByTime(60_000),
+    },
   ])('starts one delta request for the $trigger', async ({ dispatch }) => {
     const requests: Array<() => void> = [];
     const fetchList = jest.fn(
       () =>
-        new Promise<typeof listResponse extends (...args: never[]) => infer T ? T : never>(
-          (resolve) => requests.push(() => resolve(listResponse(5))),
-        ),
+        new Promise<
+          typeof listResponse extends (...args: never[]) => infer T ? T : never
+        >((resolve) => requests.push(() => resolve(listResponse(5)))),
     );
     const scheduler = createConsoleListScheduler({
       pjcode: 'acme',
@@ -71,9 +77,13 @@ describe('console list sync', () => {
   });
 
   it('coalesces triggers while a request is in flight into one follow-up pass', async () => {
-    let resolveRequest: (value: ReturnType<typeof listResponse>) => void = () => undefined;
+    let resolveRequest: (value: ReturnType<typeof listResponse>) => void = () =>
+      undefined;
     const fetchList = jest.fn(
-      () => new Promise<ReturnType<typeof listResponse>>((resolve) => { resolveRequest = resolve; }),
+      () =>
+        new Promise<ReturnType<typeof listResponse>>((resolve) => {
+          resolveRequest = resolve;
+        }),
     );
     const scheduler = createConsoleListScheduler({
       pjcode: 'acme',
@@ -98,7 +108,9 @@ describe('console list sync', () => {
     { failure: 'timeout', error: new DOMException('aborted', 'AbortError') },
     { failure: 'network failure', error: new Error('network unavailable') },
   ])('reports $failure as an error state', async ({ error }) => {
-    const fetchList = jest.fn(async () => { throw error; });
+    const fetchList = jest.fn(async () => {
+      throw error;
+    });
     const onState = jest.fn<void, [ConsoleListSchedulerState]>();
     const scheduler = createConsoleListScheduler({
       pjcode: 'acme',
@@ -148,11 +160,14 @@ describe('console list sync', () => {
   });
 
   it('aborts the previous project request when switching projects', async () => {
-    const fetchList = jest.fn((_pjcode: string, options: { signal: AbortSignal }) =>
-      new Promise<typeof listResponse>((resolve, reject) => {
-        options.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
-        void resolve;
-      }),
+    const fetchList = jest.fn(
+      (_pjcode: string, options: { signal: AbortSignal }) =>
+        new Promise<typeof listResponse>((resolve, reject) => {
+          options.signal.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+          void resolve;
+        }),
     );
     const scheduler = createConsoleListScheduler({
       pjcode: 'acme',

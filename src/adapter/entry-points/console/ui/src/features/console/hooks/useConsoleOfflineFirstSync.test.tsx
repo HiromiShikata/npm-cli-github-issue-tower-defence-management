@@ -7,8 +7,12 @@ describe('useConsoleOfflineFirstSync', () => {
     const { result } = renderHook(() =>
       useConsoleOfflineFirstSync({
         pjcode: 'acme',
-        loadCachedLists: jest.fn(async () => ({ todo: [{ itemId: 'item-1' }] })),
-        loadCachedDetails: jest.fn(async () => ({ 'item-1': { title: 'Cached' } })),
+        loadCachedLists: jest.fn(async () => ({
+          todo: [{ itemId: 'item-1' }],
+        })),
+        loadCachedDetails: jest.fn(async () => ({
+          'item-1': { title: 'Cached' },
+        })),
         fetchList,
       }),
     );
@@ -24,9 +28,13 @@ describe('useConsoleOfflineFirstSync', () => {
     const { result } = renderHook(() =>
       useConsoleOfflineFirstSync({
         pjcode: 'acme',
-        loadCachedLists: jest.fn(async () => ({ todo: [{ itemId: 'item-1' }] })),
+        loadCachedLists: jest.fn(async () => ({
+          todo: [{ itemId: 'item-1' }],
+        })),
         loadCachedDetails: jest.fn(async () => ({})),
-        fetchList: jest.fn(async () => { throw new Error('offline'); }),
+        fetchList: jest.fn(async () => {
+          throw new Error('offline');
+        }),
       }),
     );
 
@@ -42,7 +50,12 @@ describe('useConsoleOfflineFirstSync', () => {
     const { result } = renderHook(() =>
       useConsoleOfflineFirstSync({
         pjcode: 'acme',
-        loadCachedLists: jest.fn(async () => { throw Object.assign(new Error('blocked'), { name: 'ConsoleSyncDatabaseBlockedError', retryable: true }); }),
+        loadCachedLists: jest.fn(async () => {
+          throw Object.assign(new Error('blocked'), {
+            name: 'ConsoleSyncDatabaseBlockedError',
+            retryable: true,
+          });
+        }),
         loadCachedDetails: jest.fn(async () => ({})),
         fetchList: jest.fn(),
       }),

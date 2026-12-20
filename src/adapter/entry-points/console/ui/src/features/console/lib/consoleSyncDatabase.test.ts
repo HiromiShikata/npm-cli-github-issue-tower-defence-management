@@ -19,27 +19,23 @@ describe('console sync database', () => {
     expect([...database.objectStoreNames]).toEqual(
       expect.arrayContaining([...CONSOLE_SYNC_STORE_NAMES]),
     );
-    expect(database.transaction('projects').objectStore('projects').keyPath).toBe(
-      'pjcode',
-    );
+    expect(
+      database.transaction('projects').objectStore('projects').keyPath,
+    ).toBe('pjcode');
     expect(database.transaction('lists').objectStore('lists').keyPath).toEqual([
       'pjcode',
       'tab',
       'itemId',
     ]);
-    expect(database.transaction('details').objectStore('details').keyPath).toEqual([
-      'pjcode',
-      'projectItemId',
-    ]);
-    expect(database.transaction('comments').objectStore('comments').keyPath).toEqual([
-      'pjcode',
-      'projectItemId',
-      'commentId',
-    ]);
-    expect(database.transaction('syncState').objectStore('syncState').keyPath).toEqual([
-      'pjcode',
-      'stream',
-    ]);
+    expect(
+      database.transaction('details').objectStore('details').keyPath,
+    ).toEqual(['pjcode', 'projectItemId']);
+    expect(
+      database.transaction('comments').objectStore('comments').keyPath,
+    ).toEqual(['pjcode', 'projectItemId', 'commentId']);
+    expect(
+      database.transaction('syncState').objectStore('syncState').keyPath,
+    ).toEqual(['pjcode', 'stream']);
     expect(database.transaction('outbox').objectStore('outbox').keyPath).toBe(
       'actionId',
     );
@@ -84,7 +80,9 @@ describe('console sync database', () => {
     const database = await openConsoleSyncDatabase();
     const close = jest.spyOn(database, 'close');
 
-    database.onversionchange?.(new Event('versionchange') as IDBVersionChangeEvent);
+    database.onversionchange?.(
+      new Event('versionchange') as IDBVersionChangeEvent,
+    );
 
     expect(close).toHaveBeenCalled();
   });

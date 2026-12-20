@@ -119,7 +119,9 @@ describe('console offline-first sync routes', () => {
       server,
       `/projects/acme/lists?k=${accessToken}`,
     );
-    const initialRevision = (JSON.parse(first.body.toString('utf8')) as { revision: number }).revision;
+    const initialRevision = (
+      JSON.parse(first.body.toString('utf8')) as { revision: number }
+    ).revision;
     writeJson(dataDirectory, 'acme/prs/list.json', {
       items: [{ projectItemId: 'item-1', title: 'Changed item' }],
     });
@@ -196,22 +198,29 @@ describe('console offline-first sync routes', () => {
 
   it.each([
     ['missing', () => undefined],
-    ['malformed', (directory: string) => fs.writeFileSync(path.join(directory, 'acme/prs/list.json'), '{')],
-  ])('returns a JSON 500 for %s source data without a partial payload', async (_name, prepare) => {
-    if (_name === 'missing') {
-      fs.rmSync(path.join(dataDirectory, 'acme/prs/list.json'));
-    } else {
-      prepare(dataDirectory);
-    }
-    const response = await requestServer(
-      server,
-      `/projects/acme/lists?k=${accessToken}`,
-    );
-    expect(response.statusCode).toBe(500);
-    expect(JSON.parse(response.body.toString('utf8'))).toEqual({
-      error: expect.any(String),
-    });
-  });
+    [
+      'malformed',
+      (directory: string) =>
+        fs.writeFileSync(path.join(directory, 'acme/prs/list.json'), '{'),
+    ],
+  ])(
+    'returns a JSON 500 for %s source data without a partial payload',
+    async (_name, prepare) => {
+      if (_name === 'missing') {
+        fs.rmSync(path.join(dataDirectory, 'acme/prs/list.json'));
+      } else {
+        prepare(dataDirectory);
+      }
+      const response = await requestServer(
+        server,
+        `/projects/acme/lists?k=${accessToken}`,
+      );
+      expect(response.statusCode).toBe(500);
+      expect(JSON.parse(response.body.toString('utf8'))).toEqual({
+        error: expect.any(String),
+      });
+    },
+  );
 
   it('revalidates the exact representation with a strong ETag and 304', async () => {
     const first = await requestServer(
