@@ -13,6 +13,7 @@ import {
   isSkippedInboundMessage,
   type InboundSkipReason,
 } from '../services/inboundMessage/inboundMessageSkip';
+import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
   inboundMessageKeyOf,
@@ -41,6 +42,7 @@ import type { SentMessage } from '../services/inboundMessage/inboundSentMessageO
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
+import type { InboundChatSpaceRepository } from './adapter-interfaces/InboundChatSpaceRepository';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import {
   inboundIssueRepositoryOf,
@@ -98,6 +100,7 @@ export type ProcessInboundMessagesDependencies = {
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
+  chatSpaceRepository?: InboundChatSpaceRepository;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
 };
@@ -126,6 +129,31 @@ export class ProcessInboundMessagesUseCase {
   ) {}
 
   private readonly digestIssueUrlByDate = new Map<string, string>();
+
+  private async withDirectMessageSpace(
+    message: InboundMessage,
+    ownerSenderIds: readonly string[],
+  ): Promise<InboundMessage> {
+    const isAnswerSender =
+      message.isSentByMailbox || ownerSenderIds.includes(message.senderAddress);
+    if (
+      message.channel !== 'chat' ||
+      !isAnswerSender ||
+      message.directMessageSpaceName !== undefined
+    )
+      return message;
+    const spaceName =
+      message.chatSpaceName ?? spaceNameOfThreadName(message.conversationId);
+    if (spaceName === null)
+      throw new Error(
+        `chat message ${message.messageId} carries no space name to classify its space`,
+      );
+    const repository = this.dependencies.chatSpaceRepository;
+    if (repository === undefined) return message;
+    return (await repository.isDirectMessageSpace(spaceName))
+      ? { ...message, directMessageSpaceName: spaceName }
+      : message;
+  }
 
   async execute(input: {
     project: InboundIngestProjectConfig;
@@ -191,19 +219,19 @@ export class ProcessInboundMessagesUseCase {
         }
         continue;
       }
-      const threadAnswer = inboundThreadAnswerOf(
-        message,
-        input.ownerSenderIds ?? [],
-      );
       const threadAnswerRepository = this.dependencies.threadAnswerRepository;
       const ownerReplyEnabled = (input.ownerSenderIds ?? []).length > 0;
-      if (
-        ownerReplyEnabled &&
-        threadAnswer !== null &&
-        threadAnswerRepository !== undefined
-      ) {
+      if (ownerReplyEnabled && threadAnswerRepository !== undefined) {
         try {
-          await threadAnswerRepository.recordAnswer(threadAnswer);
+          const threadAnswer = inboundThreadAnswerOf(
+            await this.withDirectMessageSpace(
+              message,
+              input.ownerSenderIds ?? [],
+            ),
+            input.ownerSenderIds ?? [],
+          );
+          if (threadAnswer !== null)
+            await threadAnswerRepository.recordAnswer(threadAnswer);
         } catch (error) {
           outcomes.push({
             messageKey,

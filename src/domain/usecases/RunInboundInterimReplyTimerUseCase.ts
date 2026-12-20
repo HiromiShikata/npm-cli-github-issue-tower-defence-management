@@ -11,6 +11,8 @@ import {
   splitInterimReplyDue,
 } from '../services/inboundMessage/inboundInterimReply';
 import { isThreadAnsweredAfter } from '../services/inboundMessage/inboundThreadAnswer';
+import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
+import type { InboundChatSpaceRepository } from './adapter-interfaces/InboundChatSpaceRepository';
 import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
 export type RunInboundInterimReplyTimerResult = {
@@ -34,6 +36,11 @@ export type RunInboundInterimReplyTimerResult = {
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const spaceNameOfThreadKey = (threadKey: string): string | null =>
+  threadKey.startsWith('directMessageSpace:')
+    ? threadKey.slice('directMessageSpace:'.length)
+    : spaceNameOfThreadName(threadKey);
+
 export class RunInboundInterimReplyTimerUseCase {
   constructor(
     private readonly dependencies: {
@@ -42,8 +49,26 @@ export class RunInboundInterimReplyTimerUseCase {
       issueStatusRepository: InboundIssueStatusRepository;
       taskRepository: Pick<InboundTaskRepository, 'commentOnTask'>;
       dueCommentTemplate: string | null;
+      chatSpaceRepository?: InboundChatSpaceRepository;
     },
   ) {}
+
+  private async isAnsweredInDirectMessageSpace(
+    answers: InboundThreadAnswer[],
+    entry: InboundInterimReplyPending,
+  ): Promise<boolean> {
+    const spaceName = spaceNameOfThreadKey(entry.threadKey);
+    if (spaceName === null) return false;
+    const answeredLaterInSpace = answers.some(
+      (answer) =>
+        spaceNameOfThreadName(answer.threadKey) === spaceName &&
+        Date.parse(answer.answeredAtIso) > Date.parse(entry.receivedAtIso),
+    );
+    if (!answeredLaterInSpace) return false;
+    const repository = this.dependencies.chatSpaceRepository;
+    if (repository === undefined) return false;
+    return repository.isDirectMessageSpace(spaceName);
+  }
 
   async execute(input: {
     nowIso: string;
@@ -68,11 +93,12 @@ export class RunInboundInterimReplyTimerUseCase {
     const removedEntries: InboundInterimReplyPending[] = [];
     for (const entry of split.due) {
       try {
-        const answeredAfterReceipt = isThreadAnsweredAfter(
-          answers,
-          entry.threadKey,
-          entry.receivedAtIso,
-        );
+        const answeredAfterReceipt =
+          isThreadAnsweredAfter(
+            answers,
+            entry.threadKey,
+            entry.receivedAtIso,
+          ) || (await this.isAnsweredInDirectMessageSpace(answers, entry));
         const issue = answeredAfterReceipt
           ? null
           : await this.dependencies.issueStatusRepository.readIssueStatus(
