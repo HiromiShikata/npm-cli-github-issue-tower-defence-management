@@ -3,8 +3,8 @@ import {
   createMermaidFrameMessageHandler,
   handleMermaidFrameRequest,
   renderMermaidFrameRequest,
-  sanitizeMermaidFrameSvg,
   restoreBlockedStyleAttributes,
+  sanitizeMermaidFrameSvg,
   showMermaidFrameDiagram,
 } from './mermaidFrameRender';
 
