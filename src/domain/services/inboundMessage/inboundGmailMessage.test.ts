@@ -41,19 +41,22 @@ describe('gmailMessageToInboundMessage', () => {
     headers: { name: string; value: string }[];
     expected: boolean;
   }[];
-  it.each(sentByMailboxCases)('$name', ({ from, labels, headers, expected }) => {
-    const result = gmailMessageToInboundMessage(
-      {
-        id: 'classification',
-        threadId: 'thread-classification',
-        internalDate: '1734048000000',
-        labelIds: labels,
-        payload: { headers: [{ name: 'From', value: from }, ...headers] },
-      },
-      ' mailbox@example.com ',
-    );
-    expect(result.isSentByMailbox).toBe(expected);
-  });
+  it.each(sentByMailboxCases)(
+    '$name',
+    ({ from, labels, headers, expected }) => {
+      const result = gmailMessageToInboundMessage(
+        {
+          id: 'classification',
+          threadId: 'thread-classification',
+          internalDate: '1734048000000',
+          labelIds: labels,
+          payload: { headers: [{ name: 'From', value: from }, ...headers] },
+        },
+        ' mailbox@example.com ',
+      );
+      expect(result.isSentByMailbox).toBe(expected);
+    },
+  );
 
   const cases = [
     {

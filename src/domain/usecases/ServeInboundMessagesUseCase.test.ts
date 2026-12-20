@@ -1335,7 +1335,9 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
 
     expect(processMessages.execute).toHaveBeenCalled();
-    expect(logs.filter((line) => line.includes('"outcome":"skipped"'))).toEqual([]);
+    expect(logs.filter((line) => line.includes('"outcome":"skipped"'))).toEqual(
+      [],
+    );
   });
 
   it('passes criteria reloaded between processing batches to processMessages', async () => {
@@ -1764,18 +1766,14 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, processMessages, logs } = dependencies({
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        getMessage: jest
-          .fn()
-          .mockResolvedValue({
-            ...gmailResource(),
-            labelIds: ['SENT'],
-            payload: {
-              ...gmailResource().payload,
-              headers: [
-                { name: 'From', value: 'user@example.com' },
-              ],
-            },
-          }),
+        getMessage: jest.fn().mockResolvedValue({
+          ...gmailResource(),
+          labelIds: ['SENT'],
+          payload: {
+            ...gmailResource().payload,
+            headers: [{ name: 'From', value: 'user@example.com' }],
+          },
+        }),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -1787,7 +1785,9 @@ describe('ServeInboundMessagesUseCase', () => {
       logs.filter((line) => {
         try {
           const parsed = JSON.parse(line);
-          return parsed.outcome === 'skipped' && parsed.reason === 'sentByMailbox';
+          return (
+            parsed.outcome === 'skipped' && parsed.reason === 'sentByMailbox'
+          );
         } catch {
           return false;
         }

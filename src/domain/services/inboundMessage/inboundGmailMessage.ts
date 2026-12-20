@@ -65,8 +65,8 @@ export const gmailMessageToInboundMessage = (
     isSentByMailbox:
       labels.includes('SENT') &&
       senderAddress.toLowerCase() === mailboxAddress.trim().toLowerCase() &&
-      !h.some((headerValue) =>
-        headerValue.name.toLowerCase() === 'x-google-group-id',
+      !h.some(
+        (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
       ),
   };
 };

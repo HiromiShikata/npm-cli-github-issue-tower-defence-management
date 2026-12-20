@@ -699,10 +699,7 @@ export class ServeInboundMessagesUseCase {
       );
       if (raw !== null)
         messages.push(
-          gmailMessageToInboundMessage(
-            raw,
-            this.d.config.gmail.mailboxAddress,
-          ),
+          gmailMessageToInboundMessage(raw, this.d.config.gmail.mailboxAddress),
         );
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
