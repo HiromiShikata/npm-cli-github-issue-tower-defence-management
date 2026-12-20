@@ -241,6 +241,10 @@ export const runInboundInterimReplyTimer = async (
       issueStatusRepositoryOf(operations.projectUrl),
     taskRepository: deps.taskRepository,
     dueCommentTemplate: config.interimReplyDueCommentTemplate,
+    errorSink: (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stdout.write(`inbound ingest failed: ${message}\n`);
+    },
   }).execute({
     nowIso: options.nowIso,
     dryRun: interimReplyTimerDryRunOf({

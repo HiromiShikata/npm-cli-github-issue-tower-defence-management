@@ -59,6 +59,12 @@ import {
   releaseNewTaskSlot,
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
+
+const statusOfErrorReason = (reason: string): number | undefined => {
+  const match = reason.match(/\b(?:HTTP|status)\s*[:=]?\s*(\d{3})\b/i);
+  return match === null ? undefined : Number(match[1]);
+};
+
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
@@ -653,10 +659,15 @@ export class ServeInboundMessagesUseCase {
       }
       this.d.logWriter.write('dryRun inbound message rate limit exceeded');
     }
-    if (firstTriageFailure !== null && !this.d.dryRun)
-      throw new Error(
-        `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
+    if (firstTriageFailure !== null && !this.d.dryRun) {
+      const reason = redactInboundReason(firstTriageFailure.reason);
+      const error = new Error(
+        `triage failed for message ${firstTriageFailure.messageKey}: ${reason}`,
       );
+      const status = statusOfErrorReason(firstTriageFailure.reason);
+      if (status !== undefined) Object.assign(error, { status });
+      throw error;
+    }
   }
   private isOwnerAnswer(message: InboundMessage): boolean {
     const ownerSenderIds = this.d.ownerSenderIds ?? [];
