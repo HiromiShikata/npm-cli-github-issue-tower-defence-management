@@ -298,4 +298,99 @@ describe('useConsoleOverlay', () => {
 
     expect(result.current.overlay['o/r#1']?.closedAtMs).toBe(999);
   });
+
+  it('keeps the current overlay stable when a patch captured for another project is called', () => {
+    localStorage.setItem(
+      overlayStorageKey('beta'),
+      JSON.stringify({
+        'o/r#2': { ts: 2, status: { name: 'Beta status', color: 'BLUE' } },
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ pjcode }: { pjcode: string }) => useConsoleOverlay(pjcode),
+      { initialProps: { pjcode: 'acme' } },
+    );
+    const acmePatchOverlay = result.current.patchOverlay;
+
+    rerender({ pjcode: 'beta' });
+    const betaOverlayBeforeStalePatch = result.current.overlay;
+
+    act(() => {
+      acmePatchOverlay(
+        'o/r#stale',
+        { done: true, status: { name: 'Acme status', color: 'BLUE' } },
+        'todo-by-human',
+      );
+    });
+
+    const acmeStored = JSON.parse(
+      localStorage.getItem(overlayStorageKey('acme')) ?? '{}',
+    );
+    expect(acmeStored['o/r#stale']?.done).toBe(true);
+    expect(result.current.overlay).toEqual(betaOverlayBeforeStalePatch);
+    expect(result.current.overlay).toBe(betaOverlayBeforeStalePatch);
+
+    rerender({ pjcode: 'beta' });
+    expect(result.current.overlay).toBe(betaOverlayBeforeStalePatch);
+  });
+
+  it('keeps the current overlay stable when a revert captured for another project is called', () => {
+    localStorage.setItem(
+      overlayStorageKey('acme'),
+      JSON.stringify({
+        'o/r#1': { ts: 1, status: { name: 'Acme status', color: 'BLUE' } },
+      }),
+    );
+    localStorage.setItem(
+      overlayStorageKey('beta'),
+      JSON.stringify({
+        'o/r#2': { ts: 2, status: { name: 'Beta status', color: 'BLUE' } },
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ pjcode }: { pjcode: string }) => useConsoleOverlay(pjcode),
+      { initialProps: { pjcode: 'acme' } },
+    );
+    const acmeRevertOverlayEntry = result.current.revertOverlayEntry;
+
+    rerender({ pjcode: 'beta' });
+    const betaOverlayBeforeStaleRevert = result.current.overlay;
+
+    act(() => {
+      acmeRevertOverlayEntry('o/r#1');
+    });
+
+    const acmeStored = JSON.parse(
+      localStorage.getItem(overlayStorageKey('acme')) ?? '{}',
+    );
+    expect(acmeStored['o/r#1']).toBeUndefined();
+    expect(result.current.overlay).toEqual(betaOverlayBeforeStaleRevert);
+    expect(result.current.overlay).toBe(betaOverlayBeforeStaleRevert);
+
+    rerender({ pjcode: 'beta' });
+    expect(result.current.overlay).toBe(betaOverlayBeforeStaleRevert);
+  });
+
+  it('updates the displayed overlay when a patch captured for the current project is called', () => {
+    const { result, rerender } = renderHook(
+      ({ pjcode }: { pjcode: string }) => useConsoleOverlay(pjcode),
+      { initialProps: { pjcode: 'acme' } },
+    );
+    rerender({ pjcode: 'beta' });
+
+    act(() => {
+      result.current.patchOverlay(
+        'o/r#current',
+        { done: true, status: { name: 'Beta status', color: 'BLUE' } },
+        'todo-by-human',
+      );
+    });
+
+    expect(result.current.overlay['o/r#current']?.done).toBe(true);
+    expect(
+      JSON.parse(localStorage.getItem(overlayStorageKey('beta')) ?? '{}')[
+        'o/r#current'
+      ]?.done,
+    ).toBe(true);
+  });
 });
