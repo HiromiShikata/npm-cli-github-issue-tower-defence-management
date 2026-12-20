@@ -683,6 +683,184 @@ describe('resendQueuedRateLimitWrites', () => {
   });
 });
 
+describe('resendQueuedRateLimitWrites restart confirmation', () => {
+  const queueThatFailsCompletedUpdate = (item: RateLimitQueuedWrite) => {
+    const queue = inMemoryQueue([item]);
+    const update = (updatedItem: RateLimitQueuedWrite) =>
+      queue.update(updatedItem);
+    let completedUpdateFailures = 0;
+    queue.update = (updatedItem) => {
+      if (
+        updatedItem.completedAt !== undefined &&
+        completedUpdateFailures === 0
+      ) {
+        completedUpdateFailures += 1;
+        throw new Error('simulated process stop');
+      }
+      update(updatedItem);
+    };
+    return queue;
+  };
+
+  it('does not resend a createComment accepted before a restart when confirmed', async () => {
+    const item = queuedWrite({
+      id: 'create-comment-restart',
+      method: 'createComment',
+      args: ['issue-1', 'Body'],
+    });
+    const queue = queueThatFailsCompletedUpdate(item);
+    const createComment = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+    const params = {
+      queue,
+      resolveTarget: () => ({ createComment }),
+      now: () => NOW,
+      log: () => undefined,
+    };
+
+    await resendQueuedRateLimitWrites(params);
+
+    expect(queue.list()[0]).toEqual(
+      expect.objectContaining({ attemptedAt: NOW.toISOString() }),
+    );
+    expect(createComment).toHaveBeenCalledTimes(1);
+
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart: jest
+        .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+        .mockResolvedValue(true),
+    });
+
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('resends a createComment when restart confirmation is false', async () => {
+    const item = queuedWrite({
+      id: 'create-comment-retry',
+      method: 'createComment',
+      args: ['issue-1', 'Body'],
+    });
+    const queue = queueThatFailsCompletedUpdate(item);
+    const createComment = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+    const params = {
+      queue,
+      resolveTarget: () => ({ createComment }),
+      now: () => NOW,
+      log: () => undefined,
+    };
+
+    await resendQueuedRateLimitWrites(params);
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart: jest
+        .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+        .mockResolvedValue(false),
+    });
+
+    expect(createComment).toHaveBeenCalledTimes(2);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('keeps a createComment queued when restart confirmation fails', async () => {
+    const item = queuedWrite({
+      id: 'create-comment-confirmation-failure',
+      method: 'createComment',
+      args: ['issue-1', 'Body'],
+    });
+    const queue = queueThatFailsCompletedUpdate(item);
+    const createComment = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+    const log: string[] = [];
+    const params = {
+      queue,
+      resolveTarget: () => ({ createComment }),
+      now: () => NOW,
+      log: (line: string) => log.push(line),
+    };
+
+    await resendQueuedRateLimitWrites(params);
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart: jest
+        .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+        .mockRejectedValue(new Error('confirmation unavailable')),
+    });
+
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([
+      expect.objectContaining({ attemptedAt: NOW.toISOString() }),
+    ]);
+    expect(log).toContainEqual(
+      expect.stringMatching(
+        /\[console-write-queue\].*failure.*confirmation unavailable/,
+      ),
+    );
+  });
+
+  it('does not confirm an updateStatus entry with attemptedAt', async () => {
+    const item = queuedWrite({
+      id: 'update-status-restart',
+      method: 'updateStatus',
+      args: ['issue-1', 'Done'],
+      attemptedAt: NOW.toISOString(),
+    });
+    const queue = inMemoryQueue([item]);
+    const updateStatus = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+    const confirmAcceptedBeforeRestart = jest
+      .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+      .mockResolvedValue(true);
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateStatus }),
+      now: () => NOW,
+      log: () => undefined,
+      confirmAcceptedBeforeRestart,
+    });
+
+    expect(confirmAcceptedBeforeRestart).not.toHaveBeenCalled();
+    expect(updateStatus).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('does not resend a createNewIssue accepted before a restart when confirmed', async () => {
+    const item = queuedWrite({
+      id: 'create-issue-restart',
+      method: 'createNewIssue',
+      args: ['acme', 'portal', 'Task', 'Body'],
+    });
+    const queue = queueThatFailsCompletedUpdate(item);
+    const createNewIssue = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockResolvedValue();
+    const params = {
+      queue,
+      resolveTarget: () => ({ createNewIssue }),
+      now: () => NOW,
+      log: () => undefined,
+    };
+
+    await resendQueuedRateLimitWrites(params);
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart: jest
+        .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+        .mockResolvedValue(true),
+    });
+
+    expect(createNewIssue).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+});
+
 describe('createNonOverlappingRunner', () => {
   it('skips overlapping calls and runs again after the first settles', async () => {
     let resolveFirst: (() => void) | undefined;
