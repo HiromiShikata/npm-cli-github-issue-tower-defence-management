@@ -433,8 +433,8 @@ describe('GhCliInboundTaskRepository', () => {
           exitCode: 0,
         };
       }
-      const commentsPath = args.find(
-        (arg) => arg.startsWith('repos/') && arg.endsWith('/comments'),
+      const commentsPath = args.find((arg) =>
+        /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
       );
       if (commentsPath !== undefined) {
         return {
@@ -543,8 +543,8 @@ describe('GhCliInboundTaskRepository', () => {
           stderr: '',
           exitCode: 0,
         };
-      const commentsPath = args.find(
-        (arg) => arg.startsWith('repos/') && arg.endsWith('/comments'),
+      const commentsPath = args.find((arg) =>
+        /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
       );
       return {
         stdout: JSON.stringify(
@@ -612,8 +612,8 @@ describe('GhCliInboundTaskRepository', () => {
           stderr: '',
           exitCode: 0,
         };
-      const commentsPath = args.find(
-        (arg) => arg.startsWith('repos/') && arg.endsWith('/comments'),
+      const commentsPath = args.find((arg) =>
+        /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
       );
       return {
         stdout: JSON.stringify(
