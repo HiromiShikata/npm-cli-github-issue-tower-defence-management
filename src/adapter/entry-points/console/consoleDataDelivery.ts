@@ -296,9 +296,15 @@ export const buildConsoleSyncResponse = (
   const availableDetails =
     since === null
       ? current.details
-      : current.details.filter(
-          (detail) => new Date(detail.updatedAt).getTime() > since,
-        );
+      : current.details.filter((detail) => {
+          const updatedAtMs = new Date(detail.updatedAt).getTime();
+          const newestUpdatedAtMs = Math.max(
+            ...current.details.map((entry) =>
+              new Date(entry.updatedAt).getTime(),
+            ),
+          );
+          return updatedAtMs > since && updatedAtMs === newestUpdatedAtMs;
+        });
   const cursorIndex =
     cursor === null
       ? -1
