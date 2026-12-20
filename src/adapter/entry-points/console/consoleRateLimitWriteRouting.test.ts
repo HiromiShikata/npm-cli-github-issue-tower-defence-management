@@ -9,6 +9,7 @@ import {
 } from './consoleRateLimitWriteRouting';
 import {
   resendQueuedRateLimitWrites,
+  type OwnerSeenIssueFields,
   type RateLimitQueuedWrite,
   type RateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
@@ -58,6 +59,31 @@ const liveIssue = (overrides: Record<string, unknown> = {}) => ({
 
 type LiveIssue = ReturnType<typeof liveIssue>;
 type ReplayTarget = Record<string, (...args: unknown[]) => Promise<unknown>>;
+
+const ownerSeenForField = (
+  field: keyof OwnerSeenIssueFields,
+  value: unknown,
+): OwnerSeenIssueFields => {
+  if (field === 'nextActionHour') {
+    return {
+      nextActionHour:
+        typeof value === 'number' || value === null ? value : null,
+    };
+  }
+  if (field === 'dependedIssueUrls') {
+    return {
+      dependedIssueUrls:
+        value === null ||
+        (Array.isArray(value) &&
+          value.every((entry) => typeof entry === 'string'))
+          ? value
+          : null,
+    };
+  }
+  return {
+    [field]: typeof value === 'string' || value === null ? value : null,
+  };
+};
 const createLiveIssueReplayGuardTyped: (params: {
   readLiveIssue: (tokenKey: string) => Promise<LiveIssue | null>;
   resolveTarget?: (tokenKey: string) => ReplayTarget | undefined;
@@ -184,7 +210,9 @@ describe('createLiveIssueReplayGuard', () => {
       .fn()
       .mockResolvedValueOnce(liveIssue({ labels: ['urgent', 'bug'] }))
       .mockResolvedValueOnce(liveIssue({ labels: ['BUG', 'urgent'] }));
-    const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
+    const createCommentByUrl = jest
+      .fn<Promise<unknown>, unknown[]>()
+      .mockResolvedValue(undefined);
     const guard = createLiveIssueReplayGuardTyped({
       readLiveIssue,
       resolveTarget: () => ({ createCommentByUrl }),
@@ -518,27 +546,43 @@ describe('project-field replay guards', () => {
     ['updateNextActionDate', 'nextActionDate', '2026-10-25', '2026-10-26'],
     ['updateNextActionHour', 'nextActionHour', 9, 10],
     ['setIssueAgentField', 'agentOptionId', 'agent-a', 'agent-b'],
-    ['setDependedIssueUrl', 'dependedIssueUrls', ['https://github.com/a/r/issues/1'], ['https://github.com/a/r/issues/2']],
-    ['replaceDependedIssueUrlField', 'dependedIssueUrls', ['https://github.com/a/r/issues/1'], ['https://github.com/a/r/issues/2']],
+    [
+      'setDependedIssueUrl',
+      'dependedIssueUrls',
+      ['https://github.com/a/r/issues/1'],
+      ['https://github.com/a/r/issues/2'],
+    ],
+    [
+      'replaceDependedIssueUrlField',
+      'dependedIssueUrls',
+      ['https://github.com/a/r/issues/1'],
+      ['https://github.com/a/r/issues/2'],
+    ],
     ['clearProjectField', 'nextActionDate', '2026-10-25', null],
-  ] as const)('skips changed %s project-field writes and comments', async (method, field, seen, live) => {
-    const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
-    const guard = createLiveIssueReplayGuard({
-      readLiveIssue: jest.fn().mockResolvedValue({ [field]: live }),
-      resolveTarget: () => ({ createCommentByUrl }),
-      log: () => undefined,
-    });
-    const item = queuedWrite({
-      method,
-      ownerSeen: { [field]: seen } as unknown as RateLimitQueuedWrite['ownerSeen'],
-      args: ['intended-value'],
-    });
+  ] as const)(
+    'skips changed %s project-field writes and comments',
+    async (method, field, seen, live) => {
+      const createCommentByUrl = jest
+        .fn<Promise<unknown>, unknown[]>()
+        .mockResolvedValue(undefined);
+      const guard = createLiveIssueReplayGuard({
+        readLiveIssue: jest.fn().mockResolvedValue({ [field]: live }),
+        resolveTarget: () => ({ createCommentByUrl }),
+        log: () => undefined,
+      });
+      const item = queuedWrite({
+        method,
+        ownerSeen: ownerSeenForField(field, seen),
+        args: ['intended-value'],
+      });
 
-    await expect(guard(item)).resolves.toBe(false);
-    expect(createCommentByUrl).toHaveBeenCalledTimes(1);
-    expect(String(createCommentByUrl.mock.calls[0]?.[1])).toContain(method);
-    expect(String(createCommentByUrl.mock.calls[0]?.[1])).toContain(item.enqueuedAt);
-  });
+      await expect(guard(item)).resolves.toBe(false);
+      expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+      const commentBody = String(createCommentByUrl.mock.calls[0]?.[1]);
+      expect(commentBody).toContain(method);
+      expect(commentBody).toContain(item.enqueuedAt);
+    },
+  );
 
   it.each([
     ['updateStory', 'story'],
@@ -548,16 +592,21 @@ describe('project-field replay guards', () => {
     ['setDependedIssueUrl', 'dependedIssueUrls'],
     ['replaceDependedIssueUrlField', 'dependedIssueUrls'],
     ['clearProjectField', 'nextActionDate'],
-  ] as const)('treats unknown %s owner-seen value as null, rather than replaying blindly', async (method, field) => {
-    const target = jest.fn().mockResolvedValue(undefined);
-    const guard = createLiveIssueReplayGuard({
-      readLiveIssue: jest.fn().mockResolvedValue({ [field]: null }),
-      resolveTarget: () => ({ createCommentByUrl: jest.fn().mockResolvedValue(undefined) }),
-      log: () => undefined,
-    });
-    const item = queuedWrite({ method, args: ['intended-value'] });
+  ] as const)(
+    'treats unknown %s owner-seen value as null, rather than replaying blindly',
+    async (method, field) => {
+      const target = jest.fn().mockResolvedValue(undefined);
+      const guard = createLiveIssueReplayGuard({
+        readLiveIssue: jest.fn().mockResolvedValue({ [field]: null }),
+        resolveTarget: () => ({
+          createCommentByUrl: jest.fn().mockResolvedValue(undefined),
+        }),
+        log: () => undefined,
+      });
+      const item = queuedWrite({ method, args: ['intended-value'] });
 
-    await expect(guard(item)).resolves.toBe(true);
-    expect(target).not.toHaveBeenCalled();
-  });
+      await expect(guard(item)).resolves.toBe(true);
+      expect(target).not.toHaveBeenCalled();
+    },
+  );
 });

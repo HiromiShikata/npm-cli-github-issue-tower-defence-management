@@ -42,6 +42,35 @@ const project = {
   },
 } satisfies Project;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isProjectArgument = (
+  value: unknown,
+): value is Parameters<IssueRepository['setIssueAgentField']>[1] =>
+  isRecord(value) &&
+  typeof value.id === 'string' &&
+  typeof value.url === 'string';
+
+const setIssueAgentFieldFromUnknownArgs = (
+  repository: IssueRepository,
+  args: unknown[],
+): ReturnType<IssueRepository['setIssueAgentField']> => {
+  const [issueUrl, projectArgument, agentOptionId] = args;
+  if (
+    typeof issueUrl !== 'string' ||
+    !isProjectArgument(projectArgument) ||
+    typeof agentOptionId !== 'string'
+  ) {
+    throw new Error('unexpected setIssueAgentField arguments');
+  }
+  return repository.setIssueAgentField(
+    issueUrl,
+    projectArgument,
+    agentOptionId,
+  );
+};
+
 const queueFor = (): {
   queue: RateLimitWriteQueue;
   items: RateLimitQueuedWrite[];
@@ -266,11 +295,7 @@ describe('console project-field owner-seen values', () => {
       queue,
       resolveTarget: () => ({
         setIssueAgentField: (...args: unknown[]) =>
-          repository.setIssueAgentField(
-            args[0] as string,
-            args[1] as Project,
-            args[2] as string,
-          ),
+          setIssueAgentFieldFromUnknownArgs(repository, args),
       }),
       shouldSend: guard,
       now: () => new Date('2026-10-25T00:02:00.000Z'),
@@ -290,11 +315,7 @@ describe('console project-field owner-seen values', () => {
       queue: secondQueue.queue,
       resolveTarget: () => ({
         setIssueAgentField: (...args: unknown[]) =>
-          repository.setIssueAgentField(
-            args[0] as string,
-            args[1] as Project,
-            args[2] as string,
-          ),
+          setIssueAgentFieldFromUnknownArgs(repository, args),
       }),
       shouldSend: changedGuard,
       now: () => new Date('2026-10-25T00:02:00.000Z'),

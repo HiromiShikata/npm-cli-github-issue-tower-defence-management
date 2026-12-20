@@ -96,32 +96,41 @@ describe('project-field rate-limit writes', () => {
     expect(CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS).toEqual(projectMethods);
   });
 
-  it.each(projectMethods)('queues a rate-limited %s call', async (methodName) => {
-    const queue = inMemoryQueue();
-    const error = new GitHubRateLimitError('exhausted', '2026-10-25T01:00:00.000Z');
-    const target = {
-      [methodName]: jest.fn().mockRejectedValue(error),
-    };
-    const wrapped = wrapWithRateLimitWriteQueue({
-      target,
-      methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
-      tokenKey: 'https://github.com/orgs/acme/projects/18',
-      queue,
-      now: () => new Date('2026-10-25T00:00:00.000Z'),
-      log: () => undefined,
-    });
-
-    const result = await wrapped[methodName]('project-item', 'new-value');
-
-    expect(result).toEqual(
-      expect.objectContaining({ ok: true, queued: true }),
-    );
-    expect(queue.list()).toEqual([
-      expect.objectContaining({
-        method: methodName,
-        args: ['project-item', 'new-value'],
+  it.each(projectMethods)(
+    'queues a rate-limited %s call',
+    async (methodName) => {
+      const queue = inMemoryQueue();
+      const error = new GitHubRateLimitError(
+        'exhausted',
+        '2026-10-25T01:00:00.000Z',
+      );
+      const target = {
+        [methodName]: jest.fn().mockRejectedValue(error),
+      };
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
         tokenKey: 'https://github.com/orgs/acme/projects/18',
-      }),
-    ]);
-  });
+        queue,
+        now: () => new Date('2026-10-25T00:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      const result: unknown = await wrapped[methodName](
+        'project-item',
+        'new-value',
+      );
+
+      expect(result).toEqual(
+        expect.objectContaining({ ok: true, queued: true }),
+      );
+      expect(queue.list()).toEqual([
+        expect.objectContaining({
+          method: methodName,
+          args: ['project-item', 'new-value'],
+          tokenKey: 'https://github.com/orgs/acme/projects/18',
+        }),
+      ]);
+    },
+  );
 });
