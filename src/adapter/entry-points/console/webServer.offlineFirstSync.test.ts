@@ -99,6 +99,56 @@ describe('console offline-first sync routes', () => {
     });
   });
 
+  it('includes whole-document tabs in the lists snapshot and in document deltas', async () => {
+    const initialStories = {
+      pjcode: 'acme',
+      generatedAt: '2026-06-19T00:00:00.000Z',
+      stories: [{ id: 'story-1', title: 'Initial story', items: [] }],
+      storyOrder: ['story-1'],
+    };
+    writeJson(dataDirectory, 'acme/stories/list.json', initialStories);
+
+    const first = await requestServer(
+      server,
+      `/projects/acme/lists?k=${accessToken}`,
+    );
+    expect(first.statusCode).toBe(200);
+    const firstPayload = JSON.parse(first.body.toString('utf8')) as {
+      revision: number;
+      tabs: Record<string, unknown>;
+    };
+    expect(firstPayload.tabs.stories).toEqual(initialStories);
+
+    const unchanged = await requestServer(
+      server,
+      `/projects/acme/lists?since=${firstPayload.revision}&k=${accessToken}`,
+    );
+    expect(unchanged.statusCode).toBe(200);
+    const unchangedPayload = JSON.parse(unchanged.body.toString('utf8')) as {
+      changedTabs?: Array<{ tab: string }>;
+    };
+    expect(unchangedPayload.changedTabs ?? []).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ tab: 'stories' })]),
+    );
+
+    const changedStories = {
+      ...initialStories,
+      stories: [{ id: 'story-1', title: 'Changed story', items: [] }],
+    };
+    writeJson(dataDirectory, 'acme/stories/list.json', changedStories);
+    const changed = await requestServer(
+      server,
+      `/projects/acme/lists?since=${firstPayload.revision}&k=${accessToken}`,
+    );
+    expect(changed.statusCode).toBe(200);
+    const changedPayload = JSON.parse(changed.body.toString('utf8')) as {
+      changedTabs: Array<{ tab: string; document: unknown }>;
+    };
+    expect(changedPayload.changedTabs).toEqual([
+      { tab: 'stories', document: changedStories },
+    ]);
+  });
+
   it.each([
     ['an old retained revision', 0],
     ['a future revision', 999],
