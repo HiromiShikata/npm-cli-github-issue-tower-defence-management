@@ -12,9 +12,9 @@ import {
 } from '../services/inboundMessage/inboundInterimReply';
 import { isThreadAnsweredAfter } from '../services/inboundMessage/inboundThreadAnswer';
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
-import {
+import type {
   InboundChatSpaceLookupError,
-  type InboundChatSpaceRepository,
+  InboundChatSpaceRepository,
 } from './adapter-interfaces/InboundChatSpaceRepository';
 import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
@@ -43,15 +43,6 @@ const spaceNameOfThreadKey = (threadKey: string): string | null =>
   threadKey.startsWith('directMessageSpace:')
     ? threadKey.slice('directMessageSpace:'.length)
     : spaceNameOfThreadName(threadKey);
-
-const isPermanentChatSpaceLookupError = (
-  error: unknown,
-): error is InboundChatSpaceLookupError =>
-  error instanceof Error &&
-  'retryable' in error &&
-  'status' in error &&
-  (typeof error.status === 'number' || error.status === null) &&
-  error.retryable === false;
 
 const isChatSpaceLookupError = (
   error: unknown,
@@ -89,18 +80,7 @@ export class RunInboundInterimReplyTimerUseCase {
     if (!answeredLaterInSpace) return false;
     const repository = this.dependencies.chatSpaceRepository;
     if (repository === undefined) return false;
-    try {
-      return await repository.isDirectMessageSpace(spaceName);
-    } catch (error) {
-      if (!isPermanentChatSpaceLookupError(error)) throw error;
-      this.dependencies.errorSink?.(
-        new Error(
-          `Chat space lookup failed for ${error.spaceName} with status ${error.status}`,
-          { cause: error },
-        ),
-      );
-      return false;
-    }
+    return await repository.isDirectMessageSpace(spaceName);
   }
 
   async execute(input: {

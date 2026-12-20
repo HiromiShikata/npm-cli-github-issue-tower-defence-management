@@ -282,6 +282,7 @@ export class ProcessInboundMessagesUseCase {
               cause: error,
             }),
           );
+          if (error.retryable) continue;
           try {
             threadAnswer = inboundThreadAnswerOf(
               message,
@@ -386,7 +387,11 @@ export class ProcessInboundMessagesUseCase {
         deferredProcessedMessageKeys,
       );
     }
-    const retryableOutcomes = new Set(['failed', 'searchRateLimited']);
+    const retryableOutcomes = new Set([
+      'failed',
+      'searchRateLimited',
+      'unjudged',
+    ]);
     const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
       (messageKey) =>
         !outcomes.some(

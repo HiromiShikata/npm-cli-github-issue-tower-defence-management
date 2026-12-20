@@ -23,6 +23,8 @@ const statusOf = (error: unknown): number | null => {
 const transientNetworkErrorCodes = new Set([
   'ECONNRESET',
   'ETIMEDOUT',
+  'ESOCKETTIMEDOUT',
+  'EPROTO',
   'ENOTFOUND',
   'EAI_AGAIN',
   'ECONNREFUSED',
@@ -59,11 +61,7 @@ const isTransientNoStatusError = (error: unknown): boolean => {
 const retryableOf = (error: unknown, status: number | null): boolean =>
   status === null
     ? isTransientNoStatusError(error)
-    : status === 401 ||
-      status === 403 ||
-      status === 408 ||
-      status === 429 ||
-      status >= 500;
+    : status === 408 || status === 429 || status >= 500;
 
 export class GoogleChatSpaceApi implements InboundChatSpaceRepository {
   private readonly directMessageByName = new Map<string, boolean>();
