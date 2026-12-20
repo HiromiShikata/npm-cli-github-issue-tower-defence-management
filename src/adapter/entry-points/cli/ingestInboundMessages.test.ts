@@ -148,7 +148,9 @@ describe('ingestInboundMessages', () => {
     );
     expect(runCommand).not.toHaveBeenCalled();
     expect(result).toEqual({
-      outcomes: [{ messageKey: 'gmail:m1', outcome: 'skipped' }],
+      outcomes: [
+        { messageKey: 'gmail:m1', outcome: 'skipped', reason: 'skipLabel' },
+      ],
       triageUsages: [],
       failedCount: 0,
     });
@@ -306,7 +308,9 @@ describe('ingestInboundMessages', () => {
         processedStateRepository,
       ),
     ).resolves.toEqual({
-      outcomes: [{ messageKey: 'gmail:m1', outcome: 'skipped' }],
+      outcomes: [
+        { messageKey: 'gmail:m1', outcome: 'skipped', reason: 'skipLabel' },
+      ],
       triageUsages: [],
       failedCount: 0,
     });

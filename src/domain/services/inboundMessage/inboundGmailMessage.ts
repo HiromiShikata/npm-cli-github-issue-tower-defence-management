@@ -45,6 +45,17 @@ export const gmailMessageToInboundMessage = (
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
   const senderAddress = from.trim();
+  const isGroupRelayed = h.some(
+    (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
+  );
+  const originalSenderHeader = header('X-Original-Sender');
+  const originalSenderAddress = originalSenderHeader
+    ? (originalSenderHeader.match(/<([^>]+)>/)?.[1] ?? originalSenderHeader)
+    : senderAddress;
+  const isSentByMailbox = isGroupRelayed
+    ? originalSenderAddress.trim().toLowerCase() ===
+      mailboxAddress.trim().toLowerCase()
+    : labels.includes('SENT');
   const displayNameMatch = fromHeader.match(
     /^(?:"((?:[^"\\]|\\.)*)"|([^<]*))\s*</,
   );
@@ -62,11 +73,6 @@ export const gmailMessageToInboundMessage = (
     subject: header('Subject'),
     body: walk(m.payload),
     labelIds: labels,
-    isSentByMailbox:
-      labels.includes('SENT') &&
-      senderAddress.toLowerCase() === mailboxAddress.trim().toLowerCase() &&
-      !h.some(
-        (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
-      ),
+    isSentByMailbox,
   };
 };
