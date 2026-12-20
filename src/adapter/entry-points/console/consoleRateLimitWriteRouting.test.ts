@@ -104,6 +104,74 @@ describe('routeQueuedWriteTokenKey', () => {
 });
 
 describe('createLiveIssueReplayGuard', () => {
+  it.each(['approvePullRequest', 'mergePullRequest'])(
+    'does not replay %s when the pull request head changed and records an unsent operation comment',
+    async (method) => {
+      const createCommentByUrl = jest
+        .fn<Promise<unknown>, unknown[]>()
+        .mockResolvedValue(undefined);
+      const item = queuedWrite({
+        method,
+        tokenKey: 'https://github.com/acme/portal/pull/1',
+        args: ['https://github.com/acme/portal/pull/1', 'head-seen-by-owner'],
+      });
+      const guard = createLiveIssueReplayGuardTyped({
+        readLiveIssue: jest
+          .fn()
+          .mockResolvedValue(
+            Object.assign(liveIssue(), { headSha: 'head-added-later' }),
+          ),
+        resolveTarget: () => ({ createCommentByUrl }),
+        log: () => undefined,
+      });
+
+      await expect(guard(item)).resolves.toBe(false);
+
+      expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(String(createCommentByUrl.mock.calls[0]?.[1])).toContain(
+        'head-seen-by-owner',
+      );
+      expect(String(createCommentByUrl.mock.calls[0]?.[1])).toContain(
+        item.enqueuedAt,
+      );
+    },
+  );
+
+  it.each(['approvePullRequest', 'mergePullRequest'])(
+    'replays %s with the owner-seen pull request head when it is unchanged',
+    async (method) => {
+      const item = queuedWrite({
+        method,
+        tokenKey: 'https://github.com/acme/portal/pull/1',
+        args: ['https://github.com/acme/portal/pull/1', 'head-seen-by-owner'],
+      });
+      const targetMethod = jest.fn().mockResolvedValue(undefined);
+      const guard = createLiveIssueReplayGuardTyped({
+        readLiveIssue: jest
+          .fn()
+          .mockResolvedValue(
+            Object.assign(liveIssue(), { headSha: 'head-seen-by-owner' }),
+          ),
+        log: () => undefined,
+      });
+
+      await expect(
+        resendQueuedRateLimitWrites({
+          queue: inMemoryQueue([item]),
+          resolveTarget: () => ({ [method]: targetMethod }),
+          shouldSend: guard,
+          now: () => new Date('2026-10-25T00:00:00.000Z'),
+          log: () => undefined,
+        }),
+      ).resolves.toEqual({ sent: 1, failed: 0, waitingUntil: null });
+
+      expect(targetMethod).toHaveBeenCalledWith(
+        'https://github.com/acme/portal/pull/1',
+        'head-seen-by-owner',
+      );
+    },
+  );
+
   it('keeps the existing case-insensitive status guard behavior and reports a changed status', async () => {
     const cases = [
       { seen: 'Preparation', live: 'Preparation', expected: true },
@@ -298,6 +366,37 @@ describe('owner-seen execution context', () => {
 });
 
 describe('resendQueuedRateLimitWrites with live replay guard', () => {
+  it('resends queued writes in their original order after the reset time', async () => {
+    const queue = inMemoryQueue([
+      queuedWrite({ id: 'first', rateLimitResetAt: null }),
+      queuedWrite({
+        id: 'second',
+        method: 'updateIssueBody',
+        args: ['issue-2', 'body-2'],
+        rateLimitResetAt: null,
+      }),
+    ]);
+    const calls: string[] = [];
+
+    await expect(
+      resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => ({
+          createCommentByUrl: async () => {
+            calls.push('first');
+          },
+          updateIssueBody: async () => {
+            calls.push('second');
+          },
+        }),
+        now: () => new Date('2026-10-25T01:00:00.000Z'),
+        log: () => undefined,
+      }),
+    ).resolves.toEqual({ sent: 2, failed: 0, waitingUntil: null });
+
+    expect(calls).toEqual(['first', 'second']);
+  });
+
   it('removes changed entries after commenting and logs the skip', async () => {
     const item = queuedWrite({
       method: 'updateIssueTitle',

@@ -10,6 +10,7 @@ import {
   type RateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { runWithOwnerSeen } from './consoleRateLimitWriteRouting';
 
 const inMemoryQueue = (): RateLimitWriteQueue => {
   const items: RateLimitQueuedWrite[] = [];
@@ -68,6 +69,41 @@ describe('console rate-limit write method lists', () => {
 });
 
 describe('retryable console writes', () => {
+  it('captures the comments present at enqueue time for a queued comment deletion', async () => {
+    const queue = inMemoryQueue();
+    const error = new GitHubRateLimitError(
+      'exhausted',
+      '2026-10-25T01:00:00.000Z',
+    );
+    const target = {
+      deleteAllCommentsByUrl: jest.fn().mockRejectedValue(error),
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      tokenKey: 'https://github.com/acme/portal/issues/1',
+      queue,
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    await runWithOwnerSeen(
+      Object.assign({ commentIds: ['comment-1', 'comment-2'] }),
+      async () => {
+        await expect(
+          wrapped.deleteAllCommentsByUrl(
+            'https://github.com/acme/portal/issues/1',
+          ),
+        ).resolves.toEqual(expect.objectContaining({ queued: true }));
+      },
+    );
+
+    expect(queue.list()[0]?.args).toEqual([
+      'https://github.com/acme/portal/issues/1',
+      ['comment-1', 'comment-2'],
+    ]);
+  });
+
   it.each([
     'approvePullRequest',
     'mergePullRequest',
