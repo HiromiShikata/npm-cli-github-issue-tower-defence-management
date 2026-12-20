@@ -1,14 +1,34 @@
-import { gmailMessageToInboundMessage as toInboundMessageForMailbox } from './inboundGmailMessage';
+import { gmailMessageToInboundMessage } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
-
-const gmailMessageToInboundMessage = (message: GmailMessageResource) =>
-  toInboundMessageForMailbox(message, 'mailbox@example.com');
 
 describe('gmailMessageToInboundMessage', () => {
   const sentByMailboxCases = [
     {
-      name: 'treats SENT mail without a group header as mailbox-sent',
-      from: 'Mailbox <mailbox@example.com>',
+      name: 'treats group-relayed mail with SENT and mailbox original sender as incoming',
+      labels: ['SENT'],
+      headers: [
+        { name: 'X-Google-Group-Id', value: '123456789' },
+        { name: 'X-Original-Sender', value: 'mailbox@example.com' },
+      ],
+      expected: false,
+    },
+    {
+      name: 'treats group-relayed mail with SENT and external original sender as incoming',
+      labels: ['SENT'],
+      headers: [
+        { name: 'X-Google-Group-Id', value: '123456789' },
+        { name: 'X-Original-Sender', value: 'customer@example.org' },
+      ],
+      expected: false,
+    },
+    {
+      name: 'treats group-relayed mail without SENT as incoming',
+      labels: ['INBOX'],
+      headers: [{ name: 'X-Google-Group-Id', value: '123456789' }],
+      expected: false,
+    },
+    {
+      name: 'treats mail with SENT and without a group header as mailbox-sent',
       labels: ['SENT'],
       headers: [],
       expected: true,
@@ -31,33 +51,6 @@ describe('gmailMessageToInboundMessage', () => {
       expected: false,
     },
     {
-      name: 'treats group-relayed mail whose original sender is the mailbox as mailbox-sent',
-      from: 'Sample Group <group@example.com>',
-      labels: ['SENT'],
-      headers: [
-        { name: 'x-google-group-id', value: '123456789' },
-        { name: 'X-Original-Sender', value: 'MAILBOX@example.com' },
-      ],
-      expected: true,
-    },
-    {
-      name: 'reads the original sender from a display-name form of the header',
-      from: 'Sample Group <group@example.com>',
-      labels: ['SENT'],
-      headers: [
-        { name: 'X-Google-Group-Id', value: '123456789' },
-        { name: 'X-Original-Sender', value: 'Mailbox <mailbox@example.com>' },
-      ],
-      expected: true,
-    },
-    {
-      name: 'falls back to the From address when a group-relayed mail has no original sender header',
-      from: 'mailbox@example.com',
-      labels: ['SENT'],
-      headers: [{ name: 'X-Google-Group-Id', value: '123456789' }],
-      expected: true,
-    },
-    {
       name: 'does not treat group-relayed mail from another From address without an original sender header as mailbox-sent',
       from: 'group@example.com',
       labels: ['SENT'],
@@ -65,32 +58,31 @@ describe('gmailMessageToInboundMessage', () => {
       expected: false,
     },
     {
-      name: 'does not treat mail without the SENT label and without a group header as mailbox-sent',
-      from: 'mailbox@example.com',
+      name: 'treats mail without SENT and without a group header as incoming',
       labels: ['INBOX'],
       headers: [],
       expected: false,
     },
   ] satisfies {
     name: string;
-    from: string;
+    from?: string;
     labels: string[];
     headers: { name: string; value: string }[];
     expected: boolean;
   }[];
   it.each(sentByMailboxCases)(
     '$name',
-    ({ from, labels, headers, expected }) => {
-      const result = toInboundMessageForMailbox(
-        {
-          id: 'classification',
-          threadId: 'thread-classification',
-          internalDate: '1734048000000',
-          labelIds: labels,
-          payload: { headers: [{ name: 'From', value: from }, ...headers] },
+    ({ from = 'Mailbox <mailbox@example.com>', labels, headers, expected }) => {
+      const result = gmailMessageToInboundMessage({
+        id: 'classification',
+        threadId: 'thread-classification',
+        internalDate: '1734048000000',
+        labelIds: labels,
+        payload: {
+          headers: [{ name: 'From', value: from }, ...headers],
         },
-        ' mailbox@example.com ',
-      );
+      });
+
       expect(result.isSentByMailbox).toBe(expected);
     },
   );

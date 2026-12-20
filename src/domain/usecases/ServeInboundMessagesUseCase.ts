@@ -189,10 +189,7 @@ export class ServeInboundMessagesUseCase {
           `skipped Gmail message ${id}: no longer in the mailbox`,
         );
       } else {
-        const message = gmailMessageToInboundMessage(
-          raw,
-          this.d.config.gmail.mailboxAddress,
-        );
+        const message = gmailMessageToInboundMessage(raw);
         if (
           typeof raw.internalDate !== 'string' ||
           Date.parse(message.sentAtIso) >= listFloorMilliseconds
@@ -697,10 +694,7 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (raw !== null)
-        messages.push(
-          gmailMessageToInboundMessage(raw, this.d.config.gmail.mailboxAddress),
-        );
+      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
