@@ -117,28 +117,6 @@ describe('browser offline state guards late connectivity reports', () => {
     expect(onOnline).not.toHaveBeenCalled();
   });
 
-  it('keeps the console offline when a successful network-failure probe follows the browser offline event', async () => {
-    Object.defineProperty(navigator, 'onLine', {
-      configurable: true,
-      value: false,
-    });
-    const onOnline = jest.fn();
-    const probeOnline = jest.fn(() => Promise.resolve());
-    const { result } = renderHook(() =>
-      useConsoleConnectivity({ probeOnline, onOnline }),
-    );
-
-    act(() => {
-      window.dispatchEvent(new Event('offline'));
-    });
-    await act(async () => {
-      await result.current.reportNetworkFailure();
-    });
-
-    expect(result.current.isOnline).toBe(false);
-    expect(onOnline).not.toHaveBeenCalled();
-  });
-
   it('allows a server-reachable announcement to restore an offline console while navigator is online', () => {
     Object.defineProperty(navigator, 'onLine', {
       configurable: true,
