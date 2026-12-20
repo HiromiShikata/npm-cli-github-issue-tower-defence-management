@@ -162,6 +162,78 @@ describe('useConsoleTabData', () => {
     }
   });
 
+  it('applies a one-row list delta without dropping other rows and stores the new revision', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = jest.fn(async (url: string) => {
+        if (url === '/projects/acme/lists') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              revision: 1,
+              tabs: {
+                prs: [
+                  { projectItemId: 'item-1', title: 'Keep this item' },
+                  { projectItemId: 'item-2', title: 'Old title' },
+                ],
+              },
+            }),
+          };
+        }
+        if (url === '/projects/acme/lists?since=1') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              revision: 2,
+              changedRows: [
+                {
+                  tab: 'prs',
+                  itemId: 'item-2',
+                  rowRevision: 2,
+                  row: { projectItemId: 'item-2', title: 'New title' },
+                },
+              ],
+              removedRows: [],
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      const { result } = renderHook(() => useConsoleTabData('acme'));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(result.current.snapshots.prs?.items).toEqual([
+        { projectItemId: 'item-1', title: 'Keep this item' },
+        { projectItemId: 'item-2', title: 'New title' },
+      ]);
+      const database = await openConsoleSyncDatabase();
+      const storedRevision = await new Promise<number | undefined>((resolve, reject) => {
+        const request = database
+          .transaction('syncState')
+          .objectStore('syncState')
+          .get(['acme', 'lists']);
+        request.onsuccess = () => resolve(request.result?.revision);
+        request.onerror = () => reject(request.error);
+      });
+      database.close();
+      expect(storedRevision).toBe(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('backfills project details after a successful list refresh', async () => {
     const database = await openConsoleSyncDatabase();
     await new Promise<void>((resolve, reject) => {
