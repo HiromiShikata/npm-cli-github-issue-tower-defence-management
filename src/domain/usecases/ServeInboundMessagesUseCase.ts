@@ -60,11 +60,6 @@ import {
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
 
-const statusOfErrorReason = (reason: string): number | undefined => {
-  const match = reason.match(/\b(?:HTTP|status)\s*[:=]?\s*(\d{3})\b/i);
-  return match === null ? undefined : Number(match[1]);
-};
-
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
@@ -387,8 +382,11 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
-    let firstTriageFailure: { messageKey: string; reason: string } | null =
-      null;
+    let firstTriageFailure: {
+      messageKey: string;
+      reason: string;
+      status?: number;
+    } | null = null;
     const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
@@ -555,6 +553,9 @@ export class ServeInboundMessagesUseCase {
               o.outcome === 'failed'
                 ? o.reason
                 : 'triage returned no judgement for this message',
+            ...(o.outcome === 'failed' && o.status !== undefined
+              ? { status: o.status }
+              : {}),
           };
         }
         const msg = unit.messages.find(
@@ -664,8 +665,8 @@ export class ServeInboundMessagesUseCase {
       const error = new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${reason}`,
       );
-      const status = statusOfErrorReason(firstTriageFailure.reason);
-      if (status !== undefined) Object.assign(error, { status });
+      if (firstTriageFailure.status !== undefined)
+        Object.assign(error, { status: firstTriageFailure.status });
       throw error;
     }
   }
