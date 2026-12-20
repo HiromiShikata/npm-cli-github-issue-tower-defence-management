@@ -742,8 +742,7 @@ export class ServeInboundMessagesUseCase {
       for (const child of part.parts ?? [])
         if (child !== undefined) collect(child);
     };
-    for (const part of raw?.payload?.parts ?? [])
-      if (part !== undefined) collect(part);
+    if (raw?.payload !== undefined) collect(raw.payload);
     const attachment = parts.find(
       (part) =>
         (part.filename?.endsWith('.xml') ||
