@@ -483,14 +483,16 @@ describe('ServeInboundMessagesUseCase', () => {
             historyId: 'h1',
             messageIds: ['dmarc-top-level-pass'],
           }),
-          getMessage: jest.fn().mockResolvedValue(
-            topLevelDmarcMessage(
-              'dmarc-top-level-pass',
-              filename,
-              mimeType,
-              'attachment-top-level-pass',
+          getMessage: jest
+            .fn()
+            .mockResolvedValue(
+              topLevelDmarcMessage(
+                'dmarc-top-level-pass',
+                filename,
+                mimeType,
+                'attachment-top-level-pass',
+              ),
             ),
-          ),
           getAttachment: jest.fn().mockResolvedValue(attachment),
           ensureLabelIds: jest
             .fn()
@@ -567,8 +569,7 @@ describe('ServeInboundMessagesUseCase', () => {
       expect(deps.gmailApi.getAttachment).toHaveBeenCalledTimes(
         expectedFetches,
       );
-      if (expectedReason)
-        expect(logs.join('\n')).toContain(expectedReason);
+      if (expectedReason) expect(logs.join('\n')).toContain(expectedReason);
     },
   );
 
