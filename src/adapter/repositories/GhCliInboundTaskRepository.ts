@@ -16,6 +16,7 @@ import type { SentMessage } from '../../domain/services/inboundMessage/inboundSe
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
+const SENT_RECORD_SEARCH_MAX_PAGES = 10;
 
 type SearchComment = { body: string; createdAtIso: string };
 
@@ -284,15 +285,22 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<SearchItem[]> {
     const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
     if (terms.length === 0) return [];
-    return this.searchIssueItems(
-      `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`,
-      perPage,
+    const query = `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
+    const items: SearchItem[] = [];
+    for (let page = 1; page <= SENT_RECORD_SEARCH_MAX_PAGES; page += 1) {
+      const pageItems = await this.searchIssueItems(query, perPage, page);
+      items.push(...pageItems);
+      if (pageItems.length < perPage) return items;
+    }
+    throw new Error(
+      `sent-record search has more than ${SENT_RECORD_SEARCH_MAX_PAGES * perPage} results for ${terms.length} sent ids`,
     );
   }
 
   private async searchIssueItems(
     query: string,
     perPage: number,
+    page?: number,
   ): Promise<SearchItem[]> {
     const result = await this.commandRunner.runCommand('gh', [
       'api',
@@ -307,6 +315,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       'order=desc',
       '-f',
       `per_page=${perPage}`,
+      ...(page === undefined ? [] : ['-f', `page=${page}`]),
     ]);
     if (result.exitCode !== 0) {
       const message = failureMessageOf('gh search', result);

@@ -1498,3 +1498,56 @@ describe('GhCliInboundTaskRepository sent-record search batching', () => {
     expect(searchCalls[0][1].join(' ')).toContain(' OR ');
   });
 });
+
+describe('GhCliInboundTaskRepository sent-record search paging', () => {
+  const openItem = (index: number) => ({
+    html_url: `https://github.com/example/tasks/issues/${index}`,
+    title: `Task ${index}`,
+    state: 'open',
+    body: null,
+    created_at: '2026-12-18T15:49:55Z',
+  });
+  const sentMessages = [
+    { sentMessageId: 'a1b2c3d4e5f60001', sentAtIso: '2026-12-18T15:46:46Z' },
+  ];
+  const pagedRunner = (pageSize: (page: number) => number) =>
+    jest.fn(async (_program: string, args: string[]) => {
+      if (!args.includes('search/issues'))
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      const pageArg = args.find((arg) => arg.startsWith('page='));
+      const page = pageArg === undefined ? 1 : Number(pageArg.slice(5));
+      const items = Array.from({ length: pageSize(page) }, (_, index) =>
+        openItem(page * 1000 + index),
+      );
+      return {
+        stdout: JSON.stringify({ total_count: 1000, items }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+  it('reads the next page while a page is full and stops at a short page', async () => {
+    const runCommand = pagedRunner((page) => (page === 1 ? 100 : 3));
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+    ).resolves.toEqual([]);
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(2);
+    expect(searchCalls[1][1]).toContain('page=2');
+  });
+
+  it('fails instead of dropping results when the search exceeds the page limit', async () => {
+    const runCommand = pagedRunner(() => 100);
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+    ).rejects.toThrow('more than 1000 results');
+  });
+});
