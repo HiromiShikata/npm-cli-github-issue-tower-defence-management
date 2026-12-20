@@ -996,15 +996,14 @@ export const useConsoleTabData = (
       const suffix =
         storedListRevision === null ? '' : `?since=${storedListRevision}`;
       const listsController = new AbortController();
-      void fetchResponseOrNetworkError(
-        `/projects/${pjcode}/lists${suffix}`,
-        listsController.signal,
-      )
-        .then((response) => {
+      void (async () => {
+        try {
+          const response = await fetchResponseOrNetworkError(
+            `/projects/${pjcode}/lists${suffix}`,
+            listsController.signal,
+          );
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
-        })
-        .then((responseBody) => {
+          const responseBody: unknown = await response.json();
           if (!isRecord(responseBody))
             throw new Error('Invalid console list response');
           if (
@@ -1064,18 +1063,17 @@ export const useConsoleTabData = (
           )
             return;
           startPeriodicRefresh();
-        })
-        .catch((cause: unknown) => {
+        } catch (cause: unknown) {
           console.error('Background console lists refresh failed', cause);
           startPeriodicRefresh();
-        })
-        .finally(() => {
+        } finally {
           if (!listsRequestReleased) {
             releaseListsRequest();
             listsRequestReleased = true;
           }
           listsRefreshInFlight = false;
-        });
+        }
+      })();
     };
     const timer = setInterval(() => {
       if (cancelled) return;
