@@ -8,7 +8,11 @@ import {
   findSingleThreadMatchedTask,
   mergeCandidateTasks,
 } from '../services/inboundMessage/inboundCandidateTaskMatch';
-import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessageSkip';
+import {
+  inboundMessageSkipReason,
+  isSkippedInboundMessage,
+  type InboundSkipReason,
+} from '../services/inboundMessage/inboundMessageSkip';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
   inboundMessageKeyOf,
@@ -46,7 +50,7 @@ import {
 } from '../services/inboundMessage/inboundOwnerReplyTask';
 
 export type InboundOutcomeBody =
-  | { outcome: 'skipped' }
+  | { outcome: 'skipped'; reason: InboundSkipReason }
   | { outcome: 'calendarNotificationExcluded' }
   | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recordedToDigest'; issueUrl: string }
@@ -149,7 +153,16 @@ export class ProcessInboundMessagesUseCase {
       }
       if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
         await state.markProcessed([messageKey]);
-        outcomes.push({ messageKey, outcome: 'skipped' });
+        const skipReason = inboundMessageSkipReason(
+          message,
+          input.project.skipLabelIds,
+        );
+        if (skipReason === null) continue;
+        outcomes.push({
+          messageKey,
+          outcome: 'skipped',
+          reason: skipReason,
+        });
         continue;
       }
       if (isCalendarNotificationInboundMessage(message)) {

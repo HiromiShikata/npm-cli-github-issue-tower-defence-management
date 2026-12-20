@@ -16,6 +16,7 @@ const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
+  mailboxAddress: string,
 ): InboundMessage => {
   const labels = m.labelIds ?? [],
     h = m.payload?.headers ?? [],
@@ -43,6 +44,7 @@ export const gmailMessageToInboundMessage = (
   };
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
+  const senderAddress = from.trim();
   const displayNameMatch = fromHeader.match(
     /^(?:"((?:[^"\\]|\\.)*)"|([^<]*))\s*</,
   );
@@ -54,12 +56,17 @@ export const gmailMessageToInboundMessage = (
     messageId: m.id,
     channel: 'gmail',
     conversationId: m.threadId,
-    senderAddress: from.trim(),
+    senderAddress,
     senderDisplayName: displayName.trim() || null,
     sentAtIso: new Date(Number(m.internalDate) || 0).toISOString(),
     subject: header('Subject'),
     body: walk(m.payload),
     labelIds: labels,
-    isSentByMailbox: labels.includes('SENT'),
+    isSentByMailbox:
+      labels.includes('SENT') &&
+      senderAddress.toLowerCase() === mailboxAddress.trim().toLowerCase() &&
+      !h.some((headerValue) =>
+        headerValue.name.toLowerCase() === 'x-google-group-id',
+      ),
   };
 };
