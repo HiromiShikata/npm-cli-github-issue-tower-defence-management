@@ -63,7 +63,7 @@ const delivery: InboundPushDelivery = {
 
 describe('ServeInboundMessagesUseCase retryable chat lookup failures', () => {
   it.each([401, 403])(
-    'keeps the message pending without a fallback answer and does not stop the serve run after a chat space lookup HTTP %s failure',
+    'records a thread-key answer, processes the message, runs triage, and does not stop the serve run after a chat space lookup HTTP %s failure',
     async (status) => {
       const lookupError = Object.assign(new Error(`HTTP ${status}`), {
         retryable: true,
@@ -73,24 +73,25 @@ describe('ServeInboundMessagesUseCase retryable chat lookup failures', () => {
       const processed = new Set<string>();
       const recordAnswer = jest.fn(async () => undefined);
       const recordIngestResult = jest.fn(async () => undefined);
+      const triage = jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'spaces/example/messages/answer',
+              category: 'ignore',
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      }));
       const processMessages = {
         execute: (
           input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
         ) =>
           new ProcessInboundMessagesUseCase({
             triageRepository: {
-              runTriage: async () => ({
-                rawText: JSON.stringify({
-                  judgements: [
-                    {
-                      messageId: 'spaces/example/messages/answer',
-                      category: 'ignore',
-                    },
-                  ],
-                }),
-                inputTokens: 1,
-                outputTokens: 1,
-              }),
+              runTriage: triage,
             },
             taskRepository: {
               searchOpenTasksMentioning: async () => [],
@@ -182,15 +183,18 @@ describe('ServeInboundMessagesUseCase retryable chat lookup failures', () => {
       await expect(
         useCase.handleChatDeliveries([delivery]),
       ).resolves.toBeUndefined();
-      expect(recordAnswer).not.toHaveBeenCalled();
-      expect(processed.has('chat:spaces/example/messages/answer')).toBe(false);
+      expect(recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/example/threads/thread',
+        answeredAtIso: '2026-12-20T00:00:00Z',
+      });
+      expect(triage).toHaveBeenCalledTimes(1);
+      expect(processed.has('chat:spaces/example/messages/answer')).toBe(true);
       expect(recordIngestResult).toHaveBeenCalledWith(
         expect.objectContaining({
           outcomes: [
             {
               messageKey: 'chat:spaces/example/messages/answer',
-              outcome: 'failed',
-              reason: `HTTP ${status}`,
+              outcome: 'ignored',
             },
           ],
         }),

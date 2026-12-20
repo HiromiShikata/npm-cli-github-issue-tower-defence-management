@@ -96,7 +96,7 @@ const chatDelivery = {
 
 describe('serveInboundMessageIngest chat lookup failures', () => {
   it.each([401, 403])(
-    'keeps the message pending and does not stop the serve run after a chat space lookup HTTP %s failure',
+    'records a thread-key answer, processes the message, runs triage, and does not stop the serve run after a chat space lookup HTTP %s failure',
     async (status) => {
       const processed = new Set<string>();
       const state = {
@@ -232,12 +232,18 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
       ).rejects.toThrow('placeholder termination sentinel');
 
       expect(chatClient.spaces.get).toHaveBeenCalledTimes(1);
-      expect(triage).not.toHaveBeenCalled();
-      expect(recordAnswer).not.toHaveBeenCalled();
+      expect(triage).toHaveBeenCalledTimes(1);
+      expect(recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/placeholder/threads/thread',
+        answeredAtIso: '2026-12-20T00:00:00Z',
+      });
       expect(processed.has('chat:spaces/placeholder/messages/answer')).toBe(
-        false,
+        true,
       );
-      expect(acknowledge).not.toHaveBeenCalled();
+      expect(acknowledge).toHaveBeenCalledWith(
+        'projects/placeholder/subscriptions/chat',
+        ['placeholder-chat-ack'],
+      );
       expect(logWriter.write).toHaveBeenCalledWith(
         expect.stringContaining(String(status)),
       );

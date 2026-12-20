@@ -42,9 +42,9 @@ import type { SentMessage } from '../services/inboundMessage/inboundSentMessageO
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
-import type {
+import {
   InboundChatSpaceLookupError,
-  InboundChatSpaceRepository,
+  type InboundChatSpaceRepository,
 } from './adapter-interfaces/InboundChatSpaceRepository';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import {
@@ -94,7 +94,6 @@ export type InboundTriageUsage = { inputTokens: number; outputTokens: number };
 export type ProcessInboundMessagesResult = {
   outcomes: InboundMessageOutcome[];
   triageUsages: InboundTriageUsage[];
-  retryableMessageKeys?: readonly string[];
 };
 
 export type ProcessInboundMessagesDependencies = {
@@ -110,26 +109,39 @@ export type ProcessInboundMessagesDependencies = {
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
 };
 
-const isPermanentChatSpaceLookupError = (
-  error: unknown,
-): error is InboundChatSpaceLookupError =>
-  error instanceof Error &&
-  'retryable' in error &&
-  'status' in error &&
-  (typeof error.status === 'number' || error.status === null) &&
-  error.retryable === false;
-
-const isRetryableChatSpaceLookupError = (
-  error: unknown,
-): error is InboundChatSpaceLookupError =>
-  error instanceof Error &&
-  'retryable' in error &&
-  'status' in error &&
-  (typeof error.status === 'number' || error.status === null) &&
-  error.retryable === true;
-
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const isChatSpaceLookupError = (
+  error: unknown,
+): error is InboundChatSpaceLookupError =>
+  error instanceof InboundChatSpaceLookupError ||
+  (error instanceof Error &&
+    'status' in error &&
+    (typeof error.status === 'number' || error.status === null) &&
+    'retryable' in error &&
+    typeof error.retryable === 'boolean');
+
+const chatSpaceLookupFailureReasonOf = (
+  error: unknown,
+  message: InboundMessage,
+): string => {
+  const spaceName =
+    error instanceof Error &&
+    'spaceName' in error &&
+    typeof error.spaceName === 'string'
+      ? error.spaceName
+      : (message.chatSpaceName ??
+        spaceNameOfThreadName(message.conversationId) ??
+        'unknown');
+  const status =
+    error instanceof Error &&
+    'status' in error &&
+    (typeof error.status === 'number' || error.status === null)
+      ? error.status
+      : 'unknown';
+  return `Chat space lookup failed for ${spaceName} with status ${status}`;
+};
 
 const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   if (body.outcome === 'ownerReplyTaskRouted')
@@ -195,7 +207,6 @@ export class ProcessInboundMessagesUseCase {
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
     const deferredProcessedMessageKeys = new Set<string>();
-    const retryableMessageKeys = new Set<string>();
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -247,37 +258,46 @@ export class ProcessInboundMessagesUseCase {
       const threadAnswerRepository = this.dependencies.threadAnswerRepository;
       const ownerReplyEnabled = (input.ownerSenderIds ?? []).length > 0;
       if (ownerReplyEnabled && threadAnswerRepository !== undefined) {
+        let threadAnswer: ReturnType<typeof inboundThreadAnswerOf>;
+        let answerRecorded = false;
         try {
-          const threadAnswer = inboundThreadAnswerOf(
+          threadAnswer = inboundThreadAnswerOf(
             await this.withDirectMessageSpace(
               message,
               input.ownerSenderIds ?? [],
             ),
             input.ownerSenderIds ?? [],
           );
-          if (threadAnswer !== null)
-            await threadAnswerRepository.recordAnswer(threadAnswer);
         } catch (error) {
-          if (isPermanentChatSpaceLookupError(error)) {
-            const lookupSpaceName =
-              error.spaceName ??
-              message.chatSpaceName ??
-              spaceNameOfThreadName(message.conversationId) ??
-              'unknown';
-            this.dependencies.errorSink?.(
-              new Error(
-                `Chat space lookup failed for ${lookupSpaceName} with status ${error.status}`,
-                { cause: error },
-              ),
+          if (!isChatSpaceLookupError(error)) {
+            outcomes.push({
+              messageKey,
+              outcome: 'failed',
+              reason: errorReasonOf(error),
+            });
+            continue;
+          }
+          this.dependencies.errorSink?.(
+            new Error(chatSpaceLookupFailureReasonOf(error, message), {
+              cause: error,
+            }),
+          );
+          try {
+            threadAnswer = inboundThreadAnswerOf(
+              message,
+              input.ownerSenderIds ?? [],
             );
+          } catch (recordError) {
+            outcomes.push({
+              messageKey,
+              outcome: 'failed',
+              reason: errorReasonOf(recordError),
+            });
+            continue;
+          }
+          if (threadAnswer !== null) {
             try {
-              const threadAnswer = inboundThreadAnswerOf(
-                message,
-                input.ownerSenderIds ?? [],
-              );
-              if (threadAnswer !== null)
-                await threadAnswerRepository.recordAnswer(threadAnswer);
-              deferredProcessedMessageKeys.add(messageKey);
+              await threadAnswerRepository.recordAnswer(threadAnswer);
             } catch (recordError) {
               outcomes.push({
                 messageKey,
@@ -286,14 +306,18 @@ export class ProcessInboundMessagesUseCase {
               });
               continue;
             }
-          } else {
-            if (isRetryableChatSpaceLookupError(error)) {
-              retryableMessageKeys.add(messageKey);
-            }
+            answerRecorded = true;
+          }
+          deferredProcessedMessageKeys.add(messageKey);
+        }
+        if (threadAnswer !== null && !answerRecorded) {
+          try {
+            await threadAnswerRepository.recordAnswer(threadAnswer);
+          } catch (recordError) {
             outcomes.push({
               messageKey,
               outcome: 'failed',
-              reason: errorReasonOf(error),
+              reason: errorReasonOf(recordError),
             });
             continue;
           }
@@ -376,9 +400,6 @@ export class ProcessInboundMessagesUseCase {
     return {
       outcomes,
       triageUsages,
-      ...(retryableMessageKeys.size > 0
-        ? { retryableMessageKeys: [...retryableMessageKeys] }
-        : {}),
     };
   }
 

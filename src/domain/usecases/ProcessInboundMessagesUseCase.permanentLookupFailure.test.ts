@@ -51,6 +51,7 @@ class ChatLookupError extends Error {
 const createHarness = (
   spaceLookup: (spaceName: string) => Promise<boolean>,
   triageFailure?: Error,
+  triageMessageId = 'spaces/placeholder-messages/transient',
 ) => {
   const processed = new Set<string>();
   const recorded: InboundThreadAnswer[] = [];
@@ -58,23 +59,22 @@ const createHarness = (
   const recordAnswer = jest.fn(async (answer: InboundThreadAnswer) => {
     recorded.push(answer);
   });
-  const triageRepository: InboundTriageRepository = {
-    runTriage:
-      triageFailure === undefined
-        ? jest.fn(async () => ({
-            rawText: JSON.stringify({
-              judgements: [
-                {
-                  messageId: 'spaces/placeholder-messages/transient',
-                  category: 'ignore',
-                },
-              ],
-            }),
-            inputTokens: 1,
-            outputTokens: 1,
-          }))
-        : jest.fn().mockRejectedValue(triageFailure),
-  };
+  const triage =
+    triageFailure === undefined
+      ? jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              {
+                messageId: triageMessageId,
+                category: 'ignore',
+              },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        }))
+      : jest.fn().mockRejectedValue(triageFailure);
+  const triageRepository: InboundTriageRepository = { runTriage: triage };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
@@ -111,10 +111,7 @@ const createHarness = (
     recordAnswer,
     logged,
     processed,
-    triage: jest.fn(
-      (input: Parameters<InboundTriageRepository['runTriage']>[0]) =>
-        triageRepository.runTriage(input),
-    ),
+    triage,
   };
 };
 
@@ -198,11 +195,15 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
   });
 
   it.each([401, 403])(
-    'keeps retryable HTTP %s lookup failures pending without fallback or triage',
+    'records a thread-key answer, processes the message, and runs triage after HTTP %s lookup failure',
     async (status) => {
-      const h = createHarness(async () => {
-        throw new ChatLookupError(status, true);
-      });
+      const h = createHarness(
+        async () => {
+          throw new ChatLookupError(status, true);
+        },
+        undefined,
+        `spaces/placeholder-messages/permanent-${status}`,
+      );
       const message = chatMessage(
         `spaces/placeholder-messages/permanent-${status}`,
         'spaces/placeholder-permanent',
@@ -210,15 +211,17 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
 
       const result = await h.execute([message]);
 
-      expect(h.recordAnswer).not.toHaveBeenCalled();
+      expect(h.recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/placeholder-permanent/threads/placeholder-thread',
+        answeredAtIso: '2026-12-18T10:00:00Z',
+      });
       expect(
         h.processed.has(`chat:spaces/placeholder-messages/permanent-${status}`),
-      ).toBe(false);
-      expect(h.triage).not.toHaveBeenCalled();
+      ).toBe(true);
+      expect(h.triage).toHaveBeenCalledTimes(1);
       expect(result.outcomes[0]).toEqual({
         messageKey: `chat:spaces/placeholder-messages/permanent-${status}`,
-        outcome: 'failed',
-        reason: `HTTP ${status}`,
+        outcome: 'ignored',
       });
     },
   );
@@ -248,10 +251,14 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
     expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
   });
 
-  it('does not record or process an answer after a transient no-status network error', async () => {
-    const h = createHarness(async () => {
-      throw new ChatLookupError(null, true);
-    });
+  it('records a thread-key fallback answer and processes a transient no-status network error', async () => {
+    const h = createHarness(
+      async () => {
+        throw new ChatLookupError(null, true);
+      },
+      undefined,
+      'spaces/placeholder-messages/transient-network',
+    );
     const message = chatMessage(
       'spaces/placeholder-messages/transient-network',
       'spaces/placeholder-transient-network',
@@ -259,24 +266,26 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
 
     const result = await h.execute([message]);
 
-    expect(h.recordAnswer).not.toHaveBeenCalled();
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey:
+        'spaces/placeholder-transient-network/threads/placeholder-thread',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
     expect(
       h.processed.has('chat:spaces/placeholder-messages/transient-network'),
-    ).toBe(false);
+    ).toBe(true);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'chat:spaces/placeholder-messages/transient-network',
-        outcome: 'failed',
-        reason: 'missing service-account key file',
+        outcome: 'ignored',
       },
     ]);
   });
 
-  it('leaves the answer pending and retries a transient lookup failure', async () => {
+  it('records a thread-key fallback answer and processes a transient lookup failure', async () => {
     const spaceLookup = jest
       .fn<Promise<boolean>, [string]>()
-      .mockRejectedValueOnce(new ChatLookupError(503, true))
-      .mockResolvedValueOnce(true);
+      .mockRejectedValueOnce(new ChatLookupError(503, true));
     const h = createHarness(spaceLookup);
     const message = chatMessage(
       'spaces/placeholder-messages/transient',
@@ -288,22 +297,16 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
     expect(first.outcomes).toEqual([
       {
         messageKey: 'chat:spaces/placeholder-messages/transient',
-        outcome: 'failed',
-        reason: 'HTTP 503',
+        outcome: 'ignored',
       },
     ]);
-    expect(h.recordAnswer).not.toHaveBeenCalled();
-    expect(h.processed.has('chat:spaces/placeholder-messages/transient')).toBe(
-      false,
-    );
-
-    const second = await h.execute([message]);
-
-    expect(second.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
     expect(h.recordAnswer).toHaveBeenCalledWith({
-      threadKey: 'directMessageSpace:spaces/placeholder-transient',
+      threadKey: 'spaces/placeholder-transient/threads/placeholder-thread',
       answeredAtIso: '2026-12-18T10:00:00Z',
     });
+    expect(h.processed.has('chat:spaces/placeholder-messages/transient')).toBe(
+      true,
+    );
   });
 
   it('leaves the message unprocessed when triage fails after a permanent lookup failure', async () => {

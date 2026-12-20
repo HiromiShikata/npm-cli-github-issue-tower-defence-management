@@ -54,7 +54,7 @@ const createHarness = (error: ChatLookupError) => {
     rawText: JSON.stringify({
       judgements: [
         {
-          messageId: 'spaces/placeholder/messages/placeholder',
+          messageId: `spaces/placeholder/messages/${error.status}`,
           category: 'ignore',
         },
       ],
@@ -145,42 +145,50 @@ describe('ProcessInboundMessagesUseCase chat lookup failure handling', () => {
   );
 
   it.each([401, 403])(
-    'keeps retryable HTTP %s lookup failures pending without fallback or triage',
+    'records a thread-key answer, processes the message, and runs triage after HTTP %s lookup failure',
     async (status) => {
       const h = createHarness(new ChatLookupError(status, true));
       const result = await h.execute();
 
-      expect(h.recorded).toEqual([]);
+      expect(h.recorded).toEqual([
+        {
+          threadKey: 'spaces/placeholder/threads/placeholder',
+          answeredAtIso: '2026-12-18T10:00:00Z',
+        },
+      ]);
       expect(
         h.processed.has(`chat:spaces/placeholder/messages/${status}`),
-      ).toBe(false);
-      expect(h.triage).not.toHaveBeenCalled();
+      ).toBe(true);
+      expect(h.triage).toHaveBeenCalledTimes(1);
       expect(result.outcomes).toEqual([
         {
           messageKey: `chat:spaces/placeholder/messages/${status}`,
-          outcome: 'failed',
-          reason: `HTTP ${status}`,
+          outcome: 'ignored',
         },
       ]);
     },
   );
 
   it.each([408, 429, 500])(
-    'leaves the message retryable for HTTP %s',
+    'records a thread-key answer, processes the message, and runs triage after HTTP %s lookup failure',
     async (status) => {
       const h = createHarness(new ChatLookupError(status, true));
       const result = await h.execute();
 
-      expect(h.recorded).toEqual([]);
+      expect(h.recorded).toEqual([
+        {
+          threadKey: 'spaces/placeholder/threads/placeholder',
+          answeredAtIso: '2026-12-18T10:00:00Z',
+        },
+      ]);
       expect(
         h.processed.has(`chat:spaces/placeholder/messages/${status}`),
-      ).toBe(false);
-      expect(h.triage).not.toHaveBeenCalled();
+      ).toBe(true);
+      expect(h.triage).toHaveBeenCalledTimes(1);
       expect(result.outcomes).toEqual([
         {
           messageKey: `chat:spaces/placeholder/messages/${status}`,
-          outcome: 'failed',
-          reason: `HTTP ${status}`,
+          outcome: 'ignored',
         },
       ]);
     },

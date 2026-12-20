@@ -171,7 +171,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
   });
 
   it.each([401, 403])(
-    'keeps the message pending after a chat space lookup HTTP %s failure',
+    'records the thread-key answer, processes the message, and runs triage after a chat space lookup HTTP %s failure',
     async (status) => {
       const h = harness({
         messages: [
@@ -192,19 +192,18 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       const { outcomes } = await h.execute();
 
       expect(outcomes).toEqual([
-        {
-          messageKey: 'chat:spaces/A/messages/M1',
-          outcome: 'failed',
-          reason: `HTTP ${status}`,
-        },
+        { messageKey: 'chat:spaces/A/messages/M1', outcome: 'ignored' },
       ]);
-      expect(h.recordAnswer).not.toHaveBeenCalled();
-      expect(h.triage).not.toHaveBeenCalled();
-      expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
+      expect(h.recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/A/threads/T1',
+        answeredAtIso: '2026-12-18T10:00:00Z',
+      });
+      expect(h.triage).toHaveBeenCalledTimes(1);
+      expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
     },
   );
 
-  it('leaves the message pending when a chat space lookup fails before triage', async () => {
+  it('records a thread-key answer, processes the message, and runs triage when a chat space lookup fails before triage', async () => {
     const h = harness({
       messages: [
         chatMessage({ senderAddress: 'users/123', chatSpaceName: 'spaces/A' }),
@@ -219,18 +218,21 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     });
     const { outcomes } = await h.execute();
 
-    expect(h.recordAnswer).not.toHaveBeenCalled();
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey: 'spaces/A/threads/T1',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
     expect(outcomes).toEqual([
       {
         messageKey: 'chat:spaces/A/messages/M1',
-        outcome: 'failed',
-        reason: 'HTTP 403',
+        outcome: 'ignored',
       },
     ]);
-    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
+    expect(h.triage).toHaveBeenCalledTimes(1);
+    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
   });
 
-  it('keeps a later lookup failure pending after an earlier non-auth triage failure', async () => {
+  it('records and processes a later owner answer after an earlier non-auth triage failure', async () => {
     const first = chatMessage({
       messageId: 'spaces/A/messages/M1',
       senderAddress: 'users/failing',
@@ -266,12 +268,15 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       },
       {
         messageKey: 'chat:spaces/B/messages/M2',
-        outcome: 'failed',
-        reason: 'HTTP 403',
+        outcome: 'ignored',
       },
     ]);
-    expect(h.recordAnswer).not.toHaveBeenCalled();
-    expect(h.processed.has('chat:spaces/B/messages/M2')).toBe(false);
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey: 'spaces/B/threads/T1',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
+    expect(h.triage).toHaveBeenCalledTimes(1);
+    expect(h.processed.has('chat:spaces/B/messages/M2')).toBe(true);
     expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
   });
 

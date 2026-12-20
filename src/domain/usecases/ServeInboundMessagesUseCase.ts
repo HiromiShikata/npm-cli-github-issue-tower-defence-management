@@ -543,14 +543,13 @@ export class ServeInboundMessagesUseCase {
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
           all = false;
           unitOk = false;
-          if (!result.retryableMessageKeys?.includes(attemptKey))
-            firstTriageFailure ??= {
-              messageKey: attemptKey,
-              reason:
-                o.outcome === 'failed'
-                  ? o.reason
-                  : 'triage returned no judgement for this message',
-            };
+          firstTriageFailure ??= {
+            messageKey: attemptKey,
+            reason:
+              o.outcome === 'failed'
+                ? o.reason
+                : 'triage returned no judgement for this message',
+          };
         }
         const msg = unit.messages.find(
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
