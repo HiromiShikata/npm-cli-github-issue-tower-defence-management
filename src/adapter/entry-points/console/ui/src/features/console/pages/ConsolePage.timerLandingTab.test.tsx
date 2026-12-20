@@ -396,7 +396,9 @@ test('timer-mode switch to a project whose Awaiting Owner list is still loading 
   });
 
   await waitFor(() => {
-    expect(tabLinkContaining('Awaiting Owner')).not.toHaveAttribute('aria-busy');
+    expect(tabLinkContaining('Awaiting Owner')).not.toHaveAttribute(
+      'aria-busy',
+    );
   });
   expect(
     tabLinkContaining('Awaiting Owner').querySelector('.console-tab-badge'),
