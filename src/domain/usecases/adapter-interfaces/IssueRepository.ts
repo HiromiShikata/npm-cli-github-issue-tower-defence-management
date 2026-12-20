@@ -131,6 +131,7 @@ export interface IssueRepository {
     url: string,
     options?: { bypassCache?: boolean },
   ) => Promise<Issue | null>;
+  getIssueByUrlForWritePreRead: (url: string) => Promise<Issue | null>;
   getIssueBodyByUrl: (url: string) => Promise<string | null>;
   createNewIssue: (
     org: string,

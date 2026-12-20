@@ -1038,13 +1038,25 @@ const ownerSeenForProjectField = async (
   agentOptionId?: string | null;
   dependedIssueUrls?: string[] | null;
 }> => {
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
   if (field === 'nextActionDate') {
     return {
       nextActionDate: issue?.nextActionDate?.toISOString().slice(0, 10) ?? null,
     };
   }
   return { [field]: issue?.[field] ?? null };
+};
+
+const readIssueForWritePreRead = async (
+  issueRepository: IssueRepository,
+  issueUrl: string,
+): Promise<Issue | null> => {
+  try {
+    return await issueRepository.getIssueByUrlForWritePreRead(issueUrl);
+  } catch (error) {
+    if (!(error instanceof GitHubRateLimitError)) throw error;
+    return issueRepository.getIssueByUrl(issueUrl);
+  }
 };
 
 type StatusWriteOutcome =
@@ -1110,7 +1122,7 @@ const addChoreLabel = async (
   issueRepository: IssueRepository,
   issueUrl: string,
 ): Promise<ConsoleOperationResponse | null> => {
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
   if (issue === null) {
     return badGateway(`issue "${issueUrl}" could not be loaded`);
   }
@@ -1982,9 +1994,12 @@ const handleTriageImpl = async (
       'agentOptionId',
     );
     try {
-      await runWithOwnerSeen(ownerSeen, () =>
+      const updateResult = await runWithOwnerSeen(ownerSeen, () =>
         issueRepo.setIssueAgentField(issueUrl, project, agentOptionId),
       );
+      if (isQueuedRateLimitWriteResult(updateResult)) {
+        return { statusCode: 200, body: updateResult };
+      }
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -4755,7 +4770,7 @@ export const handleIssueRename = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
@@ -4792,7 +4807,7 @@ export const handleIssueBodyUpdate = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }

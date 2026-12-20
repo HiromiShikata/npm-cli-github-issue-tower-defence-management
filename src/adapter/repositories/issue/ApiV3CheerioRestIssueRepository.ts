@@ -2077,6 +2077,8 @@ export class ApiV3CheerioRestIssueRepository
     }
     return issue;
   };
+  getIssueByUrlForWritePreRead = (url: string): Promise<Issue | null> =>
+    this.getIssueByUrl(url);
   addIssueToProject = async (
     project: Project,
     issueUrl: string,
