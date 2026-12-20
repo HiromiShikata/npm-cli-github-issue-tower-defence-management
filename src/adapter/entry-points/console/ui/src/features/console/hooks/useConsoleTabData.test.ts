@@ -240,7 +240,7 @@ describe('useConsoleTabData', () => {
       expect(periodicListRequests).toHaveLength(CONSOLE_TABS.length * 2);
       expect(
         periodicListRequests[periodicListRequests.length - 1]?.[0],
-      ).toBe('/projects/ac24b/todo-by-human/list.json');
+      ).toBe('/projects/ac24b/stories/list.json');
     } finally {
       jest.useRealTimers();
     }

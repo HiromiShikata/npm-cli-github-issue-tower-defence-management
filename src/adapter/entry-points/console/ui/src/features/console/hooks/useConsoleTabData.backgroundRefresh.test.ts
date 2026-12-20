@@ -162,12 +162,19 @@ describe('background list refresh', () => {
     let stalled = false;
     const answerList: Array<() => void> = [];
     const fetchMock = jest.fn(async (url: string) => {
-      if (url.includes('/lists')) return respondListsUnchanged();
       if (!stalled) {
-        return respondOk();
+        return url.split('?')[0].endsWith('/lists')
+          ? respondListsUnchanged()
+          : respondOk();
       }
       return new Promise((resolve) => {
-        answerList.push(() => resolve(respondOk()));
+        answerList.push(() =>
+          resolve(
+            url.split('?')[0].endsWith('/lists')
+              ? respondListsUnchanged()
+              : respondOk(),
+          ),
+        );
       });
     });
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -195,12 +202,18 @@ describe('background list refresh', () => {
   it('holds back item detail prefetch while a retried list load is in flight', async () => {
     let failing = true;
     const answerList: Array<() => void> = [];
-    const fetchMock = jest.fn(async () => {
+    const fetchMock = jest.fn(async (url: string) => {
       if (failing) {
         throw new TypeError('Failed to fetch');
       }
       return new Promise((resolve) => {
-        answerList.push(() => resolve(respondOk()));
+        answerList.push(() =>
+          resolve(
+            url.split('?')[0].endsWith('/lists')
+              ? respondListsUnchanged()
+              : respondOk(),
+          ),
+        );
       });
     });
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -390,9 +403,15 @@ describe('refreshProjectTabsToCache', () => {
   it('holds back item detail prefetch while a background project refresh is in flight', async () => {
     const answerList: Array<() => void> = [];
     global.fetch = jest.fn(
-      () =>
+      (url: string) =>
         new Promise((resolve) => {
-          answerList.push(() => resolve(respondOk()));
+          answerList.push(() =>
+            resolve(
+              url.split('?')[0].endsWith('/lists')
+                ? respondListsUnchanged()
+                : respondOk(),
+            ),
+          );
         }),
     ) as unknown as typeof fetch;
 
