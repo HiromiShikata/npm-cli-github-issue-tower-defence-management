@@ -644,11 +644,6 @@ const sendIssueWithAttachments = async (
           lastHttpStatus,
         );
       }
-      if (outcome.kind === 'queued') {
-        throw new TaskCreationUnconfirmedError(
-          'The task creation is queued because of the GitHub rate limit and will be created automatically. Do not create it again.',
-        );
-      }
       if (outcome.kind === 'unconfirmed') {
         console.error(
           'createIssueWithAttachments: creation state was unconfirmed',
@@ -662,6 +657,11 @@ const sendIssueWithAttachments = async (
             'GitHub could not be reached to confirm whether the task was created. Pressing Create again with the same title and settings will not create a second issue.',
           );
         }
+        throw new TaskCreationUnconfirmedError(
+          'The task creation could not be confirmed; it may already exist on the board.',
+        );
+      }
+      if (outcome.kind === 'queued') {
         throw new TaskCreationUnconfirmedError(
           'The task creation could not be confirmed; it may already exist on the board.',
         );

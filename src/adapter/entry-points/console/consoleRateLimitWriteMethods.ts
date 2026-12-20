@@ -10,6 +10,10 @@ export const CONSOLE_RATE_LIMIT_WRITE_METHODS: readonly string[] = [
   'closeIssueByUrl',
   'reopenIssueByUrl',
   'createCommentByUrl',
+  'updateAssigneeList',
+  'updateComment',
+  'addIssueToProject',
+  'removeIssueFromProject',
 ] as const;
 
 export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [

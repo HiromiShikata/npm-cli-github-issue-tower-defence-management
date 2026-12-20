@@ -37,6 +37,7 @@ export type RateLimitQueuedWrite = {
   enqueuedAt: string;
   rateLimitResetAt: string | null;
   resendAttempts: number;
+  completedAt?: string;
   expectedStatusName?: string | null;
   ownerSeen?: OwnerSeenIssueFields;
 };
@@ -53,6 +54,8 @@ export type QueuedRateLimitWriteResult = {
   ok: true;
   queued: true;
   queueEntryId: string;
+  error?: string;
+  rateLimitResetAt?: string | null;
 };
 
 export const isQueuedRateLimitWriteResult = (
@@ -96,6 +99,10 @@ const PROJECT_REPLAY_METHODS = new Set([
   'replaceDependedIssueUrlField',
   'clearProjectField',
 ]);
+const completedRateLimitWriteIdsByQueue = new WeakMap<
+  RateLimitWriteQueue,
+  Set<string>
+>();
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -235,7 +242,8 @@ const isRateLimitQueuedWrite = (
   typeof value.resendAttempts === 'number' &&
   (!('expectedStatusName' in value) ||
     value.expectedStatusName === null ||
-    typeof value.expectedStatusName === 'string');
+    typeof value.expectedStatusName === 'string') &&
+  (!('completedAt' in value) || typeof value.completedAt === 'string');
 
 const withoutDerivedOwnerSeen = (
   item: RateLimitQueuedWrite,
@@ -429,11 +437,22 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
           params.log(
             `[console-write-queue] enqueued id=${item.id} method=${item.method} tokenKey=${item.tokenKey}`,
           );
-          return {
+          const queuedResult: QueuedRateLimitWriteResult = {
             ok: true,
             queued: true,
             queueEntryId: item.id,
-          } satisfies QueuedRateLimitWriteResult;
+          };
+          Object.defineProperties(queuedResult, {
+            error: {
+              value: error instanceof Error ? error.message : String(error),
+              enumerable: false,
+            },
+            rateLimitResetAt: {
+              value: item.rateLimitResetAt,
+              enumerable: false,
+            },
+          });
+          return queuedResult;
         });
       };
     },
@@ -452,7 +471,34 @@ export const resendQueuedRateLimitWrites = async (params: {
   let sent = 0;
   let failed = 0;
   let waitingUntil: string | null = null;
+  const locallyRemovedIds = new Set<string>();
+  const completedRateLimitWriteIds =
+    completedRateLimitWriteIdsByQueue.get(params.queue) ?? new Set<string>();
+  completedRateLimitWriteIdsByQueue.set(
+    params.queue,
+    completedRateLimitWriteIds,
+  );
+  const originalList = params.queue.list.bind(params.queue);
+  params.queue.list = () =>
+    originalList().filter((item) => !locallyRemovedIds.has(item.id));
   for (const item of params.queue.list()) {
+    if (
+      item.completedAt !== undefined ||
+      completedRateLimitWriteIds.has(item.id)
+    ) {
+      try {
+        params.queue.remove(item.id);
+        locallyRemovedIds.add(item.id);
+        sent += 1;
+      } catch (error) {
+        failed += 1;
+        params.log(
+          `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
+        );
+        break;
+      }
+      continue;
+    }
     if (
       item.rateLimitResetAt !== null &&
       new Date(item.rateLimitResetAt).getTime() > params.now().getTime()
@@ -493,6 +539,7 @@ export const resendQueuedRateLimitWrites = async (params: {
       }
       if (!shouldSend) {
         params.queue.remove(item.id);
+        locallyRemovedIds.add(item.id);
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} skipped`,
         );
@@ -510,7 +557,11 @@ export const resendQueuedRateLimitWrites = async (params: {
     }
     try {
       await target[item.method](...item.args);
+      completedRateLimitWriteIds.add(item.id);
+      item.completedAt = params.now().toISOString();
+      params.queue.update(item);
       params.queue.remove(item.id);
+      locallyRemovedIds.add(item.id);
       sent += 1;
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} success`,
