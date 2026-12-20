@@ -1,3 +1,15 @@
+## [2.267.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.267.0...v2.267.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **inbound:** match direct-message answers by the chat space type ([#4134](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4134)) ([86ecc80](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/86ecc80bd19430abeb6a83ab582e7efe040a2de5))
+
+
+### Reverts
+
+* Revert "fix(inbound): match direct-message answers by the chat space type" ([#4136](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4136)) ([1a9b46e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1a9b46e78ffbcc58318927f01e4ce29a24e57485))
+
 # [2.267.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.266.0...v2.267.0) (2026-12-19)
 
 
