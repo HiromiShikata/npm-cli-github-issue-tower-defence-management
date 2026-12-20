@@ -528,6 +528,7 @@ describe('GhCliInboundTaskRepository', () => {
       ],
     },
   ])('$name', async ({ searchItems, commentsByIssueNumber, expected }) => {
+    const commentsOfIssue: Record<string, unknown[]> = commentsByIssueNumber;
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.includes('search/issues'))
         return {
@@ -543,7 +544,7 @@ describe('GhCliInboundTaskRepository', () => {
       );
       return {
         stdout: JSON.stringify(
-          commentsByIssueNumber[commentsPath?.split('/')[3] ?? ''] ?? [],
+          commentsOfIssue[commentsPath?.split('/')[3] ?? ''] ?? [],
         ),
         stderr: '',
         exitCode: 0,
