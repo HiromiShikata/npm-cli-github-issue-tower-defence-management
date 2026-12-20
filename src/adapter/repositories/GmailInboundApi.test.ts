@@ -300,6 +300,71 @@ describe('GmailInboundApi', () => {
       format: 'metadata',
     });
   });
+
+  it.each([
+    {
+      name: 'returns matching sent message ids in Gmail order',
+      rfcMessageId: '<abc123@mail.example.com>',
+      response: { messages: [{ id: 'sent-1' }, { id: 'sent-2' }] },
+      expected: ['sent-1', 'sent-2'],
+      expectedQuery: 'rfc822msgid:abc123@mail.example.com in:sent',
+    },
+    {
+      name: 'returns an empty list when Gmail has no matching messages',
+      rfcMessageId: '<missing@mail.example.com>',
+      response: {},
+      expected: [],
+      expectedQuery: 'rfc822msgid:missing@mail.example.com in:sent',
+    },
+  ])('$name', async ({ rfcMessageId, response, expected, expectedQuery }) => {
+    const messagesList = jest.fn().mockResolvedValue({ data: response });
+    const client = {
+      users: {
+        threads: { get: jest.fn() },
+        history: { list: jest.fn() },
+        messages: { list: messagesList, get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+
+    await expect(
+      new GmailInboundApi(client, {}).listSentMessageIdsByRfcMessageId(
+        rfcMessageId,
+      ),
+    ).resolves.toEqual(expected);
+    expect(messagesList).toHaveBeenCalledWith({
+      userId: 'me',
+      q: expectedQuery,
+    });
+  });
+
+  it.each([
+    '<a OR b@x>',
+    '<a(b@x>',
+    '<a"b@x>',
+    '<>',
+  ])('rejects an unsafe Message-ID without calling Gmail: %s', async (rfcMessageId) => {
+    const messagesList = jest.fn();
+    const client = {
+      users: {
+        threads: { get: jest.fn() },
+        history: { list: jest.fn() },
+        messages: { list: messagesList, get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+
+    await expect(
+      new GmailInboundApi(client, {}).listSentMessageIdsByRfcMessageId(
+        rfcMessageId,
+      ),
+    ).resolves.toEqual([]);
+    expect(messagesList).not.toHaveBeenCalled();
+  });
 });
 
 describe('GmailInboundApi sent-message lookup failure', () => {
