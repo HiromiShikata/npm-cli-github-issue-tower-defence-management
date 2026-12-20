@@ -135,7 +135,7 @@ export const buildConsoleSyncResponse = (directory: string, pjcode: string, sinc
     history.push(current); syncRevisions.set(pjcode, history.slice(-200));
   }
   const revision = history.indexOf(current) + 1;
-  if (since !== null) {
+  if (since !== null && kind === 'lists') {
     if (since <= 0 || since > revision || since < revision - history.length + 1) return { response: okJson({ revision, resetRequired: true }), oversized: false };
     const previous = history[since - 1];
     const changedRows: Array<{ tab: string; itemId: string; rowRevision: number; row: unknown }> = [];
@@ -149,12 +149,29 @@ export const buildConsoleSyncResponse = (directory: string, pjcode: string, sinc
     return { response: okJson({ revision, resetRequired: false, changedRows, removedRows }), oversized: false };
   }
   if (kind === 'lists') return { response: okJson({ revision, tabs: current.snapshot }), oversized: false };
-  const start = cursor === null ? 0 : current.details.findIndex((detail) => detail.projectItemId === cursor) + 1;
-  const selected = current.details.slice(Math.max(0, start), Math.max(0, start) + Math.max(1, limit));
+  const availableDetails = since === null ? current.details : current.details.filter((detail) => detail.revision > since);
+  const cursorIndex = cursor === null ? -1 : availableDetails.findIndex((detail) => detail.projectItemId === cursor);
+  const start = cursorIndex + 1;
+  const selected: typeof current.details = [];
   let oversized = false;
-  while (selected.length > 1 && Buffer.byteLength(JSON.stringify({ revision, details: selected, nextCursor: null })) > 200 * 1024) selected.pop();
-  if (selected.length === 1 && Buffer.byteLength(JSON.stringify({ revision, details: selected, nextCursor: null })) > 200 * 1024) oversized = true;
-  const nextCursor = start + selected.length < current.details.length ? selected.at(-1)?.projectItemId ?? null : null;
+  for (const detail of availableDetails.slice(start, start + Math.max(1, limit))) {
+    if (Buffer.byteLength(JSON.stringify({ revision, details: [detail], nextCursor: null })) > 200 * 1024) {
+      selected.length = 0;
+      selected.push(detail);
+      oversized = true;
+      break;
+    }
+    const candidate = [...selected, detail];
+    if (Buffer.byteLength(JSON.stringify({ revision, details: candidate, nextCursor: null })) > 200 * 1024) {
+      if (selected.length === 0) {
+        selected.push(detail);
+        oversized = true;
+      }
+      break;
+    }
+    selected.push(detail);
+  }
+  const nextCursor = start + selected.length < availableDetails.length ? selected.at(-1)?.projectItemId ?? null : null;
   return { response: okJson({ revision, details: selected, nextCursor }), oversized };
 };
 

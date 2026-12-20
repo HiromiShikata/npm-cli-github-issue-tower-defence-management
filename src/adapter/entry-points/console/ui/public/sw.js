@@ -554,16 +554,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   const url = new URL(event.request.url);
+  const rangeHeader =
+    typeof event.request.headers?.get === 'function'
+      ? event.request.headers.get('range')
+      : event.request.headers?.Range;
+  const hasRangeHeader =
+    rangeHeader !== null &&
+    rangeHeader !== undefined ||
+    event.request.headers?.has?.('range') === true ||
+    event.request.headers?.has?.('Range') === true;
+  if (hasRangeHeader) {
+    event.respondWith(fetch(event.request, {}));
+    return;
+  }
   if (url.origin !== self.location.origin) {
     return;
   }
   if (url.pathname.startsWith('/api/')) {
     if (url.pathname === '/api/img') {
-      const rangeHeader = event.request.headers.get?.('Range') ?? event.request.headers.get?.('range') ?? event.request.headers.Range;
-      if (rangeHeader !== null && rangeHeader !== undefined) {
-        event.respondWith(fetch(event.request, {}));
-        return;
-      }
       event.respondWith(
         (() => {
           const imageUrl = url.searchParams.get('url');
