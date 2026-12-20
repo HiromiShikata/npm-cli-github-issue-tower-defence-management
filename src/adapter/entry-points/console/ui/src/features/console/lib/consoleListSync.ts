@@ -1,11 +1,11 @@
 export type ConsoleListSchedulerState = {
-  lists: Record<string, unknown[]>;
+  lists: Record<string, unknown>;
   revision?: number;
   error?: Error;
   isOffline?: boolean;
 };
 
-type Snapshot = { revision: number; tabs: Record<string, unknown[]> };
+type Snapshot = { revision: number; tabs: Record<string, unknown> };
 
 const isAbortError = (error: unknown): boolean =>
   error instanceof Error && error.name === 'AbortError';
@@ -54,16 +54,6 @@ export const createConsoleListScheduler = (input: {
     }, timeoutMs);
     try {
       const request = input.fetchList(pjcode, { signal: controller.signal });
-      void request.then(
-        (value) => {
-          if (requestGeneration === generation) {
-            void Promise.resolve(input.saveLists(value as Snapshot)).catch(
-              () => undefined,
-            );
-          }
-        },
-        () => undefined,
-      );
       void request.catch((error: unknown) => {
         if (
           requestGeneration === generation &&
@@ -85,6 +75,7 @@ export const createConsoleListScheduler = (input: {
         ),
       ])) as Snapshot;
       if (requestGeneration !== generation) return;
+      void Promise.resolve(input.saveLists(snapshot)).catch(() => undefined);
       state.lists = snapshot.tabs;
       state.revision = snapshot.revision;
       state.error = undefined;
@@ -106,7 +97,7 @@ export const createConsoleListScheduler = (input: {
     }
   };
   const load = async (): Promise<
-    Snapshot & { lists?: Record<string, unknown[]> }
+    Snapshot & { lists?: Record<string, unknown> }
   > => {
     const cached = await input.loadCachedLists(pjcode);
     state.lists = cached.tabs;
@@ -146,6 +137,7 @@ export const createConsoleListScheduler = (input: {
   };
   return {
     load,
+    refresh: (): Promise<void> => run(),
     start,
     switchProject,
     stop: (): void => {

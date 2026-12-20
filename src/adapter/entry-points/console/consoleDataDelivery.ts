@@ -81,7 +81,7 @@ export type ConsoleDataResponse = {
 type ConsoleSyncRevision = {
   revision: number;
   fingerprint: string;
-  snapshot: Record<string, unknown[]>;
+  snapshot: Record<string, unknown>;
   details: Array<{
     projectItemId: string;
     revision: number;
@@ -149,7 +149,7 @@ const loadSyncSource = (
   directory: string,
   pjcode: string,
 ): {
-  snapshot: Record<string, unknown[]>;
+  snapshot: Record<string, unknown>;
   details: Array<{
     projectItemId: string;
     revision: number;
@@ -158,17 +158,14 @@ const loadSyncSource = (
   }>;
 } => {
   const projectDirectory = path.join(directory, pjcode);
-  const snapshot: Record<string, unknown[]> = {};
+  const snapshot: Record<string, unknown> = {};
   let sourceCount = 0;
   for (const tab of CONSOLE_LIST_TAB_NAMES) {
     const filePath = path.join(projectDirectory, tab, 'list.json');
     if (!fs.existsSync(filePath)) continue;
     const value = readRequiredJson(filePath);
-    if (!isRecord(value)) throw new Error(`Malformed list source: ${filePath}`);
-    const items = value.items;
-    if (!Array.isArray(items))
-      throw new Error(`Malformed list source: ${filePath}`);
-    snapshot[tab] = items;
+    if (!isRecord(value)) throw new Error('Malformed console list source');
+    snapshot[tab] = Array.isArray(value.items) ? value.items : value;
     sourceCount++;
   }
   if (sourceCount === 0)
@@ -268,9 +265,22 @@ export const buildConsoleSyncResponse = (
         : detail,
     );
     for (const [tab, rows] of Object.entries(source.snapshot)) {
-      const oldRows = oldSnapshot[tab] ?? [];
+      const oldValue = oldSnapshot[tab];
+      const oldRows: unknown[] = Array.isArray(oldValue) ? oldValue : [];
+      const newValue: unknown = rows;
+      if (!Array.isArray(newValue)) {
+        if (JSON.stringify(oldValue) !== JSON.stringify(newValue)) {
+          changedRows.push({
+            tab,
+            itemId: '__document__',
+            rowRevision: revision,
+            row: newValue,
+          });
+        }
+        continue;
+      }
       const oldById = new Map(oldRows.map((row) => [rowId(row), row]));
-      for (const row of rows) {
+      for (const row of newValue) {
         const id = rowId(row);
         if (
           id !== null &&
@@ -281,7 +291,7 @@ export const buildConsoleSyncResponse = (
       }
       for (const old of oldRows) {
         const id = rowId(old);
-        if (id !== null && !rows.some((row) => rowId(row) === id)) {
+        if (id !== null && !newValue.some((row) => rowId(row) === id)) {
           removedRows.push({ tab, itemId: id });
         }
       }
@@ -314,12 +324,24 @@ export const buildConsoleSyncResponse = (
     const removedRows = changes
       .filter((change) => change.revision > since)
       .flatMap((change) => change.removedRows);
+    const changedTabs = changedRows
+      .filter((change) => change.itemId === '__document__')
+      .map((change) => ({ tab: change.tab, document: change.row }));
     return {
       response: okJson({
         revision,
         resetRequired: false,
-        changedRows,
-        removedRows,
+        ...(changedRows.some((change) => change.itemId !== '__document__')
+          ? {
+              changedRows: changedRows.filter(
+                (change) => change.itemId !== '__document__',
+              ),
+            }
+          : {}),
+        ...(changedRows.some((change) => change.itemId !== '__document__')
+          ? { removedRows }
+          : {}),
+        ...(changedTabs.length > 0 ? { changedTabs } : {}),
       }),
       oversized: false,
     };

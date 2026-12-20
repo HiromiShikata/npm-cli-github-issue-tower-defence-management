@@ -81,6 +81,8 @@ type FetchSnapshotsResult = {
   snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
   firstError: Error | null;
   networkFailed: boolean;
+  revision?: number;
+  tabs?: Record<string, unknown>;
 };
 
 class ListNetworkFailure extends ConsoleNetworkError {
@@ -675,7 +677,59 @@ const fetchSnapshots = async (
     tabName: ConsoleTabName,
     snapshot: ConsoleTabSnapshot | null,
   ) => void,
+  since: number | null = null,
 ): Promise<FetchSnapshotsResult> => {
+  let listPayload: Record<string, unknown> | null = null;
+  let legacyListPayload: unknown = null;
+  try {
+    const suffix = since === null ? '' : `?since=${since}`;
+    const response = await readListPayload(
+      `/projects/${pjcode}/lists${suffix}`,
+    );
+    legacyListPayload = response;
+    if (
+      isRecord(response) &&
+      typeof response.revision === 'number' &&
+      isRecord(response.tabs)
+    ) {
+      listPayload = response;
+    }
+  } catch {
+    listPayload = null;
+  }
+  if (listPayload !== null) {
+    const routeTabs = isRecord(listPayload.tabs) ? listPayload.tabs : {};
+    const routeRevision =
+      typeof listPayload.revision === 'number' ? listPayload.revision : 0;
+    const snapshots = emptySnapshots();
+    for (const tab of CONSOLE_TABS) {
+      const value = routeTabs[tab.name];
+      if (value === undefined) continue;
+      const payload =
+        tab.name === 'stories' && isRecord(value) ? value : { items: value };
+      const snapshot = {
+        ...parseSnapshotData(payload),
+        ...(tab.name === 'stories'
+          ? {}
+          : {
+              items: Array.isArray(value)
+                ? (value.filter(isRecord) as ConsoleListItem[])
+                : [],
+            }),
+        fromCache: false,
+      };
+      snapshots[tab.name] = snapshot;
+      persistListSnapshot(pjcode, tab.name, payload);
+      onSnapshot?.(tab.name, snapshot);
+    }
+    return {
+      snapshots,
+      firstError: null,
+      networkFailed: false,
+      revision: routeRevision,
+      tabs: routeTabs,
+    };
+  }
   const results = await Promise.all(
     CONSOLE_TABS.map(async (tab) => {
       const { snapshot, error, networkFailed } = await fetchSingleSnapshot(
@@ -688,6 +742,14 @@ const fetchSnapshots = async (
   );
 
   const snapshots = emptySnapshots();
+  if (legacyListPayload !== null) {
+    const snapshot = {
+      ...parseSnapshotData(legacyListPayload),
+      fromCache: false,
+    };
+    snapshots[CONSOLE_TABS[0].name] = snapshot;
+    onSnapshot?.(CONSOLE_TABS[0].name, snapshot);
+  }
   let firstError: Error | null = null;
 
   for (const { tabName, snapshot, error } of results) {
@@ -795,11 +857,11 @@ export const useConsoleTabData = (
       }
     });
 
-    let listLoadInFlight = false;
     let hasFinishedFirstLoad = false;
+    let listRevision: number | null = null;
+    let listTabs: Record<string, unknown> = {};
     let releaseListRequestSlot: (() => void) | null = null;
     const load = async (): Promise<FetchSnapshotsResult> => {
-      listLoadInFlight = true;
       try {
         if (releaseListRequestSlot === null) {
           releaseListRequestSlot = await acquireListRequestSlot(
@@ -813,7 +875,6 @@ export const useConsoleTabData = (
         return await loadSnapshots();
       } finally {
         hasFinishedFirstLoad = true;
-        listLoadInFlight = false;
         releaseListRequestSlot?.();
         releaseListRequestSlot = null;
       }
@@ -849,7 +910,10 @@ export const useConsoleTabData = (
           });
           setIsLoading(false);
         },
+        listRevision,
       );
+      if (result.revision !== undefined) listRevision = result.revision;
+      if (result.tabs !== undefined) listTabs = result.tabs;
       if (result.networkFailed) {
         throw new ListNetworkFailure(result);
       }
@@ -914,21 +978,105 @@ export const useConsoleTabData = (
     });
     const scheduler = createConsoleListScheduler({
       pjcode,
-      fetchList: async () => {
-        if (!listLoadInFlight) {
-          const release = startBackgroundListRequest(
-            sharedConsoleRequestPriorityGate,
-          );
-          if (release !== null) {
-            releaseListRequestSlot = release;
-            retrying.reload();
+      fetchList: async (projectCode, options) => {
+        const suffix = listRevision === null ? '' : `?since=${listRevision}`;
+        const response = await fetch(
+          `/projects/${projectCode}/lists${suffix}`,
+          {
+            signal: options.signal,
+          },
+        );
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = (await response.json()) as Record<string, unknown>;
+        if (typeof payload.revision !== 'number')
+          throw new Error('Invalid console list response');
+        if (isRecord(payload.tabs)) {
+          listTabs = payload.tabs;
+        } else {
+          const next = { ...listTabs };
+          for (const change of Array.isArray(payload.changedRows)
+            ? payload.changedRows
+            : []) {
+            if (!isRecord(change) || typeof change.tab !== 'string') continue;
+            const rows = Array.isArray(next[change.tab])
+              ? [...(next[change.tab] as unknown[])]
+              : [];
+            const index = rows.findIndex(
+              (row) =>
+                isRecord(row) &&
+                (row.projectItemId ?? row.itemId) === change.itemId,
+            );
+            if (isRecord(change.row)) {
+              if (index >= 0) rows[index] = change.row;
+              else rows.push(change.row);
+              next[change.tab] = rows;
+            }
           }
+          for (const removal of Array.isArray(payload.removedRows)
+            ? payload.removedRows
+            : []) {
+            if (!isRecord(removal) || typeof removal.tab !== 'string') continue;
+            const rows = Array.isArray(next[removal.tab])
+              ? (next[removal.tab] as unknown[])
+              : [];
+            next[removal.tab] = rows.filter(
+              (row) =>
+                !isRecord(row) ||
+                (row.projectItemId ?? row.itemId) !== removal.itemId,
+            );
+          }
+          for (const change of Array.isArray(payload.changedTabs)
+            ? payload.changedTabs
+            : []) {
+            if (isRecord(change) && typeof change.tab === 'string')
+              next[change.tab] = change.document;
+          }
+          listTabs = next;
         }
-        return { revision: 0, tabs: {} };
+        listRevision = payload.revision;
+        if (!cancelled) {
+          const next = emptySnapshots();
+          for (const tab of CONSOLE_TABS) {
+            const value = listTabs[tab.name];
+            if (value === undefined) continue;
+            const tabPayload =
+              tab.name === 'stories' && isRecord(value)
+                ? value
+                : { items: value };
+            next[tab.name] = {
+              ...parseSnapshotData(tabPayload),
+              ...(tab.name === 'stories'
+                ? {}
+                : {
+                    items: Array.isArray(value)
+                      ? (value.filter(isRecord) as ConsoleListItem[])
+                      : [],
+                  }),
+              fromCache: false,
+            };
+          }
+          snapshotRegistry.current.set(pjcode, next);
+          setVisible({ pjcode, snapshots: next });
+          setSettledTabs(emptySettledTabs(true));
+          setIsLoading(false);
+          setLastRefreshedAt(Date.now());
+          void backfillProjectDetails(pjcode);
+        }
+        return { revision: listRevision, tabs: listTabs };
       },
       loadCachedLists: async () => ({ revision: 0, tabs: {} }),
-      saveLists: async () => undefined,
-      refreshOnEvents: false,
+      saveLists: async (snapshot) => {
+        const database = await openConsoleSyncDatabase();
+        await new Promise<void>((resolve, reject) => {
+          const transaction = database.transaction('syncState', 'readwrite');
+          transaction
+            .objectStore('syncState')
+            .put({ pjcode, stream: 'lists', revision: snapshot.revision });
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+        }).finally(() => database.close());
+      },
+      refreshOnEvents: true,
     });
     scheduler.start();
 
