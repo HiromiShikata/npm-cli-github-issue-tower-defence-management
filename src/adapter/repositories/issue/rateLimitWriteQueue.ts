@@ -12,6 +12,7 @@ import {
   currentExpectedStatusName,
   currentOwnerSeen as currentOwnerSeenContext,
   hasExpectedStatusNameContext,
+  replayFieldOfMethod,
 } from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 export type OwnerSeenIssueFields = {
@@ -287,6 +288,14 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             expectedStatusName === undefined
               ? (contextOwnerSeen ?? undefined)
               : { ...contextOwnerSeen, status: expectedStatusName };
+          const guardedField = replayFieldOfMethod[property];
+          if (
+            guardedField !== undefined &&
+            guardedField !== 'state' &&
+            ownerSeen?.[guardedField] === undefined
+          ) {
+            throw error;
+          }
           const item: RateLimitQueuedWrite = {
             id: randomUUID(),
             tokenKey: params.tokenKey,

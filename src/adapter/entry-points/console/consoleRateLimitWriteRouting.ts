@@ -66,9 +66,9 @@ type LiveIssueFields = {
   state?: string | null;
 };
 
-type ReplayField = keyof OwnerSeenIssueFields;
+export type ReplayField = keyof OwnerSeenIssueFields;
 
-const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
+export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   updateStatus: 'status',
   updateIssueTitle: 'title',
   updateIssueBody: 'body',

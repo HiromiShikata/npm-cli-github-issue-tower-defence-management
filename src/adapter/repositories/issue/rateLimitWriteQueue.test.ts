@@ -187,19 +187,16 @@ describe('wrapWithRateLimitWriteQueue', () => {
         queueEntryId: queue.list()[0]?.id,
       });
     });
-    const outsideResult = await wrapWithRateLimitWriteQueue({
-      target,
-      methodNames: ['updateStatus'],
-      tokenKey: 'outside-token',
-      queue,
-      now: () => NOW,
-      log: () => undefined,
-    }).updateStatus();
-    expect(outsideResult).toEqual({
-      ok: true,
-      queued: true,
-      queueEntryId: queue.list()[1]?.id,
-    });
+    await expect(
+      wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['updateStatus'],
+        tokenKey: 'outside-token',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).updateStatus(),
+    ).rejects.toThrow('exhausted');
     await runWithExpectedStatusName('Preparation', async () => {
       const commentResult = await wrapWithRateLimitWriteQueue({
         target,
@@ -212,18 +209,16 @@ describe('wrapWithRateLimitWriteQueue', () => {
       expect(commentResult).toEqual({
         ok: true,
         queued: true,
-        queueEntryId: queue.list()[2]?.id,
+        queueEntryId: queue.list()[1]?.id,
       });
     });
 
     expect(queue.list().map((item) => item.expectedStatusName)).toEqual([
       'Awaiting Workspace',
-      undefined,
       'Preparation',
     ]);
     expect(queue.list().map((item) => item.ownerSeen)).toEqual([
       { status: 'Awaiting Workspace' },
-      undefined,
       { status: 'Preparation' },
     ]);
   });
@@ -696,5 +691,50 @@ describe('isRateLimitWriteError', () => {
     expect(cases.map(({ error }) => isRateLimitWriteError(error))).toEqual(
       cases.map(({ expected }) => expected),
     );
+  });
+});
+
+describe('guarded writes without an owner-seen value', () => {
+  it('rethrows a title write with no owner-seen title instead of queueing it', async () => {
+    const queue = inMemoryQueue();
+    const error = new GitHubRateLimitError('exhausted', RESET_AT);
+    const target = {
+      updateIssueTitle: async () => {
+        throw error;
+      },
+    };
+
+    await expect(
+      wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['updateIssueTitle'],
+        tokenKey: 'title-token',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).updateIssueTitle(),
+    ).rejects.toBe(error);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('queues a comment write without any owner-seen value', async () => {
+    const queue = inMemoryQueue();
+    const target = {
+      createCommentByUrl: async () => {
+        throw new GitHubRateLimitError('exhausted', RESET_AT);
+      },
+    };
+
+    await expect(
+      wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['createCommentByUrl'],
+        tokenKey: 'comment-token',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).createCommentByUrl(),
+    ).resolves.toEqual(expect.objectContaining({ queued: true }));
+    expect(queue.list()).toHaveLength(1);
   });
 });
