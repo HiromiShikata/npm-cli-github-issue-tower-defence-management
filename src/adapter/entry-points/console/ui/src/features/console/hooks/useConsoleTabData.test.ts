@@ -469,16 +469,19 @@ describe('useConsoleTabData', () => {
     const fetchMock = jest.fn(async (url: string) => ({
       ok: true,
       status: 200,
-      json: async () => ({
-        pjcode: 'acme',
-        generatedAt: '2026-06-19T00:00:00.000Z',
-        statusOptions: [],
-        storyColors: {},
-        items:
-          url.includes('/prs/') && !closed
-            ? [{ number: 1, itemId: 'PVTI_1', projectItemId: 'PVTI_1' }]
-            : [],
-      }),
+      json: async () =>
+        url.includes('/lists')
+          ? { revision: 1, reset: true }
+          : {
+              pjcode: 'acme',
+              generatedAt: '2026-06-19T00:00:00.000Z',
+              statusOptions: [],
+              storyColors: {},
+              items:
+                url.includes('/prs/') && !closed
+                  ? [{ number: 1, itemId: 'PVTI_1', projectItemId: 'PVTI_1' }]
+                  : [],
+            },
     }));
     global.fetch = fetchMock as unknown as typeof fetch;
 
@@ -495,7 +498,7 @@ describe('useConsoleTabData', () => {
     await waitFor(() => {
       expect(result.current.snapshots.prs?.items.length).toBe(0);
     });
-    expect(fetchMock.mock.calls.length).toBe(CONSOLE_TABS.length * 2);
+    expect(fetchMock.mock.calls.length).toBe(CONSOLE_TABS.length * 2 + 1);
     jest.useRealTimers();
   });
 
@@ -1340,9 +1343,18 @@ describe('useConsoleTabData network retry', () => {
 
   it('restarts the 1-second retry delay after the list recovers from a network failure', async () => {
     const requestTimes: number[] = [];
+    const listRequestTimes: number[] = [];
     const startTime = Date.now();
     let requestCount = 0;
     const fetchMock = jest.fn(async (url: string) => {
+      if (url.includes('/lists')) {
+        listRequestTimes.push(Date.now() - startTime);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => makeTabPayload(),
+        };
+      }
       if (url.includes('/prs/')) {
         requestTimes.push(Date.now() - startTime);
       }
@@ -1367,6 +1379,7 @@ describe('useConsoleTabData network retry', () => {
     await flushTabDataTimers(CONSOLE_TAB_REFRESH_INTERVAL_MS - 3000);
 
     expect(requestTimes).toContain(120_000);
+    expect(listRequestTimes).toEqual([60_000, 120_000]);
     await flushTabDataTimers(1000);
     expect(requestTimes).toContain(121_000);
   });
