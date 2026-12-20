@@ -113,30 +113,35 @@ const createHarness = (
 };
 
 describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
-  it('records the thread answer, marks the message processed, logs the lookup, and succeeds', async () => {
-    const h = createHarness(async () => {
-      throw new ChatLookupError(403, false);
-    });
-    const message = chatMessage(
-      'spaces/placeholder-messages/permanent',
-      'spaces/placeholder-permanent',
-    );
+  it.each([401, 403])(
+    'records the thread answer, marks the message processed, logs HTTP %s, and succeeds',
+    async (status) => {
+      const h = createHarness(async () => {
+        throw new ChatLookupError(status, true);
+      });
+      const message = chatMessage(
+        `spaces/placeholder-messages/permanent-${status}`,
+        'spaces/placeholder-permanent',
+      );
 
-    const result = await h.execute([message]);
+      const result = await h.execute([message]);
 
-    expect(h.recordAnswer).toHaveBeenCalledWith({
-      threadKey: 'spaces/placeholder-permanent/threads/placeholder-thread',
-      answeredAtIso: '2026-12-18T10:00:00Z',
-    });
-    expect(h.processed.has('chat:spaces/placeholder-messages/permanent')).toBe(
-      true,
-    );
-    expect(h.logged.join('\n')).toEqual(
-      expect.stringContaining('spaces/placeholder-permanent'),
-    );
-    expect(h.logged.join('\n')).toEqual(expect.stringContaining('403'));
-    expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
-  });
+      expect(h.recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/placeholder-permanent/threads/placeholder-thread',
+        answeredAtIso: '2026-12-18T10:00:00Z',
+      });
+      expect(
+        h.processed.has(`chat:spaces/placeholder-messages/permanent-${status}`),
+      ).toBe(true);
+      expect(h.logged.join('\n')).toEqual(
+        expect.stringContaining('spaces/placeholder-permanent'),
+      );
+      expect(h.logged.join('\n')).toEqual(
+        expect.stringContaining(String(status)),
+      );
+      expect(result.outcomes[0]).not.toMatchObject({ outcome: 'failed' });
+    },
+  );
 
   it('leaves the answer pending and retries a transient lookup failure', async () => {
     const spaceLookup = jest

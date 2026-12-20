@@ -133,6 +133,8 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
         inputTokens: 1,
         outputTokens: 1,
       }));
+      const recordAnswer = jest.fn(async () => undefined);
+      const logWriter = { write: jest.fn() };
       const factory: ServeInboundMessageAdapterFactory = async () => ({
         pushSubscription: {
           pull: async (name) => (name.endsWith('/chat') ? [chatDelivery] : []),
@@ -188,10 +190,10 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
         triageRepository: { runTriage: triage },
         threadAnswerRepository: {
           readAnswers: jest.fn(async () => []),
-          recordAnswer: jest.fn(async () => undefined),
+          recordAnswer,
         },
         clock: { nowIso: () => '2026-12-20T00:01:00Z' },
-        logWriter: { write: jest.fn() },
+        logWriter,
         recordIngestResult: jest.fn(async () => undefined),
         pendingIngestRecordRepository: {
           load: jest.fn(async () => []),
@@ -201,18 +203,27 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
         sleep: jest.fn(async () => undefined),
       });
 
-      await serveInboundMessageIngest(
-        {
-          configFilePath: writeConfig(),
-          projectCode: 'placeholder',
-          dryRun: true,
-        },
-        { runCommand: jest.fn(), spawnInteractive: jest.fn() },
-        factory,
-      );
+      await expect(
+        serveInboundMessageIngest(
+          {
+            configFilePath: writeConfig(),
+            projectCode: 'placeholder',
+            dryRun: true,
+          },
+          { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+          factory,
+        ),
+      ).resolves.toBeUndefined();
 
       expect(chatClient.spaces.get).toHaveBeenCalledTimes(1);
       expect(triage).toHaveBeenCalledTimes(1);
+      expect(recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/placeholder/threads/thread',
+        answeredAtIso: '2026-12-20T00:00:00Z',
+      });
+      expect(logWriter.write).toHaveBeenCalledWith(
+        expect.stringContaining(String(status)),
+      );
     },
   );
 });

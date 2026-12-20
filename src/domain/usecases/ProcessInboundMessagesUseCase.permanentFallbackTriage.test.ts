@@ -144,7 +144,34 @@ describe('ProcessInboundMessagesUseCase chat lookup failure handling', () => {
     },
   );
 
-  it.each([401, 403, 408, 429, 500])(
+  it.each([401, 403])(
+    'records a thread answer, marks the message processed, logs HTTP %s, and still runs triage when authentication lookup fails',
+    async (status) => {
+      const h = createHarness(new ChatLookupError(status, true));
+      const result = await h.execute();
+
+      expect(h.recorded).toEqual([
+        {
+          threadKey: 'spaces/placeholder/threads/placeholder',
+          answeredAtIso: '2026-12-18T10:00:00Z',
+        },
+      ]);
+      expect(
+        h.processed.has(`chat:spaces/placeholder/messages/${status}`),
+      ).toBe(true);
+      expect(h.logged.join('\n')).toEqual(
+        expect.stringContaining(String(status)),
+      );
+      expect(h.triage).toHaveBeenCalledTimes(1);
+      expect(result.outcomes).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ outcome: 'failed' }),
+        ]),
+      );
+    },
+  );
+
+  it.each([408, 429, 500])(
     'leaves the message retryable for HTTP %s',
     async (status) => {
       const h = createHarness(new ChatLookupError(status, true));
