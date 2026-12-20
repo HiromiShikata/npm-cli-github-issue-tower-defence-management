@@ -93,6 +93,73 @@ describe('runScheduleInboundInterimReply', () => {
   });
 
   it.each([
+    [
+      'both channel and messageId are given',
+      { channel: 'gmail', messageId: 'm-1' },
+      { channel: 'gmail', messageId: 'm-1' },
+    ],
+    ['neither channel nor messageId is given', {}, undefined],
+  ])(
+    'stores the expected message source when %s',
+    async (_label, overrides, expectedMessageSource) => {
+      await runScheduleInboundInterimReply(
+        options(fixture.configFilePath, overrides),
+      );
+      const reservation = JSON.parse(
+        fs.readFileSync(pendingFile(), 'utf8'),
+      ).pending[0];
+
+      if (expectedMessageSource === undefined) {
+        expect(reservation).not.toHaveProperty('messageSource');
+      } else {
+        expect(reservation.messageSource).toEqual(expectedMessageSource);
+      }
+    },
+  );
+
+  it.each(['gmail', 'chat', 'slack'])(
+    'accepts the valid channel %s with a messageId',
+    async (channel) => {
+      await expect(
+        runScheduleInboundInterimReply(
+          options(fixture.configFilePath, {
+            channel,
+            messageId: 'm-1',
+          }),
+        ),
+      ).resolves.toMatchObject({ written: true });
+    },
+  );
+
+  it.each([
+    [
+      'only channel is given',
+      { channel: 'gmail' },
+      '--messageId is required when --channel is given',
+    ],
+    [
+      'only messageId is given',
+      { messageId: 'm-1' },
+      '--channel is required when --messageId is given',
+    ],
+    [
+      'an invalid channel is given with messageId',
+      { channel: 'email', messageId: 'm-1' },
+      '--channel must be one of gmail, chat, slack',
+    ],
+  ])(
+    'rejects when %s',
+    async (_label, overrides, expectedMessage) => {
+      await expect(
+        runScheduleInboundInterimReply(
+          options(fixture.configFilePath, overrides),
+        ),
+      ).rejects.toThrow(expectedMessage);
+      expect(fs.existsSync(pendingFile())).toBe(false);
+    },
+  );
+
+  it.each([
     ['an invalid dueAtIso', { dueAtIso: '2026-02-30T00:00:00Z' }, 'dueAtIso'],
     [
       'an invalid issue URL',
