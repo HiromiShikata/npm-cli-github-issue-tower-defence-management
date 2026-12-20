@@ -12,7 +12,10 @@ import {
 } from '../services/inboundMessage/inboundInterimReply';
 import { isThreadAnsweredAfter } from '../services/inboundMessage/inboundThreadAnswer';
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
-import type { InboundChatSpaceRepository } from './adapter-interfaces/InboundChatSpaceRepository';
+import {
+  InboundChatSpaceLookupError,
+  type InboundChatSpaceRepository,
+} from './adapter-interfaces/InboundChatSpaceRepository';
 import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
 export type RunInboundInterimReplyTimerResult = {
@@ -41,6 +44,15 @@ const spaceNameOfThreadKey = (threadKey: string): string | null =>
     ? threadKey.slice('directMessageSpace:'.length)
     : spaceNameOfThreadName(threadKey);
 
+const isPermanentChatSpaceLookupError = (
+  error: unknown,
+): error is InboundChatSpaceLookupError =>
+  error instanceof Error &&
+  'retryable' in error &&
+  error.retryable === false &&
+  'status' in error &&
+  (typeof error.status === 'number' || error.status === null);
+
 export class RunInboundInterimReplyTimerUseCase {
   constructor(
     private readonly dependencies: {
@@ -50,6 +62,7 @@ export class RunInboundInterimReplyTimerUseCase {
       taskRepository: Pick<InboundTaskRepository, 'commentOnTask'>;
       dueCommentTemplate: string | null;
       chatSpaceRepository?: InboundChatSpaceRepository;
+      errorSink?: (error: unknown) => void;
     },
   ) {}
 
@@ -67,7 +80,18 @@ export class RunInboundInterimReplyTimerUseCase {
     if (!answeredLaterInSpace) return false;
     const repository = this.dependencies.chatSpaceRepository;
     if (repository === undefined) return false;
-    return repository.isDirectMessageSpace(spaceName);
+    try {
+      return await repository.isDirectMessageSpace(spaceName);
+    } catch (error) {
+      if (!isPermanentChatSpaceLookupError(error)) throw error;
+      this.dependencies.errorSink?.(
+        new Error(
+          `Chat space lookup failed for ${error.spaceName} with status ${error.status}`,
+          { cause: error },
+        ),
+      );
+      return false;
+    }
   }
 
   async execute(input: {

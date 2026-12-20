@@ -266,10 +266,6 @@ export class ProcessInboundMessagesUseCase {
               if (threadAnswer !== null)
                 await threadAnswerRepository.recordAnswer(threadAnswer);
               await state.markProcessed([messageKey]);
-              outcomes.push({
-                messageKey,
-                outcome: 'recordedWithoutDestination',
-              });
             } catch (recordError) {
               outcomes.push({
                 messageKey,
@@ -277,14 +273,14 @@ export class ProcessInboundMessagesUseCase {
                 reason: errorReasonOf(recordError),
               });
             }
+          } else {
+            outcomes.push({
+              messageKey,
+              outcome: 'failed',
+              reason: errorReasonOf(error),
+            });
             continue;
           }
-          outcomes.push({
-            messageKey,
-            outcome: 'failed',
-            reason: errorReasonOf(error),
-          });
-          continue;
         }
       }
       if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
@@ -473,38 +469,58 @@ export class ProcessInboundMessagesUseCase {
       return;
     }
     if (unjudgedMessageIds.length > 0) {
-      const unjudgedItems = aiItems.filter((item) =>
-        unjudgedMessageIds.includes(item.message.messageId),
-      );
-      try {
-        const retryRun = await this.dependencies.triageRepository.runTriage({
-          model: input.triageModel,
-          prompt: buildInboundTriagePrompt({
-            criteriaText: input.criteriaText,
-            items: unjudgedItems,
-            strict: true,
-          }),
-        });
-        triageUsages.push({
-          inputTokens: retryRun.inputTokens,
-          outputTokens: retryRun.outputTokens,
-        });
-        const retryResult = parseInboundTriageOutput(
-          retryRun.rawText,
-          unjudgedItems,
-        );
-        judgements = [...judgements, ...retryResult.judgements];
-        unjudgedMessageIds = retryResult.unjudgedMessageIds;
-      } catch (error) {
-        const reason = errorReasonOf(error);
-        for (const item of unjudgedItems) {
+      const unjudgedItems: InboundTriageBatchItem[] = [];
+      for (const item of aiItems) {
+        if (
+          unjudgedMessageIds.includes(item.message.messageId) &&
+          !(await state.isProcessed(inboundMessageKeyOf(item.message)))
+        )
+          unjudgedItems.push(item);
+      }
+      if (unjudgedItems.length === 0) {
+        for (const item of aiItems) {
+          if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
           await this.settleWithoutJudgement(
             item,
-            { outcome: 'failed', reason },
+            {
+              outcome: 'unjudged',
+              reason: 'triage returned no judgement for this message',
+            },
             outcomes,
           );
         }
         unjudgedMessageIds = [];
+      } else {
+        try {
+          const retryRun = await this.dependencies.triageRepository.runTriage({
+            model: input.triageModel,
+            prompt: buildInboundTriagePrompt({
+              criteriaText: input.criteriaText,
+              items: unjudgedItems,
+              strict: true,
+            }),
+          });
+          triageUsages.push({
+            inputTokens: retryRun.inputTokens,
+            outputTokens: retryRun.outputTokens,
+          });
+          const retryResult = parseInboundTriageOutput(
+            retryRun.rawText,
+            unjudgedItems,
+          );
+          judgements = [...judgements, ...retryResult.judgements];
+          unjudgedMessageIds = retryResult.unjudgedMessageIds;
+        } catch (error) {
+          const reason = errorReasonOf(error);
+          for (const item of unjudgedItems) {
+            await this.settleWithoutJudgement(
+              item,
+              { outcome: 'failed', reason },
+              outcomes,
+            );
+          }
+          unjudgedMessageIds = [];
+        }
       }
     }
     const messageById = new Map(

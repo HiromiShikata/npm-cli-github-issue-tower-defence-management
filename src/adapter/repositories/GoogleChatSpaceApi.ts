@@ -21,7 +21,12 @@ const statusOf = (error: unknown): number | null => {
 };
 
 const retryableOf = (status: number | null): boolean =>
-  status === null || status === 429 || status >= 500;
+  status === null ||
+  status === 401 ||
+  status === 403 ||
+  status === 408 ||
+  status === 429 ||
+  status >= 500;
 
 export class GoogleChatSpaceApi implements InboundChatSpaceRepository {
   private readonly directMessageByName = new Map<string, boolean>();

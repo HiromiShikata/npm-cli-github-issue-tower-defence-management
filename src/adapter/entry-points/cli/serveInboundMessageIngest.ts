@@ -336,6 +336,10 @@ export const serveInboundMessageIngest = async (
     ...(adapters.ownerReplyTask === undefined
       ? {}
       : { ownerReplyTask: adapters.ownerReplyTask }),
+    errorSink: (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      adapters.logWriter.write(`inbound ingest failed: ${message}`);
+    },
   });
   const processMessages = {
     execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
