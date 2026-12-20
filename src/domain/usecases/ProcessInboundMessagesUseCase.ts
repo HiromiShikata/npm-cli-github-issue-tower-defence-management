@@ -161,19 +161,26 @@ export class ProcessInboundMessagesUseCase {
             retrySentRecordResult.failures.length === 0
           )
             await state.markProcessed([messageKey]);
-          else if (retrySentRecordResult.rateLimited)
-            outcomes.push({
+          else {
+            await this.markSentRecordFailureMarkers(
               messageKey,
-              outcome: 'searchRateLimited',
-              reason: retrySentRecordResult.reason,
-              resetAtEpochSeconds: retrySentRecordResult.resetAtEpochSeconds,
-            });
-          else
-            outcomes.push({
-              messageKey,
-              outcome: 'failed',
-              reason: retrySentRecordResult.failures.join('\n'),
-            });
+              new Set(),
+              retrySentRecordResult.succeededIssueUrls,
+            );
+            if (retrySentRecordResult.rateLimited)
+              outcomes.push({
+                messageKey,
+                outcome: 'searchRateLimited',
+                reason: retrySentRecordResult.reason,
+                resetAtEpochSeconds: retrySentRecordResult.resetAtEpochSeconds,
+              });
+            else
+              outcomes.push({
+                messageKey,
+                outcome: 'failed',
+                reason: retrySentRecordResult.failures.join('\n'),
+              });
+          }
         } catch (error) {
           this.pushFailureOutcome(outcomes, messageKey, error);
         }
@@ -457,12 +464,7 @@ export class ProcessInboundMessagesUseCase {
             commentedIssueUrls,
             sentRecordResult.succeededIssueUrls,
           );
-          const bodyOutcomes =
-            sentRecordResult.outcomes.length === 0 &&
-            (sentRecordTasksByMessageKey.get(messageKey)?.length ?? 0) > 1
-              ? []
-              : [{ messageKey, ...body }];
-          outcomes.push(...bodyOutcomes, ...sentRecordResult.outcomes, {
+          outcomes.push({ messageKey, ...body }, ...sentRecordResult.outcomes, {
             messageKey,
             outcome: 'searchRateLimited',
             reason: sentRecordResult.reason,
@@ -582,8 +584,10 @@ export class ProcessInboundMessagesUseCase {
         await this.isRetryMarkerProcessed(
           `inbound-sent-record:${messageKey}:${task.issueUrl}`,
         )
-      )
+      ) {
+        succeededIssueUrls.push(task.issueUrl);
         continue;
+      }
       try {
         await this.dependencies.taskRepository.commentOnTask(
           task.issueUrl,

@@ -13,7 +13,12 @@ export class DeferredInboundProcessedStateRepository implements InboundProcessed
   }
 
   async markProcessed(messageKeys: string[]): Promise<void> {
+    const durableKeys = messageKeys.filter((messageKey) =>
+      messageKey.startsWith('inbound-'),
+    );
+    if (durableKeys.length > 0) await this.real.markProcessed(durableKeys);
     for (const messageKey of messageKeys) {
+      if (messageKey.startsWith('inbound-')) continue;
       if (!this.bufferedKeys.includes(messageKey))
         this.bufferedKeys.push(messageKey);
     }
