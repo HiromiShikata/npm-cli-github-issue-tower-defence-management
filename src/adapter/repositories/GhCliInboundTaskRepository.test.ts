@@ -885,16 +885,11 @@ describe('GhCliInboundTaskRepository', () => {
           sentAtIso: '2026-12-20T00:00:00Z',
         },
       ]);
-      actualIssueUrlsByCase[testCase.name] = tasks.map(
-        (task) => task.issueUrl,
-      );
+      actualIssueUrlsByCase[testCase.name] = tasks.map((task) => task.issueUrl);
     }
     expect(actualIssueUrlsByCase).toEqual(
       Object.fromEntries(
-        cases.map((testCase) => [
-          testCase.name,
-          testCase.expectedIssueUrls,
-        ]),
+        cases.map((testCase) => [testCase.name, testCase.expectedIssueUrls]),
       ),
     );
   });
