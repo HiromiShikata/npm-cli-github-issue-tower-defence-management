@@ -33,7 +33,7 @@ const storedApiPaths = (page: Page, resourceUrl: string): Promise<string[]> =>
 
 test('opening an issue with a related open pull request offline shows the related pull request from the local copy and no load error', async ({
   page,
-}) => {
+}, testInfo) => {
   const harness: ConsoleE2eHarness = await startConsoleE2eHarness();
   try {
     await page.goto(harness.appRootUrl);
@@ -58,7 +58,9 @@ test('opening an issue with a related open pull request offline shows the relate
       page.getByText('Failed to load related pull requests'),
     ).toHaveCount(0);
     await page.screenshot({
-      path: process.env.CONSOLE_E2E_SCREENSHOT_PATH ?? 'offline-issue.png',
+      path:
+        process.env.CONSOLE_E2E_SCREENSHOT_PATH ??
+        testInfo.outputPath('offline-issue.png'),
     });
   } finally {
     await page.context().setOffline(false);
