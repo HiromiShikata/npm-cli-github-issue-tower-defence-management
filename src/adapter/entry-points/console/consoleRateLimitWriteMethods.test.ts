@@ -24,14 +24,22 @@ const inMemoryQueue = (): RateLimitWriteQueue => {
 
 describe('console rate-limit write method lists', () => {
   it('contains exactly the methods that must never be queued', () => {
-    expect(CONSOLE_NEVER_QUEUED_WRITE_METHODS).toEqual([
+    expect(CONSOLE_NEVER_QUEUED_WRITE_METHODS).toEqual([]);
+  });
+
+  it('queues the six console writes that can be retried after the owner-token reset', () => {
+    const methods = [
       'approvePullRequest',
       'mergePullRequest',
       'requestChangesWithInlineComment',
       'closePullRequest',
       'updateBranch',
       'deleteAllCommentsByUrl',
-    ]);
+    ];
+    for (const methodName of methods) {
+      expect(CONSOLE_RATE_LIMIT_WRITE_METHODS).toContain(methodName);
+      expect(CONSOLE_NEVER_QUEUED_WRITE_METHODS).not.toContain(methodName);
+    }
   });
 
   it('excludes never-queued methods and keeps the supported repository writes', () => {
@@ -59,26 +67,46 @@ describe('console rate-limit write method lists', () => {
   });
 });
 
-describe('never-queued console writes', () => {
-  it('does not queue any never-queued method', async () => {
-    for (const methodName of CONSOLE_NEVER_QUEUED_WRITE_METHODS) {
-      const queue = inMemoryQueue();
-      const error = new GitHubRateLimitError('exhausted', null);
-      const target = {
-        [methodName]: jest.fn().mockRejectedValue(error),
-      };
-      const wrapped = wrapWithRateLimitWriteQueue({
-        target,
-        methodNames: CONSOLE_NEVER_QUEUED_WRITE_METHODS,
-        tokenKey: 'https://github.com/acme/portal/issues/1',
-        queue,
-        now: () => new Date('2026-10-25T00:00:00.000Z'),
-        log: () => undefined,
-      });
+describe('retryable console writes', () => {
+  it.each([
+    'approvePullRequest',
+    'mergePullRequest',
+    'requestChangesWithInlineComment',
+    'closePullRequest',
+    'updateBranch',
+    'deleteAllCommentsByUrl',
+  ])('queues and resends a rate-limited %s call', async (methodName) => {
+    const queue = inMemoryQueue();
+    const error = new GitHubRateLimitError(
+      'exhausted',
+      '2026-10-25T01:00:00.000Z',
+    );
+    const target = {
+      [methodName]: jest.fn().mockRejectedValue(error),
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      tokenKey: 'https://github.com/acme/portal/issues/1',
+      queue,
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+    });
 
-      await expect(wrapped[methodName]()).rejects.toBe(error);
-      expect(queue.list()).toEqual([]);
-    }
+    await expect(wrapped[methodName]('first')).resolves.toEqual(
+      expect.objectContaining({ ok: true, queued: true }),
+    );
+    const resendTarget = {
+      [methodName]: jest.fn().mockResolvedValue(undefined),
+    };
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => resendTarget,
+      now: () => new Date('2026-10-25T01:00:00.000Z'),
+      log: () => undefined,
+    });
+    expect(resendTarget[methodName]).toHaveBeenCalledWith('first');
+    expect(queue.list()).toEqual([]);
   });
 });
 

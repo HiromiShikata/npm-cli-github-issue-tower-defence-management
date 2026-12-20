@@ -58,6 +58,13 @@ type FakeRepositoryOptions = {
   comments?: { id: number; author: string; body: string; createdAt: Date }[];
   issueReadError?: Error;
   commentReadError?: Error;
+  pullRequestReviewComments?: {
+    path: string;
+    line: number;
+    side: 'LEFT' | 'RIGHT';
+    body: string;
+    createdAt: Date;
+  }[];
 };
 
 const fakeRepository = ({
@@ -66,6 +73,7 @@ const fakeRepository = ({
   comments = [],
   issueReadError,
   commentReadError,
+  pullRequestReviewComments = [],
 }: FakeRepositoryOptions): IssueRepository =>
   (() => {
     const repository = mock<IssueRepository>();
@@ -78,6 +86,15 @@ const fakeRepository = ({
       if (commentReadError) throw commentReadError;
       return comments;
     });
+    (
+      repository as IssueRepository & {
+        listPullRequestReviewComments: (
+          pullRequestUrl: string,
+        ) => Promise<FakeRepositoryOptions['pullRequestReviewComments']>;
+      }
+    ).listPullRequestReviewComments = jest
+      .fn()
+      .mockResolvedValue(pullRequestReviewComments);
     return repository;
   })();
 
@@ -131,16 +148,73 @@ describe('confirmAcceptedConsoleCreate', () => {
 
   test.each([
     {
+      name: 'matching review comment created at or after the attempt',
+      comments: [
+        {
+          path: 'src/a.ts',
+          line: 7,
+          side: 'RIGHT' as const,
+          body: COMMENT_BODY,
+          createdAt: new Date('2026-12-20T15:00:01Z'),
+        },
+      ],
+      expected: true,
+    },
+    {
+      name: 'review comment body mismatch',
+      comments: [
+        {
+          path: 'src/a.ts',
+          line: 7,
+          side: 'RIGHT' as const,
+          body: 'different body',
+          createdAt: new Date('2026-12-20T15:00:01Z'),
+        },
+      ],
+      expected: false,
+    },
+    {
+      name: 'matching review comment created before the attempt',
+      comments: [
+        {
+          path: 'src/a.ts',
+          line: 7,
+          side: 'RIGHT' as const,
+          body: COMMENT_BODY,
+          createdAt: new Date('2026-12-20T14:59:59Z'),
+        },
+      ],
+      expected: false,
+    },
+  ])(
+    'createPullRequestReviewComment returns $expected for $name',
+    async ({ comments, expected }) => {
+      const repository = fakeRepository({
+        pullRequestReviewComments: comments,
+      });
+      await expect(
+        confirmAcceptedConsoleCreate(
+          queuedWrite('createPullRequestReviewComment', [
+            ISSUE_URL,
+            'src/a.ts',
+            7,
+            'RIGHT',
+            COMMENT_BODY,
+          ]),
+          resolveRepository(repository),
+        ),
+      ).resolves.toBe(expected);
+    },
+  );
+
+  test.each([
+    {
       name: 'createComment',
       args: [{ url: ISSUE_URL }, COMMENT_BODY],
     },
     {
       name: 'createCommentByUrl',
       args: [ISSUE_URL, COMMENT_BODY],
-    },
-    {
-      name: 'createPullRequestReviewComment',
-      args: [ISSUE_URL, null, null, null, COMMENT_BODY],
     },
   ])(
     '$name returns true for an identical comment created at or after the attempt',
