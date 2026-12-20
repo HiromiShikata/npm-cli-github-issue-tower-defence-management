@@ -1,8 +1,5 @@
-import { gmailMessageToInboundMessage as toInboundMessageForMailbox } from './inboundGmailMessage';
+import { gmailMessageToInboundMessage } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
-
-const gmailMessageToInboundMessage = (message: GmailMessageResource) =>
-  toInboundMessageForMailbox(message, 'mailbox@example.com');
 
 describe('gmailMessageToInboundMessage', () => {
   const sentByMailboxCases = [
@@ -14,8 +11,8 @@ describe('gmailMessageToInboundMessage', () => {
       expected: false,
     },
     {
-      name: 'classifies a mailbox sender without a group header as mailbox-sent',
-      from: 'MAILBOX@EXAMPLE.COM',
+      name: 'classifies a non-mailbox sender without a group header as mailbox-sent',
+      from: 'alias@example.com',
       labels: ['SENT'],
       headers: [],
       expected: true,
@@ -35,9 +32,9 @@ describe('gmailMessageToInboundMessage', () => {
       expected: false,
     },
     {
-      name: 'does not classify a sent alias as mailbox-sent',
-      from: 'alias@example.com',
-      labels: ['SENT'],
+      name: 'does not classify a non-sent message without a group header as mailbox-sent',
+      from: 'sender@example.com',
+      labels: [],
       headers: [],
       expected: false,
     },
@@ -51,16 +48,13 @@ describe('gmailMessageToInboundMessage', () => {
   it.each(sentByMailboxCases)(
     '$name',
     ({ from, labels, headers, expected }) => {
-      const result = toInboundMessageForMailbox(
-        {
-          id: 'classification',
-          threadId: 'thread-classification',
-          internalDate: '1734048000000',
-          labelIds: labels,
-          payload: { headers: [{ name: 'From', value: from }, ...headers] },
-        },
-        ' mailbox@example.com ',
-      );
+      const result = gmailMessageToInboundMessage({
+        id: 'classification',
+        threadId: 'thread-classification',
+        internalDate: '1734048000000',
+        labelIds: labels,
+        payload: { headers: [{ name: 'From', value: from }, ...headers] },
+      });
       expect(result.isSentByMailbox).toBe(expected);
     },
   );
@@ -103,7 +97,7 @@ describe('gmailMessageToInboundMessage', () => {
         internalDate: '1734048000000',
         labelIds: ['SENT'],
         payload: {
-          headers: [{ name: 'From', value: 'mailbox@example.com' }],
+          headers: [{ name: 'From', value: 'sender@example.com' }],
           mimeType: 'text/html',
           body: {
             data: Buffer.from('<p>html <b>body</b></p>').toString('base64url'),
@@ -114,7 +108,7 @@ describe('gmailMessageToInboundMessage', () => {
         messageId: 'm2',
         channel: 'gmail',
         conversationId: 't2',
-        senderAddress: 'mailbox@example.com',
+        senderAddress: 'sender@example.com',
         senderDisplayName: null,
         sentAtIso: '2024-12-13T00:00:00.000Z',
         subject: '',
