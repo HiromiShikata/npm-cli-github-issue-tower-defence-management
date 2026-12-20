@@ -5,6 +5,7 @@ import type {
   RelatedPullRequest,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import {
+  emptyRelatedPullRequestProbeState,
   newRelatedPullRequestUrlsToWarm,
   warmConsoleRelatedOpenPullRequests,
 } from './warmConsoleRelatedOpenPullRequests';
@@ -91,131 +92,266 @@ describe('warmConsoleRelatedOpenPullRequests', () => {
     );
   });
 
-  it('looks up only changed open tasks and carries unchanged related PR URLs forward', async () => {
-    const taskUrl = 'https://github.com/o/r/issues/1';
-    const changedUrl = 'https://github.com/o/r/issues/2';
-    const closedUrl = 'https://github.com/o/r/issues/3';
-    const pullRequestUrl = 'https://github.com/o/r/pull/9';
-    const repository = mock<IssueRepository>();
-    repository.findRelatedOpenPRs.mockImplementation(async (url) => [
-      relatedPullRequest(`${url}/pull/changed`),
-    ]);
+  const timelineProbe = (etag: string) => ({
+    etag,
+    lastPage: 1,
+    lastPageEtag: etag,
+    lastPageItemCount: 2,
+  });
+  const pullRequestProbe = (state = 'open', headSha = 'abc') => ({
+    pullsEtag: '"pulls"',
+    state,
+    headSha,
+    checksEtag: '"checks"',
+    statusEtag: '"status"',
+  });
+  const warm = (
+    repository: ReturnType<typeof mock<IssueRepository>>,
+    input: Partial<Parameters<typeof warmConsoleRelatedOpenPullRequests>[0]> & {
+      issues: WarmIssue[];
+    },
+    reportFailure: jest.Mock<void, [string]> = jest.fn<void, [string]>(),
+  ) =>
+    warmConsoleRelatedOpenPullRequests({
+      repository,
+      previousBuild: {},
+      previousProbeState: emptyRelatedPullRequestProbeState(),
+      reportFailure,
+      ...input,
+    });
 
-    const result = await warmConsoleRelatedOpenPullRequests(
-      [
-        task(taskUrl, 'unchanged'),
-        task(changedUrl, 'changed'),
-        task(closedUrl, 'closed', { isPr: false, isClosed: true }),
-      ],
+  it('keeps one failing task from aborting the run and reports it with its URL and error', async () => {
+    const failingUrl = 'https://github.com/o/r/issues/1';
+    const healthyUrl = 'https://github.com/o/r/issues/2';
+    const previousUrl = 'https://github.com/o/r/pull/7';
+    const repository = mock<IssueRepository>();
+    repository.probeIssueTimeline.mockResolvedValue({
+      changed: true,
+      probe: timelineProbe('"new"'),
+    });
+    repository.probePullRequest.mockResolvedValue({
+      changed: false,
+      probe: pullRequestProbe(),
+    });
+    repository.findRelatedOpenPRs.mockImplementation(async (url) => {
+      if (url === failingUrl) throw new Error('GraphQL 502');
+      return [relatedPullRequest('https://github.com/o/r/pull/9')];
+    });
+    const reportFailure = jest.fn<void, [string]>();
+
+    const result = await warm(
       repository,
       {
+        issues: [task(failingUrl, 'a'), task(healthyUrl, 'b')],
+        previousBuild: {
+          [failingUrl]: {
+            body: 'old',
+            relatedOpenPullRequestUrls: [previousUrl],
+          },
+        },
+      },
+      reportFailure,
+    );
+
+    expect(result.relatedOpenPullRequestUrlsByIssueUrl).toEqual({
+      [failingUrl]: [previousUrl],
+      [healthyUrl]: ['https://github.com/o/r/pull/9'],
+    });
+    expect(result.lookupFailureCount).toBe(1);
+    expect(reportFailure).toHaveBeenCalledTimes(1);
+    expect(reportFailure.mock.calls[0][0]).toContain(failingUrl);
+    expect(reportFailure.mock.calls[0][0]).toContain('GraphQL 502');
+    expect(Object.keys(result.probeState.timelineByIssueUrl)).toEqual([
+      healthyUrl,
+    ]);
+  });
+
+  it('does not look up a task whose timeline probe reports no change', async () => {
+    const taskUrl = 'https://github.com/o/r/issues/1';
+    const pullRequestUrl = 'https://github.com/o/r/pull/9';
+    const repository = mock<IssueRepository>();
+    repository.probeIssueTimeline.mockResolvedValue({
+      changed: false,
+      probe: timelineProbe('"same"'),
+    });
+    repository.probePullRequest.mockResolvedValue({
+      changed: false,
+      probe: pullRequestProbe(),
+    });
+
+    const result = await warm(repository, {
+      issues: [task(taskUrl, 'same')],
+      previousBuild: {
         [taskUrl]: {
-          body: 'unchanged',
+          body: 'same',
           relatedOpenPullRequestUrls: [pullRequestUrl],
         },
-        [changedUrl]: { body: 'old', relatedOpenPullRequestUrls: [] },
-        [closedUrl]: { body: 'old', relatedOpenPullRequestUrls: [] },
       },
+      previousProbeState: {
+        timelineByIssueUrl: { [taskUrl]: timelineProbe('"same"') },
+        pullRequestByUrl: { [pullRequestUrl]: pullRequestProbe() },
+      },
+    });
+
+    expect(repository.findRelatedOpenPRs).not.toHaveBeenCalled();
+    expect(result.relatedOpenPullRequestUrlsByIssueUrl).toEqual({
+      [taskUrl]: [pullRequestUrl],
+    });
+    expect(result.changedPullRequestUrls).toEqual([]);
+  });
+
+  it('refreshes an unchanged-body task whose timeline probe reports a new cross-reference, bypassing the lookup cache', async () => {
+    const taskUrl = 'https://github.com/o/r/issues/1';
+    const repository = mock<IssueRepository>();
+    repository.probeIssueTimeline.mockResolvedValue({
+      changed: true,
+      probe: timelineProbe('"new"'),
+    });
+    repository.findRelatedOpenPRs.mockResolvedValue([
+      relatedPullRequest('https://github.com/o/r/pull/10'),
+    ]);
+
+    const result = await warm(repository, {
+      issues: [task(taskUrl, 'same')],
+      previousBuild: {
+        [taskUrl]: { body: 'same', relatedOpenPullRequestUrls: [] },
+      },
+      previousProbeState: {
+        timelineByIssueUrl: { [taskUrl]: timelineProbe('"old"') },
+        pullRequestByUrl: {},
+      },
+    });
+
+    expect(repository.findRelatedOpenPRs).toHaveBeenCalledWith(taskUrl, {
+      bypassCache: true,
+    });
+    expect(result.relatedOpenPullRequestUrlsByIssueUrl).toEqual({
+      [taskUrl]: ['https://github.com/o/r/pull/10'],
+    });
+    expect(result.probeState.timelineByIssueUrl[taskUrl]).toEqual(
+      timelineProbe('"new"'),
+    );
+  });
+
+  it('looks up a task again when a known related pull request is merged, and drops it', async () => {
+    const taskUrl = 'https://github.com/o/r/issues/1';
+    const pullRequestUrl = 'https://github.com/o/r/pull/9';
+    const repository = mock<IssueRepository>();
+    repository.probeIssueTimeline.mockResolvedValue({
+      changed: false,
+      probe: timelineProbe('"same"'),
+    });
+    repository.probePullRequest.mockResolvedValue({
+      changed: true,
+      probe: pullRequestProbe('closed'),
+    });
+    repository.findRelatedOpenPRs.mockResolvedValue([]);
+
+    const result = await warm(repository, {
+      issues: [task(taskUrl, 'same')],
+      previousBuild: {
+        [taskUrl]: {
+          body: 'same',
+          relatedOpenPullRequestUrls: [pullRequestUrl],
+        },
+      },
+      previousProbeState: {
+        timelineByIssueUrl: { [taskUrl]: timelineProbe('"same"') },
+        pullRequestByUrl: { [pullRequestUrl]: pullRequestProbe() },
+      },
+    });
+
+    expect(repository.findRelatedOpenPRs).toHaveBeenCalledTimes(1);
+    expect(result.relatedOpenPullRequestUrlsByIssueUrl).toEqual({
+      [taskUrl]: [],
+    });
+    expect(result.changedPullRequestUrls).toEqual([]);
+  });
+
+  it('reports a changed related pull request that stays listed, so its files, commits and checks are fetched again', async () => {
+    const taskUrl = 'https://github.com/o/r/issues/1';
+    const pullRequestUrl = 'https://github.com/o/r/pull/9';
+    const repository = mock<IssueRepository>();
+    repository.probeIssueTimeline.mockResolvedValue({
+      changed: false,
+      probe: timelineProbe('"same"'),
+    });
+    repository.probePullRequest.mockResolvedValue({
+      changed: true,
+      probe: pullRequestProbe('open', 'def'),
+    });
+    repository.findRelatedOpenPRs.mockResolvedValue([
+      relatedPullRequest(pullRequestUrl),
+    ]);
+
+    const result = await warm(repository, {
+      issues: [task(taskUrl, 'same')],
+      previousBuild: {
+        [taskUrl]: {
+          body: 'same',
+          relatedOpenPullRequestUrls: [pullRequestUrl],
+        },
+      },
+      previousProbeState: {
+        timelineByIssueUrl: { [taskUrl]: timelineProbe('"same"') },
+        pullRequestByUrl: { [pullRequestUrl]: pullRequestProbe() },
+      },
+    });
+
+    expect(result.changedPullRequestUrls).toEqual([pullRequestUrl]);
+  });
+
+  it('treats a failing probe as a change so the lookup still runs', async () => {
+    const taskUrl = 'https://github.com/o/r/issues/1';
+    const repository = mock<IssueRepository>();
+    repository.probeIssueTimeline.mockRejectedValue(new Error('network'));
+    repository.findRelatedOpenPRs.mockResolvedValue([
+      relatedPullRequest('https://github.com/o/r/pull/11'),
+    ]);
+    const reportFailure = jest.fn<void, [string]>();
+
+    const result = await warm(
+      repository,
+      {
+        issues: [task(taskUrl, 'same')],
+        previousBuild: {
+          [taskUrl]: { body: 'same', relatedOpenPullRequestUrls: [] },
+        },
+        previousProbeState: {
+          timelineByIssueUrl: { [taskUrl]: timelineProbe('"old"') },
+          pullRequestByUrl: {},
+        },
+      },
+      reportFailure,
     );
 
     expect(repository.findRelatedOpenPRs).toHaveBeenCalledTimes(1);
-    expect(repository.findRelatedOpenPRs).toHaveBeenCalledWith(changedUrl);
-    expect(result).toEqual({
-      [taskUrl]: [pullRequestUrl],
-      [changedUrl]: [`${changedUrl}/pull/changed`],
+    expect(result.relatedOpenPullRequestUrlsByIssueUrl).toEqual({
+      [taskUrl]: ['https://github.com/o/r/pull/11'],
     });
+    expect(reportFailure).toHaveBeenCalledWith(
+      expect.stringContaining(taskUrl),
+    );
   });
 
-  it('looks up every open non-PR task on the first build and never looks up PR items', async () => {
-    const firstTaskUrl = 'https://github.com/o/r/issues/11';
-    const secondTaskUrl = 'https://github.com/o/r/issues/12';
-    const pullRequestUrl = 'https://github.com/o/r/pull/13';
+  it('stores no probe for a task whose lookup failed, so the next build looks it up again', async () => {
+    const taskUrl = 'https://github.com/o/r/issues/1';
     const repository = mock<IssueRepository>();
-    repository.findRelatedOpenPRs.mockImplementation(async (url) => [
-      relatedPullRequest(`${url}/related`),
-    ]);
-
-    const result = await warmConsoleRelatedOpenPullRequests(
-      [
-        task(firstTaskUrl, 'one'),
-        task(secondTaskUrl, 'two'),
-        task(pullRequestUrl, 'PR', { isPr: true, isClosed: false }),
-      ],
-      repository,
-    );
-
-    expect(repository.findRelatedOpenPRs).toHaveBeenCalledTimes(2);
-    expect(repository.findRelatedOpenPRs).toHaveBeenNthCalledWith(
-      1,
-      firstTaskUrl,
-    );
-    expect(repository.findRelatedOpenPRs).toHaveBeenNthCalledWith(
-      2,
-      secondTaskUrl,
-    );
-    expect(result).toEqual({
-      [firstTaskUrl]: [`${firstTaskUrl}/related`],
-      [secondTaskUrl]: [`${secondTaskUrl}/related`],
+    repository.probeIssueTimeline.mockResolvedValue({
+      changed: true,
+      probe: timelineProbe('"new"'),
     });
-  });
+    repository.findRelatedOpenPRs.mockRejectedValue(new Error('timeout'));
 
-  it('looks up remaining changed tasks and rejects with every lookup failure', async () => {
-    const firstTaskUrl = 'https://github.com/o/r/issues/21';
-    const secondTaskUrl = 'https://github.com/o/r/issues/22';
-    const firstError = new Error('first lookup failed');
-    const secondError = new Error('second lookup failed');
-    const repository = mock<IssueRepository>();
-    repository.findRelatedOpenPRs
-      .mockRejectedValueOnce(firstError)
-      .mockRejectedValueOnce(secondError);
+    const result = await warm(repository, {
+      issues: [task(taskUrl, 'same')],
+      previousBuild: {},
+    });
 
-    const lookup = warmConsoleRelatedOpenPullRequests(
-      [task(firstTaskUrl, 'one'), task(secondTaskUrl, 'two')],
-      repository,
-    );
-
-    await expect(lookup).rejects.toThrow(
-      new RegExp(`${firstTaskUrl}|${secondTaskUrl}`),
-    );
-    expect(repository.findRelatedOpenPRs).toHaveBeenCalledTimes(2);
-    expect(repository.findRelatedOpenPRs).toHaveBeenNthCalledWith(
-      1,
-      firstTaskUrl,
-    );
-    expect(repository.findRelatedOpenPRs).toHaveBeenNthCalledWith(
-      2,
-      secondTaskUrl,
-    );
-  });
-
-  it('rejects with an AggregateError containing each lookup failure and task URL', async () => {
-    const firstTaskUrl = 'https://github.com/o/r/issues/31';
-    const secondTaskUrl = 'https://github.com/o/r/issues/32';
-    const firstError = new Error('first lookup failed');
-    const secondError = new Error('second lookup failed');
-    const repository = mock<IssueRepository>();
-    repository.findRelatedOpenPRs
-      .mockRejectedValueOnce(firstError)
-      .mockRejectedValueOnce(secondError);
-
-    const lookup = warmConsoleRelatedOpenPullRequests(
-      [task(firstTaskUrl, 'one'), task(secondTaskUrl, 'two')],
-      repository,
-    );
-
-    try {
-      await lookup;
-      fail('Expected warmConsoleRelatedOpenPullRequests to reject');
-    } catch (error) {
-      expect(error).toBeInstanceOf(AggregateError);
-      if (!(error instanceof AggregateError)) {
-        return;
-      }
-      expect(error.errors).toEqual([firstError, secondError]);
-      expect(error.errors[0]).toBe(firstError);
-      expect(error.errors[1]).toBe(secondError);
-      expect(error.message).toContain(firstTaskUrl);
-      expect(error.message).toContain(secondTaskUrl);
-    }
+    expect(result.lookupFailureCount).toBe(1);
+    expect(result.relatedOpenPullRequestUrlsByIssueUrl).toEqual({
+      [taskUrl]: [],
+    });
+    expect(result.probeState.timelineByIssueUrl).toEqual({});
   });
 });

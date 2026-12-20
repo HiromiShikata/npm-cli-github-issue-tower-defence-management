@@ -180,6 +180,7 @@ describe('buildConsoleSyncPayload', () => {
       expect(payload.completeness).toEqual({
         itemCount: expectedItemCount,
         commentsCompleteCount: expectedCompleteCount,
+        relatedPullRequestLookupFailedCount: 0,
       });
       for (const expectedDetail of expectedDetails) {
         expect(
@@ -234,6 +235,7 @@ describe('buildConsoleSyncPayload', () => {
     expect(payload.completeness).toEqual({
       itemCount: 1,
       commentsCompleteCount: 1,
+      relatedPullRequestLookupFailedCount: 0,
     });
   });
 
@@ -259,6 +261,7 @@ describe('buildConsoleSyncPayload', () => {
     expect(payload.completeness).toEqual({
       itemCount: 1,
       commentsCompleteCount: 1,
+      relatedPullRequestLookupFailedCount: 0,
     });
   });
 
@@ -285,6 +288,7 @@ describe('buildConsoleSyncPayload', () => {
     expect(payload.completeness).toEqual({
       itemCount: 1,
       commentsCompleteCount: 0,
+      relatedPullRequestLookupFailedCount: 0,
     });
   });
 
@@ -449,7 +453,11 @@ describe('selectConsoleSyncDelta', () => {
     lists: { prs: { items: [] } },
     details: [detail('A', 1), detail('B', 4), detail('C', 6)],
     detailProjectItemIds: ['A', 'B', 'C'],
-    completeness: { itemCount: 3, commentsCompleteCount: 3 },
+    completeness: {
+      itemCount: 3,
+      commentsCompleteCount: 3,
+      relatedPullRequestLookupFailedCount: 0,
+    },
   };
 
   it.each([

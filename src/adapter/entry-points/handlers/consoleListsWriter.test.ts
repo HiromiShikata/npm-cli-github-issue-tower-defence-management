@@ -223,6 +223,7 @@ describe('writeConsoleLists', () => {
       project,
       issues: [makeIssue({ status: 'Awaiting Owner' })],
       generatedAt: '2026-06-14T07:22:33Z',
+      nowMs: 1_000,
     };
     const readSync = (): Record<string, unknown> => {
       const raw: unknown = JSON.parse(
@@ -239,11 +240,15 @@ describe('writeConsoleLists', () => {
     };
 
     writeConsoleLists(base);
-    expect(readSync().revision).toBe(1);
-    expect(detailRevision()).toBe(1);
-    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });
-    expect(readSync().revision).toBe(2);
-    expect(detailRevision()).toBe(1);
+    expect(readSync().revision).toBe(1_000);
+    expect(detailRevision()).toBe(1_000);
+    writeConsoleLists({
+      ...base,
+      generatedAt: '2026-06-14T07:30:00Z',
+      nowMs: 2_000,
+    });
+    expect(readSync().revision).toBe(2_000);
+    expect(detailRevision()).toBe(1_000);
   });
 
   it('writes warmed related pull request urls to the task sync detail', () => {
@@ -329,6 +334,7 @@ describe('writeConsoleLists', () => {
       project,
       issues: [makeIssue({ status: 'Awaiting Owner' })],
       generatedAt: '2026-06-14T07:22:33Z',
+      nowMs: 1_000,
     };
     const syncPath = path.join(outDir, 'demo', 'sync.json');
     const readSync = (): ConsoleSyncPayload => {
@@ -340,15 +346,27 @@ describe('writeConsoleLists', () => {
     };
 
     writeConsoleLists(base);
-    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:30:00Z' });
-    expect(readSync().revision).toBe(2);
+    writeConsoleLists({
+      ...base,
+      generatedAt: '2026-06-14T07:30:00Z',
+      nowMs: 2_000,
+    });
+    expect(readSync().revision).toBe(2_000);
     fs.rmSync(syncPath);
 
-    writeConsoleLists({ ...base, generatedAt: '2026-06-14T07:40:00Z' });
+    writeConsoleLists({
+      ...base,
+      generatedAt: '2026-06-14T07:40:00Z',
+      nowMs: 3_000,
+    });
     const payload = readSync();
-    expect(payload.revision).toBe(3);
-    expect(payload.details.every((detail) => detail.revision === 3)).toBe(true);
-    expect(selectConsoleSyncDelta(payload, 2).details).toEqual(payload.details);
+    expect(payload.revision).toBe(3_000);
+    expect(payload.details.every((detail) => detail.revision === 3_000)).toBe(
+      true,
+    );
+    expect(selectConsoleSyncDelta(payload, 2_000).details).toEqual(
+      payload.details,
+    );
   });
 
   it('writes workflow-blocker items matched by story name regardless of status or actionability', () => {
