@@ -81,7 +81,7 @@
     "@biomejs/biome": "~2.6.11",
     "@eslint/js": "^10.0.1",
     "@jest/globals": "^30.5.2",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@radix-ui/react-slot": "^1.5.3",
     "@semantic-release/changelog": "^8.0.0",
     "@semantic-release/commit-analyzer": "^14.0.0",
@@ -136,7 +136,7 @@
     "ky": "^2.3.0",
     "marked": "18.4.1",
     "marked-emoji": "3.0.0",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "yaml": "^2.9.1"
   },
   "overrides": {
