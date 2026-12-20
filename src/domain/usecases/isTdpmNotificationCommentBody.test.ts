@@ -27,9 +27,9 @@ describe('isTdpmNotificationCommentBody', () => {
     SOME_DEPENDED_CLOSED_REMOVED_COMMENT_HEAD,
     SOME_DEPENDED_ICEBOX_REMOVED_COMMENT_HEAD,
   ])('recognizes a notification body beginning with %s', (head) => {
-    expect(isTdpmNotificationCommentBody(`${head}\n- notification details`)).toBe(
-      true,
-    );
+    expect(
+      isTdpmNotificationCommentBody(`${head}\n- notification details`),
+    ).toBe(true);
   });
 
   it.each([
