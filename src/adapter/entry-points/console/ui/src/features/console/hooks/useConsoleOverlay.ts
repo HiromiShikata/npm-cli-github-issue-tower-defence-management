@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type OverlayCloseSuccess,
   overlayCloseSuccessRead,
@@ -88,6 +88,8 @@ type ConsoleOverlayByProject = {
 };
 
 export const useConsoleOverlay = (pjcode: string): ConsoleOverlayState => {
+  const currentPjcodeRef = useRef(pjcode);
+  currentPjcodeRef.current = pjcode;
   const [stored, setStored] = useState<ConsoleOverlayByProject>(() => ({
     pjcode,
     overlay: readOverlay(pjcode),
@@ -114,6 +116,9 @@ export const useConsoleOverlay = (pjcode: string): ConsoleOverlayState => {
         const next = update(base);
         if (alwaysPersist || next !== base) {
           persistOverlay(pjcode, next);
+        }
+        if (currentPjcodeRef.current !== pjcode) {
+          return current;
         }
         return { pjcode, overlay: next };
       });
