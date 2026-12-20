@@ -69,6 +69,21 @@ export const ZeroCountActiveTabStaysVisible: Story = {
   },
 };
 
+export const LoadingTabsShowPlaceholderBadge: Story = {
+  args: {
+    activeTab: 'prs',
+    counts: {
+      'workflow-blocker': 0,
+      prs: 35,
+      'failed-preparation': 0,
+      'todo-by-human': 0,
+      queued: 0,
+      stories: 0,
+    },
+    loadingTabs: ['workflow-blocker', 'failed-preparation', 'todo-by-human'],
+  },
+};
+
 export const AfterAutoAdvanceToNextTab: Story = {
   args: {
     activeTab: 'failed-preparation',

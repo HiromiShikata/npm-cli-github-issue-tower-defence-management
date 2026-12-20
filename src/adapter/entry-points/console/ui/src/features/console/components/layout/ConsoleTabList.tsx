@@ -8,6 +8,7 @@ export type ConsoleTabBarProps = {
   activeTab: ConsoleTabName;
   counts: Record<ConsoleTabName, number>;
   badgeCounts?: Record<ConsoleTabName, number>;
+  loadingTabs?: ConsoleTabName[];
   pjcode: string | null;
   pjcodes: string[];
   disabledPjcodes: string[];
@@ -29,6 +30,7 @@ export const ConsoleTabList = ({
   activeTab,
   counts,
   badgeCounts = counts,
+  loadingTabs = [],
   pjcode,
   pjcodes,
   disabledPjcodes,
@@ -217,10 +219,15 @@ export const ConsoleTabList = ({
       <div className="console-tabbar-bottom">
         {CONSOLE_TABS.filter((tab) => {
           const count = counts[tab.name] ?? 0;
-          return count > 0 || tab.name === activeTab;
+          return (
+            count > 0 ||
+            tab.name === activeTab ||
+            loadingTabs.includes(tab.name)
+          );
         }).map((tab) => {
           const count = badgeCounts[tab.name] ?? 0;
           const isActive = tab.name === activeTab;
+          const isLoading = loadingTabs.includes(tab.name);
           return (
             <a
               key={tab.name}
@@ -228,6 +235,7 @@ export const ConsoleTabList = ({
               className="console-tab"
               data-active={isActive ? 'true' : undefined}
               aria-current={isActive ? 'page' : undefined}
+              aria-busy={isLoading ? 'true' : undefined}
               onClick={(event) => {
                 if (
                   event.defaultPrevented ||
@@ -248,7 +256,7 @@ export const ConsoleTabList = ({
                 className="console-tab-badge"
                 data-zero={count === 0 ? 'true' : undefined}
               >
-                {count}
+                {isLoading && count === 0 ? '…' : count}
               </span>
             </a>
           );

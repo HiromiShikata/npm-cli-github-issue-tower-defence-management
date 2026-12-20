@@ -62,19 +62,21 @@ export const formatSnapshotAge = (iso: string, now: number): string => {
   return `${days}d ago`;
 };
 
+const FULL_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('ja-JP', {
+  timeZone: 'UTC',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 export const formatFullTimestamp = (iso: string): string => {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) {
     return '';
   }
-  return new Date(then).toLocaleString('ja-JP', {
-    timeZone: 'UTC',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return FULL_TIMESTAMP_FORMATTER.format(new Date(then));
 };
 
 export const formatRefreshInterval = (intervalMs: number): string => {
