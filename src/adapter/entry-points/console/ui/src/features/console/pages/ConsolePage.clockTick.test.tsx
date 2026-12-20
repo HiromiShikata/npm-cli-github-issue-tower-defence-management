@@ -20,7 +20,7 @@ jest.mock('../lib/attachmentBlobStore', () => ({
 
 const START_TIME = new Date('2026-06-19T12:00:00.000Z').getTime();
 const CREATED_AT = '2026-06-19T11:59:16.000Z';
-const LIST_PATH = '/projects/acme/todo-by-human/list.json';
+const LIST_PATH = '/projects/acme/lists';
 
 const listPayload = {
   pjcode: 'acme',

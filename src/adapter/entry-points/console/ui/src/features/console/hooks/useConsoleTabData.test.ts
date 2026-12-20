@@ -88,7 +88,7 @@ describe('useConsoleTabData', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(CONSOLE_TABS.length);
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/projects/acme/prs/list.json'),
+      expect.stringContaining('/projects/acme/lists'),
       expect.objectContaining({ signal: expect.anything() }),
     );
     expect(result.current.snapshots.prs?.items.length).toBe(1);

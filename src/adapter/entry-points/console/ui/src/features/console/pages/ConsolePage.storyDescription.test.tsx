@@ -47,7 +47,7 @@ describe('ConsolePage story description writes', () => {
       if (url === '/api/projects') {
         return response({ pjcodes: ['acme'] });
       }
-      if (url.endsWith('/list.json')) {
+      if (url === '/projects/acme/lists') {
         return response({
           pjcode: 'acme',
           generatedAt: '2026-06-19T00:00:00.000Z',
