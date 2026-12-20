@@ -51,3 +51,28 @@ test('opening the start URL offline shows the last opened project list', async (
     await harness.stop();
   }
 });
+
+test('opening the bare start URL online shows the last opened project list', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await page.goto(harness.appRootUrl);
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await expect(
+      page.locator('.console-item-row', { hasText: ITEM_TITLE }),
+    ).toBeVisible();
+
+    const launchedPage = await page.context().newPage();
+    await launchedPage.goto(`${harness.baseUrl}/`);
+
+    await expect(
+      launchedPage.locator('.console-item-row', { hasText: ITEM_TITLE }),
+    ).toBeVisible();
+    await expect(
+      launchedPage.getByText('No project specified', { exact: false }),
+    ).toHaveCount(0);
+  } finally {
+    await harness.stop();
+  }
+});
