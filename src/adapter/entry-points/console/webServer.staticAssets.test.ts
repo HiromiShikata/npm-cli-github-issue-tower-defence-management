@@ -158,7 +158,16 @@ describe('static asset headers', () => {
       expect(versionedScript.headers['cross-origin-resource-policy']).toBe(
         'cross-origin',
       );
-      expect(versionedScript.headers['access-control-allow-origin']).toBe('*');
+      expect(versionedScript.headers['access-control-allow-origin']).toBe(
+        undefined,
+      );
+      const sandboxedScript = await requestServer(
+        server,
+        '/assets/mermaid-frame.js?v=KlZKvLfQw8GyXAr-',
+        { origin: 'null' },
+      );
+      expect(sandboxedScript.headers['access-control-allow-origin']).toBe('*');
+      expect(sandboxedScript.headers.vary).toBe('Origin, Accept-Encoding');
       expect(
         (await requestServer(server, '/mermaid-frame.html')).headers[
           'cache-control'
