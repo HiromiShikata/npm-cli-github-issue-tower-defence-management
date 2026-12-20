@@ -744,7 +744,9 @@ test('posts a confirmed comment and closes the item when the Confirmed & Close b
     'Resolve the shared GitHub token rate-limit exhaustion blocker',
   ).click();
 
-  await page.getByRole('button', { name: 'Confirmed & Close', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Confirmed & Close', exact: true })
+    .click();
 
   await expect
     .poll(

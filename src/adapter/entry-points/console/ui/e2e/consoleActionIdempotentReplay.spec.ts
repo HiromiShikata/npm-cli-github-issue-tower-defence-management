@@ -59,7 +59,9 @@ test.describe('console action replay', () => {
     await page.goto(harness.appRootUrl);
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-item-row', { hasText: itemTitle }).click();
-    await page.getByRole('button', { name: 'Confirmed & Close', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Confirmed & Close', exact: true })
+      .click();
 
     await responseIsFetched;
     await page.reload();

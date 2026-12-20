@@ -76,7 +76,9 @@ test.describe('console offline submit is queued until the server confirms it', (
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
     await context.setOffline(true);
-    await page.getByRole('button', { name: 'Confirmed & Close', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Confirmed & Close', exact: true })
+      .click();
     await expect
       .poll(async () => (await readPersistedSubmits(page)).length)
       .toBeGreaterThan(0);

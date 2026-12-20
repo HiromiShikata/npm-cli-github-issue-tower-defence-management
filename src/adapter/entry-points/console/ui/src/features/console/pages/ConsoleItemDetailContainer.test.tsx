@@ -339,7 +339,9 @@ describe('ConsoleItemDetailContainer', () => {
         expect.objectContaining({
           openedToActionMs: pressedAtMs - openedAtMs,
           elapsedAction:
-            _name === 'Confirmed & Close' ? 'confirmed_and_close' : 'comment_and_close',
+            _name === 'Confirmed & Close'
+              ? 'confirmed_and_close'
+              : 'comment_and_close',
         }),
       );
       expect(payloads?.[1]?.requestBody).not.toEqual(

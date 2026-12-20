@@ -287,9 +287,9 @@ describe('actionToastMessage for ok_and_awaiting_workspace', () => {
 
 describe('actionToastMessage for confirmed_and_close', () => {
   it('returns the composite label', () => {
-    expect(actionToastMessage({ type: 'confirmed_and_close' }, 'todo-by-human')).toBe(
-      'confirmed → Closed',
-    );
+    expect(
+      actionToastMessage({ type: 'confirmed_and_close' }, 'todo-by-human'),
+    ).toBe('confirmed → Closed');
   });
 });
 

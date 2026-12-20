@@ -125,7 +125,9 @@ describe('ConsoleCloseActions', () => {
       />,
     );
     const buttons = Array.from(container.querySelectorAll('button'));
-    const okCloseIdx = buttons.findIndex((b) => b.textContent === 'Confirmed & Close');
+    const okCloseIdx = buttons.findIndex(
+      (b) => b.textContent === 'Confirmed & Close',
+    );
     const commentCloseIdx = buttons.findIndex(
       (b) => b.textContent === 'Comment & Close',
     );
