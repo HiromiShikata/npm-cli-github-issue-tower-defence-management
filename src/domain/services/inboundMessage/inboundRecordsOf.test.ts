@@ -75,7 +75,7 @@ describe('inbound records', () => {
     expect(records[0].message.body).toHaveLength(4000);
   });
   it('maps every waking outcome to its reason and message source', () => {
-    const messages = [message('m1'), message('m2'), message('m3')];
+    const messages = [message('m-1'), message('m-2'), message('m-3')];
     const cases: {
       reason: InboundWakeReason;
       issueUrl: string;

@@ -335,7 +335,7 @@ describe('inbound operation command wrappers', () => {
     expect(result.woken).toEqual([
       {
         issueUrl: issue.url,
-        previousStatus: 'Awaiting Workspace',
+        previousStatus: 'Awaiting Owner',
         reason: null,
         messageSource: null,
         recordedAtIso: '2026-12-13T00:30:00.000Z',
@@ -383,7 +383,7 @@ describe('inbound operation command wrappers', () => {
     expect(result.woken).toEqual([
       {
         issueUrl: issue.url,
-        previousStatus: 'Awaiting Workspace',
+        previousStatus: 'Awaiting Owner',
         reason: null,
         messageSource: null,
         recordedAtIso: '2026-12-13T00:30:00.000Z',
