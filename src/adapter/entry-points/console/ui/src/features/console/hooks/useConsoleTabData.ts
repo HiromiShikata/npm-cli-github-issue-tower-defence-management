@@ -971,6 +971,7 @@ export const useConsoleTabData = (
       );
 
     let listsRefreshInFlight = false;
+    const activeListsControllers = new Set<AbortController>();
     const runPeriodicRefresh = (): void => {
       if (listsRefreshInFlight) return;
       if (listLoadInFlight) return;
@@ -996,6 +997,7 @@ export const useConsoleTabData = (
       const suffix =
         storedListRevision === null ? '' : `?since=${storedListRevision}`;
       const listsController = new AbortController();
+      activeListsControllers.add(listsController);
       void (async () => {
         try {
           const response = await fetchResponseOrNetworkError(
@@ -1072,6 +1074,7 @@ export const useConsoleTabData = (
             listsRequestReleased = true;
           }
           listsRefreshInFlight = false;
+          activeListsControllers.delete(listsController);
         }
       })();
     };
@@ -1084,6 +1087,10 @@ export const useConsoleTabData = (
       cancelled = true;
       clearInterval(timer);
       retrying.stop();
+      activeListsControllers.forEach((controller) => {
+        controller.abort();
+      });
+      activeListsControllers.clear();
     };
   }, [pjcode]);
 
