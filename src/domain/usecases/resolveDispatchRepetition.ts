@@ -9,7 +9,7 @@ import {
   extractAgentNameFromReportBody,
   isAgentReportBody,
 } from './isAgentReportBody';
-import { isHumanComment } from './isHumanComment';
+import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 
 export const NO_REPORT_REDISPATCH_COUNT_PREFIX = `${AUTO_STATUS_CHECK_MESSAGE_HEAD} NO_REPORT_AGAIN `;
 
@@ -54,7 +54,7 @@ const findLastHumanCommentIndex = <
 ): number =>
   comments.reduce(
     (found, comment, index) =>
-      isHumanComment(comment, isTrustedAuthor) ? index : found,
+      isOwnerAnswerComment(comment, isTrustedAuthor) ? index : found,
     -1,
   );
 

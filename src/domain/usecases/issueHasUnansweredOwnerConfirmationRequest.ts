@@ -5,14 +5,14 @@ import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
 } from './consoleElapsedTimeComment';
-import { isTdpmNotificationCommentBody } from './isTdpmNotificationCommentBody';
+import { isTdpmNotificationCommentBodyExceptBulkOwnerOkApproval } from './isTdpmNotificationCommentBody';
 
 const isTdpmNotificationComment = (
   comment: Comment,
   isTrustedAuthor: (author: string) => boolean,
 ): boolean =>
   isTrustedAuthor(comment.author) &&
-  isTdpmNotificationCommentBody(comment.content);
+  isTdpmNotificationCommentBodyExceptBulkOwnerOkApproval(comment.content);
 
 export const issueHasUnansweredOwnerConfirmationRequest = (
   comments: Comment[],

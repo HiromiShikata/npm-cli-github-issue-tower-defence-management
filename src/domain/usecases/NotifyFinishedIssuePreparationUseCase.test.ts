@@ -8,6 +8,7 @@ import { Project } from '../entities/Project';
 import { Comment } from '../entities/Comment';
 import {
   INVALID_DEPENDED_ISSUE_URL_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE_HEAD,
+  BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
   OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
 } from './dependencyNotificationCommentHeads';
 import { StoryObjectMap } from '../entities/StoryObjectMap';
@@ -592,6 +593,48 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       'awaiting-workspace-id',
     );
     expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
+  it('should move issue from Awaiting Owner to Awaiting Workspace when a trusted bulk approval record follows agent completion', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Awaiting Owner',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createMockComment({
+        content:
+          'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+        createdAt: new Date('2026-09-23T23:32:00Z'),
+      }),
+      createMockComment({
+        content: `${BULK_OWNER_OK_APPROVAL_COMMENT_HEAD}\n- Approved: 1`,
+        createdAt: new Date('2026-09-23T23:37:00Z'),
+      }),
+    ]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+    });
+
+    expect(mockIssueRepository.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Awaiting Workspace',
+      }),
+      mockProject,
+    );
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      mockProject,
+      expect.objectContaining({ status: 'Awaiting Workspace' }),
+      'awaiting-workspace-id',
+    );
   });
 
   it('should remain in Awaiting Owner when the last comment is from the agent and owner has not yet responded', async () => {

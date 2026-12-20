@@ -5,6 +5,7 @@ import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from './CreateEstimationIssue
 import {
   ALL_DEPENDED_CLOSED_CLEARED_COMMENT_HEAD,
   ALL_DEPENDED_ICEBOX_CLEARED_COMMENT_HEAD,
+  BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
   CIRCULAR_DEPENDENCY_REMOVED_COMMENT_HEAD,
   DEPENDED_ISSUE_URLS_COMMENT_HEAD,
   DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD,
@@ -612,6 +613,67 @@ describe('issueHasUnansweredOwnerConfirmationRequest', () => {
     }));
 
     expect(results).toEqual(heads.map((head) => ({ head, actual: true })));
+  });
+
+  it.each([
+    {
+      name: 'bulk owner ok approval record answers the flagged report',
+      comments: [
+        reportWithFlagTrue(at('2026-12-20T08:00:00Z')),
+        notificationFromAuthor(
+          'test-user',
+          `${BULK_OWNER_OK_APPROVAL_COMMENT_HEAD} https://example.com/o/r/issues/1`,
+          at('2026-12-20T09:00:00Z'),
+        ),
+      ],
+      expected: false,
+    },
+    {
+      name: 'a dependency notification alone does not answer the flagged report',
+      comments: [
+        reportWithFlagTrue(at('2026-12-20T08:00:00Z')),
+        notificationFromAuthor(
+          'test-user',
+          `${DEPENDED_ISSUE_URLS_COMMENT_HEAD}\n- https://example.com/o/r/issues/1`,
+          at('2026-12-20T09:00:00Z'),
+        ),
+      ],
+      expected: true,
+    },
+    {
+      name: 'a later dependency notification does not supersede the bulk approval record',
+      comments: [
+        reportWithFlagTrue(at('2026-12-20T08:00:00Z')),
+        notificationFromAuthor(
+          'test-user',
+          `${BULK_OWNER_OK_APPROVAL_COMMENT_HEAD} https://example.com/o/r/issues/1`,
+          at('2026-12-20T09:00:00Z'),
+        ),
+        notificationFromAuthor(
+          'test-user',
+          `${DEPENDED_ISSUE_URLS_COMMENT_HEAD}\n- https://example.com/o/r/issues/1`,
+          at('2026-12-20T10:00:00Z'),
+        ),
+      ],
+      expected: false,
+    },
+    {
+      name: 'a later report without the flag still answers the flagged report after bulk approval',
+      comments: [
+        reportWithFlagTrue(at('2026-12-20T08:00:00Z')),
+        notificationFromAuthor(
+          'test-user',
+          `${BULK_OWNER_OK_APPROVAL_COMMENT_HEAD} https://example.com/o/r/issues/1`,
+          at('2026-12-20T09:00:00Z'),
+        ),
+        reportWithoutFlag(at('2026-12-20T10:00:00Z')),
+      ],
+      expected: false,
+    },
+  ])('handles $name', ({ comments, expected }) => {
+    expect(
+      issueHasUnansweredOwnerConfirmationRequest(comments, trustTestUser, null),
+    ).toBe(expected);
   });
 
   it('returns true when several notification comments and an elapsed-only comment follow the flagged report', () => {

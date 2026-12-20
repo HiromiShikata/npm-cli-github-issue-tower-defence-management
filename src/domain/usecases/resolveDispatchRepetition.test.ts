@@ -11,6 +11,7 @@ import {
   REPORTING_LOOP_ESCALATION_PHRASE,
   DISPATCH_LOOP_ESCALATION_PHRASE,
 } from './resolveDispatchRepetition';
+import { BULK_OWNER_OK_APPROVAL_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
 
 const trustAll = (): boolean => true;
 
@@ -98,6 +99,12 @@ const sessionInterruptedMarkerComment = (author = 'bot'): TestComment => ({
 const humanComment = (author = 'bot'): TestComment => ({
   author,
   content: 'Please carry on with the second option.',
+  createdAt: TEST_COMMENT_CREATED_AT,
+});
+
+const bulkOwnerOkApprovalComment = (author = 'bot'): TestComment => ({
+  author,
+  content: `${BULK_OWNER_OK_APPROVAL_COMMENT_HEAD}\n- Approved: 1`,
   createdAt: TEST_COMMENT_CREATED_AT,
 });
 
@@ -401,6 +408,27 @@ describe('resolveDispatchRepetition', () => {
           repetitionComment('developer'),
           repetitionComment('developer'),
           humanComment(),
+          report('developer'),
+        ],
+        isTrustedAuthor: trustAll,
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 6,
+        currentDispatchHasNoReportRejection: true,
+      });
+
+      expect(result.type).toBe('dispatchAgain');
+    });
+
+    it('resets the silent dispatch count after a bulk approval record even if a routing comment follows', () => {
+      const result = resolveDispatchRepetition({
+        dependedIssueUrls: [],
+        agentFieldValue: 'developer',
+        comments: [
+          report('developer'),
+          repetitionComment('developer'),
+          repetitionComment('developer'),
+          repetitionComment('developer'),
+          bulkOwnerOkApprovalComment(),
           report('developer'),
         ],
         isTrustedAuthor: trustAll,
