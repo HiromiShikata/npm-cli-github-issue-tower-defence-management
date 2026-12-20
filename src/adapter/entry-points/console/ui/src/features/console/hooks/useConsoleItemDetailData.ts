@@ -17,6 +17,7 @@ import type {
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 import type { ConsoleCaches } from './useConsoleCaches';
 import { useConsoleResource } from './useConsoleResource';
+import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 
 const EMPTY_COMMENTS: ConsoleComment[] = [];
 const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
@@ -76,6 +77,46 @@ export const useConsoleItemDetailData = (
   const key = item !== null ? `${item.repo}#${item.number}` : null;
   const url = item !== null ? item.url : null;
   const isPr = item?.isPr ?? false;
+
+  useEffect(() => {
+    if (item === null || typeof item.projectItemId !== 'string') return;
+    let active = true;
+    void openConsoleSyncDatabase()
+      .then((database) =>
+        new Promise<unknown>((resolve, reject) => {
+          const request = database
+            .transaction('details')
+            .objectStore('details')
+            .getAll();
+          request.onsuccess = () =>
+            resolve(
+              (
+                request.result as Array<{
+                  projectItemId?: string;
+                  detail?: unknown;
+                }>
+              ).find((record) => record.projectItemId === item.projectItemId),
+            );
+          request.onerror = () => reject(request.error);
+        }).finally(() => database.close()),
+      )
+      .then((record: unknown) => {
+        if (!active || record === null || typeof record !== 'object') return;
+        const detail = (record as { detail?: unknown }).detail;
+        if (typeof detail !== 'object' || detail === null) return;
+        const value = detail as Record<string, unknown>;
+        if (typeof value.body === 'string')
+          caches.body.seed(key ?? '', value.body);
+        if (Array.isArray(value.comments))
+          caches.comments.seed(key ?? '', value.comments as ConsoleComment[]);
+      })
+      .catch((error: unknown) =>
+        console.error('Failed to read stored detail', error),
+      );
+    return () => {
+      active = false;
+    };
+  }, [caches, item, key]);
 
   const body = useConsoleResource(caches.body, key, url, '');
   const state = useConsoleResource(caches.state, key, url, DEFAULT_STATE);

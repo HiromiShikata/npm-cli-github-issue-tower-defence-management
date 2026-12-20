@@ -38,12 +38,13 @@ export const useConsoleOfflineFirstSync = (input: {
     return () => {
       active = false;
     };
-  }, [input.pjcode]);
+  }, [input.loadCachedDetails, input.loadCachedLists]);
   useEffect(() => {
     if (state.isLoading || state.error) return;
     let active = true;
     const timer = setTimeout(() => {
-      void input.fetchList().catch(() => {
+      void input.fetchList().catch((error: unknown) => {
+        console.error('Console offline-first list refresh failed', error);
         if (active)
           setState((current) => ({
             ...current,
@@ -57,6 +58,6 @@ export const useConsoleOfflineFirstSync = (input: {
       active = false;
       clearTimeout(timer);
     };
-  }, [input.pjcode, state.isLoading, state.error]);
+  }, [input.fetchList, state.isLoading, state.error]);
   return { ...state, isRetryable: state.error?.retryable === true };
 };

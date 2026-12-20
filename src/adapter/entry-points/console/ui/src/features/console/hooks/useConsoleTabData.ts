@@ -28,6 +28,8 @@ import type {
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
+import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
+import { createConsoleListScheduler } from '../lib/consoleListSync';
 
 const isSameJsonValue = (a: unknown, b: unknown): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -205,48 +207,60 @@ const buildListUrl = (pjcode: string, tab: ConsoleTabName): string =>
 
 export { CONSOLE_TAB_REFRESH_INTERVAL_MS };
 
-const CONSOLE_LIST_CACHE_NAME = 'console-list-v1';
-
-const persistListSnapshot = (url: string, payload: unknown): void => {
-  try {
-    if (!('caches' in globalThis)) {
-      return;
-    }
-    globalThis.caches
-      .open(CONSOLE_LIST_CACHE_NAME)
-      .then((cache) =>
-        cache.put(
-          url,
-          new Response(JSON.stringify(payload), {
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        ),
-      )
-      .catch((e: unknown) => {
-        console.warn('Failed to persist tab snapshot to cache:', e);
-      });
-  } catch (e: unknown) {
-    console.warn('Failed to access cache storage:', e);
-  }
+const persistListSnapshot = (
+  pjcode: string,
+  tab: ConsoleTabName,
+  payload: unknown,
+): void => {
+  if (!isRecord(payload) || !Array.isArray(payload.items)) return;
+  void openConsoleSyncDatabase()
+    .then((database) => {
+      const transaction = database.transaction('lists', 'readwrite');
+      const store = transaction.objectStore('lists');
+      for (const item of payload.items as unknown[]) {
+        if (!isRecord(item)) continue;
+        const itemId =
+          typeof item.itemId === 'string'
+            ? item.itemId
+            : typeof item.projectItemId === 'string'
+              ? item.projectItemId
+              : null;
+        if (itemId !== null)
+          store.put({ pjcode, tab, itemId, projectItemId: itemId, row: item });
+      }
+      transaction.oncomplete = () => database.close();
+      transaction.onerror = () => database.close();
+    })
+    .catch((error: unknown) =>
+      console.error('Failed to persist tab snapshot', error),
+    );
 };
 
 const loadListSnapshotFromCache = async (
-  url: string,
+  pjcode: string,
+  tab: ConsoleTabName,
 ): Promise<ConsoleTabSnapshot | null> => {
-  if (!('caches' in globalThis)) {
-    return null;
-  }
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_LIST_CACHE_NAME);
-    const cached = await cache.match(url);
-    if (cached === undefined) {
-      return null;
-    }
-    const payload: unknown = await cached.json();
-    return { ...parseSnapshotData(payload), fromCache: true };
-  } catch {
-    return null;
-  }
+  const database = await openConsoleSyncDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction('lists').objectStore('lists').getAll();
+    request.onsuccess = () => {
+      database.close();
+      const items = (
+        request.result as Array<{ pjcode: string; tab: string; row: unknown }>
+      )
+        .filter((entry) => entry.pjcode === pjcode && entry.tab === tab)
+        .map((entry) => entry.row);
+      resolve(
+        items.length === 0
+          ? null
+          : { ...parseSnapshotData({ items }), fromCache: true },
+      );
+    };
+    request.onerror = () => {
+      database.close();
+      reject(request.error);
+    };
+  });
 };
 
 const loadAllSnapshotsFromCache = async (
@@ -255,7 +269,7 @@ const loadAllSnapshotsFromCache = async (
   const results = await Promise.all(
     CONSOLE_TABS.map(async (tab) => ({
       tabName: tab.name,
-      snapshot: await loadListSnapshotFromCache(buildListUrl(pjcode, tab.name)),
+      snapshot: await loadListSnapshotFromCache(pjcode, tab.name),
     })),
   );
   const cached = emptySnapshots();
@@ -305,7 +319,7 @@ const fetchSingleSnapshotFromNetwork = async (
   const url = buildListUrl(pjcode, tabName);
   try {
     const payload = await readListPayload(url);
-    persistListSnapshot(url, payload);
+    persistListSnapshot(pjcode, tabName, payload);
     writeConsoleLastRefreshAt(pjcode, Date.now());
     enqueueConsoleItemDetailPrefetch(payload, tabName);
     return {
@@ -315,7 +329,7 @@ const fetchSingleSnapshotFromNetwork = async (
     };
   } catch (e: unknown) {
     const networkFailed = e instanceof ConsoleNetworkError;
-    const cached = await loadListSnapshotFromCache(url);
+    const cached = await loadListSnapshotFromCache(pjcode, tabName);
     if (cached !== null) {
       return { snapshot: cached, error: null, networkFailed };
     }
@@ -399,7 +413,7 @@ export const refreshProjectTabsToCache = (
       const url = buildListUrl(pjcode, tab.name);
       try {
         const payload = await readListPayload(url);
-        persistListSnapshot(url, payload);
+        persistListSnapshot(pjcode, tab.name, payload);
         writeConsoleLastRefreshAt(pjcode, Date.now());
         enqueueConsoleItemDetailPrefetch(payload, tab.name);
         const parsed = parseSnapshotData(payload);
@@ -679,23 +693,28 @@ export const useConsoleTabData = (
         setIsLoading(false);
       },
     });
-    const timer = setInterval(() => {
-      if (listLoadInFlight) {
-        return;
-      }
-      const release = startBackgroundListRequest(
-        sharedConsoleRequestPriorityGate,
-      );
-      if (release === null) {
-        return;
-      }
-      releaseListRequestSlot = release;
-      retrying.reload();
-    }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
+    const scheduler = createConsoleListScheduler({
+      pjcode,
+      fetchList: async () => {
+        if (!listLoadInFlight) {
+          const release = startBackgroundListRequest(
+            sharedConsoleRequestPriorityGate,
+          );
+          if (release !== null) {
+            releaseListRequestSlot = release;
+            retrying.reload();
+          }
+        }
+        return { revision: 0, tabs: {} };
+      },
+      loadCachedLists: async () => ({ revision: 0, tabs: {} }),
+      saveLists: async () => undefined,
+    });
+    scheduler.start();
 
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      scheduler.stop();
       retrying.stop();
     };
   }, [pjcode]);
