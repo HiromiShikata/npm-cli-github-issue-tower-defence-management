@@ -238,7 +238,7 @@ const generateCommentActionId = (): string =>
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-const OK_AND_CLOSE_COMMENT_BODY = 'ok';
+const CONFIRMED_AND_CLOSE_COMMENT_BODY = 'confirmed';
 
 const consoleItemActionTiming = (
   item: ConsoleListItem,
@@ -1303,12 +1303,12 @@ export const ConsoleItemDetailContainer = ({
     await commentAndClose(body);
   };
 
-  const okAndClose = async (): Promise<void> => {
-    const timing = consoleItemActionTiming(item, { action: 'ok_and_close' });
+  const confirmedAndClose = async (): Promise<void> => {
+    const timing = consoleItemActionTiming(item, { action: 'confirmed_and_close' });
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
     onQueueAction({
-      kind: { type: 'ok_and_close' },
+      kind: { type: 'confirmed_and_close' },
       item,
       commit: (sentStepCount) =>
         consoleActionStepsRun(
@@ -1316,7 +1316,7 @@ export const ConsoleItemDetailContainer = ({
             async () => {
               await operations.addComment(
                 item,
-                OK_AND_CLOSE_COMMENT_BODY,
+                CONFIRMED_AND_CLOSE_COMMENT_BODY,
                 commentActionId,
                 timing.openedToActionMs,
                 timing.actionRecord,
@@ -1338,7 +1338,7 @@ export const ConsoleItemDetailContainer = ({
           commentOfflinePayloadBuild(
             pjcode,
             item,
-            OK_AND_CLOSE_COMMENT_BODY,
+            CONFIRMED_AND_CLOSE_COMMENT_BODY,
             commentActionId,
           ),
           timing,
@@ -1592,7 +1592,7 @@ export const ConsoleItemDetailContainer = ({
             handlers={handlers}
             storyNameForDeletion={storyNameForDeletion}
             onCommentAndClose={commentAndCloseWithDraft}
-            onOkAndClose={okAndClose}
+            onOkAndClose={confirmedAndClose}
             isDraftEmpty={isDraftEmpty}
             isVisible={isCommentComposerOpen}
             onOpenReactivationTrigger={() => {

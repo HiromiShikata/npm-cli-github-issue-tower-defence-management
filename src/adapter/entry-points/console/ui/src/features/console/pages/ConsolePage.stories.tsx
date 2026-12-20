@@ -205,7 +205,7 @@ const storyState = (
     }
     if (state === 'failed') {
       await replacePersistedConsoleActionsForStory([
-        queuedAction('f1', 'Commented "ok"', {
+        queuedAction('f1', 'Commented "confirmed"', {
           failedReason: '422 Validation Failed',
         }),
       ]);
