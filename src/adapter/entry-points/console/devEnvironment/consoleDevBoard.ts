@@ -163,18 +163,6 @@ export const writeConsoleDevBoardLists = (board: ConsoleDevBoard): void => {
     assigneeLogin: board.devLogin,
     project: board.project,
     issues: board.issues,
-    commentsByUrl: Object.fromEntries(
-      board.issues.map((issue) => [
-        issue.url,
-        {
-          comments: board.comments.get(issue.url) ?? [],
-          commentCount: issue.commentCount ?? 0,
-          lastCommentId: issue.lastCommentId ?? null,
-          lastCommentUpdatedAt:
-            issue.lastCommentUpdatedAt?.toISOString() ?? null,
-        },
-      ]),
-    ),
     defaultTaskNameWithOwner: `${CONSOLE_DEV_REPOSITORY_OWNER}/${CONSOLE_DEV_REPOSITORY_NAME}`,
   });
 };

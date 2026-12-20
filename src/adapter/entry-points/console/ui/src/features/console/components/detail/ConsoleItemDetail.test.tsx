@@ -443,7 +443,7 @@ describe('ConsoleItemDetail', () => {
       />,
     );
     expect(queryByText('No comments.')).toBeNull();
-    expect(getAllByText('No copy on this device yet').length).toBe(1);
+    expect(getAllByText('Not loaded.').length).toBe(1);
   });
 
   it('renders the PR title with the PR number, sub bar and counted panels', () => {

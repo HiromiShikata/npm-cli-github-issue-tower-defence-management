@@ -11,7 +11,6 @@ import {
   savePersistedConsoleActions,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
-import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { ConsolePage } from './ConsolePage';
 
@@ -136,10 +135,10 @@ const installFetch = (options: FetchOptions = {}): jest.Mock => {
   return fetchMock;
 };
 
-const projectSyncCalls = (fetchMock: jest.Mock, pjcode: string): string[] =>
+const storiesListCalls = (fetchMock: jest.Mock, pjcode: string): string[] =>
   fetchMock.mock.calls
     .map(([url]: [string]) => url)
-    .filter((url) => url.includes(`/projects/${pjcode}/`));
+    .filter((url) => url.includes(`/projects/${pjcode}/stories/list.json`));
 
 const createIssueBodies = (fetchMock: jest.Mock): Record<string, unknown>[] =>
   fetchMock.mock.calls
@@ -189,27 +188,6 @@ const selectProject = (pjcode: string): void => {
   );
 };
 
-const resetConsoleOfflineStore = async (): Promise<void> => {
-  const store = createConsoleOfflineStore(indexedDB);
-  for (const pjcode of ['acme', 'beta', 'globex']) {
-    await store.replaceSync({
-      schemaVersion: 1,
-      pjcode,
-      syncedAt: '2026-06-19T00:00:00.000Z',
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: [],
-      lists: {},
-      details: [],
-      completeness: { itemCount: 0, commentsCompleteCount: 0 },
-    });
-  }
-};
-
-beforeEach(async () => {
-  await resetConsoleOfflineStore();
-});
-
 describe('ConsolePage create task project switch', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -254,7 +232,7 @@ describe('ConsolePage create task project switch', () => {
     expect(
       await dialog().findByRole('button', { name: 'Beta story' }),
     ).toBeInTheDocument();
-    expect(projectSyncCalls(fetchMock, 'beta').length).toBeGreaterThan(0);
+    expect(storiesListCalls(fetchMock, 'beta').length).toBeGreaterThan(0);
     expect(
       dialog().getByRole('button', { name: 'beta-agent' }),
     ).toBeInTheDocument();
@@ -385,7 +363,7 @@ describe('ConsolePage create task project switch', () => {
     expect(
       await dialog().findByRole('button', { name: 'Acme story' }),
     ).toBeInTheDocument();
-    expect(projectSyncCalls(fetchMock, 'acme')).toHaveLength(0);
+    expect(storiesListCalls(fetchMock, 'acme')).toHaveLength(0);
     expect(dialog().getByRole('button', { name: 'Project' })).toHaveTextContent(
       'acme ▾',
     );

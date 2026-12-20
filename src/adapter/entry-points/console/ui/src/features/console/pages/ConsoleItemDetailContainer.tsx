@@ -47,7 +47,6 @@ import {
   DELETE_ALL_COMMENTS_OPERATION_PATH,
   isNetworkError,
 } from '../lib/consoleApi';
-import type { ConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
   isMarkdownCheckboxCheckedAtIndex,
@@ -315,7 +314,6 @@ export type ConsoleItemDetailContainerProps = {
   tab: ConsoleTabName;
   item: ConsoleListItem;
   caches: ConsoleCaches;
-  offlineStore?: ConsoleOfflineStore | null;
   operations: ConsoleOperationsApi;
   pjcode: string;
   statusOptions: ConsoleFieldOption[];
@@ -371,7 +369,6 @@ export const ConsoleItemDetailContainer = ({
   tab,
   item,
   caches,
-  offlineStore = null,
   operations,
   pjcode,
   statusOptions,
@@ -403,13 +400,7 @@ export const ConsoleItemDetailContainer = ({
   useEffect(() => {
     recordConsoleItemOpened(item.url, Date.now());
   }, [item.url]);
-  const detail = useConsoleItemDetailData(
-    caches,
-    item,
-    tab,
-    offlineStore,
-    pjcode,
-  );
+  const detail = useConsoleItemDetailData(caches, item, tab);
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],
@@ -1514,14 +1505,12 @@ export const ConsoleItemDetailContainer = ({
         state={detail.state}
         stateError={detail.stateError}
         body={displayedBody}
-        storedCopySyncedAt={detail.storedCopySyncedAt}
         bodyIsLoading={detail.bodyIsLoading}
         bodyIsReadingStoredCopy={detail.bodyIsReadingStoredCopy}
         bodyError={detail.bodyError}
         comments={displayedComments}
         commentsAreLoading={detail.commentsAreLoading}
         commentsAreReadingStoredCopy={detail.commentsAreReadingStoredCopy}
-        commentsAreComplete={detail.commentsAreComplete}
         commentsError={detail.commentsError}
         crossReferences={detail.crossReferences}
         crossReferencesError={detail.crossReferencesError}

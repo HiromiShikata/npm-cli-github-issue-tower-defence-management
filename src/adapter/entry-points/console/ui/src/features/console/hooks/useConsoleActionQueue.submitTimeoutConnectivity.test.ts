@@ -49,6 +49,13 @@ jest.mock('../lib/clientDiagnostics', () => ({
   flushClientDiagnostics: jest.fn(() => Promise.resolve()),
 }));
 
+jest.mock('../lib/consoleItemDetailPrefetch', () => ({
+  enqueueConsoleItemDetailPrefetch: jest.fn(),
+  pauseConsoleItemDetailPrefetch: jest.fn(),
+  resumeConsoleItemDetailPrefetch: jest.fn(),
+  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
+}));
+
 // The first submit never receives a response and is aborted by the client's
 // timeout. Every later submit is answered with HTTP 200. The connectivity
 // probe either answers HTTP 200 (server reachable) or fails at the network

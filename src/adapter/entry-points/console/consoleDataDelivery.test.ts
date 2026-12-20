@@ -234,49 +234,6 @@ describe('buildConsoleDataResponse', () => {
     });
   });
 
-  it('includes timerEndsAt and timerTotalSeconds in every list of the sync response when timer.json exists', () => {
-    writeJson('acme/sync.json', {
-      schemaVersion: 1,
-      pjcode: 'acme',
-      lists: { prs: { items: [] }, queued: { items: [] } },
-      details: [],
-    });
-    writeProjectTimer(baseDir, 'acme', {
-      startedAt: '2026-08-30T10:00:00.000Z',
-      durationSeconds: 1800,
-    });
-    const response = buildConsoleDataResponse(baseDir, {
-      kind: 'sync',
-      pjcode: 'acme',
-      sinceRevision: null,
-    });
-    expect(response.statusCode).toBe(200);
-    const parsed: unknown = JSON.parse(response.body);
-    expect(parsed).toMatchObject({
-      lists: {
-        prs: {
-          timerEndsAt: '2026-08-30T10:30:00.000Z',
-          timerTotalSeconds: 1800,
-        },
-        queued: {
-          timerEndsAt: '2026-08-30T10:30:00.000Z',
-          timerTotalSeconds: 1800,
-        },
-      },
-    });
-  });
-
-  it('serves the sync file unchanged when no timer.json exists', () => {
-    const sync = { schemaVersion: 1, pjcode: 'acme', lists: { prs: {} } };
-    writeJson('acme/sync.json', sync);
-    const response = buildConsoleDataResponse(baseDir, {
-      kind: 'sync',
-      pjcode: 'acme',
-      sinceRevision: null,
-    });
-    expect(JSON.parse(response.body)).toEqual(sync);
-  });
-
   it('omits timerEndsAt and timerTotalSeconds when no timer.json exists', () => {
     writeJson('acme/prs/list.json', { pjcode: 'acme', items: [] });
     const response = buildConsoleDataResponse(baseDir, {

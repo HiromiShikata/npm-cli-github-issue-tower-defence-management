@@ -11,9 +11,18 @@ jest.doMock('../lib/clientDiagnostics', () => ({
   flushClientDiagnostics: jest.fn(() => Promise.resolve()),
   recordClientDiagnostic: mockRecordClientDiagnostic,
 }));
+jest.doMock('../lib/consoleItemDetailPrefetch', () => ({
+  enqueueConsoleItemDetailPrefetch: jest.fn(),
+  pauseConsoleItemDetailPrefetch: jest.fn(),
+  resumeConsoleItemDetailPrefetch: jest.fn(),
+  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
+}));
 
 const { act, renderHook } = require('@testing-library/react');
-
+const {
+  setItemDetailPrefetchNetworkFailureHandler,
+} = require('../lib/consoleItemDetailPrefetch');
+const { durableSubmitQueueStore } = require('../lib/durableSubmitQueueStore');
 const { ACTION_TOAST_DELAY_MS } = require('../logic/actionToast');
 const {
   setPersistedConsoleActionsForStory,
@@ -26,8 +35,11 @@ const TRIAGE_PATH = '/api/triage';
 const ACTION_ID = 'network-error-triage';
 const CONNECTION_RESET_MESSAGE = 'connection reset';
 const PROBE_ERROR_MESSAGE = 'Failed to fetch';
+const PROBE_FAILED_LITERAL = 'probe failed';
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
+const DELIVERY_WINDOW_MS = 3 * MINUTE_MS;
+const PROBE_WINDOW_MS = 2 * MINUTE_MS;
 const FIRST_MINUTE_MAX_SENDS = 3;
 
 const triageSubmit: ConsoleOfflineQueuedAction = {
@@ -82,6 +94,11 @@ const installFetch = (options: {
   return { submitSends };
 };
 
+const resetOnFirstSendThenDeliver = (sendNumber: number): Promise<unknown> =>
+  sendNumber === 1
+    ? Promise.reject(new TypeError(CONNECTION_RESET_MESSAGE))
+    : Promise.resolve(jsonResponse(200, { ok: true }));
+
 const resetOnEverySend = (): Promise<unknown> =>
   Promise.reject(new TypeError(CONNECTION_RESET_MESSAGE));
 
@@ -111,6 +128,15 @@ const advanceByMs = async (ms: number, stepMs: number): Promise<void> => {
   }
 };
 
+const offlineReasonsRecorded = (): unknown[] =>
+  mockRecordClientDiagnostic.mock.calls
+    .map(([event]: [{ type: string; to?: string; reason?: unknown }]) => event)
+    .filter(
+      (event: { type: string; to?: string }) =>
+        event.type === 'connectivity_changed' && event.to === 'offline',
+    )
+    .map((event: { reason?: unknown }) => event.reason);
+
 const enqueueTriageSubmit = (queue: () => ConsoleActionQueue): void => {
   act(() => {
     queue().enqueue({
@@ -132,6 +158,48 @@ const enqueueTriageSubmit = (queue: () => ConsoleActionQueue): void => {
   });
 };
 
+type Trigger = {
+  name: string;
+  seedPersistedBeforeMount: boolean;
+  deliversSubmit: boolean;
+  start: (
+    queue: () => ConsoleActionQueue,
+    prefetchNetworkFailure: () => void,
+  ) => Promise<void>;
+};
+
+const triggers: Trigger[] = [
+  {
+    name: 'a submit',
+    seedPersistedBeforeMount: false,
+    deliversSubmit: true,
+    start: async (queue) => {
+      enqueueTriageSubmit(queue);
+      await settle();
+      await advanceByMs(ACTION_TOAST_DELAY_MS * 2, 100);
+    },
+  },
+  {
+    name: 'a queue flush',
+    seedPersistedBeforeMount: true,
+    deliversSubmit: true,
+    start: async () => {
+      await settle();
+    },
+  },
+  {
+    name: 'an item-detail prefetch',
+    seedPersistedBeforeMount: false,
+    deliversSubmit: false,
+    start: async (_queue, prefetchNetworkFailure) => {
+      act(() => {
+        prefetchNetworkFailure();
+      });
+      await settle();
+    },
+  },
+];
+
 const mountQueue = (): {
   queue: () => ConsoleActionQueue;
   onlineHistory: boolean[];
@@ -143,10 +211,125 @@ const mountQueue = (): {
     onlineHistory.push(queue.consoleOnline);
     return queue;
   });
-  const prefetchNetworkFailure = (): void => undefined;
-
+  const handlerCalls = (setItemDetailPrefetchNetworkFailureHandler as jest.Mock)
+    .mock.calls;
+  const prefetchNetworkFailure = (): void => {
+    const handler = handlerCalls[handlerCalls.length - 1]?.[0] as
+      (() => void) | undefined;
+    if (handler === undefined) {
+      throw new Error('the item-detail prefetch failure handler is not set');
+    }
+    handler();
+  };
   return { queue: () => result.current, onlineHistory, prefetchNetworkFailure };
 };
+
+describe('useConsoleActionQueue when a request fails with a network error but the probe answers', () => {
+  let originalFetch: typeof fetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    jest.useFakeTimers();
+    localStorage.clear();
+    setPersistedConsoleActionsForStory([]);
+    mockRecordClientDiagnostic.mockClear();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    localStorage.clear();
+  });
+
+  it.each(triggers)(
+    'keeps the console online and delivers the action with the same actionId, for $name',
+    async (trigger) => {
+      const { submitSends } = installFetch({
+        probeAnswers: true,
+        submitAnswer: resetOnFirstSendThenDeliver,
+      });
+      if (trigger.seedPersistedBeforeMount) {
+        setPersistedConsoleActionsForStory([triageSubmit]);
+      }
+      const { queue, onlineHistory, prefetchNetworkFailure } = mountQueue();
+      await settle();
+      await trigger.start(queue, prefetchNetworkFailure);
+      await advanceByMs(DELIVERY_WINDOW_MS, SECOND_MS);
+
+      const expectedSends = trigger.deliversSubmit
+        ? [ACTION_ID, ACTION_ID]
+        : [];
+      expect({
+        everOffline: onlineHistory.includes(false),
+        consoleOnlineAtEnd: queue().consoleOnline,
+        offlineDiagnostics: offlineReasonsRecorded(),
+        sendActionIds: submitSends.map((send) => send.actionId),
+        queuedAtEnd: queue().consoleQueuedSubmits.map((submit) => submit.id),
+        failedAtEnd: queue().consoleFailedSubmits.map((submit) => submit.id),
+        storedAtEnd: (await durableSubmitQueueStore.listActions()).map(
+          (action: { id: string }) => action.id,
+        ),
+      }).toEqual({
+        everOffline: false,
+        consoleOnlineAtEnd: true,
+        offlineDiagnostics: [],
+        sendActionIds: expectedSends,
+        queuedAtEnd: [],
+        failedAtEnd: [],
+        storedAtEnd: [],
+      });
+    },
+    60_000,
+  );
+});
+
+describe('useConsoleActionQueue when the request and the connectivity probe both fail with a network error', () => {
+  let originalFetch: typeof fetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    jest.useFakeTimers();
+    localStorage.clear();
+    setPersistedConsoleActionsForStory([]);
+    mockRecordClientDiagnostic.mockClear();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    localStorage.clear();
+  });
+
+  it.each(triggers)(
+    'marks the console offline with the probe error as the reason, for $name',
+    async (trigger) => {
+      installFetch({
+        probeAnswers: false,
+        submitAnswer: resetOnEverySend,
+      });
+      if (trigger.seedPersistedBeforeMount) {
+        setPersistedConsoleActionsForStory([triageSubmit]);
+      }
+      const { queue, prefetchNetworkFailure } = mountQueue();
+      await settle();
+      await trigger.start(queue, prefetchNetworkFailure);
+      await advanceByMs(PROBE_WINDOW_MS, SECOND_MS);
+
+      const reasons = offlineReasonsRecorded();
+      expect({
+        consoleOnlineAtEnd: queue().consoleOnline,
+        offlineRecorded: reasons.length > 0,
+        reasons,
+      }).toEqual({
+        consoleOnlineAtEnd: false,
+        offlineRecorded: true,
+        reasons: expect.arrayContaining([PROBE_ERROR_MESSAGE]),
+      });
+      expect(reasons).not.toContain(PROBE_FAILED_LITERAL);
+    },
+    60_000,
+  );
+});
 
 describe('useConsoleActionQueue when a submit keeps failing with a network error while the probe answers', () => {
   let originalFetch: typeof fetch;

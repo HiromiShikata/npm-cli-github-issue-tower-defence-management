@@ -1,7 +1,17 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
-import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
+import { whenPersistedWritesSettled } from '../hooks/consoleActionDelivery';
 import { overlayStorageKey } from '../logic/overlay';
 import { ConsolePage } from './ConsolePage';
+
+const settlePersistence = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await whenPersistedWritesSettled();
+    await new Promise<void>((resolve) => {
+      realSetImmediate(resolve);
+    });
+  }
+};
 
 type FixtureItem = {
   number: number;
@@ -88,114 +98,44 @@ const createHarness = (
   projectTabItems: ProjectTabItems,
   actionableCounts: ActionableCounts,
   heldListResponse: HeldListResponse | null = null,
-): jest.Mock => {
-  const writtenItemUrls: string[] = [];
-  const unwritten = (items: FixtureItem[], tab: string): FixtureItem[] =>
-    items.filter(
-      (item) =>
-        !writtenItemUrls.some((writtenUrl) =>
-          writtenUrl.endsWith(
-            `/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
-          ),
-        ),
-    );
-  return jest.fn(
-    async (url: string, init?: { method?: string; body?: string }) => {
-      const syncMatch = url.match(/\/projects\/([^/]+)\/sync\.json/);
-      if (syncMatch !== null) {
-        const [, pjcode] = syncMatch;
-        const projectTabs = Object.fromEntries(
-          Object.entries(projectTabItems[pjcode] ?? {}).map(([tab, items]) => [
-            tab,
-            unwritten(items, tab),
-          ]),
-        );
-        const lists = Object.fromEntries(
-          Object.entries(projectTabs).map(([tab, items]) => [
-            tab,
-            listPayload(pjcode, tab, items),
-          ]),
-        );
-        const details = Object.entries(projectTabs).flatMap(([tab, items]) =>
-          items.map((item) => ({
-            revision: 1,
-            projectItemId: item.projectItemId,
-            url: `https://github.com/o/r/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
-            isPr: tab === 'prs',
-            body: '# body',
-            commentCount: 0,
-            lastCommentId: null,
-            lastCommentUpdatedAt: null,
-            comments: [],
-            commentsComplete: true,
-            relatedOpenPullRequestUrls: [],
-          })),
-        );
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            schemaVersion: 1,
-            pjcode,
-            syncedAt: snapshotGeneratedAt,
-            revision: 1,
-            sinceRevision: null,
-            detailProjectItemIds: details.map((detail) => detail.projectItemId),
-            lists,
-            details,
-            completeness: {
-              itemCount: details.length,
-              commentsCompleteCount: details.length,
-            },
-          }),
-        };
+): jest.Mock =>
+  jest.fn(async (url: string, init?: { method?: string }) => {
+    const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
+    if (listMatch !== null) {
+      const [, pjcode, tab] = listMatch;
+      if (
+        heldListResponse !== null &&
+        heldListResponse.pjcode === pjcode &&
+        heldListResponse.tab === tab
+      ) {
+        await heldListResponse.release;
       }
-      const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
-      if (listMatch !== null) {
-        const [, pjcode, tab] = listMatch;
-        if (
-          heldListResponse !== null &&
-          heldListResponse.pjcode === pjcode &&
-          heldListResponse.tab === tab
-        ) {
-          await heldListResponse.release;
-        }
-        return {
-          ok: true,
-          status: 200,
-          json: async () =>
-            listPayload(
-              pjcode,
-              tab,
-              unwritten(projectTabItems[pjcode]?.[tab] ?? [], tab),
-            ),
-        };
-      }
-      if (url === '/api/projects') {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            pjcodes: ['acme', 'beta'],
-            actionableCounts,
-          }),
-        };
-      }
-      if (init?.method === 'POST') {
-        for (const written of String(init.body ?? '').match(
-          /https:\/\/github\.com\/[^"\\]+/g,
-        ) ?? [])
-          writtenItemUrls.push(written);
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ ok: true, body: '# body' }),
-        };
-      }
-      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
-    },
-  ) as unknown as jest.Mock;
-};
+      return {
+        ok: true,
+        status: 200,
+        json: async () =>
+          listPayload(pjcode, tab, projectTabItems[pjcode]?.[tab] ?? []),
+      };
+    }
+    if (url === '/api/projects') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          pjcodes: ['acme', 'beta'],
+          actionableCounts,
+        }),
+      };
+    }
+    if (init?.method === 'POST') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ body: '# body' }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+  }) as unknown as jest.Mock;
 
 const renderTimerModeConsoleAndSwitchProject = async (
   projectTabItems: ProjectTabItems,
@@ -212,89 +152,23 @@ const renderTimerModeConsoleAndSwitchProject = async (
     actionableCounts,
     heldListResponse,
   ) as unknown as typeof fetch;
-  await seedConsoleOfflineStore(projectTabItems);
   const pushStateSpy = jest.spyOn(window.history, 'pushState');
-  jest.useFakeTimers({ now: 0, doNotFake: ['setImmediate'] });
+  jest.useFakeTimers({ now: 0 });
   const view = render(<ConsolePage />);
   await waitFor(() => {
     expect(view.getByText(acmeAwaitingOwnerItem.title)).toBeInTheDocument();
   });
   jest.setSystemTime(61 * 1000);
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(1_000);
-  });
   fireEvent.click(view.getByText(acmeAwaitingOwnerItem.title));
   fireEvent.click(await view.findByText('Approve & Merge'));
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(60_000);
+    await settlePersistence();
   });
   await waitFor(() => {
     expect(window.location.pathname).toContain('/projects/beta/');
   });
   return pushStateSpy;
 };
-
-const resetConsoleOfflineStore = async (): Promise<void> => {
-  const store = createConsoleOfflineStore(indexedDB);
-  for (const pjcode of ['acme', 'beta', 'globex']) {
-    await store.replaceSync({
-      schemaVersion: 1,
-      pjcode,
-      syncedAt: '2026-06-19T00:00:00.000Z',
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: [],
-      lists: {},
-      details: [],
-      completeness: { itemCount: 0, commentsCompleteCount: 0 },
-    });
-  }
-};
-
-const seedConsoleOfflineStore = async (
-  projectTabItems: ProjectTabItems,
-): Promise<void> => {
-  const store = createConsoleOfflineStore(indexedDB);
-  for (const [pjcode, projectTabs] of Object.entries(projectTabItems)) {
-    const details = Object.entries(projectTabs).flatMap(([tab, items]) =>
-      items.map((item) => ({
-        projectItemId: item.projectItemId,
-        url: `https://github.com/o/r/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
-        isPr: tab === 'prs',
-        body: '# body',
-        commentCount: 0,
-        lastCommentId: null,
-        lastCommentUpdatedAt: null,
-        comments: [],
-        commentsComplete: true,
-        relatedOpenPullRequestUrls: [],
-      })),
-    );
-    await store.replaceSync({
-      schemaVersion: 1,
-      pjcode,
-      syncedAt: snapshotGeneratedAt,
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: details.map((detail) => detail.projectItemId),
-      lists: Object.fromEntries(
-        Object.entries(projectTabs).map(([tab, items]) => [
-          tab,
-          listPayload(pjcode, tab, items),
-        ]),
-      ),
-      details,
-      completeness: {
-        itemCount: details.length,
-        commentsCompleteCount: details.length,
-      },
-    });
-  }
-};
-
-beforeEach(async () => {
-  await resetConsoleOfflineStore();
-});
 
 afterEach(() => {
   jest.useRealTimers();
@@ -374,10 +248,59 @@ test('timer-mode switch that lands on a tab whose fresh snapshot has no pending 
       },
     },
     {
-      todoByHumanCounts: { acme: 0, beta: 0 },
+      todoByHumanCounts: { acme: 0, beta: 1 },
       awaitingOwnerCounts: { acme: 1, beta: 1 },
     },
   );
+
+  await waitFor(() => {
+    expect(window.location.pathname).toBe('/projects/beta/prs');
+  });
+  await waitFor(() => {
+    expect(window.location.hash).toBe(
+      `#item/${betaAwaitingOwnerItem.projectItemId}`,
+    );
+  });
+});
+
+test("timer-mode switch that lands on a tab with no pending items moves to the first non-empty tab when that tab's snapshot arrives after the landed tab's", async () => {
+  localStorage.setItem(
+    overlayStorageKey('beta'),
+    JSON.stringify({
+      [betaTodoByHumanItem.projectItemId]: {
+        done: true,
+        mode: 'todo-by-human',
+        ts: Date.parse(snapshotGeneratedAt) + 1000,
+      },
+    }),
+  );
+  let releaseBetaAwaitingOwnerList = (): void => undefined;
+  const betaAwaitingOwnerListRelease = new Promise<void>((resolve) => {
+    releaseBetaAwaitingOwnerList = resolve;
+  });
+  await renderTimerModeConsoleAndSwitchProject(
+    {
+      acme: { prs: [acmeAwaitingOwnerItem] },
+      beta: {
+        'todo-by-human': [betaTodoByHumanItem],
+        prs: [betaAwaitingOwnerItem],
+      },
+    },
+    {
+      todoByHumanCounts: { acme: 0, beta: 1 },
+      awaitingOwnerCounts: { acme: 1, beta: 1 },
+    },
+    { pjcode: 'beta', tab: 'prs', release: betaAwaitingOwnerListRelease },
+  );
+  await act(async () => {
+    await settlePersistence();
+  });
+  expect(window.location.pathname).toBe('/projects/beta/todo-by-human');
+
+  await act(async () => {
+    releaseBetaAwaitingOwnerList();
+    await settlePersistence();
+  });
 
   await waitFor(() => {
     expect(window.location.pathname).toBe('/projects/beta/prs');
@@ -417,15 +340,12 @@ test('with timer mode off, a tab whose fresh snapshot has no pending items stays
       awaitingOwnerCounts: { acme: 0, beta: 1 },
     },
   ) as unknown as typeof fetch;
-  await seedConsoleOfflineStore({
-    beta: {
-      'todo-by-human': [betaTodoByHumanItem],
-      prs: [betaAwaitingOwnerItem],
-    },
-  });
   const view = render(<ConsolePage />);
   await waitFor(() => {
     expect(view.getByText('Awaiting Owner')).toBeInTheDocument();
+  });
+  await act(async () => {
+    await settlePersistence();
   });
 
   expect(window.location.pathname).toBe('/projects/beta/todo-by-human');

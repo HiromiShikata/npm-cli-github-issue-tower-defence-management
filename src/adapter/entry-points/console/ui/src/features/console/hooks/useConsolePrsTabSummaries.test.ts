@@ -1,15 +1,19 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
-import type { ConsoleOfflineStore } from '../lib/consoleOfflineStore';
-import type { ConsoleListItem } from '../logic/types';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { createConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
+import { ResourceCache } from '../lib/resourceCache';
+import type { ConsoleComment, ConsoleListItem } from '../logic/types';
 import { useConsolePrsTabSummaries } from './useConsolePrsTabSummaries';
 
-const makeItem = (projectItemId: string, number: number): ConsoleListItem => ({
+const makeItem = (
+  projectItemId: string,
+  number: number,
+  repo = 'owner/repo',
+): ConsoleListItem => ({
   number,
   title: `Item ${number}`,
-  url: `https://github.com/owner/repo/issues/${number}`,
-  repo: 'owner/repo',
-  nameWithOwner: 'owner/repo',
+  url: `https://github.com/${repo}/issues/${number}`,
+  repo,
+  nameWithOwner: repo,
   projectItemId,
   itemId: projectItemId,
   isPr: false,
@@ -24,154 +28,349 @@ const makeItem = (projectItemId: string, number: number): ConsoleListItem => ({
   relatedOpenPullRequestUrls: [],
 });
 
-const summaryBody = (goal: string): string => `## Executive Summary
-Goal: ${goal}
-Remaining work: waiting for review
+const AGENT_BODY = `## エグゼクティブサマリ / Executive Summary
+タスクのゴール: 一覧のカードにボタンを追加する
+残りの作業と判断: レビュー待ち
 From: :robot: agent (model)`;
 
-const storedDetail = (url: string, body: string) => ({
-  projectItemId: 'unused',
-  url,
-  isPr: false,
-  body: '',
-  commentCount: 1,
-  lastCommentId: 1,
-  lastCommentUpdatedAt: '2026-08-31T01:00:00.000Z',
-  comments: [
-    {
-      id: 1,
-      authorLogin: 'bot',
-      body,
-      createdAt: '2026-08-31T01:00:00.000Z',
-      updatedAt: '2026-08-31T01:00:00.000Z',
-    },
-  ],
-  commentsComplete: true,
-  relatedOpenPullRequestUrls: [],
-  syncedAt: '2026-08-31T01:00:00.000Z',
-});
+const makeComments = (body: string): ConsoleComment[] => [
+  { id: 1, author: 'bot', body, createdAt: '2026-08-31T01:00:00.000Z' },
+];
 
 describe('useConsolePrsTabSummaries', () => {
-  it('returns an empty map and reads nothing when disabled', async () => {
-    const readItemDetailByUrl = jest.fn();
-    const subscribe = jest.fn(() => () => undefined);
-    const store = {
-      readItemDetailByUrl,
-      subscribe,
-    } as unknown as ConsoleOfflineStore;
-
+  it('loads six visible summaries concurrently and drains all rows before speculative work', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 6,
+    });
+    const items = Array.from({ length: 10 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    let active = 0;
+    let maxActive = 0;
+    const fetcher = jest.fn(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          pending.push(() => {
+            active -= 1;
+            resolve(makeComments(AGENT_BODY));
+          });
+        }),
+    );
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
     const { result } = renderHook(() =>
-      useConsolePrsTabSummaries([makeItem('id-1', 1)], store, 'acme', false),
+      useConsolePrsTabSummaries(items, cache, true, gate),
     );
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(result.current).toEqual({});
-    expect(readItemDetailByUrl).not.toHaveBeenCalled();
-    expect(subscribe).not.toHaveBeenCalled();
-  });
-
-  it('returns the extracted summary of each item from its stored detail', async () => {
-    const items = [makeItem('id-1', 1), makeItem('id-2', 2)];
-    const store = {
-      readItemDetailByUrl: jest.fn(async (_pjcode: string, url: string) =>
-        storedDetail(url, summaryBody(`goal of ${url}`)),
-      ),
-      subscribe: () => () => undefined,
-    } as unknown as ConsoleOfflineStore;
-
-    const { result } = renderHook(() =>
-      useConsolePrsTabSummaries(items, store, 'acme', true),
-    );
-
-    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(2));
-    expect(result.current['id-1']).toContain(
-      'goal of https://github.com/owner/repo/issues/1',
-    );
-    expect(result.current['id-2']).toContain(
-      'goal of https://github.com/owner/repo/issues/2',
-    );
-  });
-
-  it('enqueues the images of the stored body and comments for prefetching', async () => {
-    const enqueue = jest
-      .spyOn(sharedConsoleImagePrefetcher, 'enqueue')
-      .mockImplementation(() => undefined);
-    const item = makeItem('id-1', 1);
-    const detail = {
-      ...storedDetail(item.url, summaryBody('goal')),
-      body: 'BODY-WITH-IMAGE',
-    };
-    const store = {
-      readItemDetailByUrl: jest.fn(async () => detail),
-      subscribe: () => () => undefined,
-    } as unknown as ConsoleOfflineStore;
-    try {
-      renderHook(() => useConsolePrsTabSummaries([item], store, 'acme', true));
-      await waitFor(() => expect(enqueue).toHaveBeenCalled());
-      expect(enqueue).toHaveBeenCalledWith(item.url, [
-        'BODY-WITH-IMAGE',
-        summaryBody('goal'),
-      ]);
-    } finally {
-      enqueue.mockRestore();
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(6));
+    expect(maxActive).toBe(6);
+    expect(gate.tryStartBackground()).toBeNull();
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      await act(async () => {
+        for (const resolve of pending.splice(0)) resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      if (Object.keys(result.current).length === 10) break;
     }
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(10));
   });
 
-  it('sets null for an item whose stored detail is missing', async () => {
-    const store = {
-      readItemDetailByUrl: jest.fn(async () => null),
-      subscribe: () => () => undefined,
-    } as unknown as ConsoleOfflineStore;
-
+  it('releases speculative work after all uncached row summaries settle', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 6,
+    });
+    const items = Array.from({ length: 3 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    const fetcher = jest.fn(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          pending.push(() => resolve(makeComments(AGENT_BODY)));
+        }),
+    );
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
     const { result } = renderHook(() =>
-      useConsolePrsTabSummaries([makeItem('id-1', 1)], store, 'acme', true),
+      useConsolePrsTabSummaries(items, cache, true, gate),
     );
 
-    await waitFor(() => expect(result.current).toEqual({ 'id-1': null }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+    expect(gate.tryStartBackground()).toBeNull();
+    await act(async () => {
+      pending.splice(0).forEach((resolve) => {
+        resolve();
+      });
+    });
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(3));
+
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
   });
 
-  it('re-reads when the store notifies a later sync', async () => {
-    let goal = 'first goal';
-    const listeners = new Set<() => void>();
-    const store = {
-      readItemDetailByUrl: jest.fn(async (_pjcode: string, url: string) =>
-        storedDetail(url, summaryBody(goal)),
-      ),
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    } as unknown as ConsoleOfflineStore;
+  it('allows speculative work immediately when every row is cached', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 6,
+    });
+    const items = [makeItem('id-1', 1), makeItem('id-2', 2)];
+    const fetcher = jest.fn().mockResolvedValue(makeComments(AGENT_BODY));
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    items.forEach((item) => {
+      cache.seed(`${item.repo}#${item.number}`, makeComments(AGENT_BODY));
+    });
+
+    renderHook(() => useConsolePrsTabSummaries(items, cache, true, gate));
+
+    const release = gate.tryStartBackground();
+    expect(release).not.toBeNull();
+    release?.();
+  });
+
+  it('limits background loads and resumes all rows after foreground work settles', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 2,
+    });
+    const items = Array.from({ length: 10 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    let active = 0;
+    let maxActive = 0;
+    const fetcher = jest.fn(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          active += 1;
+          maxActive = Math.max(maxActive, active);
+          pending.push(() => {
+            active -= 1;
+            resolve(makeComments(AGENT_BODY));
+          });
+        }),
+    );
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    let resolveForeground!: () => void;
+    const foreground = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveForeground = resolve;
+        }),
+    );
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(items, cache, true, gate),
+    );
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(0));
+    resolveForeground();
+    await foreground;
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    expect(maxActive).toBeLessThanOrEqual(2);
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      await act(async () => {
+        for (const resolve of pending.splice(0)) {
+          resolve();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(maxActive).toBeLessThanOrEqual(2);
+      if (Object.keys(result.current).length === 10) break;
+    }
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(10));
+    expect(result.current['id-0']).toContain('タスクのゴール:');
+  });
+
+  it('aborts in-flight summaries and retries them before other rows', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 2,
+      visibleBackgroundLimit: 2,
+    });
+    const items = Array.from({ length: 4 }, (_, index) =>
+      makeItem(`id-${index}`, index + 1),
+    );
+    const pending: Array<() => void> = [];
+    const signals: Array<AbortSignal | undefined> = [];
+    const urls: string[] = [];
+    const fetcher = jest.fn((url: string, signal?: AbortSignal) => {
+      urls.push(url);
+      signals.push(signal);
+      return new Promise<ConsoleComment[]>((resolve) => {
+        pending.push(() => resolve(makeComments(AGENT_BODY)));
+      });
+    });
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(items, cache, true, gate),
+    );
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    let resolveForeground!: () => void;
+    const foreground = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveForeground = resolve;
+        }),
+    );
+    await waitFor(() =>
+      expect(signals.every((signal) => signal?.aborted)).toBe(true),
+    );
+    resolveForeground();
+    await foreground;
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4));
+    expect(urls.slice(2)).toEqual(urls.slice(0, 2));
+    for (let iteration = 0; iteration < 100; iteration += 1) {
+      await act(async () => {
+        pending.splice(0).forEach((resolve) => {
+          resolve();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      if (Object.keys(result.current).length === 4) break;
+    }
+    await waitFor(() => expect(Object.keys(result.current)).toHaveLength(4));
+    expect(
+      Object.values(result.current).every((summary) => summary !== null),
+    ).toBe(true);
+  });
+
+  it('returns an empty map and makes no requests when disabled', () => {
+    const fetcher = jest.fn().mockResolvedValue([]);
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
     const items = [makeItem('id-1', 1)];
 
     const { result } = renderHook(() =>
-      useConsolePrsTabSummaries(items, store, 'acme', true),
+      useConsolePrsTabSummaries(items, cache, false),
     );
-    await waitFor(() => expect(result.current['id-1']).toContain('first goal'));
 
-    goal = 'second goal';
-    listeners.forEach((listener) => {
-      listener();
+    expect(result.current).toEqual({});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('fetches comments and returns extracted summary for each item', async () => {
+    const item1 = makeItem('id-1', 1);
+    const item2 = makeItem('id-2', 2);
+    const fetcher = jest.fn().mockResolvedValue(makeComments(AGENT_BODY));
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries([item1, item2], cache, true),
+    );
+
+    await waitFor(() => {
+      expect(Object.keys(result.current).length).toBe(2);
     });
 
+    expect(result.current['id-1']).toContain('タスクのゴール:');
+    expect(result.current['id-2']).toContain('タスクのゴール:');
+  });
+
+  it('returns the full comment body for an item whose last comment has no executive summary', async () => {
+    const item = makeItem('id-1', 1);
+    const fetcher = jest
+      .fn()
+      .mockResolvedValue(makeComments('No summary here.'));
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries([item], cache, true),
+    );
+
+    await waitFor(() => {
+      expect('id-1' in result.current).toBe(true);
+    });
+
+    expect(result.current['id-1']).toBe('No summary here.');
+  });
+
+  it('sets null when the fetch fails', async () => {
+    const item = makeItem('id-1', 1);
+    const fetcher = jest.fn().mockRejectedValue(new Error('network error'));
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries([item], cache, true),
+    );
+
+    await waitFor(() => {
+      expect('id-1' in result.current).toBe(true);
+    });
+
+    expect(result.current['id-1']).toBeNull();
+  });
+
+  it('uses cached comments without a new fetch', async () => {
+    const item = makeItem('id-1', 1);
+    const fetcher = jest.fn().mockResolvedValue([]);
+    const cache = new ResourceCache<ConsoleComment[]>(fetcher);
+    cache.seed(`${item.repo}#${item.number}`, makeComments(AGENT_BODY));
+
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries([item], cache, true),
+    );
+
+    await waitFor(() => {
+      expect('id-1' in result.current).toBe(true);
+    });
+
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(result.current['id-1']).toContain('タスクのゴール:');
+  });
+
+  it('updates a shown summary when the detail fetch refreshes the shared comments cache', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const item = makeItem('id-1', 1);
+    const cache = new ResourceCache<ConsoleComment[]>(async () =>
+      makeComments('Newer comment from the detail fetch'),
+    );
+    cache.seed('owner/repo#1', makeComments('Stale comment'));
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries([item], cache, true, gate),
+    );
+    await waitFor(() => expect(result.current['id-1']).toBe('Stale comment'));
+    await act(async () => {
+      await cache.refresh('owner/repo#1', item.url);
+    });
     await waitFor(() =>
-      expect(result.current['id-1']).toContain('second goal'),
+      expect(result.current['id-1']).toBe(
+        'Newer comment from the detail fetch',
+      ),
     );
   });
 
-  it('sets null for an item whose stored read fails', async () => {
-    const store = {
-      readItemDetailByUrl: jest
-        .fn()
-        .mockRejectedValue(new Error('read failed')),
-      subscribe: jest.fn(() => () => undefined),
-    } as unknown as ConsoleOfflineStore;
-    const items = [makeItem('PVTI_1', 1)];
-    const { result } = renderHook(() =>
-      useConsolePrsTabSummaries(items, store, 'acme', true),
+  it('keeps the newer summary when an older summary load resolves after the detail refresh', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const item = makeItem('id-1', 1);
+    const stableItems = [item];
+    const resolvers: Array<() => void> = [];
+    let serverBody = 'Older comment';
+    const cache = new ResourceCache<ConsoleComment[]>(
+      () =>
+        new Promise<ConsoleComment[]>((resolve) => {
+          const captured = serverBody;
+          resolvers.push(() => resolve(makeComments(captured)));
+        }),
     );
-    await waitFor(() => {
-      expect(result.current).toEqual({ PVTI_1: null });
+    const { result } = renderHook(() =>
+      useConsolePrsTabSummaries(stableItems, cache, true, gate),
+    );
+    await waitFor(() => expect(resolvers).toHaveLength(1));
+    serverBody = 'Newer comment';
+    let refreshed: Promise<ConsoleComment[]> | undefined;
+    act(() => {
+      refreshed = cache.refresh('owner/repo#1', item.url);
     });
+    resolvers[1]();
+    await act(async () => {
+      await refreshed;
+    });
+    await waitFor(() => expect(result.current['id-1']).toBe('Newer comment'));
+    await act(async () => {
+      resolvers[0]();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(result.current['id-1']).toBe('Newer comment');
   });
 });

@@ -25,7 +25,7 @@ test.afterAll(async () => {
   fs.rmSync(dataDirectory, { recursive: true, force: true });
 });
 
-test('a 60 second refresh of an unchanged sync revalidates with 304 and transfers no body', async ({
+test('a 60 second refresh of an unchanged list revalidates with 304 and transfers no body', async ({
   page,
 }) => {
   const cdp = await page.context().newCDPSession(page);
@@ -33,7 +33,7 @@ test('a 60 second refresh of an unchanged sync revalidates with 304 and transfer
   const listRequestIds: string[] = [];
   const wireStatusByRequestId = new Map<string, number>();
   cdp.on('Network.requestWillBeSent', (event) => {
-    if (/\/projects\/dev\/sync\.json/.test(event.request.url)) {
+    if (/\/projects\/dev\/todo-by-human\/list\.json/.test(event.request.url)) {
       listRequestIds.push(event.requestId);
     }
   });

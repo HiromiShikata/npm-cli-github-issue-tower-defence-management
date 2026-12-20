@@ -74,13 +74,12 @@ describe('replayCreateTaskWithAttachments', () => {
         'The attachment files for this task are no longer stored in this browser.',
       ),
     );
-    const fetchMock = jest.fn();
-    global.fetch = fetchMock as unknown as typeof fetch;
+    global.fetch = jest.fn() as unknown as typeof fetch;
 
     await expect(
       replayCreateTaskWithAttachments(makeAction({})),
     ).rejects.toThrow('no longer stored in this browser');
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it('saves the press-time progress into the persisted entry so a replay resumes without repeating a step', async () => {

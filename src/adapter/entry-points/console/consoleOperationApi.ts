@@ -72,7 +72,6 @@ import {
   shouldRecordConsoleElapsedTime,
   type ConsoleElapsedTimeRecord,
 } from './consoleElapsedTimeComment';
-import { warmConsoleIssueComments } from '../handlers/warmConsoleIssueComments';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -3680,28 +3679,17 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    const commentsByUrl = await warmConsoleIssueComments(
-      issues,
-      issueRepository,
-    );
     writeConsoleLists({
       consoleDataOutputDir: deps.consoleDataOutputDir,
       pjcode,
       assigneeLogin: settings.manager,
       project: freshProject,
-      issues: issues.map((issue) => ({
-        ...issue,
-        ...(issue.commentCount === undefined &&
-        commentsByUrl[issue.url] !== undefined
-          ? { commentCount: commentsByUrl[issue.url].commentCount }
-          : {}),
-      })),
+      issues,
       generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
       workflowBlockerStoryName: settings.workflowBlockerStoryName,
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
-      commentsByUrl,
     });
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };

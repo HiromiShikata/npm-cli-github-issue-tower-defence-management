@@ -1,33 +1,52 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
-import { useConsoleTabData } from './useConsoleTabData';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { CONSOLE_LIST_READ_TIMEOUT_MS } from '../lib/consoleTimings';
+import {
+  CONSOLE_TAB_REFRESH_INTERVAL_MS,
+  forgetInFlightConsoleListRequests,
+  useConsoleTabData,
+} from './useConsoleTabData';
 
-describe('useConsoleTabData device store updates', () => {
-  it('keeps the stored snapshot visible while a sync is not replacing it', async () => {
-    const store = createConsoleOfflineStore(indexedDB);
-    await store.replaceSync({
-      schemaVersion: 1,
-      pjcode: 'acme',
-      syncedAt: '2026-06-19T00:00:00.000Z',
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: [],
-      lists: {
-        prs: {
-          items: [{ projectItemId: 'PVTI_1', relatedOpenPullRequestUrls: [] }],
-        },
-      },
-      details: [],
-      completeness: { itemCount: 1, commentsCompleteCount: 0 },
-    });
-    const { result } = renderHook(() => useConsoleTabData('acme', store));
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    const before = result.current.snapshots.prs;
+const payload = {
+  pjcode: 'acme',
+  generatedAt: '2026-06-19T00:00:00.000Z',
+  statusOptions: [],
+  storyColors: {},
+  items: [],
+};
 
-    await act(async () => {
-      await result.current.refreshSingleTab('prs');
-    });
+const flush = async (milliseconds: number): Promise<void> => {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(milliseconds);
+  });
+};
 
-    expect(result.current.snapshots.prs).toEqual(before);
+describe('useConsoleTabData unchanged background reload', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    forgetInFlightConsoleListRequests();
+    localStorage.clear();
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    })) as unknown as typeof fetch;
+  });
+
+  afterEach(async () => {
+    cleanup();
+    await jest.advanceTimersByTimeAsync(CONSOLE_LIST_READ_TIMEOUT_MS);
+    jest.useRealTimers();
+  });
+
+  it('keeps the visible snapshots object when the 60-second reload is identical', async () => {
+    const { result } = renderHook(() => useConsoleTabData('acme'));
+    await flush(0);
+    const snapshotsBeforeReload = result.current.snapshots;
+
+    await flush(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+
+    expect(Object.is(result.current.snapshots, snapshotsBeforeReload)).toBe(
+      true,
+    );
   });
 });
