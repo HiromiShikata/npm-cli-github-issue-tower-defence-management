@@ -6,7 +6,7 @@ import {
 } from '../services/inboundMessage/inboundMessageSkip';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import { parseGmailPushNotification } from '../services/inboundMessage/inboundGmailPush';
-import { gmailMessageToInboundMessage } from '../services/inboundMessage/inboundGmailMessage';
+import { gmailMessageToInboundMessageChecked } from '../services/inboundMessage/inboundGmailMessage';
 import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
 import {
   isDmarcAggregateReportSubject,
@@ -189,9 +189,10 @@ export class ServeInboundMessagesUseCase {
           `skipped Gmail message ${id}: no longer in the mailbox`,
         );
       } else {
-        const message = gmailMessageToInboundMessage(
+        const message = await gmailMessageToInboundMessageChecked(
           raw,
           this.d.config.gmail.mailboxAddress,
+          this.hasSentMessageWithRfcMessageId,
         );
         if (
           typeof raw.internalDate !== 'string' ||
@@ -699,7 +700,11 @@ export class ServeInboundMessagesUseCase {
       );
       if (raw !== null)
         messages.push(
-          gmailMessageToInboundMessage(raw, this.d.config.gmail.mailboxAddress),
+          await gmailMessageToInboundMessageChecked(
+            raw,
+            this.d.config.gmail.mailboxAddress,
+            this.hasSentMessageWithRfcMessageId,
+          ),
         );
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
@@ -726,6 +731,22 @@ export class ServeInboundMessagesUseCase {
       excludedMessageIds,
     };
   }
+  private readonly hasSentMessageWithRfcMessageId = async (
+    rfcMessageId: string,
+  ): Promise<boolean> => {
+    const listSentMessageIds =
+      this.d.gmailApi.listSentMessageIdsByRfcMessageId?.bind(this.d.gmailApi);
+    if (listSentMessageIds === undefined) return false;
+    return (
+      (
+        await withInboundOperation(
+          'Gmail sent message list',
+          rfcMessageId,
+          () => listSentMessageIds(rfcMessageId),
+        )
+      ).length > 0
+    );
+  };
   private async dmarcAllPassOutcomeOf(
     message: InboundMessage,
   ): Promise<InboundMessageOutcome | null> {

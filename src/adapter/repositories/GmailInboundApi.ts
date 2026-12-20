@@ -83,6 +83,23 @@ export class GmailInboundApi implements InboundGmailApi {
         : [];
     });
   }
+  async listSentMessageIdsByRfcMessageId(
+    rfcMessageId: string,
+  ): Promise<string[]> {
+    const inner = /^<(.*)>$/.exec(rfcMessageId)?.[1] ?? rfcMessageId;
+    if (!/^[A-Za-z0-9._+\-@=]+$/.test(inner)) return [];
+    if (typeof this.client.users.messages.list !== 'function')
+      throw new Error('Gmail client does not support message listing');
+    const response = await this.client.users.messages.list({
+      userId: 'me',
+      q: `rfc822msgid:${inner} in:sent`,
+    });
+    return (response.data.messages ?? [])
+      .map((message) => message.id)
+      .filter(
+        (messageId): messageId is string => typeof messageId === 'string',
+      );
+  }
   async currentHistoryId() {
     if (typeof this.client.users.getProfile !== 'function')
       throw new Error('Gmail client does not support getProfile');
