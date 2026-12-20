@@ -7,7 +7,6 @@ import { projectCacheDirectory } from '../../repositories/localStorageCacheDirec
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
-import type { RelatedPullRequest } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
 jest.mock('fs');
 jest.mock('../../repositories/SystemDateRepository');
@@ -219,11 +218,6 @@ const MockedWriteInTmuxByHumanData = jest.mocked(writeInTmuxByHumanData);
 const mockGetLastIssuesFetchedAt = jest.fn<string | null, [string]>();
 ApiV3CheerioRestIssueRepository.prototype.getLastIssuesFetchedAt =
   mockGetLastIssuesFetchedAt;
-const mockFindRelatedOpenPRs = jest
-  .fn<Promise<RelatedPullRequest[]>, [string]>()
-  .mockResolvedValue([]);
-ApiV3CheerioRestIssueRepository.prototype.findRelatedOpenPRs =
-  mockFindRelatedOpenPRs;
 
 const mockLocalStorageCacheGetSingle = jest
   .fn<Promise<unknown>, [string]>()

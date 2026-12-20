@@ -19,7 +19,6 @@ import type {
   PullRequestFile,
   RelatedPullRequest,
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { readPreviousSync } from '../../../handlers/consoleListsWriter';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
   deleteProjectTimer,
@@ -274,14 +273,6 @@ const buildSnapshot = (
   items,
 });
 
-const CONSOLE_E2E_STORIES_ONLY_ITEM = issueItem(
-  940,
-  'Review the console Stories-only offline detail fixture',
-  'STORYONLY940',
-  'Publish product documentation site',
-  '2026-06-18T04:00:00.000Z',
-);
-
 export const CONSOLE_E2E_TAB_ITEMS: Record<string, ConsoleFixtureListItem[]> = {
   'workflow-blocker': [
     issueItem(
@@ -431,7 +422,7 @@ const CONSOLE_E2E_STORIES_SNAPSHOT = {
       color: 'GREEN',
       openItemCount: 1,
       storyViewUrl: null,
-      items: [CONSOLE_E2E_STORIES_ONLY_ITEM],
+      items: [],
     },
     {
       storyName: 'regular / WORKFLOW BLOCKER',
@@ -598,12 +589,6 @@ const buildE2eIssues = (): Issue[] => [
       ),
       itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
     })),
-  {
-    ...buildIssueForUrl(CONSOLE_E2E_STORIES_ONLY_ITEM.url),
-    itemId: CONSOLE_E2E_STORIES_ONLY_ITEM.projectItemId,
-    title: CONSOLE_E2E_STORIES_ONLY_ITEM.title,
-    body: 'Stories-only fixture issue body.',
-  },
 ];
 
 const buildE2eProject = (): Project => ({
@@ -1042,12 +1027,9 @@ const writeConsoleE2eSyncSnapshot = (
           buildSyncPullRequestInfo(pullRequestUrl);
       }
     }
-    const previousSync = readPreviousSync(syncPath);
     const payload = buildConsoleSyncPayload({
       pjcode,
       syncedAt: latestListGeneratedAt(lists, syncedAt),
-      previousRevision: previousSync.revision,
-      previousDetails: previousSync.details,
       lists: { items: { items } },
       issues,
       commentsByUrl,
@@ -1209,7 +1191,6 @@ const createStubIssueRepository = (
     url === CONSOLE_E2E_INLINE_COMMENT_ISSUE_URL
       ? [inlineCommentRelatedPullRequest]
       : [],
-  findPullRequestsUpdatedSince: async () => [],
   findRelatedOpenPrUrls: async (): Promise<Map<string, string[]>> => new Map(),
   getOpenPullRequest: async (
     url: string,

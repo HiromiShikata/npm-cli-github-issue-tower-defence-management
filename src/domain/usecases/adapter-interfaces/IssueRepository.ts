@@ -18,13 +18,6 @@ export type ProjectItemReference = {
   isPr: boolean;
 };
 
-export type UpdatedPullRequest = {
-  url: string;
-  isOpen: boolean;
-  updatedAt: Date;
-  body: string | null;
-};
-
 export type RelatedPullRequest = {
   url: string;
   branchName: string | null;
@@ -259,10 +252,6 @@ export interface IssueRepository {
       includeClosedPullRequests?: boolean;
     },
   ) => Promise<RelatedPullRequest[]>;
-  findPullRequestsUpdatedSince: (
-    ownerLogins: readonly string[],
-    since: Date,
-  ) => Promise<UpdatedPullRequest[]>;
   findRelatedOpenPrUrls: (
     issueUrls: string[],
   ) => Promise<Map<string, string[]>>;

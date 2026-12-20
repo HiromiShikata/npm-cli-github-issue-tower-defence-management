@@ -101,40 +101,6 @@ describe('useConsoleItemDetailData offline first', () => {
     onLineSpy.mockRestore();
   });
 
-  it('uses the latest sync meta time for an unchanged stored detail row', async () => {
-    const store = {
-      readItemDetailByUrl: jest.fn(async () =>
-        stored('old body', 'old comment', '2026-12-19T06:04:00.000Z'),
-      ),
-      readSyncMeta: jest.fn(async () => ({
-        syncedAt: '2026-12-19T06:10:00.000Z',
-        itemCount: 1,
-        commentsCompleteCount: 1,
-        revision: 2,
-      })),
-      subscribe: () => () => undefined,
-    } as never;
-    const caches = {
-      client: {
-        fetchPrFiles: jest.fn(),
-        fetchPrCommits: jest.fn(),
-        fetchPullRequestStatus: jest.fn(),
-        fetchRelatedPrs: jest.fn(),
-      },
-    } as never;
-    const onLineSpy = jest
-      .spyOn(window.navigator, 'onLine', 'get')
-      .mockReturnValue(false);
-
-    const { result } = renderHook(() =>
-      useConsoleItemDetailData(caches, item, null, store, 'acme'),
-    );
-
-    await waitFor(() => expect(result.current.body).toBe('old body'));
-    expect(result.current.storedCopySyncedAt).toBe('2026-12-19T06:10:00.000Z');
-    onLineSpy.mockRestore();
-  });
-
   it('shows the changed files, commits and CI status of a pull request, and of the pull requests related to an issue, from the stored sync copy while offline', async () => {
     const prUrl = 'https://github.com/acme/app/pull/99';
     const info = {

@@ -12,7 +12,6 @@ const detail = (comments: readonly unknown[], commentsComplete: boolean) => ({
   comments,
   commentsComplete,
   relatedOpenPullRequestUrls: ['https://github.com/acme/app/pull/2'],
-  revision: 1,
 });
 
 const payload = (
@@ -24,9 +23,6 @@ const payload = (
   syncedAt,
   lists: {},
   details,
-  revision: 1,
-  sinceRevision: null,
-  detailProjectItemIds: ['PVTI_1'],
   completeness: { itemCount: 1, commentsCompleteCount: details.length },
 });
 

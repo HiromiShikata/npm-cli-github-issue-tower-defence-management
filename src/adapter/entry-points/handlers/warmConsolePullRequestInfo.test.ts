@@ -126,29 +126,6 @@ describe('warmConsolePullRequestInfo', () => {
     expect(repository.getPullRequestDetail).toHaveBeenCalledTimes(2);
   });
 
-  it('uses supplied unchanged files and commits while still fetching fresh status', async () => {
-    const repository = repositoryFor();
-    const files = { files: [{ filename: 'cached.ts' }] };
-    const commits = { commits: [{ sha: 'cached-sha' }] };
-    const url = 'https://github.com/o/r/pull/61';
-
-    const result = await warmConsolePullRequestInfo(
-      [
-        {
-          ...pullRequest(url, '2026-12-19T01:00:00Z'),
-          unchangedFilesAndCommits: { files, commits },
-        },
-      ],
-      repository,
-    );
-
-    expect(repository.getPullRequestDetail).not.toHaveBeenCalled();
-    expect(repository.getPullRequestCommits).not.toHaveBeenCalled();
-    expect(repository.getOpenPullRequestCiStatus).toHaveBeenCalledTimes(1);
-    expect(result[url]).toMatchObject({ files, commits });
-    expect(result[url].status).toMatchObject({ found: true });
-  });
-
   it('leaves out a pull request whose read throws and keeps the others', async () => {
     const repository = repositoryFor();
     jest.spyOn(console, 'error').mockImplementation(() => undefined);

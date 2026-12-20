@@ -26,18 +26,11 @@ export const useConsoleOfflineSync = ({
         ? store.subscribe(() => undefined)
         : undefined;
     const refresh = async (): Promise<void> => {
-      const meta =
-        typeof store.readSyncMeta === 'function'
-          ? await store.readSyncMeta(pjcode)
-          : null;
       const result = await fetchConsoleSyncPayload({
         baseUrl,
         pjcode,
         fetchFn: resolvedFetchFn,
-        sinceRevision: meta?.revision ?? null,
-        knownSyncTag: meta?.syncTag ?? null,
       });
-      if ('kind' in result && result.kind === 'unchanged') return;
       if ('kind' in result && result.kind !== 'network') {
         console.warn(
           `The console sync for ${pjcode} was not stored: ${JSON.stringify(result)}`,

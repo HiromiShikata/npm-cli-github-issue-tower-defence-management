@@ -18,9 +18,6 @@ describe('useConsoleTabData', () => {
       schemaVersion: 1,
       pjcode: 'acme',
       syncedAt: '2026-06-19T00:00:00.000Z',
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: [],
       lists: Object.fromEntries(
         CONSOLE_TABS.map((tab) => [
           tab.name,
@@ -67,9 +64,6 @@ describe('useConsoleTabData', () => {
         schemaVersion: 1,
         pjcode: 'acme',
         syncedAt: '2026-06-19T01:00:00.000Z',
-        revision: 2,
-        sinceRevision: 1,
-        detailProjectItemIds: [],
         lists: {
           prs: {
             items: [

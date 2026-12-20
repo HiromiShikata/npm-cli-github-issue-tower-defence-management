@@ -118,7 +118,6 @@ const createHarness = (
         );
         const details = Object.entries(projectTabs).flatMap(([tab, items]) =>
           items.map((item) => ({
-            revision: 1,
             projectItemId: item.projectItemId,
             url: `https://github.com/o/r/${tab === 'prs' ? 'pull' : 'issues'}/${item.number}`,
             isPr: tab === 'prs',
@@ -138,9 +137,6 @@ const createHarness = (
             schemaVersion: 1,
             pjcode,
             syncedAt: snapshotGeneratedAt,
-            revision: 1,
-            sinceRevision: null,
-            detailProjectItemIds: details.map((detail) => detail.projectItemId),
             lists,
             details,
             completeness: {
@@ -214,7 +210,7 @@ const renderTimerModeConsoleAndSwitchProject = async (
   ) as unknown as typeof fetch;
   await seedConsoleOfflineStore(projectTabItems);
   const pushStateSpy = jest.spyOn(window.history, 'pushState');
-  jest.useFakeTimers({ now: 0, doNotFake: ['setImmediate'] });
+  jest.useFakeTimers({ now: 0 });
   const view = render(<ConsolePage />);
   await waitFor(() => {
     expect(view.getByText(acmeAwaitingOwnerItem.title)).toBeInTheDocument();
@@ -241,9 +237,6 @@ const resetConsoleOfflineStore = async (): Promise<void> => {
       schemaVersion: 1,
       pjcode,
       syncedAt: '2026-06-19T00:00:00.000Z',
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: [],
       lists: {},
       details: [],
       completeness: { itemCount: 0, commentsCompleteCount: 0 },
@@ -274,9 +267,6 @@ const seedConsoleOfflineStore = async (
       schemaVersion: 1,
       pjcode,
       syncedAt: snapshotGeneratedAt,
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: details.map((detail) => detail.projectItemId),
       lists: Object.fromEntries(
         Object.entries(projectTabs).map(([tab, items]) => [
           tab,

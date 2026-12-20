@@ -227,9 +227,6 @@ const resetConsoleOfflineStore = async (): Promise<void> => {
       schemaVersion: 1,
       pjcode,
       syncedAt: '2026-06-19T00:00:00.000Z',
-      revision: 1,
-      sinceRevision: null,
-      detailProjectItemIds: pjcode === 'acme' ? ['PVTI_1'] : [],
       lists: {},
       details:
         pjcode === 'acme'
@@ -269,9 +266,6 @@ const seedCommentDetail = async (): Promise<void> => {
     schemaVersion: 1,
     pjcode: 'acme',
     syncedAt: '2026-06-19T00:00:00.000Z',
-    revision: 2,
-    sinceRevision: 1,
-    detailProjectItemIds: ['PVTI_1'],
     lists: {
       prs: stored?.list ?? listPayload('prs'),
       stories: storedStories?.list ?? listPayload('stories'),
