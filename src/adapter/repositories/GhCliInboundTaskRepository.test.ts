@@ -800,6 +800,124 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
+  it('counts a body mention only when the body was not edited after creation', async () => {
+    const bodyMentionSearchStdout = JSON.stringify({
+      total_count: 1,
+      items: [
+        {
+          html_url: 'https://github.com/example/tasks/issues/110',
+          title: 'Body recorder',
+          state: 'open',
+          body: 'a1b2c3d4e5f60002',
+          created_at: '2026-12-20T00:03:00Z',
+        },
+      ],
+    });
+    const cases: {
+      name: string;
+      userContentEditsTotalCount: number;
+      expectedIssueUrls: string[];
+    }[] = [
+      {
+        name: 'id in the body at creation and never edited',
+        userContentEditsTotalCount: 0,
+        expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+      },
+      {
+        name: 'id added to the body by a later edit',
+        userContentEditsTotalCount: 1,
+        expectedIssueUrls: [],
+      },
+    ];
+    const actualIssueUrlsByCase: Record<string, string[]> = {};
+    for (const testCase of cases) {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.includes('search/issues')) {
+          return { stdout: bodyMentionSearchStdout, stderr: '', exitCode: 0 };
+        }
+        if (args[0] === 'api' && args.includes('graphql')) {
+          return {
+            stdout: JSON.stringify({
+              data: {
+                repository: {
+                  issue: {
+                    userContentEdits: {
+                      totalCount: testCase.userContentEditsTotalCount,
+                    },
+                  },
+                },
+              },
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+      const tasks = await new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60002',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]);
+      actualIssueUrlsByCase[testCase.name] = tasks.map(
+        (task) => task.issueUrl,
+      );
+    }
+    expect(actualIssueUrlsByCase).toEqual(
+      Object.fromEntries(
+        cases.map((testCase) => [
+          testCase.name,
+          testCase.expectedIssueUrls,
+        ]),
+      ),
+    );
+  });
+
+  it('rejects when the body edit GraphQL call fails instead of skipping the message', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: 'https://github.com/example/tasks/issues/111',
+                title: 'Body recorder',
+                state: 'open',
+                body: 'a1b2c3d4e5f60003',
+                created_at: '2026-12-20T00:03:00Z',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (args[0] === 'api' && args.includes('graphql')) {
+        return { stdout: '', stderr: 'graphql request failed', exitCode: 1 };
+      }
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: 'a1b2c3d4e5f60003',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow();
+    expect(
+      runCommand.mock.calls.some(([, args]) => args.includes('graphql')),
+    ).toBe(true);
+  });
+
   it('excludes a later quote when an in-window recorder exists', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
       args.includes('search/issues')
