@@ -132,6 +132,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         sentMessageId,
         100,
         false,
+        false,
       );
       for (const item of items) {
         itemsByUrl.set(item.htmlUrl, item);
@@ -184,6 +185,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     }
     const owners = new Set(sentMessageOwnersOf(mentions));
     return [...itemsByUrl.values()]
+      .filter((item) => (item.state ?? 'open') === 'open')
       .filter((item) => owners.has(item.htmlUrl))
       .map((item) => ({ issueUrl: item.htmlUrl, title: item.title }));
   }
@@ -236,12 +238,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchText: string,
     perPage: number,
     searchInBody = true,
+    searchOpenOnly = true,
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
-    const query = `repo:${taskRepository} is:issue is:open "${term}"${
-      searchInBody ? ' in:body' : ''
-    }`;
+    const query = `repo:${taskRepository} is:issue${
+      searchOpenOnly ? ' is:open' : ''
+    } "${term}"${searchInBody ? ' in:body' : ''}`;
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       '-X',
@@ -299,6 +302,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       return {
         htmlUrl: item.html_url,
         title: item.title,
+        state:
+          'state' in item && (item.state === 'open' || item.state === 'closed')
+            ? item.state
+            : undefined,
         hasBody: 'body' in item,
         body,
         createdAtIso:
@@ -485,6 +492,7 @@ const jsonValuesOf = (text: string): unknown[] => {
 type SearchItem = {
   htmlUrl: string;
   title: string;
+  state?: 'open' | 'closed';
   hasBody: boolean;
   body: string | null;
   createdAtIso: string;

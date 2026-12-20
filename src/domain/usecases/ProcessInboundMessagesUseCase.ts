@@ -115,9 +115,6 @@ const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   return [];
 };
 
-type StateWriter = (messageKeys: string[]) => Promise<void>;
-const retryMarkersByStateWriter = new WeakMap<StateWriter, Set<string>>();
-
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -164,11 +161,6 @@ export class ProcessInboundMessagesUseCase {
             retrySentRecordResult.failures.length === 0
           )
             await state.markProcessed([messageKey]);
-          if (
-            !retrySentRecordResult.rateLimited &&
-            retrySentRecordResult.failures.length === 0
-          )
-            this.clearRetryMarkers(messageKey);
           else if (retrySentRecordResult.rateLimited)
             outcomes.push({
               messageKey,
@@ -211,7 +203,6 @@ export class ProcessInboundMessagesUseCase {
       }
       if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
         await state.markProcessed([messageKey]);
-        this.clearRetryMarkers(messageKey);
         outcomes.push({ messageKey, outcome: 'skipped' });
         continue;
       }
@@ -455,7 +446,7 @@ export class ProcessInboundMessagesUseCase {
           continue;
         }
         const commentedIssueUrls = new Set(commentedIssueUrlsOf(body));
-        this.markRetryMarkers([
+        await this.markRetryMarkers([
           `inbound-body-done:${messageKey}`,
           ...[...commentedIssueUrls].map(
             (issueUrl) => `inbound-body-commented:${messageKey}:${issueUrl}`,
@@ -467,7 +458,7 @@ export class ProcessInboundMessagesUseCase {
           commentedIssueUrls,
         );
         if (sentRecordResult.rateLimited) {
-          outcomes.push({
+          outcomes.push({ messageKey, ...body }, ...sentRecordResult.outcomes, {
             messageKey,
             outcome: 'searchRateLimited',
             reason: sentRecordResult.reason,
@@ -485,7 +476,6 @@ export class ProcessInboundMessagesUseCase {
           continue;
         }
         await state.markProcessed([messageKey]);
-        this.clearRetryMarkers(messageKey);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           outcomes.push({
@@ -529,6 +519,7 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
     project: InboundIngestProjectConfig,
   ): Promise<CandidateTask[]> {
+    if (message.channel !== 'gmail') return [];
     const conversationId = candidateSearchTermsOf(message).conversationId;
     if (conversationId === null) return [];
     const sentMessageIds =
@@ -587,7 +578,7 @@ export class ProcessInboundMessagesUseCase {
           task.issueUrl,
           inboundTaskCommentBodyOf(message),
         );
-        this.markRetryMarkers([
+        await this.markRetryMarkers([
           `inbound-sent-record:${messageKey}:${task.issueUrl}`,
         ]);
         outcomes.push({
@@ -618,32 +609,11 @@ export class ProcessInboundMessagesUseCase {
   }
 
   private async isRetryMarkerProcessed(key: string): Promise<boolean> {
-    return (
-      this.retryMarkers().has(key) ||
-      (await this.dependencies.processedStateRepository.isProcessed(key))
-    );
+    return this.dependencies.processedStateRepository.isProcessed(key);
   }
 
-  private markRetryMarkers(keys: string[]): void {
-    for (const key of keys) this.retryMarkers().add(key);
-  }
-
-  private clearRetryMarkers(messageKey: string): void {
-    for (const key of this.retryMarkers())
-      if (key.includes(`:${messageKey}`)) this.retryMarkers().delete(key);
-  }
-
-  private retryMarkers(): Set<string> {
-    const writer: StateWriter = Reflect.get(
-      this.dependencies.processedStateRepository,
-      'markProcessed',
-    );
-    let markers = retryMarkersByStateWriter.get(writer);
-    if (markers === undefined) {
-      markers = new Set<string>();
-      retryMarkersByStateWriter.set(writer, markers);
-    }
-    return markers;
+  private async markRetryMarkers(keys: string[]): Promise<void> {
+    await this.dependencies.processedStateRepository.markProcessed(keys);
   }
 
   private async settleWithoutJudgement(
