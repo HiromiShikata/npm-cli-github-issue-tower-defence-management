@@ -114,12 +114,10 @@ describe('serveInboundMessageIngest typed chat authentication stop', () => {
       };
       const chatClient = {
         spaces: {
-          get: jest
-            .fn()
-            .mockRejectedValue({
-              response: { status },
-              message: `placeholder HTTP ${status}`,
-            }),
+          get: jest.fn().mockRejectedValue({
+            response: { status },
+            message: `placeholder HTTP ${status}`,
+          }),
         },
       };
       const chatSpaceRepository = new GoogleChatSpaceApi(chatClient, {});
