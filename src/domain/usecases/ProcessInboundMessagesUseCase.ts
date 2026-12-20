@@ -42,7 +42,10 @@ import type { SentMessage } from '../services/inboundMessage/inboundSentMessageO
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
-import type { InboundChatSpaceRepository } from './adapter-interfaces/InboundChatSpaceRepository';
+import type {
+  InboundChatSpaceLookupError,
+  InboundChatSpaceRepository,
+} from './adapter-interfaces/InboundChatSpaceRepository';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import {
   inboundIssueRepositoryOf,
@@ -101,9 +104,19 @@ export type ProcessInboundMessagesDependencies = {
   issueStatusRepository?: InboundIssueStatusRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
   chatSpaceRepository?: InboundChatSpaceRepository;
+  errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
 };
+
+const isPermanentChatSpaceLookupError = (
+  error: unknown,
+): error is InboundChatSpaceLookupError =>
+  error instanceof Error &&
+  'retryable' in error &&
+  error.retryable === false &&
+  'status' in error &&
+  (typeof error.status === 'number' || error.status === null);
 
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -233,6 +246,39 @@ export class ProcessInboundMessagesUseCase {
           if (threadAnswer !== null)
             await threadAnswerRepository.recordAnswer(threadAnswer);
         } catch (error) {
+          if (isPermanentChatSpaceLookupError(error)) {
+            const lookupSpaceName =
+              error.spaceName ??
+              message.chatSpaceName ??
+              spaceNameOfThreadName(message.conversationId) ??
+              'unknown';
+            this.dependencies.errorSink?.(
+              new Error(
+                `Chat space lookup failed for ${lookupSpaceName} with status ${error.status}`,
+                { cause: error },
+              ),
+            );
+            try {
+              const threadAnswer = inboundThreadAnswerOf(
+                message,
+                input.ownerSenderIds ?? [],
+              );
+              if (threadAnswer !== null)
+                await threadAnswerRepository.recordAnswer(threadAnswer);
+              await state.markProcessed([messageKey]);
+              outcomes.push({
+                messageKey,
+                outcome: 'recordedWithoutDestination',
+              });
+            } catch (recordError) {
+              outcomes.push({
+                messageKey,
+                outcome: 'failed',
+                reason: errorReasonOf(recordError),
+              });
+            }
+            continue;
+          }
           outcomes.push({
             messageKey,
             outcome: 'failed',
