@@ -86,15 +86,12 @@ const fakeRepository = ({
       if (commentReadError) throw commentReadError;
       return comments;
     });
-    (
-      repository as IssueRepository & {
-        listPullRequestReviewComments: (
-          pullRequestUrl: string,
-        ) => Promise<FakeRepositoryOptions['pullRequestReviewComments']>;
-      }
-    ).listPullRequestReviewComments = jest
+    const listPullRequestReviewComments: (
+      pullRequestUrl: string,
+    ) => Promise<FakeRepositoryOptions['pullRequestReviewComments']> = jest
       .fn()
       .mockResolvedValue(pullRequestReviewComments);
+    Object.assign(repository, { listPullRequestReviewComments });
     return repository;
   })();
 
