@@ -8,15 +8,29 @@ export type ConsoleSyncFetchError =
   | { kind: 'http'; status: number }
   | { kind: 'invalid'; reason: string };
 
+export type ConsoleSyncUnchanged = { kind: 'unchanged' };
+
 export const fetchConsoleSyncPayload = async (options: {
   baseUrl: string;
   pjcode: string;
   fetchFn: typeof fetch;
-}): Promise<ConsoleSyncPayload | ConsoleSyncFetchError> => {
+  sinceRevision?: number | null;
+  knownSyncTag?: string | null;
+}): Promise<
+  ConsoleSyncPayload | ConsoleSyncFetchError | ConsoleSyncUnchanged
+> => {
   try {
-    const response = await options.fetchFn(
-      `${options.baseUrl.replace(/\/$/, '')}/projects/${encodeURIComponent(options.pjcode)}/sync.json`,
-    );
+    const url = `${options.baseUrl.replace(/\/$/, '')}/projects/${encodeURIComponent(options.pjcode)}/sync.json`;
+    const sinceUrl = `${url}?since=${options.sinceRevision}`;
+    const response = await (options.sinceRevision === null ||
+    options.sinceRevision === undefined
+      ? options.fetchFn(url)
+      : options.knownSyncTag === null || options.knownSyncTag === undefined
+        ? options.fetchFn(sinceUrl)
+        : options.fetchFn(sinceUrl, {
+            headers: { 'If-None-Match': `"${options.knownSyncTag}"` },
+          }));
+    if (response.status === 304) return { kind: 'unchanged' };
     if (
       response.ok === false ||
       (typeof response.ok !== 'boolean' &&

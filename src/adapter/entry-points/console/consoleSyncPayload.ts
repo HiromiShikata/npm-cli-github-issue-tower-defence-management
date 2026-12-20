@@ -16,6 +16,7 @@ export type ConsoleSyncPullRequestInfo = {
 };
 
 export type ConsoleSyncDetail = {
+  revision: number;
   projectItemId: string;
   url: string;
   isPr: boolean;
@@ -33,9 +34,16 @@ export type ConsoleSyncPayload = {
   schemaVersion: 1;
   pjcode: string;
   syncedAt: string;
+  revision: number;
+  sinceRevision: number | null;
   lists: Record<string, unknown>;
   details: ConsoleSyncDetail[];
-  completeness: { itemCount: number; commentsCompleteCount: number };
+  detailProjectItemIds: string[];
+  completeness: {
+    itemCount: number;
+    commentsCompleteCount: number;
+    relatedPullRequestLookupFailedCount: number;
+  };
 };
 
 type ConsoleSyncIssue = Pick<Issue, 'url' | 'isPr' | 'body'> & {
@@ -64,6 +72,10 @@ export type BuildConsoleSyncPayloadInput = {
     Record<string, ConsoleSyncIssue | undefined> | readonly ConsoleSyncIssue[];
   commentsByUrl: Record<string, ConsoleSyncCommentRecord | undefined>;
   pullRequestInfoByUrl?: Record<string, ConsoleSyncPullRequestInfo | undefined>;
+  previousRevision?: number | null;
+  revisionFloor?: number;
+  previousDetails?: readonly ConsoleSyncDetail[];
+  relatedPullRequestLookupFailedCount?: number;
   issueRepository?: {
     getIssueOrPullRequestComments?: (
       url: string,
@@ -120,10 +132,8 @@ const listItems = (
     projectItemId: string;
     relatedOpenPullRequestUrls: string[];
   }[] = [];
-  for (const list of Object.values(lists)) {
-    if (typeof list !== 'object' || list === null) continue;
-    const items = isRecord(list) ? list.items : undefined;
-    if (!Array.isArray(items)) continue;
+  const addItems = (items: unknown): void => {
+    if (!Array.isArray(items)) return;
     for (const item of items) {
       if (typeof item !== 'object' || item === null) continue;
       const value = isRecord(item) ? item : {};
@@ -144,8 +154,24 @@ const listItems = (
         });
       }
     }
+  };
+  for (const [tabName, list] of Object.entries(lists)) {
+    if (typeof list !== 'object' || list === null) continue;
+    const listRecord = isRecord(list) ? list : {};
+    addItems(listRecord.items);
+    if (tabName === 'stories' && Array.isArray(listRecord.stories)) {
+      for (const story of listRecord.stories)
+        if (isRecord(story)) addItems(story.items);
+    }
   }
   return result;
+};
+
+const detailContent = (detail: ConsoleSyncDetail): string => {
+  const content = Object.fromEntries(
+    Object.entries(detail).filter(([key]) => key !== 'revision'),
+  );
+  return JSON.stringify(content);
 };
 
 export function buildConsoleSyncPayload(
@@ -190,6 +216,16 @@ export function buildConsoleSyncPayload(
   }
   const issues = issueMapOf(input.issues);
   const itemReferences = listItems(input.lists);
+  const revision = Math.max(
+    (input.previousRevision ?? 0) + 1,
+    input.revisionFloor ?? 0,
+  );
+  const previousDetailsById = new Map(
+    (input.previousDetails ?? []).map((detail) => [
+      detail.projectItemId,
+      detail,
+    ]),
+  );
   const seen = new Set<string>();
   const details: ConsoleSyncDetail[] = [];
   for (const reference of itemReferences) {
@@ -228,7 +264,7 @@ export function buildConsoleSyncPayload(
       const info = input.pullRequestInfoByUrl?.[pullRequestUrl];
       if (info !== undefined) pullRequests[pullRequestUrl] = info;
     }
-    details.push({
+    const detail = {
       projectItemId: reference.projectItemId,
       url: issue.url,
       isPr: issue.isPr,
@@ -243,18 +279,48 @@ export function buildConsoleSyncPayload(
         comments.length === commentCount,
       relatedOpenPullRequestUrls,
       ...(Object.keys(pullRequests).length > 0 ? { pullRequests } : {}),
+    } satisfies Omit<ConsoleSyncDetail, 'revision'>;
+    const previous = previousDetailsById.get(detail.projectItemId);
+    details.push({
+      ...detail,
+      revision:
+        previous !== undefined &&
+        typeof previous.revision === 'number' &&
+        detailContent(previous) === JSON.stringify(detail)
+          ? previous.revision
+          : revision,
     });
   }
   return {
     schemaVersion: 1,
     pjcode: input.pjcode,
     syncedAt: input.syncedAt,
+    revision,
+    sinceRevision: null,
     lists: input.lists,
     details,
+    detailProjectItemIds: details.map((detail) => detail.projectItemId),
     completeness: {
-      itemCount: details.length,
+      itemCount: seen.size,
       commentsCompleteCount: details.filter((detail) => detail.commentsComplete)
         .length,
+      relatedPullRequestLookupFailedCount:
+        input.relatedPullRequestLookupFailedCount ?? 0,
     },
   };
 }
+
+export const selectConsoleSyncDelta = (
+  payload: ConsoleSyncPayload,
+  sinceRevision: number | null,
+): ConsoleSyncPayload => {
+  if (sinceRevision === null || sinceRevision > payload.revision)
+    return payload;
+  return {
+    ...payload,
+    sinceRevision,
+    details: payload.details.filter(
+      (detail) => detail.revision > sinceRevision,
+    ),
+  };
+};

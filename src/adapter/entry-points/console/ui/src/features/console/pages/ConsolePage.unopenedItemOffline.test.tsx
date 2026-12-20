@@ -60,8 +60,12 @@ const serverFetch = jest.fn(async (url: string) => {
         schemaVersion: 1,
         pjcode: syncMatch[1],
         syncedAt,
+        revision: 1,
+        sinceRevision: null,
+        detailProjectItemIds: items.map((item) => `PVTI_${item.number}`),
         lists: Object.fromEntries(tabs.map((tab) => [tab, listOf(tab)])),
         details: items.map((item) => ({
+          revision: 1,
           projectItemId: `PVTI_${item.number}`,
           url: itemUrlOf(item.number),
           isPr: false,

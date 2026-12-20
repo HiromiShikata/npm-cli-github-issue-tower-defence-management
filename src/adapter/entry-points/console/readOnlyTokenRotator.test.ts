@@ -415,6 +415,25 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
       );
     });
 
+    it('forwards findPullRequestsUpdatedSince to the underlying repository', async () => {
+      const repo = mock<IssueRepository>();
+      const writeRepo = mock<IssueRepository>();
+      const ownerLogins = ['owner'];
+      const since = new Date('2026-12-20T00:00:00Z');
+      repo.findPullRequestsUpdatedSince.mockResolvedValue([]);
+
+      const rotating = createReadOnlyTokenRotatingIssueRepository(
+        [repo],
+        writeRepo,
+      );
+      await rotating.findPullRequestsUpdatedSince(ownerLogins, since);
+
+      expect(repo.findPullRequestsUpdatedSince).toHaveBeenCalledWith(
+        ownerLogins,
+        since,
+      );
+    });
+
     it('forwards the issueUpdatedAt option of getIssueOrPullRequestComments to the underlying repository', async () => {
       const repo = mock<IssueRepository>();
       const writeRepo = mock<IssueRepository>();

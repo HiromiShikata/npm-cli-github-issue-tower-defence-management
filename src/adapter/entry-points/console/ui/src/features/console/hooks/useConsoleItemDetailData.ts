@@ -115,7 +115,11 @@ export const useConsoleItemDetailData = (
       ) {
         const stored = await readItemDetailByUrl(store, pjcode, item.url);
         if (stored !== null) {
-          next.storedCopySyncedAt = stored.syncedAt;
+          const syncMeta =
+            typeof store.readSyncMeta === 'function'
+              ? await store.readSyncMeta(pjcode)
+              : null;
+          next.storedCopySyncedAt = syncMeta?.syncedAt ?? stored.syncedAt;
           next.body = stored.body;
           next.comments = stored.comments.map((comment): ConsoleComment => ({
             id: comment.id,
