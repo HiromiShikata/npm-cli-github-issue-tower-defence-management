@@ -1254,6 +1254,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       title: 'Later quote',
     };
     const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [recorderA]),
       sentMessageSearch: jest.fn(async () => [recorderA, recorderB]),
       sentMessagesOfThread: jest.fn(async () => [
         {
@@ -1263,7 +1264,13 @@ describe('ProcessInboundMessagesUseCase', () => {
       ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
-          judgements: [],
+          judgements: [
+            {
+              messageId: 'a1b2c3d4e5f60009',
+              category: 'action',
+              candidateIssueUrl: recorderA.issueUrl,
+            },
+          ],
         }),
         inputTokens: 1,
         outputTokens: 1,

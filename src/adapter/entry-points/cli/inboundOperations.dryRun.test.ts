@@ -416,7 +416,6 @@ describe('inbound operation command wrappers', () => {
       const createTask = jest.fn();
       const taskRepository: InboundTaskRepository = {
         searchOpenTasksMentioning: jest.fn(),
-        searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
         searchOpenTasksRecordingConversation: jest.fn(),
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
         commentOnTask,
