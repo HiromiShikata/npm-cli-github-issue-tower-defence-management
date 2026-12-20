@@ -18,7 +18,19 @@ const payload = {
   items: [],
 };
 
-const respondOk = () => ({ ok: true, status: 200, json: async () => payload });
+const respondOk = () => ({
+  ok: true,
+  status: 200,
+  json: async () => ({
+    revision: 1,
+    tabs: Object.fromEntries(
+      CONSOLE_TABS.map(({ name }) => [
+        name,
+        name === 'stories' ? payload : payload.items,
+      ]),
+    ),
+  }),
+});
 
 const flush = async (milliseconds: number): Promise<void> => {
   await act(async () => {
@@ -66,9 +78,9 @@ describe('background list refresh', () => {
       whilePending: callsWhilePending,
       afterSettle: fetchMock.mock.calls.length,
     }).toEqual({
-      startup: CONSOLE_TABS.length,
-      whilePending: CONSOLE_TABS.length,
-      afterSettle: CONSOLE_TABS.length * 2,
+      startup: 1,
+      whilePending: 1,
+      afterSettle: 2,
     });
   });
 
@@ -132,7 +144,7 @@ describe('background list refresh', () => {
       retriedAfterSettle: fetchMock.mock.calls.length - callsWhilePending,
     }).toEqual({
       retriedWhilePending: 0,
-      retriedAfterSettle: CONSOLE_TABS.length,
+      retriedAfterSettle: 1,
     });
   });
 
@@ -294,7 +306,7 @@ describe('refreshProjectTabsToCache', () => {
       refreshProjectTabsToCache('beta'),
     ]);
 
-    expect(fetchMock.mock.calls.length).toBe(CONSOLE_TABS.length);
+    expect(fetchMock.mock.calls.length).toBe(1);
   });
 
   it('reports the item URLs of a fully refreshed background project to the image protection', async () => {
@@ -408,7 +420,7 @@ describe('refreshProjectTabsToCache', () => {
     await jest.advanceTimersByTimeAsync(120000);
     await refreshing;
 
-    expect(consoleError).toHaveBeenCalledTimes(CONSOLE_TABS.length);
+    expect(consoleError).toHaveBeenCalledTimes(1);
     consoleError.mockRestore();
   });
 });

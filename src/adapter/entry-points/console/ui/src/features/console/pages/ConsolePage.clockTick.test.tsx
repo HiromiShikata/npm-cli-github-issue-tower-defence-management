@@ -74,7 +74,10 @@ const installFetch = (): void => {
       return {
         ok: true,
         status: 200,
-        json: async () => listPayload,
+        json: async () => ({
+          revision: 1,
+          tabs: { 'todo-by-human': listPayload.items },
+        }),
       } as Response;
     }
     if (url === '/api/projects') {
