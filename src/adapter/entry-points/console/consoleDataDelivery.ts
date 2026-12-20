@@ -2,7 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
 import { readProjectTimer } from './consoleProjectTimerStore';
-import { createHash } from 'crypto';
 
 export { CONSOLE_LIST_TAB_NAMES };
 
@@ -82,13 +81,17 @@ export type ConsoleDataResponse = {
 type ConsoleSyncRevision = { fingerprint: string; snapshot: Record<string, unknown[]>; details: Array<{ projectItemId: string; revision: number; updatedAt: string; detail: object }> };
 const syncRevisions = new Map<string, ConsoleSyncRevision[]>();
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
 const readRequiredJson = (filePath: string): unknown => {
   const raw = fs.readFileSync(filePath, 'utf8');
-  return JSON.parse(raw) as unknown;
+  const parsed: unknown = JSON.parse(raw);
+  return parsed;
 };
 const rowId = (row: unknown): string | null => {
-  if (row === null || typeof row !== 'object' || Array.isArray(row)) return null;
-  const value = row as Record<string, unknown>;
+  if (!isRecord(row)) return null;
+  const value = row;
   const id = value.projectItemId ?? value.itemId;
   return typeof id === 'string' ? id : null;
 };
@@ -100,8 +103,8 @@ const loadSyncSource = (directory: string, pjcode: string): { snapshot: Record<s
     const filePath = path.join(projectDirectory, tab, 'list.json');
     if (!fs.existsSync(filePath)) continue;
     const value = readRequiredJson(filePath);
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Malformed list source: ${filePath}`);
-    const items = (value as Record<string, unknown>).items;
+    if (!isRecord(value)) throw new Error(`Malformed list source: ${filePath}`);
+    const items = value.items;
     if (!Array.isArray(items)) throw new Error(`Malformed list source: ${filePath}`);
     snapshot[tab] = items;
     sourceCount++;
@@ -114,10 +117,10 @@ const loadSyncSource = (directory: string, pjcode: string): { snapshot: Record<s
     for (const name of fs.readdirSync(detailDirectory).sort()) {
       if (!name.endsWith('.json')) continue;
       const value = readRequiredJson(path.join(detailDirectory, name));
-      if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Malformed detail source: ${name}`);
-      const detail = value as Record<string, unknown>;
+      if (!isRecord(value)) throw new Error(`Malformed detail source: ${name}`);
+      const detail = value;
       const projectItemId = typeof detail.projectItemId === 'string' ? detail.projectItemId : name.slice(0, -5);
-      details.push({ projectItemId, revision: 1, updatedAt: new Date(0).toISOString(), detail: detail as object });
+      details.push({ projectItemId, revision: 1, updatedAt: new Date(0).toISOString(), detail });
     }
   }
   return { snapshot, details };
@@ -129,7 +132,7 @@ export const buildConsoleSyncResponse = (directory: string, pjcode: string, sinc
   const history = syncRevisions.get(pjcode) ?? [];
   let current = history.at(-1);
   if (current?.fingerprint !== fingerprint) {
-    const revision = (history.at(-1) ? history.at(-1)!.details[0]?.revision ?? history.length : 0) + 1;
+    const revision = (history.at(-1)?.details[0]?.revision ?? history.length) + 1;
     source.details = source.details.map((detail) => ({ ...detail, revision }));
     current = { fingerprint, snapshot: source.snapshot, details: source.details };
     history.push(current); syncRevisions.set(pjcode, history.slice(-200));
