@@ -61,9 +61,8 @@ export const useConsoleNavigation = (
     const lastOpenedPathTab =
       window.location.pathname === '/'
         ? parseTabFromPath(
-            window.localStorage.getItem(
-              LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
-            ) ?? '',
+            window.localStorage.getItem(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
+              '',
           )
         : null;
     return {
@@ -99,9 +98,8 @@ export const useConsoleNavigation = (
     const storedPathTab =
       window.location.pathname === '/'
         ? parseTabFromPath(
-            window.localStorage.getItem(
-              LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
-            ) ?? '',
+            window.localStorage.getItem(LAST_OPENED_PROJECT_PATH_STORAGE_KEY) ??
+              '',
           )
         : null;
     const requestedTab = urlTab ?? storedPathTab;

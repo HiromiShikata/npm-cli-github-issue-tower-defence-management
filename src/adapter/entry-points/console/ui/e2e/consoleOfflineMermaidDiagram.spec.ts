@@ -23,7 +23,9 @@ test('renders a Mermaid diagram after reopening an item detail offline', async (
     await page.reload();
 
     await expect(diagram.locator('svg')).toBeVisible();
-    await expect(page.getByText('Mermaid render error', { exact: false })).toHaveCount(0);
+    await expect(
+      page.getByText('Mermaid render error', { exact: false }),
+    ).toHaveCount(0);
   } finally {
     await context.setOffline(false);
     await harness.stop();

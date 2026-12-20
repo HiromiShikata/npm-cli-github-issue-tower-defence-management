@@ -11,8 +11,7 @@ declare global {
   }
 }
 
-export const MERMAID_SCRIPT_URL =
-  '/assets/mermaid.min.js';
+export const MERMAID_SCRIPT_URL = '/assets/mermaid.min.js';
 
 const MERMAID_INITIALIZE_CONFIG = {
   startOnLoad: false,

@@ -14,10 +14,7 @@ const PRESERVED_CACHES = [
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
-const MERMAID_FRAME_URLS = [
-  '/mermaid-frame.html',
-  '/assets/mermaid-frame.js',
-];
+const MERMAID_FRAME_URLS = ['/mermaid-frame.html', '/assets/mermaid-frame.js'];
 const NAVIGATION_NETWORK_TIMEOUT_MS = 1500;
 const IMAGE_NETWORK_TIMEOUT_MS = 20000;
 const isContentHashedAssetPathname = (pathname) =>

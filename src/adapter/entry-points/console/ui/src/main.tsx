@@ -39,12 +39,12 @@ const renderConsolePage = (): void => {
   );
 };
 
-void Promise.all([
-  hydrateConsoleActionQueue(),
-  serviceWorkerReady,
-]).then(() => {
-  renderConsolePage();
-}, (cause: unknown) => {
-  console.error('Failed to load the saved submits:', cause);
-  renderConsolePage();
-});
+void Promise.all([hydrateConsoleActionQueue(), serviceWorkerReady]).then(
+  () => {
+    renderConsolePage();
+  },
+  (cause: unknown) => {
+    console.error('Failed to load the saved submits:', cause);
+    renderConsolePage();
+  },
+);
