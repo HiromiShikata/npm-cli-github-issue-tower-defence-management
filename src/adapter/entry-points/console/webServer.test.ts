@@ -1123,8 +1123,7 @@ describe('rejected console access token logging', () => {
         .spyOn(console, 'info')
         .mockImplementation(() => {});
       const response = responseFor();
-      const query =
-        via === 'query' ? `?k=${token}&secret=query-value` : '';
+      const query = via === 'query' ? `?k=${token}&secret=query-value` : '';
 
       try {
         await handleWebRequest(
@@ -1158,7 +1157,8 @@ describe('rejected console access token logging', () => {
           }),
         );
         expect(serializedLog).not.toContain(token ?? 'never-presented-token');
-        expect(serializedLog).not.toContain(query);
+        expect(serializedLog).not.toContain('secret=query-value');
+        expect(serializedLog).not.toContain('?k=');
       } finally {
         consoleInfoSpy.mockRestore();
       }
