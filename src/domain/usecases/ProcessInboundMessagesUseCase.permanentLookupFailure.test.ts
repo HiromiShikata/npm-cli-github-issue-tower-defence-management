@@ -256,7 +256,11 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
       .fn<Promise<boolean>, [string]>()
       .mockRejectedValueOnce(new ChatLookupError(null, true, 'ESOCKETTIMEDOUT'))
       .mockResolvedValueOnce(true);
-    const h = createHarness(spaceLookup);
+    const h = createHarness(
+      spaceLookup,
+      undefined,
+      'spaces/placeholder-messages/transient-no-status',
+    );
     const message = chatMessage(
       'spaces/placeholder-messages/transient-no-status',
       'spaces/placeholder-transient-no-status',
