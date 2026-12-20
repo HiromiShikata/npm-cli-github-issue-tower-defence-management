@@ -122,7 +122,7 @@ describe('inbound records', () => {
         outcomes,
         messages,
         recordedAtIso: '2026-12-13T01:00:00.000Z',
-      } as Parameters<typeof inboundWakePendingOf>[0]),
+      }),
     ).toEqual(
       cases.map(({ reason, issueUrl, messageSource }) => ({
         issueUrl,
@@ -147,7 +147,7 @@ describe('inbound records', () => {
         outcomes,
         messages: [messageValue],
         recordedAtIso: '2026-12-15T01:00:00.000Z',
-      } as Parameters<typeof inboundWakePendingOf>[0]),
+      }),
     ).toEqual([]);
   });
 
