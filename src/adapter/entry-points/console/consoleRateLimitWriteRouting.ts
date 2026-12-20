@@ -144,7 +144,10 @@ export const createLiveIssueReplayGuard =
           ? 'OPEN'
           : 'CLOSED'
         : undefined;
-    const seenValue = item.ownerSeen?.[field] ?? operationSeenState;
+    const seenValue =
+      field === 'state' && item.ownerSeen?.state === undefined
+        ? operationSeenState
+        : item.ownerSeen?.[field];
     if (seenValue === undefined) return true;
     const live = await params.readLiveIssue(item.tokenKey, item);
     const liveValue = live === null ? null : (live[field] ?? null);
