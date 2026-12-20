@@ -73,7 +73,7 @@ const createHarness = (error: ChatLookupError) => {
     })),
   };
   const dependencies = {
-    triageRepository: { runTriage: triage } as InboundTriageRepository,
+    triageRepository: { runTriage: triage } satisfies InboundTriageRepository,
     taskRepository,
     processedStateRepository: {
       isProcessed: async (key: string) => processed.has(key),

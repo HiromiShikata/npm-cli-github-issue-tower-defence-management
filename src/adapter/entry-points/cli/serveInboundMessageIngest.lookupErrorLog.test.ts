@@ -194,14 +194,11 @@ const createFactory = (logs: string[], records: PendingRecord[]) => {
     },
     chatSpaceRepository: {
       isDirectMessageSpace: async () => {
-        const error = new Error('placeholder lookup failure') as Error & {
-          retryable: boolean;
-          status: number;
-          spaceName: string;
-        };
-        error.retryable = false;
-        error.status = 404;
-        error.spaceName = 'spaces/placeholder';
+        const error = Object.assign(new Error('placeholder lookup failure'), {
+          retryable: false,
+          status: 404,
+          spaceName: 'spaces/placeholder',
+        });
         throw error;
       },
     },
