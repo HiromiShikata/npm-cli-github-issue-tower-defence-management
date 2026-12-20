@@ -1769,14 +1769,9 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, processMessages, logs } = dependencies({
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        getMessage: jest.fn().mockResolvedValue({
-          ...gmailResource(),
-          labelIds: ['SENT'],
-          payload: {
-            ...gmailResource().payload,
-            headers: [{ name: 'From', value: 'user@example.com' }],
-          },
-        }),
+        getMessage: jest
+          .fn()
+          .mockResolvedValue({ ...gmailResource(), labelIds: ['SENT'] }),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
