@@ -104,19 +104,19 @@ describe('ConsoleCloseActions', () => {
     expect(alert.textContent).toContain('network error');
   });
 
-  it('does not render OK & Close button when onOkAndClose is not provided', () => {
+  it('does not render Confirmed & Close button when onOkAndClose is not provided', () => {
     const { queryByText } = render(<ConsoleCloseActions onClose={() => {}} />);
-    expect(queryByText('OK & Close')).toBeNull();
+    expect(queryByText('Confirmed & Close')).toBeNull();
   });
 
-  it('renders OK & Close button when onOkAndClose is provided', () => {
+  it('renders Confirmed & Close button when onOkAndClose is provided', () => {
     const { getByText } = render(
       <ConsoleCloseActions onClose={() => {}} onOkAndClose={async () => {}} />,
     );
-    expect(getByText('OK & Close')).toBeInTheDocument();
+    expect(getByText('Confirmed & Close')).toBeInTheDocument();
   });
 
-  it('renders OK & Close button to the left of Comment & Close button', () => {
+  it('renders Confirmed & Close button to the left of Comment & Close button', () => {
     const { container } = render(
       <ConsoleCloseActions
         onClose={() => {}}
@@ -125,7 +125,7 @@ describe('ConsoleCloseActions', () => {
       />,
     );
     const buttons = Array.from(container.querySelectorAll('button'));
-    const okCloseIdx = buttons.findIndex((b) => b.textContent === 'OK & Close');
+    const okCloseIdx = buttons.findIndex((b) => b.textContent === 'Confirmed & Close');
     const commentCloseIdx = buttons.findIndex(
       (b) => b.textContent === 'Comment & Close',
     );
@@ -134,16 +134,16 @@ describe('ConsoleCloseActions', () => {
     expect(okCloseIdx).toBeLessThan(commentCloseIdx);
   });
 
-  it('calls onOkAndClose when OK & Close is clicked', () => {
+  it('calls onOkAndClose when Confirmed & Close is clicked', () => {
     const onOkAndClose = jest.fn().mockResolvedValue(undefined);
     const { getByText } = render(
       <ConsoleCloseActions onClose={() => {}} onOkAndClose={onOkAndClose} />,
     );
-    fireEvent.click(getByText('OK & Close'));
+    fireEvent.click(getByText('Confirmed & Close'));
     expect(onOkAndClose).toHaveBeenCalledTimes(1);
   });
 
-  it('disables OK & Close button while onOkAndClose is in progress', () => {
+  it('disables Confirmed & Close button while onOkAndClose is in progress', () => {
     let resolve!: () => void;
     const { getByText } = render(
       <ConsoleCloseActions
@@ -155,8 +155,8 @@ describe('ConsoleCloseActions', () => {
         }
       />,
     );
-    fireEvent.click(getByText('OK & Close'));
-    expect(getByText('OK & Close')).toBeDisabled();
+    fireEvent.click(getByText('Confirmed & Close'));
+    expect(getByText('Confirmed & Close')).toBeDisabled();
     resolve();
   });
 
@@ -169,7 +169,7 @@ describe('ConsoleCloseActions', () => {
         }}
       />,
     );
-    fireEvent.click(getByText('OK & Close'));
+    fireEvent.click(getByText('Confirmed & Close'));
     const alert = await findByRole('alert');
     expect(alert.textContent).toContain('ok close error');
   });

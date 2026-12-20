@@ -76,7 +76,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
     await context.setOffline(true);
-    await page.getByRole('button', { name: 'OK & Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirmed & Close', exact: true }).click();
     await expect
       .poll(async () => (await readPersistedSubmits(page)).length)
       .toBeGreaterThan(0);
@@ -106,11 +106,11 @@ test.describe('console offline submit is queued until the server confirms it', (
     await page.waitForTimeout(3_000);
     expect(harness.closeIssueCalls).toHaveLength(1);
     expect(
-      harness.commentCalls.filter((call) => call.body.startsWith('ok')),
+      harness.commentCalls.filter((call) => call.body.startsWith('confirmed')),
     ).toHaveLength(1);
   };
 
-  test('keeps an OK & Close pressed offline queued across a reload while offline and sends it once after reconnecting', async ({
+  test('keeps a Confirmed & Close press offline queued across a reload while offline and sends it once after reconnecting', async ({
     page,
     context,
   }) => {
@@ -143,7 +143,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     ).toHaveLength(1);
   });
 
-  test('keeps an OK & Close pressed offline queued through a long offline period and sends it once after reconnecting', async ({
+  test('keeps a Confirmed & Close press offline queued through a long offline period and sends it once after reconnecting', async ({
     page,
     context,
   }) => {
@@ -155,7 +155,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     await expectSentExactlyOnceAndDrained(page);
   });
 
-  test('keeps an OK & Close pressed offline queued when the IndexedDB connection was closed by the browser and sends it once after reconnecting', async ({
+  test('keeps a Confirmed & Close press offline queued when the IndexedDB connection was closed by the browser and sends it once after reconnecting', async ({
     page,
     context,
   }) => {

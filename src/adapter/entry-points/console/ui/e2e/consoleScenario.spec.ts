@@ -733,7 +733,7 @@ test('posts a comment and closes the item when the Comment & Close button is use
     .toBe(true);
 });
 
-test('posts an ok comment and closes the item when the OK & Close button is used', async ({
+test('posts a confirmed comment and closes the item when the Confirmed & Close button is used', async ({
   page,
 }) => {
   await page.goto(harness.appRootUrl);
@@ -744,7 +744,7 @@ test('posts an ok comment and closes the item when the OK & Close button is used
     'Resolve the shared GitHub token rate-limit exhaustion blocker',
   ).click();
 
-  await page.getByRole('button', { name: 'OK & Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirmed & Close', exact: true }).click();
 
   await expect
     .poll(
@@ -753,7 +753,7 @@ test('posts an ok comment and closes the item when the OK & Close button is used
           (c) =>
             c.url ===
               'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/720' &&
-            c.body.startsWith('ok\n\n') &&
+            c.body.startsWith('confirmed\n\n') &&
             c.body.includes('<!-- tdpm-console-elapsed-time -->'),
         ),
       { timeout: 10000 },
