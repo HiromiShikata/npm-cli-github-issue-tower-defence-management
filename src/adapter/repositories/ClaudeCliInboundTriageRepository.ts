@@ -56,8 +56,18 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
     let token: string;
     try {
       token = this.tokenProvider.selectToken();
-    } catch {
-      throw new Error('inbound triage OAuth token could not be selected');
+    } catch (cause: unknown) {
+      const causeMessage =
+        cause instanceof Error
+          ? cause.message.replace(
+              /\b[A-Za-z0-9][A-Za-z0-9_-]{11,}\b/g,
+              '[redacted]',
+            )
+          : 'unknown cause';
+      const selectionError = new Error(
+        `inbound triage OAuth token could not be selected: ${causeMessage}`,
+      );
+      throw selectionError;
     }
     const result = await this.commandRunner
       .runCommand(

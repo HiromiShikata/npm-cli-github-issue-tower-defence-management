@@ -2,7 +2,7 @@ import type { InboundTriageOauthTokenProvider } from '../../domain/usecases/adap
 import { resolveTokenListJsonPath } from '../entry-points/handlers/OauthTokenSelectHandler';
 import {
   resolveCacheDirectory,
-  selectOauthTokenFromTokenList,
+  selectOauthTokenWithMostFreeCapacityFromTokenList,
 } from './selectOauthTokenFromTokenList';
 
 export class OauthTokenSelectForTriage implements InboundTriageOauthTokenProvider {
@@ -18,7 +18,7 @@ export class OauthTokenSelectForTriage implements InboundTriageOauthTokenProvide
       throw new Error('inbound triage OAuth token source is not configured');
     }
     const nowEpochSeconds = this.now();
-    const result = selectOauthTokenFromTokenList({
+    const result = selectOauthTokenWithMostFreeCapacityFromTokenList({
       tokenListJsonPath,
       cacheDirectory: resolveCacheDirectory(null),
       logsDirectory: this.logsDirectory,
