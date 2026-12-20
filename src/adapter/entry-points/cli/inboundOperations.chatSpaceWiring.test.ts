@@ -76,7 +76,12 @@ describe('runInboundInterimReplyTimer chat-space wiring', () => {
           issueStatusRepository,
         },
       ),
-    ).resolves.toEqual({ removed: [], retained: [], failed: [] });
+    ).resolves.toEqual({
+      woken: [],
+      removed: [],
+      retained: [],
+      failed: [],
+    });
   });
 
   it('handles a non-DM reservation without reading the chat credential file', async () => {
@@ -120,12 +125,26 @@ describe('runInboundInterimReplyTimer chat-space wiring', () => {
       },
     );
 
-    expect(result.removed).toEqual([
-      {
-        issueUrl: 'https://github.com/o/r/issues/12',
-        threadKey: 'spaces/EXAMPLE1/threads/A',
-        reason: 'noticePosted',
-      },
-    ]);
+    expect(result).toEqual({
+      woken: [
+        {
+          issueUrl: 'https://github.com/o/r/issues/12',
+          threadKey: 'spaces/EXAMPLE1/threads/A',
+          previousStatus: 'Awaiting Owner',
+          reason: 'interimReplyTimer',
+          messageSource: null,
+          recordedAtIso: '2026-12-19T00:00:00Z',
+        },
+      ],
+      removed: [
+        {
+          issueUrl: 'https://github.com/o/r/issues/12',
+          threadKey: 'spaces/EXAMPLE1/threads/A',
+          reason: 'noticePosted',
+        },
+      ],
+      retained: [],
+      failed: [],
+    });
   });
 });

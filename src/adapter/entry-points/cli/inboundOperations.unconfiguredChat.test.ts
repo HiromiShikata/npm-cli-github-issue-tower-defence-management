@@ -160,6 +160,16 @@ describe('runInboundInterimReplyTimer without chat delegation configuration', ()
         delegationConfigured,
       );
       expect(result).toEqual({
+        woken: [
+          {
+            issueUrl: reservationUrl,
+            threadKey: `spaces/${reservationSpaceName}/threads/T1`,
+            previousStatus: 'Awaiting Owner',
+            reason: 'interimReplyTimer',
+            messageSource: null,
+            recordedAtIso: '2026-12-19T00:00:00Z',
+          },
+        ],
         removed: [
           {
             issueUrl: reservationUrl,
