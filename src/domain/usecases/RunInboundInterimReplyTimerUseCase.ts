@@ -10,8 +10,6 @@ import {
   splitInterimReplyDue,
 } from '../services/inboundMessage/inboundInterimReply';
 import { isThreadAnsweredAfter } from '../services/inboundMessage/inboundThreadAnswer';
-import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
-import type { InboundChatSpaceRepository } from './adapter-interfaces/InboundChatSpaceRepository';
 import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
 export type RunInboundInterimReplyTimerResult = {
@@ -35,29 +33,8 @@ export class RunInboundInterimReplyTimerUseCase {
       issueStatusRepository: InboundIssueStatusRepository;
       taskRepository: Pick<InboundTaskRepository, 'commentOnTask'>;
       dueCommentTemplate: string | null;
-      chatSpaceRepository?: InboundChatSpaceRepository;
     },
   ) {}
-
-  private async isAnsweredInDirectMessageSpace(
-    answers: InboundThreadAnswer[],
-    entry: InboundInterimReplyPending,
-  ): Promise<boolean> {
-    const spaceName = spaceNameOfThreadName(entry.threadKey);
-    if (spaceName === null) return false;
-    const answeredLaterInSpace = answers.some(
-      (answer) =>
-        spaceNameOfThreadName(answer.threadKey) === spaceName &&
-        Date.parse(answer.answeredAtIso) > Date.parse(entry.receivedAtIso),
-    );
-    if (!answeredLaterInSpace) return false;
-    const repository = this.dependencies.chatSpaceRepository;
-    if (repository === undefined)
-      throw new Error(
-        'chat space repository is not configured; the space of a reservation cannot be classified',
-      );
-    return repository.isDirectMessageSpace(spaceName);
-  }
 
   async execute(input: {
     nowIso: string;
@@ -81,12 +58,11 @@ export class RunInboundInterimReplyTimerUseCase {
     const removedEntries: InboundInterimReplyPending[] = [];
     for (const entry of split.due) {
       try {
-        const answeredAfterReceipt =
-          isThreadAnsweredAfter(
-            answers,
-            entry.threadKey,
-            entry.receivedAtIso,
-          ) || (await this.isAnsweredInDirectMessageSpace(answers, entry));
+        const answeredAfterReceipt = isThreadAnsweredAfter(
+          answers,
+          entry.threadKey,
+          entry.receivedAtIso,
+        );
         const issue = answeredAfterReceipt
           ? null
           : await this.dependencies.issueStatusRepository.readIssueStatus(

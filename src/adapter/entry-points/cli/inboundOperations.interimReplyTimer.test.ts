@@ -7,7 +7,7 @@ import { runInboundInterimReplyTimer } from './inboundOperations';
 const nowIso = '2026-12-18T13:00:00Z';
 const reservationUrl = 'https://github.com/o/r/issues/12';
 
-const writeFixture = (liveLine: string, serveLine = '') => {
+const writeFixture = (liveLine: string) => {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'inbound-interim-timer-'),
   );
@@ -45,7 +45,7 @@ const writeFixture = (liveLine: string, serveLine = '') => {
     bodyNote: Example note line
   interimReply:
     dueCommentTemplate: Example due at {dueAtIso}
-${liveLine}${serveLine}  projects:
+${liveLine}  projects:
     - projectCode: example
       projectUrl: https://github.com/orgs/example/projects/1
       taskRepository: example-org/example-tasks
@@ -57,7 +57,7 @@ ${liveLine}${serveLine}  projects:
   return configFilePath;
 };
 
-const runWith = async (liveLine: string, dryRun: boolean, serveLine = '') => {
+const runWith = async (liveLine: string, dryRun: boolean) => {
   const commentOnTask = jest.fn(async () => undefined);
   const updateIssueStatus = jest.fn(async () => undefined);
   const issueStatusRepository: InboundIssueStatusRepository = {
@@ -69,7 +69,7 @@ const runWith = async (liveLine: string, dryRun: boolean, serveLine = '') => {
   };
   const result = await runInboundInterimReplyTimer(
     {
-      configFilePath: writeFixture(liveLine, serveLine),
+      configFilePath: writeFixture(liveLine),
       projectCode: 'example',
       dryRun,
       nowIso,
@@ -108,23 +108,4 @@ describe('runInboundInterimReplyTimer live gate', () => {
       expect(updateIssueStatus.mock.calls.length > 0).toBe(expectedWrites);
     },
   );
-});
-
-describe('runInboundInterimReplyTimer without a usable chat credential', () => {
-  it('still posts the notice for a non-direct-message reservation when the serve section names a missing credential file', async () => {
-    const { result, commentOnTask } = await runWith(
-      '    live: true\n',
-      false,
-      '  serve: {}\n',
-    );
-    expect(result.failed).toEqual([]);
-    expect(result.removed).toEqual([
-      {
-        issueUrl: reservationUrl,
-        threadKey: 'spaces/A/threads/T1',
-        reason: 'noticePosted',
-      },
-    ]);
-    expect(commentOnTask).toHaveBeenCalledTimes(1);
-  });
 });

@@ -32,13 +32,12 @@ export const chatMessageEventToInboundMessage = (
   const isDirectMessage =
     space !== null &&
     (space.spaceType === 'DIRECT_MESSAGE' || space.type === 'DM');
-  const spaceName =
-    space !== null && typeof space.name === 'string' ? space.name : null;
   const directMessageSpaceName =
-    isDirectMessage && spaceName !== null ? spaceName : null;
+    isDirectMessage && space !== null && typeof space.name === 'string'
+      ? space.name
+      : null;
   return {
     ...(directMessageSpaceName === null ? {} : { directMessageSpaceName }),
-    ...(spaceName === null ? {} : { chatSpaceName: spaceName }),
     messageId: m.name,
     channel: 'chat',
     conversationId: thread,
