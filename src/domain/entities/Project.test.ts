@@ -80,29 +80,24 @@ describe('buildStoryListWithNew', () => {
       color: 'RED',
       expectedIndex: 1,
     },
-  ])(
-    'places $name',
-    ({ existingStories, newName, color, expectedIndex }) => {
-      const result = buildStoryListWithNew(existingStories, newName, color);
-      expect(result[expectedIndex]).toEqual({
-        id: null,
-        name: newName,
-        color,
-        description: '',
-      });
-      expect(result.map(({ name: storyName }) => storyName)).toEqual(
-        [
-          ...existingStories
-            .map(({ name: storyName }) => storyName)
-            .slice(0, expectedIndex),
-          newName,
-          ...existingStories
-            .map(({ name: storyName }) => storyName)
-            .slice(expectedIndex),
-        ],
-      );
-    },
-  );
+  ])('places $name', ({ existingStories, newName, color, expectedIndex }) => {
+    const result = buildStoryListWithNew(existingStories, newName, color);
+    expect(result[expectedIndex]).toEqual({
+      id: null,
+      name: newName,
+      color,
+      description: '',
+    });
+    expect(result.map(({ name: storyName }) => storyName)).toEqual([
+      ...existingStories
+        .map(({ name: storyName }) => storyName)
+        .slice(0, expectedIndex),
+      newName,
+      ...existingStories
+        .map(({ name: storyName }) => storyName)
+        .slice(expectedIndex),
+    ]);
+  });
 
   it('returns only the new entry for an empty list', () => {
     expect(buildStoryListWithNew([], 'New story', 'BLUE')).toEqual([

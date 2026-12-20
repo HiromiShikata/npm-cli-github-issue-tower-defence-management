@@ -1,4 +1,7 @@
-import { FIELD_OPTION_COLOR_ORDER, sortFieldOptionsByColor } from './FieldOptionColorOrder';
+import {
+  FIELD_OPTION_COLOR_ORDER,
+  sortFieldOptionsByColor,
+} from './FieldOptionColorOrder';
 import type { FieldOption } from './Project';
 import {
   fieldOptionColorRank,
