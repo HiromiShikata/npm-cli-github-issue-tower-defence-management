@@ -2170,7 +2170,12 @@ const handleTokenedRequest = async (
           const isList = segments[2] === 'lists';
           const sinceValue = searchParams.get('since');
           const since = isList && sinceValue !== null ? Number(sinceValue) : null;
-          const result = buildConsoleSyncResponse(options.consoleDataOutputDir, segments[1]!, since, Number(searchParams.get('limit') ?? 100), searchParams.get('cursor'), isList ? 'lists' : 'details');
+          const projectCode = segments[1];
+          if (projectCode === undefined) {
+            sendJson(response, 404, { error: 'Project code is required' });
+            return;
+          }
+          const result = buildConsoleSyncResponse(options.consoleDataOutputDir, projectCode, since, Number(searchParams.get('limit') ?? 100), searchParams.get('cursor'), isList ? 'lists' : 'details');
           sendConsoleSyncResponse(request, response, result.response.body, result.oversized ? { 'X-Console-Oversized': '1' } : {});
         } catch (error) { sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) }); }
         return;
