@@ -1014,10 +1014,11 @@ const writeStatusForDecision = async (
     const cachedIssue = cachedIssues?.issues.find(
       (issue) => issue.url === issueUrl,
     );
-    await runWithExpectedStatusName(
-      typeof cachedIssue?.status === 'string' ? cachedIssue.status : null,
-      updateStatus,
-    );
+    if (typeof cachedIssue?.status !== 'string') {
+      await updateStatus();
+      return;
+    }
+    await runWithExpectedStatusName(cachedIssue.status, updateStatus);
   }
 };
 

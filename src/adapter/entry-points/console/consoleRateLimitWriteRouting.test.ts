@@ -39,11 +39,11 @@ const liveIssue = (overrides: Record<string, unknown> = {}) => ({
 
 type LiveIssue = ReturnType<typeof liveIssue>;
 type ReplayTarget = Record<string, (...args: unknown[]) => Promise<unknown>>;
-const createLiveIssueReplayGuardTyped = createLiveIssueReplayGuard as unknown as (params: {
+const createLiveIssueReplayGuardTyped: (params: {
   readLiveIssue: (tokenKey: string) => Promise<LiveIssue | null>;
   resolveTarget?: (tokenKey: string) => ReplayTarget | undefined;
   log: (line: string) => void;
-}) => (item: RateLimitQueuedWrite) => Promise<boolean>;
+}) => (item: RateLimitQueuedWrite) => Promise<boolean> = createLiveIssueReplayGuard;
 
 describe('routeQueuedWriteTokenKey', () => {
   it('routes repository and project token keys and rejects unsupported keys', () => {
@@ -74,7 +74,7 @@ describe('createLiveIssueReplayGuard', () => {
       { method: 'reopenIssueByUrl', field: 'state', seen: 'CLOSED', live: 'OPEN', intended: 'reopened' },
     ] as const;
     for (const testCase of cases) {
-      const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
+      const createCommentByUrl = jest.fn<Promise<unknown>, unknown[]>().mockResolvedValue(undefined);
       const guard = createLiveIssueReplayGuardTyped({ readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ [testCase.field]: testCase.live })), resolveTarget: () => ({ createCommentByUrl }), log: () => undefined });
       const item = queuedWrite({ method: testCase.method, ownerSeen: { [testCase.field]: testCase.seen }, args: [testCase.intended] });
       await expect(guard(item)).resolves.toBe(false); expect(createCommentByUrl).toHaveBeenCalledTimes(1);
@@ -144,5 +144,51 @@ describe('resendQueuedRateLimitWrites with live replay guard', () => {
     const guard = createLiveIssueReplayGuardTyped({ readLiveIssue: jest.fn().mockRejectedValue(new Error('read failed')), log: () => undefined });
     const result = await resendQueuedRateLimitWrites({ queue, resolveTarget: () => ({}), shouldSend: guard, now: () => new Date('2026-10-25T00:00:00.000Z'), log: (line) => log.push(line) });
     expect(result.failed).toBe(1); expect(queue.list()[0]?.resendAttempts).toBe(1); expect(log[0]).toContain('[console-write-queue]'); expect(log[0]).toContain('failure');
+  });
+});
+
+describe('operation-implied seen state for queued close and reopen', () => {
+  it('skips a queued close when the item is now closed', async () => {
+    const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
+    const guard = createLiveIssueReplayGuardTyped({
+      readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ state: 'CLOSED' })),
+      resolveTarget: () => ({ createCommentByUrl }),
+      log: () => undefined,
+    });
+
+    await expect(guard(queuedWrite({ method: 'closeIssueByUrl', args: ['completed'] }))).resolves.toBe(false);
+    expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a queued close when the item is still open', async () => {
+    const guard = createLiveIssueReplayGuardTyped({
+      readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ state: 'OPEN' })),
+      resolveTarget: () => ({ createCommentByUrl: jest.fn() }),
+      log: () => undefined,
+    });
+
+    await expect(guard(queuedWrite({ method: 'closeIssueByUrl', args: ['completed'] }))).resolves.toBe(true);
+  });
+
+  it('skips a queued reopen when the item is now open', async () => {
+    const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
+    const guard = createLiveIssueReplayGuardTyped({
+      readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ state: 'OPEN' })),
+      resolveTarget: () => ({ createCommentByUrl }),
+      log: () => undefined,
+    });
+
+    await expect(guard(queuedWrite({ method: 'reopenIssueByUrl', args: [] }))).resolves.toBe(false);
+    expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a queued reopen when the item is still closed', async () => {
+    const guard = createLiveIssueReplayGuardTyped({
+      readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ state: 'CLOSED' })),
+      resolveTarget: () => ({ createCommentByUrl: jest.fn() }),
+      log: () => undefined,
+    });
+
+    await expect(guard(queuedWrite({ method: 'reopenIssueByUrl', args: [] }))).resolves.toBe(true);
   });
 });

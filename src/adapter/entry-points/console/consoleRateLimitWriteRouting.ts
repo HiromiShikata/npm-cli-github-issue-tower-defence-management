@@ -129,7 +129,13 @@ export const createLiveIssueReplayGuard =
   async (item) => {
     const field = replayFieldOfMethod[item.method];
     if (field === undefined) return true;
-    const seenValue = item.ownerSeen?.[field];
+    const operationSeenState =
+      field === 'state'
+        ? item.method === 'closeIssueByUrl'
+          ? 'OPEN'
+          : 'CLOSED'
+        : undefined;
+    const seenValue = item.ownerSeen?.[field] ?? operationSeenState;
     if (seenValue === undefined) return true;
     const live = await params.readLiveIssue(item.tokenKey);
     const liveValue = live === null ? null : (live[field] ?? null);

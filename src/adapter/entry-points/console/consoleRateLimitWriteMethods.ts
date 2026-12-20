@@ -3,7 +3,6 @@ export const CONSOLE_RATE_LIMIT_WRITE_METHODS: readonly string[] = [
   'updateIssue',
   'updateIssueTitle',
   'updateIssueBody',
-  'updateIssueCommentBody',
   'updateNextActionDate',
   'updateNextActionHour',
   'updateProjectTextField',

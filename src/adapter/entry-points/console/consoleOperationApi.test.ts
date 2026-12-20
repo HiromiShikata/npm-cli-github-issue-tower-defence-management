@@ -1176,7 +1176,7 @@ describe('consoleOperationApi', () => {
       ]);
     });
 
-    it('writes a status for a cached issue without a status inside a null owner-seen status context', async () => {
+    it('writes a status for a cached issue without a status with no owner-seen status', async () => {
       const prUrl = 'https://github.com/o/r/pull/1';
       issueRepository.readCachedIssues.mockResolvedValue({
         issues: [{ ...issue, url: prUrl, status: null }],
@@ -1203,11 +1203,11 @@ describe('consoleOperationApi', () => {
 
       expect(response.statusCode).toBe(200);
       expect(observed).toEqual([
-        { hasContext: true, expectedStatusName: null },
+        { hasContext: false, expectedStatusName: null },
       ]);
     });
 
-    it('writes a status inside a null owner-seen status context when the cache does not know the issue', async () => {
+    it('writes a status with no owner-seen status when the cache does not know the issue', async () => {
       const cases: Array<{
         name: string;
         cached: Awaited<ReturnType<IssueRepository['readCachedIssues']>>;
@@ -1252,7 +1252,7 @@ describe('consoleOperationApi', () => {
         expect([testCase.name, response.statusCode, observed]).toEqual([
           testCase.name,
           200,
-          [{ hasContext: true, expectedStatusName: null }],
+          [{ hasContext: false, expectedStatusName: null }],
         ]);
       }
     });
