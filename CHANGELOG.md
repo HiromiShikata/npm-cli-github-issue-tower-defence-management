@@ -1,3 +1,11 @@
+# [2.270.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.3...v2.270.0) (2026-12-20)
+
+
+### Features
+
+* **console:** place new story option by color and add color to add-story ([#4144](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4144)) ([c91df11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c91df118c8813ff1c4f11d174fe1d14d86f7ea63))
+* **console:** sync offline data as revision deltas and include Stories tasks ([#4132](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4132)) ([de8ad4f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/de8ad4f37fdf9a761875f09b7d48e25086bff620))
+
 ## [2.269.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.2...v2.269.3) (2026-12-20)
 
 
