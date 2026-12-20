@@ -761,8 +761,7 @@ describe('resendQueuedRateLimitWrites', () => {
 describe('resendQueuedRateLimitWrites restart confirmation', () => {
   const queueThatFailsCompletedUpdate = (item: RateLimitQueuedWrite) => {
     const queue = inMemoryQueue([item]);
-    const update = (updatedItem: RateLimitQueuedWrite) =>
-      queue.update(updatedItem);
+    const originalUpdate = queue.update.bind(queue);
     let completedUpdateFailures = 0;
     queue.update = (updatedItem) => {
       if (
@@ -772,7 +771,7 @@ describe('resendQueuedRateLimitWrites restart confirmation', () => {
         completedUpdateFailures += 1;
         throw new Error('simulated process stop');
       }
-      update(updatedItem);
+      originalUpdate(updatedItem);
     };
     return queue;
   };
