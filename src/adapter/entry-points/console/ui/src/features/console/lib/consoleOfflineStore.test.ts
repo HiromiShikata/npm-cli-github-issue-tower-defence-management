@@ -165,3 +165,20 @@ describe('createConsoleOfflineStore', () => {
     );
   });
 });
+
+describe('console offline sync tags', () => {
+  it('stores and reads a syncTag and omits it when the payload has none', async () => {
+    const store = createConsoleOfflineStore(new IDBFactory());
+    await store.replaceSync({
+      ...payload('acme', '2026-12-19T00:00:00.000Z'),
+      syncTag: 'X',
+    });
+    await expect(store.readSyncMeta('acme')).resolves.toMatchObject({
+      syncTag: 'X',
+    });
+    await store.replaceSync(payload('acme', '2026-12-19T00:01:00.000Z'));
+    const meta = await store.readSyncMeta('acme');
+    expect(meta).not.toBeNull();
+    expect(meta?.syncTag).toBeUndefined();
+  });
+});

@@ -72,3 +72,49 @@ describe('fetchConsoleSyncPayload', () => {
     },
   );
 });
+
+describe('fetchConsoleSyncPayload request tags', () => {
+  it.each([
+    {
+      sinceRevision: undefined,
+      knownSyncTag: undefined,
+      expected: ['https://console.example/projects/acme/sync.json'],
+    },
+    {
+      sinceRevision: 3,
+      knownSyncTag: undefined,
+      expected: ['https://console.example/projects/acme/sync.json?since=3'],
+    },
+    {
+      sinceRevision: 3,
+      knownSyncTag: '3:no-timer',
+      expected: [
+        'https://console.example/projects/acme/sync.json?since=3',
+        { headers: { 'If-None-Match': '"3:no-timer"' } },
+      ],
+    },
+  ])('constructs the request for the stored tag state', async (testCase) => {
+    const fetchFn = jest.fn().mockResolvedValue(response(200, validPayload));
+    await fetchConsoleSyncPayload({
+      baseUrl: 'https://console.example',
+      pjcode: 'acme',
+      fetchFn: fetchFn as typeof fetch,
+      sinceRevision: testCase.sinceRevision,
+      knownSyncTag: testCase.knownSyncTag,
+    });
+    expect(fetchFn).toHaveBeenCalledWith(...testCase.expected);
+  });
+
+  it('maps a 304 response to unchanged even when ok is false', async () => {
+    const fetchFn = jest.fn().mockResolvedValue(response(304, {}));
+    await expect(
+      fetchConsoleSyncPayload({
+        baseUrl: 'https://console.example',
+        pjcode: 'acme',
+        fetchFn: fetchFn as typeof fetch,
+        sinceRevision: 3,
+        knownSyncTag: '3:no-timer',
+      }),
+    ).resolves.toEqual({ kind: 'unchanged' });
+  });
+});

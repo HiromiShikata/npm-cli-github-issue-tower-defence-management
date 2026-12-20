@@ -131,3 +131,46 @@ describe('useConsoleOfflineSync', () => {
     },
   );
 });
+
+describe('useConsoleOfflineSync unchanged responses', () => {
+  it('passes the stored syncTag and does not warn or replace on 304', async () => {
+    const replaceSync = jest.fn(async () => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const store = {
+      replaceSync,
+      readSyncMeta: jest.fn(async () => ({
+        syncedAt: '2026-12-19T06:00:00.000Z',
+        itemCount: 0,
+        commentsCompleteCount: 0,
+        revision: 7,
+        syncTag: '7:no-timer',
+      })),
+      subscribe: jest.fn(() => () => undefined),
+    } as never;
+    const fetchFn = jest.fn(async (...args: Parameters<typeof fetch>) => {
+      expect(args).toEqual([
+        'https://console.example/projects/acme/sync.json?since=7',
+        { headers: { 'If-None-Match': '"7:no-timer"' } },
+      ]);
+      return new Response(null, { status: 304 });
+    });
+    const { unmount } = renderHook(() =>
+      useConsoleOfflineSync({
+        store,
+        baseUrl: 'https://console.example',
+        pjcode: 'acme',
+        fetchFn,
+      }),
+    );
+    try {
+      await waitFor(() => expect(fetchFn).toHaveBeenCalled());
+      expect(warn).not.toHaveBeenCalled();
+      expect(replaceSync).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      warn.mockRestore();
+    }
+  });
+});

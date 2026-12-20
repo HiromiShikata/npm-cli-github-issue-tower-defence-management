@@ -46,3 +46,23 @@ describe('parseConsoleSyncPayload', () => {
     expect(parseConsoleSyncPayload(validPayload)).toEqual(validPayload);
   });
 });
+
+describe('console sync tags', () => {
+  it.each([
+    {
+      syncTag: '1:no-timer',
+      expected: { ...validPayload, syncTag: '1:no-timer' },
+    },
+    { syncTag: undefined, expected: validPayload },
+  ])('accepts an optional string syncTag', ({ syncTag, expected }) => {
+    const payload =
+      syncTag === undefined ? validPayload : { ...validPayload, syncTag };
+    expect(parseConsoleSyncPayload(payload)).toEqual(expected);
+  });
+
+  it('rejects a non-string syncTag', () => {
+    expect(
+      parseConsoleSyncPayload({ ...validPayload, syncTag: 1 }),
+    ).toMatchObject({ kind: 'invalid' });
+  });
+});
