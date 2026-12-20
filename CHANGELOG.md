@@ -1,3 +1,10 @@
+# [2.269.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.268.0...v2.269.0) (2026-12-20)
+
+
+### Features
+
+* **inbound:** log wake reason and message source ([#4142](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4142)) ([a464d39](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a464d391494e8e7abe07f146aea267f7c89f365d))
+
 # [2.268.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.267.1...v2.268.0) (2026-12-20)
 
 
