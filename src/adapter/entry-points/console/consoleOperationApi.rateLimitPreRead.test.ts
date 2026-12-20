@@ -13,6 +13,7 @@ import {
   handleIssueBodyUpdate,
   handleIssueRename,
   handleReview,
+  handleTriage,
   type ConsoleOperationContext,
 } from './consoleOperationApi';
 
@@ -63,6 +64,29 @@ const contextFor = (repository: IssueRepository): ConsoleOperationContext => ({
   patchItemIntoQueuedTab: null,
   resolveWorkflowProjectBinding: null,
   workflowRepositoryNameWithOwner: null,
+});
+
+type WritePreReadIssueRepository = IssueRepository & {
+  getIssueByUrlForWritePreRead: (url: string) => Promise<Issue | null>;
+};
+
+const projectWithAgent = {
+  ...project,
+  agent: {
+    name: 'Agent',
+    fieldId: 'agent-field',
+    options: [
+      { id: 'agent-1', name: 'agent', color: 'GRAY' as const, description: '' },
+    ],
+  },
+};
+
+const contextWithProject = (
+  repository: IssueRepository,
+  configuredProject: Project,
+): ConsoleOperationContext => ({
+  ...contextFor(repository),
+  resolveProject: async () => ({ pjcode: 'acme', project: configuredProject }),
 });
 
 const repositoriesFor = (
@@ -176,4 +200,158 @@ describe('console write pre-reads when the owner token is rate limited', () => {
     expect(readOnlyRepository.getIssueByUrl).toHaveBeenCalledWith(issueUrl);
     expect(ownerRepository.getIssueByUrl).not.toHaveBeenCalled();
   });
+});
+
+describe('console write pre-reads use the App read-token path', () => {
+  it.each([
+    {
+      name: 'title',
+      arrange: (repository: WritePreReadIssueRepository) =>
+        handleIssueRename(contextFor(repository), {
+          issueUrl,
+          newTitle: 'New title',
+        }),
+      writeMethod: 'updateIssueTitle' as const,
+    },
+    {
+      name: 'body',
+      arrange: (repository: WritePreReadIssueRepository) =>
+        handleIssueBodyUpdate(contextFor(repository), {
+          issueUrl,
+          body: 'New body',
+        }),
+      writeMethod: 'updateIssueBody' as const,
+    },
+    {
+      name: 'labels',
+      arrange: (repository: WritePreReadIssueRepository) =>
+        handleReview(contextFor(repository), {
+          action: 'unnecessary',
+          pjcode: 'acme',
+          nameWithOwner: 'acme/portal',
+          prUrl: issueUrl,
+          issueUrl,
+          projectItemId: issue.itemId,
+        }),
+      writeMethod: 'updateLabels' as const,
+    },
+    {
+      name: 'project field',
+      arrange: (repository: WritePreReadIssueRepository) =>
+        handleTriage(contextWithProject(repository, projectWithAgent), {
+          action: 'set_agent',
+          issueUrl,
+          projectItemId: issue.itemId,
+          agentOptionId: 'agent-1',
+          pjcode: 'acme',
+        }),
+      writeMethod: 'setIssueAgentField' as const,
+    },
+  ])(
+    'reads the issue for $name through getIssueByUrlForWritePreRead',
+    async ({ arrange, writeMethod }) => {
+      const repository = mock<WritePreReadIssueRepository>();
+      repository.getIssueByUrl.mockResolvedValue(issue);
+      repository.getIssueByUrlForWritePreRead.mockResolvedValue(issue);
+      repository.getProjectItemById.mockResolvedValue({
+        projectId: project.id,
+        itemId: issue.itemId,
+        url: issueUrl,
+        isPr: true,
+      });
+
+      await arrange(repository);
+
+      expect(repository.getIssueByUrlForWritePreRead).toHaveBeenCalledWith(
+        issueUrl,
+      );
+      expect(repository.getIssueByUrl).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      name: 'title',
+      methodName: 'updateIssueTitle' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleIssueRename(contextFor(repository), {
+          issueUrl,
+          newTitle: 'New title',
+        }),
+    },
+    {
+      name: 'body',
+      methodName: 'updateIssueBody' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleIssueBodyUpdate(contextFor(repository), {
+          issueUrl,
+          body: 'New body',
+        }),
+    },
+    {
+      name: 'labels',
+      methodName: 'updateLabels' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleReview(contextFor(repository), {
+          action: 'unnecessary',
+          pjcode: 'acme',
+          nameWithOwner: 'acme/portal',
+          prUrl: issueUrl,
+          issueUrl,
+          projectItemId: issue.itemId,
+        }),
+    },
+    {
+      name: 'project field',
+      methodName: 'setIssueAgentField' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleTriage(contextWithProject(repository, projectWithAgent), {
+          action: 'set_agent',
+          issueUrl,
+          projectItemId: issue.itemId,
+          agentOptionId: 'agent-1',
+          pjcode: 'acme',
+        }),
+    },
+  ])(
+    'queues the $name write when every pre-read token is rate limited',
+    async ({ methodName, run }) => {
+      const repository = mock<WritePreReadIssueRepository>();
+      repository.getIssueByUrl.mockResolvedValue(issue);
+      repository.getIssueByUrlForWritePreRead.mockRejectedValue(
+        new GitHubRateLimitError('all read tokens are rate limited'),
+      );
+      repository[methodName].mockRejectedValue(
+        new GitHubRateLimitError('owner token is rate limited'),
+      );
+      repository.getProjectItemById.mockResolvedValue({
+        projectId: project.id,
+        itemId: issue.itemId,
+        url: issueUrl,
+        isPr: true,
+      });
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: repository,
+        methodNames: [methodName],
+        tokenKey: issueUrl,
+        queue: queueFor(queuedItems),
+        now: () => new Date('2026-12-20T00:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      const response = await run(
+        queuedRepository as WritePreReadIssueRepository,
+      );
+
+      expect(response).toMatchObject({
+        statusCode: 200,
+        body: { ok: true, queued: true },
+      });
+      expect(repository.getIssueByUrlForWritePreRead).toHaveBeenCalledWith(
+        issueUrl,
+      );
+      expect(queuedItems).toHaveLength(1);
+    },
+  );
 });
