@@ -94,9 +94,9 @@ const chatDelivery = {
   ).toString('base64'),
 };
 
-describe('serveInboundMessageIngest typed chat authentication stop', () => {
+describe('serveInboundMessageIngest chat lookup failures', () => {
   it.each([401, 403])(
-    'stops after five consecutive chat space lookup HTTP %s failures',
+    'continues triage after a chat space lookup HTTP %s failure',
     async (status) => {
       const processed = new Set<string>();
       const state = {
@@ -121,6 +121,18 @@ describe('serveInboundMessageIngest typed chat authentication stop', () => {
         },
       };
       const chatSpaceRepository = new GoogleChatSpaceApi(chatClient, {});
+      const triage = jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'spaces/placeholder/messages/answer',
+              category: 'ignore',
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      }));
       const factory: ServeInboundMessageAdapterFactory = async () => ({
         pushSubscription: {
           pull: async (name) => (name.endsWith('/chat') ? [chatDelivery] : []),
@@ -173,13 +185,7 @@ describe('serveInboundMessageIngest typed chat authentication stop', () => {
           markProcessed: async (keys) =>
             keys.forEach((key) => processed.add(key)),
         },
-        triageRepository: {
-          runTriage: jest.fn(async () => ({
-            rawText: '{"judgements":[]}',
-            inputTokens: 1,
-            outputTokens: 1,
-          })),
-        },
+        triageRepository: { runTriage: triage },
         threadAnswerRepository: {
           readAnswers: jest.fn(async () => []),
           recordAnswer: jest.fn(async () => undefined),
@@ -195,19 +201,18 @@ describe('serveInboundMessageIngest typed chat authentication stop', () => {
         sleep: jest.fn(async () => undefined),
       });
 
-      await expect(
-        serveInboundMessageIngest(
-          {
-            configFilePath: writeConfig(),
-            projectCode: 'placeholder',
-            dryRun: false,
-          },
-          { runCommand: jest.fn(), spawnInteractive: jest.fn() },
-          factory,
-        ),
-      ).rejects.toThrow(/consecutive authentication failures/);
+      await serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'placeholder',
+          dryRun: true,
+        },
+        { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+        factory,
+      );
 
-      expect(chatClient.spaces.get).toHaveBeenCalledTimes(5);
+      expect(chatClient.spaces.get).toHaveBeenCalledTimes(1);
+      expect(triage).toHaveBeenCalledTimes(1);
     },
   );
 });

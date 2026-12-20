@@ -1,11 +1,6 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
-import {
-  isAuthFailure,
-  MAX_CONSECUTIVE_AUTH_FAILURES,
-} from '../services/inboundMessage/inboundAuthFailure';
-import { inboundOperationCause } from '../services/inboundMessage/inboundOperationError';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
 
@@ -67,120 +62,141 @@ const delivery: InboundPushDelivery = {
 };
 
 describe('ServeInboundMessagesUseCase retryable chat lookup failures', () => {
-  it('classifies five rethrown owner-answer lookup failures so the auth stop counter reaches its limit', async () => {
-    const lookupError = Object.assign(new Error('HTTP 401'), {
-      retryable: true,
-      status: 401,
-      spaceName: 'spaces/example',
-    });
-    const processed = new Set<string>();
-    const processMessages = {
-      execute: (
-        input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
-      ) =>
-        new ProcessInboundMessagesUseCase({
-          triageRepository: {
-            runTriage: async () => ({
-              rawText: '{}',
-              inputTokens: 1,
-              outputTokens: 1,
-            }),
-          },
-          taskRepository: {
-            searchOpenTasksMentioning: async () => [],
-            searchOpenTasksRecordingConversation: async () => [],
-            findTaskByExactTitleUpdatedSince: async () => null,
-            commentOnTask: async () => undefined,
-            createTask: async () => ({
-              issueUrl: 'https://example.invalid/1',
-              title: 'placeholder',
-            }),
-          },
-          processedStateRepository: {
-            isProcessed: async (key) => processed.has(key),
-            markProcessed: async (keys) =>
-              keys.forEach((key) => processed.add(key)),
-          },
-          threadAnswerRepository: {
-            readAnswers: async () => [],
-            recordAnswer: async () => undefined,
-          },
-          chatSpaceRepository: {
-            isDirectMessageSpace: async () => {
-              throw lookupError;
+  it.each([401, 403])(
+    'keeps an owner answer in the same serve run after a chat space lookup HTTP %s failure',
+    async (status) => {
+      const lookupError = Object.assign(new Error(`HTTP ${status}`), {
+        retryable: true,
+        status,
+        spaceName: 'spaces/example',
+      });
+      const processed = new Set<string>();
+      const recordAnswer = jest.fn(async () => undefined);
+      const recordIngestResult = jest.fn(async () => undefined);
+      const processMessages = {
+        execute: (
+          input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+        ) =>
+          new ProcessInboundMessagesUseCase({
+            triageRepository: {
+              runTriage: async () => ({
+                rawText: JSON.stringify({
+                  judgements: [
+                    {
+                      messageId: 'spaces/example/messages/answer',
+                      category: 'ignore',
+                    },
+                  ],
+                }),
+                inputTokens: 1,
+                outputTokens: 1,
+              }),
             },
-          },
-        }).execute({ ...input, ownerSenderIds: ['users/owner'] }),
-    };
-    const state = {
-      serviceStartedAtIso: '2026-12-19T00:00:00Z',
-      gmailHistoryId: 'history',
-      gmailLastSuccessAtIso: '2026-12-20T00:00:00Z',
-      gmailMessagesListedAtIso: '2026-12-20T00:00:00Z',
-      chatLastSuccessAtIso: '2026-12-20T00:00:00Z',
-      gmailWatchExpiresAtIso: null,
-      chatSubscriptionName: 'chat-subscription',
-      chatSubscriptionExpiresAtIso: null,
-      lastSweepAtIso: null,
-      chatBaselineAtIso: '2026-12-19T00:00:00Z',
-      recentNewTaskCreatedAtIso: [],
-    };
-    const useCase = new ServeInboundMessagesUseCase({
-      processMessages,
-      project,
-      triageModel: 'model',
-      loadCriteriaText: () => 'criteria',
-      config,
-      pushSubscription: {
-        pull: async () => [],
-        acknowledge: async () => undefined,
-      },
-      gmailApi: {
-        listHistoryMessageIds: async () => ({
-          kind: 'ok',
-          historyId: 'history',
-          messageIds: [],
-        }),
-        listMessageIdsSince: async () => [],
-        currentHistoryId: async () => 'history',
-        getMessage: async () => null,
-        ensureLabelIds: async () => ({}),
-        addLabel: async () => undefined,
-        renewWatch: async () => ({ expiresAtIso: '2099-01-01T00:00:00Z' }),
-      },
-      chatSubscriptionApi: {
-        ensureSubscription: async () => ({
-          name: 'chat-subscription',
-          expireTimeIso: '2099-01-01T00:00:00Z',
-        }),
-      },
-      stateRepository: {
-        load: () => state,
-        update: (change) => Object.assign(state, change(state)),
-      },
-      stallIssueRepository: {
-        findOpenStallIssueUrl: async () => null,
-        createStallIssue: async () => 'https://example.invalid/stall',
-      },
-      logWriter: { write: jest.fn() },
-      clock: { nowIso: () => '2026-12-20T00:00:00Z' },
-      dryRun: false,
-      recordIngestResult: async () => undefined,
-      pendingIngestRecordRepository: {
-        load: async () => [],
-        save: async () => undefined,
-      },
-      ownerSenderIds: ['users/owner'],
-    });
+            taskRepository: {
+              searchOpenTasksMentioning: async () => [],
+              searchOpenTasksRecordingConversation: async () => [],
+              findTaskByExactTitleUpdatedSince: async () => null,
+              commentOnTask: async () => undefined,
+              createTask: async () => ({
+                issueUrl: 'https://example.invalid/1',
+                title: 'placeholder',
+              }),
+            },
+            processedStateRepository: {
+              isProcessed: async (key) => processed.has(key),
+              markProcessed: async (keys) =>
+                keys.forEach((key) => processed.add(key)),
+            },
+            threadAnswerRepository: {
+              readAnswers: async () => [],
+              recordAnswer,
+            },
+            chatSpaceRepository: {
+              isDirectMessageSpace: async () => {
+                throw lookupError;
+              },
+            },
+          }).execute({ ...input, ownerSenderIds: ['users/owner'] }),
+      };
+      const state = {
+        serviceStartedAtIso: '2026-12-19T00:00:00Z',
+        gmailHistoryId: 'history',
+        gmailLastSuccessAtIso: '2026-12-20T00:00:00Z',
+        gmailMessagesListedAtIso: '2026-12-20T00:00:00Z',
+        chatLastSuccessAtIso: '2026-12-20T00:00:00Z',
+        gmailWatchExpiresAtIso: null,
+        chatSubscriptionName: 'chat-subscription',
+        chatSubscriptionExpiresAtIso: null,
+        lastSweepAtIso: null,
+        chatBaselineAtIso: '2026-12-19T00:00:00Z',
+        recentNewTaskCreatedAtIso: [],
+      };
+      const useCase = new ServeInboundMessagesUseCase({
+        processMessages,
+        project,
+        triageModel: 'model',
+        loadCriteriaText: () => 'criteria',
+        config,
+        pushSubscription: {
+          pull: async () => [],
+          acknowledge: async () => undefined,
+        },
+        gmailApi: {
+          listHistoryMessageIds: async () => ({
+            kind: 'ok',
+            historyId: 'history',
+            messageIds: [],
+          }),
+          listMessageIdsSince: async () => [],
+          currentHistoryId: async () => 'history',
+          getMessage: async () => null,
+          ensureLabelIds: async () => ({}),
+          addLabel: async () => undefined,
+          renewWatch: async () => ({ expiresAtIso: '2099-01-01T00:00:00Z' }),
+        },
+        chatSubscriptionApi: {
+          ensureSubscription: async () => ({
+            name: 'chat-subscription',
+            expireTimeIso: '2099-01-01T00:00:00Z',
+          }),
+        },
+        stateRepository: {
+          load: () => state,
+          update: (change) => Object.assign(state, change(state)),
+        },
+        stallIssueRepository: {
+          findOpenStallIssueUrl: async () => null,
+          createStallIssue: async () => 'https://example.invalid/stall',
+        },
+        logWriter: { write: jest.fn() },
+        clock: { nowIso: () => '2026-12-20T00:00:00Z' },
+        dryRun: false,
+        recordIngestResult,
+        pendingIngestRecordRepository: {
+          load: async () => [],
+          save: async () => undefined,
+        },
+        ownerSenderIds: ['users/owner'],
+      });
 
-    let consecutiveAuthFailures = 0;
-    for (let cycle = 0; cycle < MAX_CONSECUTIVE_AUTH_FAILURES; cycle += 1) {
-      const error = await useCase
-        .handleChatDeliveries([delivery])
-        .catch((value: unknown) => value);
-      expect(isAuthFailure(inboundOperationCause(error))).toBe(true);
-      consecutiveAuthFailures += 1;
-    }
-    expect(consecutiveAuthFailures).toBe(MAX_CONSECUTIVE_AUTH_FAILURES);
-  });
+      await expect(
+        useCase.handleChatDeliveries([delivery]),
+      ).resolves.toBeUndefined();
+      expect(recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/example/threads/thread',
+        answeredAtIso: '2026-12-20T00:00:00Z',
+      });
+      expect(processed.has('chat:spaces/example/messages/answer')).toBe(true);
+      expect(recordIngestResult).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcomes: [
+            {
+              messageKey: 'chat:spaces/example/messages/answer',
+              outcome: 'ignored',
+            },
+          ],
+        }),
+      );
+    },
+  );
 });

@@ -42,16 +42,26 @@ const harness = (args: {
   spaceLookup?: (spaceName: string) => Promise<boolean>;
   withChatSpaceRepository?: boolean;
   recordAnswerError?: Error;
+  candidateFailureSenderAddress?: string;
 }) => {
   const processed = new Set<string>();
   const recorded: InboundThreadAnswer[] = [];
   const triage = jest.fn(async () => ({
-    rawText: ignoreJudgement('spaces/A/messages/M1'),
+    rawText: JSON.stringify({
+      judgements: args.messages.map((message) => ({
+        messageId: message.messageId,
+        category: 'ignore',
+      })),
+    }),
     inputTokens: 1,
     outputTokens: 1,
   }));
   const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksMentioning: jest.fn(async (_repository, searchText) => {
+      if (searchText === args.candidateFailureSenderAddress)
+        throw new Error('candidate search unavailable');
+      return [];
+    }),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: jest.fn(async () => undefined),
@@ -163,57 +173,111 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     });
   });
 
-  it('reports a failed outcome, records nothing and does not mark processed when the space lookup rejects', async () => {
+  it.each([401, 403])(
+    'continues triage with the thread-key fallback after a chat space lookup HTTP %s failure',
+    async (status) => {
+      const h = harness({
+        messages: [
+          chatMessage({
+            senderAddress: 'users/123',
+            chatSpaceName: 'spaces/A',
+          }),
+        ],
+        spaceLookup: async () => {
+          throw Object.assign(new Error(`HTTP ${status}`), {
+            retryable: true,
+            status,
+            spaceName: 'spaces/A',
+          });
+        },
+      });
+
+      const { outcomes } = await h.execute();
+
+      expect(outcomes).toEqual([
+        { messageKey: 'chat:spaces/A/messages/M1', outcome: 'ignored' },
+      ]);
+      expect(h.recordAnswer).toHaveBeenCalledWith({
+        threadKey: 'spaces/A/threads/T1',
+        answeredAtIso: '2026-12-18T10:00:00Z',
+      });
+      expect(h.triage).toHaveBeenCalled();
+      expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
+    },
+  );
+
+  it('leaves the message unprocessed when triage fails after a chat space lookup failure', async () => {
     const h = harness({
       messages: [
         chatMessage({ senderAddress: 'users/123', chatSpaceName: 'spaces/A' }),
       ],
       spaceLookup: async () => {
-        throw new Error('lookup unavailable');
+        throw Object.assign(new Error('HTTP 403'), {
+          retryable: true,
+          status: 403,
+          spaceName: 'spaces/A',
+        });
       },
     });
+    h.triage.mockRejectedValueOnce(new Error('triage unavailable'));
+
     const { outcomes } = await h.execute();
-    expect(outcomes).toHaveLength(1);
-    expect(outcomes[0]).toMatchObject({
-      messageKey: 'chat:spaces/A/messages/M1',
-      outcome: 'failed',
+
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey: 'spaces/A/threads/T1',
+      answeredAtIso: '2026-12-18T10:00:00Z',
     });
-    const failedReason =
-      outcomes[0]?.outcome === 'failed' ? outcomes[0].reason : '';
-    expect(failedReason).toContain('lookup unavailable');
-    expect(h.recordAnswer).not.toHaveBeenCalled();
-    expect(h.triage).not.toHaveBeenCalled();
+    expect(outcomes).toEqual([
+      {
+        messageKey: 'chat:spaces/A/messages/M1',
+        outcome: 'failed',
+        reason: 'triage unavailable',
+      },
+    ]);
     expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
   });
 
-  it('keeps a failed owner reply retryable and records it after a later lookup succeeds', async () => {
-    const spaceLookup = jest
-      .fn<Promise<boolean>, [string]>()
-      .mockRejectedValueOnce(new Error('token rejected'))
-      .mockResolvedValueOnce(true);
+  it('still triages a later lookup failure after an earlier non-auth triage failure', async () => {
+    const first = chatMessage({
+      messageId: 'spaces/A/messages/M1',
+      senderAddress: 'users/failing',
+      chatSpaceName: 'spaces/A',
+    });
+    const second = chatMessage({
+      messageId: 'spaces/B/messages/M2',
+      senderAddress: 'users/123',
+      chatSpaceName: 'spaces/B',
+    });
     const h = harness({
-      messages: [
-        chatMessage({ senderAddress: 'users/123', chatSpaceName: 'spaces/A' }),
-      ],
-      spaceLookup,
+      messages: [first, second],
+      candidateFailureSenderAddress: 'users/failing',
+      spaceLookup: async (spaceName) => {
+        if (spaceName === 'spaces/B')
+          throw Object.assign(new Error('HTTP 403'), {
+            retryable: true,
+            status: 403,
+            spaceName,
+          });
+        return false;
+      },
     });
 
-    const first = await h.execute();
-    const second = await h.execute();
+    const { outcomes } = await h.execute();
 
-    expect(first.outcomes[0]).toMatchObject({
-      messageKey: 'chat:spaces/A/messages/M1',
-      outcome: 'failed',
-      reason: 'token rejected',
-    });
-    expect(second.outcomes).toEqual([
-      { messageKey: 'chat:spaces/A/messages/M1', outcome: 'ignored' },
+    expect(outcomes).toEqual([
+      {
+        messageKey: 'chat:spaces/A/messages/M1',
+        outcome: 'failed',
+        reason: 'candidate search unavailable',
+      },
+      { messageKey: 'chat:spaces/B/messages/M2', outcome: 'ignored' },
     ]);
     expect(h.recordAnswer).toHaveBeenCalledWith({
-      threadKey: 'directMessageSpace:spaces/A',
+      threadKey: 'spaces/B/threads/T1',
       answeredAtIso: '2026-12-18T10:00:00Z',
     });
-    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
+    expect(h.processed.has('chat:spaces/B/messages/M2')).toBe(true);
+    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
   });
 
   it('reports a missing service-account key as a per-message failure without failing construction', async () => {
