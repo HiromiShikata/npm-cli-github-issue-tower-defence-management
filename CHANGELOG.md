@@ -1,3 +1,10 @@
+# [2.268.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.267.1...v2.268.0) (2026-12-20)
+
+
+### Features
+
+* **console:** log rejected access tokens with hashed prefix ([#4139](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4139)) ([6553619](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6553619479cf489ca0784e0fcaebbfc46b408e98))
+
 ## [2.267.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.267.0...v2.267.1) (2026-12-20)
 
 
