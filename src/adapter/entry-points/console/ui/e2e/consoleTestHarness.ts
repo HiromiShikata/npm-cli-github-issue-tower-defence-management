@@ -28,10 +28,6 @@ import {
   IssueTitleStateCache,
   PullRequestStatusCache,
 } from '../../consoleReadApi';
-import {
-  buildConsoleSyncPayload,
-  type ConsoleSyncPullRequestInfo,
-} from '../../consoleSyncPayload';
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
@@ -745,333 +741,6 @@ const buildDeterministicCommentBody = (
   }).join(' ');
 };
 
-type FixtureContentLoad = {
-  imagesPerItem?: number;
-  commentsPerItem?: number;
-  slowCommentsIssueNumber?: number;
-  slowCommentsCount?: number;
-};
-
-const buildFixtureImageMarkdown = (
-  url: string,
-  load: FixtureContentLoad | undefined,
-): string[] =>
-  Array.from(
-    { length: load?.imagesPerItem ?? 0 },
-    (_, index) =>
-      `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
-  );
-
-const buildFixtureIssueBody = (
-  url: string,
-  itemBody: string | undefined,
-  load: FixtureContentLoad | undefined,
-): string => {
-  const images = buildFixtureImageMarkdown(url, load);
-  if (itemBody !== undefined) return itemBody;
-  return [
-    '## Console E2E fixture',
-    '',
-    'This body is served by the isolated E2E stub.',
-    '',
-    `See also ${CONSOLE_E2E_REFERENCE_LINK_URL} for the reference.`,
-    '',
-    '- [ ] Alpha',
-    '- [x] Beta',
-    '',
-    ...Array.from(
-      { length: 80 },
-      (_, index) => `Description line ${index + 1} of the fixture body.`,
-    ),
-    '',
-    ...CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES,
-    '',
-    ...CONSOLE_E2E_NARROW_TABLE_LINES,
-    ...images,
-  ].join('\n');
-};
-
-const buildFixtureComments = (
-  url: string,
-  load: FixtureContentLoad | undefined,
-): IssueComment[] => {
-  const issueNumber = parseIssueOrPullNumberFromUrl(url);
-  const isSlowCommentsIssue = load?.slowCommentsIssueNumber === issueNumber;
-  const hasRealisticCommentsPayload = load?.commentsPerItem !== undefined;
-  const commentsPerItem = isSlowCommentsIssue
-    ? (load?.slowCommentsCount ?? 1)
-    : (load?.commentsPerItem ?? 1);
-  const images = buildFixtureImageMarkdown(url, load);
-  return Array.from({ length: commentsPerItem }, (_, index) => ({
-    id: index + 1,
-    author: 'HiromiShikata',
-    body: [
-      index === commentsPerItem - 1
-        ? load === undefined
-          ? 'Console E2E fixture comment.'
-          : isSlowCommentsIssue || !hasRealisticCommentsPayload
-            ? `Console E2E fixture comment ${issueNumber}.`
-            : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
-        : isSlowCommentsIssue || hasRealisticCommentsPayload
-          ? buildDeterministicCommentBody(issueNumber, index)
-          : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
-      ...(index === commentsPerItem - 1 ? images : []),
-    ].join('\n'),
-    createdAt: new Date('2026-06-17T06:12:40.000Z'),
-  }));
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-type ConsoleE2eSyncFixture = {
-  itemBody: string | undefined;
-  load: FixtureContentLoad | undefined;
-  resolveComments: ((url?: string) => Promise<IssueComment[]>) | undefined;
-  commentsByUrl: Map<string, IssueComment[]>;
-};
-
-type ConsoleE2eSyncItem = {
-  url: string;
-  projectItemId: string;
-  relatedOpenPullRequestUrls: string[];
-  isPr: boolean;
-};
-
-const syncFixtureByDataDirectory = new Map<string, ConsoleE2eSyncFixture>();
-
-const SYNC_LIST_TAB_NAMES = [...Object.keys(CONSOLE_E2E_TAB_ITEMS), 'stories'];
-
-const SYNC_PROJECT_CODES = [CONSOLE_E2E_PJCODE, CONSOLE_E2E_SECOND_PJCODE];
-
-const CONSOLE_E2E_SYNC_STARTUP_AT = '2026-06-18T01:22:09.000Z';
-
-const readSyncLists = (
-  consoleDataOutputDir: string,
-  pjcode: string,
-): Record<string, unknown> => {
-  const lists: Record<string, unknown> = {};
-  for (const tab of SYNC_LIST_TAB_NAMES) {
-    const listPath = path.join(consoleDataOutputDir, pjcode, tab, 'list.json');
-    if (fs.existsSync(listPath)) {
-      lists[tab] = JSON.parse(fs.readFileSync(listPath, 'utf8'));
-    }
-  }
-  return lists;
-};
-
-const listedSyncItems = (
-  lists: Record<string, unknown>,
-): ConsoleE2eSyncItem[] =>
-  Object.values(lists).flatMap((list) => {
-    if (!isRecord(list)) return [];
-    const nestedItems = Array.isArray(list.stories)
-      ? list.stories.flatMap((story: unknown) =>
-          isRecord(story) && Array.isArray(story.items) ? story.items : [],
-        )
-      : [];
-    const items: unknown[] = [
-      ...(Array.isArray(list.items) ? list.items : []),
-      ...nestedItems,
-    ];
-    return items.flatMap((item): ConsoleE2eSyncItem[] =>
-      isRecord(item) &&
-      typeof item.url === 'string' &&
-      typeof item.projectItemId === 'string'
-        ? [
-            {
-              url: item.url,
-              projectItemId: item.projectItemId,
-              isPr: item.isPr === true,
-              relatedOpenPullRequestUrls: Array.isArray(
-                item.relatedOpenPullRequestUrls,
-              )
-                ? item.relatedOpenPullRequestUrls.filter(
-                    (related: unknown): related is string =>
-                      typeof related === 'string',
-                  )
-                : [],
-            },
-          ]
-        : [],
-    );
-  });
-
-const buildSyncPullRequestInfo = (url: string): ConsoleSyncPullRequestInfo => {
-  const statusSource =
-    url === CONSOLE_E2E_AWAITING_OWNER_PR_URL
-      ? awaitingOwnerPullRequest
-      : url === CONSOLE_E2E_INLINE_COMMENT_PR_URL
-        ? inlineCommentRelatedPullRequest
-        : null;
-  return {
-    files: {
-      files:
-        url === CONSOLE_E2E_INLINE_COMMENT_PR_URL
-          ? [inlineCommentPullRequestDetail.files[0]]
-          : [],
-    },
-    commits: { commits: [] },
-    status:
-      statusSource === null
-        ? { status: null }
-        : {
-            status: {
-              isConflicted: statusSource.isConflicted,
-              mergeableStatus: statusSource.mergeable,
-              isPassedAllCiJob: statusSource.isPassedAllCiJob,
-              isCiStateSuccess: statusSource.isCiStateSuccess,
-              isBranchOutOfDate: statusSource.isBranchOutOfDate,
-              missingRequiredCheckNames: statusSource.missingRequiredCheckNames,
-            },
-          },
-  };
-};
-
-const latestListGeneratedAt = (
-  lists: Record<string, unknown>,
-  fallback: string,
-): string => {
-  const generatedAtMs = Object.values(lists).flatMap((list) =>
-    isRecord(list) && typeof list.generatedAt === 'string'
-      ? [new Date(list.generatedAt).getTime()]
-      : [],
-  );
-  return generatedAtMs.length === 0
-    ? fallback
-    : new Date(Math.max(...generatedAtMs)).toISOString();
-};
-
-const isSyncFileConsistentWithLists = (
-  syncPath: string,
-  lists: Record<string, unknown>,
-): boolean => {
-  if (!fs.existsSync(syncPath)) return false;
-  const stored: unknown = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
-  if (!isRecord(stored) || !isRecord(stored.lists)) return false;
-  const storedLists = stored.lists;
-  const tabs = Object.keys(lists);
-  return (
-    tabs.length === Object.keys(storedLists).length &&
-    tabs.every(
-      (tab) => JSON.stringify(storedLists[tab]) === JSON.stringify(lists[tab]),
-    )
-  );
-};
-
-const writeConsoleE2eSyncSnapshot = (
-  consoleDataOutputDir: string,
-  syncedAt: string,
-  onlyWhenListsChanged: boolean,
-): void => {
-  const fixture = syncFixtureByDataDirectory.get(consoleDataOutputDir);
-  if (fixture === undefined) {
-    throw new Error(
-      `console E2E sync fixture is not registered for ${consoleDataOutputDir}`,
-    );
-  }
-  for (const pjcode of SYNC_PROJECT_CODES) {
-    const lists = readSyncLists(consoleDataOutputDir, pjcode);
-    const syncPath = path.join(consoleDataOutputDir, pjcode, 'sync.json');
-    if (onlyWhenListsChanged && isSyncFileConsistentWithLists(syncPath, lists))
-      continue;
-    const items = listedSyncItems(lists);
-    const issues: Record<
-      string,
-      {
-        url: string;
-        isPr: boolean;
-        body: string;
-        commentCount: number;
-        lastCommentId: number | null;
-        lastCommentUpdatedAt: string | null;
-      }
-    > = {};
-    const commentsByUrl: Record<
-      string,
-      {
-        comments: IssueComment[];
-        commentCount: number;
-        lastCommentId: number | null;
-        lastCommentUpdatedAt: string | null;
-        commentsComplete: boolean;
-      }
-    > = {};
-    const pullRequestInfoByUrl: Record<string, ConsoleSyncPullRequestInfo> = {};
-    for (const item of items) {
-      const comments =
-        fixture.commentsByUrl.get(item.url) ??
-        buildFixtureComments(item.url, fixture.load);
-      const lastComment = comments[comments.length - 1];
-      const lastCommentUpdatedAt =
-        lastComment === undefined ? null : lastComment.createdAt.toISOString();
-      issues[item.url] = {
-        url: item.url,
-        isPr: item.isPr,
-        body: buildFixtureIssueBody(item.url, fixture.itemBody, fixture.load),
-        commentCount: comments.length,
-        lastCommentId: lastComment === undefined ? null : lastComment.id,
-        lastCommentUpdatedAt,
-      };
-      commentsByUrl[item.url] = {
-        comments,
-        commentCount: comments.length,
-        lastCommentId: lastComment === undefined ? null : lastComment.id,
-        lastCommentUpdatedAt,
-        commentsComplete: true,
-      };
-      for (const pullRequestUrl of item.isPr
-        ? [item.url, ...item.relatedOpenPullRequestUrls]
-        : item.relatedOpenPullRequestUrls) {
-        pullRequestInfoByUrl[pullRequestUrl] =
-          buildSyncPullRequestInfo(pullRequestUrl);
-      }
-    }
-    const payload = buildConsoleSyncPayload({
-      pjcode,
-      syncedAt: latestListGeneratedAt(lists, syncedAt),
-      lists: { items: { items } },
-      issues,
-      commentsByUrl,
-      pullRequestInfoByUrl,
-    });
-    fs.mkdirSync(path.dirname(syncPath), { recursive: true });
-    const temporaryPath = `${syncPath}.tmp`;
-    fs.writeFileSync(temporaryPath, JSON.stringify({ ...payload, lists }));
-    fs.renameSync(temporaryPath, syncPath);
-  }
-};
-
-export const refreshConsoleE2eSyncSnapshot = async (
-  consoleDataOutputDir: string,
-  syncedAt: string = CONSOLE_E2E_SYNC_STARTUP_AT,
-): Promise<void> => {
-  const fixture = syncFixtureByDataDirectory.get(consoleDataOutputDir);
-  if (fixture === undefined) {
-    throw new Error(
-      `console E2E sync fixture is not registered for ${consoleDataOutputDir}`,
-    );
-  }
-  const resolveComments = fixture.resolveComments;
-  if (resolveComments !== undefined) {
-    const urls = new Set([
-      ...SYNC_PROJECT_CODES.flatMap((pjcode) =>
-        listedSyncItems(readSyncLists(consoleDataOutputDir, pjcode)).map(
-          (item) => item.url,
-        ),
-      ),
-      ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES).map(
-        (issueNumber) =>
-          `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
-      ),
-    ]);
-    for (const url of urls) {
-      fixture.commentsByUrl.set(url, await resolveComments(url));
-    }
-  }
-  writeConsoleE2eSyncSnapshot(consoleDataOutputDir, syncedAt, false);
-};
-
 const createStubIssueRepository = (
   reviewCommentCalls: ConsoleE2eReviewCommentCall[],
   requestChangesCalls: ConsoleE2eRequestChangesCall[],
@@ -1331,7 +1000,32 @@ const createStubIssueRepository = (
         setTimeout(resolve, openedItemPriorityLoad?.bodyDelayMs ?? 0),
       );
     }
-    return buildFixtureIssueBody(url, itemBody, openedItemPriorityLoad);
+    const images = Array.from(
+      { length: openedItemPriorityLoad?.imagesPerItem ?? 0 },
+      (_, index) =>
+        `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
+    );
+    if (itemBody !== undefined) return itemBody;
+    return [
+      '## Console E2E fixture',
+      '',
+      'This body is served by the isolated E2E stub.',
+      '',
+      `See also ${CONSOLE_E2E_REFERENCE_LINK_URL} for the reference.`,
+      '',
+      '- [ ] Alpha',
+      '- [x] Beta',
+      '',
+      ...Array.from(
+        { length: 80 },
+        (_, index) => `Description line ${index + 1} of the fixture body.`,
+      ),
+      '',
+      ...CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES,
+      '',
+      ...CONSOLE_E2E_NARROW_TABLE_LINES,
+      ...images,
+    ].join('\n');
   },
   getIssueOrPullRequestComments: async (
     url?: string,
@@ -1339,6 +1033,8 @@ const createStubIssueRepository = (
     const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
     const isSlowCommentsIssue =
       openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
+    const hasRealisticCommentsPayload =
+      openedItemPriorityLoad?.commentsPerItem !== undefined;
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
         setTimeout(
@@ -1349,7 +1045,24 @@ const createStubIssueRepository = (
         ),
       );
     }
-    return buildFixtureComments(url ?? '', openedItemPriorityLoad);
+    const commentsPerItem = isSlowCommentsIssue
+      ? (openedItemPriorityLoad?.slowCommentsCount ?? 1)
+      : (openedItemPriorityLoad?.commentsPerItem ?? 1);
+    return Array.from({ length: commentsPerItem }, (_, index) => ({
+      id: index + 1,
+      author: 'HiromiShikata',
+      body:
+        index === commentsPerItem - 1
+          ? openedItemPriorityLoad === undefined
+            ? 'Console E2E fixture comment.'
+            : isSlowCommentsIssue || !hasRealisticCommentsPayload
+              ? `Console E2E fixture comment ${issueNumber}.`
+              : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
+          : isSlowCommentsIssue || hasRealisticCommentsPayload
+            ? buildDeterministicCommentBody(issueNumber, index)
+            : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
+      createdAt: new Date('2026-06-17T06:12:40.000Z'),
+    }));
   },
   getPullRequestDetail: async (
     url: string,
@@ -1591,13 +1304,6 @@ export const startConsoleE2eHarness = async (options?: {
   }
   // Production keeps a per-project config file that names the manager the
   // console lists are written for; a story write rebuilds them from it.
-  syncFixtureByDataDirectory.set(consoleDataOutputDir, {
-    itemBody: options?.itemBody,
-    load: openedItemPriorityLoad,
-    resolveComments: options?.getIssueOrPullRequestComments,
-    commentsByUrl: new Map(),
-  });
-  await refreshConsoleE2eSyncSnapshot(consoleDataOutputDir);
   const consoleProjectConfigDirectory = path.join(tmpRoot, 'config');
   fs.mkdirSync(consoleProjectConfigDirectory, { recursive: true });
   fs.writeFileSync(
@@ -1858,23 +1564,6 @@ export const startConsoleE2eHarness = async (options?: {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
     throw new Error('console E2E server is not listening on a TCP port');
   }
-  const serverRequestListeners = server.listeners('request');
-  server.removeAllListeners('request');
-  server.on('request', (request, response) => {
-    if (
-      request.method === 'GET' &&
-      /^\/projects\/[^/]+\/sync\.json(\?|$)/.test(request.url ?? '')
-    ) {
-      writeConsoleE2eSyncSnapshot(
-        consoleDataOutputDir,
-        CONSOLE_E2E_SYNC_STARTUP_AT,
-        true,
-      );
-    }
-    for (const listener of serverRequestListeners) {
-      listener.call(server, request, response);
-    }
-  });
   const baseUrl = `http://127.0.0.1:${address.port}`;
   const appUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
   const appRootUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
@@ -1919,7 +1608,6 @@ export const startConsoleE2eHarness = async (options?: {
     },
     releaseUploadAttachment,
     stop: async (): Promise<void> => {
-      syncFixtureByDataDirectory.delete(consoleDataOutputDir);
       await stopWebServer(server);
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     },

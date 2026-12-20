@@ -49,7 +49,6 @@ import { ConsoleItemTitleEditor } from './ConsoleItemTitleEditor';
 import { ConsolePullRequestDetail } from './ConsolePullRequestDetail';
 import { ConsolePullRequestMergeableChip } from './ConsolePullRequestMergeableChip';
 import { ConsolePullRequestStatusBadges } from './ConsolePullRequestStatusBadges';
-import { ConsoleStoredCopyStatus } from './ConsoleStoredCopyStatus';
 
 export type ConsoleRelatedPullRequestView = {
   pullRequest: ConsoleRelatedPullRequest;
@@ -64,9 +63,6 @@ export type ConsoleRelatedPullRequestView = {
 };
 
 const EMPTY_CROSS_REFERENCES: ConsoleCrossReference[] = [];
-const isStoredCopyStatusMessage = (message: string | null): boolean =>
-  message === 'No copy on this device yet' ||
-  message === 'PR detail is not stored on this device';
 
 export type ConsoleItemDetailProps = {
   item: ConsoleListItem;
@@ -79,12 +75,9 @@ export type ConsoleItemDetailProps = {
   bodyIsLoading: boolean;
   bodyIsReadingStoredCopy?: boolean;
   bodyError: string | null;
-  storedCopySyncedAt?: string | null;
   comments: ConsoleComment[];
   commentsAreLoading: boolean;
   commentsAreReadingStoredCopy?: boolean;
-  commentsAreComplete?: boolean;
-  commentsComplete?: boolean;
   commentsError: string | null;
   crossReferences?: ConsoleCrossReference[];
   crossReferencesError?: string | null;
@@ -136,12 +129,9 @@ export const ConsoleItemDetail = ({
   bodyIsLoading,
   bodyIsReadingStoredCopy = false,
   bodyError,
-  storedCopySyncedAt = null,
   comments,
   commentsAreLoading,
   commentsAreReadingStoredCopy = false,
-  commentsAreComplete = true,
-  commentsComplete,
   commentsError,
   crossReferences = EMPTY_CROSS_REFERENCES,
   crossReferencesError = null,
@@ -233,27 +223,11 @@ export const ConsoleItemDetail = ({
       section: 'pull request status',
       message: item.isPr ? pullRequestStatusError : null,
     },
-    {
-      section: 'description',
-      message: isStoredCopyStatusMessage(bodyError) ? null : bodyError,
-    },
-    {
-      section: 'comments',
-      message: isStoredCopyStatusMessage(commentsError) ? null : commentsError,
-    },
+    { section: 'description', message: bodyError },
+    { section: 'comments', message: commentsError },
     { section: 'cross references', message: crossReferencesError },
-    {
-      section: 'changed files',
-      message:
-        item.isPr && !isStoredCopyStatusMessage(filesError) ? filesError : null,
-    },
-    {
-      section: 'commits',
-      message:
-        item.isPr && !isStoredCopyStatusMessage(commitsError)
-          ? commitsError
-          : null,
-    },
+    { section: 'changed files', message: item.isPr ? filesError : null },
+    { section: 'commits', message: item.isPr ? commitsError : null },
     {
       section: 'related pull requests',
       message: item.isPr ? null : relatedPullRequestsError,
@@ -451,12 +425,6 @@ export const ConsoleItemDetail = ({
       </div>
 
       <div className="console-detail-body">
-        {storedCopySyncedAt !== null && (
-          <ConsoleStoredCopyStatus
-            syncedAt={storedCopySyncedAt}
-            nowIso={new Date(now ?? Date.now()).toISOString()}
-          />
-        )}
         <ConsolePanel
           key={descriptionInitiallyCollapsed ? 'desc-collapsed' : 'desc-open'}
           title="Description"
@@ -479,8 +447,8 @@ export const ConsoleItemDetail = ({
               now={now}
             />
           )}
-          {bodyError !== null && storedCopySyncedAt === null ? (
-            <p className="console-detail-body-notloaded">{bodyError}</p>
+          {bodyError !== null ? (
+            <p className="console-detail-body-notloaded">Not loaded.</p>
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
           ) : bodyIsLoading ? (
@@ -517,7 +485,6 @@ export const ConsoleItemDetail = ({
             crossReferences={crossReferences}
             isLoading={commentsAreLoading}
             isReadingStoredCopy={commentsAreReadingStoredCopy}
-            commentsAreComplete={commentsComplete ?? commentsAreComplete}
             error={commentsError}
             now={now}
             buildImageProxyUrl={buildImageProxyUrl}

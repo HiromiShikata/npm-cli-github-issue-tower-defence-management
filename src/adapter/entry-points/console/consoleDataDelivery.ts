@@ -7,7 +7,6 @@ export { CONSOLE_LIST_TAB_NAMES };
 
 export type ConsoleDataRoute =
   | { kind: 'list'; pjcode: string; tab: string }
-  | { kind: 'sync'; pjcode: string }
   | { kind: 'detail'; pjcode: string; tab: string; key: string }
   | { kind: 'in-tmux'; pjcode: string; relativePath: string };
 
@@ -39,9 +38,6 @@ export const parseConsoleDataRoute = (
       return null;
     }
     return { kind: 'in-tmux', pjcode, relativePath: rest.join('/') };
-  }
-  if (tab === 'sync.json' && segments.length === 3) {
-    return { kind: 'sync', pjcode };
   }
   if (!CONSOLE_LIST_TAB_NAMES.some((name) => name === tab)) {
     return null;
@@ -82,50 +78,10 @@ export type ConsoleDataResponse = {
   body: string;
 };
 
-const withTimerInEveryList = (
-  syncData: unknown,
-  timerData: ReturnType<typeof readProjectTimer>,
-): unknown => {
-  if (
-    timerData === null ||
-    syncData === null ||
-    typeof syncData !== 'object' ||
-    !('lists' in syncData) ||
-    syncData.lists === null ||
-    typeof syncData.lists !== 'object'
-  )
-    return syncData;
-  const endsAtMs =
-    new Date(timerData.startedAt).getTime() + timerData.durationSeconds * 1000;
-  const lists: Record<string, unknown> = {};
-  for (const [tab, list] of Object.entries(syncData.lists)) {
-    lists[tab] =
-      list !== null && typeof list === 'object'
-        ? Object.assign({}, list, {
-            timerEndsAt: new Date(endsAtMs).toISOString(),
-            timerTotalSeconds: timerData.durationSeconds,
-          })
-        : list;
-  }
-  return Object.assign({}, syncData, { lists });
-};
-
 export const buildConsoleDataResponse = (
   consoleDataOutputDir: string,
   route: ConsoleDataRoute,
 ): ConsoleDataResponse => {
-  if (route.kind === 'sync') {
-    const syncResult = readJsonFile(
-      path.join(consoleDataOutputDir, route.pjcode, 'sync.json'),
-    );
-    if (!syncResult.found) return notFoundJson();
-    return okJson(
-      withTimerInEveryList(
-        syncResult.data,
-        readProjectTimer(consoleDataOutputDir, route.pjcode),
-      ),
-    );
-  }
   if (route.kind === 'list') {
     const filePath = path.join(
       consoleDataOutputDir,

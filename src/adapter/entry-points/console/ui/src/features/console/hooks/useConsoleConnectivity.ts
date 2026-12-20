@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { recordClientDiagnostic } from '../lib/clientDiagnostics';
-import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
+import {
+  CONSOLE_LOCAL_COPY_SERVED_EVENT,
+  CONSOLE_SERVER_REACHABLE_EVENT,
+} from '../lib/consoleApi';
 import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
 export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
@@ -52,6 +55,7 @@ export const useConsoleConnectivity = (options: {
   const onOnlineRef = useRef(options.onOnline);
   const checkRef = useRef<() => Promise<void>>(async () => undefined);
   const resumeCheckSequenceRef = useRef(0);
+  const localCopyProbePendingRef = useRef(false);
 
   const clearTimer = useCallback((): void => {
     if (timerRef.current !== null) {
@@ -165,6 +169,13 @@ export const useConsoleConnectivity = (options: {
       markOnline();
       onOnlineRef.current();
     };
+    const onLocalCopyServed = (): void => {
+      if (localCopyProbePendingRef.current) return;
+      localCopyProbePendingRef.current = true;
+      void reportNetworkFailure().finally(() => {
+        localCopyProbePendingRef.current = false;
+      });
+    };
     const checkOnOnline = (): void => {
       if (!isOnlineRef.current) void checkRef.current();
     };
@@ -172,6 +183,7 @@ export const useConsoleConnectivity = (options: {
       reportOffline(new Error('browser offline event'));
     };
     window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, onServerReachable);
+    window.addEventListener(CONSOLE_LOCAL_COPY_SERVED_EVENT, onLocalCopyServed);
     window.addEventListener('online', checkOnOnline);
     window.addEventListener('offline', onWindowOffline);
     return () => {
@@ -179,10 +191,14 @@ export const useConsoleConnectivity = (options: {
         CONSOLE_SERVER_REACHABLE_EVENT,
         onServerReachable,
       );
+      window.removeEventListener(
+        CONSOLE_LOCAL_COPY_SERVED_EVENT,
+        onLocalCopyServed,
+      );
       window.removeEventListener('online', checkOnOnline);
       window.removeEventListener('offline', onWindowOffline);
     };
-  }, [markOnline, reportOffline]);
+  }, [markOnline, reportNetworkFailure, reportOffline]);
 
   useEffect(() => {
     const checkOnResume = (): void => {

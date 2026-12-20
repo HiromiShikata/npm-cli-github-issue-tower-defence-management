@@ -67,6 +67,13 @@ jest.mock('../lib/clientDiagnostics', () => ({
   flushClientDiagnostics: jest.fn(() => Promise.resolve()),
 }));
 
+jest.mock('../lib/consoleItemDetailPrefetch', () => ({
+  enqueueConsoleItemDetailPrefetch: jest.fn(),
+  pauseConsoleItemDetailPrefetch: jest.fn(),
+  resumeConsoleItemDetailPrefetch: jest.fn(),
+  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
+}));
+
 const installStalledHeadFetch = (options: { consoleReachable: boolean }) => {
   const submitActionIds: unknown[] = [];
   global.fetch = jest.fn((url: string, init?: RequestInit) => {

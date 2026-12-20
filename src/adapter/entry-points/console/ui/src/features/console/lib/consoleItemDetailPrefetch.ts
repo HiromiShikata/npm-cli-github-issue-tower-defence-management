@@ -1,0 +1,575 @@
+import type { ConsoleTabName } from '../logic/types';
+import {
+  type ConsoleApiClient,
+  ConsoleNetworkError,
+  ConsoleUpstreamUnavailableError,
+  createConsoleApiClient,
+  hasLocalItemDetailCopy,
+  hasLocalItemEssentialsCopy,
+  readLocalItemMarkdownSources,
+} from './consoleApi';
+import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
+import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources';
+import {
+  type ConsoleRequestPriorityGate,
+  sharedConsoleRequestPriorityGate,
+} from './consoleRequestPriorityGate';
+import { yieldToMainThread } from './yieldToMainThread';
+
+export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
+const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
+const ESSENTIALS_SIGNATURE_KEY_PREFIX = 'essentials:';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const hashText = (text: string): string => {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = ((hash << 5) + hash + text.charCodeAt(index)) >>> 0;
+  }
+  return `${hash.toString(36)}:${text.length}`;
+};
+
+export const listItemChangeSignature = (
+  item: Record<string, unknown>,
+): string => {
+  if (typeof item.updatedAt === 'string') {
+    return `updated:${item.updatedAt}`;
+  }
+  return `fields:${hashText(
+    JSON.stringify([
+      item.number,
+      item.title,
+      item.status,
+      item.story,
+      item.agent,
+      item.nextActionDate,
+      item.nextActionHour,
+      item.labels,
+      item.isClosed,
+      item.bodyDigest,
+      item.commentCount,
+      item.lastCommentId,
+      item.lastCommentUpdatedAt,
+      item.relatedOpenPullRequestUrls,
+      item.dependedIssueUrls,
+      item.isPr,
+    ]),
+  )}`;
+};
+
+export type ItemDetailPrefetchTarget = {
+  url: string;
+  isPr: boolean;
+  loadsRelatedPullRequests: boolean;
+  signature: string;
+};
+
+export const itemDetailTargetsFromListPayload = (
+  payload: unknown,
+  tab: ConsoleTabName | null = null,
+): ItemDetailPrefetchTarget[] => {
+  if (!isRecord(payload)) {
+    return [];
+  }
+  const items = [
+    ...(Array.isArray(payload.items) ? payload.items : []),
+    ...(Array.isArray(payload.stories)
+      ? payload.stories.flatMap((story) =>
+          isRecord(story) && Array.isArray(story.items) ? story.items : [],
+        )
+      : []),
+  ];
+  const targetedUrls = new Set<string>();
+  return items
+    .filter(isRecord)
+    .filter((item) => typeof item.url === 'string')
+    .filter((item) => {
+      const url = item.url as string;
+      if (targetedUrls.has(url)) {
+        return false;
+      }
+      targetedUrls.add(url);
+      return true;
+    })
+    .map((item) => ({
+      url: item.url as string,
+      isPr: item.isPr === true,
+      loadsRelatedPullRequests: itemDetailLoadsRelatedPullRequests({
+        isPr: item.isPr === true,
+        relatedOpenPullRequestCount: Array.isArray(
+          item.relatedOpenPullRequestUrls,
+        )
+          ? item.relatedOpenPullRequestUrls.length
+          : 0,
+        tab,
+      }),
+      signature: listItemChangeSignature(item),
+    }));
+};
+
+export type ItemDetailSignatureStore = {
+  load: () => Record<string, string>;
+  save: (signatures: Record<string, string>) => void;
+};
+
+export type ItemDetailPrefetcher = {
+  enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
+  pause: () => void;
+  resume: () => void;
+  flush: () => void;
+  pendingCount: () => number;
+};
+
+const isUnreachable = (cause: unknown): boolean =>
+  cause instanceof ConsoleNetworkError ||
+  cause instanceof ConsoleUpstreamUnavailableError;
+
+type ItemDetailPrefetchStage = 'essentials' | 'remainder';
+
+const ESSENTIALS_REQUEST_COUNT = 2;
+const SYNCHRONOUS_SLICE_BUDGET_MS = 40;
+
+const fetchItemEssentials = async (
+  client: ConsoleApiClient,
+  target: ItemDetailPrefetchTarget,
+  onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
+  signal?: AbortSignal,
+): Promise<void> => {
+  const [body, comments] = await Promise.all([
+    signal === undefined
+      ? client.fetchItemBody(target.url)
+      : client.fetchItemBody(target.url, signal),
+    signal === undefined
+      ? client.fetchComments(target.url)
+      : client.fetchComments(target.url, signal),
+  ]);
+  if (onMarkdownFetched !== undefined) {
+    try {
+      onMarkdownFetched(target.url, [
+        body,
+        ...comments.map((comment) => comment.body),
+      ]);
+    } catch (cause: unknown) {
+      console.warn(`Failed to prefetch images for ${target.url}:`, cause);
+    }
+  }
+};
+
+const fetchItemRemainder = async (
+  client: ConsoleApiClient,
+  target: ItemDetailPrefetchTarget,
+  signal?: AbortSignal,
+): Promise<void> => {
+  if (signal === undefined) {
+    await client.fetchIssueState(target.url);
+  } else {
+    await client.fetchIssueState(target.url, signal);
+  }
+  if (target.isPr) {
+    if (signal === undefined) {
+      await client.fetchPrFiles(target.url);
+      await client.fetchPrCommits(target.url);
+      await client.fetchPullRequestStatus(target.url);
+    } else {
+      await client.fetchPrFiles(target.url, signal);
+      await client.fetchPrCommits(target.url, signal);
+      await client.fetchPullRequestStatus(target.url, signal);
+    }
+  }
+  if (!target.loadsRelatedPullRequests) {
+    return;
+  }
+  const relatedPullRequests =
+    signal === undefined
+      ? await client.fetchRelatedPrs(target.url)
+      : await client.fetchRelatedPrs(target.url, signal);
+  for (const relatedPullRequest of relatedPullRequests) {
+    if (signal === undefined) {
+      await client.fetchPrFiles(relatedPullRequest.url);
+      await client.fetchPrCommits(relatedPullRequest.url);
+    } else {
+      await client.fetchPrFiles(relatedPullRequest.url, signal);
+      await client.fetchPrCommits(relatedPullRequest.url, signal);
+    }
+  }
+};
+
+export const createItemDetailPrefetcher = (options: {
+  client: ConsoleApiClient;
+  signatureStore: ItemDetailSignatureStore;
+  hasLocalCopy: (target: ItemDetailPrefetchTarget) => Promise<boolean>;
+  hasLocalEssentialsCopy?: (
+    target: ItemDetailPrefetchTarget,
+  ) => Promise<boolean>;
+  retryFailedImages?: () => void;
+  concurrency: number;
+  onNetworkFailure: () => void;
+  onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
+  readLocalMarkdownSources?: (
+    target: ItemDetailPrefetchTarget,
+  ) => Promise<string[] | null>;
+  gate?: ConsoleRequestPriorityGate;
+}): ItemDetailPrefetcher => {
+  const {
+    client,
+    signatureStore,
+    hasLocalCopy,
+    hasLocalEssentialsCopy = async () => false,
+    retryFailedImages = () => {},
+    concurrency,
+    onNetworkFailure,
+    onMarkdownFetched,
+    readLocalMarkdownSources,
+    gate,
+  } = options;
+  const queues: Record<ItemDetailPrefetchStage, ItemDetailPrefetchTarget[]> = {
+    essentials: [],
+    remainder: [],
+  };
+  const queuedUrls = new Set<string>();
+  const processedSignatures = new Map<string, string>();
+  const relatedPullRequestFollowUps = new Map<
+    string,
+    ItemDetailPrefetchTarget
+  >();
+  const active = new Map<
+    string,
+    {
+      target: ItemDetailPrefetchTarget;
+      stage: ItemDetailPrefetchStage;
+      controller: AbortController;
+      release: () => void;
+    }
+  >();
+  let inFlight = 0;
+  let inFlightWeight = 0;
+  const weightOf = (stage: ItemDetailPrefetchStage): number =>
+    stage === 'essentials'
+      ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
+      : 1;
+  let paused = false;
+  const signatures = signatureStore.load();
+  let completedSinceSave = 0;
+
+  const saveSignatures = (): void => {
+    signatureStore.save({ ...signatures });
+    completedSinceSave = 0;
+  };
+
+  const runTarget = async (
+    target: ItemDetailPrefetchTarget,
+    stage: ItemDetailPrefetchStage,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    try {
+      if (stage === 'essentials') {
+        await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        processedSignatures.set(target.url, target.signature);
+        signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] =
+          target.signature;
+        completedSinceSave += 1;
+        if (completedSinceSave >= 25) saveSignatures();
+        queues.remainder.push(target);
+        return;
+      }
+      await fetchItemRemainder(client, target, signal);
+      signatures[target.url] = target.signature;
+      completedSinceSave += 1;
+      if (completedSinceSave >= 25) saveSignatures();
+      const followUp = relatedPullRequestFollowUps.get(target.url);
+      if (followUp !== undefined) {
+        relatedPullRequestFollowUps.delete(target.url);
+        queues.essentials.push(followUp);
+        return;
+      }
+      queuedUrls.delete(target.url);
+    } catch (cause: unknown) {
+      if (isUnreachable(cause)) {
+        queues[stage].unshift(target);
+        if (!paused) {
+          paused = true;
+          onNetworkFailure();
+        }
+        return;
+      }
+      if (
+        signal?.aborted &&
+        cause instanceof Error &&
+        cause.name === 'AbortError'
+      ) {
+        return;
+      }
+      queuedUrls.delete(target.url);
+      relatedPullRequestFollowUps.delete(target.url);
+      processedSignatures.delete(target.url);
+      console.warn(
+        `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
+        cause,
+      );
+    }
+  };
+
+  const pump = (): void => {
+    while (
+      !paused &&
+      inFlightWeight < concurrency &&
+      queues.essentials.length + queues.remainder.length > 0
+    ) {
+      const stage: ItemDetailPrefetchStage =
+        queues.essentials.length > 0 ? 'essentials' : 'remainder';
+      const weight = weightOf(stage);
+      if (inFlightWeight + weight > concurrency) return;
+      const release =
+        gate === undefined ? () => undefined : gate.tryStartBackground();
+      if (release === null) return;
+      const target = queues[stage].shift();
+      if (target === undefined) {
+        release();
+        return;
+      }
+      inFlight += 1;
+      inFlightWeight += weight;
+      const controller = gate === undefined ? undefined : new AbortController();
+      if (controller !== undefined) {
+        active.set(target.url, { target, stage, controller, release });
+      }
+      void runTarget(target, stage, controller?.signal).then(
+        () => {
+          if (
+            controller !== undefined &&
+            active.get(target.url)?.controller !== controller
+          ) {
+            return;
+          }
+          active.delete(target.url);
+          inFlight -= 1;
+          inFlightWeight -= weight;
+          release();
+          pump();
+          if (
+            queues.essentials.length + queues.remainder.length + inFlight ===
+              0 &&
+            completedSinceSave > 0
+          ) {
+            saveSignatures();
+          }
+        },
+        () => {
+          if (
+            controller !== undefined &&
+            active.get(target.url)?.controller !== controller
+          ) {
+            return;
+          }
+          active.delete(target.url);
+          inFlight -= 1;
+          inFlightWeight -= weight;
+          release();
+          pump();
+        },
+      );
+    }
+  };
+
+  gate?.onForegroundStart(() => {
+    const interrupted = [...active.values()];
+    for (const { controller } of interrupted) controller.abort();
+    for (const { target, stage } of interrupted.reverse()) {
+      queues[stage].unshift(target);
+      inFlight -= 1;
+      inFlightWeight -= weightOf(stage);
+    }
+    interrupted.forEach(({ target, release }) => {
+      active.delete(target.url);
+      release();
+    });
+    pump();
+  });
+
+  gate?.onBackgroundMayStart(pump);
+
+  const requestRelatedPullRequests = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
+    for (const waiting of Object.values(queues)) {
+      const waitingIndex = waiting.findIndex(
+        (waitingTarget) => waitingTarget.url === target.url,
+      );
+      if (waitingIndex >= 0) {
+        waiting[waitingIndex] = {
+          ...waiting[waitingIndex],
+          loadsRelatedPullRequests: true,
+        };
+        return;
+      }
+    }
+    if (active.get(target.url)?.target.loadsRelatedPullRequests === true) {
+      return;
+    }
+    relatedPullRequestFollowUps.set(target.url, target);
+  };
+
+  const needsFetch = async (
+    target: ItemDetailPrefetchTarget,
+  ): Promise<boolean> => {
+    if (signatures[target.url] !== target.signature) return true;
+    return !(await hasLocalCopy(target));
+  };
+
+  const hasStoredEssentials = async (
+    target: ItemDetailPrefetchTarget,
+  ): Promise<boolean> =>
+    signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] ===
+      target.signature && (await hasLocalEssentialsCopy(target));
+
+  const rememberLocalMarkdownSources = async (
+    target: ItemDetailPrefetchTarget,
+  ): Promise<boolean> => {
+    if (
+      readLocalMarkdownSources === undefined ||
+      onMarkdownFetched === undefined
+    ) {
+      return true;
+    }
+    try {
+      const markdownSources = await readLocalMarkdownSources(target);
+      if (markdownSources !== null) {
+        onMarkdownFetched(target.url, markdownSources);
+      }
+      return true;
+    } catch (cause: unknown) {
+      console.warn(`Failed to prefetch images for ${target.url}:`, cause);
+      return false;
+    }
+  };
+
+  return {
+    enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      let sliceStartedAt = performance.now();
+      const yieldIfSliceExhausted = async (): Promise<void> => {
+        if (performance.now() - sliceStartedAt < SYNCHRONOUS_SLICE_BUDGET_MS) {
+          return;
+        }
+        await yieldToMainThread();
+        sliceStartedAt = performance.now();
+      };
+      let unchangedTargetCount = 0;
+      retryFailedImages();
+      for (const target of targets) {
+        if (queuedUrls.has(target.url)) {
+          if (target.loadsRelatedPullRequests) {
+            requestRelatedPullRequests(target);
+          }
+        } else if (processedSignatures.get(target.url) !== target.signature) {
+          queuedUrls.add(target.url);
+          if (!(await needsFetch(target))) {
+            queuedUrls.delete(target.url);
+            unchangedTargetCount += 1;
+            if (unchangedTargetCount % 50 === 0) {
+              await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            }
+            if (await rememberLocalMarkdownSources(target)) {
+              processedSignatures.set(target.url, target.signature);
+            }
+          } else if (await hasStoredEssentials(target)) {
+            queues.remainder.push(target);
+            if (await rememberLocalMarkdownSources(target)) {
+              processedSignatures.set(target.url, target.signature);
+            }
+          } else {
+            queues.essentials.push(target);
+          }
+        }
+        await yieldIfSliceExhausted();
+      }
+      pump();
+      if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
+        if (completedSinceSave > 0) saveSignatures();
+      }
+    },
+    pause: (): void => {
+      paused = true;
+      if (completedSinceSave > 0) saveSignatures();
+    },
+    flush: (): void => {
+      if (completedSinceSave > 0) saveSignatures();
+    },
+    resume: (): void => {
+      paused = false;
+      pump();
+    },
+    pendingCount: (): number =>
+      queues.essentials.length + queues.remainder.length + inFlight,
+  };
+};
+
+const localStorageSignatureStore: ItemDetailSignatureStore = {
+  load: () => {
+    try {
+      const raw = localStorage.getItem(SIGNATURE_STORAGE_KEY);
+      const parsed: unknown = raw === null ? {} : JSON.parse(raw);
+      return isRecord(parsed) ? (parsed as Record<string, string>) : {};
+    } catch (cause: unknown) {
+      console.warn('Failed to read the item detail signatures:', cause);
+      return {};
+    }
+  },
+  save: (signatures) => {
+    localStorage.setItem(SIGNATURE_STORAGE_KEY, JSON.stringify(signatures));
+  },
+};
+
+let networkFailureHandler: (() => void) | null = null;
+
+export const setItemDetailPrefetchNetworkFailureHandler = (
+  handler: (() => void) | null,
+): void => {
+  networkFailureHandler = handler;
+};
+
+const sharedPrefetcher = createItemDetailPrefetcher({
+  client: createConsoleApiClient({ localCopyFallback: false }),
+  signatureStore: localStorageSignatureStore,
+  hasLocalCopy: hasLocalItemDetailCopy,
+  hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
+  retryFailedImages: () => sharedConsoleImagePrefetcher.retryFailed(),
+  concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
+  gate: sharedConsoleRequestPriorityGate,
+  onNetworkFailure: () => {
+    networkFailureHandler?.();
+  },
+  onMarkdownFetched: (itemUrl, markdownSources) => {
+    sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
+  },
+  readLocalMarkdownSources: (target) =>
+    readLocalItemMarkdownSources(target.url),
+});
+
+export const enqueueConsoleItemDetailPrefetch = (
+  listPayload: unknown,
+  tab: ConsoleTabName,
+): void => {
+  sharedPrefetcher
+    .enqueue(itemDetailTargetsFromListPayload(listPayload, tab))
+    .catch((cause: unknown) => {
+      console.warn('Failed to queue the item detail prefetch:', cause);
+    });
+};
+
+export const resumeConsoleItemDetailPrefetch = (): void => {
+  sharedPrefetcher.resume();
+};
+
+export const pauseConsoleItemDetailPrefetch = (): void => {
+  sharedPrefetcher.pause();
+};
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const flushWhenHidden = (): void => {
+    if (document.visibilityState === 'hidden') sharedPrefetcher.flush();
+  };
+  document.addEventListener('visibilitychange', flushWhenHidden);
+  window.addEventListener('pagehide', () => sharedPrefetcher.flush());
+}

@@ -44,16 +44,17 @@ import {
 } from '../hooks/useConsoleActionQueue';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
 import { useConsoleAwaitingOwnerListVisibilitySettings } from '../hooks/useConsoleAwaitingOwnerListVisibilitySettings';
+import { useConsoleBackgroundTabRefresh } from '../hooks/useConsoleBackgroundTabRefresh';
 import { useConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleCommentFoldSettings } from '../hooks/useConsoleCommentFoldSettings';
 import { useConsoleCreatedTaskUrls } from '../hooks/useConsoleCreatedTaskUrls';
+import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
 import { useConsoleImageProtection } from '../hooks/useConsoleImageProtection';
 import {
   parseTabFromPath,
   useConsoleNavigation,
 } from '../hooks/useConsoleNavigation';
-import { useConsoleOfflineSync } from '../hooks/useConsoleOfflineSync';
 import {
   generateActionId,
   useConsoleOperations,
@@ -102,7 +103,6 @@ import {
   buildBoardImageGroups,
   buildBoardItemUrls,
 } from '../lib/consoleImagePrefetch';
-import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
@@ -847,18 +847,6 @@ type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 
 export const ConsolePage = () => {
   const pjcode = useConsolePjcode();
-  const offlineStore = useMemo(
-    () =>
-      typeof indexedDB === 'undefined'
-        ? null
-        : createConsoleOfflineStore(indexedDB),
-    [],
-  );
-  useConsoleOfflineSync({
-    store: offlineStore,
-    baseUrl: typeof window === 'undefined' ? '' : window.location.origin,
-    pjcode: pjcode ?? '',
-  });
   const pjcodeRef = useRef(pjcode);
   useEffect(() => {
     pjcodeRef.current = pjcode;
@@ -871,7 +859,7 @@ export const ConsolePage = () => {
     error,
     lastRefreshedAt,
     refreshSingleTab,
-  } = useConsoleTabData(pjcode, offlineStore);
+  } = useConsoleTabData(pjcode);
   const {
     timerMode,
     projectMinutes,
@@ -1009,6 +997,14 @@ export const ConsolePage = () => {
     [notifyExplicitSelection],
   );
   const selectProject = useConsoleProjectSelectHandler(navigateToProject);
+
+  useConsoleBackgroundTabRefresh(
+    pjcode,
+    activeTab,
+    pjcodes,
+    !isAllTabsSettled,
+    timerMode,
+  );
 
   const caches = useConsoleCaches();
   const refreshQueuedTab = useCallback(
@@ -1553,6 +1549,7 @@ export const ConsolePage = () => {
     selectedItem !== null,
   );
 
+  useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
   useConsoleImageProtection(
     allBoardItemUrls,
     selectedItem,
@@ -3119,8 +3116,7 @@ export const ConsolePage = () => {
 
   const prsTabSummaries = useConsolePrsTabSummaries(
     pendingItems,
-    offlineStore,
-    pjcode,
+    caches.comments,
     activeTab === 'prs',
   );
 
@@ -3532,7 +3528,6 @@ export const ConsolePage = () => {
             tab={activeTab}
             item={selectedItem}
             caches={caches}
-            offlineStore={offlineStore}
             operations={operations}
             pjcode={pjcode}
             statusOptions={statusOptions}

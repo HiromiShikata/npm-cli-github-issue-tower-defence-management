@@ -7,7 +7,6 @@ import {
   within,
 } from '@testing-library/react';
 import { whenPersistedWritesSettled } from '../hooks/consoleActionDelivery';
-import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { ConsolePage } from './ConsolePage';
 
 jest.mock('../lib/navigation', () => ({
@@ -220,78 +219,6 @@ const expectRestoredDialog = async (expected: {
   ).toBe(ATTACHMENT_NAME);
 };
 
-const resetConsoleOfflineStore = async (): Promise<void> => {
-  const store = createConsoleOfflineStore(indexedDB);
-  for (const pjcode of ['acme', 'beta', 'globex']) {
-    await store.replaceSync({
-      schemaVersion: 1,
-      pjcode,
-      syncedAt: '2026-06-19T00:00:00.000Z',
-      lists: {},
-      details:
-        pjcode === 'acme'
-          ? [
-              {
-                projectItemId: 'PVTI_1',
-                url: 'https://github.com/o/r/pull/851',
-                body: '# body',
-                comments: [
-                  {
-                    id: 'comment-1',
-                    authorLogin: 'bot',
-                    body: 'A comment to turn into a task.',
-                    createdAt: '2026-06-19T00:00:00.000Z',
-                  },
-                ],
-                commentsComplete: true,
-                relatedOpenPullRequestUrls: [],
-                isPr: true,
-              },
-            ]
-          : [],
-      completeness: { itemCount: 0, commentsCompleteCount: 0 },
-    });
-  }
-};
-
-beforeEach(async () => {
-  await resetConsoleOfflineStore();
-});
-
-const seedCommentDetail = async (): Promise<void> => {
-  const store = createConsoleOfflineStore(indexedDB);
-  const stored = await store.readTabList('acme', 'prs');
-  const storedStories = await store.readTabList('acme', 'stories');
-  await store.replaceSync({
-    schemaVersion: 1,
-    pjcode: 'acme',
-    syncedAt: '2026-06-19T00:00:00.000Z',
-    lists: {
-      prs: stored?.list ?? listPayload('prs'),
-      stories: storedStories?.list ?? listPayload('stories'),
-    },
-    details: [
-      {
-        projectItemId: 'PVTI_1',
-        url: 'https://github.com/o/r/pull/851',
-        body: '# body',
-        comments: [
-          {
-            id: 'comment-1',
-            authorLogin: 'bot',
-            body: 'A comment to turn into a task.',
-            createdAt: '2026-06-19T00:00:00.000Z',
-          },
-        ],
-        commentsComplete: true,
-        relatedOpenPullRequestUrls: [],
-        isPr: true,
-      },
-    ],
-    completeness: { itemCount: 1, commentsCompleteCount: 1 },
-  });
-};
-
 describe('ConsolePage create-task dialog after Undo', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -385,7 +312,6 @@ describe('ConsolePage create-task dialog after Undo', () => {
   });
 
   it('comment dialog: Undo reopens the dialog with title, body, story, agent and attachment, and sends nothing', async () => {
-    jest.useRealTimers();
     const fetchMock = installFetch();
     const { getByText, getAllByTitle, getByRole, getByLabelText } = render(
       <ConsolePage />,
@@ -393,8 +319,6 @@ describe('ConsolePage create-task dialog after Undo', () => {
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    await seedCommentDetail();
-    jest.useFakeTimers();
     fireEvent.click(getByText('Add serveConsole subcommand'));
     await waitFor(() => {
       expect(
@@ -503,7 +427,6 @@ describe('ConsolePage create-task dialog after Undo', () => {
   });
 
   it('comment dialog without Undo: the task is created once and reopening the dialog shows empty fields', async () => {
-    jest.useRealTimers();
     const fetchMock = installFetch();
     const { getByText, getAllByTitle, getByRole, getByLabelText } = render(
       <ConsolePage />,
@@ -511,8 +434,6 @@ describe('ConsolePage create-task dialog after Undo', () => {
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    await seedCommentDetail();
-    jest.useFakeTimers();
     fireEvent.click(getByText('Add serveConsole subcommand'));
     await waitFor(() => {
       expect(

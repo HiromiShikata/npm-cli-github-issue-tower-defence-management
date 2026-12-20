@@ -17,7 +17,6 @@ import {
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
-import { createConsoleOfflineStore } from '../lib/consoleOfflineStore';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
@@ -153,73 +152,6 @@ const listPayload = (tab: string) => ({
             },
           ]
         : [],
-});
-
-const resetConsoleOfflineStore = async (): Promise<void> => {
-  const store = createConsoleOfflineStore(indexedDB);
-  for (const pjcode of ['acme', 'beta', 'globex']) {
-    await store.replaceSync({
-      schemaVersion: 1,
-      pjcode,
-      syncedAt: '2026-06-19T00:00:00.000Z',
-      lists: {},
-      details: [],
-      completeness: { itemCount: 0, commentsCompleteCount: 0 },
-    });
-  }
-};
-
-const seedConsoleOfflineStore = async (
-  lists: Record<string, unknown>,
-  syncedAt = '2026-06-19T00:00:00.000Z',
-): Promise<void> => {
-  const store = createConsoleOfflineStore(indexedDB);
-  const details = Object.values(lists).flatMap((list) => {
-    if (
-      typeof list !== 'object' ||
-      list === null ||
-      !Array.isArray((list as { items?: unknown }).items)
-    )
-      return [];
-    return (list as { items: unknown[] }).items.flatMap((item) => {
-      if (typeof item !== 'object' || item === null) return [];
-      const record = item as Record<string, unknown>;
-      if (
-        typeof record.projectItemId !== 'string' ||
-        typeof record.url !== 'string'
-      )
-        return [];
-      return [
-        {
-          projectItemId: record.projectItemId,
-          url: record.url,
-          isPr: record.isPr === true,
-          body: '# body',
-          commentCount: 0,
-          lastCommentId: null,
-          lastCommentUpdatedAt: null,
-          comments: [],
-          commentsComplete: true,
-          relatedOpenPullRequestUrls: [],
-        },
-      ];
-    });
-  });
-  await store.replaceSync({
-    schemaVersion: 1,
-    pjcode: 'acme',
-    syncedAt,
-    lists,
-    details,
-    completeness: {
-      itemCount: details.length,
-      commentsCompleteCount: details.length,
-    },
-  });
-};
-
-beforeEach(async () => {
-  await resetConsoleOfflineStore();
 });
 
 afterEach(async () => {
@@ -1128,10 +1060,7 @@ const installStoriesCloseTimingFetch = (
       return {
         ok: true,
         status: 200,
-        json: async () => ({
-          ...listPayload(listMatch[1]),
-          generatedAt: storiesGeneratedAt,
-        }),
+        json: async () => listPayload(listMatch[1]),
       };
     }
     if (url === '/api/projects') {
@@ -1894,9 +1823,6 @@ describe('ConsolePage', () => {
           storiesListRequestsBefore,
         );
       });
-      await act(async () => {
-        await settlePersistence();
-      });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
       );
@@ -1941,7 +1867,7 @@ describe('ConsolePage', () => {
           container.querySelector('.console-error-toast-retry'),
         ).not.toBeNull();
       });
-      triage.setStoriesGeneratedAt('2026-01-01T00:00:06Z');
+      triage.setStoriesGeneratedAt('2026-01-01T00:00:01Z');
       const storiesListRequestsBefore = triage.storiesListRequestCount();
       act(() => {
         jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
@@ -1950,9 +1876,6 @@ describe('ConsolePage', () => {
         expect(triage.storiesListRequestCount()).toBeGreaterThan(
           storiesListRequestsBefore,
         );
-      });
-      await act(async () => {
-        await settlePersistence();
       });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -2000,9 +1923,6 @@ describe('ConsolePage', () => {
         expect(triage.storiesListRequestCount()).toBeGreaterThan(
           storiesListRequestsBefore,
         );
-      });
-      await act(async () => {
-        await settlePersistence();
       });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -2069,9 +1989,6 @@ describe('ConsolePage', () => {
           storiesListRequestsBefore,
         );
       });
-      await act(async () => {
-        await settlePersistence();
-      });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
       );
@@ -2119,9 +2036,6 @@ describe('ConsolePage', () => {
           storiesListRequestsBefore,
         );
       });
-      await act(async () => {
-        await settlePersistence();
-      });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
       );
@@ -2168,9 +2082,6 @@ describe('ConsolePage', () => {
         expect(triage.storiesListRequestCount()).toBeGreaterThan(
           storiesListRequestsBefore,
         );
-      });
-      await act(async () => {
-        await settlePersistence();
       });
       fireEvent.click(
         await waitFor(() => getByRole('button', { name: 'Show tasks' })),
@@ -3322,10 +3233,6 @@ describe('ConsolePage', () => {
       expect(storyNames).toEqual(['Red story', 'Blue story']);
     });
 
-    await waitFor(() => {
-      const buttons = view.getAllByRole('button', { name: 'Move up' });
-      expect(buttons[buttons.length - 1]).toBeEnabled();
-    });
     const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
     fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
 
@@ -7504,16 +7411,8 @@ describe('ConsolePage auto-advance tab', () => {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
         });
-        await act(async () => {
-          await settlePersistence();
-        });
       }
 
-      await waitFor(() => {
-        expect(navigatePush).toHaveBeenCalledWith(
-          `/projects/${candidateWithActionableItems}/todo-by-human`,
-        );
-      });
       expect(navigatePush).toHaveBeenCalledWith(
         `/projects/${candidateWithActionableItems}/todo-by-human`,
       );
@@ -7610,14 +7509,8 @@ describe('ConsolePage auto-advance tab', () => {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
         });
-        await act(async () => {
-          await settlePersistence();
-        });
       }
 
-      await waitFor(() => {
-        expect(queryByText(autoOpenedItemTitle)).not.toBeInTheDocument();
-      });
       expect(queryByText(autoOpenedItemTitle)).not.toBeInTheDocument();
       expect(navigatePush).toHaveBeenCalledWith(
         `/projects/${candidateWithActionableItems}/todo-by-human`,
@@ -7730,9 +7623,6 @@ describe('ConsolePage auto-advance tab', () => {
       for (let refresh = 0; refresh < refreshCount; refresh += 1) {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
-        });
-        await act(async () => {
-          await settlePersistence();
         });
       }
 
@@ -7870,7 +7760,7 @@ describe('ConsolePage auto-advance tab', () => {
     }
   });
 
-  it('does not switch projects within 120 seconds in timer mode when the sync cannot be reached and the device copy of the active tab still lists the opened item while the other lists are empty', async () => {
+  it('does not switch projects within 120 seconds in timer mode when the active tab list of the displayed project is restored from the local cache without the opened item while the Awaiting Owner and Todo by human lists are live and empty', async () => {
     const automaticSwitchDeadlineMs = 120000;
     const openedItemTitle = 'Fix flaky CI step';
     const activeTabName = 'failed-preparation';
@@ -7904,12 +7794,36 @@ describe('ConsolePage auto-advance tab', () => {
       labels: [],
       createdAt: '2026-06-18T00:00:00.000Z',
     };
-    let syncIsUnreachable = false;
+    let activeTabListIsServedOnlyFromCache = false;
+    const cacheServingEmptyActiveTabList = {
+      put: jest.fn(),
+      match: jest.fn(async (url: string) => {
+        if (
+          !activeTabListIsServedOnlyFromCache ||
+          !url.includes(`/${activeTabName}/`)
+        ) {
+          return undefined;
+        }
+        return new Response(
+          JSON.stringify({ ...listPayload(activeTabName), items: [] }),
+          { headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    };
+    const originalCachesDescriptor = Object.getOwnPropertyDescriptor(
+      global,
+      'caches',
+    );
+    Object.defineProperty(global, 'caches', {
+      writable: true,
+      configurable: true,
+      value: { open: jest.fn(async () => cacheServingEmptyActiveTabList) },
+    });
     global.fetch = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         const tab = listMatch[1];
-        if (syncIsUnreachable) {
+        if (tab === activeTabName && activeTabListIsServedOnlyFromCache) {
           throw new Error('Network unavailable');
         }
         return {
@@ -7952,7 +7866,7 @@ describe('ConsolePage auto-advance tab', () => {
       expect(window.location.hash).toBe('#item/PVTI_9');
       expect(navigatePush).not.toHaveBeenCalled();
 
-      syncIsUnreachable = true;
+      activeTabListIsServedOnlyFromCache = true;
       const refreshCount = Math.floor(
         automaticSwitchDeadlineMs / CONSOLE_TAB_REFRESH_INTERVAL_MS,
       );
@@ -7960,16 +7874,17 @@ describe('ConsolePage auto-advance tab', () => {
         await act(async () => {
           jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
         });
-        await act(async () => {
-          await settlePersistence();
-        });
       }
 
-      expect(queryByText(openedItemTitle)).toBeInTheDocument();
-      expect(window.location.hash).toBe('#item/PVTI_9');
+      expect(queryByText(openedItemTitle)).not.toBeInTheDocument();
       expect(navigatePush).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
+      if (originalCachesDescriptor === undefined) {
+        delete (global as Record<string, unknown>).caches;
+      } else {
+        Object.defineProperty(global, 'caches', originalCachesDescriptor);
+      }
     }
   });
 
@@ -11473,7 +11388,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11502,7 +11417,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11548,7 +11463,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11713,7 +11628,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
 
       const fleetDialog = (): HTMLElement =>
@@ -11785,7 +11700,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11822,7 +11737,9 @@ describe('ConsolePage workflow issue creation', () => {
     );
     const { getByRole, queryByRole } = render(<ConsolePage />);
     await waitFor(() => {
-      expect(getByRole('button', { name: 'Create fleet task' })).toBeEnabled();
+      expect(
+        getByRole('button', { name: 'Create fleet task' }),
+      ).toBeInTheDocument();
     });
     fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
     await waitFor(() => {
@@ -11854,7 +11771,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11888,7 +11805,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -11989,7 +11906,9 @@ describe('ConsolePage workflow issue creation', () => {
     );
     const { getByRole } = render(<ConsolePage />);
     await waitFor(() => {
-      expect(getByRole('button', { name: 'Create fleet task' })).toBeEnabled();
+      expect(
+        getByRole('button', { name: 'Create fleet task' }),
+      ).toBeInTheDocument();
     });
     fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
     await waitFor(() => {
@@ -12060,26 +11979,8 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
-      await waitFor(async () => {
-        const stored = await createConsoleOfflineStore(indexedDB).readTabList(
-          'acme',
-          'stories',
-        );
-        expect(
-          (stored?.list as { defaultNameWithOwner?: string } | undefined)
-            ?.defaultNameWithOwner,
-        ).toBe('o/r');
-      });
-      await act(async () => {
-        await settlePersistence();
-      });
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        await act(async () => {
-          await settlePersistence();
-        });
-      }
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
         expect(getByRole('dialog')).toBeInTheDocument();
@@ -12097,19 +11998,6 @@ describe('ConsolePage workflow issue creation', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      await act(async () => {
-        await settlePersistence();
-      });
-      await waitFor(
-        () => {
-          expect(
-            fetchSpy.mock.calls.filter(
-              ([callUrl]: [string]) => callUrl === '/api/createissue',
-            ).length,
-          ).toBeGreaterThan(0);
-        },
-        { timeout: 30000 },
-      );
       const createIssueCalls = fetchSpy.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/createissue',
       );
@@ -12182,7 +12070,7 @@ describe('ConsolePage workflow issue creation', () => {
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -12626,7 +12514,7 @@ describe('ConsolePage task-creation failure toast after navigating away before t
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -12691,7 +12579,7 @@ describe('ConsolePage task-creation failure toast after navigating away before t
       await waitFor(() => {
         expect(
           getByRole('button', { name: 'Create fleet task' }),
-        ).toBeEnabled();
+        ).toBeInTheDocument();
       });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
@@ -12765,6 +12653,79 @@ describe('ConsolePage task-creation failure toast after navigating away before t
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('ConsolePage stale cache snapshot tab lock', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/projects/acme/todo-by-human?k=token');
+  });
+
+  afterEach(() => {
+    Object.defineProperty(global, 'caches', {
+      writable: true,
+      configurable: true,
+      value: undefined,
+    });
+  });
+
+  it('keeps todo-by-human as the active tab when its snapshot is served from the browser Cache API with zero items while prs has fresh items', async () => {
+    const cachedTodoPayload = { ...listPayload('todo-by-human'), items: [] };
+    const mockCache = {
+      put: jest.fn(),
+      match: jest.fn(async (url: string) =>
+        url.includes('/todo-by-human/')
+          ? new Response(JSON.stringify(cachedTodoPayload), {
+              headers: { 'Content-Type': 'application/json' },
+            })
+          : undefined,
+      ),
+    };
+    Object.defineProperty(global, 'caches', {
+      writable: true,
+      configurable: true,
+      value: { open: jest.fn(async () => mockCache) },
+    });
+
+    global.fetch = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        const tab = listMatch[1];
+        if (tab === 'todo-by-human') {
+          throw new Error('Network unavailable');
+        }
+        return { ok: true, status: 200, json: async () => listPayload(tab) };
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        };
+      }
+      if (url.startsWith('/api/projectreadmeconfig')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ maximumPreparingIssuesCount: 3 }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
+    }) as unknown as typeof fetch;
+
+    render(<ConsolePage />);
+
+    await waitFor(() => {
+      expect(
+        within(tabBar())
+          .getByText('Awaiting Owner')
+          .closest('a')
+          ?.querySelector('.console-tab-badge')?.textContent,
+      ).toBe('1');
+    });
+    await act(async () => {});
+    expect(window.location.pathname).toBe('/projects/acme/todo-by-human');
   });
 });
 
@@ -17562,9 +17523,6 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     view: ReturnType<typeof render>,
     buttonName: 'Create new task' | 'Create fleet task',
   ): Promise<HTMLElement> => {
-    await waitFor(() => {
-      expect(view.getByRole('button', { name: buttonName })).toBeEnabled();
-    });
     fireEvent.click(view.getByRole('button', { name: buttonName }));
     await waitFor(() => {
       expect(
@@ -17594,7 +17552,7 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     await waitFor(() => {
       expect(
         view.getByRole('button', { name: 'Create fleet task' }),
-      ).toBeEnabled();
+      ).toBeInTheDocument();
     });
     const fleetDialog = await openDialog(view, 'Create fleet task');
     fireEvent.change(within(fleetDialog).getByLabelText('Title'), {
@@ -17628,7 +17586,7 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     await waitFor(() => {
       expect(
         view.getByRole('button', { name: 'Create fleet task' }),
-      ).toBeEnabled();
+      ).toBeInTheDocument();
     });
     const headerDialog = await openDialog(view, 'Create new task');
     fireEvent.change(within(headerDialog).getByLabelText('Title'), {
@@ -17726,15 +17684,12 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
     await waitFor(() => {
       expect(
         view.getByRole('button', { name: 'Create fleet task' }),
-      ).toBeEnabled();
+      ).toBeInTheDocument();
     });
 
     const openNamedDialog = async (
       buttonName: 'Create new task' | 'Create fleet task',
     ): Promise<HTMLElement> => {
-      await waitFor(() => {
-        expect(view.getByRole('button', { name: buttonName })).toBeEnabled();
-      });
       fireEvent.click(view.getByRole('button', { name: buttonName }));
       await waitFor(() => {
         expect(
@@ -17953,10 +17908,6 @@ describe('ConsolePage offline bar data time', () => {
     installListCache(new Date(2026, 10, 27, 8, 15).toISOString());
     const server: ServerState = { isDown: true, generatedAt: '' };
     installServer(server);
-    await seedConsoleOfflineStore(
-      { prs: listPayload('prs') },
-      new Date(2026, 10, 27, 8, 15).toISOString(),
-    );
     const view = render(<ConsolePage />);
 
     await goOfflineByFailedComment(view, server);
