@@ -14,7 +14,7 @@ export const createConsoleListScheduler = (input: { pjcode: string; fetchList: (
     finally { clearTimeout(timeout); inFlight = false; controller = null; emit(); if (queued && !stopped) { queued = false; void run(); } }
   };
   const load = async (): Promise<Snapshot & { lists?: Record<string, unknown[]> }> => { const cached = await input.loadCachedLists(pjcode); state.lists = cached.tabs; state.revision = cached.revision; emit(); Object.defineProperty(cached, 'lists', { value: state.lists, enumerable: false }); return cached; };
-  const start = () => { stopped = false; void load(); void run(); const trigger = () => void run(); window.addEventListener('online', trigger); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') trigger(); }); timer = setInterval(trigger, 60000); };
-  const switchProject = (next: string) => { controller?.abort(); pjcode = next; };
+  const start = () => { stopped = false; void load(); const trigger = () => void run(); window.addEventListener('online', trigger); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') trigger(); }); timer = setInterval(trigger, 60000); };
+  const switchProject = (next: string) => { if (controller === null) void run(); controller?.abort(); pjcode = next; };
   return { load, start, switchProject, stop: () => { stopped = true; controller?.abort(); if (timer) clearInterval(timer); } };
 };
