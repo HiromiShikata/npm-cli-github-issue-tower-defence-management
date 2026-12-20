@@ -22,7 +22,7 @@ const queued = [
     label: formatConsoleOfflineSubmitLabel({
       itemNumber: 35356,
       itemTitle: 'Document offline behavior',
-      message: 'comment "ok"',
+      message: 'comment "confirmed"',
     }),
     reason: null,
   },
@@ -43,7 +43,7 @@ const failed = [
     label: formatConsoleOfflineSubmitLabel({
       itemNumber: 35356,
       itemTitle: 'Document offline behavior',
-      message: 'comment "ok"',
+      message: 'comment "confirmed"',
     }),
     reason: '422 Validation Failed',
   },

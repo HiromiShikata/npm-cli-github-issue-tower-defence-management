@@ -297,9 +297,9 @@ describe('ConsoleItemDetailContainer', () => {
       2,
     ],
     [
-      'OK & Close',
+      'Confirmed & Close',
       (view: ReturnType<typeof render>) => {
-        fireEvent.click(view.getByText('OK & Close'));
+        fireEvent.click(view.getByText('Confirmed & Close'));
       },
       0,
       2500,
@@ -339,7 +339,9 @@ describe('ConsoleItemDetailContainer', () => {
         expect.objectContaining({
           openedToActionMs: pressedAtMs - openedAtMs,
           elapsedAction:
-            _name === 'OK & Close' ? 'ok_and_close' : 'comment_and_close',
+            _name === 'Confirmed & Close'
+              ? 'confirmed_and_close'
+              : 'comment_and_close',
         }),
       );
       expect(payloads?.[1]?.requestBody).not.toEqual(
@@ -1882,7 +1884,7 @@ describe('ConsoleItemDetailContainer', () => {
     );
   });
 
-  it('clicking OK & Close calls onQueueAction immediately even when addComment never resolves, and commit calls addComment then closeIssue', async () => {
+  it('clicking Confirmed & Close calls onQueueAction immediately even when addComment never resolves, and commit calls addComment then closeIssue', async () => {
     const operations = buildOperations();
     let resolveAddComment: (() => void) | undefined;
     operations.addComment = jest.fn(
@@ -1892,7 +1894,7 @@ describe('ConsoleItemDetailContainer', () => {
             resolve({
               id: 5,
               author: 'HiromiShikata',
-              body: 'ok',
+              body: 'confirmed',
               createdAt: '2026-06-19T11:58:00.000Z',
             });
         }),
@@ -1915,11 +1917,11 @@ describe('ConsoleItemDetailContainer', () => {
         onQueueAction={onQueueAction}
       />,
     );
-    fireEvent.click(getByText('OK & Close'));
+    fireEvent.click(getByText('Confirmed & Close'));
     await waitFor(() => {
       expect(onQueueAction).toHaveBeenCalledWith(
         expect.objectContaining({
-          kind: { type: 'ok_and_close' },
+          kind: { type: 'confirmed_and_close' },
           item: issueItem,
           overlayPatch: { done: true, closed: true },
         }),
@@ -1931,10 +1933,10 @@ describe('ConsoleItemDetailContainer', () => {
     await waitFor(() => {
       expect(operations.addComment).toHaveBeenCalledWith(
         issueItem,
-        'ok',
+        'confirmed',
         expect.any(String),
         expect.any(Number),
-        { action: 'ok_and_close' },
+        { action: 'confirmed_and_close' },
       );
     });
     expect(operations.closeIssue).not.toHaveBeenCalledWith(issueItem, 'close');
@@ -4185,9 +4187,9 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
 
   it.each([
     {
-      buttonLabel: 'OK & Close',
+      buttonLabel: 'Confirmed & Close',
       expectedOffline: [
-        commentOfflinePayloadFor(issueItem, 'ok', true),
+        commentOfflinePayloadFor(issueItem, 'confirmed', true),
         triageOfflinePayloadFor(issueItem, 'close', undefined, true),
       ],
     },
@@ -4272,7 +4274,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
   );
 
   const commentThenCloseActions = [
-    { buttonLabel: 'OK & Close', expectedCommentBody: 'ok' },
+    { buttonLabel: 'Confirmed & Close', expectedCommentBody: 'confirmed' },
     {
       buttonLabel: 'Comment & Close',
       expectedCommentBody: draftWrittenBeforeClosing,
@@ -4355,8 +4357,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           expectedCommentBody,
           expect.any(String),
           expect.any(Number),
-          buttonLabel === 'OK & Close'
-            ? { action: 'ok_and_close' }
+          buttonLabel === 'Confirmed & Close'
+            ? { action: 'confirmed_and_close' }
             : { action: 'comment_and_close' },
         ],
       ]);
@@ -4427,8 +4429,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           expectedCommentBody,
           expect.any(String),
           expect.any(Number),
-          buttonLabel === 'OK & Close'
-            ? { action: 'ok_and_close' }
+          buttonLabel === 'Confirmed & Close'
+            ? { action: 'confirmed_and_close' }
             : { action: 'comment_and_close' },
         ],
       ]);
@@ -4463,8 +4465,8 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
           expectedCommentBody,
           expect.any(String),
           expect.any(Number),
-          buttonLabel === 'OK & Close'
-            ? { action: 'ok_and_close' }
+          buttonLabel === 'Confirmed & Close'
+            ? { action: 'confirmed_and_close' }
             : { action: 'comment_and_close' },
         ],
       ]);

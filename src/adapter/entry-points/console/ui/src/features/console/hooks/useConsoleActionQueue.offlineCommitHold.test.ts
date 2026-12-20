@@ -116,7 +116,7 @@ describe('useConsoleActionQueue offline commit hold', () => {
       });
       const commit = jest.fn(async (_sentStepCount: number) => undefined);
       const action: ConsoleQueuedAction = {
-        message: 'OK & Close',
+        message: 'Confirmed & Close',
         color: 'green',
         commit,
         advance: jest.fn(),

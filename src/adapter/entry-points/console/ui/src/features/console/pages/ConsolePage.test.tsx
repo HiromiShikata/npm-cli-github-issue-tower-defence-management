@@ -13060,13 +13060,13 @@ describe('ConsolePage offline action queue', () => {
     );
   });
 
-  it('holds both the ok comment and the close of OK & Close in order when its request fails because the network is unavailable', async () => {
+  it('holds both the confirmed comment and the close of Confirmed & Close in order when its request fails because the network is unavailable', async () => {
     pinConsoleActionTiming();
     installOfflineQueueFetch(respondWithNetworkFailure);
     const view = render(<ConsolePage />);
     await openPullRequestDetail(view);
 
-    fireEvent.click(view.getByText('OK & Close'));
+    fireEvent.click(view.getByText('Confirmed & Close'));
     await dismissUndoToast(view.container);
 
     await waitFor(async () => {
@@ -13079,10 +13079,10 @@ describe('ConsolePage offline action queue', () => {
         requestBody: {
           pjcode: 'acme',
           url: pullRequestUrl,
-          body: 'ok',
+          body: 'confirmed',
           actionId: expect.any(String),
           openedToActionMs: 2501,
-          elapsedAction: 'ok_and_close',
+          elapsedAction: 'confirmed_and_close',
         },
       }),
       expect.objectContaining({
@@ -13147,7 +13147,7 @@ describe('ConsolePage offline action queue', () => {
     expectedStatusName: 'Awaiting Owner',
   };
 
-  it('sends the ok comment and the close of OK & Close once each and holds nothing when both requests succeed online', async () => {
+  it('sends the confirmed comment and the close of Confirmed & Close once each and holds nothing when both requests succeed online', async () => {
     const fetchMock = installOfflineQueueFetch(
       respondToCommentAsPostedAndOtherRequestsWith(
         respondWithOperationSucceeded,
@@ -13156,7 +13156,7 @@ describe('ConsolePage offline action queue', () => {
     const view = render(<ConsolePage />);
     await openPullRequestDetail(view);
 
-    fireEvent.click(view.getByText('OK & Close'));
+    fireEvent.click(view.getByText('Confirmed & Close'));
     await dismissUndoToast(view.container);
 
     await waitFor(() => {
@@ -13166,10 +13166,10 @@ describe('ConsolePage offline action queue', () => {
       {
         pjcode: 'acme',
         url: pullRequestUrl,
-        body: 'ok',
+        body: 'confirmed',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        elapsedAction: 'ok_and_close',
+        elapsedAction: 'confirmed_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -13179,14 +13179,14 @@ describe('ConsolePage offline action queue', () => {
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
   });
 
-  it('shows the host rejection and holds nothing when the ok comment of OK & Close was posted and the close answers HTTP 500 online', async () => {
+  it('shows the host rejection and holds nothing when the confirmed comment of Confirmed & Close was posted and the close answers HTTP 500 online', async () => {
     const fetchMock = installOfflineQueueFetch(
       respondToCommentAsPostedAndOtherRequestsWith(respondWithHostRejection),
     );
     const view = render(<ConsolePage />);
     await openPullRequestDetail(view);
 
-    fireEvent.click(view.getByText('OK & Close'));
+    fireEvent.click(view.getByText('Confirmed & Close'));
     await dismissUndoToast(view.container);
 
     await waitFor(() => {
@@ -13206,10 +13206,10 @@ describe('ConsolePage offline action queue', () => {
       {
         pjcode: 'acme',
         url: pullRequestUrl,
-        body: 'ok',
+        body: 'confirmed',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        elapsedAction: 'ok_and_close',
+        elapsedAction: 'confirmed_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -13298,12 +13298,12 @@ describe('ConsolePage offline action queue', () => {
 
   const commentThenSecondRequestActions: CommentThenSecondRequestAction[] = [
     {
-      actionName: 'OK & Close from the detail',
+      actionName: 'Confirmed & Close from the detail',
       startAction: async (view) => {
         await openPullRequestDetail(view);
-        fireEvent.click(view.getByText('OK & Close'));
+        fireEvent.click(view.getByText('Confirmed & Close'));
       },
-      expectedCommentBody: 'ok',
+      expectedCommentBody: 'confirmed',
       expectedSecondRequestBody: closeRequestBodyForPullRequest,
       expectedSecondRequestOfflinePayload:
         closeOfflineRequestBodyForPullRequest,
@@ -13425,8 +13425,8 @@ describe('ConsolePage offline action queue', () => {
                 actionId: expect.any(String),
                 openedToActionMs: 2501,
                 elapsedAction:
-                  expectedCommentBody === 'ok'
-                    ? 'ok_and_close'
+                  expectedCommentBody === 'confirmed'
+                    ? 'confirmed_and_close'
                     : 'comment_and_close',
               },
             ],
@@ -13448,8 +13448,8 @@ describe('ConsolePage offline action queue', () => {
                 actionId: expect.any(String),
                 openedToActionMs: 2501,
                 elapsedAction:
-                  expectedCommentBody === 'ok'
-                    ? 'ok_and_close'
+                  expectedCommentBody === 'confirmed'
+                    ? 'confirmed_and_close'
                     : 'comment_and_close',
               },
             ],
@@ -13480,7 +13480,7 @@ describe('ConsolePage offline action queue', () => {
     };
   };
 
-  it('retries OK & Close by sending the ok comment again and then the close when the ok comment answered HTTP 500 online', async () => {
+  it('retries Confirmed & Close by sending the confirmed comment again and then the close when the confirmed comment answered HTTP 500 online', async () => {
     const fetchMock = installOfflineQueueFetch(
       respondWithCommentsInTurnAndOtherRequestsSucceeded(
         respondWithHostRejection,
@@ -13489,7 +13489,7 @@ describe('ConsolePage offline action queue', () => {
     );
     const view = render(<ConsolePage />);
     await openPullRequestDetail(view);
-    fireEvent.click(view.getByText('OK & Close'));
+    fireEvent.click(view.getByText('Confirmed & Close'));
     await dismissUndoToast(view.container);
     const retryButton = await findErrorToastRetryButton(view.container);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([]);
@@ -13503,18 +13503,18 @@ describe('ConsolePage offline action queue', () => {
       {
         pjcode: 'acme',
         url: pullRequestUrl,
-        body: 'ok',
+        body: 'confirmed',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        elapsedAction: 'ok_and_close',
+        elapsedAction: 'confirmed_and_close',
       },
       {
         pjcode: 'acme',
         url: pullRequestUrl,
-        body: 'ok',
+        body: 'confirmed',
         actionId: expect.any(String),
         openedToActionMs: expect.any(Number),
-        elapsedAction: 'ok_and_close',
+        elapsedAction: 'confirmed_and_close',
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
