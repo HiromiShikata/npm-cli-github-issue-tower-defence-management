@@ -41,8 +41,15 @@ const writeConfig = (chat: Record<string, string>): string => {
             topicName: 'projects/EXAMPLE1/topics/gmail',
             subscriptionName: 'projects/EXAMPLE1/subscriptions/gmail',
             serviceAccountKeyFilePath: path.join(directory, 'gmail-key.json'),
-            userOAuthCredentialsFilePath: path.join(directory, 'gmail-oauth.json'),
-            receivedLabelNames: { recorded: 'recorded', newTask: 'new-task', noAction: 'no-action' },
+            userOAuthCredentialsFilePath: path.join(
+              directory,
+              'gmail-oauth.json',
+            ),
+            receivedLabelNames: {
+              recorded: 'recorded',
+              newTask: 'new-task',
+              noAction: 'no-action',
+            },
           },
           chat: {
             mailboxUserName: 'users/EXAMPLE1',
@@ -52,7 +59,10 @@ const writeConfig = (chat: Record<string, string>): string => {
             notificationTopicName: 'projects/EXAMPLE1/topics/chat',
             subscriptionPullName: 'projects/EXAMPLE1/subscriptions/chat',
             serviceAccountKeyFilePath: path.join(directory, 'chat-key.json'),
-            userOAuthCredentialsFilePath: path.join(directory, 'chat-oauth.json'),
+            userOAuthCredentialsFilePath: path.join(
+              directory,
+              'chat-oauth.json',
+            ),
             ...chat,
           },
         },

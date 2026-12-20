@@ -37,7 +37,10 @@ describe('chatMessageEventToInboundMessage space type classification', () => {
       expected: false,
     },
   ])('$name', ({ space, expected }) => {
-    const result = chatMessageEventToInboundMessage(eventFor(space), 'users/EXAMPLE2');
+    const result = chatMessageEventToInboundMessage(
+      eventFor(space),
+      'users/EXAMPLE2',
+    );
     expect(result?.directMessageSpaceName !== undefined).toBe(expected);
   });
 });

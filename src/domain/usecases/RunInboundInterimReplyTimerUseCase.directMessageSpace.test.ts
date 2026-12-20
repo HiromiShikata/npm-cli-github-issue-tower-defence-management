@@ -5,7 +5,10 @@ import type { InboundThreadAnswerRepository } from './adapter-interfaces/Inbound
 import { RunInboundInterimReplyTimerUseCase } from './RunInboundInterimReplyTimerUseCase';
 
 const dueAtIso = '2026-12-20T00:00:00Z';
-const reservation = (threadKey: string, issueUrl: string): InboundInterimReplyPending => ({
+const reservation = (
+  threadKey: string,
+  issueUrl: string,
+): InboundInterimReplyPending => ({
   issueUrl,
   threadKey,
   receivedAtIso: '2026-12-19T00:00:00Z',
@@ -16,17 +19,24 @@ const stateRepositoryOf = (pending: InboundInterimReplyPending[]) => {
   let current = [...pending];
   const repository: InboundInterimReplyStateRepository = {
     readPending: async () => [...current],
-    writePending: async (entries) => { current = [...entries]; },
+    writePending: async (entries) => {
+      current = [...entries];
+    },
     upsertPending: async () => undefined,
     markNoticePosted: async () => undefined,
     removePending: async (entries) => {
-      current = current.filter((entry) => !entries.some((removed) => removed.threadKey === entry.threadKey));
+      current = current.filter(
+        (entry) =>
+          !entries.some((removed) => removed.threadKey === entry.threadKey),
+      );
     },
   };
   return repository;
 };
 
-const answerRepositoryOf = (answers: { threadKey: string; answeredAtIso: string }[]) => {
+const answerRepositoryOf = (
+  answers: { threadKey: string; answeredAtIso: string }[],
+) => {
   const repository: InboundThreadAnswerRepository = {
     readAnswers: async () => answers,
     recordAnswer: async () => undefined,
@@ -41,7 +51,10 @@ const run = async (args: {
   issueStatusRepository?: InboundIssueStatusRepository;
 }) => {
   const issueStatusRepository = args.issueStatusRepository ?? {
-    readIssueStatus: async () => ({ status: 'Awaiting Owner', isClosed: false }),
+    readIssueStatus: async () => ({
+      status: 'Awaiting Owner',
+      isClosed: false,
+    }),
     updateIssueStatus: async () => undefined,
   };
   return new RunInboundInterimReplyTimerUseCase({
@@ -76,8 +89,12 @@ describe('RunInboundInterimReplyTimerUseCase direct-message space matching', () 
     },
   ])('$name', async ({ answerKey, reservationKey, expectedReason }) => {
     const result = await run({
-      pending: [reservation(reservationKey, 'https://github.com/o/r/issues/12')],
-      answers: [{ threadKey: answerKey, answeredAtIso: '2026-12-19T12:00:00Z' }],
+      pending: [
+        reservation(reservationKey, 'https://github.com/o/r/issues/12'),
+      ],
+      answers: [
+        { threadKey: answerKey, answeredAtIso: '2026-12-19T12:00:00Z' },
+      ],
       isDirectMessageSpace: async () => true,
     });
     expect(result.removed).toEqual([
@@ -90,24 +107,45 @@ describe('RunInboundInterimReplyTimerUseCase direct-message space matching', () 
   });
 
   it('catches one space lookup error and processes the other reservation', async () => {
-    const first = reservation('spaces/EXAMPLE1/threads/A', 'https://github.com/o/r/issues/12');
-    const second = reservation('spaces/EXAMPLE2/threads/A', 'https://github.com/o/r/issues/13');
+    const first = reservation(
+      'spaces/EXAMPLE1/threads/A',
+      'https://github.com/o/r/issues/12',
+    );
+    const second = reservation(
+      'spaces/EXAMPLE2/threads/A',
+      'https://github.com/o/r/issues/13',
+    );
     const result = await run({
       pending: [first, second],
       answers: [
-        { threadKey: 'spaces/EXAMPLE1/threads/B', answeredAtIso: '2026-12-19T12:00:00Z' },
-        { threadKey: 'spaces/EXAMPLE2/threads/B', answeredAtIso: '2026-12-19T12:00:00Z' },
+        {
+          threadKey: 'spaces/EXAMPLE1/threads/B',
+          answeredAtIso: '2026-12-19T12:00:00Z',
+        },
+        {
+          threadKey: 'spaces/EXAMPLE2/threads/B',
+          answeredAtIso: '2026-12-19T12:00:00Z',
+        },
       ],
       isDirectMessageSpace: async (spaceName) => {
-        if (spaceName === 'spaces/EXAMPLE1') throw new Error('space lookup failed');
+        if (spaceName === 'spaces/EXAMPLE1')
+          throw new Error('space lookup failed');
         return true;
       },
     });
     expect(result.failed).toEqual([
-      { issueUrl: first.issueUrl, threadKey: first.threadKey, reason: 'space lookup failed' },
+      {
+        issueUrl: first.issueUrl,
+        threadKey: first.threadKey,
+        reason: 'space lookup failed',
+      },
     ]);
     expect(result.removed).toEqual([
-      { issueUrl: second.issueUrl, threadKey: second.threadKey, reason: 'answered' },
+      {
+        issueUrl: second.issueUrl,
+        threadKey: second.threadKey,
+        reason: 'answered',
+      },
     ]);
   });
 });

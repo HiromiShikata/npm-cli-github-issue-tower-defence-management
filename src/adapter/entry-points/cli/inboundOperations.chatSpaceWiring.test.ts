@@ -9,7 +9,10 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'chat-space-wiring-'));
 const criteriaFilePath = path.join(directory, 'criteria.md');
 fs.writeFileSync(criteriaFilePath, 'criteria');
 
-const writeConfig = (chat: Record<string, unknown>, stateDirectoryPath = path.join(directory, 'state')): string => {
+const writeConfig = (
+  chat: Record<string, unknown>,
+  stateDirectoryPath = path.join(directory, 'state'),
+): string => {
   fs.mkdirSync(stateDirectoryPath, { recursive: true });
   fs.writeFileSync(
     path.join(stateDirectoryPath, 'interim-reply-pending.json'),
@@ -59,7 +62,10 @@ describe('runInboundInterimReplyTimer chat-space wiring', () => {
           configFilePath: writeConfig({
             mailboxUserName: 'mailbox.user@example.com',
             serviceAccountKeyFilePath: path.join(directory, 'missing-key.json'),
-            userOAuthCredentialsFilePath: path.join(directory, 'missing-oauth.json'),
+            userOAuthCredentialsFilePath: path.join(
+              directory,
+              'missing-oauth.json',
+            ),
           }),
           projectCode: 'example',
           dryRun: true,
@@ -80,7 +86,10 @@ describe('runInboundInterimReplyTimer chat-space wiring', () => {
       {
         mailboxUserName: 'mailbox.user@example.com',
         serviceAccountKeyFilePath: path.join(directory, 'missing-key.json'),
-        userOAuthCredentialsFilePath: path.join(directory, 'missing-oauth.json'),
+        userOAuthCredentialsFilePath: path.join(
+          directory,
+          'missing-oauth.json',
+        ),
       },
       stateDirectoryPath,
     );
@@ -105,7 +114,10 @@ describe('runInboundInterimReplyTimer chat-space wiring', () => {
         dryRun: true,
         nowIso: '2026-12-20T00:00:00Z',
       },
-      { taskRepository: { commentOnTask: async () => undefined }, issueStatusRepository },
+      {
+        taskRepository: { commentOnTask: async () => undefined },
+        issueStatusRepository,
+      },
     );
 
     expect(result.removed).toEqual([
