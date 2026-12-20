@@ -85,88 +85,74 @@ jest.mock('../lib/navigation', () => ({
   navigateReplaceState: jest.fn(),
 }));
 
-const listPayload = (tab: string) => {
-  const payload = {
-    pjcode: 'acme',
-    generatedAt: '2026-06-19T00:00:00.000Z',
-    statusOptions: [{ id: 's1', name: 'Awaiting Workspace', color: 'BLUE' }],
-    agentOptions:
-      tab === 'prs'
-        ? [
-            { id: 'ag1', name: 'developer', color: 'GRAY' },
-            { id: 'ag2', name: 'pr-reviewer', color: 'GRAY' },
-          ]
-        : [],
-    storyOptions: [{ id: 'st1', name: 'TDPM Console port', color: 'BLUE' }],
-    storyColors: { 'TDPM Console port': { color: 'BLUE' } },
-    stories: [
-      {
-        storyName: 'TDPM Console port',
-        storyOptionId: 'st1',
-        color: 'BLUE',
-        openItemCount: 1,
-        storyViewUrl: null,
-      },
-    ],
-    items:
-      tab === 'prs'
+const listPayload = (tab: string) => ({
+  pjcode: 'acme',
+  generatedAt: '2026-06-19T00:00:00.000Z',
+  statusOptions: [{ id: 's1', name: 'Awaiting Workspace', color: 'BLUE' }],
+  agentOptions:
+    tab === 'prs'
+      ? [
+          { id: 'ag1', name: 'developer', color: 'GRAY' },
+          { id: 'ag2', name: 'pr-reviewer', color: 'GRAY' },
+        ]
+      : [],
+  storyOptions: [{ id: 'st1', name: 'TDPM Console port', color: 'BLUE' }],
+  storyColors: { 'TDPM Console port': { color: 'BLUE' } },
+  stories: [
+    {
+      storyName: 'TDPM Console port',
+      storyOptionId: 'st1',
+      color: 'BLUE',
+      openItemCount: 1,
+      storyViewUrl: null,
+    },
+  ],
+  items:
+    tab === 'prs'
+      ? [
+          {
+            number: 851,
+            title: 'Add serveConsole subcommand',
+            url: 'https://github.com/o/r/pull/851',
+            repo: 'o/r',
+            nameWithOwner: 'o/r',
+            projectItemId: 'PVTI_1',
+            itemId: 'PVTI_1',
+            isPr: true,
+            relatedOpenPullRequestUrls: [],
+            story: 'TDPM Console port',
+            status: 'Awaiting Owner',
+            agent: 'developer',
+            nextActionDate: null,
+            nextActionHour: null,
+            dependedIssueUrls: [],
+            labels: [],
+            createdAt: '2026-06-17T00:00:00.000Z',
+          },
+        ]
+      : tab === 'todo-by-human'
         ? [
             {
-              number: 851,
-              title: 'Add serveConsole subcommand',
-              url: 'https://github.com/o/r/pull/851',
+              number: 866,
+              title: 'Notify finished issue preparation',
+              url: 'https://github.com/o/r/issues/866',
               repo: 'o/r',
               nameWithOwner: 'o/r',
-              projectItemId: 'PVTI_1',
-              itemId: 'PVTI_1',
-              isPr: true,
+              projectItemId: 'PVTI_2',
+              itemId: 'PVTI_2',
+              isPr: false,
               relatedOpenPullRequestUrls: [],
               story: 'TDPM Console port',
-              status: 'Awaiting Owner',
-              agent: 'developer',
+              status: 'Todo by human',
               nextActionDate: null,
               nextActionHour: null,
               dependedIssueUrls: [],
               labels: [],
-              createdAt: '2026-06-17T00:00:00.000Z',
+              createdAt: '2026-06-18T00:00:00.000Z',
             },
           ]
-        : tab === 'todo-by-human'
-          ? [
-              {
-                number: 866,
-                title: 'Notify finished issue preparation',
-                url: 'https://github.com/o/r/issues/866',
-                repo: 'o/r',
-                nameWithOwner: 'o/r',
-                projectItemId: 'PVTI_2',
-                itemId: 'PVTI_2',
-                isPr: false,
-                relatedOpenPullRequestUrls: [],
-                story: 'TDPM Console port',
-                status: 'Todo by human',
-                nextActionDate: null,
-                nextActionHour: null,
-                dependedIssueUrls: [],
-                labels: [],
-                createdAt: '2026-06-18T00:00:00.000Z',
-              },
-            ]
-          : [],
-  };
-  return {
-    ...payload,
-    revision: 1,
-    tabs: {
-      'todo-by-human': payload.items,
-      prs: payload.items,
-      'failed-preparation': payload.items,
-      'workflow-blocker': payload.items,
-      queued: payload.items,
-      stories: payload,
-    },
-  };
-};
+        : [],
+});
 
 afterEach(async () => {
   jest.useRealTimers();
@@ -206,12 +192,9 @@ describe('ConsolePage story-list create recovery', () => {
     let createAttempts = 0;
     const fetchMock = jest.fn(
       async (url: string, options?: { body?: string }) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -881,17 +864,12 @@ const installFetch = (
   projectsPayload: Record<string, unknown> = { pjcodes: ['acme'] },
 ): void => {
   const fetchMock = jest.fn(async (url: string) => {
-    const listMatch =
-      url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-      url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+    const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
       return {
         ok: true,
         status: 200,
-        json: async () =>
-          listPayload(
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs',
-          ),
+        json: async () => listPayload(listMatch[1]),
       };
     }
     if (url === '/api/projects') {
@@ -964,14 +942,9 @@ const installStoriesDetailFetch = (options?: {
   let storiesRequestCount = 0;
   let closeRequestCount = 0;
   const fetchMock = jest.fn(async (url: string, init?: { method?: string }) => {
-    const listMatch =
-      url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-      url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+    const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
-      if (
-        (listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs') ===
-        'stories'
-      ) {
+      if (listMatch[1] === 'stories') {
         const generatedAt =
           options?.storiesGeneratedAt ??
           (options?.laterStoriesSnapshot === true && storiesRequestCount > 0
@@ -988,12 +961,8 @@ const installStoriesDetailFetch = (options?: {
         ok: true,
         status: 200,
         json: async () => {
-          const payload = listPayload(
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs',
-          );
-          return (listMatch[1] ??
-            window.location.pathname.split('/').pop() ??
-            'prs') === 'todo-by-human'
+          const payload = listPayload(listMatch[1]);
+          return listMatch[1] === 'todo-by-human'
             ? { ...payload, items: [...payload.items, storiesDetailItem] }
             : payload;
         },
@@ -1078,14 +1047,9 @@ const installStoriesCloseTimingFetch = (
     closedAtMs?: number,
   ) => void)[] = [];
   const fetchMock = jest.fn(async (url: string, init?: { method?: string }) => {
-    const listMatch =
-      url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-      url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+    const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
-      if (
-        (listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs') ===
-        'stories'
-      ) {
+      if (listMatch[1] === 'stories') {
         const generatedAt = storiesGeneratedAt;
         return {
           ok: true,
@@ -1096,10 +1060,7 @@ const installStoriesCloseTimingFetch = (
       return {
         ok: true,
         status: 200,
-        json: async () =>
-          listPayload(
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs',
-          ),
+        json: async () => listPayload(listMatch[1]),
       };
     }
     if (url === '/api/projects') {
@@ -1197,19 +1158,12 @@ describe('ConsolePage', () => {
   it('keeps typed text and the upload link in the originating task draft after navigation', async () => {
     let resolveUpload!: (response: unknown) => void;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -1283,19 +1237,12 @@ describe('ConsolePage', () => {
   it('uploads a same-named file attached while the first is still uploading and keeps both links', async () => {
     const resolvers: ((response: unknown) => void)[] = [];
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -1358,19 +1305,12 @@ describe('ConsolePage', () => {
 
   it('removes a failed page upload placeholder from the originating persisted draft and shows the error', async () => {
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -1423,19 +1363,12 @@ describe('ConsolePage', () => {
 
   it('keeps a per-file error visible after persisting a partial page upload result', async () => {
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -1496,19 +1429,12 @@ describe('ConsolePage', () => {
 
   it('keeps a single-file upload error visible after persisting the result', async () => {
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -1570,18 +1496,10 @@ describe('ConsolePage', () => {
       }),
     );
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const payload = listPayload(
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs',
-        );
-        if (
-          (listMatch[1] ??
-            window.location.pathname.split('/').pop() ??
-            'prs') === 'stories'
-        ) {
+        const payload = listPayload(listMatch[1]);
+        if (listMatch[1] === 'stories') {
           return {
             ok: true,
             status: 200,
@@ -2299,12 +2217,9 @@ describe('ConsolePage', () => {
   describe('prs agent filter', () => {
     const installFetchWithTwoPrsItems = (): void => {
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           const payload =
             tab === 'prs'
               ? {
@@ -2411,14 +2326,9 @@ describe('ConsolePage', () => {
       try {
         let includeDeveloper = true;
         const fetchMock = jest.fn(async (url: string) => {
-          const listMatch =
-            url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-            url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
           if (listMatch !== null) {
-            const tab =
-              listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs';
+            const tab = listMatch[1];
             if (tab === 'prs') {
               const prsItems = [
                 ...(includeDeveloper
@@ -2828,12 +2738,7 @@ describe('ConsolePage', () => {
             return {
               ok: true,
               status: 200,
-              json: async () =>
-                listPayload(
-                  listMatch[1] ??
-                    window.location.pathname.split('/').pop() ??
-                    'prs',
-                ),
+              json: async () => listPayload(listMatch[1]),
             };
           }
           void init;
@@ -2951,23 +2856,15 @@ describe('ConsolePage', () => {
       },
     ];
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'workflow-blocker'
+            listMatch[1] === 'workflow-blocker'
               ? { ...listPayload('workflow-blocker'), items: blockerItems }
-              : listPayload(
-                  listMatch[1] ??
-                    window.location.pathname.split('/').pop() ??
-                    'prs',
-                ),
+              : listPayload(listMatch[1]),
         };
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
@@ -3025,23 +2922,15 @@ describe('ConsolePage', () => {
       },
     ];
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'workflow-blocker'
+            listMatch[1] === 'workflow-blocker'
               ? { ...listPayload('workflow-blocker'), items: blockerItems }
-              : listPayload(
-                  listMatch[1] ??
-                    window.location.pathname.split('/').pop() ??
-                    'prs',
-                ),
+              : listPayload(listMatch[1]),
         };
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
@@ -3102,23 +2991,15 @@ describe('ConsolePage', () => {
       }),
     );
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? { ...listPayload('prs'), items: [] }
-              : listPayload(
-                  listMatch[1] ??
-                    window.location.pathname.split('/').pop() ??
-                    'prs',
-                ),
+              : listPayload(listMatch[1]),
         };
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
@@ -3141,19 +3022,12 @@ describe('ConsolePage', () => {
   it('renders the failure toast in English without any Japanese characters', async () => {
     const fetchMock = jest.fn(
       async (url: string, init?: { method?: string }) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return {
             ok: true,
             status: 200,
-            json: async () =>
-              listPayload(
-                listMatch[1] ??
-                  window.location.pathname.split('/').pop() ??
-                  'prs',
-              ),
+            json: async () => listPayload(listMatch[1]),
           };
         }
         if (init?.method === 'POST') {
@@ -3207,19 +3081,12 @@ describe('ConsolePage', () => {
     let postCallCount = 0;
     const fetchMock = jest.fn(
       async (url: string, init?: { method?: string }) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return {
             ok: true,
             status: 200,
-            json: async () =>
-              listPayload(
-                listMatch[1] ??
-                  window.location.pathname.split('/').pop() ??
-                  'prs',
-              ),
+            json: async () => listPayload(listMatch[1]),
           };
         }
         if (init?.method === 'POST') {
@@ -3289,12 +3156,9 @@ describe('ConsolePage', () => {
     };
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           if (tab !== 'stories') {
             return {
               ok: true,
@@ -3413,12 +3277,9 @@ describe('ConsolePage', () => {
     let storiesFetchCount = 0;
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           if (tab !== 'stories') {
             return {
               ok: true,
@@ -3564,12 +3425,9 @@ describe('ConsolePage', () => {
     ];
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           if (tab !== 'stories') {
             return {
               ok: true,
@@ -3710,12 +3568,9 @@ describe('ConsolePage', () => {
     ];
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           if (tab !== 'stories') {
             return {
               ok: true,
@@ -3893,14 +3748,9 @@ describe('ConsolePage', () => {
       });
       const fetchMock = jest.fn(
         async (url: string, init?: RequestInit): Promise<Response> => {
-          const listMatch =
-            url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-            url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
           if (listMatch !== null) {
-            const tab =
-              listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs';
+            const tab = listMatch[1];
             return {
               ok: true,
               status: 200,
@@ -4058,14 +3908,9 @@ describe('ConsolePage', () => {
       });
       const fetchMock = jest.fn(
         async (url: string, init?: RequestInit): Promise<Response> => {
-          const listMatch =
-            url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-            url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
           if (listMatch !== null) {
-            const tab =
-              listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs';
+            const tab = listMatch[1];
             return {
               ok: true,
               status: 200,
@@ -4196,12 +4041,9 @@ describe('ConsolePage', () => {
     ];
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           if (tab !== 'stories') {
             return {
               ok: true,
@@ -4354,12 +4196,9 @@ describe('ConsolePage', () => {
       '/projects/acme/stories?k=token#item/PVTI_NESTED',
     );
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         const base = listPayload(tab);
         return {
           ok: true,
@@ -4511,17 +4350,13 @@ describe('ConsolePage swipe navigation', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -4583,17 +4418,13 @@ describe('ConsolePage auto-advance', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -4717,17 +4548,13 @@ const AWAITING_OWNER_LIST_VISIBILITY_COMMENT_BODY =
 describe('ConsolePage awaiting owner list visibility setting', () => {
   const installFetchForVisibilitySetting = (): void => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -4912,17 +4739,13 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
 
   it('keeps the toggle off and Max settings open with an error when turning the switch off and the max settings save fails', async () => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5067,17 +4890,13 @@ describe('ConsolePage scroll reset', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5131,19 +4950,13 @@ describe('ConsolePage scroll reset', () => {
     jest.useFakeTimers();
     const endsAt = new Date(Date.now() + 900 * 1000).toISOString();
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+            ...listPayload(listMatch[1]),
             timerEndsAt: endsAt,
             timerTotalSeconds: 1800,
           }),
@@ -5181,17 +4994,13 @@ describe('ConsolePage comment composer isolation', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5262,17 +5071,13 @@ describe('ConsolePage draft preservation', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5325,17 +5130,13 @@ describe('ConsolePage draft preservation', () => {
   it('shows a thrown upload error after the user has navigated to another task', async () => {
     let rejectUpload!: (reason: unknown) => void;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5399,17 +5200,13 @@ describe('ConsolePage draft preservation', () => {
   it('shows a thrown upload error after the user has returned to the same task', async () => {
     let rejectUpload!: (reason: unknown) => void;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5537,17 +5334,13 @@ describe('ConsolePage draft preservation', () => {
 
   it('leaves the comment input empty once the task is reopened after Comment & Awaiting Workspace commits for real without Undo', async () => {
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5637,17 +5430,13 @@ describe('ConsolePage draft preservation', () => {
 describe('ConsolePage comment draft reload persistence', () => {
   const installDraftReloadFetch = (): void => {
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5683,17 +5472,13 @@ describe('ConsolePage comment draft reload persistence', () => {
   it('keeps the rejected comment in the submit queue with its reason, and not in the composer, when the rejection arrives after the owner has moved to another item', async () => {
     const triage: { answer?: () => void } = {};
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -5781,17 +5566,13 @@ describe('ConsolePage comment draft reload persistence', () => {
   it('does not put the rejected comment back in the composer when the owner is back on the acted item and the rejection arrives', async () => {
     const triage: { answer?: () => void } = {};
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () =>
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') === 'prs'
+            listMatch[1] === 'prs'
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
@@ -6048,12 +5829,9 @@ describe('ConsolePage comment draft reload persistence', () => {
     });
     const installStoriesFetch = (): void => {
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -6379,19 +6157,12 @@ describe('ConsolePage auto-advance tab', () => {
       window.history.replaceState({}, '', '/');
       let projectListServed = false;
       global.fetch = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return {
             ok: true,
             status: 200,
-            json: async () =>
-              listPayload(
-                listMatch[1] ??
-                  window.location.pathname.split('/').pop() ??
-                  'prs',
-              ),
+            json: async () => listPayload(listMatch[1]),
           };
         }
         if (url === '/api/projects') {
@@ -6663,19 +6434,12 @@ describe('ConsolePage auto-advance tab', () => {
         window.history.replaceState({}, '', '/');
         let projectListFetchCount = 0;
         global.fetch = jest.fn(async (url: string) => {
-          const listMatch =
-            url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-            url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
           if (listMatch !== null) {
             return {
               ok: true,
               status: 200,
-              json: async () =>
-                listPayload(
-                  listMatch[1] ??
-                    window.location.pathname.split('/').pop() ??
-                    'prs',
-                ),
+              json: async () => listPayload(listMatch[1]),
             };
           }
           if (url === '/api/projects') {
@@ -6739,12 +6503,9 @@ describe('ConsolePage auto-advance tab', () => {
 
   it('shows the stories tab badge count as the number of non-GRAY stories', async () => {
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -6816,12 +6577,9 @@ describe('ConsolePage auto-advance tab', () => {
       createdAt: '2026-06-17T00:00:00.000Z',
     };
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'queued') {
           return {
             ok: true,
@@ -6861,12 +6619,9 @@ describe('ConsolePage auto-advance tab', () => {
     localStorage.setItem('console-story-show-archived', 'true');
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -6918,12 +6673,9 @@ describe('ConsolePage auto-advance tab', () => {
   it('writes false to console-story-hide-archived in localStorage when the Hide archived switch is clicked', async () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -6975,12 +6727,9 @@ describe('ConsolePage auto-advance tab', () => {
     localStorage.setItem('console-story-show-done', 'true');
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -7094,12 +6843,9 @@ describe('ConsolePage auto-advance tab', () => {
   it('renders the new story in the list immediately after handleStoryAdd succeeds without waiting for a poll cycle', async () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -7175,12 +6921,9 @@ describe('ConsolePage auto-advance tab', () => {
   it('preserves the existing stories list when the addstory response has no stories field', async () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -7249,12 +6992,9 @@ describe('ConsolePage auto-advance tab', () => {
     );
     let prsCallCount = 0;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'prs') {
           prsCallCount += 1;
           return {
@@ -7311,19 +7051,12 @@ describe('ConsolePage auto-advance tab', () => {
     );
     let projectsCallCount = 0;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -7391,12 +7124,9 @@ describe('ConsolePage auto-advance tab', () => {
     const listCallCountByTab: Record<string, number> = {};
     let projectsCallCount = 0;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         listCallCountByTab[tab] = (listCallCountByTab[tab] ?? 0) + 1;
         if (tab === 'failed-preparation') {
           return {
@@ -7495,19 +7225,12 @@ describe('ConsolePage auto-advance tab', () => {
   it('does not re-fetch the project list in the background when timer mode is disabled', async () => {
     let projectsCallCount = 0;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -7551,12 +7274,9 @@ describe('ConsolePage auto-advance tab', () => {
       }),
     );
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -7620,12 +7340,9 @@ describe('ConsolePage auto-advance tab', () => {
     };
     let displayedProjectTodoByHumanAndAwaitingOwnerAreEmpty = false;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'failed-preparation') {
           return {
             ok: true,
@@ -7725,12 +7442,9 @@ describe('ConsolePage auto-advance tab', () => {
     );
     let displayedProjectTabListsAreEmpty = false;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         const tabListServesAutoOpenedItem =
           tab === 'todo-by-human' && !displayedProjectTabListsAreEmpty;
         return {
@@ -7850,12 +7564,9 @@ describe('ConsolePage auto-advance tab', () => {
       createdAt: '2026-06-18T00:00:00.000Z',
     };
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -7968,12 +7679,9 @@ describe('ConsolePage auto-advance tab', () => {
       createdAt: '2026-06-18T00:00:00.000Z',
     };
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -8112,12 +7820,9 @@ describe('ConsolePage auto-advance tab', () => {
       value: { open: jest.fn(async () => cacheServingEmptyActiveTabList) },
     });
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === activeTabName && activeTabListIsServedOnlyFromCache) {
           throw new Error('Network unavailable');
         }
@@ -8206,12 +7911,9 @@ describe('ConsolePage auto-advance tab', () => {
     );
     const listRequestCountByTab: Record<string, number> = {};
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         listRequestCountByTab[tab] = (listRequestCountByTab[tab] ?? 0) + 1;
         if (tab === activeTabName) {
           throw new Error('Network unavailable');
@@ -8325,12 +8027,9 @@ describe('ConsolePage auto-advance tab', () => {
     let projectsFetchCount = 0;
     const listFetchCountByTab: Record<string, number> = {};
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         listFetchCountByTab[tab] = (listFetchCountByTab[tab] ?? 0) + 1;
         return {
           ok: true,
@@ -8425,19 +8124,12 @@ describe('ConsolePage auto-advance tab', () => {
     );
     const fetchMock = jest.fn(
       async (url: string, init?: { method?: string }) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return {
             ok: true,
             status: 200,
-            json: async () =>
-              listPayload(
-                listMatch[1] ??
-                  window.location.pathname.split('/').pop() ??
-                  'prs',
-              ),
+            json: async () => listPayload(listMatch[1]),
           };
         }
         if (url === '/api/projects') {
@@ -8499,19 +8191,13 @@ describe('ConsolePage auto-advance tab', () => {
       JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
     );
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+            ...listPayload(listMatch[1]),
             defaultNameWithOwner: 'o/r',
           }),
         };
@@ -8588,19 +8274,13 @@ describe('ConsolePage auto-advance tab', () => {
       JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
     );
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+            ...listPayload(listMatch[1]),
             defaultNameWithOwner: 'o/r',
           }),
         };
@@ -8672,19 +8352,12 @@ describe('ConsolePage auto-advance tab', () => {
       JSON.stringify({ timerMode: true, projectMinutes: { beta: 5 } }),
     );
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -8732,19 +8405,12 @@ describe('ConsolePage auto-advance tab', () => {
       JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
     );
     global.fetch = jest.fn(async (url: string, init?: { method?: string }) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -8807,19 +8473,12 @@ describe('ConsolePage auto-advance tab', () => {
     );
     let postCallCount = 0;
     global.fetch = jest.fn(async (url: string, init?: { method?: string }) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -8896,19 +8555,12 @@ describe('ConsolePage auto-advance tab', () => {
     );
     const fetchMock = jest.fn(
       async (url: string, init?: { method?: string }) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return {
             ok: true,
             status: 200,
-            json: async () =>
-              listPayload(
-                listMatch[1] ??
-                  window.location.pathname.split('/').pop() ??
-                  'prs',
-              ),
+            json: async () => listPayload(listMatch[1]),
           };
         }
         if (url === '/api/projects') {
@@ -8974,12 +8626,9 @@ describe('ConsolePage auto-advance tab', () => {
     );
     const fetchMock = jest.fn(
       async (url: string, init?: { method?: string }) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -9051,12 +8700,9 @@ describe('ConsolePage auto-advance tab', () => {
       JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
     );
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -9117,12 +8763,9 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/todo-by-human?k=token');
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         const base = listPayload(tab);
         return {
           ok: true,
@@ -9184,19 +8827,12 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
 
   it('does not show Delete Story in the danger zone when the selected item has no story label', async () => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -9226,12 +8862,9 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
 
   it('advances to the next pending item instead of returning to the list after Delete Story', async () => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         const base = listPayload(tab);
         return {
           ok: true,
@@ -9339,12 +8972,9 @@ describe('ConsolePage task creation action queue', () => {
 
   const installFetchWithBlockingCreate = (): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -9380,12 +9010,9 @@ describe('ConsolePage task creation action queue', () => {
 
   const installFetchWithFailingCreate = (): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -9589,12 +9216,9 @@ describe('ConsolePage task creation action queue', () => {
     jest.useFakeTimers();
     try {
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -9684,12 +9308,9 @@ describe('ConsolePage task creation action queue', () => {
     jest.useFakeTimers();
     try {
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -9784,12 +9405,9 @@ describe('ConsolePage task creation action queue', () => {
   it('opens IssueCreateModalDialog with title and story pre-filled when Edit is clicked after story task creation failure', async () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -9949,14 +9567,9 @@ describe('ConsolePage task creation action queue', () => {
       const requestBodies: Array<{ actionId?: string }> = [];
       const fetchMock = jest.fn(
         async (url: string, options?: { body?: string }) => {
-          const listMatch =
-            url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-            url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
           if (listMatch !== null) {
-            const tab =
-              listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs';
+            const tab = listMatch[1];
             return {
               ok: true,
               status: 200,
@@ -10070,12 +9683,9 @@ describe('ConsolePage task creation action queue', () => {
     try {
       const issueUrl = 'https://github.com/example/repo/issues/77';
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -10241,12 +9851,9 @@ describe('ConsolePage task creation action queue', () => {
       .mockImplementation(() => undefined);
     try {
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -10431,12 +10038,9 @@ describe('ConsolePage task creation action queue', () => {
     responses: CreateScenarioResponses,
   ): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -10826,14 +10430,9 @@ describe('ConsolePage task creation action queue', () => {
     try {
       const fetchMock = jest.fn(
         async (url: string, options?: { body?: string }) => {
-          const listMatch =
-            url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-            url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
           if (listMatch !== null) {
-            const tab =
-              listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs';
+            const tab = listMatch[1];
             return {
               ok: true,
               status: 200,
@@ -11013,12 +10612,9 @@ describe('ConsolePage story selection auto-reset', () => {
       let currentStoryOptionId = 'st1';
       let currentStoryName = 'TDPM Console port';
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           if (tab === 'stories') {
             return {
               ok: true,
@@ -11112,12 +10708,9 @@ describe('ConsolePage story selection auto-reset', () => {
     jest.useFakeTimers();
     try {
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           return {
             ok: true,
             status: 200,
@@ -11241,12 +10834,9 @@ describe('ConsolePage workflow issue creation', () => {
     } | null = null,
   ) => {
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -11932,12 +11522,9 @@ describe('ConsolePage workflow issue creation', () => {
     );
     let todoCallCount = 0;
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'todo-by-human') {
           todoCallCount += 1;
           return {
@@ -12542,12 +12129,9 @@ describe('ConsolePage task-creation failure toast after navigating away before t
     createIssueOk = false,
   ): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/([^/]+)\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const pjcodeFromUrl =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const pjcodeFromUrl = listMatch[1];
         const tab = listMatch[2];
         return {
           ok: true,
@@ -13105,12 +12689,9 @@ describe('ConsolePage stale cache snapshot tab lock', () => {
     });
 
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'todo-by-human') {
           throw new Error('Network unavailable');
         }
@@ -13191,12 +12772,9 @@ describe('ConsolePage selected item story color threading', () => {
       ],
     };
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'todo-by-human') {
           return {
             ok: true,
@@ -13271,19 +12849,12 @@ describe('ConsolePage offline action queue', () => {
       if (init?.method === 'POST') {
         return respondToPost(url, init);
       }
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
-          json: async () =>
-            listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+          json: async () => listPayload(listMatch[1]),
         };
       }
       if (url === '/api/projects') {
@@ -14628,19 +14199,12 @@ describe('ConsolePage comment elapsed-time label live update', () => {
       window.history.replaceState({}, '', '/projects/acme/prs?k=token');
       const commentCreatedAt = new Date(Date.now() - 10 * 1000).toISOString();
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return {
             ok: true,
             status: 200,
-            json: async () =>
-              listPayload(
-                listMatch[1] ??
-                  window.location.pathname.split('/').pop() ??
-                  'prs',
-              ),
+            json: async () => listPayload(listMatch[1]),
           };
         }
         if (url === '/api/projects') {
@@ -14773,12 +14337,9 @@ describe('ConsolePage operation bar status buttons', () => {
     activeTabPayload: object,
   ): void => {
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const requestedTab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const requestedTab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -15140,16 +14701,9 @@ describe('ConsolePage Set Depended Issue submission and Undo return to the submi
 
   const installScenarioFetch = (scenario: ScenarioState): void => {
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tasks =
-          scenario.tabTasks[
-            (listMatch[1] ??
-              window.location.pathname.split('/').pop() ??
-              'prs') as ScenarioTabName
-          ] ?? [];
+        const tasks = scenario.tabTasks[listMatch[1] as ScenarioTabName] ?? [];
         return {
           ok: true,
           status: 200,
@@ -15255,12 +14809,9 @@ describe('ConsolePage story status filter', () => {
   const installStoriesFetch = (): void => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -15355,12 +14906,9 @@ describe('ConsolePage story status filter', () => {
     localStorage.setItem('console-story-selected-statuses', '["Done"]');
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           const makeStoryItem = (
             number: number,
@@ -15558,12 +15106,9 @@ describe('ConsolePage story status filter', () => {
         createdAt: '2026-06-18T00:00:00.000Z',
       });
       global.fetch = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
-          const tab =
-            listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+          const tab = listMatch[1];
           if (tab === 'stories') {
             return {
               ok: true,
@@ -16289,12 +15834,9 @@ describe('ConsolePage story task row story pulldown', () => {
 
   const installStoriesFetch = (respondToTriage: TriageResponder): jest.Mock => {
     const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -16640,12 +16182,9 @@ describe('ConsolePage story task row story pulldown', () => {
     respondToTriage: TriageResponder,
   ): jest.Mock => {
     const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -17077,12 +16616,9 @@ describe('ConsolePage story move kept across a stories list reload', () => {
 
   const installReloadFetch = (): jest.Mock => {
     const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -17334,12 +16870,9 @@ describe('ConsolePage story status filter counts', () => {
   const installCountFixture = (path: string): void => {
     window.history.replaceState({}, '', `/projects/acme/${path}?k=token`);
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -17567,12 +17100,9 @@ describe('ConsolePage story status filter counts', () => {
 describe('ConsolePage hide triggered and hide empty switches', () => {
   const stubStoriesTabFetch = (): void => {
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         if (tab === 'stories') {
           return {
             ok: true,
@@ -17663,19 +17193,13 @@ describe('ConsolePage create-task idempotent retry', () => {
       window.history.replaceState({}, '', '/projects/acme/prs?k=token');
       let createAttempts = 0;
       const fetchMock = jest.fn(async (url: string) => {
-        const listMatch =
-          url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-          url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return {
             ok: true,
             status: 200,
             json: async () => ({
-              ...listPayload(
-                listMatch[1] ??
-                  window.location.pathname.split('/').pop() ??
-                  'prs',
-              ),
+              ...listPayload(listMatch[1]),
               defaultNameWithOwner: 'o/r',
             }),
           };
@@ -17777,12 +17301,9 @@ describe('ConsolePage create dialog draft per dialog instance', () => {
 
   const installFetch = (): jest.Mock => {
     const fetchMock = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
-        const tab =
-          listMatch[1] ?? window.location.pathname.split('/').pop() ?? 'prs';
+        const tab = listMatch[1];
         return {
           ok: true,
           status: 200,
@@ -17966,19 +17487,13 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+            ...listPayload(listMatch[1]),
             defaultNameWithOwner: 'o/r',
           }),
         };
@@ -18111,19 +17626,13 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
     localStorage.clear();
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     global.fetch = jest.fn(async (url: string) => {
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+            ...listPayload(listMatch[1]),
             defaultNameWithOwner: 'o/r',
           }),
         };
@@ -18268,19 +17777,13 @@ describe('ConsolePage offline bar data time', () => {
       if (server.isDown) {
         throw new TypeError('Failed to fetch');
       }
-      const listMatch =
-        url.match(/\/projects\/[^/]+\/lists(?:\?.*)?$/) ??
-        url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return {
           ok: true,
           status: 200,
           json: async () => ({
-            ...listPayload(
-              listMatch[1] ??
-                window.location.pathname.split('/').pop() ??
-                'prs',
-            ),
+            ...listPayload(listMatch[1]),
             generatedAt: server.generatedAt,
           }),
         };
@@ -18384,7 +17887,7 @@ describe('ConsolePage offline bar data time', () => {
     });
 
     const listReadsBefore = fetchMock.mock.calls.filter(([url]) =>
-      /\/projects\/[^/]+\/lists(?:\?.*)?$/.test(url),
+      /list\.json/.test(url),
     ).length;
     server.generatedAt = new Date(2026, 10, 29, 12, 47).toISOString();
     await act(async () => {
@@ -18392,9 +17895,7 @@ describe('ConsolePage offline bar data time', () => {
     });
     await waitFor(() => {
       expect(
-        fetchMock.mock.calls.filter(([url]) =>
-          /\/projects\/[^/]+\/lists(?:\?.*)?$/.test(url),
-        ).length,
+        fetchMock.mock.calls.filter(([url]) => /list\.json/.test(url)).length,
       ).toBeGreaterThan(listReadsBefore);
     });
 

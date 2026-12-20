@@ -20,7 +20,7 @@ jest.mock('../lib/attachmentBlobStore', () => ({
 
 const START_TIME = new Date('2026-06-19T12:00:00.000Z').getTime();
 const CREATED_AT = '2026-06-19T11:59:16.000Z';
-const LIST_PATH = '/projects/acme/lists';
+const LIST_PATH = '/projects/acme/todo-by-human/list.json';
 
 const listPayload = {
   pjcode: 'acme',
@@ -74,10 +74,7 @@ const installFetch = (): void => {
       return {
         ok: true,
         status: 200,
-        json: async () => ({
-          revision: 1,
-          tabs: { 'todo-by-human': listPayload.items },
-        }),
+        json: async () => listPayload,
       } as Response;
     }
     if (url === '/api/projects') {

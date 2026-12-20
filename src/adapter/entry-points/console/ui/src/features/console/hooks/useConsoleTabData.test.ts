@@ -9,26 +9,14 @@ import {
   useConsoleTabData,
 } from './useConsoleTabData';
 
-const makeTabPayload = (overrides: Record<string, unknown> = {}) => {
-  const payload = {
-    pjcode: 'acme',
-    generatedAt: '2026-06-19T00:00:00.000Z',
-    statusOptions: [{ id: 's1', name: 'Unread', color: 'ORANGE' }],
-    storyColors: {},
-    items: [],
-    ...overrides,
-  };
-  return {
-    ...payload,
-    revision: 1,
-    tabs: Object.fromEntries(
-      CONSOLE_TABS.map(({ name }) => [
-        name,
-        name === 'stories' ? payload : payload.items,
-      ]),
-    ),
-  };
-};
+const makeTabPayload = (overrides: Record<string, unknown> = {}) => ({
+  pjcode: 'acme',
+  generatedAt: '2026-06-19T00:00:00.000Z',
+  statusOptions: [{ id: 's1', name: 'Unread', color: 'ORANGE' }],
+  storyColors: {},
+  items: [],
+  ...overrides,
+});
 
 const installNetworkFetch = (
   perTabItems: (url: string) => unknown[] = () => [],
@@ -38,7 +26,7 @@ const installNetworkFetch = (
     status: 200,
     json: async () =>
       makeTabPayload({
-        items: url.includes('/projects/') ? perTabItems(url) : [],
+        items: url.includes('/prs/') ? perTabItems(url) : [],
       }),
   }));
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -89,7 +77,7 @@ describe('useConsoleTabData', () => {
 
   it('fetches every tab once at startup and parses snapshots', async () => {
     const fetchMock = installNetworkFetch((url) =>
-      url.includes('/projects/')
+      url.includes('/prs/')
         ? [{ number: 1, itemId: 'PVTI_1', projectItemId: 'PVTI_1' }]
         : [],
     );
@@ -98,158 +86,15 @@ describe('useConsoleTabData', () => {
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(CONSOLE_TABS.length);
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/projects/acme/lists'),
+      expect.stringContaining('/projects/acme/prs/list.json'),
       expect.objectContaining({ signal: expect.anything() }),
     );
     expect(result.current.snapshots.prs?.items.length).toBe(1);
     expect(result.current.snapshots.prs?.generatedAt).toBe(
       '2026-06-19T00:00:00.000Z',
     );
-  });
-
-  it('loads the list screen from the lists route and applies its scheduled delta', async () => {
-    jest.useFakeTimers();
-    try {
-      const initialStories = {
-        pjcode: 'acme',
-        stories: [{ id: 'story-1', title: 'Story one', items: [] }],
-        storyOrder: ['story-1'],
-      };
-      const initialResponse = {
-        revision: 41,
-        tabs: {
-          prs: [{ projectItemId: 'item-1', title: 'Initial item' }],
-          stories: initialStories,
-        },
-      };
-      const fetchMock = jest.fn(async (url: string) => {
-        if (url === '/projects/acme/lists') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => initialResponse,
-          };
-        }
-        if (url === '/projects/acme/lists?since=41') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              revision: 41,
-              changedRows: [],
-              removedRows: [],
-            }),
-          };
-        }
-        return { ok: false, status: 404, json: async () => ({}) };
-      });
-      global.fetch = fetchMock as unknown as typeof fetch;
-
-      const { result } = renderHook(() => useConsoleTabData('acme'));
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/projects/acme/lists',
-        expect.objectContaining({ signal: expect.anything() }),
-      );
-      expect(result.current.snapshots.prs?.items).toEqual([
-        expect.objectContaining({ projectItemId: 'item-1' }),
-      ]);
-      expect(result.current.snapshots.stories?.stories).toEqual(
-        initialStories.stories,
-      );
-
-      await act(async () => {
-        jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/projects/acme/lists?since=41',
-        expect.objectContaining({ signal: expect.anything() }),
-      );
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it('applies a one-row list delta without dropping other rows and stores the new revision', async () => {
-    jest.useFakeTimers();
-    try {
-      const fetchMock = jest.fn(async (url: string) => {
-        if (url === '/projects/acme/lists') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              revision: 1,
-              tabs: {
-                prs: [
-                  { projectItemId: 'item-1', title: 'Keep this item' },
-                  { projectItemId: 'item-2', title: 'Old title' },
-                ],
-              },
-            }),
-          };
-        }
-        if (url === '/projects/acme/lists?since=1') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              revision: 2,
-              changedRows: [
-                {
-                  tab: 'prs',
-                  itemId: 'item-2',
-                  rowRevision: 2,
-                  row: { projectItemId: 'item-2', title: 'New title' },
-                },
-              ],
-              removedRows: [],
-            }),
-          };
-        }
-        return { ok: false, status: 404, json: async () => ({}) };
-      });
-      global.fetch = fetchMock as unknown as typeof fetch;
-
-      const { result } = renderHook(() => useConsoleTabData('acme'));
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      await act(async () => {
-        jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-
-      expect(result.current.snapshots.prs?.items).toEqual([
-        { projectItemId: 'item-1', title: 'Keep this item' },
-        { projectItemId: 'item-2', title: 'New title' },
-      ]);
-      const database = await openConsoleSyncDatabase();
-      const storedRevision = await new Promise<number | undefined>(
-        (resolve, reject) => {
-          const request = database
-            .transaction('syncState')
-            .objectStore('syncState')
-            .get(['acme', 'lists']);
-          request.onsuccess = () => resolve(request.result?.revision);
-          request.onerror = () => reject(request.error);
-        },
-      );
-      database.close();
-      expect(storedRevision).toBe(2);
-    } finally {
-      jest.useRealTimers();
-    }
   });
 
   it('backfills project details after a successful list refresh', async () => {
@@ -329,7 +174,7 @@ describe('useConsoleTabData', () => {
       items: [{ number: 1, itemId: 'PR_1', projectItemId: 'PR_1' }],
     });
     global.fetch = jest.fn((url: string) => {
-      if (url.includes('/projects/')) {
+      if (url.includes('/prs/')) {
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -358,7 +203,7 @@ describe('useConsoleTabData', () => {
 
   it('marks only the tabs whose own request has finished as settled', async () => {
     global.fetch = jest.fn((url: string) => {
-      if (url.includes('/projects/')) {
+      if (url.includes('/prs/')) {
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -391,7 +236,7 @@ describe('useConsoleTabData', () => {
       value: {
         open: jest.fn(async () => ({
           match: jest.fn(async (url: string) => {
-            if (url.includes('/projects/')) {
+            if (url.includes('/prs/')) {
               return cacheEntry;
             }
             await otherTabsCacheGate;
@@ -404,7 +249,7 @@ describe('useConsoleTabData', () => {
       configurable: true,
     });
     global.fetch = jest.fn((url: string) => {
-      if (url.includes('/projects/')) {
+      if (url.includes('/prs/')) {
         return Promise.reject(new TypeError('Failed to fetch'));
       }
       return new Promise(() => undefined);
@@ -443,7 +288,7 @@ describe('useConsoleTabData', () => {
         generatedAt: '2026-06-19T00:00:00.000Z',
         statusOptions: [],
         storyColors: {},
-        items: url.includes('/projects/')
+        items: url.includes('/prs/')
           ? [
               { number: 1, itemId: 'PVTI_1', projectItemId: 'PVTI_1' },
               {
@@ -485,7 +330,7 @@ describe('useConsoleTabData', () => {
         statusOptions: [],
         storyColors: {},
         items:
-          url.includes('/projects/') && !closed
+          url.includes('/prs/') && !closed
             ? [{ number: 1, itemId: 'PVTI_1', projectItemId: 'PVTI_1' }]
             : [],
       }),
@@ -505,7 +350,7 @@ describe('useConsoleTabData', () => {
     await waitFor(() => {
       expect(result.current.snapshots.prs?.items.length).toBe(0);
     });
-    expect(fetchMock.mock.calls.length).toBe(2);
+    expect(fetchMock.mock.calls.length).toBe(CONSOLE_TABS.length * 2);
     jest.useRealTimers();
   });
 
@@ -574,10 +419,10 @@ describe('useConsoleTabData', () => {
         statusOptions: [],
         storyColors: {},
         items: [],
-        timerEndsAt: url.includes('/projects/')
+        timerEndsAt: url.includes('/prs/')
           ? '2026-08-30T10:30:00.000Z'
           : undefined,
-        timerTotalSeconds: url.includes('/projects/') ? 1800 : undefined,
+        timerTotalSeconds: url.includes('/prs/') ? 1800 : undefined,
       }),
     }));
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -611,7 +456,7 @@ describe('useConsoleTabData', () => {
         generatedAt: '2026-06-19T00:00:00.000Z',
         statusOptions: [],
         storyColors: {},
-        storyOrder: url.includes('/projects/') ? ['Alpha', 'Beta'] : [],
+        storyOrder: url.includes('/prs/') ? ['Alpha', 'Beta'] : [],
         items: [],
       }),
     }));
@@ -649,7 +494,7 @@ describe('useConsoleTabData', () => {
         statusOptions: [],
         storyColors: {},
         items: [],
-        agentOptions: url.includes('/projects/') ? agentOptions : [],
+        agentOptions: url.includes('/queued/') ? agentOptions : [],
       }),
     }));
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -676,30 +521,30 @@ describe('useConsoleTabData', () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     const snapshotBefore = result.current.snapshots.prs;
     fetchMock.mockClear();
-    fetchMock.mockImplementation(async (_url: string) => ({
+    fetchMock.mockImplementation(async (url: string) => ({
       ok: true,
       status: 200,
-      json: async () => ({
-        revision: 2,
-        generatedAt: '2026-07-01T00:00:00.000Z',
-        tabs: {
-          queued: [
-            {
-              number: 999,
-              itemId: 'NEW_ITEM',
-              projectItemId: 'NEW_ITEM',
-              relatedOpenPullRequestUrls: [],
-            },
-          ],
-        },
-      }),
+      json: async () =>
+        makeTabPayload({
+          generatedAt: '2026-07-01T00:00:00.000Z',
+          items: url.includes('/queued/')
+            ? [
+                {
+                  number: 999,
+                  itemId: 'NEW_ITEM',
+                  projectItemId: 'NEW_ITEM',
+                  relatedOpenPullRequestUrls: [],
+                },
+              ]
+            : [],
+        }),
     }));
     await act(async () => {
       await result.current.refreshSingleTab('queued');
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(
-      '/projects/acme/lists?since=1',
+      expect.stringContaining('/acme/queued/list.json'),
       expect.objectContaining({ signal: expect.anything() }),
     );
     expect(result.current.snapshots.queued?.items).toHaveLength(1);
@@ -719,10 +564,10 @@ describe('useConsoleTabData', () => {
       releaseAcmeQueued = resolve;
     });
     global.fetch = jest.fn(async (url: string) => {
-      if (holdAcmeQueued && url.startsWith('/projects/acme/lists')) {
+      if (holdAcmeQueued && url.endsWith('/acme/queued/list.json')) {
         return { ok: true, status: 200, json: () => acmeQueuedRefresh };
       }
-      const generatedAt = url.includes('/projects/beta/')
+      const generatedAt = url.includes('/beta/')
         ? BETA_GENERATED_AT
         : ACME_GENERATED_AT;
       return {
@@ -796,10 +641,10 @@ describe('useConsoleTabData', () => {
       releaseAcmeQueued = resolve;
     });
     global.fetch = jest.fn(async (url: string) => {
-      if (holdAcmeQueued && url.startsWith('/projects/acme/lists')) {
+      if (holdAcmeQueued && url.endsWith('/acme/queued/list.json')) {
         return { ok: true, status: 200, json: () => acmeQueuedRefresh };
       }
-      const generatedAt = url.includes('/projects/beta/')
+      const generatedAt = url.includes('/beta/')
         ? BETA_GENERATED_AT
         : ACME_GENERATED_AT;
       return {
@@ -872,7 +717,7 @@ describe('useConsoleTabData', () => {
         status: 200,
         json: async () => makeTabPayload({ generatedAt: url }),
       };
-      if (holdAcme && url.includes('/projects/acme/')) {
+      if (holdAcme && url.includes('/acme/')) {
         return new Promise((resolve) => {
           acmeReleases.push(() => resolve(response));
         });
@@ -910,7 +755,7 @@ describe('useConsoleTabData', () => {
 
   it('clears stale timer data from the previous project after switching when no cache exists for the new project', async () => {
     const fetchMock = jest.fn(async (url: string) => {
-      if (url.includes('/projects/acme/')) {
+      if (url.includes('/acme/')) {
         return {
           ok: true,
           status: 200,
@@ -1156,7 +1001,7 @@ describe('useConsoleTabData', () => {
 
   it('clears previous project snapshots in the same render when switching to an unvisited project', async () => {
     installNetworkFetch((url) =>
-      url.includes('/projects/')
+      url.includes('/acme/prs/')
         ? [{ number: 1, itemId: 'PVTI_1', projectItemId: 'PVTI_1' }]
         : [],
     );
@@ -1184,7 +1029,7 @@ describe('useConsoleTabData', () => {
 
   it('shows in-memory registry data synchronously when switching back to a previously-visited project without Cache API', async () => {
     installNetworkFetch((url) =>
-      url.includes('/projects/')
+      url.includes('/acme/prs/')
         ? [{ number: 2, itemId: 'PVTI_2', projectItemId: 'PVTI_2' }]
         : [],
     );
@@ -1284,7 +1129,7 @@ describe('useConsoleTabData network retry', () => {
         status: 200,
         json: async () =>
           makeTabPayload({
-            items: url.includes('/projects/')
+            items: url.includes('/prs/')
               ? [
                   {
                     number: 1,
@@ -1319,7 +1164,7 @@ describe('useConsoleTabData network retry', () => {
     const requestTimes: number[] = [];
     const startTime = Date.now();
     const fetchMock = jest.fn(async (url: string) => {
-      if (url.includes('/projects/')) {
+      if (url.includes('/prs/')) {
         requestTimes.push(Date.now() - startTime);
       }
       throw new TypeError('Failed to fetch');
@@ -1353,10 +1198,10 @@ describe('useConsoleTabData network retry', () => {
     const startTime = Date.now();
     let requestCount = 0;
     const fetchMock = jest.fn(async (url: string) => {
-      if (url.includes('/projects/')) {
+      if (url.includes('/prs/')) {
         requestTimes.push(Date.now() - startTime);
       }
-      const requestRound = Math.floor(requestCount / 1);
+      const requestRound = Math.floor(requestCount / CONSOLE_TABS.length);
       requestCount += 1;
       if (requestRound === 1 || requestRound === 2 || requestRound === 4) {
         throw new TypeError('Failed to fetch');
@@ -1403,7 +1248,7 @@ describe('useConsoleTabData network retry', () => {
       let attempts = 0;
       const fetchMock = jest.fn(async () => {
         attempts += 1;
-        if (attempts <= 1) {
+        if (attempts <= CONSOLE_TABS.length) {
           throw new TypeError('Failed to fetch');
         }
         return {
@@ -1416,12 +1261,12 @@ describe('useConsoleTabData network retry', () => {
 
       const { result } = renderHook(() => useConsoleTabData('acme'));
       await flushTabDataTimers(0);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(CONSOLE_TABS.length);
       expect(result.current.error).toBe('Failed to fetch');
 
       await dispatchEvent();
 
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(CONSOLE_TABS.length * 2);
       expect(result.current.error).toBeNull();
     },
   );
@@ -1461,7 +1306,7 @@ describe('useConsoleTabData network retry', () => {
         status: 200,
         json: async () =>
           makeTabPayload({
-            items: url.includes('/projects/')
+            items: url.includes('/prs/')
               ? retrySucceeded
                 ? [newItem]
                 : [oldItem]
@@ -1512,7 +1357,7 @@ describe('useConsoleTabData network retry', () => {
         status: 200,
         json: async () =>
           makeTabPayload({
-            items: url.includes('/projects/')
+            items: url.includes('/prs/')
               ? retrySucceeded
                 ? [newItem]
                 : [oldItem]
@@ -1552,7 +1397,7 @@ describe('useConsoleTabData network retry', () => {
         projectItemId: 'OLD_ITEM',
       };
       const fetchMock = jest.fn(async (url: string) => {
-        if (refreshStarted && url.includes('/projects/')) {
+        if (refreshStarted && url.includes(`/${networkTab}/`)) {
           throw new TypeError('Failed to fetch');
         }
         if (refreshStarted) {
@@ -1563,7 +1408,7 @@ describe('useConsoleTabData network retry', () => {
           status: 200,
           json: async () =>
             makeTabPayload({
-              items: url.includes('/projects/') ? [oldItem] : [],
+              items: url.includes(`/${networkTab}/`) ? [oldItem] : [],
             }),
         };
       });
@@ -1602,12 +1447,12 @@ describe('useConsoleTabData network retry', () => {
     let periodicRefreshStarted = false;
     let periodicFailures = 0;
     const fetchMock = jest.fn(async () => {
-      if (initialRequests < 1) {
+      if (initialRequests < CONSOLE_TABS.length) {
         initialRequests += 1;
         throw new TypeError('Failed to fetch');
       }
       if (periodicRefreshStarted) {
-        if (periodicFailures < 1) {
+        if (periodicFailures < CONSOLE_TABS.length) {
           periodicFailures += 1;
           throw new TypeError('Failed to fetch');
         }
@@ -1648,7 +1493,7 @@ describe('useConsoleTabData network retry', () => {
       await flushTabDataTimers(1000);
       const retryCallCount = fetchMock.mock.calls.length;
       const retriedItemId = result.current.snapshots.prs?.items[0].itemId;
-      expect(retryCallCount).toBe(callsBeforeRetry + 1);
+      expect(retryCallCount).toBe(callsBeforeRetry + CONSOLE_TABS.length);
       expect(retriedItemId).toBe('RETRIED_ITEM');
     } finally {
       await act(async () => {
@@ -1682,7 +1527,7 @@ describe('useConsoleTabData network retry', () => {
       if (!periodicRefreshStarted) {
         throw new Error('unexpected request before periodic refresh');
       }
-      if (url.includes('/projects/') && requestCount === 2) {
+      if (url.includes('/prs/') && requestCount === 2) {
         throw new TypeError('Failed to fetch');
       }
       return {
@@ -1720,7 +1565,7 @@ describe('useConsoleTabData network retry', () => {
       const retryCallCount = fetchMock.mock.calls.length;
       const retriedGeneratedAt =
         result.current.snapshots[failedTab]?.generatedAt;
-      expect(retryCallCount).toBe(callsBeforeRetry + 1);
+      expect(retryCallCount).toBe(callsBeforeRetry + CONSOLE_TABS.length);
       expect(retriedGeneratedAt).toBe(newPayload.generatedAt);
     } finally {
       await act(async () => {

@@ -47,25 +47,20 @@ describe('ConsolePage story description writes', () => {
       if (url === '/api/projects') {
         return response({ pjcodes: ['acme'] });
       }
-      if (url === '/projects/acme/lists') {
+      if (url.endsWith('/list.json')) {
         return response({
-          revision: 1,
-          tabs: {
-            stories: {
-              pjcode: 'acme',
-              generatedAt: '2026-06-19T00:00:00.000Z',
-              statusOptions: [],
-              agentOptions: [],
-              storyOptions: [{ id: 'st1', name: 'Story', color: 'BLUE' }],
-              storyColors: { Story: { color: 'BLUE' } },
-              stories: [story],
-              items: [],
-              defaultNameWithOwner: null,
-              storyOrder: ['st1'],
-              timerEndsAt: null,
-              timerTotalSeconds: null,
-            },
-          },
+          pjcode: 'acme',
+          generatedAt: '2026-06-19T00:00:00.000Z',
+          statusOptions: [],
+          agentOptions: [],
+          storyOptions: [{ id: 'st1', name: 'Story', color: 'BLUE' }],
+          storyColors: { Story: { color: 'BLUE' } },
+          stories: [story],
+          items: [],
+          defaultNameWithOwner: null,
+          storyOrder: ['st1'],
+          timerEndsAt: null,
+          timerTotalSeconds: null,
         });
       }
       return response({});
