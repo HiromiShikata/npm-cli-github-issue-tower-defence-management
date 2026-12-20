@@ -53,6 +53,9 @@ const outcomeFromResponse = (
   if (httpStatus >= 200 && httpStatus < 300 && body.queued === true) {
     return { kind: 'queued', queueEntryId: bodyString(body, 'queueEntryId') };
   }
+  if (httpStatus >= 200 && httpStatus < 300 && body.ok === false) {
+    return { kind: 'notCreated', reason: reasonFromBody(body) };
+  }
   if (httpStatus >= 200 && httpStatus < 300 && issueUrl) {
     return { kind: 'created', issueUrl };
   }

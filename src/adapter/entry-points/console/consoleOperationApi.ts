@@ -2483,7 +2483,11 @@ const handleCommentImpl = async (
     if (isQueuedRateLimitWriteError(error)) {
       return {
         statusCode: 200,
-        body: { ok: true, queued: true, queueEntryId: error.queueEntryId },
+        body: {
+          ok: false,
+          error: 'GitHub API rate limit exceeded',
+          rateLimitResetAt: null,
+        },
       };
     }
     console.error(
@@ -3268,7 +3272,11 @@ const handleCreateIssueImpl = async (
     assignee: string,
   ): Promise<
     | { kind: 'created'; url: string }
-    | { kind: 'queued'; queueEntryId: string }
+    | {
+        kind: 'rateLimited';
+        error: string;
+        rateLimitResetAt: string | null;
+      }
     | { kind: 'rejected'; error: string }
     | { kind: 'ambiguous'; error: string }
   > => {
@@ -3282,7 +3290,11 @@ const handleCreateIssueImpl = async (
         [],
       );
       if (isQueuedRateLimitWriteResult(issueNumber)) {
-        return { kind: 'queued', queueEntryId: issueNumber.queueEntryId };
+        return {
+          kind: 'rateLimited',
+          error: issueNumber.error ?? 'GitHub API rate limit exceeded',
+          rateLimitResetAt: issueNumber.rateLimitResetAt ?? null,
+        };
       }
       return {
         kind: 'created',
@@ -3307,7 +3319,10 @@ const handleCreateIssueImpl = async (
     recreated: boolean,
   ): Promise<
     | string
-    | { queueEntryId: string }
+    | {
+        error: string;
+        rateLimitResetAt: string | null;
+      }
     | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
   > => {
     const listing = await findCreatedIssueWithinWindow(assignee);
@@ -3326,9 +3341,7 @@ const handleCreateIssueImpl = async (
     recreatedThisRun = true;
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
-    if (retried.kind === 'queued') {
-      return { queueEntryId: retried.queueEntryId };
-    }
+    if (retried.kind === 'rateLimited') return retried;
     if (retried.kind === 'rejected') {
       persistCreationIntent(refreshedCreatedFrom, assignee, false);
       return { error: retried.error, issueCreated: false };
@@ -3379,9 +3392,9 @@ const handleCreateIssueImpl = async (
       if (intentError !== null) return { error: intentError };
       const created = await attemptCreate(authenticatedUser);
       if (created.kind === 'created') return created.url;
-      if (created.kind === 'queued') {
+      if (created.kind === 'rateLimited') {
         releaseCreationIntent();
-        return { queueEntryId: created.queueEntryId };
+        return created;
       }
       if (created.kind === 'rejected') {
         releaseCreationIntent();
@@ -3389,17 +3402,17 @@ const handleCreateIssueImpl = async (
       }
       return recoverUnconfirmedCreation(authenticatedUser, false);
     })());
-  if (typeof issueUrlResult !== 'string' && 'queueEntryId' in issueUrlResult) {
-    return {
-      statusCode: 200,
-      body: {
-        ok: true,
-        queued: true,
-        queueEntryId: issueUrlResult.queueEntryId,
-      },
-    };
-  }
   if (typeof issueUrlResult !== 'string') {
+    if ('rateLimitResetAt' in issueUrlResult) {
+      return {
+        statusCode: 200,
+        body: {
+          ok: false,
+          error: issueUrlResult.error,
+          rateLimitResetAt: issueUrlResult.rateLimitResetAt,
+        },
+      };
+    }
     if (
       actionId !== null &&
       issueUrlResult.issueCreated !== false &&
