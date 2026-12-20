@@ -1761,7 +1761,7 @@ describe('ServeInboundMessagesUseCase', () => {
   );
 
   it('does not triage duplicate or SENT messages', async () => {
-    const { deps, processMessages } = dependencies({
+    const { deps, processMessages, logs } = dependencies({
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest
