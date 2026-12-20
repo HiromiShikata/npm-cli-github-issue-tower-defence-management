@@ -21,6 +21,7 @@ export const createConsoleListScheduler = (input: {
   onState?: (state: ConsoleListSchedulerState) => void;
   requestTimeoutMs?: number;
   refreshOnEvents?: boolean;
+  enablePeriodicRefresh?: boolean;
 }) => {
   let pjcode = input.pjcode;
   let activeController: AbortController | null = null;
@@ -124,7 +125,9 @@ export const createConsoleListScheduler = (input: {
       window.addEventListener('online', onlineHandler);
       document.addEventListener('visibilitychange', visibilityHandler);
     }
-    timer = setInterval(() => void run(), 60000);
+    if (input.enablePeriodicRefresh !== false) {
+      timer = setInterval(() => void run(), 60000);
+    }
   };
   const switchProject = (next: string): void => {
     if (next === pjcode) return;

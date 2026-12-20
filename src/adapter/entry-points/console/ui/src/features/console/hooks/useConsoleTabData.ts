@@ -600,6 +600,7 @@ const fetchSingleSnapshot = (
 export const forgetInFlightConsoleListRequests = (): void => {
   singleSnapshotInFlight.clear();
   projectRefreshInFlight.clear();
+  consoleListRevisionByProject.clear();
 };
 
 const acquireListRequestSlot = (
@@ -947,9 +948,18 @@ export const useConsoleTabData = (
           if (!result.snapshot.fromCache) setLastRefreshedAt(Date.now());
           const current =
             snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
-          const next = { ...current, [tabName]: result.snapshot };
+          const nextSnapshot = isSameJsonValue(
+            current[tabName],
+            result.snapshot,
+          )
+            ? current[tabName]
+            : result.snapshot;
+          const next =
+            nextSnapshot === current[tabName]
+              ? current
+              : { ...current, [tabName]: nextSnapshot };
           snapshotRegistry.current.set(pjcode, next);
-          if (!cancelled) {
+          if (!cancelled && next !== current) {
             setVisible({ pjcode, snapshots: next });
             setSettledTabs(emptySettledTabs(true));
             setIsLoading(false);
@@ -966,16 +976,6 @@ export const useConsoleTabData = (
           return { revision: storedListRevision ?? 0, tabs: {} };
         storedListRevision ??=
           consoleListRevisionByProject.get(projectCode) ?? null;
-        if (storedListRevision === null) {
-          try {
-            await refreshTabsFromPeriodicSync(
-              CONSOLE_TABS.map((tab) => tab.name),
-            );
-            return { revision: 0, tabs: {} };
-          } finally {
-            releaseListRequestSlot();
-          }
-        }
         const suffix =
           storedListRevision === null ? '' : `?since=${storedListRevision}`;
         try {
@@ -1017,7 +1017,16 @@ export const useConsoleTabData = (
           )
             throw new Error('Invalid console list response');
           storedListRevision = payload.revision;
-          if (payload.reset === true || payload.resetRequired === true) {
+          if (
+            payload.reset === true ||
+            payload.resetRequired === true ||
+            (storedListRevision === null && isRecord(payload.tabs)) ||
+            (payload.reset === undefined &&
+              payload.resetRequired === undefined &&
+              payload.changedTabs === undefined &&
+              payload.changedRows === undefined &&
+              !isRecord(payload.tabs))
+          ) {
             await refreshTabsFromPeriodicSync(
               CONSOLE_TABS.map((tab) => tab.name),
             );
@@ -1108,11 +1117,17 @@ export const useConsoleTabData = (
         }).finally(() => database.close());
       },
       refreshOnEvents: false,
+      enablePeriodicRefresh: false,
     });
     scheduler.start();
+    const timer = setInterval(() => {
+      if (cancelled) return;
+      void scheduler.refresh();
+    }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
 
     return () => {
       cancelled = true;
+      clearInterval(timer);
       scheduler.stop();
       retrying.stop();
     };

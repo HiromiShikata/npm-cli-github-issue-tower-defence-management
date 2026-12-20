@@ -99,9 +99,9 @@ export const startLoadWithNetworkRetry = <T>(
       return;
     }
     networkFailed = true;
-    clearRetryTimer();
-    retryDelayMs = NETWORK_RETRY_INITIAL_DELAY_MS;
-    scheduleRetry();
+    if (retryTimer === undefined) {
+      scheduleRetry();
+    }
   };
   return { stop, reload: () => load(false), retryAfterFailure };
 };
