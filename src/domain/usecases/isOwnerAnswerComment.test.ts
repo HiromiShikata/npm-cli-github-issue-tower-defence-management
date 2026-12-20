@@ -49,8 +49,7 @@ describe('isOwnerAnswerComment', () => {
       name: 'rejects an agent report',
       comment: {
         author: trustedAuthor,
-        content:
-          'From: :robot: developer (example-model)\n\n```json\n{}\n```',
+        content: 'From: :robot: developer (example-model)\n\n```json\n{}\n```',
       },
       expected: false,
     },
