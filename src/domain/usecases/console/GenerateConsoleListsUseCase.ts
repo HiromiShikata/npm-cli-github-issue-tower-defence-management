@@ -122,6 +122,7 @@ export type GenerateConsoleListsInput = {
   now: Date;
   defaultTaskNameWithOwner?: string | null;
   visibleAssigneeLogins?: string[] | null;
+  relatedOpenPullRequestUrlsByIssueUrl?: Record<string, readonly string[]>;
 };
 
 const UNKNOWN_STORY_SORT_INDEX = 999999;
@@ -139,6 +140,7 @@ export class GenerateConsoleListsUseCase {
       now,
       defaultTaskNameWithOwner,
       visibleAssigneeLogins,
+      relatedOpenPullRequestUrlsByIssueUrl: warmedRelatedOpenPullRequestUrls,
     } = input;
     const issues = this.restrictToVisibleAssignees(
       allIssues,
@@ -176,6 +178,17 @@ export class GenerateConsoleListsUseCase {
 
     const relatedOpenPullRequestUrlsByIssueUrl =
       this.buildRelatedOpenPullRequestUrlsByIssueUrl(issues);
+    for (const [issueUrl, relatedPullRequestUrls] of Object.entries(
+      warmedRelatedOpenPullRequestUrls ?? {},
+    )) {
+      const existing = relatedOpenPullRequestUrlsByIssueUrl.get(issueUrl) ?? [];
+      for (const relatedPullRequestUrl of relatedPullRequestUrls) {
+        if (!existing.includes(relatedPullRequestUrl)) {
+          existing.push(relatedPullRequestUrl);
+        }
+      }
+      relatedOpenPullRequestUrlsByIssueUrl.set(issueUrl, existing);
+    }
 
     const actionableIssues = issues.filter((issue) =>
       this.isActionable(issue, assigneeLogin),

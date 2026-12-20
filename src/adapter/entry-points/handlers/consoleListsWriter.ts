@@ -45,6 +45,7 @@ export type ConsoleListsWriterParams = {
       commentsComplete?: boolean;
     }
   >;
+  relatedOpenPullRequestUrlsByIssueUrl?: Record<string, readonly string[]>;
 };
 
 const readPreviousPullRequestInfo = (
@@ -91,6 +92,8 @@ const readPreviousSync = (
     return { revision: null, details: [] };
   }
 };
+
+export { readPreviousSync };
 
 const readSidecarRevision = (syncPath: string): number | null => {
   try {
@@ -259,6 +262,8 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     urlOfStoryView: params.urlOfStoryView ?? null,
     now: new Date(nowMs),
     defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
+    relatedOpenPullRequestUrlsByIssueUrl:
+      params.relatedOpenPullRequestUrlsByIssueUrl,
   });
 
   for (const tab of CONSOLE_LIST_TAB_NAMES) {

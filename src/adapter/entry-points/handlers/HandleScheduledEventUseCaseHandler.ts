@@ -1,4 +1,5 @@
 import YAML from 'yaml';
+import path from 'path';
 import type { ProjectRepositoryScope } from '../../../domain/services/projectRepositoryScope';
 import fs from 'fs';
 import os from 'os';
@@ -76,6 +77,8 @@ import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositori
 import { resolveCacheDirectory } from './OauthTokenSelectHandler';
 import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
 import { warmConsolePullRequestInfo } from './warmConsolePullRequestInfo';
+import { readPreviousSync } from './consoleListsWriter';
+import { warmConsoleRelatedOpenPullRequests } from './warmConsoleRelatedOpenPullRequests';
 export { warmConsoleIssueComments } from './warmConsoleIssueComments';
 import { warmConsoleIssueComments } from './warmConsoleIssueComments';
 import {
@@ -721,6 +724,30 @@ export class HandleScheduledEventUseCaseHandler {
       project: Project,
       issues: Issue[],
     ): Promise<void> => {
+      const consoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
+      const syncPath =
+        consoleDataOutputDir === null
+          ? ''
+          : path.join(consoleDataOutputDir, input.projectName, 'sync.json');
+      const previousSync = readPreviousSync(syncPath);
+      const previousRelatedPullRequestRecords = Object.fromEntries(
+        previousSync.details.map((detail) => [
+          detail.url,
+          {
+            body: detail.body,
+            relatedOpenPullRequestUrls: detail.relatedOpenPullRequestUrls ?? [],
+          },
+        ]),
+      );
+      const relatedOpenPullRequestUrlsByIssueUrl =
+        await warmConsoleRelatedOpenPullRequests(
+          issues,
+          issueRepository,
+          previousRelatedPullRequestRecords,
+        );
+      const relatedPullRequestItems = [
+        ...new Set(Object.values(relatedOpenPullRequestUrlsByIssueUrl).flat()),
+      ].map((url) => ({ url, isPr: true, isClosed: false }));
       try {
         const issuesFetchedAt = issueRepository.getLastIssuesFetchedAt(
           project.id,
@@ -733,7 +760,7 @@ export class HandleScheduledEventUseCaseHandler {
         const consoleListsSettings =
           readConsoleListsProjectSettings(configFilePath);
         writeConsoleLists({
-          consoleDataOutputDir: mergedInput.consoleDataOutputDir ?? null,
+          consoleDataOutputDir,
           pjcode: input.projectName,
           assigneeLogin: consoleListsSettings.manager,
           project,
@@ -746,12 +773,13 @@ export class HandleScheduledEventUseCaseHandler {
           urlOfStoryView: consoleListsSettings.urlOfStoryView,
           defaultTaskNameWithOwner:
             consoleListsSettings.defaultTaskNameWithOwner,
+          relatedOpenPullRequestUrlsByIssueUrl,
           commentsByUrl: await warmConsoleIssueComments(
             issues,
             issueRepository,
           ),
           pullRequestInfoByUrl: await warmConsolePullRequestInfo(
-            issues,
+            [...issues, ...relatedPullRequestItems],
             issueRepository,
           ),
         });
