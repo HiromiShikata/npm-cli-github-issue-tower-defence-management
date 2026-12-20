@@ -1,3 +1,10 @@
+## [2.271.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.0...v2.271.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **dmarc:** find DMARC aggregate attachments in the top-level payload ([#4156](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4156)) ([ea0ed40](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ea0ed400820ab7b484ca24db567704d682c1fb07))
+
 # [2.271.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.4...v2.271.0) (2026-12-20)
 
 
