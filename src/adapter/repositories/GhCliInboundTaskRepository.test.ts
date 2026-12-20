@@ -439,7 +439,7 @@ describe('GhCliInboundTaskRepository', () => {
       if (commentsPath !== undefined) {
         return {
           stdout: JSON.stringify(
-            commentsByIssueNumber[commentsPath.split('/')[3]] ?? [],
+            commentsByIssueNumber[commentsPath.split('/')[4]] ?? [],
           ),
           stderr: '',
           exitCode: 0,
@@ -548,7 +548,7 @@ describe('GhCliInboundTaskRepository', () => {
       );
       return {
         stdout: JSON.stringify(
-          commentsOfIssue[commentsPath?.split('/')[3] ?? ''] ?? [],
+          commentsOfIssue[commentsPath?.split('/')[4] ?? ''] ?? [],
         ),
         stderr: '',
         exitCode: 0,
@@ -617,7 +617,7 @@ describe('GhCliInboundTaskRepository', () => {
       );
       return {
         stdout: JSON.stringify(
-          commentsByIssueNumber[commentsPath?.split('/')[3] ?? ''] ?? [],
+          commentsByIssueNumber[commentsPath?.split('/')[4] ?? ''] ?? [],
         ),
         stderr: '',
         exitCode: 0,
