@@ -446,19 +446,23 @@ export class ProcessInboundMessagesUseCase {
           continue;
         }
         const commentedIssueUrls = new Set(commentedIssueUrlsOf(body));
-        await this.markRetryMarkers([
-          `inbound-body-done:${messageKey}`,
-          ...[...commentedIssueUrls].map(
-            (issueUrl) => `inbound-body-commented:${messageKey}:${issueUrl}`,
-          ),
-        ]);
         const sentRecordResult = await this.postSentRecordComments(
           message,
           sentRecordTasksByMessageKey.get(messageKey) ?? [],
           commentedIssueUrls,
         );
         if (sentRecordResult.rateLimited) {
-          outcomes.push({ messageKey, ...body }, ...sentRecordResult.outcomes, {
+          await this.markSentRecordFailureMarkers(
+            messageKey,
+            commentedIssueUrls,
+            sentRecordResult.succeededIssueUrls,
+          );
+          const bodyOutcomes =
+            sentRecordResult.outcomes.length === 0 &&
+            (sentRecordTasksByMessageKey.get(messageKey)?.length ?? 0) > 1
+              ? []
+              : [{ messageKey, ...body }];
+          outcomes.push(...bodyOutcomes, ...sentRecordResult.outcomes, {
             messageKey,
             outcome: 'searchRateLimited',
             reason: sentRecordResult.reason,
@@ -468,6 +472,11 @@ export class ProcessInboundMessagesUseCase {
         }
         outcomes.push({ messageKey, ...body }, ...sentRecordResult.outcomes);
         if (sentRecordResult.failures.length > 0) {
+          await this.markSentRecordFailureMarkers(
+            messageKey,
+            commentedIssueUrls,
+            sentRecordResult.succeededIssueUrls,
+          );
           outcomes.push({
             messageKey,
             outcome: 'failed',
@@ -555,10 +564,12 @@ export class ProcessInboundMessagesUseCase {
     reason: string;
     resetAtEpochSeconds: number | null;
     outcomes: InboundMessageOutcome[];
+    succeededIssueUrls: string[];
   }> {
     const messageKey = inboundMessageKeyOf(message);
     const failures: string[] = [];
     const outcomes: InboundMessageOutcome[] = [];
+    const succeededIssueUrls: string[] = [];
     for (const task of tasks) {
       if (bodyCommentedIssueUrls.has(task.issueUrl)) continue;
       if (
@@ -578,9 +589,7 @@ export class ProcessInboundMessagesUseCase {
           task.issueUrl,
           inboundTaskCommentBodyOf(message),
         );
-        await this.markRetryMarkers([
-          `inbound-sent-record:${messageKey}:${task.issueUrl}`,
-        ]);
+        succeededIssueUrls.push(task.issueUrl);
         outcomes.push({
           messageKey,
           outcome: 'threadMatchedWoken',
@@ -595,6 +604,7 @@ export class ProcessInboundMessagesUseCase {
             reason: error.message,
             resetAtEpochSeconds: error.resetAtEpochSeconds,
             outcomes,
+            succeededIssueUrls,
           };
         failures.push(errorReasonOf(error));
       }
@@ -605,7 +615,24 @@ export class ProcessInboundMessagesUseCase {
       reason: '',
       resetAtEpochSeconds: null,
       outcomes,
+      succeededIssueUrls,
     };
+  }
+
+  private async markSentRecordFailureMarkers(
+    messageKey: string,
+    bodyCommentedIssueUrls: ReadonlySet<string>,
+    succeededSentRecordIssueUrls: readonly string[],
+  ): Promise<void> {
+    await this.markRetryMarkers([
+      `inbound-body-done:${messageKey}`,
+      ...[...bodyCommentedIssueUrls].map(
+        (issueUrl) => `inbound-body-commented:${messageKey}:${issueUrl}`,
+      ),
+      ...succeededSentRecordIssueUrls.map(
+        (issueUrl) => `inbound-sent-record:${messageKey}:${issueUrl}`,
+      ),
+    ]);
   }
 
   private async isRetryMarkerProcessed(key: string): Promise<boolean> {
