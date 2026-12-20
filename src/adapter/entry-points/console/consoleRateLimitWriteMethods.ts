@@ -12,8 +12,15 @@ export const CONSOLE_RATE_LIMIT_WRITE_METHODS: readonly string[] = [
   'createCommentByUrl',
 ] as const;
 
-export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] =
-  [] as const;
+export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [
+  'updateStory',
+  'updateNextActionDate',
+  'updateNextActionHour',
+  'setIssueAgentField',
+  'setDependedIssueUrl',
+  'replaceDependedIssueUrlField',
+  'clearProjectField',
+] as const;
 
 export const CONSOLE_NEVER_QUEUED_WRITE_METHODS: readonly string[] = [
   'approvePullRequest',

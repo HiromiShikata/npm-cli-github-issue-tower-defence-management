@@ -1092,9 +1092,12 @@ const addChoreLabel = async (
   if (issue.labels.includes(CHORE_LABEL_NAME)) {
     return null;
   }
-  await runWithOwnerSeen({ labels: issue.labels }, () =>
+  const updateResult = await runWithOwnerSeen({ labels: issue.labels }, () =>
     issueRepository.updateLabels(issue, [...issue.labels, CHORE_LABEL_NAME]),
   );
+  if (isQueuedRateLimitWriteResult(updateResult)) {
+    return { statusCode: 200, body: updateResult };
+  }
   return null;
 };
 
@@ -4634,10 +4637,12 @@ export const handleIssueRename = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  await runWithOwnerSeen({ title: issue.title }, () =>
+  const updateResult = await runWithOwnerSeen({ title: issue.title }, () =>
     issueRepository.updateIssueTitle(issue, newTitle),
   );
-  return ok();
+  return isQueuedRateLimitWriteResult(updateResult)
+    ? { statusCode: 200, body: updateResult }
+    : ok();
 };
 
 export const handleIssueBodyUpdate = async (
@@ -4669,10 +4674,12 @@ export const handleIssueBodyUpdate = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  await runWithOwnerSeen({ body: issue.body }, () =>
+  const updateResult = await runWithOwnerSeen({ body: issue.body }, () =>
     issueRepository.updateIssueBody(issue, newBody),
   );
-  return ok();
+  return isQueuedRateLimitWriteResult(updateResult)
+    ? { statusCode: 200, body: updateResult }
+    : ok();
 };
 
 export const handleIssueCommentBodyUpdate = async (

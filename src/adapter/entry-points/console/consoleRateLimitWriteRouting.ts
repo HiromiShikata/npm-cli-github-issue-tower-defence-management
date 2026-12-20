@@ -72,6 +72,12 @@ type LiveIssueFields = {
   body?: string | null;
   labels?: string[] | null;
   state?: string | null;
+  story?: string | null;
+  nextActionDate?: string | null;
+  nextActionHour?: number | null;
+  agentOptionId?: string | null;
+  dependedIssueUrls?: string[] | null;
+  projectField?: string | number | string[] | null;
 };
 
 export type ReplayField = keyof OwnerSeenIssueFields;
@@ -84,6 +90,33 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   removeLabel: 'labels',
   closeIssueByUrl: 'state',
   reopenIssueByUrl: 'state',
+  updateStory: 'story',
+  updateNextActionDate: 'nextActionDate',
+  updateNextActionHour: 'nextActionHour',
+  setIssueAgentField: 'agentOptionId',
+  setDependedIssueUrl: 'dependedIssueUrls',
+  replaceDependedIssueUrlField: 'dependedIssueUrls',
+  clearProjectField: 'projectField',
+};
+
+const projectReplayFieldByName: Readonly<Record<string, ReplayField>> = {
+  story: 'story',
+  nextActionDate: 'nextActionDate',
+  nextActionHour: 'nextActionHour',
+  agentOptionId: 'agentOptionId',
+  dependedIssueUrls: 'dependedIssueUrls',
+  projectField: 'projectField',
+};
+
+export const replayFieldOfQueuedWrite = (
+  item: RateLimitQueuedWrite,
+): ReplayField | undefined => {
+  if (item.method !== 'clearProjectField')
+    return replayFieldOfMethod[item.method];
+  const seenField = Object.keys(item.ownerSeen ?? {})
+    .map((field) => projectReplayFieldByName[field])
+    .find((field) => field !== undefined);
+  return seenField ?? 'projectField';
 };
 
 const caseInsensitiveFields: ReadonlySet<ReplayField> = new Set([
@@ -106,8 +139,8 @@ const sameLabelSet = (
 
 const sameFieldValue = (
   field: ReplayField,
-  seen: string | string[] | null,
-  live: string | string[] | null,
+  seen: string | number | string[] | null,
+  live: string | number | string[] | null,
 ): boolean => {
   if (seen === null || live === null) return seen === live;
   if (Array.isArray(seen) || Array.isArray(live)) {
@@ -115,7 +148,11 @@ const sameFieldValue = (
       Array.isArray(seen) && Array.isArray(live) && sameLabelSet(seen, live)
     );
   }
-  if (caseInsensitiveFields.has(field)) {
+  if (
+    caseInsensitiveFields.has(field) &&
+    typeof seen === 'string' &&
+    typeof live === 'string'
+  ) {
     return seen.toLowerCase() === live.toLowerCase();
   }
   return seen === live;
@@ -136,7 +173,7 @@ export const createLiveIssueReplayGuard =
     log: (line: string) => void;
   }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
-    const field = replayFieldOfMethod[item.method];
+    const field = replayFieldOfQueuedWrite(item);
     if (field === undefined) return true;
     const operationSeenState =
       field === 'state'
@@ -148,12 +185,22 @@ export const createLiveIssueReplayGuard =
       field === 'state' && item.ownerSeen?.state === undefined
         ? operationSeenState
         : item.ownerSeen?.[field];
-    if (seenValue === undefined) return true;
+    const projectField =
+      field === 'projectField' && item.ownerSeen !== undefined
+        ? Object.keys(item.ownerSeen)
+            .map((key) => projectReplayFieldByName[key])
+            .find((value) => value !== undefined)
+        : undefined;
+    const effectiveField = projectField ?? field;
+    const effectiveSeenValue =
+      projectField === undefined ? seenValue : item.ownerSeen?.[projectField];
+    if (effectiveSeenValue === undefined) return true;
     const live = await params.readLiveIssue(item.tokenKey, item);
-    const liveValue = live === null ? null : (live[field] ?? null);
-    if (sameFieldValue(field, seenValue, liveValue)) return true;
+    const liveValue = live === null ? null : (live[effectiveField] ?? null);
+    if (sameFieldValue(effectiveField, effectiveSeenValue, liveValue))
+      return true;
     params.log(
-      `[console-write-queue] id=${item.id} method=${item.method} issue=${item.tokenKey} field=${field} before=${describeValue(seenValue)} live=${describeValue(liveValue)} skipped because changed`,
+      `[console-write-queue] id=${item.id} method=${item.method} issue=${item.tokenKey} field=${effectiveField} before=${describeValue(effectiveSeenValue)} live=${describeValue(liveValue)} skipped because changed`,
     );
     if (params.resolveTarget === undefined) {
       throw new Error('changed-item comment target unavailable');
@@ -170,7 +217,7 @@ export const createLiveIssueReplayGuard =
         : JSON.stringify(item.args);
     await createCommentByUrl(
       item.tokenKey,
-      `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. Before (value the owner saw): ${describeValue(seenValue)}; intended: ${intended}; live value now: ${describeValue(liveValue)}; owner's action time: ${item.enqueuedAt}.`,
+      `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. Before (value the owner saw): ${describeValue(effectiveSeenValue)}; intended: ${intended}; live value now: ${describeValue(liveValue)}; owner's action time: ${item.enqueuedAt}.`,
     );
     return false;
   };

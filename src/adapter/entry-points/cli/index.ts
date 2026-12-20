@@ -1609,7 +1609,10 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   ): IssueRepository =>
     wrapWithRateLimitWriteQueue({
       target: rawResolveIssueRepository(issueOrPullRequestUrl),
-      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      methodNames: [
+        ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
+        ...CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      ],
       tokenKey: issueOrPullRequestUrl,
       queue: rateLimitWriteQueue,
       now: () => new Date(),
@@ -1661,7 +1664,10 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resolveRepositoryTarget: (owner, repo) =>
       buildIssueRepositoryForToken(resolveGithubTokenByRepository(owner, repo)),
     projectMethodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
-    repositoryMethodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+    repositoryMethodNames: [
+      ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      ...CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+    ],
   });
 
   const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
@@ -1781,6 +1787,38 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
                   body: boardIssue.body,
                   labels: boardIssue.labels,
                   state: boardIssue.state,
+                };
+          }
+          if (CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS.includes(item.method)) {
+            const projectArgumentIndex =
+              item.method === 'updateNextActionDate' ||
+              item.method === 'setIssueAgentField' ||
+              item.method === 'setDependedIssueUrl'
+                ? 1
+                : 0;
+            const project = item.args[projectArgumentIndex];
+            if (!isProjectArgument(project)) {
+              throw new Error(
+                `queued ${item.method} write has no project to check`,
+              );
+            }
+            const boardIssue = await repository.get(tokenKey, project);
+            return boardIssue === null
+              ? null
+              : {
+                  status: boardIssue.status,
+                  title: boardIssue.title,
+                  body: boardIssue.body,
+                  labels: boardIssue.labels,
+                  state: boardIssue.state,
+                  story: boardIssue.story,
+                  nextActionDate:
+                    boardIssue.nextActionDate === null
+                      ? null
+                      : boardIssue.nextActionDate.toISOString().slice(0, 10),
+                  nextActionHour: boardIssue.nextActionHour,
+                  agentOptionId: boardIssue.agentOptionId ?? null,
+                  dependedIssueUrls: boardIssue.dependedIssueUrls,
                 };
           }
           const issue = await repository.getIssueByUrl(tokenKey, {

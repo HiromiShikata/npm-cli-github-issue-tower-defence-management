@@ -21,6 +21,12 @@ export type OwnerSeenIssueFields = {
   body?: string | null;
   labels?: string[] | null;
   state?: string | null;
+  story?: string | null;
+  nextActionDate?: string | null;
+  nextActionHour?: number | null;
+  agentOptionId?: string | null;
+  dependedIssueUrls?: string[] | null;
+  projectField?: string | number | string[] | null;
 };
 
 export type RateLimitQueuedWrite = {
@@ -81,6 +87,103 @@ const NEVER_QUEUED_WRITE_METHODS = new Set([
   'updateBranch',
   'deleteAllCommentsByUrl',
 ]);
+const PROJECT_REPLAY_METHODS = new Set([
+  'updateStory',
+  'updateNextActionDate',
+  'updateNextActionHour',
+  'setIssueAgentField',
+  'setDependedIssueUrl',
+  'replaceDependedIssueUrlField',
+  'clearProjectField',
+]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const stringOrNull = (value: unknown): string | null =>
+  typeof value === 'string' ? value : null;
+
+const numberOrNull = (value: unknown): number | null =>
+  typeof value === 'number' ? value : null;
+
+const stringArrayOrNull = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.every((entry) => typeof entry === 'string')
+    ? value
+    : null;
+
+const issueArgumentAt = (
+  method: string,
+  args: unknown[],
+): Record<string, unknown> | null => {
+  const index =
+    method === 'updateStory' || method === 'updateNextActionHour'
+      ? 1
+      : method === 'replaceDependedIssueUrlField'
+        ? 1
+        : method === 'clearProjectField'
+          ? 2
+          : -1;
+  const issue = index >= 0 ? args[index] : null;
+  return isRecord(issue) ? issue : null;
+};
+
+const projectOwnerSeenOf = (
+  method: string,
+  args: unknown[],
+): OwnerSeenIssueFields => {
+  const issue = issueArgumentAt(method, args);
+  if (method === 'updateStory') return { story: stringOrNull(issue?.story) };
+  if (method === 'updateNextActionHour') {
+    return { nextActionHour: numberOrNull(issue?.nextActionHour) };
+  }
+  if (method === 'replaceDependedIssueUrlField') {
+    return { dependedIssueUrls: stringArrayOrNull(issue?.dependedIssueUrls) };
+  }
+  if (method === 'clearProjectField') {
+    const project = args[0];
+    const fieldId = args[1];
+    if (
+      typeof project === 'object' &&
+      project !== null &&
+      typeof fieldId === 'string'
+    ) {
+      const fields: Record<string, unknown> = isRecord(project) ? project : {};
+      const fieldWithId = (field: unknown): Record<string, unknown> | null =>
+        isRecord(field) && typeof field.fieldId === 'string' ? field : null;
+      if (fieldWithId(fields.nextActionDate)?.fieldId === fieldId) {
+        const date = issue?.nextActionDate;
+        return {
+          nextActionDate:
+            date instanceof Date ? date.toISOString().slice(0, 10) : null,
+        };
+      }
+      if (fieldWithId(fields.nextActionHour)?.fieldId === fieldId) {
+        return {
+          nextActionHour: numberOrNull(issue?.nextActionHour),
+        };
+      }
+      if (fieldWithId(fields.agent)?.fieldId === fieldId) {
+        return {
+          agentOptionId: stringOrNull(issue?.agentOptionId),
+        };
+      }
+      if (
+        fieldWithId(fields.dependedIssueUrlSeparatedByComma)?.fieldId ===
+        fieldId
+      ) {
+        return {
+          dependedIssueUrls: stringArrayOrNull(issue?.dependedIssueUrls),
+        };
+      }
+      if (fieldWithId(fields.story)?.fieldId === fieldId) {
+        return { story: stringOrNull(issue?.story) };
+      }
+    }
+    return { projectField: null };
+  }
+  if (method === 'setIssueAgentField') return { agentOptionId: null };
+  return { dependedIssueUrls: null };
+};
 
 const withLegacyOwnerSeen = (
   item: RateLimitQueuedWrite,
@@ -284,17 +387,28 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             expectedStatusName = readCurrentExpectedStatusName();
           }
           const contextOwnerSeen = readCurrentOwnerSeen();
-          const ownerSeen: OwnerSeenIssueFields | undefined =
+          const projectOwnerSeen = PROJECT_REPLAY_METHODS.has(property)
+            ? projectOwnerSeenOf(property, args)
+            : undefined;
+          let ownerSeen: OwnerSeenIssueFields | undefined =
             expectedStatusName === undefined
-              ? (contextOwnerSeen ?? undefined)
-              : { ...contextOwnerSeen, status: expectedStatusName };
+              ? (contextOwnerSeen ?? projectOwnerSeen)
+              : {
+                  ...contextOwnerSeen,
+                  ...projectOwnerSeen,
+                  status: expectedStatusName,
+                };
           const guardedField = replayFieldOfMethod[property];
           if (
             guardedField !== undefined &&
             guardedField !== 'state' &&
             ownerSeen?.[guardedField] === undefined
           ) {
-            throw error;
+            if (PROJECT_REPLAY_METHODS.has(property)) {
+              ownerSeen = { ...ownerSeen, [guardedField]: null };
+            } else {
+              throw error;
+            }
           }
           const item: RateLimitQueuedWrite = {
             id: randomUUID(),

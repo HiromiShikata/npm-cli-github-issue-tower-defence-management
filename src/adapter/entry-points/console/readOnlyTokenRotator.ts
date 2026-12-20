@@ -187,7 +187,11 @@ export const createReadOnlyTokenRotatingIssueRepository = (
     removeIssueFromProjectCache: (projectId: Project['id'], issue: Issue) =>
       writeRepository.removeIssueFromProjectCache(projectId, issue),
     getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
-      writeRepository.getIssueByUrl(url, options),
+      rotate(url, (r) =>
+        options === undefined
+          ? r.getIssueByUrl(url)
+          : r.getIssueByUrl(url, options),
+      ),
     getIssueBodyByUrl: (url: string) =>
       rotate(url, (r) => r.getIssueBodyByUrl(url)),
     searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
