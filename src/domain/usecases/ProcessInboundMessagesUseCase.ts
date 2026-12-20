@@ -485,6 +485,16 @@ export class ProcessInboundMessagesUseCase {
       return;
     }
     if (unjudgedMessageIds.length > 0) {
+      const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
+        (messageId) =>
+          aiItems.some(
+            (item) =>
+              item.message.messageId === messageId &&
+              deferredProcessedMessageKeys.has(
+                inboundMessageKeyOf(item.message),
+              ),
+          ),
+      );
       const unjudgedItems: InboundTriageBatchItem[] = [];
       for (const item of aiItems) {
         if (
@@ -510,6 +520,15 @@ export class ProcessInboundMessagesUseCase {
         }
         unjudgedMessageIds = [];
       } else {
+        for (const messageId of deferredUnjudgedMessageIds) {
+          const item = aiItems.find(
+            (candidate) => candidate.message.messageId === messageId,
+          );
+          if (item !== undefined)
+            deferredProcessedMessageKeys.delete(
+              inboundMessageKeyOf(item.message),
+            );
+        }
         try {
           const retryRun = await this.dependencies.triageRepository.runTriage({
             model: input.triageModel,
@@ -528,7 +547,12 @@ export class ProcessInboundMessagesUseCase {
             unjudgedItems,
           );
           judgements = [...judgements, ...retryResult.judgements];
-          unjudgedMessageIds = retryResult.unjudgedMessageIds;
+          unjudgedMessageIds = [
+            ...new Set([
+              ...retryResult.unjudgedMessageIds,
+              ...deferredUnjudgedMessageIds,
+            ]),
+          ];
         } catch (error) {
           const reason = errorReasonOf(error);
           for (const item of unjudgedItems) {

@@ -49,9 +49,9 @@ const isPermanentChatSpaceLookupError = (
 ): error is InboundChatSpaceLookupError =>
   error instanceof Error &&
   'retryable' in error &&
-  error.retryable === false &&
   'status' in error &&
-  (typeof error.status === 'number' || error.status === null);
+  (typeof error.status === 'number' || error.status === null) &&
+  (error.retryable === false || error.status === 401 || error.status === 403);
 
 export class RunInboundInterimReplyTimerUseCase {
   constructor(
