@@ -1049,6 +1049,16 @@ describe('postConsoleComment', () => {
       rateLimitResetAt: null,
     });
   });
+
+  it('keeps the main-branch response text when the server queues the comment', async () => {
+    mockFetchOnce({ ok: true, queued: true });
+    const result = await postConsoleComment(request);
+    expect(result).toEqual({
+      posted: false,
+      error: 'comment was not returned',
+      rateLimitResetAt: null,
+    });
+  });
 });
 
 describe('fetchProjectList', () => {

@@ -352,6 +352,54 @@ describe('createFileRateLimitWriteQueue', () => {
 });
 
 describe('resendQueuedRateLimitWrites', () => {
+  it.each([
+    {
+      method: 'createNewIssue' as const,
+      args: ['acme', 'portal', 'Task', 'Body'],
+    },
+    {
+      method: 'createComment' as const,
+      args: ['issue-1', 'Body'],
+    },
+  ])(
+    'does not create the same $method twice when removal fails after acceptance',
+    async ({ method, args }) => {
+      const item = queuedWrite({ id: 'create-once', method, args });
+      const stored = [item];
+      const create = jest.fn<Promise<void>, unknown[]>().mockResolvedValue();
+      let removeAttempts = 0;
+      const queue: RateLimitWriteQueue = {
+        append: (queuedItem) => stored.push(queuedItem),
+        list: () => [...stored],
+        update: (updatedItem) => {
+          const index = stored.findIndex(({ id }) => id === updatedItem.id);
+          if (index >= 0) stored[index] = updatedItem;
+        },
+        remove: (id) => {
+          removeAttempts += 1;
+          if (removeAttempts === 1) throw new Error('simulated process stop');
+          const index = stored.findIndex((queuedItem) => queuedItem.id === id);
+          if (index >= 0) stored.splice(index, 1);
+        },
+        deadLetter: (id) => {
+          const index = stored.findIndex((queuedItem) => queuedItem.id === id);
+          if (index >= 0) stored.splice(index, 1);
+        },
+      };
+      const params = {
+        queue,
+        resolveTarget: () => ({ [method]: create }),
+        now: () => NOW,
+        log: () => undefined,
+      };
+
+      await resendQueuedRateLimitWrites(params);
+      await resendQueuedRateLimitWrites(params);
+
+      expect(create).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('waits at the first future reset and does not send later entries', async () => {
     const queue = inMemoryQueue([
       queuedWrite({ id: 'first', rateLimitResetAt: RESET_AT }),

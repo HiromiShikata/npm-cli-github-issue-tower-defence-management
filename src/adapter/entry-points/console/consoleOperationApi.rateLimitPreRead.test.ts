@@ -314,6 +314,31 @@ describe('console write pre-reads use the App read-token path', () => {
           pjcode: 'acme',
         }),
     },
+    {
+      name: 'labels',
+      methodName: 'updateLabels' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleReview(contextFor(repository), {
+          action: 'unnecessary',
+          pjcode: 'acme',
+          nameWithOwner: 'acme/portal',
+          prUrl: issueUrl,
+          issueUrl,
+          projectItemId: issue.itemId,
+        }),
+    },
+    {
+      name: 'project field',
+      methodName: 'setIssueAgentField' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleTriage(contextWithProject(repository, projectWithAgent), {
+          action: 'set_agent',
+          issueUrl,
+          projectItemId: issue.itemId,
+          agentOptionId: 'agent-1',
+          pjcode: 'acme',
+        }),
+    },
   ])(
     'queues the $name write when every pre-read token is rate limited',
     async ({ methodName, run }) => {
@@ -325,6 +350,12 @@ describe('console write pre-reads use the App read-token path', () => {
       repository[methodName].mockRejectedValue(
         new GitHubRateLimitError('owner token is rate limited'),
       );
+      repository.getProjectItemById.mockResolvedValue({
+        projectId: project.id,
+        itemId: issue.itemId,
+        url: issueUrl,
+        isPr: true,
+      });
       repository.getProjectItemById.mockResolvedValue({
         projectId: project.id,
         itemId: issue.itemId,
@@ -374,6 +405,31 @@ describe('console writes with both pre-read repositories rate limited', () => {
         handleIssueBodyUpdate(contextFor(repository), {
           issueUrl,
           body: 'New body',
+        }),
+    },
+    {
+      name: 'labels',
+      methodName: 'updateLabels' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleReview(contextFor(repository), {
+          action: 'unnecessary',
+          pjcode: 'acme',
+          nameWithOwner: 'acme/portal',
+          prUrl: issueUrl,
+          issueUrl,
+          projectItemId: issue.itemId,
+        }),
+    },
+    {
+      name: 'project field',
+      methodName: 'setIssueAgentField' as const,
+      run: (repository: WritePreReadIssueRepository) =>
+        handleTriage(contextWithProject(repository, projectWithAgent), {
+          action: 'set_agent',
+          issueUrl,
+          projectItemId: issue.itemId,
+          agentOptionId: 'agent-1',
+          pjcode: 'acme',
         }),
     },
   ])(

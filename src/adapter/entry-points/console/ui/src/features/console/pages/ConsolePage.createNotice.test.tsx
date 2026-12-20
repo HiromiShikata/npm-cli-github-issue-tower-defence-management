@@ -101,6 +101,17 @@ describe('createIssueWithAttachments notices and delivery', () => {
     return notices;
   };
 
+  it('keeps the main-branch response text when task creation is queued', async () => {
+    jest.spyOn(consoleApi, 'postConsoleCreateIssue').mockResolvedValue({
+      httpStatus: 200,
+      body: { ok: true, queued: true },
+    });
+
+    await expect(run([])).rejects.toThrow(
+      'The task creation could not be confirmed; it may already exist on the board.',
+    );
+  });
+
   it('reports a transient upload failure as retried automatically with the full message logged', async () => {
     failureByFileName.set('limited.png', new Error(RATE_LIMIT_REASON));
 
