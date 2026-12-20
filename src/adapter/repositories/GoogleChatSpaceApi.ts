@@ -11,7 +11,10 @@ type ChatSpacesClient = {
 export class GoogleChatSpaceApi implements InboundChatSpaceRepository {
   private readonly directMessageByName = new Map<string, boolean>();
 
-  constructor(private readonly client: ChatSpacesClient, _auth?: unknown) {}
+  constructor(
+    private readonly client: ChatSpacesClient,
+    _auth?: unknown,
+  ) {}
 
   async isDirectMessageSpace(spaceName: string): Promise<boolean> {
     const memoized = this.directMessageByName.get(spaceName);

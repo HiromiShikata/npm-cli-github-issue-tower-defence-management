@@ -229,17 +229,13 @@ export const runInboundInterimReplyTimer = async (
   const config = readInboundOperationsConfig(options.configFilePath);
   const { operations } = projectOf(config, options.projectCode);
   const stateDirectoryPath = config.operations.stateDirectoryPath;
-  const chatSpaceRepository = lazyChatSpaceRepositoryOf(
-    options.configFilePath,
-  );
+  const chatSpaceRepository = lazyChatSpaceRepositoryOf(options.configFilePath);
   return new RunInboundInterimReplyTimerUseCase({
     interimReplyStateRepository: new NodeFileInboundInterimReplyStateRepository(
       path.join(stateDirectoryPath, 'interim-reply-pending.json'),
     ),
     threadAnswerRepository: threadAnswerRepositoryOf(stateDirectoryPath),
-    ...(chatSpaceRepository === undefined
-      ? {}
-      : { chatSpaceRepository }),
+    ...(chatSpaceRepository === undefined ? {} : { chatSpaceRepository }),
     issueStatusRepository:
       deps.issueStatusRepository ??
       issueStatusRepositoryOf(operations.projectUrl),
