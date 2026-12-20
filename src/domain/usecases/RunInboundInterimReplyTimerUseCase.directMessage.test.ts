@@ -133,6 +133,7 @@ const runDueTimer = async (args: {
     issueStatusRepository,
     taskRepository: { commentOnTask },
     dueCommentTemplate,
+    chatSpaceRepository: { isDirectMessageSpace: async () => false },
   });
   return useCase.execute({ nowIso: dueAtIso, dryRun: false });
 };

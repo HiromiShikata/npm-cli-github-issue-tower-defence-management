@@ -126,4 +126,35 @@ describe('chatMessageEventToInboundMessage', () => {
     expect(result?.senderDisplayName).toBe('山田 太郎');
     expect(result?.senderAddress).toBe('users/3');
   });
+
+  it.each([
+    {
+      name: 'sets chatSpaceName for a SPACE payload space',
+      space: { name: 'spaces/S1', spaceType: 'SPACE' },
+      expected: 'spaces/S1',
+    },
+    {
+      name: 'sets chatSpaceName for a GROUP_CHAT payload space',
+      space: { name: 'spaces/G1', spaceType: 'GROUP_CHAT' },
+      expected: 'spaces/G1',
+    },
+  ])('$name', ({ space, expected }) => {
+    const result = chatMessageEventToInboundMessage(
+      {
+        ceType: 'google.workspace.chat.message.v1.created',
+        data: {
+          message: {
+            name: 'spaces/s/messages/m5',
+            thread: { name: 'spaces/s/threads/t5' },
+            sender: { name: 'users/3' },
+            createTime: '2026-12-13T00:00:00Z',
+            text: 'hello',
+            space,
+          },
+        },
+      },
+      'users/1',
+    );
+    expect(result).toMatchObject({ chatSpaceName: expected });
+  });
 });

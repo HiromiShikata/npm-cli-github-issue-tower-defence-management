@@ -1,6 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import YAML from 'yaml';
+import { google } from 'googleapis';
+import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
+import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
+import { userOAuthClient } from './googleUserOAuthClient';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -159,6 +164,36 @@ export const inboundGithubRepositories = () => {
   return { issueRepository, projectRepository };
 };
 
+const chatSpaceRepositoryOf = (
+  configFilePath: string,
+): InboundChatSpaceRepository | undefined => {
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  if (!isRecord(document) || !isRecord(document.inboundMessageIngest))
+    return undefined;
+  const serve = document.inboundMessageIngest.serve;
+  if (serve === undefined) return undefined;
+  const auth = userOAuthClient(
+    parseInboundServeConfig(serve).chat.userOAuthCredentialsFilePath,
+  );
+  return new GoogleChatSpaceApi(google.chat({ version: 'v1', auth }), auth);
+};
+
+const lazyChatSpaceRepositoryOf = (
+  configFilePath: string,
+): InboundChatSpaceRepository => {
+  let loaded: InboundChatSpaceRepository | undefined;
+  return {
+    isDirectMessageSpace: async (spaceName: string): Promise<boolean> => {
+      loaded ??= chatSpaceRepositoryOf(configFilePath);
+      if (loaded === undefined)
+        throw new Error(
+          `chat space repository is not configured: the inboundMessageIngest serve section is absent, so ${spaceName} cannot be classified`,
+        );
+      return loaded.isDirectMessageSpace(spaceName);
+    },
+  };
+};
+
 export const runInboundInterimReplyTimer = async (
   options: {
     configFilePath: string;
@@ -179,6 +214,7 @@ export const runInboundInterimReplyTimer = async (
       path.join(stateDirectoryPath, 'interim-reply-pending.json'),
     ),
     threadAnswerRepository: threadAnswerRepositoryOf(stateDirectoryPath),
+    chatSpaceRepository: lazyChatSpaceRepositoryOf(options.configFilePath),
     issueStatusRepository:
       deps.issueStatusRepository ??
       issueStatusRepositoryOf(operations.projectUrl),
