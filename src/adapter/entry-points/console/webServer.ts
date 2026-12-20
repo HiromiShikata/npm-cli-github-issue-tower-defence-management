@@ -58,6 +58,8 @@ import {
   CONSOLE_LIST_TAB_NAMES,
   parseConsoleDataRoute,
   buildConsoleSyncResponse,
+  createConsoleSyncRevisionStore,
+  type ConsoleSyncRevisionStore,
 } from './consoleDataDelivery';
 import {
   createDuplicateSweeper,
@@ -581,6 +583,7 @@ export type WebServerOptions = {
   previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
+  consoleSyncRevisionStore?: ConsoleSyncRevisionStore;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleActionStoreDir?: string | null;
   createdIssueListingDelaysMs?: readonly number[];
@@ -2189,6 +2192,13 @@ const handleTokenedRequest = async (
           const sinceValue = searchParams.get('since');
           const since =
             isList && sinceValue !== null ? Number(sinceValue) : null;
+          const limitValue = Number(searchParams.get('limit') ?? 100);
+          if (!isList && (!Number.isInteger(limitValue) || limitValue <= 0)) {
+            sendJson(response, 400, {
+              error: 'limit must be a positive integer',
+            });
+            return;
+          }
           const projectCode = segments[1];
           if (projectCode === undefined) {
             sendJson(response, 404, { error: 'Project code is required' });
@@ -2198,9 +2208,10 @@ const handleTokenedRequest = async (
             options.consoleDataOutputDir,
             projectCode,
             since,
-            Number(searchParams.get('limit') ?? 100),
+            limitValue,
             searchParams.get('cursor'),
             isList ? 'lists' : 'details',
+            options.consoleSyncRevisionStore,
           );
           sendConsoleSyncResponse(
             request,
@@ -2209,8 +2220,9 @@ const handleTokenedRequest = async (
             result.oversized ? { 'X-Console-Oversized': '1' } : {},
           );
         } catch (error) {
+          console.error('Console sync request failed', error);
           sendJson(response, 500, {
-            error: error instanceof Error ? error.message : String(error),
+            error: 'Console sync source is unavailable',
           });
         }
         return;
@@ -2639,6 +2651,7 @@ const createRequestHandler =
   };
 
 export const createWebServer = (options: WebServerOptions): http.Server => {
+  options.consoleSyncRevisionStore ??= createConsoleSyncRevisionStore();
   options.imageByteCache ??= createImageByteCache({
     maxTotalBytes: 64 * 1024 * 1024,
     maxEntryBytes: 20 * 1024 * 1024,

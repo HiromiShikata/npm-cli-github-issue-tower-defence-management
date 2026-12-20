@@ -79,6 +79,7 @@ export type ConsoleDataResponse = {
 };
 
 type ConsoleSyncRevision = {
+  revision: number;
   fingerprint: string;
   snapshot: Record<string, unknown[]>;
   details: Array<{
@@ -88,7 +89,46 @@ type ConsoleSyncRevision = {
     detail: object;
   }>;
 };
-const syncRevisions = new Map<string, ConsoleSyncRevision[]>();
+type ConsoleSyncChange = {
+  revision: number;
+  changedRows: Array<{
+    tab: string;
+    itemId: string;
+    rowRevision: number;
+    row: unknown;
+  }>;
+  removedRows: Array<{ tab: string; itemId: string }>;
+};
+
+export type ConsoleSyncRevisionStore = {
+  nextRevision: () => number;
+  get: (pjcode: string) => {
+    current: ConsoleSyncRevision | null;
+    changes: ConsoleSyncChange[];
+  };
+  set: (
+    pjcode: string,
+    value: { current: ConsoleSyncRevision; changes: ConsoleSyncChange[] },
+  ) => void;
+};
+
+export const createConsoleSyncRevisionStore = (
+  seedRevision = Date.now(),
+): ConsoleSyncRevisionStore => {
+  let revision = seedRevision;
+  const entries = new Map<
+    string,
+    { current: ConsoleSyncRevision | null; changes: ConsoleSyncChange[] }
+  >();
+  return {
+    nextRevision: () => {
+      revision += 1;
+      return revision;
+    },
+    get: (pjcode) => entries.get(pjcode) ?? { current: null, changes: [] },
+    set: (pjcode, value) => entries.set(pjcode, value),
+  };
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -143,7 +183,8 @@ const loadSyncSource = (
     if (!fs.existsSync(detailDirectory)) continue;
     for (const name of fs.readdirSync(detailDirectory).sort()) {
       if (!name.endsWith('.json')) continue;
-      const value = readRequiredJson(path.join(detailDirectory, name));
+      const detailPath = path.join(detailDirectory, name);
+      const value = readRequiredJson(detailPath);
       if (!isRecord(value)) throw new Error(`Malformed detail source: ${name}`);
       const detail = value;
       const projectItemId =
@@ -152,8 +193,8 @@ const loadSyncSource = (
           : name.slice(0, -5);
       details.push({
         projectItemId,
-        revision: 1,
-        updatedAt: new Date(0).toISOString(),
+        revision: 0,
+        updatedAt: fs.statSync(detailPath).mtime.toISOString(),
         detail,
       });
     }
@@ -168,55 +209,75 @@ export const buildConsoleSyncResponse = (
   limit: number,
   cursor: string | null,
   kind: 'lists' | 'details' = 'details',
+  revisionStore: ConsoleSyncRevisionStore = createConsoleSyncRevisionStore(),
 ): { response: ConsoleDataResponse; oversized: boolean } => {
   const source = loadSyncSource(directory, pjcode);
   const fingerprint = JSON.stringify(source);
-  const history = syncRevisions.get(pjcode) ?? [];
-  let current = history.at(-1);
+  const entry = revisionStore.get(pjcode);
+  let current = entry.current;
+  let changes = entry.changes;
   if (current?.fingerprint !== fingerprint) {
-    const revision =
-      (history.at(-1)?.details[0]?.revision ?? history.length) + 1;
-    source.details = source.details.map((detail) => ({ ...detail, revision }));
-    current = {
-      fingerprint,
-      snapshot: source.snapshot,
-      details: source.details,
-    };
-    history.push(current);
-    syncRevisions.set(pjcode, history.slice(-200));
-  }
-  const revision = history.indexOf(current) + 1;
-  if (since !== null && kind === 'lists') {
-    if (since <= 0 || since > revision || since < revision - history.length + 1)
-      return {
-        response: okJson({ revision, resetRequired: true }),
-        oversized: false,
-      };
-    const previous = history[since - 1];
-    const changedRows: Array<{
-      tab: string;
-      itemId: string;
-      rowRevision: number;
-      row: unknown;
-    }> = [];
-    const removedRows: Array<{ tab: string; itemId: string }> = [];
-    for (const [tab, rows] of Object.entries(current.snapshot)) {
-      const oldRows = previous?.snapshot[tab] ?? [];
+    const revision = revisionStore.nextRevision();
+    const previousDetails = new Map(
+      (current?.details ?? []).map((detail) => [detail.projectItemId, detail]),
+    );
+    source.details = source.details.map((detail) => {
+      const previous = previousDetails.get(detail.projectItemId);
+      return previous !== undefined
+        ? {
+            ...detail,
+            revision: previous.revision,
+            updatedAt: previous.updatedAt,
+          }
+        : { ...detail, revision };
+    });
+    const oldSnapshot = current?.snapshot ?? {};
+    const changedRows: ConsoleSyncChange['changedRows'] = [];
+    const removedRows: ConsoleSyncChange['removedRows'] = [];
+    for (const [tab, rows] of Object.entries(source.snapshot)) {
+      const oldRows = oldSnapshot[tab] ?? [];
       const oldById = new Map(oldRows.map((row) => [rowId(row), row]));
       for (const row of rows) {
         const id = rowId(row);
         if (
           id !== null &&
           JSON.stringify(oldById.get(id)) !== JSON.stringify(row)
-        )
+        ) {
           changedRows.push({ tab, itemId: id, rowRevision: revision, row });
+        }
       }
       for (const old of oldRows) {
         const id = rowId(old);
-        if (id !== null && !rows.some((row) => rowId(row) === id))
+        if (id !== null && !rows.some((row) => rowId(row) === id)) {
           removedRows.push({ tab, itemId: id });
+        }
       }
     }
+    current = {
+      revision,
+      fingerprint,
+      snapshot: source.snapshot,
+      details: source.details,
+    };
+    changes = [...changes, { revision, changedRows, removedRows }].slice(-200);
+    revisionStore.set(pjcode, { current, changes });
+  }
+  if (current === null)
+    throw new Error('Console sync source could not be loaded');
+  const revision = current.revision;
+  if (since !== null && kind === 'lists') {
+    const earliestRevision = changes[0]?.revision ?? revision;
+    if (since <= 0 || since > revision || since < earliestRevision - 1)
+      return {
+        response: okJson({ revision, resetRequired: true }),
+        oversized: false,
+      };
+    const changedRows = changes
+      .filter((change) => change.revision > since)
+      .flatMap((change) => change.changedRows);
+    const removedRows = changes
+      .filter((change) => change.revision > since)
+      .flatMap((change) => change.removedRows);
     return {
       response: okJson({
         revision,
@@ -240,6 +301,12 @@ export const buildConsoleSyncResponse = (
     cursor === null
       ? -1
       : availableDetails.findIndex((detail) => detail.projectItemId === cursor);
+  if (cursor !== null && cursorIndex === -1) {
+    return {
+      response: okJson({ revision, resetRequired: true }),
+      oversized: false,
+    };
+  }
   const start = cursorIndex + 1;
   const selected: typeof current.details = [];
   let oversized = false;
