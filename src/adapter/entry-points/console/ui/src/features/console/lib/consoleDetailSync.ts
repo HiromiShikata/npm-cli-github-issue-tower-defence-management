@@ -24,7 +24,10 @@ export const backfillConsoleDetails = async (input: {
     signal?: AbortSignal;
   }) => Promise<ConsoleDetailPage>;
   saveDetails?: (details: ConsoleDetailPage['details']) => Promise<void>;
-  saveSyncState: (state: { cursor: string | null }) => Promise<void>;
+  saveSyncState: (state: {
+    cursor: string | null;
+    revision?: number;
+  }) => Promise<void>;
   signal?: AbortSignal;
   pageCap?: number;
 }): Promise<{ nextCursor: string | null }> => {
@@ -66,7 +69,7 @@ export const backfillConsoleDetails = async (input: {
     if (page.resetRequired) return { nextCursor: null };
     await saveDetails(page.details);
     cursor = page.nextCursor;
-    await input.saveSyncState({ cursor });
+    await input.saveSyncState({ cursor, revision: page.revision });
     if (cursor === null || cursor === previousCursor)
       return { nextCursor: cursor };
   }

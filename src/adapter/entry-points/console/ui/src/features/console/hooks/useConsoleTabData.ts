@@ -4,6 +4,10 @@ import {
   fetchResponseOrNetworkError,
   runWithNetworkTimeout,
 } from '../lib/consoleApi';
+import {
+  backfillConsoleDetails,
+  type ConsoleDetailPage,
+} from '../lib/consoleDetailSync';
 import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
@@ -441,8 +445,90 @@ export const fetchConsoleProjectCreateOptions = async (
 };
 
 const projectRefreshInFlight = new Map<string, Promise<void>>();
+const projectDetailsBackfillInFlight = new Map<string, Promise<void>>();
 
 const singleSnapshotInFlight = new Map<string, Promise<SingleSnapshotResult>>();
+
+const backfillProjectDetails = (pjcode: string): Promise<void> => {
+  const existing = projectDetailsBackfillInFlight.get(pjcode);
+  if (existing !== undefined) return existing;
+  const started = (async (): Promise<void> => {
+    const controller = new AbortController();
+    const database = await openConsoleSyncDatabase();
+    let sinceRevision = 0;
+    let cursor: string | null = null;
+    try {
+      const state = await new Promise<{
+        revision?: number;
+        cursor?: string | null;
+      } | null>((resolve, reject) => {
+        const request = database
+          .transaction('syncState')
+          .objectStore('syncState')
+          .get([pjcode, 'details']);
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+      });
+      sinceRevision =
+        state !== null && typeof state.revision === 'number'
+          ? state.revision
+          : 0;
+      if (state === null) return;
+      cursor = state?.cursor ?? null;
+    } finally {
+      database.close();
+    }
+    await backfillConsoleDetails({
+      pjcode,
+      sinceRevision,
+      limit: 100,
+      loadSyncState: async () => ({ cursor }),
+      fetchPage: async (request) => {
+        const parameters = new URLSearchParams({
+          since: String(request.sinceRevision),
+          limit: String(request.limit),
+        });
+        if (request.cursor !== null) parameters.set('cursor', request.cursor);
+        const response = await fetch(
+          `/projects/${encodeURIComponent(request.pjcode)}/details?${parameters.toString()}`,
+          { signal: request.signal },
+        );
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return (await response.json()) as ConsoleDetailPage;
+      },
+      saveSyncState: async (nextState) => {
+        const nextDatabase = await openConsoleSyncDatabase();
+        try {
+          await new Promise<void>((resolve, reject) => {
+            const transaction = nextDatabase.transaction(
+              'syncState',
+              'readwrite',
+            );
+            transaction.objectStore('syncState').put({
+              pjcode,
+              stream: 'details',
+              revision: sinceRevision,
+              cursor: nextState.cursor,
+            });
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => reject(transaction.error);
+          });
+        } finally {
+          nextDatabase.close();
+        }
+      },
+      signal: controller.signal,
+    });
+  })()
+    .catch((error: unknown) => {
+      console.error('Failed to backfill console details', error);
+    })
+    .finally(() => {
+      projectDetailsBackfillInFlight.delete(pjcode);
+    });
+  projectDetailsBackfillInFlight.set(pjcode, started);
+  return started;
+};
 
 const fetchSingleSnapshotFromNetwork = async (
   pjcode: string,
@@ -792,6 +878,7 @@ export const useConsoleTabData = (
             : nextSettledTabs;
         });
         setIsLoading(false);
+        void backfillProjectDetails(pjcode);
       },
       onFailure: (cause: unknown) => {
         if (cancelled) {
