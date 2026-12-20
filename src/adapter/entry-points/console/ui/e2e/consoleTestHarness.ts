@@ -19,6 +19,7 @@ import type {
   PullRequestFile,
   RelatedPullRequest,
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { readPreviousSync } from '../../../handlers/consoleListsWriter';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
   deleteProjectTimer,
@@ -33,7 +34,6 @@ import {
   type ConsoleSyncPullRequestInfo,
 } from '../../consoleSyncPayload';
 import { startWebServer, stopWebServer } from '../../webServer';
-import { readPreviousSync } from '../../../handlers/consoleListsWriter';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
 const CONSOLE_E2E_MANAGER = 'e2e-manager';

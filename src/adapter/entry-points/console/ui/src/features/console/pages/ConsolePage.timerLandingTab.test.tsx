@@ -214,7 +214,7 @@ const renderTimerModeConsoleAndSwitchProject = async (
   ) as unknown as typeof fetch;
   await seedConsoleOfflineStore(projectTabItems);
   const pushStateSpy = jest.spyOn(window.history, 'pushState');
-  jest.useFakeTimers({ now: 0 });
+  jest.useFakeTimers({ now: 0, doNotFake: ['setImmediate'] });
   const view = render(<ConsolePage />);
   await waitFor(() => {
     expect(view.getByText(acmeAwaitingOwnerItem.title)).toBeInTheDocument();

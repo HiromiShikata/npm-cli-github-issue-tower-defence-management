@@ -357,6 +357,8 @@ test.describe('console shows every tab item detail from the device store while o
     const stored =
       storyItem === undefined ? undefined : storedByNumber[storyItem.number];
     expect(stored).toBeDefined();
+    if (stored === undefined)
+      throw new Error('The stories-only task has no stored item');
     const syncResponse = page.waitForResponse((response) =>
       response.url().includes(`/projects/${CONSOLE_E2E_PJCODE}/sync.json`),
     );
@@ -375,7 +377,7 @@ test.describe('console shows every tab item detail from the device store while o
       }),
     });
     await storyRow.getByRole('button', { name: 'Show tasks' }).click();
-    await storyRow.getByText(stored!.item.title).click();
-    await expectDetailFromDeviceStore(page, stored!);
+    await storyRow.getByText(stored.item.title).click();
+    await expectDetailFromDeviceStore(page, stored);
   });
 });
