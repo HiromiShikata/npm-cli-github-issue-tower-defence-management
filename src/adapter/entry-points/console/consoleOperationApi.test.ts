@@ -26,6 +26,11 @@ import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/aut
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
+import {
+  wrapWithRateLimitWriteQueue,
+  type RateLimitQueuedWrite,
+  type RateLimitWriteQueue,
+} from '../../repositories/issue/rateLimitWriteQueue';
 import * as projectConfig from '../cli/projectConfig';
 import * as consoleActionResultStore from './consoleActionResultStore';
 import { formatConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
@@ -15376,6 +15381,40 @@ describe('consoleOperationApi', () => {
   });
 
   describe('handleIssueRename', () => {
+    it('captures the console cached title as ownerSeen when the rename is queued', async () => {
+      const issueUrl = 'https://github.com/o/r/issues/42';
+      const issueToRename: Issue = { ...issue, url: issueUrl, title: 'Cached title' };
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queue: RateLimitWriteQueue = {
+        append: (item) => queuedItems.push(item),
+        list: () => queuedItems,
+        update: () => undefined,
+        remove: () => undefined,
+        deadLetter: () => undefined,
+      };
+      issueRepository.getIssueByUrl.mockResolvedValue(issueToRename);
+      issueRepository.updateIssueTitle.mockRejectedValue(
+        new GitHubRateLimitError('rate limited', '2026-09-05T15:20:00.000Z'),
+      );
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['updateIssueTitle'],
+        tokenKey: issueUrl,
+        queue,
+        now: () => new Date('2026-09-05T15:19:00.000Z'),
+        log: () => undefined,
+      });
+
+      await handleIssueRename(
+        { ...context, resolveIssueRepository: () => queuedRepository },
+        { issueUrl, newTitle: 'New title' },
+      );
+
+      expect(queuedItems[0]).toEqual(
+        expect.objectContaining({ ownerSeen: { title: 'Cached title' } }),
+      );
+    });
+
     it('renames the issue and returns 200', async () => {
       const issueToRename: Issue = {
         ...issue,

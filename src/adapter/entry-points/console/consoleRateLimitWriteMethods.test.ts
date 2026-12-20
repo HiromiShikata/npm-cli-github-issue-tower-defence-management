@@ -47,6 +47,12 @@ describe('console rate-limit write method lists', () => {
         'createCommentByUrl',
         'updateStatus',
         'createNewIssue',
+        'updateIssueTitle',
+        'updateIssueBody',
+        'updateLabels',
+        'removeLabel',
+        'closeIssueByUrl',
+        'reopenIssueByUrl',
       ]),
     );
   });

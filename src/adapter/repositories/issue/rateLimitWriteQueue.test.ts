@@ -20,7 +20,10 @@ import {
 } from './rateLimitWriteQueue';
 import { GraphqlRateLimitError } from './throwIfGraphqlRateLimitError';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
-import { runWithExpectedStatusName } from '../../entry-points/console/consoleRateLimitWriteRouting';
+import {
+  runWithExpectedStatusName,
+  runWithOwnerSeen,
+} from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 const NOW = new Date('2026-10-25T00:00:00.000Z');
 const RESET_AT = '2026-10-25T00:01:00.000Z';
@@ -218,6 +221,52 @@ describe('wrapWithRateLimitWriteQueue', () => {
       undefined,
       'Preparation',
     ]);
+    expect(queue.list().map((item) => item.ownerSeen)).toEqual([
+      { status: 'Awaiting Workspace' },
+      undefined,
+      { status: 'Preparation' },
+    ]);
+  });
+
+  it('stores owner-seen fields captured by the execution context', async () => {
+    const queue = inMemoryQueue();
+    const target = {
+      updateIssueTitle: async () => {
+        throw new GitHubRateLimitError('exhausted', RESET_AT);
+      },
+    };
+
+    await runWithOwnerSeen({ title: 'T1' }, async () => {
+      await wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['updateIssueTitle'],
+        tokenKey: 'title-token',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).updateIssueTitle();
+    });
+
+    expect(queue.list()[0]?.ownerSeen).toEqual({ title: 'T1' });
+  });
+});
+
+describe('legacy rate-limit write queue entries', () => {
+  it('loads expectedStatusName as ownerSeen.status for legacy entries', () => {
+    const directory = mkdtempSync(tmpdir());
+    try {
+      const filePath = join(directory, 'queue.json');
+      writeFileSync(
+        filePath,
+        JSON.stringify([queuedWrite({ expectedStatusName: 'Preparation' })]),
+      );
+
+      expect(createFileRateLimitWriteQueue(filePath).list()[0]?.ownerSeen).toEqual({
+        status: 'Preparation',
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 
