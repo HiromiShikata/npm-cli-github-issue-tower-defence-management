@@ -10,10 +10,12 @@ import {
   readConsoleLastRefreshAt,
   writeConsoleLastRefreshAt,
 } from '../lib/consoleLastRefresh';
+import { createConsoleListScheduler } from '../lib/consoleListSync';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from '../lib/consoleRequestPriorityGate';
+import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
 import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
@@ -28,8 +30,6 @@ import type {
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
 import { startLoadWithNetworkRetry } from './networkRetryingLoad';
-import { openConsoleSyncDatabase } from '../lib/consoleSyncDatabase';
-import { createConsoleListScheduler } from '../lib/consoleListSync';
 
 const isSameJsonValue = (a: unknown, b: unknown): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -205,6 +205,21 @@ const emptySnapshots = (): Record<
 const buildListUrl = (pjcode: string, tab: ConsoleTabName): string =>
   `/projects/${pjcode}/${tab}/list.json`;
 
+let inMemoryDeviceSessionId: string | null = null;
+
+const getDeviceSessionId = (): string => {
+  const key = 'console-device-session-id';
+  if (typeof localStorage === 'undefined') {
+    inMemoryDeviceSessionId ??= `${Date.now()}-${Math.random()}`;
+    return inMemoryDeviceSessionId;
+  }
+  const existing = localStorage.getItem(key);
+  if (existing !== null) return existing;
+  const created = `${Date.now()}-${Math.random()}`;
+  localStorage.setItem(key, created);
+  return created;
+};
+
 export { CONSOLE_TAB_REFRESH_INTERVAL_MS };
 
 const persistListSnapshot = (
@@ -212,22 +227,62 @@ const persistListSnapshot = (
   tab: ConsoleTabName,
   payload: unknown,
 ): void => {
+  const sessionId = getDeviceSessionId();
+  try {
+    if ('caches' in globalThis) {
+      void globalThis.caches
+        .open('console-list-v1')
+        .then((cache) =>
+          cache.put(
+            buildListUrl(pjcode, tab),
+            new Response(JSON.stringify(payload), {
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          ),
+        )
+        .catch((error: unknown) =>
+          console.warn('Failed to persist tab snapshot to cache:', error),
+        );
+    }
+  } catch (error: unknown) {
+    console.warn('Failed to access cache storage:', error);
+  }
   if (!isRecord(payload) || !Array.isArray(payload.items)) return;
   void openConsoleSyncDatabase()
     .then((database) => {
       const transaction = database.transaction('lists', 'readwrite');
       const store = transaction.objectStore('lists');
-      for (const item of payload.items as unknown[]) {
-        if (!isRecord(item)) continue;
-        const itemId =
-          typeof item.itemId === 'string'
-            ? item.itemId
-            : typeof item.projectItemId === 'string'
-              ? item.projectItemId
-              : null;
-        if (itemId !== null)
-          store.put({ pjcode, tab, itemId, projectItemId: itemId, row: item });
-      }
+      const currentRequest = store.getAll();
+      currentRequest.onsuccess = () => {
+        for (const entry of currentRequest.result as Array<{
+          pjcode: string;
+          tab: string;
+          itemId: string;
+        }>) {
+          if (entry.pjcode === pjcode && entry.tab === tab) {
+            store.delete([pjcode, tab, entry.itemId]);
+          }
+        }
+        for (const item of payload.items as unknown[]) {
+          if (!isRecord(item)) continue;
+          const itemId =
+            typeof item.itemId === 'string'
+              ? item.itemId
+              : typeof item.projectItemId === 'string'
+                ? item.projectItemId
+                : null;
+          if (itemId !== null)
+            store.put({
+              pjcode,
+              tab,
+              itemId,
+              projectItemId: itemId,
+              row: item,
+              payload,
+              sessionId,
+            });
+        }
+      };
       transaction.oncomplete = () => database.close();
       transaction.onerror = () => database.close();
     })
@@ -239,21 +294,53 @@ const persistListSnapshot = (
 const loadListSnapshotFromCache = async (
   pjcode: string,
   tab: ConsoleTabName,
+  allowDeviceStore = true,
 ): Promise<ConsoleTabSnapshot | null> => {
+  if ('caches' in globalThis) {
+    try {
+      const cache = await globalThis.caches.open('console-list-v1');
+      const cached = await cache.match(buildListUrl(pjcode, tab));
+      if (cached !== undefined) {
+        const payload: unknown = await cached.json();
+        return { ...parseSnapshotData(payload), fromCache: true };
+      }
+      if (!allowDeviceStore) return null;
+    } catch (error: unknown) {
+      console.warn('Failed to read cache storage:', error);
+    }
+  }
+  if (!('caches' in globalThis) && !allowDeviceStore) return null;
   const database = await openConsoleSyncDatabase();
+  const sessionId = getDeviceSessionId();
   return new Promise((resolve, reject) => {
     const request = database.transaction('lists').objectStore('lists').getAll();
     request.onsuccess = () => {
       database.close();
-      const items = (
-        request.result as Array<{ pjcode: string; tab: string; row: unknown }>
+      const entries = (
+        request.result as Array<{
+          pjcode: string;
+          tab: string;
+          row: unknown;
+          payload?: unknown;
+          sessionId?: string;
+        }>
       )
         .filter((entry) => entry.pjcode === pjcode && entry.tab === tab)
-        .map((entry) => entry.row);
+        .filter(
+          (entry) =>
+            entry.sessionId === undefined || entry.sessionId === sessionId,
+        );
+      const payload = entries[0]?.payload;
+      const items = entries.map((entry) => entry.row);
       resolve(
         items.length === 0
           ? null
-          : { ...parseSnapshotData({ items }), fromCache: true },
+          : {
+              ...parseSnapshotData(
+                isRecord(payload) ? { ...payload, items } : { items },
+              ),
+              fromCache: true,
+            },
       );
     };
     request.onerror = () => {
@@ -266,6 +353,51 @@ const loadListSnapshotFromCache = async (
 const loadAllSnapshotsFromCache = async (
   pjcode: string,
 ): Promise<Record<ConsoleTabName, ConsoleTabSnapshot | null>> => {
+  if (!('caches' in globalThis)) {
+    const database = await openConsoleSyncDatabase();
+    return new Promise((resolve, reject) => {
+      const request = database
+        .transaction('lists')
+        .objectStore('lists')
+        .getAll();
+      request.onsuccess = () => {
+        database.close();
+        const sessionId = getDeviceSessionId();
+        const snapshots = emptySnapshots();
+        for (const tab of CONSOLE_TABS) {
+          const entries = (
+            request.result as Array<{
+              pjcode: string;
+              tab: string;
+              row: unknown;
+              payload?: unknown;
+              sessionId?: string;
+            }>
+          ).filter(
+            (entry) =>
+              entry.pjcode === pjcode &&
+              entry.tab === tab.name &&
+              (entry.sessionId === undefined || entry.sessionId === sessionId),
+          );
+          if (entries.length > 0) {
+            const items = entries.map((entry) => entry.row);
+            const payload = entries[0]?.payload;
+            snapshots[tab.name] = {
+              ...parseSnapshotData(
+                isRecord(payload) ? { ...payload, items } : { items },
+              ),
+              fromCache: true,
+            };
+          }
+        }
+        resolve(snapshots);
+      };
+      request.onerror = () => {
+        database.close();
+        reject(request.error);
+      };
+    });
+  }
   const results = await Promise.all(
     CONSOLE_TABS.map(async (tab) => ({
       tabName: tab.name,
@@ -329,7 +461,7 @@ const fetchSingleSnapshotFromNetwork = async (
     };
   } catch (e: unknown) {
     const networkFailed = e instanceof ConsoleNetworkError;
-    const cached = await loadListSnapshotFromCache(pjcode, tabName);
+    const cached = await loadListSnapshotFromCache(pjcode, tabName, false);
     if (cached !== null) {
       return { snapshot: cached, error: null, networkFailed };
     }
@@ -709,6 +841,7 @@ export const useConsoleTabData = (
       },
       loadCachedLists: async () => ({ revision: 0, tabs: {} }),
       saveLists: async () => undefined,
+      refreshOnEvents: false,
     });
     scheduler.start();
 

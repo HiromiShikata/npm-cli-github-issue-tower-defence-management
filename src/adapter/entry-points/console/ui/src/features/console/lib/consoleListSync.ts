@@ -17,6 +17,7 @@ export const createConsoleListScheduler = (input: {
   saveLists: (snapshot: Snapshot) => Promise<void>;
   onState?: (state: ConsoleListSchedulerState) => void;
   requestTimeoutMs?: number;
+  refreshOnEvents?: boolean;
 }) => {
   let pjcode = input.pjcode;
   let activeController: AbortController | null = null;
@@ -50,6 +51,11 @@ export const createConsoleListScheduler = (input: {
     }, timeoutMs);
     try {
       const request = input.fetchList(pjcode, { signal: controller.signal });
+      void request.then((value) => {
+        if (requestGeneration === generation) {
+          void input.saveLists(value as Snapshot);
+        }
+      });
       void request.catch((error: unknown) => {
         if (requestGeneration === generation) {
           state.error =
@@ -70,7 +76,6 @@ export const createConsoleListScheduler = (input: {
       if (requestGeneration !== generation) return;
       state.lists = snapshot.tabs;
       state.revision = snapshot.revision;
-      await input.saveLists(snapshot);
       state.error = undefined;
       state.isOffline = false;
     } catch (error) {
@@ -96,18 +101,25 @@ export const createConsoleListScheduler = (input: {
     state.lists = cached.tabs;
     state.revision = cached.revision;
     emit();
-    return Object.assign(cached, { lists: state.lists });
+    Object.defineProperty(cached, 'lists', {
+      value: state.lists,
+      enumerable: false,
+      configurable: true,
+    });
+    return cached;
   };
   const start = (): void => {
     if (!stopped) return;
     stopped = false;
     void load();
-    onlineHandler = () => void run();
-    visibilityHandler = () => {
-      if (document.visibilityState === 'visible') void run();
-    };
-    window.addEventListener('online', onlineHandler);
-    document.addEventListener('visibilitychange', visibilityHandler);
+    if (input.refreshOnEvents !== false) {
+      onlineHandler = () => void run();
+      visibilityHandler = () => {
+        if (document.visibilityState === 'visible') void run();
+      };
+      window.addEventListener('online', onlineHandler);
+      document.addEventListener('visibilitychange', visibilityHandler);
+    }
     timer = setInterval(() => void run(), 60000);
   };
   const switchProject = (next: string): void => {
