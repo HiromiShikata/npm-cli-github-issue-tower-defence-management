@@ -1,4 +1,38 @@
 import { inboundServeLogLine } from './inboundServeLogLine';
+import { inboundSkipLogLine } from './inboundServeLogLine';
+
+const parseJson = (line: string): unknown => JSON.parse(line);
+
+describe('inboundSkipLogLine', () => {
+  it('writes the exact skipped JSON record followed by a newline', () => {
+    const line = inboundSkipLogLine({
+      source: 'gmail',
+      messageId: 'm1',
+      reason: 'sentByMailbox',
+      dryRun: false,
+    });
+
+    expect(line.endsWith('\n')).toBe(true);
+    const parsed = parseJson(line);
+    if (typeof parsed !== 'object' || parsed === null) {
+      throw new Error('Expected a JSON object');
+    }
+    expect(Object.keys(parsed)).toEqual([
+      'source',
+      'messageId',
+      'outcome',
+      'reason',
+      'dryRun',
+    ]);
+    expect(parsed).toEqual({
+      source: 'gmail',
+      messageId: 'm1',
+      outcome: 'skipped',
+      reason: 'sentByMailbox',
+      dryRun: false,
+    });
+  });
+});
 
 describe('inboundServeLogLine', () => {
   it('serializes a destination-free record outcome like no action', () => {

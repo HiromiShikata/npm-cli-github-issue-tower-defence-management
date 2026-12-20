@@ -1,6 +1,9 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
-import { isSkippedInboundMessage } from '../services/inboundMessage/inboundMessageSkip';
+import {
+  inboundMessageSkipReason,
+  isSkippedInboundMessage,
+} from '../services/inboundMessage/inboundMessageSkip';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import { parseGmailPushNotification } from '../services/inboundMessage/inboundGmailPush';
 import { gmailMessageToInboundMessage } from '../services/inboundMessage/inboundGmailMessage';
@@ -24,6 +27,7 @@ import {
   shouldOpenStallIssue,
 } from '../services/inboundMessage/inboundStallDetection';
 import {
+  inboundSkipLogLine,
   inboundServeLogLine,
   redactInboundReason,
 } from '../services/inboundMessage/inboundServeLogLine';
@@ -185,7 +189,10 @@ export class ServeInboundMessagesUseCase {
           `skipped Gmail message ${id}: no longer in the mailbox`,
         );
       } else {
-        const message = gmailMessageToInboundMessage(raw);
+        const message = gmailMessageToInboundMessage(
+          raw,
+          this.d.config.gmail.mailboxAddress,
+        );
         if (
           typeof raw.internalDate !== 'string' ||
           Date.parse(message.sentAtIso) >= listFloorMilliseconds
@@ -463,14 +470,27 @@ export class ServeInboundMessagesUseCase {
       await this.savePendingIngestRecords();
     }
     for (const unit of units) {
+      for (const message of unit.messages) {
+        const skipReason = inboundMessageSkipReason(
+          message,
+          this.d.project.skipLabelIds,
+        );
+        if (skipReason !== null && !this.isOwnerAnswer(message))
+          this.d.logWriter.write(
+            inboundSkipLogLine({
+              source: 'gmail',
+              messageId: message.messageId,
+              reason: skipReason,
+              dryRun: this.d.dryRun,
+            }),
+          );
+      }
       const processable = unit.messages.filter(
         (m) =>
           !isSkippedInboundMessage(m, this.d.project.skipLabelIds) ||
           this.isOwnerAnswer(m),
       );
       if (processable.length === 0) {
-        if (this.d.dryRun && unit.messages.length > 0)
-          this.d.logWriter.write('dryRun skipped inbound message');
         ack.push(...unit.ackIds);
         if (!this.d.dryRun && unit.messages.length > 0) {
           const messageIds = new Set(
@@ -677,7 +697,10 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
+      if (raw !== null)
+        messages.push(
+          gmailMessageToInboundMessage(raw, this.d.config.gmail.mailboxAddress),
+        );
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(

@@ -1,5 +1,10 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-import { isSkippedInboundMessage } from './inboundMessageSkip';
+import {
+  inboundMessageSkipReason,
+  isSkippedInboundMessage,
+} from './inboundMessageSkip';
+
+type InboundSkipReason = 'sentByMailbox' | 'draft' | 'skipLabel';
 
 const baseMessage: InboundMessage = {
   messageId: 'm1',
@@ -13,6 +18,42 @@ const baseMessage: InboundMessage = {
   isSentByMailbox: false,
   senderDisplayName: null,
 };
+
+describe('inboundMessageSkipReason', () => {
+  const cases = [
+    {
+      name: 'prioritizes sent by mailbox over draft and skip label',
+      message: {
+        ...baseMessage,
+        isSentByMailbox: true,
+        labelIds: ['DRAFT', 'Label_3'],
+      },
+      expected: 'sentByMailbox',
+    },
+    {
+      name: 'prioritizes draft over a configured skip label',
+      message: { ...baseMessage, labelIds: ['DRAFT', 'Label_3'] },
+      expected: 'draft',
+    },
+    {
+      name: 'returns skip label for a message with only a configured skip label',
+      message: { ...baseMessage, labelIds: ['Label_3'] },
+      expected: 'skipLabel',
+    },
+    {
+      name: 'returns null for a message with no skip reason',
+      message: baseMessage,
+      expected: null,
+    },
+  ] satisfies {
+    name: string;
+    message: InboundMessage;
+    expected: InboundSkipReason | null;
+  }[];
+  it.each(cases)('$name', ({ message, expected }) => {
+    expect(inboundMessageSkipReason(message, ['Label_3'])).toBe(expected);
+  });
+});
 
 describe('isSkippedInboundMessage', () => {
   const skipLabelIds = ['Label_2', 'Label_3'];

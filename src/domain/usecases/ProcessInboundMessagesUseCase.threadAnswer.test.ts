@@ -128,7 +128,11 @@ describe('ProcessInboundMessagesUseCase thread answer tracking', () => {
     });
     expect(triage).not.toHaveBeenCalled();
     expect(outcomes).toEqual([
-      { messageKey: 'chat:spaces/A/messages/M1', outcome: 'skipped' },
+      {
+        messageKey: 'chat:spaces/A/messages/M1',
+        outcome: 'skipped',
+        reason: 'sentByMailbox',
+      },
     ]);
     expect([...processed]).toEqual(['chat:spaces/A/messages/M1']);
   });

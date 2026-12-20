@@ -51,7 +51,11 @@ describe('inbound records', () => {
         outcome: 'taskCreated',
         issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
       },
-      { messageKey: inboundMessageKeyOf(messages[4]), outcome: 'skipped' },
+      {
+        messageKey: inboundMessageKeyOf(messages[4]),
+        outcome: 'skipped',
+        reason: 'skipLabel',
+      },
       {
         messageKey: inboundMessageKeyOf(messages[5]),
         outcome: 'failed',

@@ -1671,7 +1671,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
     expect(fakes.triage).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
-      { messageKey: 'gmail:draft-1', outcome: 'skipped' },
+      { messageKey: 'gmail:draft-1', outcome: 'skipped', reason: 'draft' },
     ]);
     expect([...fakes.processed]).toEqual(['gmail:draft-1']);
   });

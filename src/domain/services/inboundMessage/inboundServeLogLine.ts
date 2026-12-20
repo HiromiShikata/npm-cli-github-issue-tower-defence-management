@@ -1,3 +1,19 @@
+import type { InboundSkipReason } from './inboundMessageSkip';
+
+export const inboundSkipLogLine = (input: {
+  source: 'gmail' | 'chat';
+  messageId: string;
+  reason: InboundSkipReason;
+  dryRun: boolean;
+}): string =>
+  `${JSON.stringify({
+    source: input.source,
+    messageId: input.messageId,
+    outcome: 'skipped',
+    reason: input.reason,
+    dryRun: input.dryRun,
+  })}\n`;
+
 export const inboundServeLogLine = (input: {
   source: 'gmail' | 'chat';
   messageId: string;
