@@ -53,13 +53,17 @@ const harness = (args: {
     inputTokens: 1,
     outputTokens: 1,
   }));
-  const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: jest.fn(async (_repository, searchText) => {
+  const searchOpenTasksMentioning = jest.fn(
+    async (_repository: string, searchText: string) => {
       if (searchText === args.candidateFailureSenderAddress)
         throw new Error('candidate search unavailable');
       return [];
-    }),
-    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    },
+  );
+  const searchOpenTasksRecordingConversation = jest.fn(async () => []);
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning,
+    searchOpenTasksRecordingConversation,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
@@ -108,6 +112,8 @@ const harness = (args: {
     triage,
     recordAnswer,
     isDirectMessageSpace,
+    searchOpenTasksMentioning,
+    searchOpenTasksRecordingConversation,
     taskRepository,
     processed,
   };
@@ -227,7 +233,10 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
         .mockResolvedValueOnce(true);
       const h = harness({
         messages: [
-          chatMessage({ senderAddress: 'users/123', chatSpaceName: 'spaces/A' }),
+          chatMessage({
+            senderAddress: 'users/123',
+            chatSpaceName: 'spaces/A',
+          }),
         ],
         spaceLookup,
       });
@@ -236,8 +245,8 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
       expect(h.recordAnswer).not.toHaveBeenCalled();
       expect(h.triage).not.toHaveBeenCalled();
-      expect(h.taskRepository.searchOpenTasksMentioning).not.toHaveBeenCalled();
-      expect(h.taskRepository.searchOpenTasksRecordingConversation).not.toHaveBeenCalled();
+      expect(h.searchOpenTasksMentioning).not.toHaveBeenCalled();
+      expect(h.searchOpenTasksRecordingConversation).not.toHaveBeenCalled();
       expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
 
       await h.execute();

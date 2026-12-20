@@ -148,9 +148,7 @@ describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () =
   });
 
   it('keeps a no-status ESOCKETTIMEDOUT lookup failure pending without posting or changing status', async () => {
-    const h = createHarness(
-      new ChatLookupError(null, true, 'ESOCKETTIMEDOUT'),
-    );
+    const h = createHarness(new ChatLookupError(null, true, 'ESOCKETTIMEDOUT'));
 
     const result = await h.execute();
 
