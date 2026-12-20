@@ -3,6 +3,7 @@ import * as zlib from 'node:zlib';
 import {
   buildStaticAssetResponseBody,
   isContentHashedAssetPath,
+  isVersionedMermaidFrameRequest,
   selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 
@@ -34,6 +35,34 @@ describe('isContentHashedAssetPath', () => {
       expect(Reflect.apply(isContentHashedAssetPath, undefined, [input])).toBe(
         expected,
       );
+    }
+  });
+});
+
+describe('isVersionedMermaidFrameRequest', () => {
+  it('accepts the frame document and script only when they carry a version', () => {
+    const cases = [
+      { path: '/mermaid-frame.html', query: 'v=2.271.3', expected: true },
+      {
+        path: '/assets/mermaid-frame.js',
+        query: 'v=KlZKvLfQw8GyXAr-',
+        expected: true,
+      },
+      { path: '/mermaid-frame.html', query: '', expected: false },
+      { path: '/assets/mermaid-frame.js', query: 'v=', expected: false },
+      { path: '/assets/mermaid-frame.js', query: 'v=a', expected: false },
+      {
+        path: '/assets/mermaid-frame.js',
+        query: 'v=a%20b%20c%20d',
+        expected: false,
+      },
+      { path: '/assets/app.js', query: 'v=2.271.3', expected: false },
+      { path: '/index.html', query: 'v=2.271.3', expected: false },
+    ];
+    for (const { path, query, expected } of cases) {
+      expect(
+        isVersionedMermaidFrameRequest(path, new URLSearchParams(query)),
+      ).toBe(expected);
     }
   });
 });

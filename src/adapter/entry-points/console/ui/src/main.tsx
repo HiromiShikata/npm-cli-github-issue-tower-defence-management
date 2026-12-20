@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
+import { preloadMermaidFrame } from '@/features/console/lib/mermaidFramePreload';
 import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAirplaneModeFlag';
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
@@ -34,6 +35,21 @@ const renderConsolePage = (): void => {
     </StrictMode>,
   );
 };
+
+const startMermaidFramePreload = (): void =>
+  preloadMermaidFrame({
+    document,
+    isOnline: () => navigator.onLine,
+    schedule: (callback, delayMs) => {
+      window.setTimeout(callback, delayMs);
+    },
+  });
+
+if (document.readyState === 'complete') {
+  startMermaidFramePreload();
+} else {
+  window.addEventListener('load', startMermaidFramePreload);
+}
 
 void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
   console.error('Failed to load the saved submits:', cause);

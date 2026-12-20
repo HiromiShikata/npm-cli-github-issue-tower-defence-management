@@ -160,6 +160,7 @@ import {
   buildStaticAssetResponseBody,
   isCompressibleStaticAssetPath,
   isContentHashedAssetPath,
+  isVersionedMermaidFrameRequest,
   selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 
@@ -2424,9 +2425,11 @@ export const handleWebRequest = async (
   }
   applyStaticFileHeaders(requestPath, response);
   const compressible = isCompressibleStaticAssetPath(staticFilePath);
-  const cacheControl = isContentHashedAssetPath(requestPath)
-    ? 'public, max-age=31536000, immutable'
-    : 'no-store';
+  const cacheControl =
+    isContentHashedAssetPath(requestPath) ||
+    isVersionedMermaidFrameRequest(requestPath, requestUrl.searchParams)
+      ? 'public, max-age=31536000, immutable'
+      : 'no-store';
   if (!compressible) {
     response.writeHead(200, {
       'Content-Type': contentTypeForPath(staticFilePath),
@@ -2523,6 +2526,7 @@ const applyStaticFileHeaders = (
       MERMAID_FRAME_CONTENT_SECURITY_POLICY,
     );
     response.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   }
   if (requestPath === MERMAID_FRAME_SCRIPT_PATH) {
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');

@@ -14,7 +14,6 @@ const PRESERVED_CACHES = [
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
-const MERMAID_FRAME_URLS = ['/mermaid-frame.html', '/assets/mermaid-frame.js'];
 const NAVIGATION_NETWORK_TIMEOUT_MS = 1500;
 const IMAGE_NETWORK_TIMEOUT_MS = 20000;
 const isContentHashedAssetPathname = (pathname) =>
@@ -636,29 +635,6 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/projects/') &&
     event.request.mode !== 'navigate'
   ) {
-    return;
-  }
-  if (
-    MERMAID_FRAME_URLS.includes(url.pathname) &&
-    event.request.mode !== 'navigate'
-  ) {
-    event.respondWith(
-      caches.open(SHELL_CACHE).then(async (cache) => {
-        try {
-          const response = await fetch(event.request);
-          if (response.ok) {
-            await cache.put(event.request, response.clone());
-          }
-          return response;
-        } catch (error) {
-          const cached = await cache.match(event.request);
-          if (cached !== undefined) {
-            return cached;
-          }
-          throw error;
-        }
-      }),
-    );
     return;
   }
   if (isContentHashedAssetPathname(url.pathname)) {

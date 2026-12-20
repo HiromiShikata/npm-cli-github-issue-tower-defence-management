@@ -131,6 +131,46 @@ describe('static asset headers', () => {
     }
   });
 
+  it('lets the browser keep the versioned Mermaid frame for offline use', async () => {
+    const { server, tmpDir } = await startAssetServer({
+      'assets/mermaid-frame.js': javascript,
+      'mermaid-frame.html': '<!doctype html><title>Mermaid</title>',
+    });
+    try {
+      const versionedDocument = await requestServer(
+        server,
+        '/mermaid-frame.html?v=2.271.3',
+      );
+      expect(versionedDocument.headers['cache-control']).toBe(
+        'public, max-age=31536000, immutable',
+      );
+      expect(versionedDocument.headers['content-security-policy']).toContain(
+        "script-src 'self'",
+      );
+      expect(versionedDocument.headers['x-frame-options']).toBe('SAMEORIGIN');
+      expect(
+        versionedDocument.headers['cross-origin-embedder-policy'],
+      ).toBe('require-corp');
+      const versionedScript = await requestServer(
+        server,
+        '/assets/mermaid-frame.js?v=KlZKvLfQw8GyXAr-',
+      );
+      expect(versionedScript.headers['cache-control']).toBe(
+        'public, max-age=31536000, immutable',
+      );
+      expect(versionedScript.headers['cross-origin-resource-policy']).toBe(
+        'cross-origin',
+      );
+      expect(
+        (await requestServer(server, '/mermaid-frame.html')).headers[
+          'cache-control'
+        ],
+      ).toBe('no-store');
+    } finally {
+      await disposeAssetServer(server, tmpDir);
+    }
+  });
+
   it('serves an unencoded response without Accept-Encoding with the original bytes', async () => {
     const originalBytes = Buffer.from([0, 1, 2, 255, 254]);
     const { server, tmpDir } = await startAssetServer({

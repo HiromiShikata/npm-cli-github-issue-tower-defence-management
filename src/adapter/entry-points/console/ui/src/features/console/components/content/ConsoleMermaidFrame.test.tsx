@@ -26,13 +26,11 @@ const respondFromFrame = (frameWindow: Window, data: unknown): void => {
 };
 
 describe('ConsoleMermaidFrame', () => {
-  it('loads the Mermaid frame in a scripts-and-same-origin sandbox', () => {
+  it('loads the Mermaid frame in a scripts-only sandbox', () => {
     render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
     const frame = getFrame();
     expect(frame.getAttribute('src')).toBe('/mermaid-frame.html');
-    expect(frame.getAttribute('sandbox')).toBe(
-      'allow-scripts allow-same-origin',
-    );
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   });
 
   it('sends the diagram to the frame only after the frame has loaded', () => {
