@@ -212,6 +212,7 @@ export class ProcessInboundMessagesUseCase {
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
+    const deferredProcessedMessageKeys = new Set<string>();
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -293,7 +294,7 @@ export class ProcessInboundMessagesUseCase {
               );
               if (threadAnswer !== null)
                 await threadAnswerRepository.recordAnswer(threadAnswer);
-              await state.markProcessed([messageKey]);
+              deferredProcessedMessageKeys.add(messageKey);
             } catch (recordError) {
               outcomes.push({
                 messageKey,
@@ -381,8 +382,20 @@ export class ProcessInboundMessagesUseCase {
         ownerReplyTaskUrlByThread,
         input.reserveNewTask,
         input.releaseNewTaskReservation,
+        deferredProcessedMessageKeys,
       );
     }
+    const retryableOutcomes = new Set(['failed', 'searchRateLimited']);
+    const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
+      (messageKey) =>
+        !outcomes.some(
+          (outcome) =>
+            outcome.messageKey === messageKey &&
+            retryableOutcomes.has(outcome.outcome),
+        ),
+    );
+    if (processedMessageKeys.length > 0)
+      await state.markProcessed(processedMessageKeys);
     return { outcomes, triageUsages };
   }
 
@@ -475,6 +488,7 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
+    deferredProcessedMessageKeys: Set<string> = new Set(),
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -511,6 +525,7 @@ export class ProcessInboundMessagesUseCase {
       for (const item of aiItems) {
         if (
           unjudgedMessageIds.includes(item.message.messageId) &&
+          !deferredProcessedMessageKeys.has(inboundMessageKeyOf(item.message)) &&
           !(await state.isProcessed(inboundMessageKeyOf(item.message)))
         )
           unjudgedItems.push(item);
