@@ -1263,13 +1263,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       ]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
-          judgements: [
-            {
-              messageId: 'a1b2c3d4e5f60009',
-              category: 'action',
-              candidateIssueUrl: recorderA.issueUrl,
-            },
-          ],
+          judgements: [],
         }),
         inputTokens: 1,
         outputTokens: 1,
