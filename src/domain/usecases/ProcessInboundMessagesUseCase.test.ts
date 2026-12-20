@@ -2241,3 +2241,61 @@ describe('ProcessInboundMessagesUseCase action rate limit', () => {
     expect(fakes.markProcessed).not.toHaveBeenCalled();
   });
 });
+
+describe('ProcessInboundMessagesUseCase sent-record lookup failures', () => {
+  it.each([
+    {
+      name: 'the sent-message lookup of the thread',
+      overrides: {
+        sentMessagesOfThread: jest.fn(async () => {
+          throw new Error('thread read failed');
+        }),
+      },
+      reason: 'thread read failed',
+    },
+    {
+      name: 'the sent-record task search',
+      overrides: {
+        sentMessageSearch: jest.fn(async () => {
+          throw new Error('sent search failed');
+        }),
+        sentMessagesOfThread: jest.fn(async () => [
+          { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+        ]),
+      },
+      reason: 'sent search failed',
+    },
+  ])(
+    'marks the message failed and leaves it unprocessed when $name rejects',
+    async ({ overrides, reason }) => {
+      const fakes = fakesWith({
+        recordingSearch: jest.fn(async () => [taskA]),
+        ...overrides,
+        triage: jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              {
+                messageId: 'm1',
+                category: 'action',
+                candidateIssueUrl: taskA.issueUrl,
+              },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      });
+
+      const result = await run(fakes, [message('m1')]);
+
+      expect(result.outcomes).toContainEqual(
+        expect.objectContaining({
+          messageKey: 'gmail:m1',
+          outcome: 'failed',
+          reason: expect.stringContaining(reason),
+        }),
+      );
+      expect([...fakes.processed]).not.toContain('gmail:m1');
+    },
+  );
+});

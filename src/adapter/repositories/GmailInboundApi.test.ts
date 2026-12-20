@@ -301,3 +301,24 @@ describe('GmailInboundApi', () => {
     });
   });
 });
+
+describe('GmailInboundApi sent-message lookup failure', () => {
+  it('rejects when the thread read fails so the message stays unprocessed for retry', async () => {
+    const threadsGet = jest
+      .fn()
+      .mockRejectedValue(new Error('thread read failed'));
+    const client = {
+      users: {
+        threads: { get: threadsGet },
+        history: { list: jest.fn() },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    await expect(
+      new GmailInboundApi(client, {}).listSentMessagesInThread('thread-1'),
+    ).rejects.toThrow('thread read failed');
+  });
+});

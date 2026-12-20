@@ -1393,3 +1393,69 @@ describe('GhCliInboundTaskRepository search failures', () => {
     expect(runCommand).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('GhCliInboundTaskRepository sent-record comment lookup failures', () => {
+  const assigneeLogin = 'hs-test-login';
+  const sentMessageId = 'a1b2c3d4e5f60001';
+  const searchItems = [
+    {
+      html_url: 'https://github.com/example/tasks/issues/1001',
+      title: 'Recorder',
+      state: 'open',
+      body: 'Body without the sent message id',
+      created_at: '2026-12-18T15:49:55Z',
+    },
+  ];
+
+  const runnerWithCommentLookup = (lookup: {
+    stderr: string;
+    exitCode: number;
+  }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('rate_limit'))
+        return { stdout: '1765767600\n', stderr: '', exitCode: 0 };
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 1, items: searchItems }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (
+        args.some((arg) =>
+          /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
+        )
+      )
+        return { stdout: '', stderr: lookup.stderr, exitCode: lookup.exitCode };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    return { runCommand, spawnInteractive: () => undefined };
+  };
+
+  it.each([
+    {
+      name: 'a plain comment lookup failure',
+      stderr: 'gh: Not Found (HTTP 404)\n',
+      rateLimited: false,
+    },
+    {
+      name: 'a comment lookup rate limit',
+      stderr: 'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n',
+      rateLimited: true,
+    },
+  ])(
+    'fails the sent-record search for $name without returning partial owners',
+    async ({ stderr, rateLimited }) => {
+      const error = await new GhCliInboundTaskRepository(
+        runnerWithCommentLookup({ stderr, exitCode: 1 }),
+        assigneeLogin,
+      )
+        .searchOpenTasksMentioningSentMessages('example/tasks', [
+          { sentMessageId, sentAtIso: '2026-12-18T15:46:46Z' },
+        ])
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect(error instanceof InboundSearchRateLimitError).toBe(rateLimited);
+      expect((error as Error).message).toContain(stderr.trim());
+    },
+  );
+});
