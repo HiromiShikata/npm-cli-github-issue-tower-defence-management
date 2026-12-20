@@ -1164,9 +1164,6 @@ describe('ServeInboundMessagesUseCase', () => {
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
-            searchOpenTasksWithSentRecordInConversation: jest.fn(
-              async () => [],
-            ),
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
@@ -1550,9 +1547,6 @@ describe('ServeInboundMessagesUseCase', () => {
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
-            searchOpenTasksWithSentRecordInConversation: jest.fn(
-              async () => [],
-            ),
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
@@ -2340,9 +2334,6 @@ describe('ServeInboundMessagesUseCase', () => {
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
-            searchOpenTasksWithSentRecordInConversation: jest.fn(
-              async () => [],
-            ),
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
@@ -2502,9 +2493,6 @@ describe('ServeInboundMessagesUseCase', () => {
           },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
-            searchOpenTasksWithSentRecordInConversation: jest.fn(
-              async () => [],
-            ),
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),
@@ -2584,9 +2572,6 @@ describe('ServeInboundMessagesUseCase', () => {
           },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
-            searchOpenTasksWithSentRecordInConversation: jest.fn(
-              async () => [],
-            ),
             searchOpenTasksRecordingConversation: jest
               .fn()
               .mockResolvedValue([]),

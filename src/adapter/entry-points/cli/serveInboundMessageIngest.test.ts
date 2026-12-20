@@ -217,7 +217,6 @@ const fakes = (
       taskRepository: {
         searchOpenTasksMentioning,
         searchOpenTasksRecordingConversation,
-        searchOpenTasksWithSentRecordInConversation: async () => [],
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
         commentOnTask: async () => undefined,
         createTask: async (task) => ({

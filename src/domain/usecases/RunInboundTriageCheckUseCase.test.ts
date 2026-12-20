@@ -82,7 +82,6 @@ describe('RunInboundTriageCheckUseCase', () => {
     commentOnTask: jest.fn(),
     createTask: jest.fn(),
     searchOpenTasksMentioning: jest.fn(),
-    searchOpenTasksWithSentRecordInConversation: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(),
   };
 
