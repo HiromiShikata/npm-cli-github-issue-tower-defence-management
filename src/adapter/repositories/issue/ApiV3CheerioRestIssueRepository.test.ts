@@ -18619,6 +18619,34 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('returns the same found issue as getIssueByUrl for a write pre-read', async () => {
+      const { repository, localStorageRepository, dateRepository } =
+        createApiV3CheerioRestIssueRepository();
+      const issueUrl = 'https://github.com/o/r/issues/1';
+      dateRepository.now.mockResolvedValue(
+        new Date('2026-07-07T00:30:00.000Z'),
+      );
+      localStorageRepository.listFiles
+        .mockReturnValueOnce(['umino'])
+        .mockReturnValueOnce(['allIssues-proj1'])
+        .mockReturnValueOnce(['latest.json'])
+        .mockReturnValueOnce(['umino'])
+        .mockReturnValueOnce(['allIssues-proj1'])
+        .mockReturnValueOnce(['latest.json']);
+      localStorageRepository.read.mockReturnValue(
+        JSON.stringify({
+          lastFetchedAt: '2026-07-07T00:00:00.000Z',
+          issues: [buildCachedIssueRecord(issueUrl, 'Cached Issue')],
+        }),
+      );
+
+      const issue = await repository.getIssueByUrl(issueUrl);
+      const preReadIssue =
+        await repository.getIssueByUrlForWritePreRead(issueUrl);
+
+      expect(preReadIssue).toEqual(issue);
+    });
+
     it('bypasses a fresh matching cache entry and reaches fetchProjectItemByUrl when options.bypassCache is true', async () => {
       const {
         repository,
