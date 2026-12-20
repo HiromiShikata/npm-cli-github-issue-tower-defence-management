@@ -83,14 +83,7 @@ export const isQueuedRateLimitWriteError = (
 
 export const RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS = 60 * 60 * 1000;
 export const RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS = 5;
-const NEVER_QUEUED_WRITE_METHODS = new Set([
-  'approvePullRequest',
-  'mergePullRequest',
-  'requestChangesWithInlineComment',
-  'closePullRequest',
-  'updateBranch',
-  'deleteAllCommentsByUrl',
-]);
+const NEVER_QUEUED_WRITE_METHODS = new Set<string>();
 const PROJECT_REPLAY_METHODS = new Set([
   'updateStory',
   'updateNextActionDate',

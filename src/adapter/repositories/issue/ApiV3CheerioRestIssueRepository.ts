@@ -5561,6 +5561,69 @@ export class ApiV3CheerioRestIssueRepository
     return body.head.sha;
   };
 
+  listPullRequestReviewComments = async (
+    pullRequestUrl: string,
+  ): Promise<
+    Array<{
+      path: string;
+      line: number;
+      side: PullRequestReviewCommentSide;
+      body: string;
+      createdAt: Date;
+    }>
+  > => {
+    const {
+      owner,
+      repo,
+      issueNumber: prNumber,
+    } = this.parseIssueUrl(pullRequestUrl);
+    const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/comments?per_page=100`;
+    const response = await this.fetchWithRateLimitRetry(
+      () =>
+        fetch(commentsUrl, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${this.ghToken}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }),
+      { method: 'GET', path: sanitizeRestPath(commentsUrl) },
+    );
+    if (!response.ok) {
+      await this.throwGitHubError(
+        `Failed to fetch review comments for ${pullRequestUrl}`,
+        response,
+      );
+    }
+    const body: unknown = await response.json();
+    if (!Array.isArray(body)) {
+      throw new Error(
+        `Unexpected review comments response for ${pullRequestUrl}`,
+      );
+    }
+    return body.flatMap((entry) => {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        typeof entry.path !== 'string' ||
+        typeof entry.line !== 'number' ||
+        typeof entry.side !== 'string' ||
+        typeof entry.body !== 'string' ||
+        typeof entry.created_at !== 'string'
+      )
+        return [];
+      return [
+        {
+          path: entry.path,
+          line: entry.line,
+          side: entry.side as PullRequestReviewCommentSide,
+          body: entry.body,
+          createdAt: new Date(entry.created_at),
+        },
+      ];
+    });
+  };
+
   createPullRequestReviewComment = async (
     prUrl: string,
     path: string,

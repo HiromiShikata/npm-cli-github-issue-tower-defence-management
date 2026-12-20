@@ -72,10 +72,29 @@ export const confirmAcceptedConsoleCreate = async (
       : typeof item.args[0] === 'string'
         ? item.args[0]
         : null;
-  const commentBody =
-    item.method === 'createPullRequestReviewComment'
-      ? item.args[4]
-      : item.args[1];
+  if (item.method === 'createPullRequestReviewComment') {
+    const [pullRequestUrl, path, line, side, commentBody] = item.args;
+    if (
+      typeof pullRequestUrl !== 'string' ||
+      typeof path !== 'string' ||
+      typeof line !== 'number' ||
+      typeof side !== 'string' ||
+      typeof commentBody !== 'string'
+    ) {
+      throw new Error(`queued ${item.method} has invalid arguments`);
+    }
+    const comments =
+      await repository.listPullRequestReviewComments(pullRequestUrl);
+    return comments.some(
+      (comment) =>
+        comment.path === path &&
+        comment.line === line &&
+        comment.side === side &&
+        comment.body === commentBody &&
+        isCreatedAtOrAfterAttempt(comment.createdAt.toISOString(), attemptedAt),
+    );
+  }
+  const commentBody = item.args[1];
   if (issueUrl === null || typeof commentBody !== 'string') {
     throw new Error(`queued ${item.method} has invalid arguments`);
   }

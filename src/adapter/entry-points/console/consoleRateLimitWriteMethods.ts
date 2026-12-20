@@ -14,6 +14,12 @@ export const CONSOLE_RATE_LIMIT_WRITE_METHODS: readonly string[] = [
   'updateComment',
   'addIssueToProject',
   'removeIssueFromProject',
+  'approvePullRequest',
+  'mergePullRequest',
+  'requestChangesWithInlineComment',
+  'closePullRequest',
+  'updateBranch',
+  'deleteAllCommentsByUrl',
 ] as const;
 
 export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [
@@ -26,11 +32,5 @@ export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [
   'clearProjectField',
 ] as const;
 
-export const CONSOLE_NEVER_QUEUED_WRITE_METHODS: readonly string[] = [
-  'approvePullRequest',
-  'mergePullRequest',
-  'requestChangesWithInlineComment',
-  'closePullRequest',
-  'updateBranch',
-  'deleteAllCommentsByUrl',
-] as const;
+export const CONSOLE_NEVER_QUEUED_WRITE_METHODS: readonly string[] =
+  [] as const;

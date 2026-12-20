@@ -322,6 +322,15 @@ export interface IssueRepository {
     url: string,
     options?: { issueUpdatedAt?: Date },
   ) => Promise<IssueComment[]>;
+  listPullRequestReviewComments: (pullRequestUrl: string) => Promise<
+    Array<{
+      path: string;
+      line: number;
+      side: PullRequestReviewCommentSide;
+      body: string;
+      createdAt: Date;
+    }>
+  >;
   getIssueOrPullRequestCrossReferences: (
     url: string,
   ) => Promise<IssueCrossReference[]>;
