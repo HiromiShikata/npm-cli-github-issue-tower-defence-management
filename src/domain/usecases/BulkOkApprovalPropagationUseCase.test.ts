@@ -250,6 +250,37 @@ describe('BulkOkApprovalPropagationUseCase', () => {
     expect(isTdpmNotificationCommentBody(commentA)).toBe(true);
   });
 
+  it('does not treat a confirmed and close comment as bulk approval', async () => {
+    const confirmedBody = `confirmed\n\n${formatConsoleElapsedTimeLine({
+      openedToActionMs: 1000,
+      action: 'confirmed_and_close',
+    })}`;
+    const { repository, outcomes } = await run(
+      new Map([
+        [
+          WORK_URL,
+          workIssue({
+            comments: [
+              ...workIssue().comments.slice(0, 2),
+              {
+                id: 3,
+                author: 'HiromiShikata',
+                body: confirmedBody,
+                createdAt: new Date('2026-12-09T09:21:55Z'),
+              },
+            ],
+          }),
+        ],
+        [TARGET_A, target()],
+        [TARGET_B, target()],
+      ]),
+    );
+
+    expect(outcomes).toEqual([]);
+    expect(repository.postedComments).toEqual([]);
+    expect(repository.statusWrites).toEqual([]);
+  });
+
   it('checks every project before deciding that an approved issue is not awaiting owner', async () => {
     const firstProject = project;
     const secondProject: Project = {

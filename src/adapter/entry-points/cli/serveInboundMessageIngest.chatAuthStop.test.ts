@@ -96,7 +96,7 @@ const chatDelivery = {
 
 describe('serveInboundMessageIngest chat lookup failures', () => {
   it.each([401, 403])(
-    'continues triage after a chat space lookup HTTP %s failure',
+    'keeps the message pending and does not stop the serve run after a chat space lookup HTTP %s failure',
     async (status) => {
       const processed = new Set<string>();
       const state = {
@@ -134,24 +134,27 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
         outputTokens: 1,
       }));
       const recordAnswer = jest.fn(async () => undefined);
-      let answerRecorded = false;
-      recordAnswer.mockImplementation(async () => {
-        answerRecorded = true;
-      });
       const terminationError = Object.assign(
         new Error('placeholder termination sentinel'),
-        { response: { status: 401 } },
+        { code: 401, response: { status: 401 } },
       );
       const logWriter = { write: jest.fn() };
+      const acknowledge = jest.fn(async () => undefined);
+      let chatPulls = 0;
+      let chatPullCompleted = false;
       const factory: ServeInboundMessageAdapterFactory = async () => ({
         pushSubscription: {
           pull: async (name) => {
-            if (name.endsWith('/chat'))
-              return answerRecorded ? [] : [chatDelivery];
-            if (answerRecorded) throw terminationError;
+            if (name.endsWith('/chat')) {
+              chatPulls += 1;
+              if (chatPulls === 1) return [chatDelivery];
+              chatPullCompleted = true;
+              return [];
+            }
+            if (chatPullCompleted) throw terminationError;
             return [];
           },
-          acknowledge: jest.fn(async () => undefined),
+          acknowledge,
         },
         gmailApi: {
           listHistoryMessageIds: jest.fn(async () => ({
@@ -229,11 +232,12 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
       ).rejects.toThrow('placeholder termination sentinel');
 
       expect(chatClient.spaces.get).toHaveBeenCalledTimes(1);
-      expect(triage).toHaveBeenCalledTimes(1);
-      expect(recordAnswer).toHaveBeenCalledWith({
-        threadKey: 'spaces/placeholder/threads/thread',
-        answeredAtIso: '2026-12-20T00:00:00Z',
-      });
+      expect(triage).not.toHaveBeenCalled();
+      expect(recordAnswer).not.toHaveBeenCalled();
+      expect(processed.has('chat:spaces/placeholder/messages/answer')).toBe(
+        false,
+      );
+      expect(acknowledge).not.toHaveBeenCalled();
       expect(logWriter.write).toHaveBeenCalledWith(
         expect.stringContaining(String(status)),
       );

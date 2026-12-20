@@ -543,13 +543,14 @@ export class ServeInboundMessagesUseCase {
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
           all = false;
           unitOk = false;
-          firstTriageFailure ??= {
-            messageKey: attemptKey,
-            reason:
-              o.outcome === 'failed'
-                ? o.reason
-                : 'triage returned no judgement for this message',
-          };
+          if (!result.retryableMessageKeys?.includes(attemptKey))
+            firstTriageFailure ??= {
+              messageKey: attemptKey,
+              reason:
+                o.outcome === 'failed'
+                  ? o.reason
+                  : 'triage returned no judgement for this message',
+            };
         }
         const msg = unit.messages.find(
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
@@ -653,15 +654,7 @@ export class ServeInboundMessagesUseCase {
       }
       this.d.logWriter.write('dryRun inbound message rate limit exceeded');
     }
-    const isChatAuthenticationLookupFailure =
-      source === 'chat' &&
-      firstTriageFailure !== null &&
-      /^HTTP (401|403)$/.test(firstTriageFailure.reason);
-    if (
-      firstTriageFailure !== null &&
-      !isChatAuthenticationLookupFailure &&
-      !this.d.dryRun
-    )
+    if (firstTriageFailure !== null && !this.d.dryRun)
       throw new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
       );
@@ -750,8 +743,7 @@ export class ServeInboundMessagesUseCase {
       for (const child of part.parts ?? [])
         if (child !== undefined) collect(child);
     };
-    for (const part of raw?.payload?.parts ?? [])
-      if (part !== undefined) collect(part);
+    if (raw?.payload !== undefined) collect(raw.payload);
     const attachment = parts.find(
       (part) =>
         (part.filename?.endsWith('.xml') ||

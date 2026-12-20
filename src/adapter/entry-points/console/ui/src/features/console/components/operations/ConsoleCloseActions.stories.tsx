@@ -19,13 +19,13 @@ export const WithCommentAndClose: Story = {
   },
 };
 
-export const WithOkAndClose: Story = {
+export const WithConfirmedAndClose: Story = {
   args: {
     onOkAndClose: async () => {},
   },
 };
 
-export const WithOkAndCloseAndCommentAndClose: Story = {
+export const WithConfirmedAndCloseAndCommentAndClose: Story = {
   args: {
     onOkAndClose: async () => {},
     onCommentAndClose: async () => {},

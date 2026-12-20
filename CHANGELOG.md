@@ -1,3 +1,24 @@
+## [2.271.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.1...v2.271.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **console:** show a loading badge for tabs still loading and reuse the timestamp formatter ([#4149](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4149)) ([68fa6df](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/68fa6df6cf9a201958894044eb4283a8b274cce2))
+
+## [2.271.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.0...v2.271.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **dmarc:** find DMARC aggregate attachments in the top-level payload ([#4156](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4156)) ([ea0ed40](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ea0ed400820ab7b484ca24db567704d682c1fb07))
+
+# [2.271.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.4...v2.271.0) (2026-12-20)
+
+
+### Features
+
+* **console:** rename OK & Close to Confirmed & Close and post confirmed ([#4155](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4155)) ([e97713d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e97713d4af2f4331286adf82bf14327d43d2b4fa))
+
 ## [2.270.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.3...v2.270.4) (2026-12-20)
 
 

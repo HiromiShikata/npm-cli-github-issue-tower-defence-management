@@ -57,7 +57,7 @@ export const ConsoleCloseActions = ({
             void handleAsyncClose(onOkAndClose);
           }}
         >
-          OK &amp; Close
+          Confirmed &amp; Close
         </button>
       )}
       {onCommentAndClose !== undefined && (

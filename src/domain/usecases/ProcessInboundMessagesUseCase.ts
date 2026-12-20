@@ -94,6 +94,7 @@ export type InboundTriageUsage = { inputTokens: number; outputTokens: number };
 export type ProcessInboundMessagesResult = {
   outcomes: InboundMessageOutcome[];
   triageUsages: InboundTriageUsage[];
+  retryableMessageKeys?: readonly string[];
 };
 
 export type ProcessInboundMessagesDependencies = {
@@ -114,29 +115,21 @@ const isPermanentChatSpaceLookupError = (
 ): error is InboundChatSpaceLookupError =>
   error instanceof Error &&
   'retryable' in error &&
-  error.retryable === false &&
   'status' in error &&
-  (typeof error.status === 'number' || error.status === null);
+  (typeof error.status === 'number' || error.status === null) &&
+  error.retryable === false;
+
+const isRetryableChatSpaceLookupError = (
+  error: unknown,
+): error is InboundChatSpaceLookupError =>
+  error instanceof Error &&
+  'retryable' in error &&
+  'status' in error &&
+  (typeof error.status === 'number' || error.status === null) &&
+  error.retryable === true;
 
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
-
-const hasTriageJudgementEntries = (rawText: string): boolean => {
-  const trimmedText = rawText.trim();
-  const unfencedText =
-    trimmedText.startsWith('```json') || trimmedText.startsWith('```')
-      ? trimmedText.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '')
-      : trimmedText;
-  try {
-    const parsed: unknown = JSON.parse(unfencedText);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-      return false;
-    const judgements = 'judgements' in parsed ? parsed.judgements : undefined;
-    return Array.isArray(judgements) && judgements.length > 0;
-  } catch {
-    return false;
-  }
-};
 
 const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   if (body.outcome === 'ownerReplyTaskRouted')
@@ -202,6 +195,7 @@ export class ProcessInboundMessagesUseCase {
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
     const deferredProcessedMessageKeys = new Set<string>();
+    const retryableMessageKeys = new Set<string>();
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -293,6 +287,9 @@ export class ProcessInboundMessagesUseCase {
               continue;
             }
           } else {
+            if (isRetryableChatSpaceLookupError(error)) {
+              retryableMessageKeys.add(messageKey);
+            }
             outcomes.push({
               messageKey,
               outcome: 'failed',
@@ -365,11 +362,7 @@ export class ProcessInboundMessagesUseCase {
         deferredProcessedMessageKeys,
       );
     }
-    const retryableOutcomes = new Set([
-      'failed',
-      'searchRateLimited',
-      'unjudged',
-    ]);
+    const retryableOutcomes = new Set(['failed', 'searchRateLimited']);
     const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
       (messageKey) =>
         !outcomes.some(
@@ -380,7 +373,13 @@ export class ProcessInboundMessagesUseCase {
     );
     if (processedMessageKeys.length > 0)
       await state.markProcessed(processedMessageKeys);
-    return { outcomes, triageUsages };
+    return {
+      outcomes,
+      triageUsages,
+      ...(retryableMessageKeys.size > 0
+        ? { retryableMessageKeys: [...retryableMessageKeys] }
+        : {}),
+    };
   }
 
   private async candidatesOf(
@@ -477,7 +476,6 @@ export class ProcessInboundMessagesUseCase {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
     let unjudgedMessageIds: string[];
-    let firstTriageHasJudgementEntries: boolean;
     try {
       const run = await this.dependencies.triageRepository.runTriage({
         model: input.triageModel,
@@ -490,7 +488,6 @@ export class ProcessInboundMessagesUseCase {
         inputTokens: run.inputTokens,
         outputTokens: run.outputTokens,
       });
-      firstTriageHasJudgementEntries = hasTriageJudgementEntries(run.rawText);
       ({ judgements, unjudgedMessageIds } = parseInboundTriageOutput(
         run.rawText,
         aiItems,
@@ -521,15 +518,36 @@ export class ProcessInboundMessagesUseCase {
       for (const item of aiItems) {
         if (
           unjudgedMessageIds.includes(item.message.messageId) &&
-          (!deferredUnjudgedMessageIds.includes(item.message.messageId) ||
-            !firstTriageHasJudgementEntries) &&
+          !deferredProcessedMessageKeys.has(
+            inboundMessageKeyOf(item.message),
+          ) &&
           !(await state.isProcessed(inboundMessageKeyOf(item.message)))
         )
           unjudgedItems.push(item);
       }
       if (unjudgedItems.length === 0) {
+        for (const item of aiItems) {
+          if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
+          await this.settleWithoutJudgement(
+            item,
+            {
+              outcome: 'unjudged',
+              reason: 'triage returned no judgement for this message',
+            },
+            outcomes,
+          );
+        }
         unjudgedMessageIds = [];
       } else {
+        for (const messageId of deferredUnjudgedMessageIds) {
+          const item = aiItems.find(
+            (candidate) => candidate.message.messageId === messageId,
+          );
+          if (item !== undefined)
+            deferredProcessedMessageKeys.delete(
+              inboundMessageKeyOf(item.message),
+            );
+        }
         try {
           const retryRun = await this.dependencies.triageRepository.runTriage({
             model: input.triageModel,
@@ -548,7 +566,12 @@ export class ProcessInboundMessagesUseCase {
             unjudgedItems,
           );
           judgements = [...judgements, ...retryResult.judgements];
-          unjudgedMessageIds = retryResult.unjudgedMessageIds;
+          unjudgedMessageIds = [
+            ...new Set([
+              ...retryResult.unjudgedMessageIds,
+              ...deferredUnjudgedMessageIds,
+            ]),
+          ];
         } catch (error) {
           const reason = errorReasonOf(error);
           for (const item of unjudgedItems) {

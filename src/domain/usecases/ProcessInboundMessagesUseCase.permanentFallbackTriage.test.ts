@@ -145,7 +145,7 @@ describe('ProcessInboundMessagesUseCase chat lookup failure handling', () => {
   );
 
   it.each([401, 403])(
-    'leaves an HTTP %s authentication lookup failure pending without triage',
+    'keeps retryable HTTP %s lookup failures pending without fallback or triage',
     async (status) => {
       const h = createHarness(new ChatLookupError(status, true));
       const result = await h.execute();

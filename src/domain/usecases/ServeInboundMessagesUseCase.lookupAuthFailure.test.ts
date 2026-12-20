@@ -63,7 +63,7 @@ const delivery: InboundPushDelivery = {
 
 describe('ServeInboundMessagesUseCase retryable chat lookup failures', () => {
   it.each([401, 403])(
-    'keeps an owner answer in the same serve run after a chat space lookup HTTP %s failure',
+    'keeps the message pending without a fallback answer and does not stop the serve run after a chat space lookup HTTP %s failure',
     async (status) => {
       const lookupError = Object.assign(new Error(`HTTP ${status}`), {
         retryable: true,

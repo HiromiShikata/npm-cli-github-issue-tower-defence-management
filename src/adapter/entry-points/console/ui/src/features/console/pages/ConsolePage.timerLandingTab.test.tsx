@@ -351,3 +351,56 @@ test('with timer mode off, a tab whose fresh snapshot has no pending items stays
   expect(window.location.pathname).toBe('/projects/beta/todo-by-human');
   expect(window.location.hash).toBe('');
 });
+
+const tabLinkContaining = (label: string): HTMLElement => {
+  const tab = Array.from(
+    document.querySelectorAll<HTMLElement>('a.console-tab'),
+  ).find((link) => link.textContent?.includes(label));
+  if (tab === undefined) {
+    throw new Error(`tab link containing "${label}" not found`);
+  }
+  return tab;
+};
+
+test('timer-mode switch to a project whose Awaiting Owner list is still loading shows that tab as a placeholder, not a zero count, then its real count', async () => {
+  let releaseBetaPrs: () => void = () => {};
+  const betaPrsReleased = new Promise<void>((resolve) => {
+    releaseBetaPrs = resolve;
+  });
+  await renderTimerModeConsoleAndSwitchProject(
+    {
+      acme: { prs: [acmeAwaitingOwnerItem] },
+      beta: { prs: [betaAwaitingOwnerItem] },
+    },
+    {
+      todoByHumanCounts: { acme: 0, beta: 0 },
+      awaitingOwnerCounts: { acme: 1, beta: 1 },
+    },
+    { pjcode: 'beta', tab: 'prs', release: betaPrsReleased },
+  );
+
+  await waitFor(() => {
+    expect(tabLinkContaining('Awaiting Owner')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+  });
+  expect(
+    tabLinkContaining('Awaiting Owner').querySelector('.console-tab-badge'),
+  ).toHaveTextContent('…');
+  expect(tabLinkContaining('Awaiting Owner')).not.toHaveTextContent('0');
+
+  await act(async () => {
+    releaseBetaPrs();
+    await settlePersistence();
+  });
+
+  await waitFor(() => {
+    expect(tabLinkContaining('Awaiting Owner')).not.toHaveAttribute(
+      'aria-busy',
+    );
+  });
+  expect(
+    tabLinkContaining('Awaiting Owner').querySelector('.console-tab-badge'),
+  ).toHaveTextContent('1');
+});

@@ -26,11 +26,11 @@ const awaitingOwner: InboundIssueStatusSnapshot = {
 
 class ChatLookupError extends Error {
   readonly retryable: boolean;
-  readonly status: number | null;
+  readonly status: number;
   readonly spaceName: string;
 
-  constructor(status: number | null, retryable: boolean) {
-    super(status === null ? 'transient transport failure' : `HTTP ${status}`);
+  constructor(status: number, retryable: boolean) {
+    super(`HTTP ${status}`);
     this.retryable = retryable;
     this.status = status;
     this.spaceName = 'spaces/placeholder';
@@ -149,22 +149,6 @@ describe('RunInboundInterimReplyTimerUseCase chat lookup failure handling', () =
 
     await h.execute();
 
-    expect(h.commentOnTask).not.toHaveBeenCalled();
-    expect(h.pending()).toEqual([dueEntry]);
-  });
-
-  it('does not post a due notice when an answered DM lookup has no HTTP status', async () => {
-    const h = createHarness(new ChatLookupError(null, true));
-
-    const result = await h.execute();
-
-    expect(result.failed).toEqual([
-      {
-        issueUrl,
-        threadKey: dueEntry.threadKey,
-        reason: 'transient transport failure',
-      },
-    ]);
     expect(h.commentOnTask).not.toHaveBeenCalled();
     expect(h.pending()).toEqual([dueEntry]);
   });
