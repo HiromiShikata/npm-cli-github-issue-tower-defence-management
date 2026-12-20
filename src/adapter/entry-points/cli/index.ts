@@ -112,6 +112,7 @@ import {
 import {
   createLiveIssueReplayGuard,
   createQueuedWriteTargetResolver,
+  isProjectArgument,
   currentExpectedStatusName,
 } from '../console/consoleRateLimitWriteRouting';
 import {
@@ -1764,11 +1765,27 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       now: () => new Date(),
       log: console.log,
       shouldSend: createLiveIssueReplayGuard({
-        readLiveIssue: async (tokenKey) => {
-          const issue = await rawResolveIssueRepository(tokenKey).getIssueByUrl(
-            tokenKey,
-            { bypassCache: true },
-          );
+        readLiveIssue: async (tokenKey, item) => {
+          const repository = rawResolveIssueRepository(tokenKey);
+          if (item.method === 'updateStatus') {
+            const project = item.args[0];
+            if (!isProjectArgument(project)) {
+              throw new Error('queued status write has no project to check');
+            }
+            const boardIssue = await repository.get(tokenKey, project);
+            return boardIssue === null
+              ? null
+              : {
+                  status: boardIssue.status,
+                  title: boardIssue.title,
+                  body: boardIssue.body,
+                  labels: boardIssue.labels,
+                  state: boardIssue.state,
+                };
+          }
+          const issue = await repository.getIssueByUrl(tokenKey, {
+            bypassCache: true,
+          });
           return issue === null
             ? null
             : {

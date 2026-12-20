@@ -3,10 +3,18 @@ import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
+import type { Project } from '../../../domain/entities/Project';
 import type {
   OwnerSeenIssueFields,
   RateLimitQueuedWrite,
 } from '../../repositories/issue/rateLimitWriteQueue';
+
+export const isProjectArgument = (value: unknown): value is Project =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'status' in value;
 
 export type QueuedWriteRoute =
   { kind: 'project' } | { kind: 'repository'; owner: string; repo: string };
@@ -118,7 +126,10 @@ const describeValue = (value: unknown): string =>
 
 export const createLiveIssueReplayGuard =
   (params: {
-    readLiveIssue: (tokenKey: string) => Promise<LiveIssueFields | null>;
+    readLiveIssue: (
+      tokenKey: string,
+      item: RateLimitQueuedWrite,
+    ) => Promise<LiveIssueFields | null>;
     resolveTarget?: (
       tokenKey: string,
     ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
@@ -135,7 +146,7 @@ export const createLiveIssueReplayGuard =
         : undefined;
     const seenValue = item.ownerSeen?.[field] ?? operationSeenState;
     if (seenValue === undefined) return true;
-    const live = await params.readLiveIssue(item.tokenKey);
+    const live = await params.readLiveIssue(item.tokenKey, item);
     const liveValue = live === null ? null : (live[field] ?? null);
     if (sameFieldValue(field, seenValue, liveValue)) return true;
     params.log(
