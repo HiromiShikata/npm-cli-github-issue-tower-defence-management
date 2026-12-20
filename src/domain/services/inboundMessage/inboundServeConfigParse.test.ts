@@ -55,6 +55,29 @@ describe('parseInboundServeConfig', () => {
     );
   });
 
+  it('keeps chat service-account delegation settings when configured', () => {
+    const parsed = parseInboundServeConfig({
+      ...valid,
+      chat: {
+        ...valid.chat,
+        chatServiceAccountKeyFilePath: '/tmp/chat-service-account.json',
+        chatDelegatedUserEmail: 'mailbox.user@example.com',
+      },
+    });
+    expect(parsed.chat).toEqual(
+      expect.objectContaining({
+        chatServiceAccountKeyFilePath: '/tmp/chat-service-account.json',
+        chatDelegatedUserEmail: 'mailbox.user@example.com',
+      }),
+    );
+  });
+
+  it('accepts the released chat configuration without service-account delegation settings', () => {
+    const parsed = parseInboundServeConfig(valid);
+    expect(parsed.chat).not.toHaveProperty('chatServiceAccountKeyFilePath');
+    expect(parsed.chat).not.toHaveProperty('chatDelegatedUserEmail');
+  });
+
   it.each([
     { name: 'absent', value: undefined, expected: false },
     { name: 'false', value: false, expected: false },
