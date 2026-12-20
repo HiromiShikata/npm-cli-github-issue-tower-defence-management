@@ -114,10 +114,6 @@ const completedRateLimitWriteIdsByQueue = new WeakMap<
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-const isQueueUpdateStackOverflow = (error: unknown): boolean =>
-  error instanceof RangeError &&
-  error.message === 'Maximum call stack size exceeded';
-
 const stringOrNull = (value: unknown): string | null =>
   typeof value === 'string' ? value : null;
 
@@ -493,10 +489,9 @@ export const resendQueuedRateLimitWrites = async (params: {
     params.queue,
     completedRateLimitWriteIds,
   );
-  const originalList = params.queue.list.bind(params.queue);
-  params.queue.list = () =>
-    originalList().filter((item) => !locallyRemovedIds.has(item.id));
-  for (const item of params.queue.list()) {
+  const queueItems = params.queue.list();
+  for (const item of queueItems) {
+    if (locallyRemovedIds.has(item.id)) continue;
     if (
       item.completedAt !== undefined ||
       (completedRateLimitWriteIds.has(item.id) &&
@@ -589,12 +584,6 @@ export const resendQueuedRateLimitWrites = async (params: {
           continue;
         }
       } catch (error) {
-        if (isQueueUpdateStackOverflow(error)) {
-          params.queue.remove(item.id);
-          locallyRemovedIds.add(item.id);
-          sent += 1;
-          continue;
-        }
         failed += 1;
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
@@ -620,13 +609,11 @@ export const resendQueuedRateLimitWrites = async (params: {
       try {
         params.queue.update({ ...item, attemptedAt });
       } catch (error) {
-        if (!isQueueUpdateStackOverflow(error)) {
-          failed += 1;
-          params.log(
-            `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
-          );
-          break;
-        }
+        failed += 1;
+        params.log(
+          `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
+        );
+        break;
       }
     }
     try {
@@ -649,15 +636,6 @@ export const resendQueuedRateLimitWrites = async (params: {
         `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
       );
       if (completedRateLimitWriteIds.has(item.id)) {
-        if (isQueueUpdateStackOverflow(error)) {
-          params.queue.remove(item.id);
-          locallyRemovedIds.add(item.id);
-          sent += 1;
-          continue;
-        }
-        break;
-      }
-      if (isQueueUpdateStackOverflow(error)) {
         break;
       }
       if (isRateLimitWriteError(error)) {

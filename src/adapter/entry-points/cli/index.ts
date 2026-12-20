@@ -65,6 +65,7 @@ import {
   wrapWithRateLimitWriteQueue,
   type RateLimitQueuedWrite,
 } from '../../repositories/issue/rateLimitWriteQueue';
+import { isCreatedAtOrAfterAttempt } from '../../repositories/issue/rateLimitWriteConfirmation';
 import {
   GitHubRateLimitError,
   realSleep,
@@ -1396,7 +1397,8 @@ const confirmAcceptedConsoleCreate = async (
   resolveIssueRepository: (tokenKey: string) => IssueRepository,
 ): Promise<boolean> => {
   if (item.attemptedAt === undefined) return false;
-  const attemptedAtMs = Date.parse(item.attemptedAt);
+  const attemptedAt = item.attemptedAt;
+  const attemptedAtMs = Date.parse(attemptedAt);
   if (!Number.isFinite(attemptedAtMs)) {
     throw new Error(`invalid attemptedAt for queued ${item.method}`);
   }
@@ -1428,7 +1430,7 @@ const confirmAcceptedConsoleCreate = async (
       if (
         issue !== null &&
         issue.title === title &&
-        issue.createdAt.getTime() >= attemptedAtMs
+        isCreatedAtOrAfterAttempt(issue.createdAt.toISOString(), attemptedAt)
       ) {
         return true;
       }
@@ -1455,7 +1457,7 @@ const confirmAcceptedConsoleCreate = async (
   return comments.some(
     (comment) =>
       comment.body === commentBody &&
-      comment.createdAt.getTime() >= attemptedAtMs,
+      isCreatedAtOrAfterAttempt(comment.createdAt.toISOString(), attemptedAt),
   );
 };
 
