@@ -1,3 +1,10 @@
+## [2.270.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.0...v2.270.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **console:** match add-story color picker to the approved design ([#4150](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4150)) ([23e7947](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/23e79471fe3ec7b79b4dfe2465c7afa51a53b615))
+
 # [2.270.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.269.3...v2.270.0) (2026-12-20)
 
 
