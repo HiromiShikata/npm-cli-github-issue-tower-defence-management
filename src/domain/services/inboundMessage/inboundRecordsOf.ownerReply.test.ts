@@ -31,11 +31,14 @@ describe('owner reply routing in the recorded outcome', () => {
     expect(
       inboundWakePendingOf({
         outcomes: [routed],
+        messages: [message],
         recordedAtIso: '2026-12-18T01:05:00Z',
       }),
     ).toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/9',
+        reason: 'ownerReplyTaskRouted',
+        messageSource: { channel: 'gmail', messageId: 'm1' },
         recordedAtIso: '2026-12-18T01:05:00Z',
       },
     ]);
