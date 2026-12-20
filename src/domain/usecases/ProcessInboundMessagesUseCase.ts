@@ -85,7 +85,7 @@ export type InboundOutcomeBody =
   | { outcome: 'consumedByAgent' }
   | { outcome: 'dmarcAggregateAllPass' }
   | { outcome: 'unjudged'; reason: string }
-  | { outcome: 'failed'; reason: string; status?: 401 | 403 };
+  | { outcome: 'failed'; reason: string };
 
 export type InboundMessageOutcome = InboundOutcomeBody & { messageKey: string };
 
@@ -114,37 +114,10 @@ const isPermanentChatSpaceLookupError = (
 ): error is InboundChatSpaceLookupError =>
   error instanceof Error &&
   'retryable' in error &&
-  error.retryable === false &&
+  (error.retryable === false ||
+    ('status' in error && (error.status === 401 || error.status === 403))) &&
   'status' in error &&
   (typeof error.status === 'number' || error.status === null);
-
-const isRetryableChatAuthLookupError = (
-  error: unknown,
-): error is InboundChatSpaceLookupError & { status: 401 | 403 } =>
-  error instanceof Error &&
-  'retryable' in error &&
-  error.retryable === true &&
-  'spaceName' in error &&
-  typeof error.spaceName === 'string' &&
-  'status' in error &&
-  (error.status === 401 || error.status === 403);
-
-const retryableChatAuthStatusOf = (error: unknown): 401 | 403 | undefined =>
-  isRetryableChatAuthLookupError(error) ? error.status : undefined;
-
-const retryableChatAuthFailureOutcomeOf = (
-  messageKey: string,
-  reason: string,
-  status: 401 | 403,
-): InboundMessageOutcome => {
-  const outcome: InboundMessageOutcome = {
-    messageKey,
-    outcome: 'failed',
-    reason,
-  };
-  Object.defineProperty(outcome, 'status', { value: status });
-  return outcome;
-};
 
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -304,20 +277,11 @@ export class ProcessInboundMessagesUseCase {
               continue;
             }
           } else {
-            const status = retryableChatAuthStatusOf(error);
-            outcomes.push(
-              status === undefined
-                ? {
-                    messageKey,
-                    outcome: 'failed',
-                    reason: errorReasonOf(error),
-                  }
-                : retryableChatAuthFailureOutcomeOf(
-                    messageKey,
-                    errorReasonOf(error),
-                    status,
-                  ),
-            );
+            outcomes.push({
+              messageKey,
+              outcome: 'failed',
+              reason: errorReasonOf(error),
+            });
             continue;
           }
         }

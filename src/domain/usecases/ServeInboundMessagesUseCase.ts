@@ -385,7 +385,6 @@ export class ServeInboundMessagesUseCase {
     let firstTriageFailure: {
       messageKey: string;
       reason: string;
-      status?: number;
     } | null = null;
     const reservations: string[] = [];
     const reserveNewTask = (): boolean => {
@@ -553,9 +552,6 @@ export class ServeInboundMessagesUseCase {
               o.outcome === 'failed'
                 ? o.reason
                 : 'triage returned no judgement for this message',
-            ...(o.outcome === 'failed' && o.status !== undefined
-              ? { status: o.status }
-              : {}),
           };
         }
         const msg = unit.messages.find(
@@ -665,8 +661,6 @@ export class ServeInboundMessagesUseCase {
       const error = new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${reason}`,
       );
-      if (firstTriageFailure.status !== undefined)
-        Object.assign(error, { status: firstTriageFailure.status });
       throw error;
     }
   }
