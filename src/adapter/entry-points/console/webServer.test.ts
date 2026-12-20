@@ -1216,11 +1216,21 @@ describe('rejected console access token logging', () => {
     );
   });
 
+  const createBoundedRejectionLogLimiter = (input: {
+    intervalMs: number;
+    now: () => number;
+    maxEntries: number;
+  }) =>
+    createConsoleRejectionLogLimiter(
+      input as Parameters<typeof createConsoleRejectionLogLimiter>[0],
+    );
+
   it('rate-limits identical rejection keys for one interval', () => {
     let now = 1000;
-    const limiter = createConsoleRejectionLogLimiter({
+    const limiter = createBoundedRejectionLogLimiter({
       intervalMs: 60000,
       now: () => now,
+      maxEntries: 10,
     });
 
     expect(limiter('same-token:/api/review:198.51.100.47')).toBe(true);
@@ -1231,6 +1241,156 @@ describe('rejected console access token logging', () => {
     expect(limiter('different-token:/api/review:198.51.100.47')).toBe(true);
     expect(limiter('same-token:/tdpm.txt:198.51.100.47')).toBe(true);
     expect(limiter('same-token:/api/review:198.51.100.48')).toBe(true);
+  });
+
+  it('bounds live rejection keys and recovers after the oldest entries expire', () => {
+    let now = 1000;
+    const limiter = createBoundedRejectionLogLimiter({
+      intervalMs: 60000,
+      now: () => now,
+      maxEntries: 2,
+    });
+
+    expect(limiter('first')).toBe(true);
+    expect(limiter('second')).toBe(true);
+    expect(limiter('third')).toBe(false);
+    expect(limiter('first')).toBe(false);
+
+    now = 61000;
+    expect(limiter('first')).toBe(true);
+    expect(limiter('second')).toBe(true);
+    expect(limiter('third')).toBe(false);
+    expect(limiter('first')).toBe(false);
+  });
+
+  it.each([
+    {
+      name: 'current access token',
+      token: 'rejected-test-current-token',
+      options: {
+        previousAccessToken: null,
+      },
+      remoteAddress: '198.51.100.52',
+    },
+    {
+      name: 'previous access token',
+      token: 'rejected-test-previous-token',
+      options: {
+        previousAccessToken: {
+          token: 'rejected-test-previous-token',
+          expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+        },
+      },
+      remoteAddress: '198.51.100.53',
+    },
+  ])(
+    'redacts a credential-like path segment for the $name',
+    async ({ token, options, remoteAddress }) => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
+      const response = responseFor();
+
+      try {
+        await handleWebRequest(
+          {
+            ...optionsFor(),
+            ...options,
+          },
+          requestFor(`/api/${token}`, {}, remoteAddress),
+          response,
+          true,
+        );
+
+        expect(response.writeHead).toHaveBeenCalledWith(
+          401,
+          expect.objectContaining({ 'Cache-Control': 'no-store' }),
+        );
+        const serializedLog = consoleInfoSpy.mock.calls
+          .map((argumentsForCall) => argumentsForCall.map(String).join(' '))
+          .join('\n');
+        expect(serializedLog).toContain(
+          `consoleAuth: rejected access token path=/api/:redacted via=none tokenSha256Prefix=none userAgent= remoteAddress=${remoteAddress}`,
+        );
+        expect(serializedLog).not.toContain(token);
+      } finally {
+        consoleInfoSpy.mockRestore();
+      }
+    },
+  );
+
+  it('redacts a 24-character opaque path segment while preserving rejection details', async () => {
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => {});
+    const response = responseFor();
+    const opaqueSegment = 'A1b2C3d4E5f6G7h8I9j0K1l2';
+    const rejectedToken = 'opaque-log-token';
+    const remoteAddress = '198.51.100.54';
+
+    try {
+      await handleWebRequest(
+        optionsFor(),
+        requestFor(
+          `/api/${opaqueSegment}?k=${rejectedToken}`,
+          { 'user-agent': 'opaque-test-agent' },
+          remoteAddress,
+        ),
+        response,
+        true,
+      );
+
+      expect(response.writeHead).toHaveBeenCalledWith(
+        401,
+        expect.objectContaining({ 'Cache-Control': 'no-store' }),
+      );
+      const serializedLog = consoleInfoSpy.mock.calls
+        .map((argumentsForCall) => argumentsForCall.map(String).join(' '))
+        .join('\n');
+      const tokenSha256Prefix = createHash('sha256')
+        .update(rejectedToken, 'utf8')
+        .digest('hex')
+        .slice(0, 8);
+      expect(serializedLog).toContain(
+        formatRejectedConsoleAccessTokenLog({
+          pathname: '/api/:redacted',
+          via: 'query',
+          tokenSha256Prefix,
+          userAgent: 'opaque-test-agent',
+          remoteAddress,
+        }),
+      );
+      expect(serializedLog).not.toContain(opaqueSegment);
+      expect(serializedLog).toContain(`tokenSha256Prefix=${tokenSha256Prefix}`);
+      expect(serializedLog).toContain(`remoteAddress=${remoteAddress}`);
+    } finally {
+      consoleInfoSpy.mockRestore();
+    }
+  });
+
+  it('limits rotating rejected tokens from one remote address to 1000 log lines', async () => {
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => {});
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(2_000_000);
+    const remoteAddress = '198.51.100.55';
+
+    try {
+      for (let requestIndex = 0; requestIndex < 1001; requestIndex += 1) {
+        const token = `rotating-token-${String(requestIndex).padStart(10, '0')}`;
+        await handleWebRequest(
+          optionsFor(),
+          requestFor(`/api/r${requestIndex}?k=${token}`, {}, remoteAddress),
+          responseFor(),
+          true,
+        );
+      }
+
+      expect(consoleInfoSpy.mock.calls.length).toBeLessThanOrEqual(1000);
+    } finally {
+      nowSpy.mockRestore();
+      consoleInfoSpy.mockRestore();
+    }
   });
 
   it('logs an identical rejected request once within a minute and again after it', async () => {
