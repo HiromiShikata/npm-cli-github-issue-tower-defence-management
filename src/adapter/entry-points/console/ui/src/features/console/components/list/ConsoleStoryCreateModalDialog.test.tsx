@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
-import { ConsoleStoryCreateModalDialog } from './ConsoleStoryCreateModalDialog';
 import type { ConsoleColor } from '../../logic/types';
+import { ConsoleStoryCreateModalDialog } from './ConsoleStoryCreateModalDialog';
 
 const defaultProps = {
   onSubmit: (_storyName: string, _color: ConsoleColor) => Promise.resolve(),
@@ -43,17 +43,12 @@ describe('ConsoleStoryCreateModalDialog', () => {
     const swatches = getAllByRole('button').filter(
       (button) => button.getAttribute('aria-pressed') !== null,
     );
-    expect(swatches.map((button) => button.textContent)).toEqual([
-      'RED',
-      'YELLOW',
-      'BLUE',
-      'GREEN',
-      'ORANGE',
-      'PINK',
-      'PURPLE',
-      'GRAY',
-    ]);
-    expect(swatches.map((button) => button.getAttribute('aria-pressed'))).toEqual([
+    expect(swatches.map((button) => button.getAttribute('aria-label'))).toEqual(
+      ['RED', 'YELLOW', 'BLUE', 'GREEN', 'ORANGE', 'PINK', 'PURPLE', 'GRAY'],
+    );
+    expect(
+      swatches.map((button) => button.getAttribute('aria-pressed')),
+    ).toEqual([
       'true',
       'false',
       'false',

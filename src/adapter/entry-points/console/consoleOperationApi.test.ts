@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
-import type { Project } from '../../../domain/entities/Project';
+import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentUploadResult } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -11135,6 +11135,8 @@ describe('consoleOperationApi', () => {
     });
 
     beforeEach(() => {
+      updateStoryList.mockClear();
+      getProject.mockClear();
       updateStoryList.mockResolvedValue([]);
       getProject.mockResolvedValue(buildProjectWithStories());
       projectRepositoryResolver.mockReturnValue({
@@ -11177,32 +11179,43 @@ describe('consoleOperationApi', () => {
 
       expect(response.statusCode).toBe(200);
       expect(updateStoryList).toHaveBeenCalledTimes(1);
-      expect(updateStoryList.mock.calls[0][1]).toEqual(
+      expect(updateStoryList).toHaveBeenCalledWith(
+        expect.anything(),
+
         expect.arrayContaining([
-          expect.objectContaining({ name: 'Default color story', color: 'RED' }),
+          expect.objectContaining({
+            name: 'Default color story',
+            color: 'RED',
+          }),
         ]),
       );
     });
 
     it('places a BLUE story before the existing BLUE option', async () => {
-      const p = {
-        ...buildProjectWithStories(),
-        story: {
-          ...buildProjectWithStories().story!,
-          stories: [
-            { id: 'regular', name: 'No story', color: 'GRAY', description: '' },
-            { id: 'red', name: 'Red story', color: 'RED', description: '' },
-            { id: 'yellow', name: 'Yellow story', color: 'YELLOW', description: '' },
-            { id: 'blue', name: 'Blue story', color: 'BLUE', description: '' },
-            { id: 'gray', name: 'Gray story', color: 'GRAY', description: '' },
-          ],
+      const base = buildProjectWithStories();
+      const baseStory = base.story;
+      if (baseStory === null) {
+        throw new Error('fixture must carry a story field');
+      }
+      const stories: FieldOption[] = [
+        { id: 'regular', name: 'No story', color: 'GRAY', description: '' },
+        { id: 'red', name: 'Red story', color: 'RED', description: '' },
+        {
+          id: 'yellow',
+          name: 'Yellow story',
+          color: 'YELLOW',
+          description: '',
         },
-      };
-      const savedStories = [
-        ...p.story!.stories.slice(0, 3),
-        { id: null, name: 'New blue story', color: 'BLUE', description: '' },
-        ...p.story!.stories.slice(3),
+        { id: 'blue', name: 'Blue story', color: 'BLUE', description: '' },
+        { id: 'gray', name: 'Gray story', color: 'GRAY', description: '' },
       ];
+      const p: Project = { ...base, story: { ...baseStory, stories } };
+      const savedStories = [
+        ...stories.slice(0, 3),
+        { id: null, name: 'New blue story', color: 'BLUE', description: '' },
+        ...stories.slice(3),
+      ];
+      getProject.mockResolvedValue(p);
       updateStoryList.mockResolvedValue(savedStories);
 
       const response = await handleStoryAdd(addStoryContext(p), {
@@ -11226,36 +11239,40 @@ describe('consoleOperationApi', () => {
       'PURPLE',
       'GRAY',
     ] as const)('accepts color %s', async (color) => {
-      const response = await handleStoryAdd(addStoryContext(buildProjectWithStories()), {
-        pjcode: 'acme',
-        storyName: `${color} story`,
-        color,
-      });
+      const response = await handleStoryAdd(
+        addStoryContext(buildProjectWithStories()),
+        {
+          pjcode: 'acme',
+          storyName: `${color} story`,
+          color,
+        },
+      );
 
       expect(response.statusCode).toBe(200);
       expect(updateStoryList).toHaveBeenCalledTimes(1);
-      expect(updateStoryList.mock.calls[0][1]).toEqual(
+      expect(updateStoryList).toHaveBeenCalledWith(
+        expect.anything(),
+
         expect.arrayContaining([expect.objectContaining({ color })]),
       );
     });
 
-    it.each([
-      'red',
-      'WHITE',
-      '',
-      null,
-      1,
-      ['BLUE'],
-    ])('rejects invalid color %p', async (color) => {
-      const response = await handleStoryAdd(addStoryContext(buildProjectWithStories()), {
-        pjcode: 'acme',
-        storyName: 'Invalid color story',
-        color,
-      });
+    it.each(['red', 'WHITE', '', null, 1, ['BLUE']])(
+      'rejects invalid color %p',
+      async (color) => {
+        const response = await handleStoryAdd(
+          addStoryContext(buildProjectWithStories()),
+          {
+            pjcode: 'acme',
+            storyName: 'Invalid color story',
+            color,
+          },
+        );
 
-      expect(response.statusCode).toBe(400);
-      expect(updateStoryList).not.toHaveBeenCalled();
-    });
+        expect(response.statusCode).toBe(400);
+        expect(updateStoryList).not.toHaveBeenCalled();
+      },
+    );
 
     it('inserts the new story as the only entry when the story list is empty', async () => {
       const emptyStoryProject: Project = {

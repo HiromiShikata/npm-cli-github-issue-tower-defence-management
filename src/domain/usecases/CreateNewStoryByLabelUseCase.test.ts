@@ -315,14 +315,28 @@ describe('CreateNewStoryByLabelUseCase', () => {
 
   describe('run', () => {
     it('creates a RED option before an existing RED option', async () => {
+      const basicStory = basicProject.story;
+      if (basicStory === null) {
+        throw new Error('fixture must carry a story field');
+      }
       const projectWithRegularAndRedStory: Project = {
         ...basicProject,
         story: {
-          ...basicProject.story!,
+          ...basicStory,
           stories: [
             { id: 'regular', name: 'No story', color: 'GRAY', description: '' },
-            { id: 'existing-red', name: 'Existing red', color: 'RED', description: '' },
-            { id: 'yellow', name: 'Yellow story', color: 'YELLOW', description: '' },
+            {
+              id: 'existing-red',
+              name: 'Existing red',
+              color: 'RED',
+              description: '',
+            },
+            {
+              id: 'yellow',
+              name: 'Yellow story',
+              color: 'YELLOW',
+              description: '',
+            },
           ],
         },
       };
@@ -331,6 +345,9 @@ describe('CreateNewStoryByLabelUseCase', () => {
         title: 'Created red story',
       };
 
+      mockProjectRepository.getProject.mockResolvedValue(
+        projectWithRegularAndRedStory,
+      );
       mockProjectRepository.updateStoryList.mockResolvedValue([]);
 
       await useCase.run({
@@ -355,9 +372,24 @@ describe('CreateNewStoryByLabelUseCase', () => {
         projectWithRegularAndRedStory,
         [
           { id: 'regular', name: 'No story', color: 'GRAY', description: '' },
-          { id: null, name: 'Created red story', color: 'RED', description: '' },
-          { id: 'existing-red', name: 'Existing red', color: 'RED', description: '' },
-          { id: 'yellow', name: 'Yellow story', color: 'YELLOW', description: '' },
+          {
+            id: null,
+            name: 'Created red story',
+            color: 'RED',
+            description: '',
+          },
+          {
+            id: 'existing-red',
+            name: 'Existing red',
+            color: 'RED',
+            description: '',
+          },
+          {
+            id: 'yellow',
+            name: 'Yellow story',
+            color: 'YELLOW',
+            description: '',
+          },
         ],
       );
     });
