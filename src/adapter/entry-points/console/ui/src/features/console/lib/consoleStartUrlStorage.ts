@@ -18,3 +18,8 @@ export const writeConsoleStartUrlValue = (key: string, value: string): void => {
     console.warn(`Writing ${key} to local storage failed:`, cause);
   }
 };
+
+export const readConsoleStartUrlValueWhileOffline = (
+  key: string,
+): string | null =>
+  window.navigator.onLine === false ? readConsoleStartUrlValue(key) : null;
