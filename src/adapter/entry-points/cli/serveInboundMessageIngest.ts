@@ -330,7 +330,7 @@ export const serveInboundMessageIngest = async (
     ...(adapters.chatSpaceRepository === undefined
       ? {}
       : { chatSpaceRepository: adapters.chatSpaceRepository }),
-    ...(adapters.threadAnswerRepository === undefined
+    ...(options.dryRun || adapters.threadAnswerRepository === undefined
       ? {}
       : { threadAnswerRepository: adapters.threadAnswerRepository }),
     ...(adapters.ownerReplyTask === undefined
