@@ -78,6 +78,9 @@ export const handleMermaidFrameRequest = async (
   });
 };
 
+const DEFERRED_STYLE_ATTRIBUTE = 'data-inline-style';
+const STYLE_ATTRIBUTE = /(\s)style=("[^"]*"|'[^']*')/g;
+
 export const showMermaidFrameDiagram = (
   container: HTMLElement,
   svg: string,
@@ -86,16 +89,22 @@ export const showMermaidFrameDiagram = (
   container.style.margin = '0';
   container.style.padding = '0';
   container.style.background = 'transparent';
-  container.innerHTML = svg;
-  container.querySelectorAll('[style]').forEach((element) => {
-    const declarations = element.getAttribute('style');
-    if (
-      declarations !== null &&
-      (element instanceof HTMLElement || element instanceof SVGElement)
-    ) {
-      element.style.cssText = declarations;
-    }
-  });
+  container.innerHTML = svg.replace(
+    STYLE_ATTRIBUTE,
+    `$1${DEFERRED_STYLE_ATTRIBUTE}=$2`,
+  );
+  container
+    .querySelectorAll(`[${DEFERRED_STYLE_ATTRIBUTE}]`)
+    .forEach((element) => {
+      const declarations = element.getAttribute(DEFERRED_STYLE_ATTRIBUTE);
+      element.removeAttribute(DEFERRED_STYLE_ATTRIBUTE);
+      if (
+        declarations !== null &&
+        (element instanceof HTMLElement || element instanceof SVGElement)
+      ) {
+        element.style.cssText = declarations;
+      }
+    });
   const diagram = container.querySelector('svg');
   if (diagram !== null && fillWidth) {
     diagram.style.setProperty('width', '100%');

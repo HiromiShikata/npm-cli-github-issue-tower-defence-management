@@ -19,10 +19,27 @@ export const installMermaidFrameStyleBridge = (
     throw new Error('Element.innerHTML has no setter to bridge');
   }
   const originalInnerHtmlSet = innerHtmlDescriptor.set;
+  const originalSetAttribute = elementPrototype.setAttribute;
+
+  const applyStyleAttribute = (
+    element: Element,
+    declarations: string,
+  ): void => {
+    if (element instanceof HTMLElement || element instanceof SVGElement) {
+      element.style.cssText = declarations;
+    }
+  };
 
   const prepareFragment = (fragment: DocumentFragment): void => {
     fragment.querySelectorAll('script').forEach((script) => {
       script.remove();
+    });
+    fragment.querySelectorAll('[style]').forEach((element) => {
+      const declarations = element.getAttribute('style');
+      element.removeAttribute('style');
+      if (declarations !== null) {
+        applyStyleAttribute(element, declarations);
+      }
     });
     fragment.querySelectorAll('style').forEach((style) => {
       sink(style.textContent ?? '');
@@ -76,6 +93,17 @@ export const installMermaidFrameStyleBridge = (
     }
     return originalReplaceChild.call(this, node, old) as T;
   };
+  elementPrototype.setAttribute = function setAttributeBridged(
+    this: Element,
+    name: string,
+    value: string,
+  ): void {
+    if (name.toLowerCase() === 'style') {
+      applyStyleAttribute(this, value);
+      return;
+    }
+    originalSetAttribute.call(this, name, value);
+  };
   Object.defineProperty(elementPrototype, 'innerHTML', {
     configurable: true,
     enumerable: innerHtmlDescriptor.enumerable,
@@ -97,6 +125,7 @@ export const installMermaidFrameStyleBridge = (
     nodePrototype.appendChild = originalAppendChild;
     nodePrototype.insertBefore = originalInsertBefore;
     nodePrototype.replaceChild = originalReplaceChild;
+    elementPrototype.setAttribute = originalSetAttribute;
     Object.defineProperty(elementPrototype, 'innerHTML', innerHtmlDescriptor);
   };
 };
