@@ -1,4 +1,3 @@
-import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
