@@ -464,6 +464,181 @@ describe('GhCliInboundTaskRepository', () => {
   });
 
   it.each([
+    {
+      name: 'does not return a closed earliest owner',
+      searchItems: [
+        {
+          html_url: 'https://github.com/example/tasks/issues/101',
+          title: 'Closed owner',
+          state: 'closed',
+          body: 'No sent id in body',
+          created_at: '2026-12-18T15:49:55Z',
+        },
+        {
+          html_url: 'https://github.com/example/tasks/issues/102',
+          title: 'Open later mention',
+          state: 'open',
+          body: 'a1b2c3d4e5f60001',
+          created_at: '2026-12-19T21:41:04Z',
+        },
+      ],
+      commentsByIssueNumber: {
+        '101': [
+          {
+            body: 'a1b2c3d4e5f60001',
+            created_at: '2026-12-18T15:49:55Z',
+          },
+        ],
+        '102': [],
+      },
+      expected: [],
+    },
+    {
+      name: 'returns an open earliest owner',
+      searchItems: [
+        {
+          html_url: 'https://github.com/example/tasks/issues/101',
+          title: 'Open owner',
+          state: 'open',
+          body: 'No sent id in body',
+          created_at: '2026-12-18T15:49:55Z',
+        },
+        {
+          html_url: 'https://github.com/example/tasks/issues/102',
+          title: 'Open later mention',
+          state: 'open',
+          body: 'a1b2c3d4e5f60001',
+          created_at: '2026-12-19T21:41:04Z',
+        },
+      ],
+      commentsByIssueNumber: {
+        '101': [
+          {
+            body: 'a1b2c3d4e5f60001',
+            created_at: '2026-12-18T15:49:55Z',
+          },
+        ],
+        '102': [],
+      },
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          title: 'Open owner',
+        },
+      ],
+    },
+  ])('$name', async ({ searchItems, commentsByIssueNumber, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      const commentsPath = args.find(
+        (arg) => arg.startsWith('repos/') && arg.endsWith('/comments'),
+      );
+      return {
+        stdout: JSON.stringify(
+          commentsByIssueNumber[commentsPath?.split('/')[3] ?? ''] ?? [],
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        'a1b2c3d4e5f60001',
+      ]),
+    ).resolves.toEqual(expected);
+  });
+
+  it('returns the earliest open owner for each sent id and excludes a later task quoting both', async () => {
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/101',
+        title: 'Owner A',
+        state: 'open',
+        body: 'No sent id in body',
+        created_at: '2026-12-18T15:49:55Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/102',
+        title: 'Owner B',
+        state: 'open',
+        body: 'No sent id in body',
+        created_at: '2026-12-18T16:02:10Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/103',
+        title: 'Later quote',
+        state: 'open',
+        body: 'No sent ids in body',
+        created_at: '2026-12-19T21:41:04Z',
+      },
+    ];
+    const commentsByIssueNumber: Record<string, unknown[]> = {
+      '101': [{ body: 'a1b2c3d4e5f60001', created_at: '2026-12-18T15:49:55Z' }],
+      '102': [{ body: 'a1b2c3d4e5f60002', created_at: '2026-12-18T16:02:10Z' }],
+      '103': [
+        {
+          body: 'a1b2c3d4e5f60001 a1b2c3d4e5f60002',
+          created_at: '2026-12-19T21:41:04Z',
+        },
+      ],
+    };
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      const commentsPath = args.find(
+        (arg) => arg.startsWith('repos/') && arg.endsWith('/comments'),
+      );
+      return {
+        stdout: JSON.stringify(
+          commentsByIssueNumber[commentsPath?.split('/')[3] ?? ''] ?? [],
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    const result = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      'a1b2c3d4e5f60001',
+      'a1b2c3d4e5f60002',
+    ]);
+
+    expect(result).toEqual(
+      expect.arrayContaining([
+        { issueUrl: searchItems[0].html_url, title: searchItems[0].title },
+        { issueUrl: searchItems[1].html_url, title: searchItems[1].title },
+      ]),
+    );
+    expect(result).toHaveLength(2);
+    expect(result).not.toEqual(
+      expect.arrayContaining([
+        { issueUrl: searchItems[2].html_url, title: searchItems[2].title },
+      ]),
+    );
+  });
+
+  it.each([
     ['| Gmail のメッセージ | a1b2c3d4e5f60003 |', 'a1b2c3d4e5f60003'],
     ['| スレッド | a1b2c3d4e5f60004 |', 'a1b2c3d4e5f60004'],
     ['スレッド ID は `a1b2c3d4e5f60004` です。', 'a1b2c3d4e5f60004'],
