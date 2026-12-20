@@ -1,3 +1,10 @@
+# [2.271.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.4...v2.271.0) (2026-12-20)
+
+
+### Features
+
+* **console:** rename OK & Close to Confirmed & Close and post confirmed ([#4155](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4155)) ([e97713d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e97713d4af2f4331286adf82bf14327d43d2b4fa))
+
 ## [2.270.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.3...v2.270.4) (2026-12-20)
 
 
