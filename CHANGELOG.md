@@ -1,3 +1,10 @@
+## [2.270.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.3...v2.270.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **console:** keep the offline report and the displayed overlay against late stale updates ([#4154](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4154)) ([fc945e9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fc945e95691505f71eb6c122fccac9aaa08fa562))
+
 ## [2.270.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.270.2...v2.270.3) (2026-12-20)
 
 
