@@ -93,7 +93,7 @@ describe('gmailMessageToInboundMessage', () => {
         internalDate: '1734048000000',
         labelIds: ['SENT'],
         payload: {
-          headers: [{ name: 'From', value: 'sender@example.com' }],
+          headers: [{ name: 'From', value: 'mailbox@example.com' }],
           mimeType: 'text/html',
           body: {
             data: Buffer.from('<p>html <b>body</b></p>').toString('base64url'),
@@ -104,7 +104,7 @@ describe('gmailMessageToInboundMessage', () => {
         messageId: 'm2',
         channel: 'gmail',
         conversationId: 't2',
-        senderAddress: 'sender@example.com',
+        senderAddress: 'mailbox@example.com',
         senderDisplayName: null,
         sentAtIso: '2024-12-13T00:00:00.000Z',
         subject: '',
