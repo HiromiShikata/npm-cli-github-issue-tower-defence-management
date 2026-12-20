@@ -195,6 +195,24 @@ const gmailResource = (): GmailMessageResource => ({
   },
 });
 
+const groupRelayedMessage = (
+  overrides: Partial<GmailMessageResource> = {},
+): GmailMessageResource => ({
+  ...gmailResource(),
+  ...overrides,
+  payload: {
+    ...gmailResource().payload,
+    headers: [
+      { name: 'From', value: 'Sample Sender <group@example.com>' },
+      { name: 'X-Google-Group-Id', value: '123456789' },
+      { name: 'X-Original-Sender', value: 'mailbox@example.com' },
+      { name: 'Message-ID', value: '<group-message@example.com>' },
+      ...(overrides.payload?.headers ?? []),
+    ],
+    ...overrides.payload,
+  },
+});
+
 const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
   messageId: 'm1',
   channel: 'gmail',
@@ -1536,6 +1554,139 @@ describe('ServeInboundMessagesUseCase', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'forged group headers without a SENT copy',
+      sentMessageIds: [],
+      expectedSentByMailbox: false,
+    },
+    {
+      name: 'group headers with a matching SENT copy',
+      sentMessageIds: ['sent-copy-id'],
+      expectedSentByMailbox: true,
+    },
+  ])(
+    '$name are decided by the Message-ID lookup during Gmail delivery handling',
+    async ({ sentMessageIds, expectedSentByMailbox }) => {
+      const sentMessageLookup = jest.fn().mockResolvedValue(sentMessageIds);
+      const { deps, processMessages } = dependencies({
+        ownerSenderIds: ['owner@example.com'],
+        config: {
+          ...config,
+          gmail: { ...config.gmail, mailboxAddress: 'mailbox@example.com' },
+        },
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest.fn().mockResolvedValue(groupRelayedMessage()),
+          listSentMessageIdsByRfcMessageId: sentMessageLookup,
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'mailbox@example.com', historyId: 'h1' }),
+      ]);
+
+      expect(sentMessageLookup).toHaveBeenCalledWith(
+        '<group-message@example.com>',
+      );
+      expect(processMessages.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messages: [
+            expect.objectContaining({ isSentByMailbox: expectedSentByMailbox }),
+          ],
+        }),
+      );
+    },
+  );
+
+  it.each([
+    {
+      name: 'forged group headers without a SENT copy',
+      sentMessageIds: [],
+      expectedSentByMailbox: false,
+    },
+    {
+      name: 'group headers with a matching SENT copy',
+      sentMessageIds: ['sent-copy-id'],
+      expectedSentByMailbox: true,
+    },
+  ])(
+    '$name are decided by the Message-ID lookup during consumed-code rechecks',
+    async ({ sentMessageIds, expectedSentByMailbox }) => {
+      const sentMessageLookup = jest.fn().mockResolvedValue(sentMessageIds);
+      const heldMessage = groupRelayedMessage({
+        payload: {
+          ...groupRelayedMessage().payload,
+          headers: [
+            ...(groupRelayedMessage().payload.headers ?? []),
+            { name: 'Subject', value: 'Your VERIFICATION CODE is ready' },
+          ],
+        },
+      });
+      const { deps, processMessages, state } = dependencies({
+        ownerSenderIds: ['owner@example.com'],
+        config: {
+          ...consumedCodeConfig(),
+          gmail: {
+            ...consumedCodeConfig().gmail,
+            mailboxAddress: 'mailbox@example.com',
+          },
+        },
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest.fn().mockResolvedValue(heldMessage),
+          listSentMessageIdsByRfcMessageId: sentMessageLookup,
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'mailbox@example.com', historyId: 'h1' }),
+      ]);
+      expect(consumedCodeHoldsOf(state.state)).toHaveLength(1);
+      sentMessageLookup.mockClear();
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:05:00Z');
+
+      await useCase.sweepGmail();
+
+      expect(sentMessageLookup).toHaveBeenCalledWith(
+        '<group-message@example.com>',
+      );
+      expect(processMessages.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messages: [
+            expect.objectContaining({ isSentByMailbox: expectedSentByMailbox }),
+          ],
+        }),
+      );
+    },
+  );
+
+  it('does not treat group headers as sent by the mailbox when the lookup is unavailable', async () => {
+    const { deps, processMessages } = dependencies({
+      config: {
+        ...config,
+        gmail: { ...config.gmail, mailboxAddress: 'mailbox@example.com' },
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(groupRelayedMessage()),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'mailbox@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [expect.objectContaining({ isSentByMailbox: false })],
+      }),
+    );
+  });
+
   it('passes criteria reloaded between processing batches to processMessages', async () => {
     const loadCriteriaText = jest
       .fn()
@@ -1957,6 +2108,31 @@ describe('ServeInboundMessagesUseCase', () => {
       ).rejects.toThrow(expected);
     },
   );
+
+  it('surfaces a failure from the Gmail sent-message lookup', async () => {
+    const { deps } = dependencies({
+      config: {
+        ...config,
+        gmail: { ...config.gmail, mailboxAddress: 'mailbox@example.com' },
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(groupRelayedMessage()),
+        listSentMessageIdsByRfcMessageId: jest
+          .fn()
+          .mockRejectedValue(new Error('Requested entity was not found.')),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'mailbox@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow(
+      'Gmail sent message list (message <group-message@example.com>) failed: Requested entity was not found.',
+    );
+  });
 
   it('does not triage duplicate or SENT messages', async () => {
     const { deps, processMessages, logs } = dependencies({
