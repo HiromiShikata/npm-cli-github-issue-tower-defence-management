@@ -199,8 +199,6 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
       async () => {
         throw new ChatLookupError(403, false);
       },
-      undefined,
-      'spaces/placeholder-messages/unrelated',
     );
     const message = chatMessage(
       'spaces/placeholder-messages/deferred-only',
