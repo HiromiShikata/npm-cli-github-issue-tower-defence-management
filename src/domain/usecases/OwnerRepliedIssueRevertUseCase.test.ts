@@ -2,6 +2,7 @@ import { OwnerRepliedIssueRevertUseCase } from './OwnerRepliedIssueRevertUseCase
 import { AUTO_STATUS_CHECK_MESSAGE_HEAD } from './autoStatusCheckComments';
 import {
   DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD,
+  BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
   INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
   OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
   REACTIVATION_TRIGGER_COMMENT_HEAD,
@@ -193,6 +194,34 @@ describe('OwnerRepliedIssueRevertUseCase', () => {
     );
     expect(mockIssueRepository.get.mock.invocationCallOrder[0]).toBeLessThan(
       mockIssueRepository.updateStatus.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('reverts to Awaiting Workspace when the bulk approval record follows the newest agent report', async () => {
+    const issue = createMockIssue();
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({
+        content: AGENT_REPORT_BODY,
+        createdAt: new Date('2026-10-02T08:40:52Z'),
+      }),
+      createComment({
+        content: `${BULK_OWNER_OK_APPROVAL_COMMENT_HEAD}\n- Approved: 1`,
+        createdAt: new Date('2026-10-03T01:15:07Z'),
+      }),
+    ]);
+
+    await expect(
+      useCase.run({
+        project,
+        issues: [issue],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      project,
+      issue,
+      AWAITING_WORKSPACE_OPTION_ID,
     );
   });
 
