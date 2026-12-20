@@ -150,7 +150,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         const result = await this.commandRunner.runCommand('gh', [
           'api',
           '--paginate',
-          `repos/${repository}/${number}/comments`,
+          `repos/${repository}/issues/${number}/comments`,
         ]);
         if (result.exitCode !== 0) {
           const message = failureMessageOf('gh issue comments lookup', result);
