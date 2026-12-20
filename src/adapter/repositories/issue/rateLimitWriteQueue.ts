@@ -14,8 +14,6 @@ import {
   hasExpectedStatusNameContext,
 } from '../../entry-points/console/consoleRateLimitWriteRouting';
 
-// The console's value of an issue field at the moment the owner acted.
-// A key that is absent means unknown; a key holding null means known null.
 export type OwnerSeenIssueFields = {
   status?: string | null;
   title?: string | null;
@@ -87,7 +85,6 @@ const withLegacyOwnerSeen = (
   item: RateLimitQueuedWrite,
 ): RateLimitQueuedWrite => {
   if (item.ownerSeen !== undefined) return item;
-  // A legacy null means no owner-seen status was recorded, which is unknown.
   if (typeof item.expectedStatusName !== 'string') return item;
   return { ...item, ownerSeen: { status: item.expectedStatusName } };
 };
@@ -136,8 +133,6 @@ const isRateLimitQueuedWrite = (
     value.expectedStatusName === null ||
     typeof value.expectedStatusName === 'string');
 
-// An ownerSeen that only restates a legacy expectedStatusName is derived on
-// read, so it is not written back; the stored entry keeps its original shape.
 const withoutDerivedOwnerSeen = (
   item: RateLimitQueuedWrite,
 ): RateLimitQueuedWrite => {
