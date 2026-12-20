@@ -133,6 +133,20 @@ describe('sentMessageOwnersOf', () => {
       expected: ['https://github.com/example/tasks/issues/101'],
     },
     {
+      name: 'drops the earlier fallback when a task mentioned the id in the window',
+      mentions: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/101',
+          mentionedAtIso: '2026-12-01T00:00:00Z',
+        },
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/102',
+          mentionedAtIso: '2026-12-20T00:10:00Z',
+        },
+      ],
+      expected: ['https://github.com/example/tasks/issues/102'],
+    },
+    {
       name: 'uses the earliest mention as fallback when none is in the window',
       mentions: [
         {

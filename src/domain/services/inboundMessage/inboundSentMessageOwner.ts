@@ -22,22 +22,25 @@ export const sentMessageOwnersOf = (
   const owners = new Set<string>();
   for (const sentMessage of sentMessages) {
     const sentAt = Date.parse(sentMessage.sentAtIso);
-    const earliest = mentions
-      .filter((mention) => mention.sentMessageId === sentMessage.sentMessageId)
-      .sort((a, b) => {
-        const timeDifference =
-          Date.parse(a.mentionedAtIso) - Date.parse(b.mentionedAtIso);
-        return timeDifference === 0
-          ? a.issueUrl.localeCompare(b.issueUrl)
-          : timeDifference;
-      })[0];
-    if (earliest !== undefined) owners.add(earliest.issueUrl);
-    for (const mention of mentions) {
-      if (mention.sentMessageId !== sentMessage.sentMessageId) continue;
+    const ownMentions = mentions.filter(
+      (mention) => mention.sentMessageId === sentMessage.sentMessageId,
+    );
+    const inWindow = ownMentions.filter((mention) => {
       const mentionedAt = Date.parse(mention.mentionedAtIso);
-      if (mentionedAt >= sentAt && mentionedAt <= sentAt + 60 * 60 * 1000)
-        owners.add(mention.issueUrl);
+      return mentionedAt >= sentAt && mentionedAt <= sentAt + 60 * 60 * 1000;
+    });
+    if (inWindow.length > 0) {
+      for (const mention of inWindow) owners.add(mention.issueUrl);
+      continue;
     }
+    const earliest = [...ownMentions].sort((a, b) => {
+      const timeDifference =
+        Date.parse(a.mentionedAtIso) - Date.parse(b.mentionedAtIso);
+      return timeDifference === 0
+        ? a.issueUrl.localeCompare(b.issueUrl)
+        : timeDifference;
+    })[0];
+    if (earliest !== undefined) owners.add(earliest.issueUrl);
   }
   return [...owners].sort();
 };
