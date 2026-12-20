@@ -41,7 +41,7 @@ describe('toVersionedMermaidFrameHtml', () => {
     const html =
       '<!doctype html><html><head><script src="/assets/mermaid-frame.js"></script></head><body></body></html>';
     expect(toVersionedMermaidFrameHtml(html, 'AbCd1234')).toBe(
-      '<!doctype html><html><head><script src="/assets/mermaid-frame.js?v=AbCd1234"></script></head><body></body></html>',
+      '<!doctype html><html><head><script src="/assets/mermaid-frame.js?v=AbCd1234" crossorigin="anonymous"></script></head><body></body></html>',
     );
   });
 

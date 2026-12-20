@@ -17,4 +17,6 @@ export const toVersionedMermaidFrameHtml = (
 ): string =>
   html
     .split(MERMAID_FRAME_SCRIPT_SOURCE)
-    .join(`src="/assets/mermaid-frame.js?v=${version}"`);
+    .join(
+      `src="/assets/mermaid-frame.js?v=${version}" crossorigin="anonymous"`,
+    );

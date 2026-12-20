@@ -148,9 +148,6 @@ describe('static asset headers', () => {
         "script-src 'self'",
       );
       expect(versionedDocument.headers['x-frame-options']).toBe('SAMEORIGIN');
-      expect(
-        versionedDocument.headers['cross-origin-embedder-policy'],
-      ).toBe('require-corp');
       const versionedScript = await requestServer(
         server,
         '/assets/mermaid-frame.js?v=KlZKvLfQw8GyXAr-',
@@ -161,6 +158,7 @@ describe('static asset headers', () => {
       expect(versionedScript.headers['cross-origin-resource-policy']).toBe(
         'cross-origin',
       );
+      expect(versionedScript.headers['access-control-allow-origin']).toBe('*');
       expect(
         (await requestServer(server, '/mermaid-frame.html')).headers[
           'cache-control'

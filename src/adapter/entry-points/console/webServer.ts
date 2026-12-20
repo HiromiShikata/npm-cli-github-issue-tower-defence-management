@@ -2526,10 +2526,10 @@ const applyStaticFileHeaders = (
       MERMAID_FRAME_CONTENT_SECURITY_POLICY,
     );
     response.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   }
   if (requestPath === MERMAID_FRAME_SCRIPT_PATH) {
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    response.setHeader('Access-Control-Allow-Origin', '*');
   }
 };
 
