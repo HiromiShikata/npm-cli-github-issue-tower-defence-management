@@ -97,6 +97,16 @@ describe('runInboundInterimReplyTimer live gate', () => {
         liveLine,
         dryRun,
       );
+      expect(result.woken).toEqual([
+        {
+          issueUrl: reservationUrl,
+          threadKey: 'spaces/A/threads/T1',
+          previousStatus: 'Awaiting Owner',
+          reason: 'interimReplyTimer',
+          messageSource: null,
+          recordedAtIso: '2026-12-18T10:00:00Z',
+        },
+      ]);
       expect(result.removed).toEqual([
         {
           issueUrl: reservationUrl,

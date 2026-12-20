@@ -4,6 +4,10 @@ import {
 } from './inboundRecordsOf';
 import { inboundMessageKeyOf } from './inboundTaskComment';
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import type {
+  InboundWakeReason,
+  InboundMessageSource,
+} from '../../entities/inboundMessage/InboundTriageRecord';
 import type { InboundMessageOutcome } from '../../usecases/ProcessInboundMessagesUseCase';
 
 const message = (id: string, body = 'body'): InboundMessage => ({
@@ -70,35 +74,81 @@ describe('inbound records', () => {
     );
     expect(records[0].message.body).toHaveLength(4000);
   });
-  it('wakes existing-task actions, but not records or operation results', () => {
+  it('maps every waking outcome to its reason and message source', () => {
+    const messages = [message('m1'), message('m2'), message('m3')];
+    const cases: {
+      reason: InboundWakeReason;
+      issueUrl: string;
+      messageSource: InboundMessageSource;
+    }[] = [
+      {
+        reason: 'actionOnExistingTask',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        messageSource: { channel: 'slack', messageId: 'm-1' },
+      },
+      {
+        reason: 'threadMatchedWoken',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        messageSource: { channel: 'slack', messageId: 'm-2' },
+      },
+      {
+        reason: 'ownerReplyTaskRouted',
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+        messageSource: { channel: 'slack', messageId: 'm-3' },
+      },
+    ];
     const outcomes: InboundMessageOutcome[] = [
       {
-        messageKey: 'slack:m1',
+        messageKey: inboundMessageKeyOf(messages[0]),
         outcome: 'actionOnExistingTask',
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        issueUrl: cases[0].issueUrl,
       },
       {
-        messageKey: 'slack:m2',
-        outcome: 'recorded',
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        messageKey: inboundMessageKeyOf(messages[1]),
+        outcome: 'threadMatchedWoken',
+        issueUrl: cases[1].issueUrl,
+        createdTask: false,
       },
       {
-        messageKey: 'slack:m3',
-        outcome: 'recorded',
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+        messageKey: inboundMessageKeyOf(messages[2]),
+        outcome: 'ownerReplyTaskRouted',
+        issueUrl: cases[2].issueUrl,
+        ownerReplyIssueUrl: cases[2].issueUrl,
+        createdOwnerReplyTask: false,
       },
     ];
     expect(
       inboundWakePendingOf({
         outcomes,
+        messages,
         recordedAtIso: '2026-12-13T01:00:00.000Z',
-      }),
-    ).toEqual([
+      } as Parameters<typeof inboundWakePendingOf>[0]),
+    ).toEqual(
+      cases.map(({ reason, issueUrl, messageSource }) => ({
+        issueUrl,
+        recordedAtIso: '2026-12-13T01:00:00.000Z',
+        reason,
+        messageSource,
+      })),
+    );
+  });
+
+  it('does not add a pending entry for non-waking outcomes', () => {
+    const messageValue = message('m8');
+    const outcomes: InboundMessageOutcome[] = [
       {
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
-        recordedAtIso: '2026-12-13T01:00:00.000Z',
+        messageKey: inboundMessageKeyOf(messageValue),
+        outcome: 'recordedToDigest',
+        issueUrl: 'https://github.com/o/r/issues/9',
       },
-    ]);
+    ];
+    expect(
+      inboundWakePendingOf({
+        outcomes,
+        messages: [messageValue],
+        recordedAtIso: '2026-12-15T01:00:00.000Z',
+      } as Parameters<typeof inboundWakePendingOf>[0]),
+    ).toEqual([]);
   });
 
   it('records a destination-free record without waking an issue', () => {

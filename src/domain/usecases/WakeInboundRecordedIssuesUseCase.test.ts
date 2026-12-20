@@ -91,7 +91,15 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       dryRun: false,
     });
 
-    expect(result.woken).toEqual([issueUrl]);
+    expect(result.woken).toEqual([
+      {
+        issueUrl,
+        previousStatus: 'Icebox',
+        reason: null,
+        messageSource: null,
+        recordedAtIso: '2026-12-13T11:10:00.000Z',
+      },
+    ]);
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
     expect(wakeState.removePending).toHaveBeenCalledWith([
       { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
@@ -206,7 +214,15 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T16:00:00.000Z',
       dryRun: false,
     });
-    expect(result.woken).toEqual(wakeIssues.map((wakeIssue) => wakeIssue.url));
+    expect(result.woken).toEqual(
+      wakeIssues.map((wakeIssue) => ({
+        issueUrl: wakeIssue.url,
+        previousStatus: wakeIssue.status,
+        reason: null,
+        messageSource: null,
+        recordedAtIso: '2026-12-13T15:00:00.000Z',
+      })),
+    );
     expect(result.skipped).toEqual([
       { issueUrl: issue.url, reason: 'preparation' },
       { issueUrl: skippedIssues[0].url, reason: 'todoByHuman' },
