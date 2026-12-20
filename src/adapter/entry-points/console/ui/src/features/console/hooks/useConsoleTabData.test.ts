@@ -169,6 +169,151 @@ describe('useConsoleTabData', () => {
     ]);
   });
 
+  it('uses the stored revision to refresh only changed tabs after the periodic interval', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = jest.fn(async (url: string) => {
+        if (url === '/projects/ac24b/lists') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ revision: 41, tabs: {} }),
+          };
+        }
+        if (url === '/projects/ac24b/lists?since=41') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              revision: 42,
+              resetRequired: false,
+              changedTabs: [
+                {
+                  tab: 'todo-by-human',
+                  document: { items: [{ projectItemId: 'changed-item' }] },
+                },
+              ],
+            }),
+          };
+        }
+        if (url.includes('/list.json')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              revision: 41,
+              pjcode: 'ac24b',
+              generatedAt: '2026-06-19T00:00:00.000Z',
+              statusOptions: [],
+              storyColors: {},
+              items: [],
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      renderHook(() => useConsoleTabData('ac24b'));
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.filter(([url]) => url.includes('/list.json')),
+        ).toHaveLength(CONSOLE_TABS.length),
+      );
+      expect(fetchMock.mock.calls.some(([url]) => url.includes('/lists'))).toBe(
+        false,
+      );
+
+      await act(async () => {
+        jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/projects/ac24b/lists?since=41',
+        expect.objectContaining({ signal: expect.anything() }),
+      );
+      const periodicListRequests = fetchMock.mock.calls.filter(
+        ([url]) => url.includes('/list.json'),
+      );
+      expect(periodicListRequests).toHaveLength(CONSOLE_TABS.length + 1);
+      expect(
+        periodicListRequests[periodicListRequests.length - 1]?.[0],
+      ).toBe('/projects/ac24b/todo-by-human/list.json');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not request list.json when the periodic lists delta has no changed tabs', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = jest.fn(async (url: string) => {
+        if (url === '/projects/ac25b/lists') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ revision: 41, tabs: {} }),
+          };
+        }
+        if (url === '/projects/ac25b/lists?since=41') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              revision: 41,
+              resetRequired: false,
+              changedTabs: [],
+            }),
+          };
+        }
+        if (url.includes('/list.json')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              revision: 41,
+              pjcode: 'ac25b',
+              generatedAt: '2026-06-19T00:00:00.000Z',
+              statusOptions: [],
+              storyColors: {},
+              items: [],
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+
+      renderHook(() => useConsoleTabData('ac25b'));
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.filter(([url]) => url.includes('/list.json')),
+        ).toHaveLength(CONSOLE_TABS.length),
+      );
+      const initialListRequestCount = fetchMock.mock.calls.filter(([url]) =>
+        url.includes('/list.json'),
+      ).length;
+
+      await act(async () => {
+        jest.advanceTimersByTime(CONSOLE_TAB_REFRESH_INTERVAL_MS);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/projects/ac25b/lists?since=41',
+        expect.objectContaining({ signal: expect.anything() }),
+      );
+      expect(
+        fetchMock.mock.calls.filter(([url]) => url.includes('/list.json')),
+      ).toHaveLength(initialListRequestCount);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('renders a tab as soon as its list response arrives', async () => {
     const prsPayload = makeTabPayload({
       items: [{ number: 1, itemId: 'PR_1', projectItemId: 'PR_1' }],
