@@ -381,6 +381,49 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(fakes.createTask.mock.calls[0][0].body).toContain('Unlisted title');
   });
 
+  it('writes nothing to open tasks when no sender list is given to the use case', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'First action',
+            title: 'Complete the first action',
+            story: 'First meeting action',
+            sentence: 'Complete the first action this week.',
+            sourceExcerpt: 'The first action will be completed this week.',
+            searchKeywords: ['first action'],
+            relatedIssueUrl: firstUrl,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [firstUrl]: {
+          status: 'Awaiting Owner',
+          nextActionDate: new Date('2026-12-20T00:00:00Z'),
+          nextActionHour: null,
+        },
+      },
+    );
+    const projectWithoutSenders: InboundIngestProjectConfig = {
+      ...project,
+      meetingNotesSenderAddresses: undefined,
+    };
+
+    await run(
+      fakes,
+      message('Notes: weekly meeting', documentUrl, 'gemini-notes@google.com'),
+      projectWithoutSenders,
+    );
+
+    expect(fakes.updateIssueWorkflowState).not.toHaveBeenCalled();
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('not in meetingNotesSenderAddresses'),
+    );
+  });
+
   it('reads a transcript notification as meeting notes', async () => {
     const fakes = fakesWith([actionTriage(firstUrl)]);
 

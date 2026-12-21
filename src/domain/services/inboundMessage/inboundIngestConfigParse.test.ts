@@ -138,9 +138,41 @@ describe('parseInboundIngestConfig', () => {
     expect(
       parseInboundIngestConfig({
         ...validRaw,
-        projects: [{ ...validProject, meetingNotesDocumentReader: reader }],
+        projects: [
+          {
+            ...validProject,
+            meetingNotesDocumentReader: reader,
+            meetingNotesSenderAddresses: [],
+          },
+        ],
       }).projects[0].meetingNotesDocumentReader,
     ).toEqual(reader);
+  });
+
+  it('rejects a meeting notes reader without an explicit sender list', () => {
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [
+          {
+            ...validProject,
+            meetingNotesDocumentReader: {
+              kind: 'browserSession',
+              cdpEndpointUrl: 'http://127.0.0.1:9222',
+            },
+          },
+        ],
+      }),
+    ).toThrow(
+      'inboundMessageIngest.projects[0].meetingNotesSenderAddresses is required',
+    );
+  });
+
+  it('keeps a project without a notes reader valid when the sender list is absent', () => {
+    expect(
+      parseInboundIngestConfig({ ...validRaw, projects: [validProject] })
+        .projects[0].meetingNotesSenderAddresses,
+    ).toEqual([]);
   });
 
   it.each([

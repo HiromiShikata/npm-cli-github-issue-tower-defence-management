@@ -144,8 +144,15 @@ const meetingNotesDocumentReaderOf = (
 const meetingNotesSenderAddressesOf = (
   record: Record<string, unknown>,
   path: string,
+  hasMeetingNotesDocumentReader: boolean,
 ): string[] => {
-  if (record.meetingNotesSenderAddresses === undefined) return [];
+  if (record.meetingNotesSenderAddresses === undefined) {
+    if (hasMeetingNotesDocumentReader)
+      throw new Error(
+        `${path}.meetingNotesSenderAddresses is required when meetingNotesDocumentReader is set (use [] to list notes without writing to open tasks)`,
+      );
+    return [];
+  }
   return stringArray(record, 'meetingNotesSenderAddresses', path);
 };
 
@@ -165,7 +172,11 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     );
   }
   const meetingNotesDocumentReader = meetingNotesDocumentReaderOf(raw, path);
-  const meetingNotesSenderAddresses = meetingNotesSenderAddressesOf(raw, path);
+  const meetingNotesSenderAddresses = meetingNotesSenderAddressesOf(
+    raw,
+    path,
+    meetingNotesDocumentReader !== undefined,
+  );
   return {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
