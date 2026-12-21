@@ -40,6 +40,7 @@ import {
   reviewRequest,
   TRIAGE_OPERATION_PATH,
 } from '../hooks/useConsoleOperations';
+import { useMermaidFrameDocument } from '../hooks/useMermaidFrameDocument';
 import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
@@ -52,6 +53,7 @@ import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
+import { loadMermaidFrameDocument } from '../lib/mermaidFrameDocumentLoader';
 import {
   type ClaimedPendingUploads,
   claimPendingUploads,
@@ -147,6 +149,7 @@ const buildReviewOfflinePayload = (
   action: ConsoleReviewAction,
   pendingComments: ConsolePendingReviewComment[],
   actionId?: string,
+  headSha?: string,
 ): ConsoleOfflinePayload => ({
   ...itemOfflineBase(item),
   apiPath: REVIEW_OPERATION_PATH,
@@ -157,6 +160,9 @@ const buildReviewOfflinePayload = (
     action,
     pendingComments,
     actionId,
+    undefined,
+    undefined,
+    headSha,
   ) as unknown as Record<string, unknown>,
 });
 
@@ -595,6 +601,7 @@ export const ConsoleItemDetailContainer = ({
           item.url);
       const reviewComments =
         action === 'request_changes' ? pendingReviewComments : [];
+      const renderedHeadSha = detail.commits.at(-1)?.sha;
       const timing = consoleItemActionTiming(item, { action });
       onQueueAction({
         kind: { type: 'review', action },
@@ -608,6 +615,7 @@ export const ConsoleItemDetailContainer = ({
             actionId,
             timing.openedToActionMs,
             timing.actionRecord,
+            ...(renderedHeadSha === undefined ? [] : [renderedHeadSha]),
           ),
         offline: [
           withConsoleActionTiming(
@@ -618,6 +626,7 @@ export const ConsoleItemDetailContainer = ({
               action,
               reviewComments,
               actionId,
+              renderedHeadSha,
             ),
             timing,
           ),
@@ -1376,6 +1385,10 @@ export const ConsoleItemDetailContainer = ({
       collectBareAttachmentUrls(comment.body),
     ),
   ];
+  const mermaidFrameDocument = useMermaidFrameDocument();
+  useEffect(() => {
+    void loadMermaidFrameDocument();
+  }, []);
   const attachmentKinds = useAttachmentKinds(
     [...new Set(attachmentUrls)],
     item.url,
@@ -1542,6 +1555,7 @@ export const ConsoleItemDetailContainer = ({
         onCreateIssueFromComment={onCreateIssueFromComment}
         createTaskBridge={createTaskBridge}
         attachmentKinds={attachmentKinds}
+        mermaidFrameDocument={mermaidFrameDocument}
         commentComposer={
           <ConsoleCommentComposer
             key={commentDraftRevision}

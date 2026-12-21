@@ -264,6 +264,8 @@ export const createConsoleDevIssueRepository = (
       board.issues.find((issue) => issue.url === issueUrl) ?? null,
     getIssueByUrl: async (issueUrl) =>
       board.issues.find((issue) => issue.url === issueUrl) ?? null,
+    getIssueByUrlForWritePreRead: async (issueUrl) =>
+      board.issues.find((issue) => issue.url === issueUrl) ?? null,
     getAllOpened: async () => board.issues.filter((issue) => !issue.isClosed),
     listIssuesCreatedSince: async (query) =>
       board.issues

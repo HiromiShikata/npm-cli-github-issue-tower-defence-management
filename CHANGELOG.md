@@ -1,3 +1,23 @@
+## [2.271.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.5...v2.271.6) (2026-12-21)
+
+### Bug Fixes
+
+* **console:** let Enlarge diagram open inside an expanded comment ([481259b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/481259bf15f8d6984b36a139741b643aa1881e06))
+* **console:** queue owner-token writes rejected by rate limit ([#4114](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4114)) ([e0bb2f6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e0bb2f6677e595bb242b924e03fa610be20adcf5))
+
+## [2.271.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.4...v2.271.5) (2026-12-21)
+
+### Bug Fixes
+
+* **console:** render Mermaid diagrams offline from the service worker cache without relying on the HTTP cache ([1b4b660](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1b4b6602413d04194b2051dbd130845e7dea9057))
+
+## [2.271.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.3...v2.271.4) (2026-12-20)
+
+### Bug Fixes
+
+* **console:** keep the offline e2e screenshot out of the working directory ([#4167](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4167)) ([3210a58](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3210a5868c52ea4a7dddae5c967b42dcc2e32f66))
+* **inbound:** never treat group-relayed mail as sent by the mailbox ([#4164](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4164)) ([27a1c90](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/27a1c9001f1782142e09175889fbbace72f1d777))
+
 ## [2.271.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.2...v2.271.3) (2026-12-20)
 
 

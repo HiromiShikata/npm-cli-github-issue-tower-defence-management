@@ -188,6 +188,8 @@ export const createReadOnlyTokenRotatingIssueRepository = (
       writeRepository.removeIssueFromProjectCache(projectId, issue),
     getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
       writeRepository.getIssueByUrl(url, options),
+    getIssueByUrlForWritePreRead: (url: string) =>
+      rotate(url, (r) => r.getIssueByUrl(url)),
     getIssueBodyByUrl: (url: string) =>
       rotate(url, (r) => r.getIssueBodyByUrl(url)),
     searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
@@ -238,6 +240,10 @@ export const createReadOnlyTokenRotatingIssueRepository = (
     getIssueOrPullRequestComments: (
       ...args: Parameters<IssueRepository['getIssueOrPullRequestComments']>
     ) => rotate(args[0], (r) => r.getIssueOrPullRequestComments(...args)),
+    listPullRequestReviewComments: (pullRequestUrl: string) =>
+      rotate(pullRequestUrl, (r) =>
+        r.listPullRequestReviewComments(pullRequestUrl),
+      ),
     getIssueOrPullRequestCrossReferences: (url: string) =>
       rotate(url, (r) => r.getIssueOrPullRequestCrossReferences(url)),
     getPullRequestDetail: (prUrl: string) =>

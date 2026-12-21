@@ -638,7 +638,9 @@ const sendIssueWithAttachments = async (
           outcome.reason,
         );
         throw new ConsoleOperationRejectedError(
-          'Failed to create the task. Please try again.',
+          /rate limit/i.test(outcome.reason)
+            ? outcome.reason
+            : 'Failed to create the task. Please try again.',
           null,
           lastHttpStatus,
         );
@@ -658,6 +660,13 @@ const sendIssueWithAttachments = async (
         }
         throw new TaskCreationUnconfirmedError(
           'The task creation could not be confirmed; it may already exist on the board.',
+        );
+      }
+      if (outcome.kind === 'queued') {
+        throw new ConsoleOperationRejectedError(
+          'GitHub API rate limit exceeded',
+          null,
+          200,
         );
       }
       issueUrl = outcome.issueUrl;

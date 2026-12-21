@@ -1,9 +1,13 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { toClassicMermaidFrameHtml } from './src/features/console/lib/mermaidFrameClassicScript';
+import {
+  toClassicMermaidFrameHtml,
+  toVersionedMermaidFrameHtml,
+} from './src/features/console/lib/mermaidFrameClassicScript';
 import { injectConsoleBundleVersionMeta } from './src/features/console/lib/consoleBundleVersionMeta';
 
 const MERMAID_FRAME_MODE = 'mermaid-frame';
@@ -14,6 +18,40 @@ const classicMermaidFrameScript = {
   transformIndexHtml: {
     order: 'post' as const,
     handler: toClassicMermaidFrameHtml,
+  },
+};
+
+const MERMAID_FRAME_HTML_FILE = 'mermaid-frame.html';
+const MERMAID_FRAME_SCRIPT_FILE = 'assets/mermaid-frame.js';
+
+const versionedMermaidFrameScript = {
+  name: 'versioned-mermaid-frame-script',
+  apply: 'build' as const,
+  enforce: 'post' as const,
+  generateBundle: {
+    order: 'post' as const,
+    handler: (
+      _options: unknown,
+      bundle: Record<string, { type: string; code?: string; source?: unknown }>,
+    ) => {
+      const script = bundle[MERMAID_FRAME_SCRIPT_FILE];
+      const document = bundle[MERMAID_FRAME_HTML_FILE];
+      if (
+        script === undefined ||
+        script.code === undefined ||
+        document === undefined ||
+        typeof document.source !== 'string'
+      ) {
+        throw new Error(
+          'The Mermaid frame build did not emit both its document and its script',
+        );
+      }
+      const version = createHash('sha256')
+        .update(script.code)
+        .digest('base64url')
+        .slice(0, 16);
+      document.source = toVersionedMermaidFrameHtml(document.source, version);
+    },
   },
 };
 
@@ -41,7 +79,9 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       consoleBundleVersionMeta,
-      ...(isMermaidFrameBuild ? [classicMermaidFrameScript] : []),
+      ...(isMermaidFrameBuild
+        ? [classicMermaidFrameScript, versionedMermaidFrameScript]
+        : []),
     ],
     resolve: {
       alias: {

@@ -1026,6 +1026,20 @@ describe('postConsoleComment', () => {
     });
   });
 
+  it('reports the GitHub error text when the server returns a rate-limited comment failure', async () => {
+    mockFetchOnce({
+      ok: false,
+      error: 'HTTP 403 GitHub API rate limit exceeded',
+      rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+    });
+    const result = await postConsoleComment(request);
+    expect(result).toEqual({
+      posted: false,
+      error: 'HTTP 403 GitHub API rate limit exceeded',
+      rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+    });
+  });
+
   it('returns posted false with a fallback error when the comment field is absent', async () => {
     mockFetchOnce({ ok: true });
     const result = await postConsoleComment(request);
@@ -1034,6 +1048,24 @@ describe('postConsoleComment', () => {
       error: 'comment was not returned',
       rateLimitResetAt: null,
     });
+  });
+
+  it('returns main rate-limit text when the queued comment response is rate limited', async () => {
+    const rateLimitMessage = 'HTTP 403 GitHub API rate limit exceeded';
+    mockFetchOnce({
+      ok: false,
+      error: rateLimitMessage,
+      rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+    });
+    const result = await postConsoleComment(request);
+    expect(result).toEqual({
+      posted: false,
+      error: rateLimitMessage,
+      rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+    });
+    expect(result).not.toEqual(
+      expect.objectContaining({ error: 'comment was not returned' }),
+    );
   });
 });
 

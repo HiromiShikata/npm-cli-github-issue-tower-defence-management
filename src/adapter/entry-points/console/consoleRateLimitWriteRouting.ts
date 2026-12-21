@@ -1,0 +1,304 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  extractProjectOwner,
+  extractRepositoryReference,
+} from './consoleGithubTokenResolver';
+import type { Project } from '../../../domain/entities/Project';
+import type {
+  OwnerSeenIssueFields,
+  RateLimitQueuedWrite,
+} from '../../repositories/issue/rateLimitWriteQueue';
+
+export const isProjectArgument = (value: unknown): value is Project =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'status' in value;
+
+export type QueuedWriteRoute =
+  { kind: 'project' } | { kind: 'repository'; owner: string; repo: string };
+
+const expectedStatusNameStorage = new AsyncLocalStorage<string | null>();
+
+export const runWithExpectedStatusName = <T>(
+  statusName: string | null,
+  task: () => Promise<T>,
+): Promise<T> => expectedStatusNameStorage.run(statusName, task);
+
+export const currentExpectedStatusName = (): string | null =>
+  expectedStatusNameStorage.getStore() ?? null;
+
+export const hasExpectedStatusNameContext = (): boolean =>
+  expectedStatusNameStorage.getStore() !== undefined;
+
+const ownerSeenStorage = new AsyncLocalStorage<OwnerSeenIssueFields>();
+
+export const runWithOwnerSeen = <T>(
+  fields: OwnerSeenIssueFields,
+  task: () => Promise<T>,
+): Promise<T> => ownerSeenStorage.run(fields, task);
+
+export const currentOwnerSeen = (): OwnerSeenIssueFields | null =>
+  ownerSeenStorage.getStore() ?? null;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+const requestedStatusNameOf = (args: unknown[]): string => {
+  if (typeof args[0] === 'string') return args[0];
+  const project = args[0];
+  const statusId = args[2];
+  if (typeof statusId !== 'string' || !isRecord(project))
+    return String(statusId);
+  const statusContainer = project.status;
+  if (!isRecord(statusContainer)) return statusId;
+  const statuses = statusContainer.statuses;
+  if (!isUnknownArray(statuses)) return statusId;
+  const status = statuses.find(
+    (candidate: unknown) => isRecord(candidate) && candidate.id === statusId,
+  );
+  return isRecord(status) && typeof status.name === 'string'
+    ? status.name
+    : statusId;
+};
+
+type LiveIssueFields = {
+  headSha?: string | null;
+  status?: string | null;
+  title?: string | null;
+  body?: string | null;
+  labels?: string[] | null;
+  state?: string | null;
+  story?: string | null;
+  nextActionDate?: string | null;
+  nextActionHour?: number | null;
+  agentOptionId?: string | null;
+  dependedIssueUrls?: string[] | null;
+  projectField?: string | number | string[] | null;
+};
+
+export type ReplayField = Exclude<keyof OwnerSeenIssueFields, 'commentIds'>;
+
+export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
+  approvePullRequest: 'headSha',
+  mergePullRequest: 'headSha',
+  updateStatus: 'status',
+  updateIssueTitle: 'title',
+  updateIssueBody: 'body',
+  updateLabels: 'labels',
+  removeLabel: 'labels',
+  closeIssueByUrl: 'state',
+  reopenIssueByUrl: 'state',
+  updateStory: 'story',
+  updateNextActionDate: 'nextActionDate',
+  updateNextActionHour: 'nextActionHour',
+  setIssueAgentField: 'agentOptionId',
+  setDependedIssueUrl: 'dependedIssueUrls',
+  replaceDependedIssueUrlField: 'dependedIssueUrls',
+  clearProjectField: 'projectField',
+};
+
+const projectReplayFieldByName: Readonly<Record<string, ReplayField>> = {
+  story: 'story',
+  nextActionDate: 'nextActionDate',
+  nextActionHour: 'nextActionHour',
+  agentOptionId: 'agentOptionId',
+  dependedIssueUrls: 'dependedIssueUrls',
+  projectField: 'projectField',
+};
+
+export const replayFieldOfQueuedWrite = (
+  item: RateLimitQueuedWrite,
+): ReplayField | undefined => {
+  if (item.method !== 'clearProjectField')
+    return replayFieldOfMethod[item.method];
+  const seenField = Object.keys(item.ownerSeen ?? {})
+    .map((field) => projectReplayFieldByName[field])
+    .find((field) => field !== undefined);
+  return seenField ?? 'projectField';
+};
+
+const caseInsensitiveFields: ReadonlySet<ReplayField> = new Set([
+  'status',
+  'state',
+]);
+
+const sameLabelSet = (
+  seen: readonly string[],
+  live: readonly string[],
+): boolean => {
+  const seenSet = new Set(seen);
+  const liveSet = new Set(live);
+  if (seenSet.size !== liveSet.size) return false;
+  for (const label of seenSet) {
+    if (!liveSet.has(label)) return false;
+  }
+  return true;
+};
+
+const sameFieldValue = (
+  field: ReplayField,
+  seen: string | number | string[] | null,
+  live: string | number | string[] | null,
+): boolean => {
+  if (seen === null || live === null) return seen === live;
+  if (Array.isArray(seen) || Array.isArray(live)) {
+    return (
+      Array.isArray(seen) && Array.isArray(live) && sameLabelSet(seen, live)
+    );
+  }
+  if (
+    caseInsensitiveFields.has(field) &&
+    typeof seen === 'string' &&
+    typeof live === 'string'
+  ) {
+    return seen.toLowerCase() === live.toLowerCase();
+  }
+  return seen === live;
+};
+
+const describeValue = (value: unknown): string =>
+  value === undefined ? 'unknown' : JSON.stringify(value);
+
+export const createLiveIssueReplayGuard =
+  (params: {
+    readLiveIssue: (
+      tokenKey: string,
+      item: RateLimitQueuedWrite,
+    ) => Promise<LiveIssueFields | null>;
+    resolveTarget?: (
+      tokenKey: string,
+    ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+    log: (line: string) => void;
+  }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
+  async (item) => {
+    const field = replayFieldOfQueuedWrite(item);
+    if (field === undefined) return true;
+    const operationSeenState =
+      field === 'state'
+        ? item.method === 'closeIssueByUrl'
+          ? 'OPEN'
+          : 'CLOSED'
+        : undefined;
+    const ownerSeenValue = item.ownerSeen?.[field];
+    const seenValue =
+      field === 'state' && ownerSeenValue === undefined
+        ? operationSeenState
+        : ownerSeenValue !== undefined
+          ? ownerSeenValue
+          : field === 'headSha' &&
+              (item.method === 'approvePullRequest' ||
+                item.method === 'mergePullRequest') &&
+              typeof item.args[1] === 'string'
+            ? item.args[1]
+            : undefined;
+    const projectField =
+      field === 'projectField' && item.ownerSeen !== undefined
+        ? Object.keys(item.ownerSeen)
+            .map((key) => projectReplayFieldByName[key])
+            .find((value) => value !== undefined)
+        : undefined;
+    const effectiveField = projectField ?? field;
+    const effectiveSeenValue =
+      projectField === undefined ? seenValue : item.ownerSeen?.[projectField];
+    if (effectiveSeenValue === undefined) return true;
+    const live = await params.readLiveIssue(item.tokenKey, item);
+    const liveValue = live === null ? null : (live[effectiveField] ?? null);
+    if (sameFieldValue(effectiveField, effectiveSeenValue, liveValue))
+      return true;
+    params.log(
+      `[console-write-queue] id=${item.id} method=${item.method} issue=${item.tokenKey} field=${effectiveField} before=${describeValue(effectiveSeenValue)} live=${describeValue(liveValue)} skipped because changed`,
+    );
+    if (params.resolveTarget === undefined) {
+      throw new Error('changed-item comment target unavailable');
+    }
+    const createCommentByUrl = params.resolveTarget(
+      item.tokenKey,
+    )?.createCommentByUrl;
+    if (createCommentByUrl === undefined) {
+      throw new Error('changed-item comment target unavailable');
+    }
+    const intended =
+      item.method === 'updateStatus'
+        ? `"${requestedStatusNameOf(item.args)}"`
+        : JSON.stringify(item.args);
+    await createCommentByUrl(
+      item.tokenKey,
+      `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. Before (value the owner saw): ${describeValue(effectiveSeenValue)}; intended: ${intended}; live value now: ${describeValue(liveValue)}; owner's action time: ${item.enqueuedAt}.`,
+    );
+    return false;
+  };
+
+export const routeQueuedWriteTokenKey = (
+  tokenKey: string,
+): QueuedWriteRoute | null => {
+  if (tokenKey.includes('/projects/')) {
+    return extractProjectOwner(tokenKey) === null ? null : { kind: 'project' };
+  }
+  const reference = extractRepositoryReference(tokenKey);
+  return reference === null
+    ? null
+    : { kind: 'repository', owner: reference.owner, repo: reference.repo };
+};
+
+export const resolveQueuedWriteMethods = (
+  target: object,
+  methodNames: readonly string[],
+): Record<string, (...args: unknown[]) => Promise<unknown>> => {
+  const methods: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+  for (const methodName of methodNames) {
+    let current: object | null = target;
+    let method: unknown;
+    while (current !== null) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, methodName);
+      if (descriptor !== undefined) {
+        method = descriptor.value;
+        break;
+      }
+      current = Reflect.getPrototypeOf(current);
+    }
+    if (typeof method === 'function') {
+      methods[methodName] = (...args: unknown[]) => {
+        try {
+          return Promise.resolve(Reflect.apply(method, target, args));
+        } catch (error) {
+          return Promise.reject(
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        }
+      };
+    }
+  }
+  return methods;
+};
+
+export const createQueuedWriteTargetResolver =
+  (params: {
+    resolveProjectTarget: (projectUrl: string) => object;
+    resolveRepositoryTarget: (
+      owner: string,
+      repo: string,
+    ) => object | undefined;
+    projectMethodNames: readonly string[];
+    repositoryMethodNames: readonly string[];
+  }): ((
+    tokenKey: string,
+  ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined) =>
+  (tokenKey) => {
+    const route = routeQueuedWriteTokenKey(tokenKey);
+    if (route === null) return undefined;
+    if (route.kind === 'project') {
+      return resolveQueuedWriteMethods(
+        params.resolveProjectTarget(tokenKey),
+        params.projectMethodNames,
+      );
+    }
+    const target = params.resolveRepositoryTarget(route.owner, route.repo);
+    return target === undefined
+      ? undefined
+      : resolveQueuedWriteMethods(target, params.repositoryMethodNames);
+  };

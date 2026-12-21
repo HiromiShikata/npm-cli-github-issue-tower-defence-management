@@ -107,6 +107,16 @@ type AppTokenShape = {
   arrangeAppToken: (appTokenRepository: MockProxy<IssueRepository>) => void;
 };
 
+type WritePreReadIssueRepository = IssueRepository & {
+  getIssueByUrlForWritePreRead: (url: string) => Promise<Issue | null>;
+};
+
+const isWritePreReadIssueRepository = (
+  repository: IssueRepository,
+): repository is WritePreReadIssueRepository =>
+  'getIssueByUrlForWritePreRead' in repository &&
+  typeof repository.getIssueByUrlForWritePreRead === 'function';
+
 type ProjectsV2ReadCase = RoutedReadCase & {
   resolvedAppTokenShapes: AppTokenShape[];
 };
@@ -313,6 +323,88 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
 
   afterEach(() => {
     jest.mocked(console.error).mockRestore();
+  });
+
+  describe('getIssueByUrlForWritePreRead', () => {
+    it.each([
+      {
+        name: 'uses the first App read token',
+        readRepositories: 1,
+        expectedReadCalls: 1,
+      },
+      {
+        name: 'rotates to the next App read token',
+        readRepositories: 2,
+        expectedReadCalls: 2,
+      },
+    ])(
+      '$name before using the owner write repository',
+      async ({ readRepositories, expectedReadCalls }) => {
+        const repositories = Array.from({ length: readRepositories }, () =>
+          mock<IssueRepository>(),
+        );
+        const writeRepository = mock<IssueRepository>();
+        const expectedIssue = mock<Issue>();
+        repositories[0].getIssueByUrl.mockResolvedValue(expectedIssue);
+        if (readRepositories === 2) {
+          repositories[0].getIssueByUrl.mockRejectedValue(
+            new GitHubRateLimitError('first App token is rate limited'),
+          );
+          repositories[1].getIssueByUrl.mockResolvedValue(expectedIssue);
+        }
+        const rotatingRepository = createReadOnlyTokenRotatingIssueRepository(
+          repositories,
+          writeRepository,
+        );
+        if (!isWritePreReadIssueRepository(rotatingRepository)) {
+          throw new Error('Expected a write pre-read issue repository');
+        }
+
+        await expect(
+          rotatingRepository.getIssueByUrlForWritePreRead(
+            'https://github.com/o/r/issues/1',
+          ),
+        ).resolves.toBe(expectedIssue);
+
+        expect(
+          repositories.reduce(
+            (calls, repository) =>
+              calls + repository.getIssueByUrl.mock.calls.length,
+            0,
+          ),
+        ).toBe(expectedReadCalls);
+        expect(writeRepository.getIssueByUrl).not.toHaveBeenCalled();
+      },
+    );
+
+    it('uses the owner repository as the final pre-read fallback when every App token is rate limited', async () => {
+      const readRepository = mock<IssueRepository>();
+      const writeRepository = mock<IssueRepository>();
+      const expectedIssue = mock<Issue>();
+      readRepository.getIssueByUrl.mockRejectedValue(
+        new GitHubRateLimitError('App token is rate limited'),
+      );
+      writeRepository.getIssueByUrl.mockResolvedValue(expectedIssue);
+      const rotatingRepository = createReadOnlyTokenRotatingIssueRepository(
+        [readRepository],
+        writeRepository,
+      );
+      if (!isWritePreReadIssueRepository(rotatingRepository)) {
+        throw new Error('Expected a write pre-read issue repository');
+      }
+
+      await expect(
+        rotatingRepository.getIssueByUrlForWritePreRead(
+          'https://github.com/o/r/issues/1',
+        ),
+      ).resolves.toBe(expectedIssue);
+      expect(readRepository.getIssueByUrl).toHaveBeenCalledWith(
+        'https://github.com/o/r/issues/1',
+      );
+      expect(writeRepository.getIssueByUrl).toHaveBeenCalledWith(
+        'https://github.com/o/r/issues/1',
+      );
+    });
   });
 
   describe('single repository', () => {

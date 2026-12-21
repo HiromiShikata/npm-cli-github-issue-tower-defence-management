@@ -8,3 +8,15 @@ export const toClassicMermaidFrameHtml = (html: string): string =>
       .replace(/\scrossorigin(="[^"]*")?/i, '');
     return `<script${classicAttributes}>`;
   });
+
+const MERMAID_FRAME_SCRIPT_SOURCE = 'src="/assets/mermaid-frame.js"';
+
+export const toVersionedMermaidFrameHtml = (
+  html: string,
+  version: string,
+): string =>
+  html
+    .split(MERMAID_FRAME_SCRIPT_SOURCE)
+    .join(
+      `src="/assets/mermaid-frame.js?v=${version}" crossorigin="anonymous"`,
+    );

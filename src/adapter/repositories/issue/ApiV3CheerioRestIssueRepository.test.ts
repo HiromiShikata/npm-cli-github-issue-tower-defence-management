@@ -4920,6 +4920,55 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       );
     });
 
+    it('should include the owner-seen head SHA in the APPROVE review request', async () => {
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 1, state: 'APPROVED' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      await repository.approvePullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'seen-head-sha',
+      );
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/reviews',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            event: 'APPROVE',
+            commit_id: 'seen-head-sha',
+          }),
+        }),
+      );
+    });
+
+    it('should omit commit_id when the owner-seen head SHA is null', async () => {
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 1, state: 'APPROVED' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      await repository.approvePullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        null,
+      );
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/reviews',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ event: 'APPROVE' }),
+        }),
+      );
+    });
+
     it('should throw when the API responds with a non-2xx status', async () => {
       jest.spyOn(global, 'fetch').mockResolvedValueOnce(
         new Response('Unprocessable Entity', {
@@ -5095,6 +5144,45 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           body: JSON.stringify({}),
         }),
       );
+    });
+
+    it('includes the expected head SHA in the merge API body when one is supplied', async () => {
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      await Reflect.apply(repository.mergePullRequest, repository, [
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'expected-head-sha',
+      ]);
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/merge',
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({ sha: 'expected-head-sha' }),
+        }),
+      );
+    });
+
+    it('omits the head SHA from the merge API body when none is supplied', async () => {
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      await repository.mergePullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+      );
+
+      const request = fetchSpy.mock.calls[0]?.[1];
+      expect(request?.body).toBe(JSON.stringify({}));
+      const requestBody = request?.body;
+      if (typeof requestBody !== 'string') {
+        throw new Error('merge API request body is not a string');
+      }
+      expect(JSON.parse(requestBody)).not.toHaveProperty('sha');
     });
 
     it('should fall back to squash merge when the repository disallows merge commits (HTTP 405)', async () => {
@@ -9559,6 +9647,37 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(fetchSpy).toHaveBeenNthCalledWith(
         3,
         'https://api.github.com/repos/HiromiShikata/test-repository/issues/comments/102',
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+    });
+
+    it('continues deleting captured comment ids when an earlier comment is already absent', async () => {
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(
+          new Response('Not Found', { status: 404, statusText: 'Not Found' }),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+
+      await expect(
+        repository.deleteAllCommentsByUrl(
+          'https://github.com/HiromiShikata/test-repository/issues/42',
+          ['c1', 'c2', 'c3'],
+        ),
+      ).resolves.toBeUndefined();
+
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        2,
+        'https://api.github.com/repos/HiromiShikata/test-repository/issues/comments/c2',
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        3,
+        'https://api.github.com/repos/HiromiShikata/test-repository/issues/comments/c3',
         expect.objectContaining({ method: 'DELETE' }),
       );
     });
@@ -18617,6 +18736,34 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(
         graphqlProjectItemRepository.fetchProjectItemByUrl,
       ).not.toHaveBeenCalled();
+    });
+
+    it('returns the same found issue as getIssueByUrl for a write pre-read', async () => {
+      const { repository, localStorageRepository, dateRepository } =
+        createApiV3CheerioRestIssueRepository();
+      const issueUrl = 'https://github.com/o/r/issues/1';
+      dateRepository.now.mockResolvedValue(
+        new Date('2026-07-07T00:30:00.000Z'),
+      );
+      localStorageRepository.listFiles
+        .mockReturnValueOnce(['umino'])
+        .mockReturnValueOnce(['allIssues-proj1'])
+        .mockReturnValueOnce(['latest.json'])
+        .mockReturnValueOnce(['umino'])
+        .mockReturnValueOnce(['allIssues-proj1'])
+        .mockReturnValueOnce(['latest.json']);
+      localStorageRepository.read.mockReturnValue(
+        JSON.stringify({
+          lastFetchedAt: '2026-07-07T00:00:00.000Z',
+          issues: [buildCachedIssueRecord(issueUrl, 'Cached Issue')],
+        }),
+      );
+
+      const issue = await repository.getIssueByUrl(issueUrl);
+      const preReadIssue =
+        await repository.getIssueByUrlForWritePreRead(issueUrl);
+
+      expect(preReadIssue).toEqual(issue);
     });
 
     it('bypasses a fresh matching cache entry and reaches fetchProjectItemByUrl when options.bypassCache is true', async () => {

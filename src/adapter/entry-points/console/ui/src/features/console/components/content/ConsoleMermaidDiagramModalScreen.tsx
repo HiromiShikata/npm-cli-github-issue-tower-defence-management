@@ -13,12 +13,14 @@ import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
 export type ConsoleMermaidDiagramModalScreenProps = {
   code: string;
   frameSource?: string;
+  frameDocument?: string | null;
   onClose: () => void;
 };
 
 export const ConsoleMermaidDiagramModalScreen = ({
   code,
   frameSource,
+  frameDocument,
   onClose,
 }: ConsoleMermaidDiagramModalScreenProps) => {
   const [scale, setScale] = useState<number>(MERMAID_ZOOM_MIN_SCALE);
@@ -82,6 +84,7 @@ export const ConsoleMermaidDiagramModalScreen = ({
             code={code}
             fillWidth
             frameSource={frameSource}
+            frameDocument={frameDocument}
           />
         </div>
       </div>

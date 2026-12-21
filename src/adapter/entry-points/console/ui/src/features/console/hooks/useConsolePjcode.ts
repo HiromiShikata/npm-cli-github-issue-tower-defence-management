@@ -1,4 +1,9 @@
 import { useEffect, useState } from 'react';
+import {
+  LAST_OPENED_PROJECT_STORAGE_KEY,
+  readConsoleStartUrlValue,
+  writeConsoleStartUrlValue,
+} from '../lib/consoleStartUrlStorage';
 
 export const parsePjcodeFromPath = (pathname: string): string | null => {
   const segments = pathname.split('/').filter((segment) => segment.length > 0);
@@ -13,15 +18,27 @@ export const parsePjcodeFromPath = (pathname: string): string | null => {
 };
 
 export const useConsolePjcode = (): string | null => {
-  const [pjcode, setPjcode] = useState<string | null>(() =>
-    parsePjcodeFromPath(
-      typeof window === 'undefined' ? '' : window.location.pathname,
-    ),
-  );
+  const [pjcode, setPjcode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    const fromPath = parsePjcodeFromPath(window.location.pathname);
+    if (fromPath !== null) {
+      writeConsoleStartUrlValue(LAST_OPENED_PROJECT_STORAGE_KEY, fromPath);
+      return fromPath;
+    }
+    return readConsoleStartUrlValue(LAST_OPENED_PROJECT_STORAGE_KEY);
+  });
 
   useEffect(() => {
     const sync = (): void => {
-      setPjcode(parsePjcodeFromPath(window.location.pathname));
+      const fromPath = parsePjcodeFromPath(window.location.pathname);
+      if (fromPath !== null) {
+        writeConsoleStartUrlValue(LAST_OPENED_PROJECT_STORAGE_KEY, fromPath);
+        setPjcode(fromPath);
+        return;
+      }
+      setPjcode(readConsoleStartUrlValue(LAST_OPENED_PROJECT_STORAGE_KEY));
     };
     window.addEventListener('popstate', sync);
     return () => {

@@ -16,7 +16,6 @@ const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
-  mailboxAddress: string,
 ): InboundMessage => {
   const labels = m.labelIds ?? [],
     h = m.payload?.headers ?? [],
@@ -48,14 +47,7 @@ export const gmailMessageToInboundMessage = (
   const isGroupRelayed = h.some(
     (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
   );
-  const originalSenderHeader = header('X-Original-Sender');
-  const originalSenderAddress = originalSenderHeader
-    ? (originalSenderHeader.match(/<([^>]+)>/)?.[1] ?? originalSenderHeader)
-    : senderAddress;
-  const isSentByMailbox = isGroupRelayed
-    ? originalSenderAddress.trim().toLowerCase() ===
-      mailboxAddress.trim().toLowerCase()
-    : labels.includes('SENT');
+  const isSentByMailbox = isGroupRelayed ? false : labels.includes('SENT');
   const displayNameMatch = fromHeader.match(
     /^(?:"((?:[^"\\]|\\.)*)"|([^<]*))\s*</,
   );

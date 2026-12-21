@@ -160,11 +160,13 @@ import {
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
+import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
   buildStaticAssetResponseBody,
   isCompressibleStaticAssetPath,
   isContentHashedAssetPath,
+  isVersionedMermaidFrameRequest,
   selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 
@@ -2499,11 +2501,13 @@ export const handleWebRequest = async (
     sendNotFound(response);
     return;
   }
-  applyStaticFileHeaders(requestPath, response);
+  applyStaticFileHeaders(requestPath, request, response);
   const compressible = isCompressibleStaticAssetPath(staticFilePath);
-  const cacheControl = isContentHashedAssetPath(requestPath)
-    ? 'public, max-age=31536000, immutable'
-    : 'no-store';
+  const cacheControl =
+    isContentHashedAssetPath(requestPath) ||
+    isVersionedMermaidFrameRequest(requestPath, requestUrl.searchParams)
+      ? 'public, max-age=31536000, immutable'
+      : 'no-store';
   if (!compressible) {
     response.writeHead(200, {
       'Content-Type': contentTypeForPath(staticFilePath),
@@ -2520,7 +2524,7 @@ export const handleWebRequest = async (
   response.writeHead(200, {
     'Content-Type': contentTypeForPath(staticFilePath),
     'Cache-Control': cacheControl,
-    Vary: 'Accept-Encoding',
+    Vary: varyWithAcceptEncoding(response.getHeader('Vary')),
     ...(assetResponse.encoding === 'identity'
       ? {}
       : { 'Content-Encoding': assetResponse.encoding }),
@@ -2570,17 +2574,36 @@ const CONSOLE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-const applyConsoleSecurityHeaders = (response: http.ServerResponse): void => {
+const CONSOLE_SCRIPT_SOURCES = "script-src 'self' https://cdn.jsdelivr.net";
+
+const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
+  const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
+  return mermaidFrameScriptSource === null
+    ? CONSOLE_CONTENT_SECURITY_POLICY
+    : CONSOLE_CONTENT_SECURITY_POLICY.replace(
+        CONSOLE_SCRIPT_SOURCES,
+        `${CONSOLE_SCRIPT_SOURCES} ${mermaidFrameScriptSource}`,
+      );
+};
+
+const applyConsoleSecurityHeaders = (
+  response: http.ServerResponse,
+  uiDistDir: string,
+): void => {
   for (const [name, value] of Object.entries(CONSOLE_SECURITY_HEADERS)) {
     response.setHeader(name, value);
   }
+  response.setHeader(
+    'Content-Security-Policy',
+    buildConsoleContentSecurityPolicy(uiDistDir),
+  );
 };
 
 const MERMAID_FRAME_PATH = '/mermaid-frame.html';
 const MERMAID_FRAME_SCRIPT_PATH = '/assets/mermaid-frame.js';
 const MERMAID_FRAME_CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
-  "script-src 'self' https://cdn.jsdelivr.net",
+  "script-src 'self'",
   "style-src 'self'",
   "style-src-attr 'unsafe-inline'",
   'img-src data:',
@@ -2590,8 +2613,16 @@ const MERMAID_FRAME_CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'self'",
 ].join('; ');
 
+const varyWithAcceptEncoding = (
+  existing: http.OutgoingHttpHeader | undefined,
+): string =>
+  existing === undefined
+    ? 'Accept-Encoding'
+    : `${String(existing)}, Accept-Encoding`;
+
 const applyStaticFileHeaders = (
   requestPath: string,
+  request: http.IncomingMessage,
   response: http.ServerResponse,
 ): void => {
   if (requestPath === MERMAID_FRAME_PATH) {
@@ -2603,13 +2634,17 @@ const applyStaticFileHeaders = (
   }
   if (requestPath === MERMAID_FRAME_SCRIPT_PATH) {
     response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    response.setHeader('Vary', 'Origin');
+    if (request.headers.origin === 'null') {
+      response.setHeader('Access-Control-Allow-Origin', '*');
+    }
   }
 };
 
 const createRequestHandler =
   (options: WebServerOptions, secure: boolean, redirectQueryToken = true) =>
   (request: http.IncomingMessage, response: http.ServerResponse): void => {
-    applyConsoleSecurityHeaders(response);
+    applyConsoleSecurityHeaders(response, options.uiDistDir);
     if (secure) {
       response.setHeader('Strict-Transport-Security', 'max-age=31536000');
     }

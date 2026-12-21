@@ -818,7 +818,19 @@ const createStubIssueRepository = (
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[],
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[],
   itemBody?: string,
-  openedItemPriorityLoad?: ConsoleE2eOpenedItemPriorityLoad,
+  commentBody?: string,
+  openedItemPriorityLoad?: {
+    itemCount: number;
+    commentDelayMs: number;
+    bodyDelayMs: number;
+    imagesPerItem: number;
+    imageDelayMs?: number;
+    backgroundTabItemCount?: number;
+    commentsPerItem?: number;
+    slowCommentsIssueNumber?: number;
+    slowCommentsDelayMs?: number;
+    slowCommentsCount?: number;
+  },
 ): IssueRepository => ({
   getAllIssues: async (
     _projectId: Project['id'],
@@ -852,6 +864,8 @@ const createStubIssueRepository = (
   appendIssueToProjectCache: async (): Promise<void> => undefined,
   removeIssueFromProjectCache: async (): Promise<void> => undefined,
   getIssueByUrl: async (url: string): Promise<Issue | null> =>
+    buildIssueForUrl(url),
+  getIssueByUrlForWritePreRead: async (url: string): Promise<Issue | null> =>
     buildIssueForUrl(url),
   getIssueBodyByUrl: async (url: string): Promise<string | null> =>
     buildIssueForUrl(url)?.body ?? null,
@@ -1085,6 +1099,8 @@ const createStubIssueRepository = (
     const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
     const isSlowCommentsIssue =
       openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
+    const hasRealisticCommentsPayload =
+      openedItemPriorityLoad?.commentsPerItem !== undefined;
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
         setTimeout(
@@ -1095,15 +1111,26 @@ const createStubIssueRepository = (
         ),
       );
     }
-    return buildE2eCommentBodies(issueNumber, openedItemPriorityLoad).map(
-      (body, index) => ({
-        id: index + 1,
-        author: 'HiromiShikata',
-        body,
-        createdAt: new Date('2026-06-17T06:12:40.000Z'),
-      }),
-    );
+    const commentsPerItem = isSlowCommentsIssue
+      ? (openedItemPriorityLoad?.slowCommentsCount ?? 1)
+      : (openedItemPriorityLoad?.commentsPerItem ?? 1);
+    return Array.from({ length: commentsPerItem }, (_, index) => ({
+      id: index + 1,
+      author: 'HiromiShikata',
+      body:
+        index === commentsPerItem - 1
+          ? openedItemPriorityLoad === undefined
+            ? (commentBody ?? 'Console E2E fixture comment.')
+            : isSlowCommentsIssue || !hasRealisticCommentsPayload
+              ? `Console E2E fixture comment ${issueNumber}.`
+              : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
+          : isSlowCommentsIssue || hasRealisticCommentsPayload
+            ? buildDeterministicCommentBody(issueNumber, index)
+            : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
+      createdAt: new Date('2026-06-17T06:12:40.000Z'),
+    }));
   },
+  listPullRequestReviewComments: async () => [],
   getPullRequestDetail: async (
     url: string,
   ): Promise<PullRequestDetail | null> =>
@@ -1239,6 +1266,7 @@ export type ConsoleE2eHarness = {
 
 export const startConsoleE2eHarness = async (options?: {
   itemBody?: string;
+  commentBody?: string;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -1528,6 +1556,7 @@ export const startConsoleE2eHarness = async (options?: {
         updateIssueBodyCalls,
         updateIssueCommentBodyCalls,
         options?.itemBody,
+        options?.commentBody,
         openedItemPriorityLoad,
       ),
       ...(options?.mergePullRequest !== undefined

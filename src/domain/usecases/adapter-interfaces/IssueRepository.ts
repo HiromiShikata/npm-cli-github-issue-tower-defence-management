@@ -89,6 +89,7 @@ export type PullRequestDetail = {
   changedFiles: number;
   headRefName: string;
   baseRefName: string;
+  headSha?: string;
   author: string;
   files: PullRequestFile[];
 };
@@ -131,6 +132,7 @@ export interface IssueRepository {
     url: string,
     options?: { bypassCache?: boolean },
   ) => Promise<Issue | null>;
+  getIssueByUrlForWritePreRead: (url: string) => Promise<Issue | null>;
   getIssueBodyByUrl: (url: string) => Promise<string | null>;
   createNewIssue: (
     org: string,
@@ -264,8 +266,14 @@ export interface IssueRepository {
   ) => Promise<Map<string, RelatedPullRequest | null>>;
   getPullRequestChangedFilePaths: (prUrl: string) => Promise<string[]>;
   getAuthenticatedUserLogin: () => Promise<string>;
-  approvePullRequest: (prUrl: string) => Promise<void>;
-  mergePullRequest: (prUrl: string) => Promise<void>;
+  approvePullRequest: (
+    prUrl: string,
+    ownerSeenHeadSha?: string | null,
+  ) => Promise<void>;
+  mergePullRequest: (
+    prUrl: string,
+    ownerSeenHeadSha?: string | null,
+  ) => Promise<void>;
   requestChangesWithInlineComment: (
     prUrl: string,
     changedFilePath: string | null,
@@ -321,6 +329,15 @@ export interface IssueRepository {
     url: string,
     options?: { issueUpdatedAt?: Date },
   ) => Promise<IssueComment[]>;
+  listPullRequestReviewComments: (pullRequestUrl: string) => Promise<
+    Array<{
+      path: string;
+      line: number;
+      side: PullRequestReviewCommentSide;
+      body: string;
+      createdAt: Date;
+    }>
+  >;
   getIssueOrPullRequestCrossReferences: (
     url: string,
   ) => Promise<IssueCrossReference[]>;
@@ -341,5 +358,8 @@ export interface IssueRepository {
     changedFiles: number;
   } | null>;
   updateBranch: (prUrl: string) => Promise<boolean>;
-  deleteAllCommentsByUrl: (issueOrPrUrl: string) => Promise<void>;
+  deleteAllCommentsByUrl: (
+    issueOrPrUrl: string,
+    commentIds?: readonly (number | string)[],
+  ) => Promise<void>;
 }

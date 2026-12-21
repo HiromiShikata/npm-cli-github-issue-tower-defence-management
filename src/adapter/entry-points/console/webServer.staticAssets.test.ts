@@ -115,7 +115,7 @@ describe('static asset headers', () => {
       expect(mermaidFrame.headers['content-security-policy']).toBe(
         [
           "default-src 'none'",
-          "script-src 'self' https://cdn.jsdelivr.net",
+          "script-src 'self'",
           "style-src 'self'",
           "style-src-attr 'unsafe-inline'",
           'img-src data:',
@@ -128,6 +128,81 @@ describe('static asset headers', () => {
       expect(mermaidFrame.headers['x-frame-options']).toBe('SAMEORIGIN');
     } finally {
       await disposeAssetServer(server, tmpDir);
+    }
+  });
+
+  it('lets the browser keep the versioned Mermaid frame for offline use', async () => {
+    const { server, tmpDir } = await startAssetServer({
+      'assets/mermaid-frame.js': javascript,
+      'mermaid-frame.html': '<!doctype html><title>Mermaid</title>',
+    });
+    try {
+      const versionedDocument = await requestServer(
+        server,
+        '/mermaid-frame.html?v=2.271.3',
+      );
+      expect(versionedDocument.headers['cache-control']).toBe(
+        'public, max-age=31536000, immutable',
+      );
+      expect(versionedDocument.headers['content-security-policy']).toContain(
+        "script-src 'self'",
+      );
+      expect(versionedDocument.headers['x-frame-options']).toBe('SAMEORIGIN');
+      const versionedScript = await requestServer(
+        server,
+        '/assets/mermaid-frame.js?v=KlZKvLfQw8GyXAr-',
+      );
+      expect(versionedScript.headers['cache-control']).toBe(
+        'public, max-age=31536000, immutable',
+      );
+      expect(versionedScript.headers['cross-origin-resource-policy']).toBe(
+        'cross-origin',
+      );
+      expect(versionedScript.headers['access-control-allow-origin']).toBe(
+        undefined,
+      );
+      const sandboxedScript = await requestServer(
+        server,
+        '/assets/mermaid-frame.js?v=KlZKvLfQw8GyXAr-',
+        { origin: 'null' },
+      );
+      expect(sandboxedScript.headers['access-control-allow-origin']).toBe('*');
+      expect(sandboxedScript.headers.vary).toBe('Origin, Accept-Encoding');
+      expect(
+        (await requestServer(server, '/mermaid-frame.html')).headers[
+          'cache-control'
+        ],
+      ).toBe('no-store');
+    } finally {
+      await disposeAssetServer(server, tmpDir);
+    }
+  });
+
+  it('lets the console page run only the exact Mermaid frame script it embeds', async () => {
+    const withFrame = await startAssetServer({
+      'index.html': html,
+      'assets/mermaid-frame.js': javascript,
+    });
+    const withoutFrame = await startAssetServer({ 'index.html': html });
+    try {
+      const policy = String(
+        (await requestServer(withFrame.server, '/')).headers[
+          'content-security-policy'
+        ],
+      );
+      expect(policy).toMatch(
+        /script-src 'self' https:\/\/cdn\.jsdelivr\.net 'sha256-[A-Za-z0-9+/]{43}='; style-src/,
+      );
+      expect(
+        String(
+          (await requestServer(withoutFrame.server, '/')).headers[
+            'content-security-policy'
+          ],
+        ),
+      ).toContain("script-src 'self' https://cdn.jsdelivr.net;");
+    } finally {
+      await disposeAssetServer(withFrame.server, withFrame.tmpDir);
+      await disposeAssetServer(withoutFrame.server, withoutFrame.tmpDir);
     }
   });
 
