@@ -191,7 +191,8 @@ export class ServeInboundMessagesUseCase {
     );
     const otherMessageThresholdMilliseconds =
       Date.parse(
-        s.gmailHistoryCursorObtainedAtIso ??
+        baselineCursorObtainedAtIso ??
+          s.gmailHistoryCursorObtainedAtIso ??
           s.gmailMessagesListedAtIso ??
           s.serviceStartedAtIso,
       ) - ONE_HOUR_IN_MILLISECONDS;
