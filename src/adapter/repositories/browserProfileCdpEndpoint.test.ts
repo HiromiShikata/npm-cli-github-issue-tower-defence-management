@@ -56,4 +56,24 @@ describe('cdpEndpointUrlOfBrowserProfile', () => {
       }),
     ).rejects.toThrow('does not hold a port number');
   });
+
+  it('rejects when the browser port command cannot run', async () => {
+    await expect(
+      cdpEndpointUrlOfBrowserProfile({
+        browserProfileName: 'example-profile',
+        browserPortCommand: ['/nonexistent/browser-port-command-for-test'],
+      }),
+    ).rejects.toThrow('browser port command failed');
+  });
+
+  it('propagates a failure to read the port file', async () => {
+    await expect(
+      cdpEndpointUrlOfBrowserProfile(reader, {
+        runCommand: async () => 'Port file: /tmp/missing\n',
+        readPortFile: async () => {
+          throw new Error('ENOENT: no such file');
+        },
+      }),
+    ).rejects.toThrow('ENOENT: no such file');
+  });
 });
