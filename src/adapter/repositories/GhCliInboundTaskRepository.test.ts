@@ -1176,7 +1176,9 @@ describe('GhCliInboundTaskRepository', () => {
           exitCode: 0,
         },
         currentBody: idAbsentFromBody,
-        comments: [{ body: snapshotSentId, created_at: '2026-12-20T00:11:00Z' }],
+        comments: [
+          { body: snapshotSentId, created_at: '2026-12-20T00:11:00Z' },
+        ],
       });
       expect(result.tasks).toEqual([
         { issueUrl: result.issueUrl, title: 'Body recorder' },
