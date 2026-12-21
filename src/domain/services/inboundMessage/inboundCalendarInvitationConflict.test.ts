@@ -199,6 +199,34 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
       expected: '当日は資料を持参します。',
     },
     {
+      name: 'keeps a responder comment containing a Japanese date-like token',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        '来週(月)の午後にお伺いします。',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: '来週(月)の午後にお伺いします。',
+    },
+    {
+      name: 'keeps a responder comment containing a time range',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        '10:00-11:00 で大丈夫です。',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: '10:00-11:00 で大丈夫です。',
+    },
+    {
       name: 'keeps a responder comment containing a URL',
       body: [
         'Example Guestさんがこの招待を承諾しました。',

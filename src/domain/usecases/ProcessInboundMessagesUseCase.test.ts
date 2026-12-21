@@ -2918,6 +2918,43 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:calendar-reply-comment']);
   });
 
+  it('posts a Japanese calendar reply comment containing a date-like token', async () => {
+    const openTask = {
+      issueUrl: 'https://github.com/o/r/issues/1',
+      title: '定例会議',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async () => [openTask]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-date-like-comment', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '承諾: 定例会議 - 2026/12/22 (火) 12:00 ～ 13:00',
+        body: [
+          'Example Guestさんがこの招待を承諾しました。',
+          '',
+          '来週(月)の午後にお伺いします。',
+          '定例会議',
+          '2026/12/22 (火) 12:00 ～ 13:00',
+          'Google Meet に参加する',
+          'https://meet.example.com/x',
+          'Example Guest - guest@example.com',
+        ].join('\n'),
+      }),
+    ]);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      openTask.issueUrl,
+      '来週(月)の午後にお伺いします。',
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-date-like-comment',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: openTask.issueUrl,
+      },
+    ]);
+  });
+
   it('records the first open task for an invitation conflict', async () => {
     const invitationTitle = 'Weekly sync';
     const openTask = {

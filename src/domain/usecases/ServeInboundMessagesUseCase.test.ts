@@ -3934,6 +3934,40 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(listHistoryMessageIds).toHaveBeenNthCalledWith(2, 'h0');
   });
 
+  it('does not advance history when an invitation check cannot run', async () => {
+    const { deps, state, acked, processMessages } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [
+            {
+              messageKey: 'gmail:m1',
+              outcome: 'calendarInvitationCheckUnavailable',
+            },
+          ],
+          triageUsages: [],
+        }),
+      },
+    });
+    const listHistoryMessageIds = deps.gmailApi.listHistoryMessageIds;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(state.state.gmailHistoryId).toBe('h0');
+    expect(acked).toEqual([]);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(listHistoryMessageIds).toHaveBeenNthCalledWith(1, 'h0');
+    expect(listHistoryMessageIds).toHaveBeenNthCalledWith(2, 'h0');
+    expect(acked).toEqual([]);
+  });
+
   it('does not report Gmail stalled after an unrecorded calendar reply', async () => {
     const processMessages = {
       execute: async (
