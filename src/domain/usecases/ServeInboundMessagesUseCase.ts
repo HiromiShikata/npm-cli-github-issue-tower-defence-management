@@ -59,6 +59,7 @@ import {
   releaseNewTaskSlot,
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
+const ONE_HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
@@ -157,6 +158,7 @@ export class ServeInboundMessagesUseCase {
       this.d.gmailApi.listHistoryMessageIds(start),
     );
     let ids: string[];
+    let otherMessageIds = new Set<string>();
     let cursor: string;
     if (h.kind === 'historyExpired') {
       cursor = await withInboundOperation('Gmail profile read', null, () =>
@@ -168,7 +170,8 @@ export class ServeInboundMessagesUseCase {
         ),
       );
     } else {
-      ids = h.messageIds;
+      otherMessageIds = new Set(h.otherMessageIds ?? []);
+      ids = [...h.messageIds, ...(h.otherMessageIds ?? [])];
       cursor = h.historyId;
     }
     if (this.d.dryRun)
@@ -178,6 +181,11 @@ export class ServeInboundMessagesUseCase {
     const listFloorMilliseconds = Date.parse(
       s.gmailListFloorIso ?? s.serviceStartedAtIso,
     );
+    const otherMessageListedAtMilliseconds = Date.parse(
+      s.gmailMessagesListedAtIso ?? s.serviceStartedAtIso,
+    );
+    const otherMessageThresholdMilliseconds =
+      otherMessageListedAtMilliseconds - ONE_HOUR_IN_MILLISECONDS;
     const messages: InboundMessage[] = [];
     for (const id of ids) {
       if (excludedMessageIds.has(id)) continue;
@@ -190,9 +198,15 @@ export class ServeInboundMessagesUseCase {
         );
       } else {
         const message = gmailMessageToInboundMessage(raw);
+        const isOtherMessage = otherMessageIds.has(id);
+        const isWithinOtherMessageThreshold =
+          !isOtherMessage ||
+          (typeof raw.internalDate === 'string' &&
+            Number(raw.internalDate) >= otherMessageThresholdMilliseconds);
         if (
           typeof raw.internalDate !== 'string' ||
-          Date.parse(message.sentAtIso) >= listFloorMilliseconds
+          (Date.parse(message.sentAtIso) >= listFloorMilliseconds &&
+            isWithinOtherMessageThreshold)
         )
           messages.push(message);
       }
