@@ -60,6 +60,48 @@ describe('parseInboundIngestConfig', () => {
     ]);
   });
 
+  it('parses the optional meeting notes document reader command', () => {
+    expect(
+      Reflect.get(
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [
+            {
+              ...validProject,
+              meetingNotesDocumentReaderCommand: ['reader', '--text'],
+            },
+          ],
+        }).projects[0],
+        'meetingNotesDocumentReaderCommand',
+      ),
+    ).toEqual(['reader', '--text']);
+    expect(parseInboundIngestConfig(validRaw).projects[0]).not.toHaveProperty(
+      'meetingNotesDocumentReaderCommand',
+    );
+  });
+
+  it.each([
+    { command: [] },
+    { command: [''] },
+    { command: ['  '] },
+    { command: ['reader', ''] },
+    { command: [1] },
+  ])(
+    'rejects invalid meeting notes document reader command $command',
+    ({ command }) => {
+      expect(() =>
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [
+            { ...validProject, meetingNotesDocumentReaderCommand: command },
+          ],
+        }),
+      ).toThrow(
+        'inboundMessageIngest.projects[0].meetingNotesDocumentReaderCommand',
+      );
+    },
+  );
+
   it.each([
     {
       name: 'empty titleIncludesAny',
