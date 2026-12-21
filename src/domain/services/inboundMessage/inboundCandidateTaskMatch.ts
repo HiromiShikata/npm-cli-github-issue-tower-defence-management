@@ -24,6 +24,7 @@ const containsTrackerKeyViewUrl = (
   let containsTrackerKeyUrl = false;
   for (const url of body.match(URL_PATTERN) ?? []) {
     const finalPathSegment = url
+      .replace(/[.,;:!?。、．，；：！？]+$/, '')
       .replace(/[?#].*$/, '')
       .replace(/\/+$/, '')
       .split('/')
