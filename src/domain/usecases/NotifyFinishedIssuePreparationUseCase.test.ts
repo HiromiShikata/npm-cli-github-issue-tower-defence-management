@@ -9652,4 +9652,92 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
     });
   });
+  describe('dispatch whose worker was never admitted', () => {
+    const oneEarlierCountedNoReportDispatch = [
+      createMockComment({
+        content:
+          'Auto Status Check: NO_REPORT_AGAIN 1/3\n\nNo completion comment was posted. Dispatch 1 of 3 before escalation.',
+        createdAt: new Date(Date.now() - 90 * 60 * 1000),
+      }),
+      createMockComment({
+        content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+        createdAt: new Date(Date.now() - 30 * 60 * 1000),
+      }),
+    ];
+
+    it.each<[string, boolean | undefined]>([
+      ['absent', undefined],
+      ['false', false],
+    ])(
+      'still counts a missing report toward Failed Preparation when noWorkerAdmitted is %s',
+      async (_label, noWorkerAdmitted) => {
+        const issue = createMockIssue({
+          url: 'https://github.com/user/repo/issues/1',
+          status: 'Preparation',
+        });
+        mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+        mockIssueRepository.get.mockResolvedValue(issue);
+        mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+          oneEarlierCountedNoReportDispatch,
+        );
+
+        await useCase.run({
+          projectUrl: 'https://github.com/users/user/projects/1',
+          issueUrl: 'https://github.com/user/repo/issues/1',
+          thresholdForAutoReject: 2,
+          workflowBlockerResolvedWebhookUrl: null,
+          allowedIssueAuthors: ['test-user'],
+          noWorkerAdmitted,
+        });
+
+        expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+          mockProject,
+          expect.objectContaining({ status: 'Failed Preparation' }),
+          'failed-preparation-id',
+        );
+        expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+          expect.objectContaining({
+            url: 'https://github.com/user/repo/issues/1',
+          }),
+          expect.stringContaining('Moved to Failed Preparation'),
+        );
+      },
+    );
+
+    it('returns the issue to Awaiting Workspace without counting or commenting when noWorkerAdmitted is true', async () => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Preparation',
+      });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+        oneEarlierCountedNoReportDispatch,
+      );
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 2,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        noWorkerAdmitted: true,
+      });
+
+      expect(mockIssueRepository.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://github.com/user/repo/issues/1',
+          status: 'Awaiting Workspace',
+        }),
+        mockProject,
+      );
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Workspace' }),
+        'awaiting-workspace-id',
+      );
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+  });
 });
