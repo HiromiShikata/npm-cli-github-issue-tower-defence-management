@@ -15,6 +15,7 @@ export type ConsoleStoredLists = {
 
 export type ConsoleListsTabChange = {
   document?: Record<string, unknown>;
+  documentPatch?: ConsoleValuePatch;
   documentRows?: Record<
     string,
     { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
@@ -23,6 +24,20 @@ export type ConsoleListsTabChange = {
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
+
+export type ConsoleValuePatch =
+  | { kind: 'set'; value: unknown }
+  | {
+      kind: 'object';
+      changes: Record<string, ConsoleValuePatch>;
+      removed: string[];
+    }
+  | {
+      kind: 'array';
+      upserts: Array<{ id: string; patch: ConsoleValuePatch }>;
+      removed: string[];
+      order?: string[];
+    };
 
 export type ConsoleListsResponse = {
   revision: number;
@@ -40,6 +55,40 @@ const RESYNC = 'resync' as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const stableId = (value: unknown): string | null => {
+  if (!isRecord(value)) return null;
+  const id = value.storyOptionId ?? value.projectItemId ?? value.id;
+  return typeof id === 'string' ? id : null;
+};
+
+const applyConsoleValuePatch = (
+  value: unknown,
+  patch: ConsoleValuePatch,
+): unknown => {
+  if (patch.kind === 'set') return patch.value;
+  if (patch.kind === 'object') {
+    const result = isRecord(value) ? { ...value } : {};
+    for (const key of patch.removed) delete result[key];
+    for (const [key, child] of Object.entries(patch.changes)) {
+      result[key] = applyConsoleValuePatch(result[key], child);
+    }
+    return result;
+  }
+  const byId = new Map<string, unknown>();
+  if (Array.isArray(value)) {
+    for (const row of value) {
+      const id = stableId(row);
+      if (id !== null) byId.set(id, row);
+    }
+  }
+  for (const id of patch.removed) byId.delete(id);
+  for (const entry of patch.upserts) {
+    byId.set(entry.id, applyConsoleValuePatch(byId.get(entry.id), entry.patch));
+  }
+  const order = patch.order ?? [...byId.keys()];
+  return order.map((id) => byId.get(id)).filter((row) => row !== undefined);
+};
 
 /**
  * Applies a lists response to the stored state. A delta that cannot be applied
@@ -62,6 +111,11 @@ export const applyConsoleListsResponse = (
       ...(previous?.document ?? {}),
       ...(change.document ?? {}),
     };
+    const patchedDocument =
+      change.documentPatch === undefined
+        ? document
+        : applyConsoleValuePatch(document, change.documentPatch);
+    if (!isRecord(patchedDocument)) return RESYNC;
     for (const key of change.documentRemoved ?? []) delete document[key];
     for (const [key, rows] of Object.entries(change.documentRows ?? {})) {
       if (Array.isArray(document[key])) {
@@ -83,7 +137,6 @@ export const applyConsoleListsResponse = (
         document[key] = current;
       }
     }
-    if (document === undefined) return RESYNC;
     const hasItems =
       change.order !== undefined || (previous?.hasItems ?? false);
     const rows: Record<string, unknown> = { ...(previous?.rows ?? {}) };
@@ -94,7 +147,7 @@ export const applyConsoleListsResponse = (
     if (hasItems) {
       for (const id of order) keptRows[id] = rows[id];
     }
-    base[tab] = { document, hasItems, order, rows: keptRows };
+    base[tab] = { document: patchedDocument, hasItems, order, rows: keptRows };
     changedTabs.push(tab);
   }
   return {

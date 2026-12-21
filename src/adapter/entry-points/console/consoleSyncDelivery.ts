@@ -14,6 +14,7 @@ export type ConsoleSyncResult =
 
 type ConsoleSyncTabDelta = {
   document?: Record<string, unknown>;
+  documentPatch?: ValuePatch;
   documentRows?: Record<
     string,
     { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
@@ -22,6 +23,16 @@ type ConsoleSyncTabDelta = {
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
+
+type ValuePatch =
+  | { kind: 'set'; value: unknown }
+  | { kind: 'object'; changes: Record<string, ValuePatch>; removed: string[] }
+  | {
+      kind: 'array';
+      upserts: Array<{ id: string; patch: ValuePatch }>;
+      removed: string[];
+      order?: string[];
+    };
 
 type ConsoleSyncTabState = {
   documentJson: string;
@@ -140,6 +151,171 @@ const rowIdentities = (rows: unknown[]): string[] => {
   });
 };
 
+const stableId = (value: unknown): string | null => {
+  if (!isRecord(value)) return null;
+  const id = value.storyOptionId ?? value.projectItemId ?? value.id;
+  return typeof id === 'string' ? id : null;
+};
+
+const stableArrayIds = (value: unknown): string[] | null => {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const ids = value.map(stableId);
+  if (ids.some((id) => id === null)) return null;
+  const strings = ids.filter((id): id is string => id !== null);
+  return new Set(strings).size === strings.length ? strings : null;
+};
+
+const valuesEqual = (left: unknown, right: unknown): boolean => {
+  if (left === right) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return (
+      left.length === right.length &&
+      left.every((value, index) => valuesEqual(value, right[index]))
+    );
+  }
+  if (isRecord(left) && isRecord(right)) {
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    return (
+      leftKeys.length === rightKeys.length &&
+      leftKeys.every((key) => valuesEqual(left[key], right[key]))
+    );
+  }
+  return false;
+};
+
+const diffValue = (
+  previous: unknown,
+  next: unknown,
+): ValuePatch | undefined => {
+  if (valuesEqual(previous, next)) return undefined;
+  if (isRecord(previous) && isRecord(next)) {
+    const changes: Record<string, ValuePatch> = {};
+    for (const [key, value] of Object.entries(next)) {
+      const patch = diffValue(previous[key], value);
+      if (patch !== undefined) changes[key] = patch;
+    }
+    return {
+      kind: 'object',
+      changes,
+      removed: Object.keys(previous).filter((key) => !(key in next)),
+    };
+  }
+  const previousIds = stableArrayIds(previous);
+  const nextIds = stableArrayIds(next);
+  if (
+    previousIds !== null &&
+    nextIds !== null &&
+    Array.isArray(previous) &&
+    Array.isArray(next)
+  ) {
+    const previousById = new Map<string, unknown>();
+    for (const row of previous) {
+      const id = stableId(row);
+      if (id !== null) previousById.set(id, row);
+    }
+    const upserts: Array<{ id: string; patch: ValuePatch }> = [];
+    for (const row of next) {
+      const id = stableId(row);
+      if (id === null) continue;
+      const patch = diffValue(previousById.get(id), row);
+      if (patch !== undefined) upserts.push({ id, patch });
+    }
+    const removed = previousIds.filter((id) => !nextIds.includes(id));
+    const order =
+      JSON.stringify(previousIds) === JSON.stringify(nextIds)
+        ? undefined
+        : nextIds;
+    return { kind: 'array', upserts, removed, ...(order ? { order } : {}) };
+  }
+  return { kind: 'set', value: next };
+};
+
+const mergeValuePatches = (
+  first: ValuePatch,
+  second: ValuePatch,
+): ValuePatch => {
+  if (second.kind === 'set') return second;
+  if (first.kind === 'set') {
+    const applied = applyValuePatch(first.value, second);
+    return { kind: 'set', value: applied };
+  }
+  if (first.kind !== second.kind) return second;
+  if (first.kind === 'object' && second.kind === 'object') {
+    const changes: Record<string, ValuePatch> = { ...first.changes };
+    const removed = new Set(first.removed);
+    for (const key of second.removed) {
+      delete changes[key];
+      removed.add(key);
+    }
+    for (const [key, patch] of Object.entries(second.changes)) {
+      const previous = changes[key];
+      changes[key] =
+        previous === undefined ? patch : mergeValuePatches(previous, patch);
+      removed.delete(key);
+    }
+    return { kind: 'object', changes, removed: [...removed] };
+  }
+  if (first.kind === 'array' && second.kind === 'array') {
+    const upserts = new Map(
+      first.upserts.map((entry) => [entry.id, entry.patch]),
+    );
+    const removed = new Set(first.removed);
+    for (const id of second.removed) {
+      upserts.delete(id);
+      removed.add(id);
+    }
+    for (const entry of second.upserts) {
+      const previous = upserts.get(entry.id);
+      upserts.set(
+        entry.id,
+        previous === undefined
+          ? entry.patch
+          : mergeValuePatches(previous, entry.patch),
+      );
+      removed.delete(entry.id);
+    }
+    return {
+      kind: 'array',
+      upserts: [...upserts].map(([id, patch]) => ({ id, patch })),
+      removed: [...removed],
+      ...(second.order !== undefined
+        ? { order: second.order }
+        : first.order !== undefined
+          ? { order: first.order }
+          : {}),
+    };
+  }
+  return second;
+};
+
+const applyValuePatch = (value: unknown, patch: ValuePatch): unknown => {
+  if (patch.kind === 'set') return patch.value;
+  if (patch.kind === 'object') {
+    const result = isRecord(value) ? { ...value } : {};
+    for (const key of patch.removed) delete result[key];
+    for (const [key, child] of Object.entries(patch.changes)) {
+      result[key] = applyValuePatch(result[key], child);
+    }
+    return result;
+  }
+  const source = Array.isArray(value) ? value : [];
+  const byId = new Map<string, unknown>();
+  for (const row of source) {
+    const id = stableId(row);
+    if (id !== null) byId.set(id, row);
+  }
+  for (const id of patch.removed) byId.delete(id);
+  for (const entry of patch.upserts) {
+    byId.set(entry.id, applyValuePatch(byId.get(entry.id), entry.patch));
+  }
+  const order =
+    patch.order ?? [...byId.keys()].filter((id): id is string => id !== null);
+  return order
+    .map((id) => byId.get(id))
+    .filter((row): row is unknown => row !== undefined);
+};
+
 const readListTabs = (
   state: ProjectSyncState,
   dataDirectory: string,
@@ -200,6 +376,7 @@ const diffListTabs = (
     const before = previous.get(tab);
     const documentChanges: Record<string, unknown> = {};
     const documentRemoved: string[] = [];
+    let documentPatch: ValuePatch | undefined;
     const documentRows: Record<
       string,
       { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
@@ -207,62 +384,18 @@ const diffListTabs = (
     if (before === undefined) {
       Object.assign(documentChanges, nextTab.document);
     } else {
+      const changes: Record<string, ValuePatch> = {};
       for (const [key, value] of Object.entries(nextTab.document)) {
-        if (JSON.stringify(before.document[key]) !== JSON.stringify(value)) {
-          if (Array.isArray(value)) {
-            const stableRows = value.filter(isRecord).map((row) => {
-              const id = row.storyOptionId ?? row.id ?? row.projectItemId;
-              return typeof id === 'string' ? { id, row } : null;
-            });
-            const identifiedRows = stableRows.filter(
-              (entry): entry is { id: string; row: Record<string, unknown> } =>
-                entry !== null,
-            );
-            if (
-              identifiedRows.length === value.length &&
-              identifiedRows.length > 0
-            ) {
-              const previousRows = Array.isArray(before.document[key])
-                ? before.document[key].filter(isRecord)
-                : [];
-              const previousById = new Map(
-                previousRows.map((row) => [
-                  String(row.storyOptionId ?? row.id ?? row.projectItemId),
-                  row,
-                ]),
-              );
-              const upserts = identifiedRows.filter(
-                (entry) =>
-                  JSON.stringify(previousById.get(entry.id)) !==
-                  JSON.stringify(entry.row),
-              );
-              const removed = [...previousById.keys()].filter(
-                (id) => !identifiedRows.some((entry) => entry.id === id),
-              );
-              documentRows[key] = { upserts, removed };
-            } else documentChanges[key] = value;
-          } else if (isRecord(value) && isRecord(before.document[key])) {
-            const previousObject = before.document[key];
-            const objectRows = Object.entries(value).filter(([, row]) =>
-              isRecord(row),
-            );
-            if (
-              objectRows.length === Object.keys(value).length &&
-              objectRows.length > 0
-            ) {
-              const upserts = objectRows
-                .filter(
-                  ([id, row]) =>
-                    JSON.stringify(previousObject[id]) !== JSON.stringify(row),
-                )
-                .map(([id, row]) => ({ id, row }));
-              const removed = Object.keys(previousObject).filter(
-                (id) => !(id in value),
-              );
-              documentRows[key] = { upserts, removed };
-            } else documentChanges[key] = value;
-          } else documentChanges[key] = value;
-        }
+        const patch = diffValue(before.document[key], value);
+        if (patch === undefined) continue;
+        if (patch.kind === 'set') documentChanges[key] = value;
+        else changes[key] = patch;
+      }
+      const removed = Object.keys(before.document).filter(
+        (key) => !(key in nextTab.document),
+      );
+      if (Object.keys(changes).length > 0 || removed.length > 0) {
+        documentPatch = { kind: 'object', changes, removed };
       }
       for (const key of Object.keys(before.document)) {
         if (!(key in nextTab.document)) documentRemoved.push(key);
@@ -272,6 +405,7 @@ const diffListTabs = (
       before === undefined ||
       Object.keys(documentChanges).length > 0 ||
       Object.keys(documentRows).length > 0 ||
+      documentPatch !== undefined ||
       documentRemoved.length > 0 ||
       before.hasItems !== nextTab.hasItems;
     const orderChanged =
@@ -289,6 +423,7 @@ const diffListTabs = (
       ...(Object.keys(documentChanges).length > 0
         ? { document: documentChanges }
         : {}),
+      ...(documentPatch !== undefined ? { documentPatch } : {}),
       ...(Object.keys(documentRows).length > 0 ? { documentRows } : {}),
       ...(documentRemoved.length > 0 ? { documentRemoved } : {}),
       ...(nextTab.hasItems && (orderChanged || before?.hasItems !== true)
@@ -312,6 +447,7 @@ const mergeListHistory = (
     string,
     {
       document?: Record<string, unknown>;
+      documentPatch?: ValuePatch;
       documentRows: Record<
         string,
         { upserts: Map<string, unknown>; removed: Set<string> }
@@ -334,9 +470,18 @@ const mergeListHistory = (
         documentRows: {},
         documentRemoved: new Set<string>(),
       };
-      if (change.document !== undefined) entry.document = change.document;
+      if (change.document !== undefined) {
+        entry.document = { ...(entry.document ?? {}), ...change.document };
+      }
+      if (change.documentPatch !== undefined) {
+        entry.documentPatch =
+          entry.documentPatch === undefined
+            ? change.documentPatch
+            : mergeValuePatches(entry.documentPatch, change.documentPatch);
+      }
       for (const key of change.documentRemoved ?? []) {
         entry.documentRemoved.add(key);
+        delete entry.document?.[key];
         delete entry.documentRows[key];
       }
       for (const [key, rows] of Object.entries(change.documentRows ?? {})) {
@@ -367,6 +512,9 @@ const mergeListHistory = (
     const finalIds = new Set(finalOrder ?? []);
     tabs[tab] = {
       ...(entry.document !== undefined ? { document: entry.document } : {}),
+      ...(entry.documentPatch !== undefined
+        ? { documentPatch: entry.documentPatch }
+        : {}),
       ...(Object.keys(entry.documentRows).length > 0
         ? {
             documentRows: Object.fromEntries(
