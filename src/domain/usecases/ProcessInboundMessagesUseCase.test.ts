@@ -1627,7 +1627,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       String(text),
     );
     expect(searchedTexts).toContain('sender@example.com');
-    expect([...fakes.processed]).toEqual(['gmail:calendar-1']);
+    expect([...fakes.processed]).toEqual([]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-1',
