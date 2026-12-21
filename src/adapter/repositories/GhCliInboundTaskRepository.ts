@@ -270,7 +270,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
       .filter((item) => owners.has(item.htmlUrl))
-      .map((item) => ({ issueUrl: item.htmlUrl, title: item.title }));
+      .map((item) => {
+        const task: CandidateTask = {
+          issueUrl: item.htmlUrl,
+          title: item.title,
+        };
+        if (
+          item.body !== null &&
+          /(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]+-\d+(?![A-Za-z0-9_-])/.test(
+            item.body,
+          )
+        )
+          task.body = item.body;
+        return task;
+      });
   }
 
   private async creationTimeBodyOf(
