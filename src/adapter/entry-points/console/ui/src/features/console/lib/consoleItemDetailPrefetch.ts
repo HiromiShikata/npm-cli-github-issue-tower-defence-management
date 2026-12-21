@@ -17,7 +17,6 @@ import {
 import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
-export const ITEM_DETAIL_BACKFILL_CONCURRENCY = 2;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
 const ESSENTIALS_SIGNATURE_KEY_PREFIX = 'essentials:';
 
@@ -537,7 +536,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   hasLocalCopy: hasLocalItemDetailCopy,
   hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
   retryFailedImages: () => sharedConsoleImagePrefetcher.retryFailed(),
-  concurrency: ITEM_DETAIL_BACKFILL_CONCURRENCY,
+  concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
     networkFailureHandler?.();
