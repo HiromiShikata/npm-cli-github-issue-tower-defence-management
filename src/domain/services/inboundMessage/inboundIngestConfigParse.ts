@@ -1,6 +1,7 @@
 import type {
   InboundIngestConfig,
   InboundIngestProjectConfig,
+  InboundMeetingNotesDocumentReader,
   InboundNewTaskLabelRule,
 } from '../../entities/inboundMessage/InboundIngestConfig';
 
@@ -71,6 +72,42 @@ const newTaskLabelRulesOf = (
   });
 };
 
+const meetingNotesDocumentReaderOf = (
+  record: Record<string, unknown>,
+  path: string,
+): InboundMeetingNotesDocumentReader | undefined => {
+  const value = record.meetingNotesDocumentReader;
+  if (value === undefined) return undefined;
+  if (!isRecord(value))
+    throw new Error(`${path}.meetingNotesDocumentReader must be an object`);
+  if (value.kind === 'browserSession')
+    return {
+      kind: 'browserSession',
+      cdpEndpointUrl: requiredString(
+        value,
+        'cdpEndpointUrl',
+        `${path}.meetingNotesDocumentReader`,
+      ),
+    };
+  if (value.kind === 'googleDrive')
+    return {
+      kind: 'googleDrive',
+      serviceAccountKeyFilePath: requiredString(
+        value,
+        'serviceAccountKeyFilePath',
+        `${path}.meetingNotesDocumentReader`,
+      ),
+      mailboxAddress: requiredString(
+        value,
+        'mailboxAddress',
+        `${path}.meetingNotesDocumentReader`,
+      ),
+    };
+  throw new Error(
+    `${path}.meetingNotesDocumentReader.kind must be browserSession or googleDrive`,
+  );
+};
+
 const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   if (!isRecord(raw)) throw new Error(`${path} must be an object`);
   const taskRepository = requiredString(raw, 'taskRepository', path);
@@ -86,17 +123,7 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
       `${path}.maxNewTasksPer10Minutes must be a positive safe integer`,
     );
   }
-  const meetingNotesDocumentReaderCommand =
-    raw.meetingNotesDocumentReaderCommand === undefined
-      ? undefined
-      : stringArray(raw, 'meetingNotesDocumentReaderCommand', path);
-  if (
-    meetingNotesDocumentReaderCommand !== undefined &&
-    meetingNotesDocumentReaderCommand.length === 0
-  )
-    throw new Error(
-      `${path}.meetingNotesDocumentReaderCommand must be a non-empty array of non-empty strings`,
-    );
+  const meetingNotesDocumentReader = meetingNotesDocumentReaderOf(raw, path);
   return {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
@@ -105,9 +132,9 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     newTaskLabelNames: stringArray(raw, 'newTaskLabelNames', path),
     newTaskLabelRules: newTaskLabelRulesOf(raw, path),
     maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
-    ...(meetingNotesDocumentReaderCommand === undefined
+    ...(meetingNotesDocumentReader === undefined
       ? {}
-      : { meetingNotesDocumentReaderCommand }),
+      : { meetingNotesDocumentReader }),
   };
 };
 

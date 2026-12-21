@@ -75,6 +75,12 @@ import { NodeFileInboundThreadAnswerRepository } from '../../repositories/NodeFi
 import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
 import { googleServiceAccountClient } from './googleServiceAccountClient';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
+import { ChromeCdpMeetingNotesDocumentRepository } from '../../repositories/ChromeCdpMeetingNotesDocumentRepository';
+import { DispatchingMeetingNotesDocumentRepository } from '../../repositories/DispatchingMeetingNotesDocumentRepository';
+import {
+  GoogleDriveMeetingNotesDocumentRepository,
+  googleDriveDocumentTextExporter,
+} from '../../repositories/GoogleDriveMeetingNotesDocumentRepository';
 import { GraphqlProjectInboundIssueStatusRepository } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
@@ -604,6 +610,17 @@ export const runIngestSlackInboundMessages = async (
     ...(config.ownerReplyTaskBodyNote === null
       ? {}
       : { ownerReplyTask: { bodyNote: config.ownerReplyTaskBodyNote } }),
+    meetingNotesDocumentRepository:
+      new DispatchingMeetingNotesDocumentRepository(
+        new ChromeCdpMeetingNotesDocumentRepository((endpointUrl) =>
+          import('playwright').then(({ chromium }) =>
+            chromium.connectOverCDP(endpointUrl),
+          ),
+        ),
+        new GoogleDriveMeetingNotesDocumentRepository(
+          googleDriveDocumentTextExporter,
+        ),
+      ),
   }).execute({
     project: ingest,
     triageModel: config.ingest.triageModel,

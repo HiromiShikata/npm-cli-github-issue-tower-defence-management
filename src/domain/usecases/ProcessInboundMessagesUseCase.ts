@@ -820,8 +820,8 @@ export class ProcessInboundMessagesUseCase {
       return;
     }
     const reader = this.dependencies.meetingNotesDocumentRepository;
-    const command = input.project.meetingNotesDocumentReaderCommand;
-    if (reader === undefined || command === undefined) {
+    const configuredReader = input.project.meetingNotesDocumentReader;
+    if (reader === undefined || configuredReader === undefined) {
       await failure(
         'document',
         'document reader is not configured for this inbox',
@@ -830,7 +830,10 @@ export class ProcessInboundMessagesUseCase {
     }
     let documentText: string;
     try {
-      documentText = await reader.readDocumentText({ command, documentUrl });
+      documentText = await reader.readDocumentText({
+        documentUrl,
+        reader: configuredReader,
+      });
     } catch (error) {
       await failure('document', errorReasonOf(error));
       return;
@@ -864,9 +867,15 @@ export class ProcessInboundMessagesUseCase {
     const recorded = analysis.analysis.items.filter(
       (item) => item.relatedIssueUrl !== null,
     );
-    const unmatched = analysis.analysis.items
-      .filter((item) => item.relatedIssueUrl === null)
-      .map((item) => item.text);
+    const itemDetailsOf = (item: (typeof analysis.analysis.items)[number]) => ({
+      title: item.title ?? item.text,
+      story: item.story ?? '',
+      sentence: item.sentence ?? item.text,
+      sourceExcerpt: item.sourceExcerpt ?? item.text,
+    });
+    const unmatched = analysis.analysis.items.filter(
+      (item) => item.relatedIssueUrl === null,
+    );
     try {
       for (const item of recorded) {
         if (item.relatedIssueUrl === null) continue;
@@ -894,9 +903,19 @@ export class ProcessInboundMessagesUseCase {
           recorded: recorded.flatMap((item) =>
             item.relatedIssueUrl === null
               ? []
-              : [{ issueUrl: item.relatedIssueUrl, text: item.text }],
+              : [
+                  {
+                    issueUrl: item.relatedIssueUrl,
+                    ...itemDetailsOf(item),
+                    status: 'neither',
+                  },
+                ],
           ),
-          candidates: unmatched,
+          candidates: unmatched.map((item, index) => ({
+            issueUrl: index === 0 ? '' : `unmatched-${index}`,
+            ...itemDetailsOf(item),
+            status: 'neither',
+          })),
         }),
         labelNames: input.project.newTaskLabelNames,
       });

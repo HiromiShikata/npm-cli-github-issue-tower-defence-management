@@ -1079,7 +1079,8 @@ inboundMessageIngest:
       criteriaFilePath: /etc/example/inbound-criteria.md # read at run time
       skipLabelIds: [Label_2] # messages carrying these labels are never triaged
       newTaskLabelNames: [inbound-message] # labels applied to tasks created from messages
-      # meetingNotesDocumentReaderCommand: [meeting-notes-reader] # optional command for reading linked Notes: documents
+      # meetingNotesDocumentReader: {kind: browserSession, cdpEndpointUrl: http://127.0.0.1:9222} # read through an authenticated browser session
+      # meetingNotesDocumentReader: {kind: googleDrive, serviceAccountKeyFilePath: /etc/example/drive-reader.json, mailboxAddress: mailbox@example.com} # read through delegated Google Drive access
       # newTaskLabelRules: [{titleIncludesAny: [example phrase], labelNames: [example-label]}]
 ```
 

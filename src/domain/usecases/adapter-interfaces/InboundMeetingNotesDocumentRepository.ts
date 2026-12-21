@@ -1,6 +1,8 @@
+import type { InboundMeetingNotesDocumentReader } from '../../entities/inboundMessage/InboundIngestConfig';
+
 export interface InboundMeetingNotesDocumentRepository {
   readDocumentText(input: {
-    command: readonly string[];
     documentUrl: string;
+    reader: InboundMeetingNotesDocumentReader;
   }): Promise<string>;
 }

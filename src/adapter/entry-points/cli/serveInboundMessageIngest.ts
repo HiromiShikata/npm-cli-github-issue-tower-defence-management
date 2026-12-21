@@ -57,6 +57,12 @@ import type { InboundIssueStatusRepository } from '../../../domain/usecases/adap
 import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
+import { ChromeCdpMeetingNotesDocumentRepository } from '../../repositories/ChromeCdpMeetingNotesDocumentRepository';
+import { DispatchingMeetingNotesDocumentRepository } from '../../repositories/DispatchingMeetingNotesDocumentRepository';
+import {
+  GoogleDriveMeetingNotesDocumentRepository,
+  googleDriveDocumentTextExporter,
+} from '../../repositories/GoogleDriveMeetingNotesDocumentRepository';
 
 export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
@@ -341,6 +347,17 @@ export const serveInboundMessageIngest = async (
       const message = error instanceof Error ? error.message : String(error);
       adapters.logWriter.write(`inbound ingest failed: ${message}`);
     },
+    meetingNotesDocumentRepository:
+      new DispatchingMeetingNotesDocumentRepository(
+        new ChromeCdpMeetingNotesDocumentRepository((endpointUrl) =>
+          import('playwright').then(({ chromium }) =>
+            chromium.connectOverCDP(endpointUrl),
+          ),
+        ),
+        new GoogleDriveMeetingNotesDocumentRepository(
+          googleDriveDocumentTextExporter,
+        ),
+      ),
   });
   const processMessages = {
     execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
