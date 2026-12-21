@@ -20,8 +20,10 @@ const URL_PATTERN = /https?:\/\/[^\s<>"')\]\u0080-\uFFFF]+/g;
 const containsTrackerKeyViewUrl = (
   body: string,
   trackerKey: string,
+  title: string,
 ): boolean => {
   let containsTrackerKeyUrl = false;
+  let containsDifferentTrackerKeyUrl = false;
   for (const url of body.match(URL_PATTERN) ?? []) {
     const finalPathSegment = url
       .replace(/[.,;:!?。、．，；：！？]+$/, '')
@@ -32,10 +34,27 @@ const containsTrackerKeyViewUrl = (
     if (!finalPathSegment || !TRACKER_KEY_PATTERN.test(finalPathSegment)) {
       continue;
     }
-    if (finalPathSegment !== trackerKey) return false;
-    containsTrackerKeyUrl = true;
+    if (finalPathSegment === trackerKey) {
+      containsTrackerKeyUrl = true;
+    } else {
+      containsDifferentTrackerKeyUrl = true;
+    }
   }
-  return containsTrackerKeyUrl;
+  if (!containsTrackerKeyUrl) return false;
+  return (
+    !containsDifferentTrackerKeyUrl ||
+    containsTrackerKeyNumber(title, trackerKey)
+  );
+};
+
+const containsTrackerKeyNumber = (
+  title: string,
+  trackerKey: string,
+): boolean => {
+  const trackerKeyNumberMatch = /-([0-9]+)$/.exec(trackerKey);
+  if (trackerKeyNumberMatch === null) return false;
+  const trackerKeyNumber = trackerKeyNumberMatch[1];
+  return new RegExp(`(?<![0-9])${trackerKeyNumber}(?![0-9])`).test(title);
 };
 
 export const eligibleCandidatesOf = (
@@ -47,7 +66,7 @@ export const eligibleCandidatesOf = (
     (candidate) =>
       containsTrackerKey(candidate.title, trackerKey) ||
       (candidate.body !== undefined &&
-        containsTrackerKeyViewUrl(candidate.body, trackerKey)),
+        containsTrackerKeyViewUrl(candidate.body, trackerKey, candidate.title)),
   );
 };
 
