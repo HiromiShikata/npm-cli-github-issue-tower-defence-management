@@ -2,7 +2,6 @@ import { isEmptyElapsedTimeCommentBody } from '../../../domain/usecases/consoleE
 import { isTdpmNotificationCommentBody } from '../../../domain/usecases/isTdpmNotificationCommentBody';
 
 export const OLDER_COMMENT_PAGE_SIZE = 100;
-export const OLDER_COMMENT_MAX_PAGES = 10;
 
 export type CommentPageInfo = {
   startCursor: string | null;
@@ -28,16 +27,13 @@ export const widenSummaryCommentWindow = async (
 ): Promise<string[]> => {
   let bodies = recentBodies;
   let pageInfo: CommentPageInfo | null | undefined = recentPageInfo;
-  for (let page = 0; page < OLDER_COMMENT_MAX_PAGES; page++) {
-    if (
-      pageInfo === null ||
-      pageInfo === undefined ||
-      !pageInfo.hasPreviousPage ||
-      pageInfo.startCursor === null ||
-      hasSummaryCandidateCommentBody(bodies)
-    ) {
-      break;
-    }
+  while (
+    pageInfo !== null &&
+    pageInfo !== undefined &&
+    pageInfo.hasPreviousPage &&
+    pageInfo.startCursor !== null &&
+    !hasSummaryCandidateCommentBody(bodies)
+  ) {
     const older: OlderCommentPage = await fetchOlderPage(pageInfo.startCursor);
     bodies = [...older.bodies, ...bodies];
     pageInfo = older.pageInfo;
