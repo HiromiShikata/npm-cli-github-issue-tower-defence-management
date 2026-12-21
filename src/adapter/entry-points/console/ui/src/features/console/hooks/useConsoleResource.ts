@@ -39,7 +39,11 @@ export const useConsoleResource = <T>(
       return;
     }
     const existing = cache.peek(key);
-    if (reuseInMemoryCopy && existing !== undefined) {
+    if (
+      reuseInMemoryCopy &&
+      existing !== undefined &&
+      !cache.wasServedFromLocalCopy(url)
+    ) {
       setData(existing);
       setIsLoading(false);
       setIsReadingStoredCopy(false);
