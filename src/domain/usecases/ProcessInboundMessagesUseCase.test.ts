@@ -2175,6 +2175,35 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('does not treat a status line followed by name and date labels as a responder comment', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [{ ...taskA, title: 'Weekly sync' }]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-japanese-status-name-date-labels', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: [
+          'ゲストさんがこの招待を受諾しました。',
+          '会議名: Weekly sync',
+          '開催日: 2026/12/17 11:00-11:30 (JST)',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-japanese-status-name-date-labels',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-japanese-status-name-date-labels',
+    ]);
+  });
+
   it('does not record event details after a blank line of a plain English acceptance as the responder comment', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
