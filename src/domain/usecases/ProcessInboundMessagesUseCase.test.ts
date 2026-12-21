@@ -1653,7 +1653,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect([...fakes.processed]).toEqual(['gmail:calendar-sender-invitation']);
+    expect([...fakes.processed]).toEqual([]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-sender-invitation',
@@ -1665,19 +1665,19 @@ describe('ProcessInboundMessagesUseCase', () => {
   it.each([
     {
       name: 'accepted reply from the guest address',
-      senderAddress: 'guest@example.com',
+      senderAddress: 'notifier@calendar.google.com',
       subject:
         'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
     },
     {
       name: 'declined reply from another sender domain',
-      senderAddress: 'guest@another.example.net',
+      senderAddress: 'notifier@notifications.google.com',
       subject:
         'Declined: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+5:30) (Calendar Owner)',
     },
     {
       name: 'tentatively accepted reply with a negative offset',
-      senderAddress: 'guest@example.com',
+      senderAddress: 'notifier@calendar.google.com',
       subject:
         'Tentatively accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
     },
@@ -1708,7 +1708,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-reply-no-comment', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
         body: 'Invitation from Google Calendar\nYou have accepted this invitation',
@@ -1733,7 +1733,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
     const result = await run(fakes, [
       message('calendar-reply-comment', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
         body: 'Invitation from Google Calendar\nPlease share the agenda.',
@@ -1767,7 +1767,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
     const result = await run(fakes, [
       message('calendar-reply-japanese-booking-page', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           '承諾: Weekly sync - 2026/12/23 (水) 18:00 ～ 18:30 (JST) (Someone)',
         body: 'Invitation from Google Calendar\nPlease share the agenda.',
@@ -1800,7 +1800,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
     const result = await run(fakes, [
       message('calendar-reply-japanese-booking-answer', {
-        senderAddress: 'guest@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           '承諾: Example Company Meeting - 2026/12/22 (火) 12:00 ～ 13:00 (JST) (Example Guest)',
         body: [
@@ -1848,7 +1848,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
     const result = await run(fakes, [
       message('calendar-reply-comment-processed', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
         body: 'Invitation from Google Calendar\nPlease share the agenda.',
@@ -1878,7 +1878,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-reply-unrecorded', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Declined: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
         body: 'I cannot attend this week.',
@@ -1902,6 +1902,76 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual([]);
   });
 
+  it('does not route a standard English calendar reply body to a task', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-reply-standard', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Team sync @ Mon Dec 21, 2026 10:00am - 11:00am (GMT+09:00) Tokyo',
+        body: [
+          'someone@example.org has accepted this invitation.',
+          'Invitation from Google Calendar',
+          'You are receiving this email because you are an attendee on the event.',
+          'View all guest info',
+          'Forwarding this invitation',
+          'When',
+          'Mon Dec 21, 2026 10:00am - 11:00am',
+          'Who',
+          'Organizer',
+          'Guests',
+          'Calendar',
+          'Join with Google Meet',
+          'https://meet.google.com/example',
+          'Reply for Team sync',
+        ].join('\n'),
+      }),
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:calendar-reply-standard']);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-standard',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+  });
+
+  it('records only free text after the English reply status sentence', async () => {
+    const fakes = fakesWith({ search: jest.fn(async () => [taskA]) });
+    const result = await run(fakes, [
+      message('calendar-reply-free-text', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Team sync @ Mon Dec 21, 2026 10:00am - 11:00am (GMT+09:00) Tokyo',
+        body: [
+          'someone@example.org has accepted this invitation.',
+          'Can we move this to tomorrow?',
+          'Invitation from Google Calendar',
+          'When',
+          'Mon Dec 21, 2026 10:00am - 11:00am',
+          'Who',
+          'Guests',
+          'Join with Google Meet',
+          'https://meet.google.com/example',
+          'Reply for Team sync',
+        ].join('\n'),
+      }),
+    ]);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      'Can we move this to tomorrow?',
+    );
+    expect([...fakes.processed]).toEqual(['gmail:calendar-reply-free-text']);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-free-text',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: taskA.issueUrl,
+      },
+    ]);
+  });
+
   it('does not mark a calendar reply processed when recording its responder comment fails', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
@@ -1911,7 +1981,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [
       message('calendar-reply-comment-failed', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
         body: 'Invitation from Google Calendar\nPlease share the agenda.',
@@ -1929,24 +1999,25 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('does not create a task for a Japanese calendar reply from a normal sender', async () => {
+  it('triages a Japanese calendar reply from a normal sender', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-reply-japanese', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'someone@example.org',
         subject: '承諾: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
         body: '了解しました。',
       }),
     ]);
-    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.triage).toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-reply-japanese',
-        outcome: 'calendarReplyCommentUnrecorded',
-        responderComment: '了解しました。',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
       },
     ]);
+    expect([...fakes.processed]).toEqual([]);
   });
 
   it('triages a Slack message whose subject starts with a calendar prefix', async () => {
@@ -1964,6 +2035,40 @@ describe('ProcessInboundMessagesUseCase', () => {
       outcome: 'calendarNotificationExcluded',
     });
     expect([...fakes.processed]).not.toContain('slack:slack-1');
+  });
+
+  it.each([
+    {
+      name: 'an invitation subject',
+      subject: 'Invitation: Team sync',
+      body: 'body',
+    },
+    {
+      name: 'a reply subject',
+      subject: '承諾: Team sync',
+      body: 'Can we move this to tomorrow?',
+    },
+  ])('triages a non-calendar sender with $name', async ({ subject, body }) => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => []),
+    });
+    const result = await run(fakes, [
+      message('non-calendar-prefix', {
+        senderAddress: 'someone@example.org',
+        subject,
+        body,
+      }),
+    ]);
+    expect(fakes.triage).toHaveBeenCalled();
+    expect(fakes.ownerCalendarRepository).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([]);
+    expect(result.outcomes[0]).toEqual({
+      messageKey: 'gmail:non-calendar-prefix',
+      outcome: 'unjudged',
+      reason: 'triage returned no judgement for this message',
+    });
   });
 
   it('skips a draft message without triaging it and marks it processed', async () => {
@@ -2335,7 +2440,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const fakes = fakesWith({ ownerCalendarRepository });
     const result = await run(fakes, [
       message('invitation-1', {
-        senderAddress: 'someone@example.com',
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),
@@ -2373,6 +2478,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [
       message('invitation-2', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),
@@ -2419,6 +2525,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [
       message('invitation-multiple-conflicts', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Invitation: Example Company Meeting @ Thu 17 Dec 2026 10:15am - 11:15am (GMT+9) (Example Guest)',
       }),
@@ -2453,6 +2560,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [
       message('invitation-3', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),
@@ -2486,6 +2594,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [
       message('invitation-task-failed', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),
@@ -2521,6 +2630,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [
       message('invitation-comment-failed', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),
@@ -2544,6 +2654,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [
       message('invitation-calendar-failed', {
+        senderAddress: 'notifier@calendar.google.com',
         subject:
           'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       }),
@@ -2569,6 +2680,24 @@ describe('ProcessInboundMessagesUseCase', () => {
         'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
     },
     {
+      name: 'with a new invitation subject',
+      fakes: fakesWith(),
+      subject:
+        'New invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+    },
+    {
+      name: 'with an updated invitation subject',
+      fakes: fakesWith(),
+      subject:
+        'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+    },
+    {
+      name: 'with a canceled event subject',
+      fakes: fakesWith(),
+      subject:
+        'Canceled event: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+    },
+    {
       name: 'with an unparseable invitation time',
       fakes: fakesWith({ ownerCalendarRepository: jest.fn(async () => []) }),
       subject: 'Invitation: Weekly sync @ not a calendar time',
@@ -2577,11 +2706,16 @@ describe('ProcessInboundMessagesUseCase', () => {
     'marks the invitation as unavailable $name',
     async ({ fakes, subject, name }) => {
       const messageId = `unavailable-${name}`;
-      const result = await run(fakes, [message(messageId, { subject })]);
+      const result = await run(fakes, [
+        message(messageId, {
+          senderAddress: 'notifier@calendar.google.com',
+          subject,
+        }),
+      ]);
       expect(fakes.triage).not.toHaveBeenCalled();
       expect(fakes.comment).not.toHaveBeenCalled();
       expect(fakes.createTask).not.toHaveBeenCalled();
-      expect([...fakes.processed]).toEqual([`gmail:${messageId}`]);
+      expect([...fakes.processed]).toEqual([]);
       expect(result.outcomes).toEqual([
         {
           messageKey: `gmail:${messageId}`,

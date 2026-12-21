@@ -236,49 +236,36 @@ describe('overlappingEventsOf', () => {
   });
 
   it.each([
-    ['an own hold entry', '[HOLD] Weekly sync'],
-    ['an own invitation entry', 'Weekly sync'],
-  ])('ignores %s', (_name, title) => {
-    const event: OwnerCalendarEvent = {
-      title,
-      startIso: '2026-12-17T02:05:00Z',
-      endIso: '2026-12-17T02:20:00Z',
-    };
-    expect(
-      overlappingEventsOf({
-        invitationTitle: 'Weekly sync',
-        invitationRange,
-        events: [event],
-      }),
-    ).toEqual([]);
-  });
-
-  it.each([
     {
-      name: 'a hold entry for another meeting',
-      title: '[HOLD] Other meeting',
-      expected: true,
+      name: 'the own entry only',
+      title: 'Weekly sync',
+      expected: false,
     },
     {
-      name: 'a hold entry for the invitation meeting',
+      name: 'the own hold entry only',
       title: '[HOLD] Weekly sync',
       expected: false,
     },
-  ])('handles $name as an invitation overlap', ({ title, expected }) => {
-    const event: OwnerCalendarEvent = {
-      title,
-      startIso: '2026-12-17T02:30:00Z',
-      endIso: '2026-12-17T03:30:00Z',
-    };
-    expect(
-      overlappingEventsOf({
-        invitationTitle: 'Weekly sync',
-        invitationRange: {
-          startIso: '2026-12-17T02:30:00.000Z',
-          endIso: '2026-12-17T03:30:00.000Z',
-        },
-        events: [event],
-      }),
-    ).toEqual(expected ? [event] : []);
-  });
+    {
+      name: 'another hold entry',
+      title: '[HOLD] Other',
+      expected: true,
+    },
+  ])(
+    'counts only other overlapping entries for $name',
+    ({ title, expected }) => {
+      const event: OwnerCalendarEvent = {
+        title,
+        startIso: '2026-12-17T02:05:00Z',
+        endIso: '2026-12-17T02:20:00Z',
+      };
+      expect(
+        overlappingEventsOf({
+          invitationTitle: 'Weekly sync',
+          invitationRange,
+          events: [event],
+        }),
+      ).toEqual(expected ? [event] : []);
+    },
+  );
 });
