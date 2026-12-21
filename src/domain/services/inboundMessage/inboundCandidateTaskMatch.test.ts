@@ -104,6 +104,72 @@ describe('eligibleCandidatesOf', () => {
       ],
     },
     {
+      name: 'view URL followed by an ASCII full stop is eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-374',
+          'sample task',
+          'see https://example.backlog.com/view/PROJ-374.',
+        ),
+      ],
+      expected: [
+        candidate(
+          'PROJ-374',
+          'sample task',
+          'see https://example.backlog.com/view/PROJ-374.',
+        ),
+      ],
+    },
+    {
+      name: 'view URL followed by an ideographic full stop is eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-374',
+          'sample task',
+          'see https://example.backlog.com/view/PROJ-374。',
+        ),
+      ],
+      expected: [
+        candidate(
+          'PROJ-374',
+          'sample task',
+          'see https://example.backlog.com/view/PROJ-374。',
+        ),
+      ],
+    },
+    {
+      name: 'view URL followed by a comma is eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-374',
+          'sample task',
+          'see https://example.backlog.com/view/PROJ-374,',
+        ),
+      ],
+      expected: [
+        candidate(
+          'PROJ-374',
+          'sample task',
+          'see https://example.backlog.com/view/PROJ-374,',
+        ),
+      ],
+    },
+    {
+      name: 'different view URL followed by an ASCII full stop is ineligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'OTHER-9',
+          'sample task',
+          'see https://example.backlog.com/view/OTHER-9.',
+        ),
+      ],
+      expected: [],
+    },
+    {
       name: 'key only as plain text in body is ineligible',
       trackerKey: 'PROJ-374',
       candidates: [candidate('PROJ-374', 'Task', 'body mentions PROJ-374')],
