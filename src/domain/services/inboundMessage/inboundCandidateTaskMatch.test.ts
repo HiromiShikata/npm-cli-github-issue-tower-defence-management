@@ -3,6 +3,7 @@ import type {
   InboundMessage,
 } from '../../entities/inboundMessage/InboundMessage';
 import {
+  eligibleCandidatesOf,
   findSingleThreadMatchedTask,
   mergeCandidateTasks,
 } from './inboundCandidateTaskMatch';
@@ -63,5 +64,77 @@ describe('mergeCandidateTasks', () => {
       taskA,
       taskB,
     ]);
+  });
+});
+
+describe('eligibleCandidatesOf', () => {
+  const candidate = (
+    issueNumber: number,
+    title: string,
+    body?: string,
+  ): CandidateTask => ({
+    issueUrl: `https://github.com/o/r/issues/${issueNumber}`,
+    title,
+    ...(body === undefined ? {} : { body }),
+  });
+
+  it.each([
+    {
+      name: 'returns all candidates unchanged for an unkeyed message',
+      trackerKey: null,
+      candidates: [candidate(1, 'Unrelated'), candidate(2, 'Another')],
+      expected: [candidate(1, 'Unrelated'), candidate(2, 'Another')],
+    },
+    {
+      name: 'keeps a candidate whose title contains the key',
+      trackerKey: 'PROJECTA-374',
+      candidates: [candidate(1, 'PROJECTA-374 task')],
+      expected: [candidate(1, 'PROJECTA-374 task')],
+    },
+    {
+      name: 'keeps a candidate whose body contains the key',
+      trackerKey: 'PROJECTA-374',
+      candidates: [candidate(1, 'Task', 'body mentions PROJECTA-374 here')],
+      expected: [candidate(1, 'Task', 'body mentions PROJECTA-374 here')],
+    },
+    {
+      name: 'drops a candidate with a different title and no body',
+      trackerKey: 'PROJECTA-374',
+      candidates: [candidate(1, 'PROJECTA-369 task')],
+      expected: [],
+    },
+    {
+      name: 'drops a candidate whose body contains only a longer key',
+      trackerKey: 'PROJECTA-374',
+      candidates: [candidate(1, 'Task', 'PROJECTA-3745')],
+      expected: [],
+    },
+    {
+      name: 'drops a candidate whose body contains a prefixed key',
+      trackerKey: 'PROJECTA-374',
+      candidates: [candidate(1, 'Task', 'XPROJECTA-374')],
+      expected: [],
+    },
+    {
+      name: 'finds a key after the first 200 body characters',
+      trackerKey: 'PROJECTA-374',
+      candidates: [candidate(1, 'Task', `${'x'.repeat(500)} PROJECTA-374`)],
+      expected: [candidate(1, 'Task', `${'x'.repeat(500)} PROJECTA-374`)],
+    },
+    {
+      name: 'keeps matching candidates in their original order',
+      trackerKey: 'PROJECTA-374',
+      candidates: [
+        candidate(1, 'PROJECTA-374 first'),
+        candidate(2, 'other', 'PROJECTA-374 second'),
+        candidate(3, 'PROJECTA-369'),
+      ],
+      expected: [
+        candidate(1, 'PROJECTA-374 first'),
+        candidate(2, 'other', 'PROJECTA-374 second'),
+      ],
+    },
+  ])('$name', ({ trackerKey, candidates, expected }) => {
+    expect(eligibleCandidatesOf(trackerKey, candidates)).toEqual(expected);
   });
 });

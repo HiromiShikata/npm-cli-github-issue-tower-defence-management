@@ -93,6 +93,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/o/r/issues/20',
           title: 'Recent task',
+          body: 'From: :robot: general (test-model)\n\nRecent thread-1 report',
           summary: 'Recent thread-1 report',
         },
       ],
@@ -118,6 +119,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/o/r/issues/21',
           title: 'Duplicate task',
+          body: 'thread-1 from recent list',
           summary: 'thread-1 from recent list',
         },
       ],
@@ -277,6 +279,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/8',
         title: 'Task 8',
+        body: 'From: :robot: general (test-model)\n\n  First   line\nsecond line',
         summary: 'First line second line',
       },
     ]);
@@ -378,6 +381,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/1',
         title: 'Body match',
+        body: bodyWithRecord,
         summary: 'Conversation id: thread-1 other text',
       },
     ]);
@@ -474,6 +478,35 @@ describe('GhCliInboundTaskRepository', () => {
       `"${sentMessageId}"`,
     );
     expect(runCommand.mock.calls[0][1].join(' ')).not.toContain(' in:');
+  });
+
+  it('preserves the full body when a tracker key appears after the compact summary', async () => {
+    const body = `${'x'.repeat(220)} PROJECTA-374`;
+    const { runner } = runnerReturning(
+      JSON.stringify({
+        total_count: 1,
+        items: [
+          {
+            html_url: 'https://github.com/o/r/issues/374',
+            title: 'Tracker task',
+            body,
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', 'PROJECTA-374'),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        issueUrl: 'https://github.com/o/r/issues/374',
+        title: 'Tracker task',
+        body,
+      }),
+    ]);
   });
 
   it.each([
@@ -1228,6 +1261,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/1002',
         title: 'Body conversation record',
+        body: `Conversation id: ${conversationId}`,
         summary: `Conversation id: ${conversationId}`,
       },
     ]);
@@ -1268,6 +1302,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/25',
         title: 'Exact match',
+        body: 'intro\n  Conversation id: thread-2  \nend',
         summary: 'intro Conversation id: thread-2 end',
       },
     ]);

@@ -1,0 +1,148 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-tasks',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+
+const message: InboundMessage = {
+  messageId: 'm1',
+  channel: 'gmail',
+  conversationId: 'thread-m1',
+  senderAddress: 'sender@example.com',
+  sentAtIso: '2026-12-13T00:00:00Z',
+  subject: '[PROJECTA-374] notice',
+  body: 'body',
+  labelIds: [],
+  isSentByMailbox: false,
+  senderDisplayName: null,
+};
+
+const wrongTask: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/369',
+  title: 'PROJECTA-369 task',
+};
+const matchingTask: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/374',
+  title: 'PROJECTA-374 task',
+};
+
+type Fakes = {
+  triage: jest.Mock;
+  search: jest.Mock;
+  recordingSearch: jest.Mock;
+  sentMessageSearch: jest.Mock;
+  sentMessagesOfThread: jest.Mock;
+  comment: jest.Mock;
+  createTask: jest.Mock;
+  findTaskByExactTitleUpdatedSince: jest.Mock;
+  markProcessed: jest.Mock;
+};
+
+const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
+  triage: jest.fn(async () => ({
+    rawText: JSON.stringify({ judgements: [] }),
+    inputTokens: 1,
+    outputTokens: 1,
+  })),
+  search: jest.fn(async () => []),
+  recordingSearch: jest.fn(async () => []),
+  sentMessageSearch: jest.fn(async () => []),
+  sentMessagesOfThread: jest.fn(async () => []),
+  comment: jest.fn(async () => undefined),
+  createTask: jest.fn(async () => ({
+    issueUrl: 'https://github.com/o/r/issues/999',
+    title: 'new task',
+  })),
+  findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+  markProcessed: jest.fn(async () => undefined),
+  ...overrides,
+});
+
+const useCaseWith = (fakes: Fakes) => {
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning: fakes.search,
+    searchOpenTasksRecordingConversation: fakes.recordingSearch,
+    searchOpenTasksMentioningSentMessages: fakes.sentMessageSearch,
+    findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
+    commentOnTask: fakes.comment,
+    createTask: fakes.createTask,
+  };
+  const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
+  const processedStateRepository: InboundProcessedStateRepository = {
+    isProcessed: async () => false,
+    markProcessed: fakes.markProcessed,
+  };
+  return new ProcessInboundMessagesUseCase({
+    taskRepository,
+    triageRepository,
+    processedStateRepository,
+    sentMessagesOfThread: fakes.sentMessagesOfThread,
+  });
+};
+
+const run = (fakes: Fakes) =>
+  useCaseWith(fakes).execute({
+    project,
+    triageModel: 'claude-haiku-5-5',
+    criteriaText: 'criteria',
+    messages: [message],
+    reserveNewTask: () => true,
+  });
+
+describe('ProcessInboundMessagesUseCase tracker key destination', () => {
+  it.each([
+    {
+      name: 'does not record on a different tracker issue and searches by the key',
+      keyTasks: [],
+      triageTask: wrongTask,
+      expectedCommentCalls: [],
+    },
+    {
+      name: 'records on the task returned for the tracker key',
+      keyTasks: [matchingTask],
+      triageTask: matchingTask,
+      expectedCommentCalls: [[matchingTask.issueUrl, expect.any(String)]],
+    },
+  ])('$name', async ({ keyTasks, triageTask, expectedCommentCalls }) => {
+    const fakes = fakesWith({
+      search: jest.fn(async (_repository: string, term: string) =>
+        term === 'PROJECTA-374' ? keyTasks : [wrongTask],
+      ),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: message.messageId,
+              category: 'record',
+              candidateIssueUrl: triageTask.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    await run(fakes);
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'PROJECTA-374',
+    );
+    expect(fakes.comment.mock.calls).toEqual(expectedCommentCalls);
+  });
+});
