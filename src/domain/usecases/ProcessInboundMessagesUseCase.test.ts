@@ -1793,7 +1793,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('does not create a task when a responder comment has no matching open task', async () => {
+  it('leaves a responder comment unprocessed when no matching open task exists', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-reply-unrecorded', {
@@ -1818,7 +1818,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         responderComment: 'I cannot attend this week.',
       },
     ]);
-    expect([...fakes.processed]).toEqual(['gmail:calendar-reply-unrecorded']);
+    expect([...fakes.processed]).toEqual([]);
   });
 
   it('does not mark a calendar reply processed when recording its responder comment fails', async () => {
@@ -2340,6 +2340,71 @@ describe('ProcessInboundMessagesUseCase', () => {
       {
         messageKey: 'gmail:invitation-3',
         outcome: 'calendarInvitationConflictTaskCreated',
+      },
+    ]);
+  });
+
+  it('leaves an invitation unprocessed when creating its conflict task fails', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Team review',
+          startIso: '2026-12-17T02:05:00Z',
+          endIso: '2026-12-17T02:20:00Z',
+        },
+      ]),
+      createTask: jest.fn(async () => {
+        throw new Error('task creation unavailable');
+      }),
+    });
+    const result = await run(fakes, [
+      message('invitation-task-failed', {
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+
+    expect([...fakes.processed]).toEqual([]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-task-failed',
+        outcome: 'failed',
+        reason: 'task creation unavailable',
+      },
+    ]);
+  });
+
+  it('leaves an invitation unprocessed when recording its conflict fails', async () => {
+    const openTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/1',
+      title: 'Weekly sync',
+    };
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Team review',
+          startIso: '2026-12-17T02:05:00Z',
+          endIso: '2026-12-17T02:20:00Z',
+        },
+      ]),
+      search: jest.fn(async () => [openTask]),
+      comment: jest.fn(async () => {
+        throw new Error('conflict comment unavailable');
+      }),
+    });
+    const result = await run(fakes, [
+      message('invitation-comment-failed', {
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+
+    expect([...fakes.processed]).toEqual([]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-comment-failed',
+        outcome: 'failed',
+        reason: 'conflict comment unavailable',
       },
     ]);
   });

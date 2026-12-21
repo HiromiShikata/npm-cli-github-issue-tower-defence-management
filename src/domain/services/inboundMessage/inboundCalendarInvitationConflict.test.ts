@@ -179,4 +179,33 @@ describe('overlappingEventsOf', () => {
       }),
     ).toEqual([]);
   });
+
+  it.each([
+    {
+      name: 'a hold entry for another meeting',
+      title: '[HOLD] Other meeting',
+      expected: true,
+    },
+    {
+      name: 'a hold entry for the invitation meeting',
+      title: '[HOLD] Weekly sync',
+      expected: false,
+    },
+  ])('handles $name as an invitation overlap', ({ title, expected }) => {
+    const event: OwnerCalendarEvent = {
+      title,
+      startIso: '2026-12-17T02:30:00Z',
+      endIso: '2026-12-17T03:30:00Z',
+    };
+    expect(
+      overlappingEventsOf({
+        invitationTitle: 'Weekly sync',
+        invitationRange: {
+          startIso: '2026-12-17T02:30:00.000Z',
+          endIso: '2026-12-17T03:30:00.000Z',
+        },
+        events: [event],
+      }),
+    ).toEqual(expected ? [event] : []);
+  });
 });
