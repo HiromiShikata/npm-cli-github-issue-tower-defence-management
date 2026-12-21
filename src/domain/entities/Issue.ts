@@ -35,4 +35,5 @@ export type Issue = {
   commentCount?: number;
   lastCommentId?: number | null;
   lastCommentUpdatedAt?: Date | null;
+  lastCommentBodies?: string[];
 };

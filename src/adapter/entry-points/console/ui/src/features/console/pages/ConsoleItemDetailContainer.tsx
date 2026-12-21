@@ -406,7 +406,7 @@ export const ConsoleItemDetailContainer = ({
   useEffect(() => {
     recordConsoleItemOpened(item.url, Date.now());
   }, [item.url]);
-  const detail = useConsoleItemDetailData(caches, item, tab);
+  const detail = useConsoleItemDetailData(caches, item, tab, pjcode);
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],

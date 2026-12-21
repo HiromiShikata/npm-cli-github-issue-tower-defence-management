@@ -550,6 +550,14 @@ const fetchImageWithTimeout = (request) => {
 };
 
 self.addEventListener('fetch', (event) => {
+  const rangeHeader =
+    event.request.headers?.get?.('Range') ??
+    event.request.headers?.get?.('range') ??
+    event.request.headers?.Range;
+  if (rangeHeader !== null && rangeHeader !== undefined) {
+    event.respondWith(fetch(event.request, {}));
+    return;
+  }
   if (event.request.method !== 'GET') {
     return;
   }

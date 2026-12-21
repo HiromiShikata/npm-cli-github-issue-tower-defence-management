@@ -53,9 +53,14 @@ test.describe('console timer-mode landing tab', () => {
       timerMode: true,
       projectMinutes: { acme: 1, beta: 30 },
     });
-    await page.route('**/beta/todo-by-human/list.json*', (route) =>
-      route.abort(),
-    );
+    await page.route('**/projects/beta/lists*', async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        tabs?: Record<string, unknown>;
+      };
+      delete body.tabs?.['todo-by-human'];
+      await route.fulfill({ response, json: body });
+    });
     await page.goto(harness.appRootUrl);
     await page.clock.install({ time: Date.now() });
     await tabByLabel(page, 'Workflow Blocker').click();

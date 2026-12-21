@@ -19,6 +19,8 @@ import type {
   PullRequestFile,
   RelatedPullRequest,
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { RECENT_COMMENT_BODIES_COUNT } from '../../../../repositories/issue/GraphqlProjectItemRepository';
+import { summarizeLastCommentBodies } from '../../consoleExecutiveSummary';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
   deleteProjectTimer,
@@ -90,6 +92,7 @@ export type ConsoleE2eUpdateIssueCommentBodyCall = {
 
 type ConsoleFixtureListItem = {
   number: number;
+  executiveSummary?: string | null;
   title: string;
   url: string;
   repo: string;
@@ -570,21 +573,44 @@ export const writeConsoleE2eStoriesSnapshot = (
   );
 };
 
-const buildE2eIssues = (): Issue[] => [
+const withLastCommentBodies = (
+  issue: Issue,
+  openedItemPriorityLoad: ConsoleE2eOpenedItemPriorityLoad | undefined,
+): Issue => ({
+  ...issue,
+  lastCommentBodies: buildE2eCommentBodies(
+    issue.number,
+    openedItemPriorityLoad,
+  ).slice(-RECENT_COMMENT_BODIES_COUNT),
+});
+
+const buildE2eIssues = (
+  openedItemPriorityLoad?: ConsoleE2eOpenedItemPriorityLoad,
+): Issue[] => [
   ...Object.values(CONSOLE_E2E_TAB_ITEMS)
     .flat()
-    .map((item) => ({
-      ...buildIssueForUrl(item.url),
-      itemId: item.projectItemId,
-    })),
+    .map((item) =>
+      withLastCommentBodies(
+        {
+          ...buildIssueForUrl(item.url),
+          itemId: item.projectItemId,
+        },
+        openedItemPriorityLoad,
+      ),
+    ),
   ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES)
     .map(Number)
-    .map((issueNumber) => ({
-      ...buildIssueForUrl(
-        `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
+    .map((issueNumber) =>
+      withLastCommentBodies(
+        {
+          ...buildIssueForUrl(
+            `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
+          ),
+          itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
+        },
+        openedItemPriorityLoad,
       ),
-      itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
-    })),
+    ),
 ];
 
 const buildE2eProject = (): Project => ({
@@ -741,6 +767,43 @@ const buildDeterministicCommentBody = (
   }).join(' ');
 };
 
+type ConsoleE2eOpenedItemPriorityLoad = {
+  itemCount: number;
+  commentDelayMs: number;
+  bodyDelayMs: number;
+  imagesPerItem: number;
+  imageDelayMs?: number;
+  backgroundTabItemCount?: number;
+  commentsPerItem?: number;
+  slowCommentsIssueNumber?: number;
+  slowCommentsDelayMs?: number;
+  slowCommentsCount?: number;
+};
+
+const buildE2eCommentBodies = (
+  issueNumber: number,
+  openedItemPriorityLoad: ConsoleE2eOpenedItemPriorityLoad | undefined,
+): string[] => {
+  const isSlowCommentsIssue =
+    openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
+  const hasRealisticCommentsPayload =
+    openedItemPriorityLoad?.commentsPerItem !== undefined;
+  const commentsPerItem = isSlowCommentsIssue
+    ? (openedItemPriorityLoad?.slowCommentsCount ?? 1)
+    : (openedItemPriorityLoad?.commentsPerItem ?? 1);
+  return Array.from({ length: commentsPerItem }, (_, index) =>
+    index === commentsPerItem - 1
+      ? openedItemPriorityLoad === undefined
+        ? 'Console E2E fixture comment.'
+        : isSlowCommentsIssue || !hasRealisticCommentsPayload
+          ? `Console E2E fixture comment ${issueNumber}.`
+          : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
+      : isSlowCommentsIssue || hasRealisticCommentsPayload
+        ? buildDeterministicCommentBody(issueNumber, index)
+        : `${'Console E2E fixture comment '.repeat(40)}${issueNumber}.`,
+  );
+};
+
 const createStubIssueRepository = (
   reviewCommentCalls: ConsoleE2eReviewCommentCall[],
   requestChangesCalls: ConsoleE2eRequestChangesCall[],
@@ -773,12 +836,12 @@ const createStubIssueRepository = (
     _projectId: Project['id'],
     _options?: { refresh: boolean },
   ): Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }> => ({
-    issues: buildE2eIssues(),
+    issues: buildE2eIssues(openedItemPriorityLoad),
     project: buildE2eProject(),
     cacheUsed: false,
   }),
   getProjectItemById: async (projectItemId: string) => {
-    const issue = buildE2eIssues().find(
+    const issue = buildE2eIssues(openedItemPriorityLoad).find(
       ({ itemId }) => itemId === projectItemId,
     );
     return issue
@@ -795,7 +858,7 @@ const createStubIssueRepository = (
     issues: Issue[];
     lastFetchedAt: string;
   } | null> => ({
-    issues: buildE2eIssues(),
+    issues: buildE2eIssues(openedItemPriorityLoad),
     lastFetchedAt: '2026-11-30T00:00:00.000Z',
   }),
   appendIssueToProjectCache: async (): Promise<void> => undefined,
@@ -1252,7 +1315,14 @@ export const startConsoleE2eHarness = async (options?: {
           'TDPM Console port',
           '2026-06-18T04:00:00.000Z',
         ),
-    );
+    ).map((item) => ({
+      ...item,
+      executiveSummary: summarizeLastCommentBodies(
+        buildE2eCommentBodies(item.number, openedItemPriorityLoad).slice(
+          -RECENT_COMMENT_BODIES_COUNT,
+        ),
+      ),
+    }));
     fs.writeFileSync(
       path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
       JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),

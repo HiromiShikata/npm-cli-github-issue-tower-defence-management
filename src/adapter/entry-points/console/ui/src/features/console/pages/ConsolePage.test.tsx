@@ -17,6 +17,8 @@ import {
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
+import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
+import type { ConsoleStoredTab } from '../lib/consoleListSync';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
@@ -24,6 +26,7 @@ import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { colorFromEnum } from '../logic/colors';
 import { publishConsoleCreateTaskDelivered } from '../logic/consoleCreateTaskDelivered';
 import { overlayStorageKey, writeOverlayEntry } from '../logic/overlay';
+import { CONSOLE_TABS } from '../logic/types';
 import {
   type AttachmentSubmissionProgress,
   attachmentSubmissionParamsChanged,
@@ -3233,6 +3236,10 @@ describe('ConsolePage', () => {
       expect(storyNames).toEqual(['Red story', 'Blue story']);
     });
 
+    await waitFor(() => {
+      const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
+      expect(moveUpButtons[moveUpButtons.length - 1]).toBeEnabled();
+    });
     const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
     fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
 
@@ -4299,6 +4306,7 @@ const twoItemPrPayload = () => ({
       nextActionHour: null,
       dependedIssueUrls: [],
       labels: [],
+      executiveSummary: AWAITING_OWNER_LIST_VISIBILITY_COMMENT_BODY,
       createdAt: '2026-06-17T00:00:00.000Z',
     },
     {
@@ -4317,6 +4325,7 @@ const twoItemPrPayload = () => ({
       nextActionHour: null,
       dependedIssueUrls: [],
       labels: [],
+      executiveSummary: AWAITING_OWNER_LIST_VISIBILITY_COMMENT_BODY,
       createdAt: '2026-06-17T01:00:00.000Z',
     },
   ],
@@ -5968,7 +5977,9 @@ describe('ConsolePage auto-advance tab', () => {
 
   it('auto-advances to the next non-empty tab on the right after the active tab is driven to zero', async () => {
     window.history.replaceState({}, '', '/projects/acme/todo-by-human?k=token');
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getByText, findByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -6461,7 +6472,9 @@ describe('ConsolePage auto-advance tab', () => {
           };
         }) as unknown as typeof fetch;
         navigateReplaceState.mockClear();
-        jest.useFakeTimers();
+        jest.useFakeTimers({
+          doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+        });
         try {
           const { unmount } = render(<ConsolePage />);
           await act(async () => {
@@ -7024,7 +7037,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getByText, queryByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7076,7 +7091,9 @@ describe('ConsolePage auto-advance tab', () => {
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
     }) as unknown as typeof fetch;
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7178,7 +7195,9 @@ describe('ConsolePage auto-advance tab', () => {
     }>('../lib/navigation');
     navigatePush.mockClear();
 
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getByText, container } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7250,7 +7269,9 @@ describe('ConsolePage auto-advance tab', () => {
       }
       return { ok: true, status: 200, json: async () => ({ body: '# body' }) };
     }) as unknown as typeof fetch;
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7395,7 +7416,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7413,9 +7436,11 @@ describe('ConsolePage auto-advance tab', () => {
         });
       }
 
-      expect(navigatePush).toHaveBeenCalledWith(
-        `/projects/${candidateWithActionableItems}/todo-by-human`,
-      );
+      await waitFor(() => {
+        expect(navigatePush).toHaveBeenCalledWith(
+          `/projects/${candidateWithActionableItems}/todo-by-human`,
+        );
+      });
       expect(navigatePush).not.toHaveBeenCalledWith(
         `/projects/${candidateWithoutActionableItems}/todo-by-human`,
       );
@@ -7490,7 +7515,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getByText, queryByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7511,10 +7538,12 @@ describe('ConsolePage auto-advance tab', () => {
         });
       }
 
-      expect(queryByText(autoOpenedItemTitle)).not.toBeInTheDocument();
-      expect(navigatePush).toHaveBeenCalledWith(
-        `/projects/${candidateWithActionableItems}/todo-by-human`,
-      );
+      await waitFor(() => {
+        expect(queryByText(autoOpenedItemTitle)).not.toBeInTheDocument();
+        expect(navigatePush).toHaveBeenCalledWith(
+          `/projects/${candidateWithActionableItems}/todo-by-human`,
+        );
+      });
       expect(navigatePush).toHaveBeenCalledTimes(1);
       expect(navigatePush).not.toHaveBeenCalledWith(
         `/projects/${candidateWithoutActionableItems}/todo-by-human`,
@@ -7610,7 +7639,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getAllByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7726,7 +7757,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getAllByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7819,11 +7852,13 @@ describe('ConsolePage auto-advance tab', () => {
       configurable: true,
       value: { open: jest.fn(async () => cacheServingEmptyActiveTabList) },
     });
+    let failedActiveTabRequests = 0;
     global.fetch = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         const tab = listMatch[1];
         if (tab === activeTabName && activeTabListIsServedOnlyFromCache) {
+          failedActiveTabRequests += 1;
           throw new Error('Network unavailable');
         }
         return {
@@ -7857,7 +7892,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const { getAllByText, queryByText } = render(<ConsolePage />);
       await waitFor(() => {
@@ -7876,7 +7913,11 @@ describe('ConsolePage auto-advance tab', () => {
         });
       }
 
-      expect(queryByText(openedItemTitle)).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(failedActiveTabRequests).toBeGreaterThanOrEqual(1);
+      });
+      expect(getAllByText(openedItemTitle).length).toBeGreaterThan(0);
+      expect(queryByText(openedItemTitle)).toBeInTheDocument();
       expect(navigatePush).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
@@ -7955,7 +7996,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       render(<ConsolePage />);
       await waitFor(() => {
@@ -7977,10 +8020,12 @@ describe('ConsolePage auto-advance tab', () => {
         });
       }
 
-      expect(listRequestCountByTab[activeTabName]).toBeGreaterThan(
-        refreshCount,
-      );
-      expect(listRequestCountByTab.prs).toBeGreaterThan(refreshCount);
+      await waitFor(() => {
+        expect(listRequestCountByTab[activeTabName]).toBeGreaterThan(
+          refreshCount,
+        );
+        expect(listRequestCountByTab.prs).toBeGreaterThan(refreshCount);
+      });
       expect(window.location.hash).toBe('#item/PVTI_9');
       expect(navigatePush).not.toHaveBeenCalledWith(
         `/projects/${candidateWithoutActionableItems}/todo-by-human`,
@@ -8066,7 +8111,9 @@ describe('ConsolePage auto-advance tab', () => {
       navigatePush: jest.Mock;
     }>('../lib/navigation');
     navigatePush.mockClear();
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       render(<ConsolePage />);
       await waitFor(() => {
@@ -11981,6 +12028,9 @@ describe('ConsolePage workflow issue creation', () => {
           getByRole('button', { name: 'Create fleet task' }),
         ).toBeInTheDocument();
       });
+      await waitFor(() => {
+        expect(getByRole('button', { name: 'Create new task' })).toBeEnabled();
+      });
       fireEvent.click(getByRole('button', { name: 'Create fleet task' }));
       await waitFor(() => {
         expect(getByRole('dialog')).toBeInTheDocument();
@@ -11994,14 +12044,18 @@ describe('ConsolePage workflow issue creation', () => {
         await settlePersistence();
       });
       await act(async () => {
-        jest.advanceTimersByTime(5100);
-        await Promise.resolve();
-        await Promise.resolve();
+        await jest.advanceTimersByTimeAsync(5100);
+      });
+      await waitFor(() => {
+        expect(
+          fetchSpy.mock.calls.filter(
+            ([callUrl]: [string]) => callUrl === '/api/createissue',
+          ).length,
+        ).toBeGreaterThan(0);
       });
       const createIssueCalls = fetchSpy.mock.calls.filter(
         ([callUrl]: [string]) => callUrl === '/api/createissue',
       );
-      expect(createIssueCalls.length).toBeGreaterThan(0);
       const requestBody = JSON.parse(
         (createIssueCalls[0][1] as RequestInit).body as string,
       ) as Record<string, unknown>;
@@ -16765,7 +16819,9 @@ describe('ConsolePage story move kept across a stories list reload', () => {
       expectedStoryName,
       offsetMs,
     }) => {
-      jest.useFakeTimers();
+      jest.useFakeTimers({
+        doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+      });
       jest.setSystemTime(Date.parse(moveSavedAt) + offsetMs);
       try {
         window.history.replaceState({}, '', '/projects/acme/stories?k=token');
@@ -16802,7 +16858,9 @@ describe('ConsolePage story move kept across a stories list reload', () => {
   it.each(browserClockOffsets)(
     'keeps the moved task under its chosen story when a newer list is applied before an older list when the browser clock $label',
     async ({ offsetMs }) => {
-      jest.useFakeTimers();
+      jest.useFakeTimers({
+        doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+      });
       jest.setSystemTime(Date.parse(moveSavedAt) + offsetMs);
       try {
         window.history.replaceState({}, '', '/projects/acme/stories?k=token');
@@ -17526,6 +17584,9 @@ describe('ConsolePage create dialog draft isolation between instances', () => {
     view: ReturnType<typeof render>,
     buttonName: 'Create new task' | 'Create fleet task',
   ): Promise<HTMLElement> => {
+    await waitFor(() => {
+      expect(view.getByRole('button', { name: buttonName })).toBeEnabled();
+    });
     fireEvent.click(view.getByRole('button', { name: buttonName }));
     await waitFor(() => {
       expect(
@@ -17693,6 +17754,9 @@ describe('ConsolePage comment-triggered create keeps the header and fleet drafts
     const openNamedDialog = async (
       buttonName: 'Create new task' | 'Create fleet task',
     ): Promise<HTMLElement> => {
+      await waitFor(() => {
+        expect(view.getByRole('button', { name: buttonName })).toBeEnabled();
+      });
       fireEvent.click(view.getByRole('button', { name: buttonName }));
       await waitFor(() => {
         expect(
@@ -17811,25 +17875,25 @@ describe('ConsolePage offline bar data time', () => {
     return fetchMock;
   };
 
-  const installListCache = (generatedAt: string): void => {
-    const cache = {
-      put: jest.fn(),
-      match: jest.fn(
-        async (url: string) =>
-          new Response(
-            JSON.stringify({
-              ...listPayload(url.split('/').slice(-2)[0]),
-              generatedAt,
-            }),
-            { headers: { 'Content-Type': 'application/json' } },
-          ),
-      ),
-    };
-    Object.defineProperty(global, 'caches', {
-      writable: true,
-      configurable: true,
-      value: { open: jest.fn(async () => cache) },
-    });
+  const installListCache = async (generatedAt: string): Promise<void> => {
+    const tabs: Record<string, ConsoleStoredTab> = {};
+    for (const tab of CONSOLE_TABS) {
+      const { items, ...document } = {
+        ...listPayload(tab.name),
+        generatedAt,
+      };
+      const rows: unknown[] = Array.isArray(items) ? items : [];
+      const order = rows.map((_row, index) => String(index));
+      tabs[tab.name] = {
+        document,
+        hasItems: Array.isArray(items),
+        order,
+        rows: Object.fromEntries(
+          rows.map((row, index) => [String(index), row]),
+        ),
+      };
+    }
+    await writeStoredConsoleLists({ pjcode: 'acme', revision: 1, tabs });
   };
 
   const offlineBarText = async (
@@ -17908,7 +17972,7 @@ describe('ConsolePage offline bar data time', () => {
   });
 
   it('shows the generatedAt of the cached list served while the server is unreachable, not the mount time', async () => {
-    installListCache(new Date(2026, 10, 27, 8, 15).toISOString());
+    await installListCache(new Date(2026, 10, 27, 8, 15).toISOString());
     const server: ServerState = { isDown: true, generatedAt: '' };
     installServer(server);
     const view = render(<ConsolePage />);

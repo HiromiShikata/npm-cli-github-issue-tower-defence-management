@@ -43,6 +43,7 @@ export type ConsoleListItem = {
   lastCommentUpdatedAt?: string | null;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
+  executiveSummary?: string | null;
 };
 
 export type ConsoleFieldOption = {
@@ -122,6 +123,7 @@ export type GenerateConsoleListsInput = {
   now: Date;
   defaultTaskNameWithOwner?: string | null;
   visibleAssigneeLogins?: string[] | null;
+  summarizeLastComments?: (commentBodies: string[]) => string | null;
 };
 
 const UNKNOWN_STORY_SORT_INDEX = 999999;
@@ -206,6 +208,7 @@ export class GenerateConsoleListsUseCase {
             this.projectItem(
               issue,
               relatedOpenPullRequestUrlsByIssueUrl.get(issue.url) ?? [],
+              input.summarizeLastComments,
             ),
           ),
         storyOrder,
@@ -234,6 +237,7 @@ export class GenerateConsoleListsUseCase {
           ...this.projectItem(
             issue,
             relatedOpenPullRequestUrlsByIssueUrl.get(issue.url) ?? [],
+            input.summarizeLastComments,
           ),
           isClosed: issue.isClosed,
         });
@@ -327,6 +331,7 @@ export class GenerateConsoleListsUseCase {
               this.projectItem(
                 issue,
                 relatedOpenPullRequestUrlsByIssueUrl.get(issue.url) ?? [],
+                input.summarizeLastComments,
               ),
             ),
           storyOrder,
@@ -400,6 +405,7 @@ export class GenerateConsoleListsUseCase {
   private projectItem = (
     issue: Issue,
     relatedOpenPullRequestUrls: string[],
+    summarizeLastComments: GenerateConsoleListsInput['summarizeLastComments'],
   ): ConsoleListItem => {
     return {
       number: issue.number,
@@ -430,6 +436,7 @@ export class GenerateConsoleListsUseCase {
       lastCommentId: issue.lastCommentId ?? null,
       lastCommentUpdatedAt: issue.lastCommentUpdatedAt?.toISOString() ?? null,
       relatedOpenPullRequestUrls,
+      executiveSummary: summarizeLastComments?.(issue.lastCommentBodies ?? []),
     };
   };
 

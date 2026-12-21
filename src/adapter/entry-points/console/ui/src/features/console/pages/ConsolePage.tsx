@@ -65,7 +65,6 @@ import { useConsoleProjectList } from '../hooks/useConsoleProjectList';
 import { useConsoleProjectSelectHandler } from '../hooks/useConsoleProjectSelectHandler';
 import { useConsoleProjectSettings } from '../hooks/useConsoleProjectSettings';
 import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
-import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
 import {
   fetchConsoleProjectCreateOptions,
@@ -3131,10 +3130,15 @@ export const ConsolePage = () => {
     }
   }, [activeTab, shownStoryRowFields]);
 
-  const prsTabSummaries = useConsolePrsTabSummaries(
-    pendingItems,
-    caches.comments,
-    activeTab === 'prs',
+  const prsTabSummaries = useMemo(
+    () =>
+      Object.fromEntries(
+        pendingItems.map((item) => [
+          item.projectItemId,
+          item.executiveSummary ?? null,
+        ]),
+      ),
+    [pendingItems],
   );
 
   const handleOkAndAwaitingWorkspaceFromList = useCallback(

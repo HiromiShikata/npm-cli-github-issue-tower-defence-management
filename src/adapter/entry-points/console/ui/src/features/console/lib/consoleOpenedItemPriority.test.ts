@@ -1,32 +1,11 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { useConsolePrsTabSummaries } from '../hooks/useConsolePrsTabSummaries';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useConsoleResource } from '../hooks/useConsoleResource';
-import type { ConsoleComment, ConsoleListItem } from '../logic/types';
+import type { ConsoleComment } from '../logic/types';
 import type { ConsoleApiClient } from './consoleApi';
 import { createImagePrefetcher } from './consoleImagePrefetch';
 import { createItemDetailPrefetcher } from './consoleItemDetailPrefetch';
 import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { ResourceCache } from './resourceCache';
-
-const makeItem = (index: number): ConsoleListItem => ({
-  number: index + 1,
-  title: `Issue ${index + 1}`,
-  url: `https://github.com/example/repository/issues/${index + 1}`,
-  repo: 'example/repository',
-  nameWithOwner: 'example/repository',
-  projectItemId: `item-${index + 1}`,
-  itemId: `item-${index + 1}`,
-  isPr: false,
-  story: '',
-  status: 'Todo',
-  agent: null,
-  nextActionDate: null,
-  nextActionHour: null,
-  dependedIssueUrls: [],
-  labels: [],
-  createdAt: '2026-08-31T00:00:00.000Z',
-  relatedOpenPullRequestUrls: [],
-});
 
 type PendingRequest = {
   path: string;
@@ -109,25 +88,17 @@ const comments = (): ConsoleComment[] => [
 ];
 
 describe('opened item request priority', () => {
-  it('starts opened item reads before completing all 76 background summaries', async () => {
+  it('starts opened item reads while background prefetch is still pending', async () => {
     const gate = createConsoleRequestPriorityGate({
       backgroundLimit: 2,
       visibleBackgroundLimit: 3,
     });
     const { pending, started, transport } = createTransport();
-    const commentsCache = new ResourceCache<ConsoleComment[]>(async (url) => {
-      await transport(url);
-      return comments();
-    });
-    const items = Array.from({ length: 76 }, (_, index) => makeItem(index));
     const bodyCache = new ResourceCache<string>(async (url) => transport(url));
     const openedCommentsCache = new ResourceCache<string>(async (url) =>
       transport(url),
     );
     const titleCache = new ResourceCache<string>(async (url) => transport(url));
-    const summaries = renderHook(() =>
-      useConsolePrsTabSummaries(items, commentsCache, true, gate),
-    );
     const detailPrefetcher = createItemDetailPrefetcher({
       client: createPrefetchClient(transport),
       gate,
@@ -187,28 +158,9 @@ describe('opened item request priority', () => {
 
     await waitFor(() => {
       expect(started).toEqual(
-        expect.arrayContaining([
-          '/api/itembody',
-          '/api/comments',
-          '/api/issuetitle',
-        ]),
+        expect.arrayContaining(['/api/itembody', '/api/comments']),
       );
     });
     expect(pending.length).toBeGreaterThan(0);
-
-    for (let iteration = 0; iteration < 100; iteration += 1) {
-      await act(async () => {
-        for (const request of pending.splice(0)) {
-          request.resolve();
-        }
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-      if (Object.keys(summaries.result.current).length === 76) {
-        break;
-      }
-    }
-    await waitFor(() =>
-      expect(Object.keys(summaries.result.current)).toHaveLength(76),
-    );
   });
 });

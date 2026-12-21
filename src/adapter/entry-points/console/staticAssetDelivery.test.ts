@@ -4,6 +4,7 @@ import {
   buildStaticAssetResponseBody,
   isContentHashedAssetPath,
   isVersionedMermaidFrameRequest,
+  prepareStaticAssetCompression,
   selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 
@@ -112,4 +113,76 @@ it.each([
   ).rejects.toBe(compressionError);
 
   compressionFunction.mockRestore();
+});
+
+it('compresses an asset once when identical content is requested while it is in flight', async () => {
+  const actualZlib =
+    jest.requireActual<typeof import('node:zlib')>('node:zlib');
+  const brotliCompressionSpy = jest
+    .spyOn(zlib, 'brotliCompress')
+    .mockImplementation((...args: unknown[]) => {
+      Reflect.apply(actualZlib.brotliCompress, undefined, args);
+    });
+  const gzipSpy = jest
+    .spyOn(zlib, 'gzip')
+    .mockImplementation((...args: unknown[]) => {
+      Reflect.apply(actualZlib.gzip, undefined, args);
+    });
+  gzipSpy.mockClear();
+  brotliCompressionSpy.mockClear();
+  const input = {
+    filePath: 'in-flight-dedupe-asset.js',
+    content: Buffer.from('console.log("in flight");'),
+    acceptEncoding: 'br',
+  };
+
+  const [first, second] = await Promise.all([
+    buildStaticAssetResponseBody(input),
+    buildStaticAssetResponseBody(input),
+  ]);
+
+  expect(brotliCompressionSpy).toHaveBeenCalledTimes(1);
+  expect(first.encoding).toBe('br');
+  expect(second.body).toEqual(first.body);
+
+  brotliCompressionSpy.mockRestore();
+  gzipSpy.mockRestore();
+});
+
+it('starts compressing an asset ahead of its first request and reuses that compression', async () => {
+  const actualZlib =
+    jest.requireActual<typeof import('node:zlib')>('node:zlib');
+  const brotliCompressionSpy = jest
+    .spyOn(zlib, 'brotliCompress')
+    .mockImplementation((...args: unknown[]) => {
+      Reflect.apply(actualZlib.brotliCompress, undefined, args);
+    });
+  const gzipSpy = jest
+    .spyOn(zlib, 'gzip')
+    .mockImplementation((...args: unknown[]) => {
+      Reflect.apply(actualZlib.gzip, undefined, args);
+    });
+  brotliCompressionSpy.mockClear();
+  gzipSpy.mockClear();
+  const filePath = 'warmed-ahead-asset.js';
+  const content = Buffer.from('console.log("warmed ahead");');
+
+  await prepareStaticAssetCompression({ filePath, content });
+  const response = await buildStaticAssetResponseBody({
+    filePath,
+    content,
+    acceptEncoding: 'br',
+  });
+
+  expect(brotliCompressionSpy).toHaveBeenCalledTimes(1);
+  expect(gzipSpy).toHaveBeenCalledTimes(1);
+  expect(response.encoding).toBe('br');
+  expect(response.body).toEqual(
+    actualZlib.brotliCompressSync(content, {
+      params: { [actualZlib.constants.BROTLI_PARAM_QUALITY]: 9 },
+    }),
+  );
+
+  brotliCompressionSpy.mockRestore();
+  gzipSpy.mockRestore();
 });

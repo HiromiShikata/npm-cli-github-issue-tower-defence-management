@@ -92,6 +92,8 @@ const readCspViolations = async (page: Page): Promise<string[]> => {
 };
 
 test.describe('console content security policy', () => {
+  test.use({ serviceWorkers: 'block' });
+
   test('renders a GitHub image through the proxy and a non-GitHub image as a link without CSP violations', async ({
     page,
   }) => {

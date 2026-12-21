@@ -1436,6 +1436,7 @@ export class ApiV3CheerioRestIssueRepository
       stateReason: item.stateReason,
       commentCount: item.commentCount,
       lastCommentId: item.lastCommentId,
+      lastCommentBodies: item.lastCommentBodies,
       lastCommentUpdatedAt:
         item.lastCommentUpdatedAt === null
           ? null

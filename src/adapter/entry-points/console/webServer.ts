@@ -59,6 +59,11 @@ import {
   parseConsoleDataRoute,
 } from './consoleDataDelivery';
 import {
+  CONSOLE_SYNC_DEFAULT_PAGE_LIMIT,
+  type ConsoleSyncService,
+  createConsoleSyncService,
+} from './consoleSyncDelivery';
+import {
   createDuplicateSweeper,
   type DuplicateSweeper,
   type DuplicateSweepRecord,
@@ -162,6 +167,7 @@ import {
   isCompressibleStaticAssetPath,
   isContentHashedAssetPath,
   isVersionedMermaidFrameRequest,
+  prepareStaticAssetCompression,
   selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 
@@ -236,6 +242,7 @@ export const hasDotSegment = (requestPath: string): boolean =>
 export const requiresToken = (requestPath: string): boolean =>
   requestPath.startsWith('/api/') ||
   requestPath === '/api' ||
+  /^\/projects\/[^/]+\/(lists|details)$/.test(requestPath) ||
   requestPath.endsWith('.json') ||
   requestPath.endsWith(OWNER_CALL_FILE_EXTENSION);
 
@@ -581,6 +588,7 @@ export type WebServerOptions = {
   previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
   consoleDataOutputDir: string | null;
+  consoleSyncService?: ConsoleSyncService;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleActionStoreDir?: string | null;
   createdIssueListingDelaysMs?: readonly number[];
@@ -1192,6 +1200,30 @@ const sendDataResponse = async (
     'Cache-Control': cacheControl,
     Vary: 'Accept-Encoding',
     ...buildEntityTagHeaders(identityEntityTag),
+  });
+  response.end(body);
+};
+
+const sendConsoleSyncResponse = (
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  body: string,
+  extraHeaders: Record<string, string> = {},
+): void => {
+  const entityTag = `"${createHash('sha256').update(body).digest('hex')}"`;
+  if (doesIfNoneMatchMatch(request.headers['if-none-match'], entityTag)) {
+    response.writeHead(304, {
+      ETag: entityTag,
+      'Cache-Control': 'private, no-cache',
+    });
+    response.end();
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'private, no-cache',
+    ETag: entityTag,
+    ...extraHeaders,
   });
   response.end(body);
 };
@@ -2150,6 +2182,52 @@ const handleTokenedRequest = async (
   }
 
   if (method === 'GET') {
+    const consoleSyncSegments = requestPath.split('/').filter(Boolean);
+    if (
+      consoleSyncSegments.length === 3 &&
+      consoleSyncSegments[0] === 'projects' &&
+      (consoleSyncSegments[2] === 'lists' ||
+        consoleSyncSegments[2] === 'details') &&
+      options.consoleDataOutputDir !== null
+    ) {
+      const syncService = options.consoleSyncService;
+      if (syncService === undefined) {
+        sendJson(response, 500, { error: 'Console sync is unavailable' });
+        return;
+      }
+      const pjcode = consoleSyncSegments[1];
+      const sinceParameter = searchParams.get('since');
+      const since = sinceParameter === null ? null : Number(sinceParameter);
+      try {
+        const result =
+          consoleSyncSegments[2] === 'lists'
+            ? syncService.readLists(options.consoleDataOutputDir, pjcode, since)
+            : syncService.readDetails(
+                options.consoleDataOutputDir,
+                pjcode,
+                since,
+                Number(searchParams.get('offset') ?? 0),
+                Number(
+                  searchParams.get('limit') ?? CONSOLE_SYNC_DEFAULT_PAGE_LIMIT,
+                ),
+              );
+        if (result.kind === 'invalid') {
+          sendJson(response, 400, { error: result.message });
+          return;
+        }
+        sendConsoleSyncResponse(
+          request,
+          response,
+          JSON.stringify(result.body),
+          result.oversized ? { 'X-Console-Oversized': '1' } : {},
+        );
+      } catch {
+        sendJson(response, 500, {
+          error: 'Console sync source is unavailable',
+        });
+      }
+      return;
+    }
     const dataRoute = parseConsoleDataRoute(requestPath);
     if (dataRoute !== null && options.consoleDataOutputDir !== null) {
       const dataResponse = buildConsoleDataResponse(
@@ -2606,6 +2684,7 @@ const createRequestHandler =
   };
 
 export const createWebServer = (options: WebServerOptions): http.Server => {
+  options.consoleSyncService ??= createConsoleSyncService();
   options.imageByteCache ??= createImageByteCache({
     maxTotalBytes: 64 * 1024 * 1024,
     maxEntryBytes: 20 * 1024 * 1024,
@@ -2745,6 +2824,32 @@ const certificateAcquisition = async (
   }
 };
 
+const MERMAID_FRAME_REQUEST_PATHS_TO_WARM = [
+  '/mermaid-frame.html',
+  '/assets/mermaid-frame.js',
+] as const;
+
+const logStaticAssetWarmUpFailure = (error: unknown): void => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error('Static asset compression warm-up failed:', message);
+};
+
+const warmMermaidFrameCompression = (uiDistDir: string): void => {
+  for (const requestPath of MERMAID_FRAME_REQUEST_PATHS_TO_WARM) {
+    const filePath = resolveStaticFilePath(uiDistDir, requestPath);
+    if (filePath === null || !isCompressibleStaticAssetPath(filePath)) {
+      continue;
+    }
+    const content = readStaticFile(filePath);
+    if (content === null) {
+      continue;
+    }
+    prepareStaticAssetCompression({ filePath, content }).catch(
+      logStaticAssetWarmUpFailure,
+    );
+  }
+};
+
 export const logConsoleWarmUpFailure = (error: unknown): void => {
   const message = error instanceof Error ? error.message : String(error);
   console.error('Console issue cache warm-up failed:', message);
@@ -2777,6 +2882,7 @@ export const startWebServer = async (
       server.listen(options.port, listenHost, onListening);
     }
   });
+  warmMermaidFrameCompression(options.uiDistDir);
   if (options.warmIssueCachesAtStart === true) {
     const warmContext = operationContextOf(options);
     if (warmContext !== null) {

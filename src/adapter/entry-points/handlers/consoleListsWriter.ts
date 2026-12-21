@@ -7,6 +7,7 @@ import {
   GenerateConsoleListsUseCase,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import { appendCloseEventCount } from '../console/consoleCloseEventStore';
+import { summarizeLastCommentBodies } from '../console/consoleExecutiveSummary';
 import {
   CONSOLE_DONE_TAB_NAMES,
   readDoneProjectItemIds,
@@ -170,6 +171,7 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     urlOfStoryView: params.urlOfStoryView ?? null,
     now: new Date(nowMs),
     defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
+    summarizeLastComments: summarizeLastCommentBodies,
   });
 
   for (const tab of CONSOLE_LIST_TAB_NAMES) {

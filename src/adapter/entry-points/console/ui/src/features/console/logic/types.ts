@@ -2,6 +2,7 @@ export type ConsoleColor =
   'GRAY' | 'BLUE' | 'GREEN' | 'YELLOW' | 'ORANGE' | 'RED' | 'PINK' | 'PURPLE';
 
 export type ConsoleListItem = {
+  executiveSummary?: string | null;
   number: number;
   title: string;
   url: string;

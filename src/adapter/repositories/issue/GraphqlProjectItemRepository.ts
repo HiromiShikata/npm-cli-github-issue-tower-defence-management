@@ -7,6 +7,13 @@ import { Issue } from '../../../domain/entities/Issue';
 import { ProjectFieldWriteOutcome } from '../../../domain/entities/ProjectFieldWriteOutcome';
 import { pullRequestRefLineIssueUrls } from '../../../domain/services/pullRequestIssueRelation';
 import { LocalStorageRepository } from '../LocalStorageRepository';
+import {
+  type CommentPageInfo,
+  hasSummaryCandidateCommentBody,
+  OLDER_COMMENT_PAGE_SIZE,
+  type OlderCommentPage,
+  widenSummaryCommentWindow,
+} from './summaryCommentWindow';
 import { sanitizeLogArgument } from '../errorSanitizer';
 import {
   GraphqlRateLimitError,
@@ -33,6 +40,7 @@ export type ProjectItem = {
   commentCount?: number;
   lastCommentId?: number | null;
   lastCommentUpdatedAt?: string | null;
+  lastCommentBodies?: string[];
   customFields: {
     name: string;
     value: string | null;
@@ -77,7 +85,8 @@ type ProjectV2ItemContentNode = {
   updatedAt: string;
   comments?: {
     totalCount: number;
-    nodes: { databaseId: number; updatedAt: string }[];
+    pageInfo?: CommentPageInfo;
+    nodes: { databaseId: number; updatedAt: string; body: string }[];
   };
   author: { login: string } | null;
   labels: { nodes: { name: string }[] };
@@ -133,6 +142,11 @@ class ProjectSideItemLookupError extends Error {
 // these reduced limits do not drop any data while cutting the per-item node
 // budget to roughly one third.
 export const PROJECT_ITEM_LABELS_FIRST = 20;
+export const RECENT_COMMENT_BODIES_COUNT = 10;
+
+export const lastCommentBodiesOf = (
+  comments: { nodes: { body: string }[] } | undefined,
+): string[] => (comments?.nodes ?? []).map((node) => node.body);
 export const PROJECT_ITEM_ASSIGNEES_FIRST = 10;
 
 const PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT = `
@@ -206,11 +220,16 @@ ${PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT}
               body
               createdAt
               updatedAt
-              comments(last: 1) {
+              comments(last: ${RECENT_COMMENT_BODIES_COUNT}) {
                 totalCount
+                pageInfo {
+                  startCursor
+                  hasPreviousPage
+                }
                 nodes {
                   databaseId
                   updatedAt
+                  body
                 }
               }
               author {
@@ -508,6 +527,11 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
     super(localStorageRepository, ghToken, readGhTokens);
   }
 
+  private readonly olderSummaryCommentsByItemKey = new Map<
+    string,
+    { totalCount: number; olderBodies: string[] }
+  >();
+
   getProjectItemById = async (
     projectItemId: string,
   ): Promise<ProjectItemReference | null> => {
@@ -745,7 +769,12 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               updatedAt: string;
               comments?: {
                 totalCount: number;
-                nodes: { databaseId: number; updatedAt: string }[];
+                pageInfo?: CommentPageInfo;
+                nodes: {
+                  databaseId: number;
+                  updatedAt: string;
+                  body: string;
+                }[];
               };
               author: { login: string } | null;
               labels: { nodes: { name: string }[] };
@@ -800,7 +829,12 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
                     updatedAt: string;
                     comments?: {
                       totalCount: number;
-                      nodes: { databaseId: number; updatedAt: string }[];
+                      pageInfo?: CommentPageInfo;
+                      nodes: {
+                        databaseId: number;
+                        updatedAt: string;
+                        body: string;
+                      }[];
                     };
                     author: { login: string } | null;
                     labels: { nodes: { name: string }[] };
@@ -880,7 +914,12 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               updatedAt: string;
               comments?: {
                 totalCount: number;
-                nodes: { databaseId: number; updatedAt: string }[];
+                pageInfo?: CommentPageInfo;
+                nodes: {
+                  databaseId: number;
+                  updatedAt: string;
+                  body: string;
+                }[];
               };
               author: { login: string } | null;
               labels: { nodes: { name: string }[] };
@@ -942,12 +981,13 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
           `fetchProjectItems: page ${pageIndex}, nodes: ${pageNodes.length}, cumulative: ${cumulativeRawNodes}/${totalCount}`,
         );
         const nodes: ProjectV2ItemNode[] = pageNodes;
-        nodes.forEach((item) => {
+        for (const item of nodes) {
           const projectItem = this.mapProjectV2ItemNodeToProjectItem(item);
           if (projectItem) {
+            await this.widenProjectItemSummaryWindow(projectItem, item);
             issues.push(projectItem);
           }
-        });
+        }
         if (
           pageNodes.length > 0 &&
           !pageInfo.hasNextPage &&
@@ -964,6 +1004,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
       if (inconsistencyMessage === null && cumulativeRawNodes !== totalCount) {
         inconsistencyMessage = `fetchProjectItems: expected ${totalCount} items but accumulated ${cumulativeRawNodes}`;
       }
+      this.pruneOlderSummaryCommentsCache(issues);
       return { issues, inconsistencyMessage };
     };
     const firstAttempt = await fetchAllPages();
@@ -1067,6 +1108,113 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
   private extractPlainCrossRepoIssueReferenceUrls = (
     body: string | null,
   ): string[] => pullRequestRefLineIssueUrls(body);
+  private pruneOlderSummaryCommentsCache = (items: ProjectItem[]): void => {
+    const listedItemKeys = new Set(
+      items.map((item) => `${item.nameWithOwner}#${item.number}`),
+    );
+    for (const itemKey of this.olderSummaryCommentsByItemKey.keys()) {
+      if (!listedItemKeys.has(itemKey)) {
+        this.olderSummaryCommentsByItemKey.delete(itemKey);
+      }
+    }
+  };
+  private widenProjectItemSummaryWindow = async (
+    projectItem: ProjectItem,
+    node: ProjectV2ItemNode | null,
+  ): Promise<void> => {
+    const recentBodies = projectItem.lastCommentBodies ?? [];
+    const totalCount = node?.content?.comments?.totalCount;
+    const itemKey = `${projectItem.nameWithOwner}#${projectItem.number}`;
+    const needsOlderComments = !hasSummaryCandidateCommentBody(recentBodies);
+    const cached = this.olderSummaryCommentsByItemKey.get(itemKey);
+    if (
+      needsOlderComments &&
+      totalCount !== undefined &&
+      cached !== undefined &&
+      cached.totalCount === totalCount
+    ) {
+      projectItem.lastCommentBodies = [...cached.olderBodies, ...recentBodies];
+      return;
+    }
+    const widenedBodies = await widenSummaryCommentWindow(
+      recentBodies,
+      node?.content?.comments?.pageInfo,
+      (before) =>
+        this.fetchOlderCommentPage(
+          projectItem.nameWithOwner,
+          projectItem.number,
+          before,
+        ),
+    );
+    projectItem.lastCommentBodies = widenedBodies;
+    if (needsOlderComments && totalCount !== undefined) {
+      this.olderSummaryCommentsByItemKey.set(itemKey, {
+        totalCount,
+        olderBodies: widenedBodies.slice(
+          0,
+          widenedBodies.length - recentBodies.length,
+        ),
+      });
+    }
+  };
+  private fetchOlderCommentPage = async (
+    nameWithOwner: string,
+    number: number,
+    before: string,
+  ): Promise<OlderCommentPage> => {
+    const [owner, name] = nameWithOwner.split('/');
+    const query = `
+query GetOlderIssueComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: $number) {
+      ... on Issue {
+        comments(last: ${OLDER_COMMENT_PAGE_SIZE}, before: $before) {
+          pageInfo {
+            startCursor
+            hasPreviousPage
+          }
+          nodes {
+            body
+          }
+        }
+      }
+    }
+  }
+}
+`;
+    const response = await callWithRateLimitRetry(async () => {
+      const result = await postGithubGraphqlJson<{
+        data: {
+          repository: {
+            issueOrPullRequest: {
+              comments?: {
+                pageInfo: CommentPageInfo;
+                nodes: { body: string }[];
+              };
+            } | null;
+          } | null;
+        } | null;
+        errors?: GraphqlError[];
+      }>({
+        ghToken: this.ghToken,
+        query,
+        variables: { owner, name, number, before },
+      });
+      throwIfGraphqlRateLimitError(result);
+      return result;
+    });
+    if (response.errors && response.errors.length > 0) {
+      throw new Error(
+        `GitHub GraphQL errors: ${stringifyGraphqlErrorsForLog(response.errors)}`,
+      );
+    }
+    const comments = response.data?.repository?.issueOrPullRequest?.comments;
+    return {
+      bodies: (comments?.nodes ?? []).map((node) => node.body),
+      pageInfo: comments?.pageInfo ?? null,
+    };
+  };
+
   private mapProjectV2ItemNodeToProjectItem = (
     item: ProjectV2ItemNode | null,
   ): ProjectItem | null => {
@@ -1111,6 +1259,7 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
       commentCount: item.content.comments?.totalCount,
       lastCommentId: item.content.comments?.nodes[0]?.databaseId ?? null,
       lastCommentUpdatedAt: item.content.comments?.nodes[0]?.updatedAt ?? null,
+      lastCommentBodies: lastCommentBodiesOf(item.content.comments),
       customFields: item.fieldValues.nodes
         .filter((field) => !!field.field)
         .map((field) => {
@@ -1363,12 +1512,13 @@ query GetProjectItemsByIds($ids: [ID!]!) {
       console.log(
         `fetchProjectItemsByIds: batch ${batchIndex}, ids: ${batchIds.length}, nodes: ${nodes.length}`,
       );
-      nodes.forEach((node) => {
+      for (const node of nodes) {
         const projectItem = this.mapProjectV2ItemNodeToProjectItem(node);
         if (projectItem) {
+          await this.widenProjectItemSummaryWindow(projectItem, node);
           items.push(projectItem);
         }
-      });
+      }
     }
     return items;
   };

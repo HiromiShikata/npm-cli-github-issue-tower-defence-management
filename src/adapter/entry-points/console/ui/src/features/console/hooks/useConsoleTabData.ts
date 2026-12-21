@@ -1,15 +1,38 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ConsoleNetworkError,
   fetchResponseOrNetworkError,
   runWithNetworkTimeout,
 } from '../lib/consoleApi';
+import {
+  type ConsoleDetailPage,
+  syncConsoleProjectDetails,
+} from '../lib/consoleDetailSync';
+import {
+  deleteConsoleDetails,
+  readConsoleDetailRevision,
+  readStoredConsoleLists,
+  replaceAllConsoleDetails,
+  writeConsoleDetailRevision,
+  writeConsoleDetails,
+  writeStoredConsoleLists,
+} from '../lib/consoleDeviceStore';
 import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
+import {
+  detailSyncInFlight,
+  forgetInFlightConsoleListRequests,
+  listSyncInFlight,
+} from '../lib/consoleInFlightRequests';
 import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
   readConsoleLastRefreshAt,
   writeConsoleLastRefreshAt,
 } from '../lib/consoleLastRefresh';
+import {
+  buildConsoleTabPayload,
+  type ConsoleListsApplyResult,
+  type ConsoleStoredLists,
+  syncConsoleProjectLists,
+} from '../lib/consoleListSync';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -27,7 +50,6 @@ import type {
   ConsoleTabName,
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
-import { startLoadWithNetworkRetry } from './networkRetryingLoad';
 
 const isSameJsonValue = (a: unknown, b: unknown): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -70,21 +92,6 @@ export const isConsoleActiveTabLoading = (
   isActiveTabSettled: boolean,
   activeSnapshot: ConsoleTabSnapshot | null,
 ): boolean => activeSnapshot === null && !isActiveTabSettled;
-
-type FetchSnapshotsResult = {
-  snapshots: Record<ConsoleTabName, ConsoleTabSnapshot | null>;
-  firstError: Error | null;
-  networkFailed: boolean;
-};
-
-class ListNetworkFailure extends ConsoleNetworkError {
-  readonly result: FetchSnapshotsResult;
-
-  constructor(result: FetchSnapshotsResult) {
-    super(result.firstError?.message ?? 'Failed to load list');
-    this.result = result;
-  }
-}
 
 export const applyTabSnapshotToVisibleState = (
   state: ConsoleTabDataVisibleState,
@@ -205,72 +212,6 @@ const buildListUrl = (pjcode: string, tab: ConsoleTabName): string =>
 
 export { CONSOLE_TAB_REFRESH_INTERVAL_MS };
 
-const CONSOLE_LIST_CACHE_NAME = 'console-list-v1';
-
-const persistListSnapshot = (url: string, payload: unknown): void => {
-  try {
-    if (!('caches' in globalThis)) {
-      return;
-    }
-    globalThis.caches
-      .open(CONSOLE_LIST_CACHE_NAME)
-      .then((cache) =>
-        cache.put(
-          url,
-          new Response(JSON.stringify(payload), {
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        ),
-      )
-      .catch((e: unknown) => {
-        console.warn('Failed to persist tab snapshot to cache:', e);
-      });
-  } catch (e: unknown) {
-    console.warn('Failed to access cache storage:', e);
-  }
-};
-
-const loadListSnapshotFromCache = async (
-  url: string,
-): Promise<ConsoleTabSnapshot | null> => {
-  if (!('caches' in globalThis)) {
-    return null;
-  }
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_LIST_CACHE_NAME);
-    const cached = await cache.match(url);
-    if (cached === undefined) {
-      return null;
-    }
-    const payload: unknown = await cached.json();
-    return { ...parseSnapshotData(payload), fromCache: true };
-  } catch {
-    return null;
-  }
-};
-
-const loadAllSnapshotsFromCache = async (
-  pjcode: string,
-): Promise<Record<ConsoleTabName, ConsoleTabSnapshot | null>> => {
-  const results = await Promise.all(
-    CONSOLE_TABS.map(async (tab) => ({
-      tabName: tab.name,
-      snapshot: await loadListSnapshotFromCache(buildListUrl(pjcode, tab.name)),
-    })),
-  );
-  const cached = emptySnapshots();
-  for (const { tabName, snapshot } of results) {
-    cached[tabName] = snapshot;
-  }
-  return cached;
-};
-
-type SingleSnapshotResult = {
-  snapshot: ConsoleTabSnapshot | null;
-  error: Error | null;
-  networkFailed: boolean;
-};
-
 const readListPayload = (url: string): Promise<unknown> =>
   runWithNetworkTimeout(async (signal) => {
     const response = await fetchResponseOrNetworkError(url, signal);
@@ -294,209 +235,185 @@ export const fetchConsoleProjectCreateOptions = async (
   };
 };
 
-const projectRefreshInFlight = new Map<string, Promise<void>>();
-
-const singleSnapshotInFlight = new Map<string, Promise<SingleSnapshotResult>>();
-
-const fetchSingleSnapshotFromNetwork = async (
+const fetchListsResponse = (
   pjcode: string,
-  tabName: ConsoleTabName,
-): Promise<SingleSnapshotResult> => {
-  const url = buildListUrl(pjcode, tabName);
-  try {
-    const payload = await readListPayload(url);
-    persistListSnapshot(url, payload);
-    writeConsoleLastRefreshAt(pjcode, Date.now());
-    enqueueConsoleItemDetailPrefetch(payload, tabName);
-    return {
-      snapshot: { ...parseSnapshotData(payload), fromCache: false },
-      error: null,
-      networkFailed: false,
-    };
-  } catch (e: unknown) {
-    const networkFailed = e instanceof ConsoleNetworkError;
-    const cached = await loadListSnapshotFromCache(url);
-    if (cached !== null) {
-      return { snapshot: cached, error: null, networkFailed };
-    }
-    return {
-      snapshot: null,
-      error: e instanceof Error ? e : new Error(String(e)),
-      networkFailed,
-    };
-  }
-};
-
-const fetchSingleSnapshot = (
-  pjcode: string,
-  tabName: ConsoleTabName,
-): Promise<SingleSnapshotResult> => {
-  const url = buildListUrl(pjcode, tabName);
-  const existing = singleSnapshotInFlight.get(url);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const started = fetchSingleSnapshotFromNetwork(pjcode, tabName).finally(
-    () => {
-      singleSnapshotInFlight.delete(url);
+  sinceRevision: number | null,
+  signal: AbortSignal,
+): Promise<unknown> =>
+  runWithNetworkTimeout(
+    async (requestSignal) => {
+      const query = sinceRevision === null ? '' : `?since=${sinceRevision}`;
+      const response = await fetchResponseOrNetworkError(
+        `/projects/${encodeURIComponent(pjcode)}/lists${query}`,
+        requestSignal,
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
     },
+    CONSOLE_LIST_READ_TIMEOUT_MS,
+    signal,
   );
-  singleSnapshotInFlight.set(url, started);
-  return started;
-};
 
-export const forgetInFlightConsoleListRequests = (): void => {
-  singleSnapshotInFlight.clear();
-  projectRefreshInFlight.clear();
-};
+const fetchDetailPage = (
+  request: { pjcode: string; sinceRevision: number | null; offset: number },
+  signal: AbortSignal,
+): Promise<unknown> =>
+  runWithNetworkTimeout(
+    async (requestSignal) => {
+      const parameters = new URLSearchParams({
+        offset: String(request.offset),
+        limit: '100',
+      });
+      if (request.sinceRevision !== null) {
+        parameters.set('since', String(request.sinceRevision));
+      }
+      const response = await fetchResponseOrNetworkError(
+        `/projects/${encodeURIComponent(request.pjcode)}/details?${parameters.toString()}`,
+        requestSignal,
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    },
+    CONSOLE_LIST_READ_TIMEOUT_MS,
+    signal,
+  );
 
+/**
+ * Holds a visible-priority background slot while a list request is in flight, so item
+ * detail prefetch waits for it (the speculative tier yields to any visible slot).
+ */
 const acquireListRequestSlot = (
   gate: ConsoleRequestPriorityGate,
-  waitForForegroundIdle: boolean,
 ): Promise<() => void> =>
   new Promise<() => void>((resolve) => {
     const takeSlot = (): (() => void) =>
       gate.tryStartBackground('visible') ?? (() => undefined);
-    if (!waitForForegroundIdle || !gate.isForegroundPending()) {
+    if (!gate.isForegroundPending()) {
       resolve(takeSlot());
       return;
     }
     const stopListening = gate.onBackgroundMayStart(() => {
-      if (gate.isForegroundPending()) {
-        return;
-      }
+      if (gate.isForegroundPending()) return;
       const slot = takeSlot();
       stopListening();
       resolve(slot);
     }, 'visible');
   });
 
-const startBackgroundListRequest = (
-  gate: ConsoleRequestPriorityGate,
-): (() => void) | null => {
-  if (gate.isForegroundPending()) {
-    return null;
-  }
-  return gate.tryStartBackground('visible') ?? (() => undefined);
-};
-
-export const refreshProjectTabsToCache = (
+/** One list sync per project at a time; every caller shares its result. */
+const refreshProjectListsOnce = (
   pjcode: string,
-  gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
-): Promise<void> => {
-  const existing = projectRefreshInFlight.get(pjcode);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const release = startBackgroundListRequest(gate);
-  if (release === null) {
-    return Promise.resolve();
-  }
-  const itemUrls: string[] = [];
-  let allTabsRefreshed = true;
-  const started = Promise.all(
-    CONSOLE_TABS.map(async (tab) => {
-      const url = buildListUrl(pjcode, tab.name);
-      try {
-        const payload = await readListPayload(url);
-        persistListSnapshot(url, payload);
-        writeConsoleLastRefreshAt(pjcode, Date.now());
-        enqueueConsoleItemDetailPrefetch(payload, tab.name);
-        const parsed = parseSnapshotData(payload);
-        itemUrls.push(
-          ...parsed.items.map((item) => item.url),
-          ...parsed.stories.flatMap((story) =>
-            story.items.map((item) => item.url),
-          ),
-        );
-      } catch (cause: unknown) {
-        allTabsRefreshed = false;
-        console.error(`Background refresh of ${tab.name} failed`, cause);
-      }
-    }),
-  )
-    .then(() => {
-      if (allTabsRefreshed) {
-        sharedConsoleImagePrefetcher.setBackgroundBoardItemUrls(
-          pjcode,
-          Array.from(new Set(itemUrls)),
-        );
-        return;
-      }
-      sharedConsoleImagePrefetcher.addBackgroundBoardItemUrls(
-        pjcode,
-        Array.from(new Set(itemUrls)),
+  options: { afterWrite: boolean } = { afterWrite: false },
+): Promise<ConsoleListsApplyResult> => {
+  const existing = listSyncInFlight.get(pjcode);
+  if (existing !== undefined && !options.afterWrite) return existing;
+  const previous = existing ?? Promise.resolve(undefined);
+  const started = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const releaseListRequestSlot = await acquireListRequestSlot(
+        sharedConsoleRequestPriorityGate,
       );
+      try {
+        return await syncConsoleProjectLists({
+          pjcode,
+          readStored: readStoredConsoleLists,
+          writeStored: writeStoredConsoleLists,
+          fetchLists: fetchListsResponse,
+          signal: new AbortController().signal,
+        });
+      } finally {
+        releaseListRequestSlot();
+      }
     })
     .finally(() => {
-      projectRefreshInFlight.delete(pjcode);
-      release();
+      if (listSyncInFlight.get(pjcode) === started) {
+        listSyncInFlight.delete(pjcode);
+      }
     });
-  projectRefreshInFlight.set(pjcode, started);
+  listSyncInFlight.set(pjcode, started);
   return started;
 };
 
-const fetchSnapshots = async (
-  pjcode: string,
-  previous: Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
-  onSnapshot?: (
-    tabName: ConsoleTabName,
-    snapshot: ConsoleTabSnapshot | null,
-  ) => void,
-): Promise<FetchSnapshotsResult> => {
-  const results = await Promise.all(
-    CONSOLE_TABS.map(async (tab) => {
-      const { snapshot, error, networkFailed } = await fetchSingleSnapshot(
-        pjcode,
-        tab.name,
-      );
-      onSnapshot?.(tab.name, snapshot);
-      return { tabName: tab.name, snapshot, error, networkFailed };
-    }),
-  );
-
-  const snapshots = emptySnapshots();
-  let firstError: Error | null = null;
-
-  for (const { tabName, snapshot, error } of results) {
-    snapshots[tabName] = snapshot;
-    if (error !== null && firstError === null) {
-      firstError = error;
-    }
-  }
-
-  const networkFailed = results.some((result) => result.networkFailed);
-  const allNullBeforeRestore = Object.values(snapshots).every(
-    (s) => s === null,
-  );
-  let restoredFromPrevious = false;
-  for (const {
-    tabName,
-    snapshot,
-    networkFailed: tabNetworkFailed,
-  } of results) {
-    if (snapshot === null && tabNetworkFailed) {
-      const restored = previous?.[tabName] ?? null;
-      snapshots[tabName] = restored;
-      if (restored !== null) {
-        restoredFromPrevious = true;
-      }
-    }
-  }
-  const firstHttpError =
-    results.find((result) => result.error !== null && !result.networkFailed)
-      ?.error ?? null;
-  const errorToSurface = !allNullBeforeRestore
-    ? null
-    : !restoredFromPrevious
-      ? firstError
-      : firstHttpError;
-  return {
-    snapshots,
-    firstError: errorToSurface,
-    networkFailed,
-  };
+const refreshProjectDetailsOnce = (pjcode: string): Promise<void> => {
+  const existing = detailSyncInFlight.get(pjcode);
+  if (existing !== undefined) return existing;
+  const started = syncConsoleProjectDetails({
+    pjcode,
+    readRevision: readConsoleDetailRevision,
+    writeRevision: writeConsoleDetailRevision,
+    replaceAll: replaceAllConsoleDetails,
+    writeDetails: (projectCode, details: ConsoleDetailPage['details']) =>
+      writeConsoleDetails(projectCode, details),
+    deleteDetails: deleteConsoleDetails,
+    fetchPage: fetchDetailPage,
+    signal: new AbortController().signal,
+  })
+    .then(() => undefined)
+    .finally(() => {
+      detailSyncInFlight.delete(pjcode);
+    });
+  detailSyncInFlight.set(pjcode, started);
+  return started;
 };
+
+const snapshotsFromStored = (
+  stored: ConsoleStoredLists,
+  fromCache: boolean,
+): Record<ConsoleTabName, ConsoleTabSnapshot | null> => {
+  const snapshots = emptySnapshots();
+  for (const tab of CONSOLE_TABS) {
+    const storedTab = stored.tabs[tab.name];
+    if (storedTab === undefined) continue;
+    snapshots[tab.name] = {
+      ...parseSnapshotData(buildConsoleTabPayload(storedTab)),
+      fromCache,
+    };
+  }
+  return snapshots;
+};
+
+const prefetchChangedTabs = (
+  stored: ConsoleStoredLists,
+  changedTabs: string[],
+): void => {
+  const itemUrls: string[] = [];
+  for (const tab of CONSOLE_TABS) {
+    const storedTab = stored.tabs[tab.name];
+    if (storedTab === undefined) continue;
+    const payload = buildConsoleTabPayload(storedTab);
+    if (changedTabs.includes(tab.name)) {
+      enqueueConsoleItemDetailPrefetch(payload, tab.name);
+    }
+    const parsed = parseSnapshotData(payload);
+    itemUrls.push(
+      ...parsed.items.map((item) => item.url),
+      ...parsed.stories.flatMap((story) => story.items.map((item) => item.url)),
+    );
+  }
+  sharedConsoleImagePrefetcher.setBackgroundBoardItemUrls(
+    stored.pjcode,
+    Array.from(new Set(itemUrls)),
+  );
+};
+
+/**
+ * Refreshes one project's lists from the server, delta only, and keeps the
+ * device copy current. Used by the background refresh of other projects.
+ */
+export const refreshProjectTabsToCache = (pjcode: string): Promise<void> =>
+  refreshProjectListsOnce(pjcode).then((applied) => {
+    writeConsoleLastRefreshAt(pjcode, Date.now());
+    prefetchChangedTabs(applied.stored, applied.changedTabs);
+    void refreshProjectDetailsOnce(pjcode).catch((cause: unknown) =>
+      console.error('Failed to sync console details', cause),
+    );
+  });
+
+export { forgetInFlightConsoleListRequests };
+
+const messageOf = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
 
 export const useConsoleTabData = (
   pjcode: string | null,
@@ -528,15 +445,18 @@ export const useConsoleTabData = (
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
     setSettledTabs(emptySettledTabs(pjcode === null));
-    if (registryEntry !== null) {
+    if (
+      registryEntry !== null &&
+      Object.values(registryEntry).every((snapshot) => snapshot !== null)
+    ) {
       setIsLoading(false);
+    } else {
+      setIsLoading(pjcode !== null);
     }
   }
 
   useEffect(() => {
     let cancelled = false;
-    let freshDataReceived = false;
-    setError(null);
 
     if (pjcode === null) {
       setVisible({ pjcode: null, snapshots: emptySnapshots() });
@@ -547,156 +467,82 @@ export const useConsoleTabData = (
         cancelled = true;
       };
     }
+    const activeProjectCode: string = pjcode;
+    setError(null);
 
-    const hasRegistryData = snapshotRegistry.current.has(pjcode);
-
-    loadAllSnapshotsFromCache(pjcode).then((cached) => {
-      if (cancelled) return;
-      const hasAny = Object.values(cached).some((s) => s !== null);
-      if (hasAny && !freshDataReceived) {
-        snapshotRegistry.current.set(pjcode, cached);
-        setVisible({ pjcode, snapshots: cached });
-        setIsLoading(false);
-      } else if (!hasAny && !freshDataReceived && !hasRegistryData) {
-        setIsLoading(true);
-        setVisible({ pjcode, snapshots: emptySnapshots() });
-      }
-    });
-
-    let listLoadInFlight = false;
-    let hasFinishedFirstLoad = false;
-    let releaseListRequestSlot: (() => void) | null = null;
-    const load = async (): Promise<FetchSnapshotsResult> => {
-      listLoadInFlight = true;
-      try {
-        if (releaseListRequestSlot === null) {
-          releaseListRequestSlot = await acquireListRequestSlot(
-            sharedConsoleRequestPriorityGate,
-            hasFinishedFirstLoad,
-          );
-        }
-        if (cancelled) {
-          throw new Error('The list load was cancelled');
-        }
-        return await loadSnapshots();
-      } finally {
-        hasFinishedFirstLoad = true;
-        listLoadInFlight = false;
-        releaseListRequestSlot?.();
-        releaseListRequestSlot = null;
-      }
+    const publish = (
+      next: Record<ConsoleTabName, ConsoleTabSnapshot | null>,
+    ): void => {
+      snapshotRegistry.current.set(activeProjectCode, next);
+      setVisible((previous) => {
+        const nextVisible = { pjcode: activeProjectCode, snapshots: next };
+        return isSameJsonValue(previous, nextVisible) ? previous : nextVisible;
+      });
+      setSettledTabs(emptySettledTabs(true));
+      setIsLoading(false);
     };
-    const loadSnapshots = async (): Promise<FetchSnapshotsResult> => {
-      const result = await fetchSnapshots(
-        pjcode,
-        snapshotRegistry.current.get(pjcode),
-        (tabName, snapshot) => {
-          if (cancelled) {
-            return;
-          }
-          setSettledTabs((previous) => {
-            const next = { ...previous, [tabName]: true };
-            return isSameJsonValue(previous, next) ? previous : next;
-          });
-          if (snapshot === null) {
-            return;
-          }
-          if (!snapshot.fromCache) {
-            freshDataReceived = true;
-            setLastRefreshedAt(Date.now());
-          }
-          const current =
-            snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
-          const next = { ...current, [tabName]: snapshot };
-          snapshotRegistry.current.set(pjcode, next);
-          setVisible((previous) => {
-            const nextVisible = { pjcode, snapshots: next };
-            return isSameJsonValue(previous, nextVisible)
-              ? previous
-              : nextVisible;
-          });
-          setIsLoading(false);
+
+    const showCachedLists = async (): Promise<void> => {
+      const stored = await readStoredConsoleLists(activeProjectCode).catch(
+        (cause: unknown) => {
+          console.error('Failed to read the device copy of the lists', cause);
+          return null;
         },
       );
-      if (result.networkFailed) {
-        throw new ListNetworkFailure(result);
-      }
-      return result;
+      if (cancelled || stored === null) return;
+      publish(snapshotsFromStored(stored, true));
     };
 
-    const retrying = startLoadWithNetworkRetry({
-      load,
-      onSuccess: ({ snapshots: next, firstError }) => {
-        if (cancelled) {
-          return;
+    const syncFromServer = async (): Promise<void> => {
+      try {
+        const applied = await refreshProjectListsOnce(activeProjectCode);
+        if (cancelled) return;
+        publish(snapshotsFromStored(applied.stored, false));
+        setLastRefreshedAt(Date.now());
+        writeConsoleLastRefreshAt(activeProjectCode, Date.now());
+        setError(null);
+        prefetchChangedTabs(applied.stored, applied.changedTabs);
+        void refreshProjectDetailsOnce(activeProjectCode).catch(
+          (cause: unknown) =>
+            console.error('Failed to sync console details', cause),
+        );
+      } catch (cause: unknown) {
+        if (cancelled) return;
+        const registryEntry = snapshotRegistry.current.get(activeProjectCode);
+        const hasCachedData =
+          registryEntry !== undefined &&
+          Object.values(registryEntry).some((snapshot) => snapshot !== null);
+        setError(hasCachedData ? null : messageOf(cause));
+        if (!hasCachedData) {
+          setSettledTabs(emptySettledTabs(true));
+          setIsLoading(false);
         }
-        freshDataReceived = true;
-        snapshotRegistry.current.set(pjcode, next);
-        setVisible((previous) => {
-          const nextVisible = { pjcode, snapshots: next };
-          return isSameJsonValue(previous, nextVisible)
-            ? previous
-            : nextVisible;
-        });
-        setError(firstError !== null ? firstError.message : null);
-        setSettledTabs((previous) => {
-          const nextSettledTabs = emptySettledTabs(true);
-          return isSameJsonValue(previous, nextSettledTabs)
-            ? previous
-            : nextSettledTabs;
-        });
-        setIsLoading(false);
-      },
-      onFailure: (cause: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        freshDataReceived = true;
-        if (cause instanceof ListNetworkFailure) {
-          const { result } = cause;
-          const hasSnapshot = Object.values(result.snapshots).some(
-            (snapshot) => snapshot !== null,
-          );
-          if (hasSnapshot) {
-            snapshotRegistry.current.set(pjcode, result.snapshots);
-            setVisible((previous) => {
-              const nextVisible = { pjcode, snapshots: result.snapshots };
-              return isSameJsonValue(previous, nextVisible)
-                ? previous
-                : nextVisible;
-            });
-          }
-          setError(result.firstError?.message ?? null);
-        } else {
-          setError(cause instanceof Error ? cause.message : String(cause));
-        }
-        setSettledTabs((previous) => {
-          const nextSettledTabs = emptySettledTabs(true);
-          return isSameJsonValue(previous, nextSettledTabs)
-            ? previous
-            : nextSettledTabs;
-        });
-        setIsLoading(false);
-      },
+      }
+    };
+
+    void showCachedLists().then(() => {
+      if (!cancelled) void syncFromServer();
     });
+
     const timer = setInterval(() => {
-      if (listLoadInFlight) {
-        return;
-      }
-      const release = startBackgroundListRequest(
-        sharedConsoleRequestPriorityGate,
-      );
-      if (release === null) {
-        return;
-      }
-      releaseListRequestSlot = release;
-      retrying.reload();
+      if (!cancelled) void syncFromServer();
     }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
+    const onOnline = (): void => {
+      if (!cancelled) void syncFromServer();
+    };
+    const onVisibilityChange = (): void => {
+      if (!cancelled && document.visibilityState === 'visible') {
+        void syncFromServer();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       cancelled = true;
       clearInterval(timer);
-      retrying.stop();
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [pjcode]);
 
@@ -705,28 +551,27 @@ export const useConsoleTabData = (
       if (pjcode === null) {
         return;
       }
-      const { snapshot } = await fetchSingleSnapshot(pjcode, tabName);
-      if (snapshot === null) {
-        return;
-      }
-      if (!snapshot.fromCache) {
-        setLastRefreshedAt(Date.now());
-      }
-      const registryEntry = snapshotRegistry.current.get(pjcode);
-      if (registryEntry !== undefined) {
-        snapshotRegistry.current.set(pjcode, {
-          ...registryEntry,
-          [tabName]: snapshot,
-        });
-      }
+      const applied = await refreshProjectListsOnce(pjcode, {
+        afterWrite: true,
+      });
+      const next = snapshotsFromStored(applied.stored, false);
+      const tabSnapshot = next[tabName];
+      if (tabSnapshot === null) return;
+      setLastRefreshedAt(Date.now());
+      const registryEntry =
+        snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
+      snapshotRegistry.current.set(pjcode, {
+        ...registryEntry,
+        [tabName]: tabSnapshot,
+      });
       setVisible((previous) => {
-        const next = applyTabSnapshotToVisibleState(
+        const nextState = applyTabSnapshotToVisibleState(
           previous,
           pjcode,
           tabName,
-          snapshot,
+          tabSnapshot,
         );
-        return isSameJsonValue(previous, next) ? previous : next;
+        return isSameJsonValue(previous, nextState) ? previous : nextState;
       });
     },
     [pjcode],
