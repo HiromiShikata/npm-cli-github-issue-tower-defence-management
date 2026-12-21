@@ -3645,6 +3645,10 @@ describe('ConsoleItemDetailContainer', () => {
 });
 
 describe('ConsoleItemDetailContainer copy-feedback persistence across a background-refresh-style item reference change (issue #3264)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   const buildCommentWithInlineCode = (): ConsoleComment & { id: number } => ({
     id: 9101,
     author: 'agent',
@@ -3695,48 +3699,44 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
       { timeout: 5000 },
     );
     jest.useFakeTimers();
-    try {
-      await act(async () => {
-        fireEvent.click(trigger);
-      });
-      expect(getByText('Copied')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      await act(async () => {
-        jest.advanceTimersByTime(700);
-      });
-      expect(getByText('Copied')).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(700);
+    });
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      rerender(
-        <ConsoleItemDetailContainer
-          pjcode="acme"
-          tab="todo-by-human"
-          item={{ ...issueItem }}
-          caches={caches}
-          operations={operations}
-          statusOptions={consoleStatusOptionsFixture}
-          storyOptions={[]}
-          agentOptions={[]}
-          storyColors={consoleStoryColorsFixture}
-          storyName="TDPM Console port"
-          overlayStatus={null}
-          now={renderTimestamp}
-          onQueueAction={jest.fn()}
-        />,
-      );
-      expect(getByText('Copied')).toBeInTheDocument();
+    rerender(
+      <ConsoleItemDetailContainer
+        pjcode="acme"
+        tab="todo-by-human"
+        item={{ ...issueItem }}
+        caches={caches}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={renderTimestamp}
+        onQueueAction={jest.fn()}
+      />,
+    );
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      await act(async () => {
-        jest.advanceTimersByTime(650);
-      });
-      expect(getByText('Copied')).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(650);
+    });
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      await act(async () => {
-        jest.advanceTimersByTime(300);
-      });
-      expect(queryByText('Copied')).toBeNull();
-    } finally {
-      jest.useRealTimers();
-    }
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(queryByText('Copied')).toBeNull();
   });
 
   it('keeps the fenced code block "Copied" feedback visible through a mid-window item-reference change that leaves the item content unchanged, clearing it only after the full 1500ms elapses (SC-009)', async () => {
@@ -3773,48 +3773,44 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
       { timeout: 5000 },
     );
     jest.useFakeTimers();
-    try {
-      await act(async () => {
-        fireEvent.click(trigger);
-      });
-      expect(getByText('Copied')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      await act(async () => {
-        jest.advanceTimersByTime(700);
-      });
-      expect(getByText('Copied')).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(700);
+    });
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      rerender(
-        <ConsoleItemDetailContainer
-          pjcode="acme"
-          tab="todo-by-human"
-          item={{ ...issueItem }}
-          caches={caches}
-          operations={operations}
-          statusOptions={consoleStatusOptionsFixture}
-          storyOptions={[]}
-          agentOptions={[]}
-          storyColors={consoleStoryColorsFixture}
-          storyName="TDPM Console port"
-          overlayStatus={null}
-          now={renderTimestamp}
-          onQueueAction={jest.fn()}
-        />,
-      );
-      expect(getByText('Copied')).toBeInTheDocument();
+    rerender(
+      <ConsoleItemDetailContainer
+        pjcode="acme"
+        tab="todo-by-human"
+        item={{ ...issueItem }}
+        caches={caches}
+        operations={operations}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={renderTimestamp}
+        onQueueAction={jest.fn()}
+      />,
+    );
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      await act(async () => {
-        jest.advanceTimersByTime(650);
-      });
-      expect(getByText('Copied')).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(650);
+    });
+    expect(getByText('Copied')).toBeInTheDocument();
 
-      await act(async () => {
-        jest.advanceTimersByTime(300);
-      });
-      expect(queryByText('Copied')).toBeNull();
-    } finally {
-      jest.useRealTimers();
-    }
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(queryByText('Copied')).toBeNull();
   });
 });
 
