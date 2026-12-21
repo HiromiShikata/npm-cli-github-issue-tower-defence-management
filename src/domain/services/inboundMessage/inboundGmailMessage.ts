@@ -14,6 +14,10 @@ export type GmailMessageResource = {
 };
 const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
+const GOOGLE_CALENDAR_BOOKING_NOTICE_SUBJECT_PREFIXES = [
+  '予約が完了しました: ',
+  '予約をキャンセルしました: ',
+] as const;
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
 ): InboundMessage => {
@@ -44,10 +48,21 @@ export const gmailMessageToInboundMessage = (
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
   const senderAddress = from.trim();
+  const senderHeader = header('Sender');
+  const senderHeaderAddress = (
+    senderHeader.match(/<([^>]+)>/)?.[1] ?? senderHeader
+  ).trim();
+  const isGoogleCalendarBookingNotice =
+    senderHeaderAddress.toLowerCase() === 'calendar-notification@google.com' &&
+    GOOGLE_CALENDAR_BOOKING_NOTICE_SUBJECT_PREFIXES.some((prefix) =>
+      header('Subject').startsWith(prefix),
+    );
   const isGroupRelayed = h.some(
     (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
   );
-  const isSentByMailbox = isGroupRelayed ? false : labels.includes('SENT');
+  const isSentByMailbox = isGroupRelayed
+    ? false
+    : labels.includes('SENT') && !isGoogleCalendarBookingNotice;
   const displayNameMatch = fromHeader.match(
     /^(?:"((?:[^"\\]|\\.)*)"|([^<]*))\s*</,
   );
