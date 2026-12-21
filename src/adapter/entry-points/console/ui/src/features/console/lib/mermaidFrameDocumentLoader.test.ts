@@ -30,6 +30,34 @@ describe('loadMermaidFrameDocument', () => {
     expect(readLoadedMermaidFrameDocument()).toBe(first);
   });
 
+  it('asks for the script of this build, so a copy cached by an older build is not used', async () => {
+    const requests: string[] = [];
+    const fetcher = (url: RequestInfo | URL): Promise<Response> => {
+      requests.push(String(url));
+      return respond('x');
+    };
+
+    await loadMermaidFrameDocument(fetcher);
+
+    const requested = requests[0];
+    expect(requested).toBe(MERMAID_FRAME_SCRIPT_URL);
+    expect(requested).toMatch(/^\/assets\/mermaid-frame\.js\?v=[A-Za-z0-9_.-]{4,64}$/);
+  });
+
+  it('gives null when only an older build copy is cached and the network is gone', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const cacheKeyedByVersion = (url: string): Promise<Response> =>
+      url === MERMAID_FRAME_SCRIPT_URL
+        ? Promise.reject(new Error('offline'))
+        : respond('old build script');
+
+    const result = await loadMermaidFrameDocument((url) =>
+      cacheKeyedByVersion(String(url)),
+    );
+
+    expect(result).toBeNull();
+  });
+
   it('shares one request between concurrent callers', async () => {
     const fetcher = jest.fn(() => respond('x'));
 

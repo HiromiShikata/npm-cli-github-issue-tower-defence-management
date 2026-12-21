@@ -1,6 +1,19 @@
 import { render, waitFor } from '@testing-library/react';
+import { MermaidFrameDocumentContext } from '../../lib/mermaidFrameDocumentContext';
 import { resetMermaidFrameDocumentLoaderForTest } from '../../lib/mermaidFrameDocumentLoader';
+import { ConsoleMermaidFrameDocumentProvider } from '../../pages/ConsoleMermaidFrameDocumentProvider';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
+
+const renderFrame = (frameSource?: string) =>
+  render(
+    <ConsoleMermaidFrameDocumentProvider>
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameSource={frameSource}
+      />
+    </ConsoleMermaidFrameDocumentProvider>,
+  );
 
 const getFrame = (): HTMLIFrameElement => {
   const frame = document.querySelector('iframe[title="Mermaid diagram"]');
@@ -29,7 +42,7 @@ describe('ConsoleMermaidFrame frame document', () => {
       } as Response),
     );
 
-    render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+    renderFrame();
     expect(getFrame().getAttribute('src')).toBe('/mermaid-frame.html');
 
     await waitFor(() => {
@@ -45,7 +58,7 @@ describe('ConsoleMermaidFrame frame document', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     globalThis.fetch = jest.fn(() => Promise.reject(new Error('offline')));
 
-    render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+    renderFrame();
     await waitFor(() => {
       expect(warn).toHaveBeenCalled();
     });
@@ -55,18 +68,21 @@ describe('ConsoleMermaidFrame frame document', () => {
     warn.mockRestore();
   });
 
-  it('does not fetch the script for a custom frame source', () => {
-    globalThis.fetch = jest.fn();
-
+  it('keeps a custom frame source even when a frame document is provided', () => {
     render(
-      <ConsoleMermaidFrame
-        code="graph TD; A-->B;"
-        fillWidth={false}
-        frameSource="data:text/html,mock"
-      />,
+      <MermaidFrameDocumentContext.Provider value={{
+          frameDocument: '<html></html>',
+          requestFrameDocument: () => {},
+        }}>
+        <ConsoleMermaidFrame
+          code="graph TD; A-->B;"
+          fillWidth={false}
+          frameSource="data:text/html,mock"
+        />
+      </MermaidFrameDocumentContext.Provider>,
     );
 
-    expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(getFrame().getAttribute('src')).toBe('data:text/html,mock');
+    expect(getFrame().getAttribute('srcdoc')).toBeNull();
   });
 });

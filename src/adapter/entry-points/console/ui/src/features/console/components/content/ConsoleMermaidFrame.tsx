@@ -1,5 +1,11 @@
-import { type MutableRefObject, useEffect, useRef, useState } from 'react';
-import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
+import {
+  type MutableRefObject,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { MermaidFrameDocumentContext } from '../../lib/mermaidFrameDocumentContext';
 import {
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
@@ -37,16 +43,19 @@ export const ConsoleMermaidFrame = ({
   const requestIdRef = useRef<number>(0);
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
-  const [isFrameLoaded, setIsFrameLoaded] = useState<boolean>(false);
-  const frameDocument = useMermaidFrameDocument(
-    frameSource.startsWith(MERMAID_FRAME_PATH),
+  const { frameDocument: providedDocument, requestFrameDocument } = useContext(
+    MermaidFrameDocumentContext,
   );
+  const usesFrameDocument = frameSource.startsWith(MERMAID_FRAME_PATH);
+  const frameDocument = usesFrameDocument ? providedDocument : null;
   const frameKey = frameDocument === null ? 'network' : 'document';
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new frame element starts unloaded whenever its key changes
   useEffect(() => {
-    setIsFrameLoaded(false);
-  }, [frameKey]);
+    if (usesFrameDocument) {
+      requestFrameDocument();
+    }
+  }, [usesFrameDocument, requestFrameDocument]);
+  const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
+  const isFrameLoaded = loadedFrameKey === frameKey;
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
 
   useEffect(() => {
@@ -112,7 +121,7 @@ export const ConsoleMermaidFrame = ({
         title="Mermaid diagram"
         sandbox="allow-scripts"
         className="console-mermaid-frame"
-        onLoad={() => setIsFrameLoaded(true)}
+        onLoad={() => setLoadedFrameKey(frameKey)}
         style={{ height: state.status === 'ready' ? state.height : 0 }}
       />
       {state.status === 'failed' && (
