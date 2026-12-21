@@ -94,7 +94,7 @@ const labelledEventDetailLine = new RegExp(
   'i',
 );
 const calendarReplyDateTimeLine =
-  /^\d{4}\/\d{1,2}\/\d{1,2}\s+\((?:月|火|水|木|金|土|日)(?:曜日)?\)(?:\s+⋅)?(?:\s+\d{1,2}:\d{2}\s*(?:～|~|-)\s*\d{1,2}:\d{2})?$/;
+  /^\d{4}\/\d{1,2}\/\d{1,2}\s+\((?:月|火|水|木|金|土|日)(?:曜日)?\)(?:\s+⋅)?(?:\s+\d{1,2}:\d{2}\s*(?:～|~|-)\s*\d{1,2}:\d{2}(?:\s+(?:\([A-Za-z]+(?:[+-]\d{1,2})?\)|[A-Za-z]+(?:[+-]\d{1,2})?))?)?$/;
 const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
 const japaneseBookingPageBookerDetailsPrefix = '予約者:';
 const japaneseBookingPageAssigneeMarker = 'の担当の';
