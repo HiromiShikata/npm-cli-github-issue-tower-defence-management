@@ -5,7 +5,10 @@ import type {
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
-import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type {
+  InboundTriageRepository,
+  InboundTriageRunResult,
+} from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -41,7 +44,10 @@ const matchingTask: CandidateTask = {
 };
 
 type Fakes = {
-  triage: jest.Mock;
+  triage: jest.Mock<
+    Promise<InboundTriageRunResult>,
+    [{ model: string; prompt: string }]
+  >;
   search: jest.Mock;
   recordingSearch: jest.Mock;
   sentMessageSearch: jest.Mock;
@@ -167,9 +173,9 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
       reserveNewTask: () => true,
     });
 
-    expect(fakes.triage.mock.calls[0][0].prompt).not.toContain(
-      sentRecordTask.issueUrl,
-    );
+    const triageCalls: [{ model: string; prompt: string }][] =
+      fakes.triage.mock.calls;
+    expect(triageCalls[0][0].prompt).not.toContain(sentRecordTask.issueUrl);
     expect(fakes.comment).not.toHaveBeenCalledWith(
       sentRecordTask.issueUrl,
       expect.any(String),

@@ -480,6 +480,57 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand.mock.calls[0][1].join(' ')).not.toContain(' in:');
   });
 
+  it('returns the full body for a sent-record task containing a tracker key', async () => {
+    const sentMessageId = 'a1b2c3d4e5f60001';
+    const body = 'sample body PROJECTA-374 sample tail';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: 'https://github.com/o/r/issues/7',
+                title: 'PROJECTB-7 sample task',
+                state: 'open',
+                body,
+                created_at: '2026-12-18T15:49:55Z',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      return {
+        stdout: JSON.stringify([
+          {
+            body: `sample sent record ${sentMessageId}`,
+            created_at: '2026-12-18T15:49:55Z',
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('o/r', [
+        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/7',
+        title: 'PROJECTB-7 sample task',
+        body,
+      },
+    ]);
+  });
+
   it('preserves the full body when a tracker key appears after the compact summary', async () => {
     const body = `${'x'.repeat(220)} PROJECTA-374`;
     const { runner } = runnerReturning(
