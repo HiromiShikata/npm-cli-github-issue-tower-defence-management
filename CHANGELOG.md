@@ -1,3 +1,9 @@
+## [2.272.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.4...v2.272.5) (2026-12-21)
+
+### Bug Fixes
+
+* **gmail:** list only messagesAdded ids from history ([#4183](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4183)) ([6cd422c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6cd422c2301c68e3afde141d2a63c37e25ed575c))
+
 ## [2.272.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.3...v2.272.4) (2026-12-21)
 
 ### Bug Fixes
