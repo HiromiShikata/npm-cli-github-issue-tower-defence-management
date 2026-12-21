@@ -2041,6 +2041,42 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('does not treat the event details of a reply without a status sentence as a responder comment', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-event-details-without-status', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: [
+          'Weekly sync',
+          'Thu 17 Dec 2026 11am - 11:30am',
+          'Join by phone',
+          '+1 555 0100',
+          'Organizer',
+          'guest@example.org',
+          'Guests',
+          'guest@example.org - organizer',
+          'Invitation from Google Calendar',
+          'You are receiving this email because you are an attendee on the event.',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-event-details-without-status',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-event-details-without-status',
+    ]);
+  });
+
   it('does not record event details after a blank line of a plain English acceptance as the responder comment', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
