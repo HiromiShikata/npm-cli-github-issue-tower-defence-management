@@ -351,6 +351,15 @@ describe('isCalendarInvitationSubject', () => {
       '予定のキャンセル: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
       true,
     ],
+    [
+      '更新された招待: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
+      true,
+    ],
+    [
+      'キャンセルされた予定: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
+      true,
+    ],
+    ['招待状: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)', true],
     ['招待状にメモが追加されました', false],
     ['Weekly sync', false],
     ['Re: Invitation: Weekly sync', false],

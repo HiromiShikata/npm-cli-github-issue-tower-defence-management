@@ -2924,6 +2924,43 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('does not repeat a responder comment when the processed-state write fails after posting it', async () => {
+    const failingFakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+      markProcessed: jest.fn(async () => {
+        throw new Error('state write failed');
+      }),
+    });
+    const reply = message('calendar-reply-state-write', {
+      senderAddress: 'notifier@calendar.google.com',
+      subject: 'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+      body: 'Example Guest has accepted this invitation.\nInvitation from Google Calendar\nPlease share the agenda.',
+    });
+    const firstRun = await run(failingFakes, [reply]);
+    expect(failingFakes.comment).toHaveBeenCalledTimes(1);
+    expect(firstRun.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-state-write',
+        outcome: 'failed',
+        reason: 'state write failed',
+      },
+    ]);
+
+    const retryFakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+      taskHasComment: jest.fn(async () => true),
+    });
+    const retryRun = await run(retryFakes, [reply]);
+    expect(retryFakes.comment).not.toHaveBeenCalled();
+    expect(retryRun.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-state-write',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: taskA.issueUrl,
+      },
+    ]);
+  });
+
   it('does not post a responder comment again when the open task already holds it', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),

@@ -10,7 +10,7 @@ export type InvitationTimeRange = {
 };
 
 const invitationPrefix =
-  /^(Invitation: |New invitation: |Updated invitation: |Canceled event: |招待: |招待 - 更新: |予定のキャンセル: )/;
+  /^(Invitation: |New invitation: |Updated invitation: |Canceled event: |招待: |招待 - 更新: |予定のキャンセル: |更新された招待: |招待状: |キャンセルされた予定: )/;
 const japaneseInvitationTime =
   / - (\d{4})\/(\d{2})\/(\d{2}) \((?:月|火|水|木|金|土|日)\) (\d{1,2}):(\d{2}) ～ (\d{1,2}):(\d{2}) \(JST\)/;
 const japaneseInvitationTitle = /^(.*) - (?=\d{4}\/\d{2}\/\d{2} \()/;
