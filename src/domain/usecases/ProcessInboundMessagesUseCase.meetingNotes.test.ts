@@ -205,6 +205,30 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(fakes.processed).toContain('gmail:message-1');
   });
 
+  it('creates a proposal task recording the document failure when triage ignores the notes mail', async () => {
+    const fakes = fakesWith(
+      [
+        JSON.stringify({
+          judgements: [
+            {
+              messageId: 'message-1',
+              category: 'ignore',
+            },
+          ],
+        }),
+      ],
+      new Error('boom'),
+    );
+    await run(fakes, message('Notes: weekly meeting'));
+    const proposalBodies = fakes.createTask.mock.calls.map(
+      ([proposal]) => proposal.body,
+    );
+    expect(proposalBodies).toHaveLength(1);
+    expect(proposalBodies[0]).toContain('Reason: boom');
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.processed).toContain('gmail:message-1');
+  });
+
   it('does not read or analyze a non-notes mail', async () => {
     const fakes = fakesWith([
       JSON.stringify({

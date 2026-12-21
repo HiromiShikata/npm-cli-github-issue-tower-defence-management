@@ -793,6 +793,19 @@ export class ProcessInboundMessagesUseCase {
         stage,
         reason,
       });
+      if (commentedIssueUrls.size === 0) {
+        try {
+          await this.dependencies.taskRepository.createTask({
+            taskRepository: input.project.taskRepository,
+            title: meetingNotesProposalTaskTitleOf(message.subject),
+            body,
+            labelNames: input.project.newTaskLabelNames,
+          });
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+        }
+        return;
+      }
       for (const issueUrl of commentedIssueUrls) {
         try {
           await this.dependencies.taskRepository.commentOnTask(issueUrl, body);
