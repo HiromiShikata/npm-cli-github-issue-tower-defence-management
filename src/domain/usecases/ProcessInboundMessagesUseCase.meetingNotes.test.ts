@@ -316,6 +316,21 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(fakes.reader).not.toHaveBeenCalled();
   });
 
+  it('puts the document link in the failure comment even when it follows a long body', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl)]);
+
+    await run(
+      fakes,
+      message('Notes: weekly meeting', `${'x'.repeat(600)} ${documentUrl}`),
+      { ...project, meetingNotesDocumentReader: undefined },
+    );
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining(`Document: ${documentUrl}`),
+    );
+  });
+
   it('records a sender failure on the copied task for a transcript notification from another sender', async () => {
     const fakes = fakesWith([actionTriage(firstUrl)]);
 

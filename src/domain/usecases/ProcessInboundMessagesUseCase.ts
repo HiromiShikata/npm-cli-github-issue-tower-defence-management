@@ -813,6 +813,7 @@ export class ProcessInboundMessagesUseCase {
         subject: message.subject,
         stage,
         reason,
+        documentUrl: meetingNotesDocumentUrlOf(message.body),
       });
       if (commentedIssueUrls.size === 0) {
         try {

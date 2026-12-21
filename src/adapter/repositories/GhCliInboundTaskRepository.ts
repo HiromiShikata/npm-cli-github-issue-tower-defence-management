@@ -73,6 +73,38 @@ const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
+const TDPM_TRACKING_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){projectItems(first:10){nodes{agent:fieldValueByName(name:"Agent"){... on ProjectV2ItemFieldSingleSelectValue{name}} status:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}`;
+
+const isObjectValue = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const valueAt = (value: unknown, key: string): unknown =>
+  isObjectValue(value) ? value[key] : undefined;
+
+const fieldNameOf = (value: unknown): string | null => {
+  const name = valueAt(value, 'name');
+  return typeof name === 'string' ? name : null;
+};
+
+const trackingNodesOf = (
+  stdout: string,
+): { agent: string | null; status: string | null }[] => {
+  const parsed: unknown = JSON.parse(stdout);
+  const nodes = valueAt(
+    valueAt(
+      valueAt(valueAt(valueAt(parsed, 'data'), 'repository'), 'issue'),
+      'projectItems',
+    ),
+    'nodes',
+  );
+  if (!Array.isArray(nodes))
+    throw new Error('GitHub TDPM tracking response has an unexpected shape');
+  return nodes.map((node: unknown) => ({
+    agent: fieldNameOf(valueAt(node, 'agent')),
+    status: fieldNameOf(valueAt(node, 'status')),
+  }));
+};
+
 const ISSUE_WORKFLOW_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){projectItems(first:100){nodes{id project{id fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}} ... on ProjectV2Field{id name}}}} field{name} value{... on ProjectV2ItemFieldSingleSelectValue{name optionId} ... on ProjectV2ItemFieldDateValue{date} ... on ProjectV2ItemFieldNumberValue{number}}}}}}}}`;
 const UPDATE_PROJECT_FIELD_MUTATION = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId,value:$value}){projectV2Item{id}}}`;
 const CLEAR_PROJECT_FIELD_MUTATION = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!){clearProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId}){projectV2Item{id}}}`;
@@ -745,14 +777,14 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     }
   }
 
-  private async isOnProjectBoard(issueUrl: string): Promise<boolean> {
+  private async isTdpmTracked(issueUrl: string): Promise<boolean> {
     const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
     const [owner, repo] = repository.split('/');
     const result = await this.commandRunner.runCommand('gh', [
       'api',
       'graphql',
       '-f',
-      `query=${ISSUE_WORKFLOW_QUERY}`,
+      `query=${TDPM_TRACKING_QUERY}`,
       '-F',
       `owner=${owner}`,
       '-F',
@@ -761,8 +793,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       `number=${number}`,
     ]);
     if (result.exitCode !== 0)
-      throw new Error(failureMessageOf('gh project membership lookup', result));
-    return workflowItemsOf(result.stdout).length > 0;
+      throw new Error(failureMessageOf('gh TDPM tracking lookup', result));
+    return trackingNodesOf(result.stdout).some(
+      (node) => node.agent !== null && node.status !== 'Icebox',
+    );
   }
 
   async readIssueWorkflowState(
@@ -917,10 +951,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             title: item.title,
           });
     }
-    const boardTasks: CandidateTask[] = [];
+    const trackedTasks: CandidateTask[] = [];
     for (const task of tasks.values())
-      if (await this.isOnProjectBoard(task.issueUrl)) boardTasks.push(task);
-    return boardTasks;
+      if (await this.isTdpmTracked(task.issueUrl)) trackedTasks.push(task);
+    return trackedTasks;
   }
 
   async createTask(input: {

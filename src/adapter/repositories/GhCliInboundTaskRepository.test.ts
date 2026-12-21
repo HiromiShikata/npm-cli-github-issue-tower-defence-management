@@ -60,6 +60,57 @@ const workflowLookupResponse = (fields: unknown[]) => ({
   exitCode: 0,
 });
 
+const trackingLookupResponse = (nodes: unknown[]) => ({
+  stdout: JSON.stringify({
+    data: { repository: { issue: { projectItems: { nodes } } } },
+  }),
+  stderr: '',
+  exitCode: 0,
+});
+
+describe('findOpenTaskCandidatesByKeywords TDPM tracking', () => {
+  const trackingAssigneeLogin = 'hs-test-login';
+  it.each([
+    {
+      name: 'Icebox status',
+      nodes: [{ agent: { name: 'Worker' }, status: { name: 'Icebox' } }],
+    },
+    {
+      name: 'no Agent value',
+      nodes: [{ agent: null, status: { name: 'Awaiting Owner' } }],
+    },
+    { name: 'not on a project', nodes: [] },
+  ])(
+    'drops a keyword match that is not TDPM-tracked: $name',
+    async ({ nodes }) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) =>
+        args.join(' ').includes('graphql')
+          ? trackingLookupResponse(nodes)
+          : {
+              stdout: JSON.stringify({
+                total_count: 1,
+                items: [
+                  {
+                    html_url: 'https://github.com/o/r/issues/9',
+                    title: 'Untracked',
+                  },
+                ],
+              }),
+              stderr: '',
+              exitCode: 0,
+            },
+      );
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        trackingAssigneeLogin,
+      );
+      await expect(
+        repository.findOpenTaskCandidatesByKeywords('o/r', ['keyword']),
+      ).resolves.toEqual([]);
+    },
+  );
+});
+
 describe('searchTermOf', () => {
   it.each([
     { name: 'plain id is kept', input: 'thread-1', expected: 'thread-1' },
@@ -319,16 +370,10 @@ describe('GhCliInboundTaskRepository', () => {
       const joined = args.join(' ');
       if (joined.includes('graphql'))
         return joined.includes('number=7')
-          ? workflowLookupResponse([])
-          : {
-              stdout: JSON.stringify({
-                data: {
-                  repository: { issue: { projectItems: { nodes: [] } } },
-                },
-              }),
-              stderr: '',
-              exitCode: 0,
-            };
+          ? trackingLookupResponse([
+              { agent: { name: 'Worker' }, status: { name: 'Awaiting Owner' } },
+            ])
+          : trackingLookupResponse([]);
       return {
         stdout: joined.includes('first keyword')
           ? JSON.stringify({

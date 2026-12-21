@@ -256,6 +256,7 @@ export const meetingNotesFailureCommentBodyOf = (input: {
   subject: string;
   stage: MeetingNotesFailureStage;
   reason: string;
+  documentUrl?: string | null;
 }): string => {
   const headingByStage: Record<MeetingNotesFailureStage, string> = {
     document: 'Meeting notes document could not be opened.',
@@ -263,5 +264,9 @@ export const meetingNotesFailureCommentBodyOf = (input: {
     record: 'Meeting notes items could not be recorded.',
     proposal: 'Meeting notes proposal task could not be created.',
   };
-  return `${headingByStage[input.stage]}\nSubject: ${input.subject}\nReason: ${input.reason}`;
+  const documentLine =
+    input.documentUrl === undefined || input.documentUrl === null
+      ? ''
+      : `\nDocument: ${input.documentUrl}`;
+  return `${headingByStage[input.stage]}\nSubject: ${input.subject}\nReason: ${input.reason}${documentLine}`;
 };
