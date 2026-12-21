@@ -28,9 +28,13 @@ const project: InboundIngestProjectConfig = {
   maxNewTasksPer10Minutes: 5,
 };
 
+type TestInboundMessageOverrides = Partial<InboundMessage> & {
+  senderHeaderAddress?: string;
+};
+
 const message = (
   messageId: string,
-  overrides: Partial<InboundMessage> = {},
+  overrides: TestInboundMessageOverrides = {},
 ): InboundMessage => ({
   messageId,
   channel: 'gmail',
@@ -1658,6 +1662,71 @@ describe('ProcessInboundMessagesUseCase', () => {
       {
         messageKey: 'gmail:calendar-sender-invitation',
         outcome: 'calendarInvitationCheckUnavailable',
+      },
+    ]);
+  });
+
+  it('handles an invitation identified by the calendar Sender header', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-header-invitation', {
+        senderAddress: 'someone@example.com',
+        senderHeaderAddress: 'calendar-notification@google.com',
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-header-invitation',
+        outcome: 'calendarInvitationCheckUnavailable',
+      },
+    ]);
+  });
+
+  it('handles a reply identified by the calendar Sender header without action', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-header-reply', {
+        senderAddress: 'someone@example.com',
+        senderHeaderAddress: 'calendar-notification@google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: 'Invitation from Google Calendar\nYou have accepted this invitation',
+      }),
+    ]);
+
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:calendar-header-reply']);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-header-reply',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+  });
+
+  it('triages an invitation when the Sender header is not a calendar sender', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('non-calendar-header-invitation', {
+        senderAddress: 'someone@example.com',
+        senderHeaderAddress: 'someone@example.org',
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect([...fakes.processed]).toEqual([]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:non-calendar-header-invitation',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
       },
     ]);
   });
