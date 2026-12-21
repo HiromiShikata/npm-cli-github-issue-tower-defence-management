@@ -1,6 +1,23 @@
 import type { InboundMeetingNotesDocumentReader } from '../../domain/entities/inboundMessage/InboundIngestConfig';
+import { google } from 'googleapis';
 import { DispatchingMeetingNotesDocumentRepository } from './DispatchingMeetingNotesDocumentRepository';
-import { GoogleDriveMeetingNotesDocumentRepository } from './GoogleDriveMeetingNotesDocumentRepository';
+import {
+  GoogleDriveMeetingNotesDocumentRepository,
+  googleDriveDocumentTextExporter,
+} from './GoogleDriveMeetingNotesDocumentRepository';
+
+jest.mock('googleapis', () => {
+  const googleAuth = jest.fn();
+  const driveExport = jest.fn(async () => ({ data: 'exported text' }));
+  return {
+    google: {
+      auth: { GoogleAuth: googleAuth },
+      drive: jest.fn(() => ({ files: { export: driveExport } })),
+    },
+  };
+});
+
+const mockGoogleAuth = jest.mocked(google.auth.GoogleAuth);
 
 const documentUrl =
   'https://docs.google.com/document/d/meeting-456?usp=sharing';
@@ -9,6 +26,24 @@ const reader = {
   serviceAccountKeyFilePath: '/credentials/drive-reader.json',
   mailboxAddress: 'mailbox@example.com',
 };
+
+describe('googleDriveDocumentTextExporter', () => {
+  it('uses the Drive scope and mailbox subject and returns exported text', async () => {
+    await expect(
+      googleDriveDocumentTextExporter({
+        fileId: 'meeting-456',
+        serviceAccountKeyFilePath: '/credentials/drive-reader.json',
+        mailboxAddress: 'mailbox@example.com',
+      }),
+    ).resolves.toBe('exported text');
+
+    expect(mockGoogleAuth).toHaveBeenCalledWith({
+      keyFile: '/credentials/drive-reader.json',
+      scopes: ['https://www.googleapis.com/auth/drive'],
+      clientOptions: { subject: 'mailbox@example.com' },
+    });
+  });
+});
 
 describe('GoogleDriveMeetingNotesDocumentRepository', () => {
   it('exports the document with every configured reader value and returns text unchanged', async () => {
