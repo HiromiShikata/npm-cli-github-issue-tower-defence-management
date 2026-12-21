@@ -1,3 +1,9 @@
+## [2.272.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.7...v2.272.8) (2026-12-21)
+
+### Bug Fixes
+
+* **inbound:** offer sender-matched chat tasks only from the same conversation ([#4194](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4194)) ([92d3524](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/92d35244cbdfd476aa85b0bbe6d2d3dff17afb87))
+
 ## [2.272.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.6...v2.272.7) (2026-12-21)
 
 ### Bug Fixes
