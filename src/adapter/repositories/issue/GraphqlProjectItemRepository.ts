@@ -134,7 +134,7 @@ class ProjectSideItemLookupError extends Error {
 // these reduced limits do not drop any data while cutting the per-item node
 // budget to roughly one third.
 export const PROJECT_ITEM_LABELS_FIRST = 20;
-export const RECENT_COMMENT_BODIES_COUNT = 3;
+export const RECENT_COMMENT_BODIES_COUNT = 10;
 
 export const lastCommentBodiesOf = (
   comments: { nodes: { body: string }[] } | undefined,

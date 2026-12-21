@@ -620,6 +620,16 @@ describe('summarizeLastCommentBodies', () => {
       bodies: ['older', 'latest'],
       expected: 'latest',
     },
+    {
+      name: 'an agent report followed by three notification comments',
+      bodies: [
+        'From: :robot: developer (model)\n\n## エグゼクティブサマリ\n種別: 完了報告\n- 結論: 報告の要点',
+        RATE_LIMIT_SESSION_END_MESSAGE,
+        RATE_LIMIT_SESSION_END_MESSAGE,
+        RATE_LIMIT_SESSION_END_MESSAGE,
+      ],
+      expected: '種別: 完了報告\n- 結論: 報告の要点',
+    },
   ])('returns the display text for $name', ({ bodies, expected }) => {
     expect(summarizeLastCommentBodies(bodies)).toBe(expected);
   });
