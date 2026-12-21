@@ -98,7 +98,7 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
       ).taskRecordsConversation(candidate, 'spaces/AA'),
     ).resolves.toBe(false);
-    expect(runCommand).not.toHaveBeenCalled();
+    expect(runCommand).toHaveBeenCalledTimes(1);
   });
 
   it('records a conversation when only a candidate comment has its exact record line', async () => {
