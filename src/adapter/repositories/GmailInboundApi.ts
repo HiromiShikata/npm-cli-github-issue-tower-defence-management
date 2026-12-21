@@ -23,10 +23,9 @@ export class GmailInboundApi implements InboundGmailApi {
         const h = r.data;
         historyId = h.historyId ?? historyId;
         for (const history of h.history ?? [])
-          for (const messageId of [
-            ...(history.messages ?? []).map((x) => x.id),
-            ...(history.messagesAdded ?? []).map((x) => x.message?.id),
-          ])
+          for (const messageId of (history.messagesAdded ?? []).map(
+            (x) => x.message?.id,
+          ))
             if (typeof messageId === 'string') messageIds.add(messageId);
         pageToken = h.nextPageToken ?? undefined;
       } while (pageToken !== undefined);
@@ -202,7 +201,6 @@ type GmailClient = {
             | {
                 messagesAdded?:
                   { message?: { id?: string | null } | null }[] | null;
-                messages?: { id?: string | null }[] | null;
               }[]
             | null;
         };
