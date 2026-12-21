@@ -675,6 +675,50 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     expect(processMessages.execute).not.toHaveBeenCalled();
   });
 
+  it('anchors the other-history threshold to the clock read before the history listing, not to a later read', async () => {
+    const { deps, processMessages, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-anchor',
+          messageIds: [],
+          otherMessageIds: ['messages-only-0530'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'messages-only-0530',
+            internalDate: String(Date.parse('2026-12-21T05:30:00Z')),
+          }),
+        ),
+      },
+      dryRun: true,
+    });
+    deps.clock.nowIso
+      .mockReturnValueOnce('2026-12-21T05:59:00.000Z')
+      .mockReturnValueOnce('2026-12-21T06:00:00.000Z')
+      .mockReturnValue('2026-12-21T07:00:01.000Z');
+    state.state.gmailListFloorIso = '2026-12-14T00:00:00Z';
+    state.state.gmailMessagesListedAtIso = '2026-12-21T04:00:00Z';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h-anchor' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          message({
+            messageId: 'messages-only-0530',
+            sentAtIso: '2026-12-21T05:30:00.000Z',
+          }),
+        ],
+      }),
+    );
+  });
+
   it('processes fetched Gmail messages when only an old notification is pending', async () => {
     const { deps, state, processMessages } = dependencies({
       gmailApi: {
