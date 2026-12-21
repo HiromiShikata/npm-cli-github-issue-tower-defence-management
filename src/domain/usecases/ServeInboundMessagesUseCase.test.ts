@@ -174,11 +174,7 @@ const consumedCodeHoldsOf = (state: InboundServeState) =>
   state.consumedCodeHolds ?? [];
 
 const gmailHistoryCursorObtainedAtIsoOf = (state: InboundServeState) =>
-  (
-    state as InboundServeState & {
-      gmailHistoryCursorObtainedAtIso?: string | null;
-    }
-  ).gmailHistoryCursorObtainedAtIso;
+  state.gmailHistoryCursorObtainedAtIso;
 
 const delivery = (data: unknown): InboundPushDelivery => ({
   ackId: 'ack-1',
