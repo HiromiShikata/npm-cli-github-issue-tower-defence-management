@@ -42,6 +42,11 @@ const isGoogleCalendarRsvpSubject = (subject: string): boolean => {
   );
 };
 
+export const isCalendarInvitationOrRsvpSubject = (subject: string): boolean =>
+  CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some((prefix) =>
+    subject.startsWith(prefix),
+  ) || isGoogleCalendarRsvpSubject(subject);
+
 export const isCalendarNotificationInboundMessage = (
   message: InboundMessage,
 ): boolean => {
@@ -50,13 +55,8 @@ export const isCalendarNotificationInboundMessage = (
     .toLowerCase();
   const isCalendarSender =
     CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(senderDomain);
-  const hasCalendarSubjectPrefix = CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some(
-    (prefix) => message.subject.startsWith(prefix),
-  );
   return (
     message.channel === 'gmail' &&
-    (isCalendarSender ||
-      isGoogleCalendarRsvpSubject(message.subject) ||
-      (hasCalendarSubjectPrefix && isCalendarSender))
+    (isCalendarSender || isGoogleCalendarRsvpSubject(message.subject))
   );
 };

@@ -1,4 +1,5 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import { isCalendarInvitationOrRsvpSubject } from './inboundCalendarNotification';
 export type GmailMessageResource = {
   id: string;
   threadId: string;
@@ -44,10 +45,19 @@ export const gmailMessageToInboundMessage = (
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
   const senderAddress = from.trim();
+  const senderHeader = header('Sender');
+  const senderHeaderAddress = (
+    senderHeader.match(/<([^>]+)>/)?.[1] ?? senderHeader
+  ).trim();
+  const isGoogleCalendarBookingNotice =
+    senderHeaderAddress.toLowerCase() === 'calendar-notification@google.com' &&
+    !isCalendarInvitationOrRsvpSubject(header('Subject'));
   const isGroupRelayed = h.some(
     (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
   );
-  const isSentByMailbox = isGroupRelayed ? false : labels.includes('SENT');
+  const isSentByMailbox = isGroupRelayed
+    ? false
+    : labels.includes('SENT') && !isGoogleCalendarBookingNotice;
   const displayNameMatch = fromHeader.match(
     /^(?:"((?:[^"\\]|\\.)*)"|([^<]*))\s*</,
   );
