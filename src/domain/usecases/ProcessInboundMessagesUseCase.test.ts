@@ -2041,6 +2041,89 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('does not record event details after a blank line of a plain English acceptance as the responder comment', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-blank-before-details', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: [
+          'someone@example.com has accepted this invitation.',
+          '',
+          'Weekly sync',
+          'Thu 17 Dec 2026 · 11am - 11:30am',
+          'Join by phone',
+          '+1 555 0100',
+          'Passcode: 123456',
+          'Organizer',
+          'guest@example.org',
+          'Guests',
+          'guest@example.org - organizer',
+          'Invitation from Google Calendar: https://calendar.example.com/invite',
+          'You are receiving this email because you are an attendee on the event.',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-blank-before-details',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-blank-before-details',
+    ]);
+  });
+
+  it('records the free text directly after the English status sentence as the responder comment', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-comment-before-details', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: [
+          'someone@example.com has accepted this invitation.',
+          'Can we move this to tomorrow?',
+          '',
+          'Weekly sync',
+          'Thu 17 Dec 2026 · 11am - 11:30am',
+          'Join by phone',
+          '+1 555 0100',
+          'Passcode: 123456',
+          'Organizer',
+          'guest@example.org',
+          'Guests',
+          'guest@example.org - organizer',
+          'Invitation from Google Calendar: https://calendar.example.com/invite',
+          'You are receiving this email because you are an attendee on the event.',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      'Can we move this to tomorrow?',
+    );
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-comment-before-details',
+    ]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-comment-before-details',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: taskA.issueUrl,
+      },
+    ]);
+  });
+
   it('does not record a guest email line of a plain English acceptance as the responder comment', async () => {
     const fakes = fakesWith({ search: jest.fn(async () => [taskA]) });
     const result = await run(fakes, [
