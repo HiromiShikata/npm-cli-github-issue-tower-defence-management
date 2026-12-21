@@ -7,6 +7,50 @@ export type ThreadMatchResult =
   | { kind: 'singleThreadMatch'; task: CandidateTask }
   | { kind: 'noSingleThreadMatch' };
 
+const containsTrackerKey = (text: string, trackerKey: string): boolean => {
+  const escapedTrackerKey = trackerKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(
+    `(?<![A-Za-z0-9_-])${escapedTrackerKey}(?![A-Za-z0-9_-])`,
+  ).test(text);
+};
+
+const TRACKER_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-[0-9]+$/;
+const URL_PATTERN = /https?:\/\/[^\s<>"')\]\u0080-\uFFFF]+/g;
+
+const containsTrackerKeyViewUrl = (
+  body: string,
+  trackerKey: string,
+): boolean => {
+  let containsTrackerKeyUrl = false;
+  for (const url of body.match(URL_PATTERN) ?? []) {
+    const finalPathSegment = url
+      .replace(/[.,;:!?。、．，；：！？]+$/, '')
+      .replace(/[?#].*$/, '')
+      .replace(/\/+$/, '')
+      .split('/')
+      .at(-1);
+    if (!finalPathSegment || !TRACKER_KEY_PATTERN.test(finalPathSegment)) {
+      continue;
+    }
+    if (finalPathSegment !== trackerKey) return false;
+    containsTrackerKeyUrl = true;
+  }
+  return containsTrackerKeyUrl;
+};
+
+export const eligibleCandidatesOf = (
+  trackerKey: string | null,
+  candidates: readonly CandidateTask[],
+): CandidateTask[] => {
+  if (trackerKey === null) return [...candidates];
+  return candidates.filter(
+    (candidate) =>
+      containsTrackerKey(candidate.title, trackerKey) ||
+      (candidate.body !== undefined &&
+        containsTrackerKeyViewUrl(candidate.body, trackerKey)),
+  );
+};
+
 export const findSingleThreadMatchedTask = (
   message: InboundMessage,
   threadMatchedTasks: readonly CandidateTask[],

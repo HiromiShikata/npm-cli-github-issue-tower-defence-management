@@ -241,6 +241,112 @@ ${JSON.stringify({
       unjudgedMessageIds: expectedUnjudged,
     });
   });
+
+  it.each([
+    {
+      name: 'rejects a record destination whose task has a different tracker key',
+      items: [
+        {
+          message: { ...message('keyed-1'), subject: '[PROJECTA-374] notice' },
+          candidates: [{ ...taskA, title: 'PROJECTA-369 task' }],
+        },
+      ],
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'keyed-1',
+            category: 'record',
+            candidateIssueUrl: taskA.issueUrl,
+          },
+        ],
+      }),
+      expectedJudgements: [],
+      expectedUnjudged: ['keyed-1'],
+    },
+    {
+      name: 'accepts a record destination whose task has the keyed issue',
+      items: [
+        {
+          message: { ...message('keyed-2'), subject: '[PROJECTA-374] notice' },
+          candidates: [
+            { ...taskA, title: 'PROJECTA-369 task' },
+            { ...taskB, title: 'PROJECTA-374 task' },
+          ],
+        },
+      ],
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'keyed-2',
+            category: 'record',
+            candidateIssueUrl: taskB.issueUrl,
+          },
+        ],
+      }),
+      expectedJudgements: [
+        {
+          messageId: 'keyed-2',
+          category: 'record',
+          destination: { kind: 'existingTask', issueUrl: taskB.issueUrl },
+        },
+      ],
+      expectedUnjudged: [],
+    },
+    {
+      name: 'rejects a record destination when the model chooses the different keyed task',
+      items: [
+        {
+          message: { ...message('keyed-3'), subject: '[PROJECTA-374] notice' },
+          candidates: [
+            { ...taskA, title: 'PROJECTA-369 task' },
+            { ...taskB, title: 'PROJECTA-374 task' },
+          ],
+        },
+      ],
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'keyed-3',
+            category: 'record',
+            candidateIssueUrl: taskA.issueUrl,
+          },
+        ],
+      }),
+      expectedJudgements: [],
+      expectedUnjudged: ['keyed-3'],
+    },
+    {
+      name: 'keeps an unkeyed record destination unchanged',
+      items: [
+        {
+          message: message('unkeyed-1'),
+          candidates: [{ ...taskA, title: 'Unrelated' }],
+        },
+      ],
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'unkeyed-1',
+            category: 'record',
+            candidateIssueUrl: taskA.issueUrl,
+          },
+        ],
+      }),
+      expectedJudgements: [
+        {
+          messageId: 'unkeyed-1',
+          category: 'record',
+          destination: { kind: 'existingTask', issueUrl: taskA.issueUrl },
+        },
+      ],
+      expectedUnjudged: [],
+    },
+  ])('$name', ({ items, rawText, expectedJudgements, expectedUnjudged }) => {
+    expect(parseInboundTriageOutput(rawText, items)).toEqual({
+      judgements: expectedJudgements,
+      unjudgedMessageIds: expectedUnjudged,
+    });
+  });
 });
 
 describe('buildInboundTriagePrompt', () => {

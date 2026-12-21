@@ -1,5 +1,8 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-import { candidateSearchTermsOf } from './inboundCandidateSearchTerms';
+import {
+  candidateSearchTermsOf,
+  trackerKeyOf,
+} from './inboundCandidateSearchTerms';
 
 const messageWith = (overrides: Partial<InboundMessage>): InboundMessage => ({
   messageId: 'message-1',
@@ -97,5 +100,23 @@ describe('candidateSearchTermsOf', () => {
     },
   ])('$name', ({ overrides, expected }) => {
     expect(candidateSearchTermsOf(messageWith(overrides))).toEqual(expected);
+  });
+});
+
+describe('trackerKeyOf', () => {
+  it.each([
+    ['a first tracker key', '[PROJECTA-374] sample subject', 'PROJECTA-374'],
+    ['a second tracker key', '[PROJECTB-44] sample subject', 'PROJECTB-44'],
+    [
+      'a reply prefix before the key',
+      'Re: [PROJECTA-367] sample subject',
+      'PROJECTA-367',
+    ],
+    ['a key without brackets', 'PROJECTA-374 without brackets', null],
+    ['a lowercase key', '[hr-374] lowercase', null],
+    ['a key without a number', '[ABC] no number', null],
+    ['the first of multiple keys', '[A-1] then [B-2]', 'A-1'],
+  ])('%s', (_name, subject, expected) => {
+    expect(trackerKeyOf(messageWith({ subject }))).toBe(expected);
   });
 });

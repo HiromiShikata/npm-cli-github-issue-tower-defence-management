@@ -77,6 +77,63 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
 
+  it('searches titles and bodies when title inclusion is requested', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+
+    await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true });
+
+    expect(runCommand).toHaveBeenNthCalledWith(1, 'gh', [
+      'api',
+      '-X',
+      'GET',
+      'search/issues',
+      '-f',
+      'q=repo:o/r is:issue is:open "PROJ-374" in:title,body',
+      '-f',
+      'sort=updated',
+      '-f',
+      'order=desc',
+      '-f',
+      'per_page=10',
+    ]);
+  });
+
+  it('returns a recent open task whose title contains the term', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+      stdout: args.includes('search/issues')
+        ? JSON.stringify({ total_count: 0, items: [] })
+        : JSON.stringify([
+            {
+              html_url: 'https://github.com/o/r/issues/374',
+              title: 'PROJ-374 sample task',
+              state: 'open',
+              body: 'sample body',
+            },
+          ]),
+      stderr: '',
+      exitCode: 0,
+    }));
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/374',
+        title: 'PROJ-374 sample task',
+        body: 'sample body',
+        summary: 'sample body',
+      },
+    ]);
+  });
+
   it.each([
     {
       name: 'returns an issue found only in the recent REST list',
@@ -93,6 +150,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/o/r/issues/20',
           title: 'Recent task',
+          body: 'From: :robot: general (test-model)\n\nRecent thread-1 report',
           summary: 'Recent thread-1 report',
         },
       ],
@@ -118,6 +176,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/o/r/issues/21',
           title: 'Duplicate task',
+          body: 'thread-1 from recent list',
           summary: 'thread-1 from recent list',
         },
       ],
@@ -277,6 +336,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/8',
         title: 'Task 8',
+        body: 'From: :robot: general (test-model)\n\n  First   line\nsecond line',
         summary: 'First line second line',
       },
     ]);
@@ -378,6 +438,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/1',
         title: 'Body match',
+        body: bodyWithRecord,
         summary: 'Conversation id: thread-1 other text',
       },
     ]);
@@ -468,12 +529,93 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: searchItems[0].html_url,
         title: searchItems[0].title,
+        body: searchItems[0].body,
       },
     ]);
     expect(runCommand.mock.calls[0][1].join(' ')).toContain(
       `"${sentMessageId}"`,
     );
     expect(runCommand.mock.calls[0][1].join(' ')).not.toContain(' in:');
+  });
+
+  it('returns the full body for a sent-record task containing a tracker key', async () => {
+    const sentMessageId = 'a1b2c3d4e5f60001';
+    const body = 'sample body PROJECTA-374 sample tail';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: 'https://github.com/o/r/issues/7',
+                title: 'PROJECTB-7 sample task',
+                state: 'open',
+                body,
+                created_at: '2026-12-18T15:49:55Z',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      return {
+        stdout: JSON.stringify([
+          {
+            body: `sample sent record ${sentMessageId}`,
+            created_at: '2026-12-18T15:49:55Z',
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('o/r', [
+        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/7',
+        title: 'PROJECTB-7 sample task',
+        body,
+      },
+    ]);
+  });
+
+  it('preserves the full body when a tracker key appears after the compact summary', async () => {
+    const body = `${'x'.repeat(220)} PROJECTA-374`;
+    const { runner } = runnerReturning(
+      JSON.stringify({
+        total_count: 1,
+        items: [
+          {
+            html_url: 'https://github.com/o/r/issues/374',
+            title: 'Tracker task',
+            body,
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', 'PROJECTA-374'),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        issueUrl: 'https://github.com/o/r/issues/374',
+        title: 'Tracker task',
+        body,
+      }),
+    ]);
   });
 
   it.each([
@@ -508,6 +650,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/example/tasks/issues/102',
           title: 'Open later mention',
+          body: 'a1b2c3d4e5f60001',
         },
       ],
     },
@@ -542,6 +685,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/example/tasks/issues/101',
           title: 'Open owner',
+          body: 'No sent id in body',
         },
       ],
     },
@@ -659,8 +803,16 @@ describe('GhCliInboundTaskRepository', () => {
 
     expect(result).toEqual(
       expect.arrayContaining([
-        { issueUrl: searchItems[0].html_url, title: searchItems[0].title },
-        { issueUrl: searchItems[1].html_url, title: searchItems[1].title },
+        {
+          issueUrl: searchItems[0].html_url,
+          title: searchItems[0].title,
+          body: searchItems[0].body,
+        },
+        {
+          issueUrl: searchItems[1].html_url,
+          title: searchItems[1].title,
+          body: searchItems[1].body,
+        },
       ]),
     );
     expect(result).toHaveLength(2);
@@ -727,6 +879,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/o/r/issues/40',
           title: 'Free-form mention',
+          body: 'No sent message id in body',
         },
       ]);
     },
@@ -837,6 +990,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/example/tasks/issues/106',
         title: 'Body recorder',
+        body: 'a1b2c3d4e5f60001',
       },
     ]);
   });
@@ -1176,6 +1330,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/example/tasks/issues/107',
         title: 'In-window recorder',
+        body: 'No id in body',
       },
     ]);
   });
@@ -1228,6 +1383,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/1002',
         title: 'Body conversation record',
+        body: `Conversation id: ${conversationId}`,
         summary: `Conversation id: ${conversationId}`,
       },
     ]);
@@ -1268,6 +1424,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/25',
         title: 'Exact match',
+        body: 'intro\n  Conversation id: thread-2  \nend',
         summary: 'intro Conversation id: thread-2 end',
       },
     ]);

@@ -1,4 +1,5 @@
 import { DryRunInboundTaskRepository } from './DryRunInboundTaskRepository';
+import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 describe('DryRunInboundTaskRepository', () => {
   it('delegates search but records writes without calling the reader', async () => {
     const reader = {
@@ -122,5 +123,29 @@ describe('DryRunInboundTaskRepository', () => {
       title: 'digest',
       updatedSinceIso: '2026-12-13T00:00:00Z',
     });
+  });
+
+  it('forwards search options to the reader', async () => {
+    const reader = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const r: InboundTaskRepository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await r.searchOpenTasksMentioning('o/r', 'PROJ-374', {
+      includeTitle: true,
+    });
+
+    expect(reader.searchOpenTasksMentioning).toHaveBeenCalledWith(
+      'o/r',
+      'PROJ-374',
+      { includeTitle: true },
+    );
   });
 });
