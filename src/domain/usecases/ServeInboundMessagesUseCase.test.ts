@@ -444,6 +444,35 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     );
   });
 
+  it('does not process a message found only in other history records when it has no internal date', async () => {
+    const { deps, processMessages, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-no-date',
+          messageIds: [],
+          otherMessageIds: ['no-date-only'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'no-date-only',
+            internalDate: undefined,
+          }),
+        ),
+      },
+    });
+    state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
+    state.state.gmailListFloorIso = '2026-12-14T00:00:00Z';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h-no-date' }),
+    ]);
+
+    expect(processMessages.execute).not.toHaveBeenCalled();
+  });
+
   it('processes an inbox-moved message without the other-history time gate', async () => {
     const { deps, processMessages, state } = dependencies({
       gmailApi: {
