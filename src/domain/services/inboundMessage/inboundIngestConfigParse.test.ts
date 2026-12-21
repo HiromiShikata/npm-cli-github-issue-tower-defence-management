@@ -3,10 +3,7 @@ import type { InboundIngestProjectConfig } from '../../entities/inboundMessage/I
 
 const meetingNotesSenderAddressesOf = (
   project: InboundIngestProjectConfig,
-): string[] | undefined =>
-  (project as InboundIngestProjectConfig & {
-    meetingNotesSenderAddresses?: string[];
-  }).meetingNotesSenderAddresses;
+): string[] | undefined => project.meetingNotesSenderAddresses;
 
 const validProject = {
   projectCode: 'example',
@@ -79,7 +76,9 @@ describe('parseInboundIngestConfig', () => {
 
   it('parses meeting notes sender addresses and defaults them to an empty list', () => {
     expect(
-      meetingNotesSenderAddressesOf(parseInboundIngestConfig(validRaw).projects[0]),
+      meetingNotesSenderAddressesOf(
+        parseInboundIngestConfig(validRaw).projects[0],
+      ),
     ).toEqual([]);
     expect(
       meetingNotesSenderAddressesOf(
@@ -108,9 +107,7 @@ describe('parseInboundIngestConfig', () => {
       expect(() =>
         parseInboundIngestConfig({
           ...validRaw,
-          projects: [
-            { ...validProject, meetingNotesSenderAddresses: value },
-          ],
+          projects: [{ ...validProject, meetingNotesSenderAddresses: value }],
         }),
       ).toThrow('inboundMessageIngest.projects[0].meetingNotesSenderAddresses');
     },

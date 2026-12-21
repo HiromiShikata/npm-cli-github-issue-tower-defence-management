@@ -194,32 +194,31 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       configuredSenders: [],
       readsDocument: false,
     },
-  ])('gates document reads by meeting notes sender: $name', async ({
-    senderAddress,
-    configuredSenders,
-    readsDocument,
-  }) => {
-    const fakes = fakesWith([actionTriage(firstUrl)]);
+  ])(
+    'gates document reads by meeting notes sender: $name',
+    async ({ senderAddress, configuredSenders, readsDocument }) => {
+      const fakes = fakesWith([actionTriage(firstUrl)]);
 
-    await run(
-      fakes,
-      message('Notes: weekly meeting', documentUrl, senderAddress),
-      {
-        ...project,
-        meetingNotesSenderAddresses: configuredSenders,
-      } as InboundIngestProjectConfig,
-    );
-
-    expect(fakes.reader).toHaveBeenCalledTimes(readsDocument ? 1 : 0);
-    if (!readsDocument) {
-      expect(fakes.comment).toHaveBeenCalledWith(
-        firstUrl,
-        expect.stringContaining(
-          'notes sender is not in meetingNotesSenderAddresses',
-        ),
+      await run(
+        fakes,
+        message('Notes: weekly meeting', documentUrl, senderAddress),
+        {
+          ...project,
+          meetingNotesSenderAddresses: configuredSenders,
+        },
       );
-    }
-  });
+
+      expect(fakes.reader).toHaveBeenCalledTimes(readsDocument ? 1 : 0);
+      if (!readsDocument) {
+        expect(fakes.comment).toHaveBeenCalledWith(
+          firstUrl,
+          expect.stringContaining(
+            'notes sender is not in meetingNotesSenderAddresses',
+          ),
+        );
+      }
+    },
+  );
 
   it('uses one reader input object and records an action item on the copied task', async () => {
     const fakes = fakesWith([
@@ -511,8 +510,16 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     const fakes = fakesWith([
       JSON.stringify({
         judgements: [
-          { messageId: 'message-1', category: 'action', candidateIssueUrl: firstUrl },
-          { messageId: 'message-1', category: 'action', candidateIssueUrl: secondUrl },
+          {
+            messageId: 'message-1',
+            category: 'action',
+            candidateIssueUrl: firstUrl,
+          },
+          {
+            messageId: 'message-1',
+            category: 'action',
+            candidateIssueUrl: secondUrl,
+          },
         ],
       }),
       analysisWith([
@@ -536,9 +543,11 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
         },
       ]),
     ]);
-    fakes.comment.mockImplementation(async (_issueUrl: string, body: string) => {
-      if (body.includes('First action')) throw new Error('comment failed');
-    });
+    fakes.comment.mockImplementation(
+      async (_issueUrl: string, body: string) => {
+        if (body.includes('First action')) throw new Error('comment failed');
+      },
+    );
 
     await run(fakes, message('Notes: weekly meeting'));
 
@@ -636,7 +645,10 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
         },
       ]),
     ]);
-    const rateLimitError = new InboundSearchRateLimitError('search rate limited', 123);
+    const rateLimitError = new InboundSearchRateLimitError(
+      'search rate limited',
+      123,
+    );
     fakes.keywordSearch.mockRejectedValueOnce(rateLimitError);
 
     const result = await run(fakes, message('Notes: weekly meeting'));
