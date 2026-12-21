@@ -505,6 +505,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     const useCase = new ServeInboundMessagesUseCase(deps);
     deps.clock.nowIso
       .mockReset()
+      .mockReturnValueOnce('2026-12-21T06:00:00.000Z')
       .mockReturnValueOnce('2026-12-21T06:50:00.000Z')
       .mockReturnValue('2026-12-21T07:00:00.000Z');
 
@@ -535,6 +536,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     const useCase = new ServeInboundMessagesUseCase(deps);
     deps.clock.nowIso
       .mockReset()
+      .mockReturnValueOnce('2026-12-21T06:00:00.000Z')
       .mockReturnValueOnce('2026-12-21T06:40:00.000Z')
       .mockReturnValue('2026-12-21T07:00:00.000Z');
 
