@@ -209,12 +209,14 @@ test.describe('console action persistence acceptance scenarios', () => {
       projectMinutes: { acme: 1, beta: 30 },
     });
     await openFixtureItemWithClock(page, harness);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await pressCommentAndAwaitingWorkspace(page);
 
     await expect(page).toHaveURL(/\/projects\/beta(?:\/|$)/);
     const toast = page.locator('.console-action-toast-stack-entry');
     const countdown = page.locator('.console-undo-toast-countdown');
     await expect(toast).toBeVisible();
+    await page.clock.runFor(100);
     await expect(countdown).toHaveText('5s');
     await page.clock.fastForward(2500);
     await expect(toast).toBeVisible();
