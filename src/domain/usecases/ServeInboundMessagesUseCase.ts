@@ -566,6 +566,9 @@ export class ServeInboundMessagesUseCase {
           unitOk = false;
           searchRateLimited = true;
           this.noteSearchRateLimit(o.resetAtEpochSeconds);
+        } else if (o.outcome === 'calendarReplyCommentUnrecorded') {
+          all = false;
+          unitOk = false;
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
           all = false;
           unitOk = false;
