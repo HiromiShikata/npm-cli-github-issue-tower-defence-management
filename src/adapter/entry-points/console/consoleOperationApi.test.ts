@@ -2793,6 +2793,30 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.updateStatus).not.toHaveBeenCalled();
     });
 
+    it('returns 400 without a conflict comment or Status update when the pull request head changed during merge', async () => {
+      issueRepository.mergePullRequest.mockRejectedValue(
+        new Error(
+          'Failed to merge PR https://github.com/o/r/pull/1: HTTP 409 Head branch was modified. Review and try the merge again.',
+        ),
+      );
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_merge405',
+        headSha: 'seen-head-sha',
+      });
+      expect(response).toEqual({
+        statusCode: 400,
+        body: {
+          error:
+            'Cannot merge: the pull request head changed after it was displayed. Reload the pull request and review the new commits before merging.',
+        },
+      });
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
     it('returns 400 with check names when required checks are not green', async () => {
       issueRepository.getOpenPullRequest.mockResolvedValue({
         url: 'https://github.com/o/r/pull/1',

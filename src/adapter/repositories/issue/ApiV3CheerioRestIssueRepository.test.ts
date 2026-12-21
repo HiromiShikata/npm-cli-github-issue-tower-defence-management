@@ -4920,6 +4920,55 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       );
     });
 
+    it('should include the owner-seen head SHA in the APPROVE review request', async () => {
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 1, state: 'APPROVED' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      await repository.approvePullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'seen-head-sha',
+      );
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/reviews',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({
+            event: 'APPROVE',
+            commit_id: 'seen-head-sha',
+          }),
+        }),
+      );
+    });
+
+    it('should omit commit_id when the owner-seen head SHA is null', async () => {
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 1, state: 'APPROVED' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      await repository.approvePullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        null,
+      );
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/reviews',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ event: 'APPROVE' }),
+        }),
+      );
+    });
+
     it('should throw when the API responds with a non-2xx status', async () => {
       jest.spyOn(global, 'fetch').mockResolvedValueOnce(
         new Response('Unprocessable Entity', {
