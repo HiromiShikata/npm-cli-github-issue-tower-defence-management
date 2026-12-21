@@ -199,6 +199,46 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
       expected: '当日は資料を持参します。',
     },
     {
+      name: 'keeps a responder comment containing a URL',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        'Example comment see https://meet.example.com/x for the draft',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: 'Example comment see https://meet.example.com/x for the draft',
+    },
+    {
+      name: 'keeps a responder comment containing an email address',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        '連絡は guest@example.com まで',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: '連絡は guest@example.com まで',
+    },
+    {
+      name: 'does not treat an event-detail URL between status and title as a comment',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        'https://meet.example.com/x',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: null,
+    },
+    {
       name: 'does not treat labelled event lines as a comment',
       body: [
         'Example Guestさんがこの招待を承諾しました。',
