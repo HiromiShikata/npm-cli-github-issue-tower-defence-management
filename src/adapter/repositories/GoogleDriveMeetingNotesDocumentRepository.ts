@@ -22,7 +22,7 @@ export const googleDriveDocumentTextExporter = async (input: {
 }): Promise<string> => {
   const auth = new google.auth.GoogleAuth({
     keyFile: input.serviceAccountKeyFilePath,
-    scopes: ['https://www.googleapis.com/auth/drive.readonly'],
+    scopes: ['https://www.googleapis.com/auth/drive'],
     clientOptions: { subject: input.mailboxAddress },
   });
   const drive = google.drive({ version: 'v3', auth });
