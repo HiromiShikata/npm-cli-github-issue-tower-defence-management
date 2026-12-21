@@ -135,8 +135,12 @@ export class ServeInboundMessagesUseCase {
         );
     let start = s.gmailHistoryId;
     let baseline: string | null = null;
+    let cursorObtainedAtIso: string | null = null;
+    let baselineCursorObtainedAtIso: string | null = null;
     if (start === null) {
       if (sweep) return emptyGmailCycle(null, false);
+      cursorObtainedAtIso = this.d.clock.nowIso();
+      baselineCursorObtainedAtIso = cursorObtainedAtIso;
       baseline = await withInboundOperation('Gmail profile read', null, () =>
         this.d.gmailApi.currentHistoryId(),
       );
@@ -153,10 +157,10 @@ export class ServeInboundMessagesUseCase {
       return {
         ...emptyGmailCycle(baseline ?? null, baseline !== null),
         baseline,
+        cursorObtainedAtIso,
+        baselineCursorObtainedAtIso,
       };
-    const historyCursorObtainedAtMilliseconds = Date.parse(
-      this.d.clock.nowIso(),
-    );
+    cursorObtainedAtIso = this.d.clock.nowIso();
     const h = await withInboundOperation('Gmail history list', null, () =>
       this.d.gmailApi.listHistoryMessageIds(start),
     );
@@ -164,6 +168,7 @@ export class ServeInboundMessagesUseCase {
     let otherMessageIds = new Set<string>();
     let cursor: string;
     if (h.kind === 'historyExpired') {
+      cursorObtainedAtIso = this.d.clock.nowIso();
       cursor = await withInboundOperation('Gmail profile read', null, () =>
         this.d.gmailApi.currentHistoryId(),
       );
@@ -185,7 +190,11 @@ export class ServeInboundMessagesUseCase {
       s.gmailListFloorIso ?? s.serviceStartedAtIso,
     );
     const otherMessageThresholdMilliseconds =
-      historyCursorObtainedAtMilliseconds - ONE_HOUR_IN_MILLISECONDS;
+      Date.parse(
+        s.gmailHistoryCursorObtainedAtIso ??
+          s.gmailMessagesListedAtIso ??
+          s.serviceStartedAtIso,
+      ) - ONE_HOUR_IN_MILLISECONDS;
     const messages: InboundMessage[] = [];
     for (const id of ids) {
       if (excludedMessageIds.has(id)) continue;
@@ -243,6 +252,8 @@ export class ServeInboundMessagesUseCase {
       cursor,
       listed: true,
       baseline,
+      cursorObtainedAtIso,
+      baselineCursorObtainedAtIso,
     };
   }
   private chatCycle(
@@ -342,6 +353,7 @@ export class ServeInboundMessagesUseCase {
     let cursor: string | null = null;
     let listed = false;
     let gmailBaseline: string | null = null;
+    let gmailHistoryCursorObtainedAtIso: string | null = null;
     if (source === 'gmail') {
       const consumedCodeHolds = s.consumedCodeHolds ?? [];
       const rechecked =
@@ -359,9 +371,11 @@ export class ServeInboundMessagesUseCase {
       cursor = cycle.cursor;
       listed = cycle.listed;
       gmailBaseline = cycle.baseline;
+      gmailHistoryCursorObtainedAtIso = cycle.cursorObtainedAtIso;
       if (gmailBaseline !== null && !this.d.dryRun)
         this.namedState.update(() => ({
           gmailHistoryId: gmailBaseline,
+          gmailHistoryCursorObtainedAtIso: cycle.baselineCursorObtainedAtIso,
         }));
     } else {
       units = this.chatCycle(deliveries, chatBaseline);
@@ -646,12 +660,22 @@ export class ServeInboundMessagesUseCase {
       const n = this.d.clock.nowIso();
       this.namedState.update((current) =>
         source === 'gmail'
-          ? {
-              gmailHistoryId: advanceHistoryId(current.gmailHistoryId, cursor),
-              gmailLastSuccessAtIso: n,
-              ...(listed ? { gmailMessagesListedAtIso: n } : {}),
-              ...(sweep ? { lastSweepAtIso: n } : {}),
-            }
+          ? (() => {
+              const advancedHistoryId = advanceHistoryId(
+                current.gmailHistoryId,
+                cursor,
+              );
+              return {
+                gmailHistoryId: advancedHistoryId,
+                gmailLastSuccessAtIso: n,
+                ...(advancedHistoryId !== current.gmailHistoryId &&
+                gmailHistoryCursorObtainedAtIso !== null
+                  ? { gmailHistoryCursorObtainedAtIso }
+                  : {}),
+                ...(listed ? { gmailMessagesListedAtIso: n } : {}),
+                ...(sweep ? { lastSweepAtIso: n } : {}),
+              };
+            })()
           : {
               chatLastSuccessAtIso: n,
             },
@@ -920,8 +944,11 @@ export class ServeInboundMessagesUseCase {
   }
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;
+    const recentNewTaskCreatedAtIso =
+      this.namedState.load().recentNewTaskCreatedAtIso;
+    if (recentNewTaskCreatedAtIso.length === 0) return 0;
     return newTaskCapWaitMilliseconds(
-      this.namedState.load().recentNewTaskCreatedAtIso,
+      recentNewTaskCreatedAtIso,
       this.d.clock.nowIso(),
       this.d.project.maxNewTasksPer10Minutes ?? 5,
     );
@@ -1060,11 +1087,20 @@ type GmailCycle = {
   cursor: string | null;
   listed: boolean;
   baseline: string | null;
+  cursorObtainedAtIso: string | null;
+  baselineCursorObtainedAtIso: string | null;
 };
 const emptyGmailCycle = (
   cursor: string | null,
   listed: boolean,
-): GmailCycle => ({ units: [], cursor, listed, baseline: null });
+): GmailCycle => ({
+  units: [],
+  cursor,
+  listed,
+  baseline: null,
+  cursorObtainedAtIso: null,
+  baselineCursorObtainedAtIso: null,
+});
 const historyAtOrBefore = (historyId: string, baseline: string): boolean => {
   try {
     return BigInt(historyId) <= BigInt(baseline);
