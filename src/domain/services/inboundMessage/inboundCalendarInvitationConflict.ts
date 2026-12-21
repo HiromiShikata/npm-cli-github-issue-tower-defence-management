@@ -108,7 +108,7 @@ export const responderCommentOf = (body: string): string | null => {
   if (
     englishReplyStatusIndex < 0 &&
     bodyLines.some((line) =>
-      /^(?:When|Who|Organizer|Guests|Calendar|Location|Join by phone|(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b.*\d{1,2}:\d{2})/i.test(
+      /^(?:When|Who|Organizer|Guests|Calendar|Location|Join by phone|日時:|参加者:|主催者:|Google Calendar からの通知|(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b.*\d{1,2}:\d{2})/i.test(
         line.trim(),
       ),
     )
