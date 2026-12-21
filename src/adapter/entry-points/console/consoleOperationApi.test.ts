@@ -2533,6 +2533,41 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.updateStatus).toHaveBeenCalled();
     });
 
+    it('uses the pull request head SHA supplied by the console request over the click-time head', async () => {
+      issueRepository.getPullRequestDetail.mockResolvedValue({
+        title: 'Test PR',
+        state: 'open',
+        merged: false,
+        isDraft: false,
+        additions: 0,
+        deletions: 0,
+        changedFiles: 0,
+        headRefName: 'feature',
+        baseRefName: 'main',
+        headSha: 'click-time-head',
+        author: 'other-user',
+        files: [],
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_a',
+        headSha: 'owner-seen-head',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.approvePullRequest).toHaveBeenCalledWith(
+        'https://github.com/o/r/pull/1',
+        'owner-seen-head',
+      );
+      expect(issueRepository.mergePullRequest).toHaveBeenCalledWith(
+        'https://github.com/o/r/pull/1',
+        'owner-seen-head',
+      );
+    });
+
     it('re-throws errors other than HTTP 422 from approvePullRequest', async () => {
       issueRepository.getPullRequestDetail.mockResolvedValue(null);
       issueRepository.approvePullRequest.mockRejectedValue(
