@@ -1,3 +1,9 @@
+## [2.272.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.5...v2.272.6) (2026-12-21)
+
+### Bug Fixes
+
+* **inbound:** accept a view URL pair when the title carries the key number ([#4189](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4189)) ([3342889](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/334288946f9c8fe91953ba557d1b9f3d11b0502a))
+
 ## [2.272.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.4...v2.272.5) (2026-12-21)
 
 ### Bug Fixes
