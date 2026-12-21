@@ -21,9 +21,7 @@ const browserReader = {
 };
 const firstTask: CandidateTask = { issueUrl: firstUrl, title: 'First task' };
 const secondTask: CandidateTask = { issueUrl: secondUrl, title: 'Second task' };
-const project: InboundIngestProjectConfig & {
-  meetingNotesSenderAddresses: string[];
-} = {
+const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
   criteriaFilePath: '/unused',
@@ -31,7 +29,6 @@ const project: InboundIngestProjectConfig & {
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
   meetingNotesDocumentReader: browserReader,
-  meetingNotesSenderAddresses: ['sender@example.com'],
 };
 
 const message = (
@@ -183,46 +180,21 @@ const analysisWith = (items: unknown[]) =>
 describe('ProcessInboundMessagesUseCase meeting notes', () => {
   it.each([
     {
-      name: 'allowlisted sender',
+      name: 'address from the same mailbox',
       senderAddress: 'sender@example.com',
-      configuredSenders: ['SENDER@EXAMPLE.COM'],
-      readsDocument: true,
     },
-    {
-      name: 'other sender',
-      senderAddress: 'other@example.com',
-      configuredSenders: ['sender@example.com'],
-      readsDocument: false,
-    },
-    {
-      name: 'empty allowlist',
-      senderAddress: 'sender@example.com',
-      configuredSenders: [],
-      readsDocument: false,
-    },
+    { name: 'address from another sender', senderAddress: 'other@example.com' },
   ])(
-    'gates document reads by meeting notes sender: $name',
-    async ({ senderAddress, configuredSenders, readsDocument }) => {
+    'reads the linked document of a notes mail from any sender: $name',
+    async ({ senderAddress }) => {
       const fakes = fakesWith([actionTriage(firstUrl)]);
 
       await run(
         fakes,
         message('Notes: weekly meeting', documentUrl, senderAddress),
-        {
-          ...project,
-          meetingNotesSenderAddresses: configuredSenders,
-        },
       );
 
-      expect(fakes.reader).toHaveBeenCalledTimes(readsDocument ? 1 : 0);
-      if (!readsDocument) {
-        expect(fakes.comment).toHaveBeenCalledWith(
-          firstUrl,
-          expect.stringContaining(
-            'notes sender is not in meetingNotesSenderAddresses',
-          ),
-        );
-      }
+      expect(fakes.reader).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -331,23 +303,6 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     );
   });
 
-  it('records a sender failure on the copied task for a transcript notification from another sender', async () => {
-    const fakes = fakesWith([actionTriage(firstUrl)]);
-
-    await run(
-      fakes,
-      message('Transcript: HR weekly', documentUrl, 'other@example.com'),
-    );
-
-    expect(fakes.reader).not.toHaveBeenCalled();
-    expect(fakes.comment).toHaveBeenCalledWith(
-      firstUrl,
-      expect.stringContaining(
-        'notes sender is not in meetingNotesSenderAddresses',
-      ),
-    );
-  });
-
   it('keeps recording the items when the copy comment fails after the document read', async () => {
     const fakes = fakesWith([
       actionTriage(firstUrl),
@@ -381,7 +336,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(fakes.processed).toContain('gmail:message-1');
   });
 
-  it('reads a transcript notification from an allowlisted sender as meeting notes', async () => {
+  it('reads a transcript notification as meeting notes', async () => {
     const fakes = fakesWith([actionTriage(firstUrl)]);
 
     await run(fakes, message('Transcript: HR weekly'));
@@ -417,10 +372,19 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
 
     await run(fakes, message('Notes: weekly meeting'));
 
-    expect(fakes.updateIssueWorkflowState).toHaveBeenCalledWith(firstUrl, {
-      status: 'Awaiting Workspace',
-      clearNextAction: true,
-    });
+    expect(fakes.updateIssueWorkflowState).toHaveBeenNthCalledWith(
+      1,
+      firstUrl,
+      { status: 'Awaiting Workspace', clearNextAction: false },
+    );
+    expect(fakes.updateIssueWorkflowState).toHaveBeenNthCalledWith(
+      2,
+      firstUrl,
+      {
+        status: null,
+        clearNextAction: true,
+      },
+    );
     expect(fakes.comment.mock.invocationCallOrder[1]).toBeLessThan(
       fakes.updateIssueWorkflowState.mock.invocationCallOrder[0],
     );
@@ -508,6 +472,10 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     );
     expect(fakes.updateIssueWorkflowState).toHaveBeenCalledWith(secondUrl, {
       status: 'Awaiting Workspace',
+      clearNextAction: false,
+    });
+    expect(fakes.updateIssueWorkflowState).toHaveBeenCalledWith(secondUrl, {
+      status: null,
       clearNextAction: true,
     });
   });
@@ -713,38 +681,93 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
-  it('returns a search rate limit for retry without recording the item', async () => {
-    const fakes = fakesWith([
-      actionTriage(firstUrl),
-      analysisWith([
-        {
-          text: 'Rate limited action',
-          title: 'Rate limited title',
-          story: 'Rate limited story',
-          sentence: 'Rate limited sentence',
-          sourceExcerpt: 'Rate limited excerpt',
-          searchKeywords: ['rate limited action'],
-          relatedIssueUrl: null,
+  it('keeps the notes going on a keyword search rate limit and records the limit on the copy without a retry that would copy again', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'Rate limited action',
+            title: 'Rate limited title',
+            story: 'Rate limited story',
+            sentence: 'Rate limited sentence',
+            sourceExcerpt: 'Rate limited excerpt',
+            searchKeywords: ['rate limited action'],
+            relatedIssueUrl: firstUrl,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [firstUrl]: {
+          status: 'Icebox',
+          nextActionDate: null,
+          nextActionHour: null,
         },
-      ]),
-    ]);
-    const rateLimitError = new InboundSearchRateLimitError(
-      'search rate limited',
-      123,
+      },
     );
-    fakes.keywordSearch.mockRejectedValueOnce(rateLimitError);
+    fakes.keywordSearch.mockRejectedValueOnce(
+      new InboundSearchRateLimitError('search rate limited', 123),
+    );
 
     const result = await run(fakes, message('Notes: weekly meeting'));
 
-    expect(result.outcomes).toContainEqual(
-      expect.objectContaining({
-        outcome: 'searchRateLimited',
-        reason: rateLimitError.message,
-        resetAtEpochSeconds: rateLimitError.resetAtEpochSeconds,
-      }),
+    expect(result.outcomes).not.toContainEqual(
+      expect.objectContaining({ outcome: 'searchRateLimited' }),
     );
-    expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.processed).not.toContain('gmail:message-1');
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('rate limited'),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('Rate limited action'),
+    );
+    expect(fakes.processed).toContain('gmail:message-1');
+  });
+
+  it('reports the move as applied when the Next Action clear fails after the Status move', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'Partial action',
+            title: 'Partial title',
+            story: 'Partial story',
+            sentence: 'Partial sentence',
+            sourceExcerpt: 'Partial excerpt',
+            searchKeywords: ['partial action'],
+            relatedIssueUrl: firstUrl,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [firstUrl]: {
+          status: 'Awaiting Owner',
+          nextActionDate: new Date('2026-12-20T00:00:00Z'),
+          nextActionHour: null,
+        },
+      },
+    );
+    fakes.updateIssueWorkflowState.mockImplementation(
+      async (_issueUrl, change) => {
+        if (change.clearNextAction) throw new Error('clear failed');
+      },
+    );
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('Reason: clear failed'),
+    );
+    const body = fakes.createTask.mock.calls[0][0].body;
+    expect(body).toContain(
+      `## Moved to Awaiting Workspace\n- ${firstUrl} Partial title\n`,
+    );
+    expect(body).not.toContain(`Neither\n- ${firstUrl}`);
   });
 
   it('posts the copy comment to the action destination when the first recorded item is on another task', async () => {

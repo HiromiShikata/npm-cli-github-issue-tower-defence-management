@@ -20,7 +20,6 @@ export type InboundIngestProjectConfig = {
   newTaskLabelRules: InboundNewTaskLabelRule[];
   maxNewTasksPer10Minutes?: number;
   meetingNotesDocumentReader?: InboundMeetingNotesDocumentReader;
-  meetingNotesSenderAddresses?: string[];
 };
 
 export type InboundIngestConfig = {

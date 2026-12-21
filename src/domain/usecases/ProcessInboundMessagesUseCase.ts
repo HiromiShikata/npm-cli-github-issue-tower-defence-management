@@ -836,21 +836,6 @@ export class ProcessInboundMessagesUseCase {
         }
       }
     };
-    const senderAddress = message.senderAddress.toLowerCase();
-    const configuredSenderAddresses =
-      input.project.meetingNotesSenderAddresses === undefined
-        ? []
-        : input.project.meetingNotesSenderAddresses;
-    const allowedSender = configuredSenderAddresses.some(
-      (configuredAddress) => configuredAddress.toLowerCase() === senderAddress,
-    );
-    if (!allowedSender) {
-      await failure(
-        'document',
-        'notes sender is not in meetingNotesSenderAddresses',
-      );
-      return;
-    }
     const documentUrl = meetingNotesDocumentUrlOf(message.body);
     if (documentUrl === null) {
       await failure('document', 'no document link in the notification');
@@ -907,15 +892,25 @@ export class ProcessInboundMessagesUseCase {
       ),
     ];
     const taskRepository = this.dependencies.taskRepository;
+    let keywordSearchRateLimitNote: string | null = null;
     if (taskRepository.findOpenTaskCandidatesByKeywords !== undefined) {
-      let keywordCandidates: CandidateTask[];
+      let keywordCandidates: CandidateTask[] = [];
       try {
         keywordCandidates =
           await taskRepository.findOpenTaskCandidatesByKeywords(searchKeywords);
       } catch (error) {
-        if (error instanceof InboundSearchRateLimitError) throw error;
-        await failure('record', errorReasonOf(error));
-        return;
+        if (!(error instanceof InboundSearchRateLimitError)) {
+          await failure('record', errorReasonOf(error));
+          return;
+        }
+        // The copy task already exists for this mail (act() ran before this
+        // point), so rethrowing would make the retry create a second copy.
+        // Continue with the triage candidates and say so on the copy.
+        keywordSearchRateLimitNote = `Open-task keyword search was rate limited${
+          error.resetAtEpochSeconds === null
+            ? ''
+            : ` until ${new Date(error.resetAtEpochSeconds * 1000).toISOString()}`
+        }. Items were matched only against the candidates found first; check each unmatched item for an existing open task.`;
       }
       const analysisCandidates = mergeCandidateTasks(
         candidates,
@@ -953,6 +948,20 @@ export class ProcessInboundMessagesUseCase {
       await postCopyOnce();
     } catch (error) {
       this.dependencies.errorSink?.(error);
+    }
+    if (keywordSearchRateLimitNote !== null) {
+      const note = keywordSearchRateLimitNote;
+      if (copiedIssueUrl === null)
+        this.dependencies.errorSink?.(new Error(note));
+      else
+        try {
+          await this.dependencies.taskRepository.commentOnTask(
+            copiedIssueUrl,
+            `Meeting notes were recorded with a limited open-task search.\nSubject: ${message.subject}\nReason: ${note}${documentUrl === null ? '' : `\nDocument: ${documentUrl}`}`,
+          );
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+        }
     }
     const recorded = analysis.analysis.items.filter(
       (item) => item.relatedIssueUrl !== null,
@@ -1019,34 +1028,42 @@ export class ProcessInboundMessagesUseCase {
       const shouldClearNextAction =
         workflowState.nextActionDate !== null ||
         workflowState.nextActionHour !== null;
+      // Status and Next Action are separate steps. Each flag is set only after
+      // its own step succeeds, so a failed clear after a successful move still
+      // reports the move as applied.
+      let movedToAwaitingWorkspace = false;
+      let nextActionCleared = false;
       try {
         const updateIssueWorkflowState =
           this.dependencies.taskRepository.updateIssueWorkflowState?.bind(
             this.dependencies.taskRepository,
           );
-        if (shouldMoveToAwaitingWorkspace || shouldClearNextAction) {
+        if (shouldMoveToAwaitingWorkspace) {
           if (updateIssueWorkflowState === undefined)
             throw new Error('workflow state updater is not configured');
           await updateIssueWorkflowState(item.relatedIssueUrl, {
-            status: shouldMoveToAwaitingWorkspace ? 'Awaiting Workspace' : null,
-            clearNextAction: shouldClearNextAction,
+            status: 'Awaiting Workspace',
+            clearNextAction: false,
           });
+          movedToAwaitingWorkspace = true;
+        }
+        if (shouldClearNextAction) {
+          if (updateIssueWorkflowState === undefined)
+            throw new Error('workflow state updater is not configured');
+          await updateIssueWorkflowState(item.relatedIssueUrl, {
+            status: null,
+            clearNextAction: true,
+          });
+          nextActionCleared = true;
         }
       } catch (error) {
         await failure('record', errorReasonOf(error));
-        recordedItems.push({
-          issueUrl: item.relatedIssueUrl,
-          ...itemDetailsOf(item),
-          movedToAwaitingWorkspace: false,
-          nextActionCleared: false,
-        });
-        continue;
       }
       recordedItems.push({
         issueUrl: item.relatedIssueUrl,
         ...itemDetailsOf(item),
-        movedToAwaitingWorkspace: shouldMoveToAwaitingWorkspace,
-        nextActionCleared: shouldClearNextAction,
+        movedToAwaitingWorkspace,
+        nextActionCleared,
       });
     }
     if (recorded.length === 0 && unmatched.length === 0) return;
