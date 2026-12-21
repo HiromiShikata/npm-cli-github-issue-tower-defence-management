@@ -7878,6 +7878,89 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     });
+
+    it('routes a no-worker dispatch to Awaiting Workspace when only an earlier report requested owner confirmation', async () => {
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createMockComment({
+          author: 'test-user',
+          content:
+            'From: :robot: chore (model)\n\nNeeds the owner.\n\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+          createdAt: new Date('2026-09-25T08:00:00Z'),
+        }),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        dispatchStartedAt: new Date('2026-09-25T09:00:00Z'),
+        noWorkerAdmitted: true,
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Workspace' }),
+        'awaiting-workspace-id',
+      );
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Owner' }),
+        'awaiting-owner-id',
+      );
+    });
+
+    it('routes a worker-ran dispatch to Awaiting Owner when its report requests owner confirmation', async () => {
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createMockComment({
+          author: 'test-user',
+          content:
+            'From: :robot: chore (model)\n\nNeeds the owner.\n\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+          createdAt: new Date('2026-09-25T10:00:00Z'),
+        }),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        dispatchStartedAt: new Date('2026-09-25T09:00:00Z'),
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Owner' }),
+        'awaiting-owner-id',
+      );
+    });
+
+    it('routes a no-worker dispatch with no report or earlier owner request to Awaiting Workspace', async () => {
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        dispatchStartedAt: new Date('2026-09-25T09:00:00Z'),
+        noWorkerAdmitted: true,
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Workspace' }),
+        'awaiting-workspace-id',
+      );
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Owner' }),
+        'awaiting-owner-id',
+      );
+    });
   });
 
   describe('STORY_SET_WITH_EMPTY_BODY rejection', () => {
