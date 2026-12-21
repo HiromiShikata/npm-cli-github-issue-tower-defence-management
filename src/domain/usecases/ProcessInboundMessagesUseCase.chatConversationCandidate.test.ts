@@ -54,10 +54,16 @@ type Fakes = {
 const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
   const processed = new Set<string>();
   return {
-    triage: jest.fn(async () => ({
+    triage: jest.fn(async (input: { prompt: string }) => ({
       rawText: JSON.stringify({
         judgements: [
-          { messageId: 'm1', category: 'action', candidateIssueUrl: task.issueUrl },
+          {
+            messageId: 'm1',
+            category: 'action',
+            candidateIssueUrl: input.prompt.includes(task.issueUrl)
+              ? task.issueUrl
+              : 'new',
+          },
         ],
       }),
       inputTokens: 1,
@@ -124,7 +130,10 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
       task,
       'spaces/AAA/threads/T1',
     );
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
@@ -141,13 +150,18 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
       'spaces/AAA/threads/T1',
     );
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
   });
 
   it('keeps a tracker-key match from another conversation as a candidate', async () => {
     const fakes = fakesWith({
       search: jest.fn(async (_repository: string, searchText: string) =>
-        searchText === 'ABC-1' ? [task] : [],
+        searchText === 'ABC-1'
+          ? [{ ...task, title: 'ABC-1 Existing task' }]
+          : [],
       ),
       taskRecordsConversation: jest.fn(async () => false),
     });
@@ -155,7 +169,10 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
     await run(fakes, chatMessage('m1', { subject: '[ABC-1] status update' }));
 
     expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
@@ -175,7 +192,10 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
     );
 
     expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 });

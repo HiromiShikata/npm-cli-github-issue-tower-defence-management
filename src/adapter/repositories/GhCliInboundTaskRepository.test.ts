@@ -59,10 +59,10 @@ describe('GhCliInboundTaskRepository', () => {
     };
 
     await expect(
-      new GhCliInboundTaskRepository(runner, assigneeLogin).taskRecordsConversation(
-        candidate,
-        'spaces/AAA/threads/T1',
-      ),
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AAA/threads/T1'),
     ).resolves.toBe(true);
     expect(runCommand).not.toHaveBeenCalled();
   });
@@ -136,10 +136,10 @@ describe('GhCliInboundTaskRepository', () => {
     };
 
     await expect(
-      new GhCliInboundTaskRepository(runner, assigneeLogin).taskRecordsConversation(
-        candidate,
-        '  \n',
-      ),
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, '  \n'),
     ).resolves.toBe(false);
     expect(runCommand).not.toHaveBeenCalled();
   });

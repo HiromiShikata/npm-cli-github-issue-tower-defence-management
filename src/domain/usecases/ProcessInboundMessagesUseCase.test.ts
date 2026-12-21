@@ -98,6 +98,8 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
     searchOpenTasksMentioningSentMessages: fakes.sentMessageSearch,
+    // Chat sender matches in this suite are treated as recorded in the same conversation.
+    taskRecordsConversation: async () => true,
     findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
