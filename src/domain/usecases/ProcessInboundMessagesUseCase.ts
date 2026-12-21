@@ -439,8 +439,7 @@ export class ProcessInboundMessagesUseCase {
             invitationRange,
             events,
           });
-          const conflict = conflicts[0];
-          if (conflict === undefined) {
+          if (conflicts.length === 0) {
             await state.markProcessed([messageKey]);
             outcomes.push({
               messageKey,
@@ -449,7 +448,12 @@ export class ProcessInboundMessagesUseCase {
             continue;
           }
           const title = invitationTitleOf(message.subject);
-          const conflictBody = `Calendar conflict: ${conflict.title} (${conflict.startIso} - ${conflict.endIso})`;
+          const conflictBody = conflicts
+            .map(
+              (conflict) =>
+                `Calendar conflict: ${conflict.title} (${conflict.startIso} - ${conflict.endIso})`,
+            )
+            .join('\n');
           const openTasks =
             await this.dependencies.taskRepository.searchOpenTasksMentioning(
               input.project.taskRepository,

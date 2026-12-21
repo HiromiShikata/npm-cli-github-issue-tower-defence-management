@@ -56,8 +56,40 @@ const standardCalendarReplyLines = [
   /^Join with Google Meet/,
   /^Learn more/,
 ];
+const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
+const japaneseBookingPageBookerDetailsPrefix = '予約者:';
+const japaneseBookingPageAssigneePrefix = '海野制作株式会社の担当';
 
 export const responderCommentOf = (body: string): string | null => {
+  const bodyLines = body.split(/\r?\n/);
+  const answerPromptIndex = bodyLines.findIndex((line) =>
+    line.includes(japaneseBookingPageAnswerPrompt),
+  );
+  if (answerPromptIndex >= 0) {
+    const answerLines: string[] = [];
+    for (const line of bodyLines.slice(answerPromptIndex + 1)) {
+      const trimmedLine = line.trim();
+      if (
+        trimmedLine.startsWith(japaneseBookingPageAssigneePrefix) ||
+        standardCalendarReplyLines.some((pattern) => pattern.test(trimmedLine))
+      )
+        break;
+      if (
+        trimmedLine.length > 0 &&
+        !trimmedLine.includes('http://') &&
+        !trimmedLine.includes('https://')
+      )
+        answerLines.push(trimmedLine);
+    }
+    const answer = answerLines.join('\n').trim();
+    return answer.length > 0 ? answer : null;
+  }
+  if (
+    bodyLines.some((line) =>
+      line.trim().startsWith(japaneseBookingPageBookerDetailsPrefix),
+    )
+  )
+    return null;
   const commentLines = body.split(/\r?\n/).filter((line) => {
     const trimmedLine = line.trim();
     return (
