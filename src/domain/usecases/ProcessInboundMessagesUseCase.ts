@@ -33,6 +33,16 @@ import {
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
+  buildMeetingNotesPrompt,
+  isMeetingNotesInboundMessage,
+  meetingNotesDocumentUrlOf,
+  meetingNotesFailureCommentBodyOf,
+  meetingNotesProposalTaskBodyOf,
+  meetingNotesProposalTaskTitleOf,
+  meetingNotesRecordCommentBodyOf,
+  parseMeetingNotesOutput,
+} from '../services/inboundMessage/inboundMeetingNotes';
+import {
   candidateSearchTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
@@ -46,6 +56,7 @@ import type { SentMessage } from '../services/inboundMessage/inboundSentMessageO
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
+import type { InboundMeetingNotesDocumentRepository } from './adapter-interfaces/InboundMeetingNotesDocumentRepository';
 import {
   InboundChatSpaceLookupError,
   type InboundChatSpaceRepository,
@@ -111,6 +122,7 @@ export type ProcessInboundMessagesDependencies = {
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
+  meetingNotesDocumentRepository?: InboundMeetingNotesDocumentRepository;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -725,6 +737,15 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
+        await this.processMeetingNotes(
+          input,
+          aiItems.find(
+            (candidate) => candidate.message.messageId === message.messageId,
+          )?.candidates ?? [],
+          message,
+          commentedIssueUrls,
+          triageUsages,
+        );
         await state.markProcessed([messageKey]);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
@@ -742,6 +763,125 @@ export class ProcessInboundMessagesUseCase {
           reason: errorReasonOf(error),
         });
       }
+    }
+  }
+
+  private async processMeetingNotes(
+    input: {
+      project: InboundIngestProjectConfig;
+      triageModel: string;
+    },
+    candidates: readonly CandidateTask[],
+    message: InboundMessage,
+    commentedIssueUrls: ReadonlySet<string>,
+    triageUsages: InboundTriageUsage[],
+  ): Promise<void> {
+    if (!isMeetingNotesInboundMessage(message)) return;
+    const failure = async (
+      stage: Parameters<typeof meetingNotesFailureCommentBodyOf>[0]['stage'],
+      reason: string,
+    ): Promise<void> => {
+      const body = meetingNotesFailureCommentBodyOf({
+        subject: message.subject,
+        stage,
+        reason,
+      });
+      for (const issueUrl of commentedIssueUrls) {
+        try {
+          await this.dependencies.taskRepository.commentOnTask(issueUrl, body);
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+        }
+      }
+    };
+    const documentUrl = meetingNotesDocumentUrlOf(message.body);
+    if (documentUrl === null) {
+      await failure('document', 'no document link in the notification');
+      return;
+    }
+    const reader = this.dependencies.meetingNotesDocumentRepository;
+    const command = input.project.meetingNotesDocumentReaderCommand;
+    if (reader === undefined || command === undefined) {
+      await failure(
+        'document',
+        'document reader is not configured for this inbox',
+      );
+      return;
+    }
+    let documentText: string;
+    try {
+      documentText = await reader.readDocumentText({ command, documentUrl });
+    } catch (error) {
+      await failure('document', errorReasonOf(error));
+      return;
+    }
+    let analysis: ReturnType<typeof parseMeetingNotesOutput>;
+    try {
+      const run = await this.dependencies.triageRepository.runTriage({
+        model: input.triageModel,
+        prompt: buildMeetingNotesPrompt({
+          subject: message.subject,
+          documentText,
+          candidates,
+        }),
+      });
+      triageUsages.push({
+        inputTokens: run.inputTokens,
+        outputTokens: run.outputTokens,
+      });
+      analysis = parseMeetingNotesOutput(
+        run.rawText,
+        new Set(candidates.map((candidate) => candidate.issueUrl)),
+      );
+    } catch (error) {
+      await failure('analysis', errorReasonOf(error));
+      return;
+    }
+    if (analysis.kind === 'failed') {
+      await failure('analysis', analysis.reason);
+      return;
+    }
+    const recorded = analysis.analysis.items.filter(
+      (item) => item.relatedIssueUrl !== null,
+    );
+    const unmatched = analysis.analysis.items
+      .filter((item) => item.relatedIssueUrl === null)
+      .map((item) => item.text);
+    try {
+      for (const item of recorded) {
+        if (item.relatedIssueUrl === null) continue;
+        await this.dependencies.taskRepository.commentOnTask(
+          item.relatedIssueUrl,
+          meetingNotesRecordCommentBodyOf({
+            subject: message.subject,
+            documentUrl,
+            text: item.text,
+          }),
+        );
+      }
+    } catch (error) {
+      await failure('record', errorReasonOf(error));
+      return;
+    }
+    if (recorded.length === 0 && unmatched.length === 0) return;
+    try {
+      await this.dependencies.taskRepository.createTask({
+        taskRepository: input.project.taskRepository,
+        title: meetingNotesProposalTaskTitleOf(message.subject),
+        body: meetingNotesProposalTaskBodyOf({
+          documentUrl,
+          summary: analysis.analysis.summary,
+          recorded: recorded.flatMap((item) =>
+            item.relatedIssueUrl === null
+              ? []
+              : [{ issueUrl: item.relatedIssueUrl, text: item.text }],
+          ),
+          candidates: unmatched,
+        }),
+        labelNames: input.project.newTaskLabelNames,
+      });
+    } catch (error) {
+      await failure('proposal', errorReasonOf(error));
     }
   }
 

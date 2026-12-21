@@ -22,6 +22,7 @@ import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
+import { CommandInboundMeetingNotesDocumentRepository } from '../../repositories/CommandInboundMeetingNotesDocumentRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 
 export type IngestInboundMessagesOptions = {
@@ -137,6 +138,8 @@ export const ingestInboundMessages = async (
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
+    meetingNotesDocumentRepository:
+      new CommandInboundMeetingNotesDocumentRepository(commandRunner),
   });
   let reservationState =
     stateRepository?.load().recentNewTaskCreatedAtIso ?? [];

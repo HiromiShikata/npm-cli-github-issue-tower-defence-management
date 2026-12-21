@@ -1079,6 +1079,7 @@ inboundMessageIngest:
       criteriaFilePath: /etc/example/inbound-criteria.md # read at run time
       skipLabelIds: [Label_2] # messages carrying these labels are never triaged
       newTaskLabelNames: [inbound-message] # labels applied to tasks created from messages
+      # meetingNotesDocumentReaderCommand: [meeting-notes-reader] # optional command for reading linked Notes: documents
       # newTaskLabelRules: [{titleIncludesAny: [example phrase], labelNames: [example-label]}]
 ```
 

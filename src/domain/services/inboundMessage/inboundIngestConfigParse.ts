@@ -86,6 +86,17 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
       `${path}.maxNewTasksPer10Minutes must be a positive safe integer`,
     );
   }
+  const meetingNotesDocumentReaderCommand =
+    raw.meetingNotesDocumentReaderCommand === undefined
+      ? undefined
+      : stringArray(raw, 'meetingNotesDocumentReaderCommand', path);
+  if (
+    meetingNotesDocumentReaderCommand !== undefined &&
+    meetingNotesDocumentReaderCommand.length === 0
+  )
+    throw new Error(
+      `${path}.meetingNotesDocumentReaderCommand must be a non-empty array of non-empty strings`,
+    );
   return {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
@@ -94,6 +105,9 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     newTaskLabelNames: stringArray(raw, 'newTaskLabelNames', path),
     newTaskLabelRules: newTaskLabelRulesOf(raw, path),
     maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
+    ...(meetingNotesDocumentReaderCommand === undefined
+      ? {}
+      : { meetingNotesDocumentReaderCommand }),
   };
 };
 
