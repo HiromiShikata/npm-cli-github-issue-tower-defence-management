@@ -169,8 +169,8 @@ export const overlappingEventsOf = (input: {
 }): OwnerCalendarEvent[] =>
   input.events.filter(
     (event) =>
-      !event.title.startsWith('[HOLD]') &&
       event.title !== input.invitationTitle &&
+      event.title !== `[HOLD] ${input.invitationTitle}` &&
       Date.parse(event.startIso) < Date.parse(input.invitationRange.endIso) &&
       Date.parse(event.endIso) > Date.parse(input.invitationRange.startIso),
   );

@@ -38,8 +38,16 @@ export class GoogleCalendarOwnerCalendarRepository implements OwnerCalendarRepos
         ...(pageToken === undefined ? {} : { pageToken }),
       });
       for (const event of response.items ?? []) {
-        const startIso = event.start?.dateTime ?? undefined;
-        const endIso = event.end?.dateTime ?? undefined;
+        const startIso =
+          event.start?.dateTime ??
+          (event.start?.date === undefined
+            ? undefined
+            : new Date(`${event.start.date}T00:00:00+09:00`).toISOString());
+        const endIso =
+          event.end?.dateTime ??
+          (event.end?.date === undefined
+            ? undefined
+            : new Date(`${event.end.date}T00:00:00+09:00`).toISOString());
         if (startIso === undefined || endIso === undefined) continue;
         events.push({
           title: event.summary ?? '',
