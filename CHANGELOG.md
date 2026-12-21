@@ -1,3 +1,9 @@
+## [2.271.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.6...v2.271.7) (2026-12-21)
+
+### Bug Fixes
+
+* **notify-finished:** do not route a no-worker dispatch to Awaiting Owner from an older report ([#4173](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4173)) ([8c5813a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8c5813a2c5799675bd2badc28a4c92b837be002e))
+
 ## [2.271.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.5...v2.271.6) (2026-12-21)
 
 ### Bug Fixes
