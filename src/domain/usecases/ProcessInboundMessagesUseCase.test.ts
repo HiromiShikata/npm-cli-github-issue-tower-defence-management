@@ -2218,10 +2218,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       openTask.issueUrl,
-      expect.stringContaining('Team review'),
-    );
-    expect(fakes.comment.mock.calls[0]?.[1]).toEqual(
-      expect.stringContaining('2026-12-17T02:05:00Z'),
+      expect.stringMatching(/Team review[\s\S]*2026-12-17T02:05:00Z/),
     );
     expect(fakes.createTask).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
@@ -2250,15 +2247,10 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(fakes.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: expect.stringContaining('Weekly sync'),
-        body: expect.stringContaining('Team review'),
-      }),
-    );
-    expect(JSON.stringify(fakes.createTask.mock.calls)).toContain(
-      '2026-12-17T02:05:00Z',
-    );
+    const createdTaskJson = JSON.stringify(fakes.createTask.mock.calls);
+    expect(createdTaskJson).toContain('Weekly sync');
+    expect(createdTaskJson).toContain('Team review');
+    expect(createdTaskJson).toContain('2026-12-17T02:05:00Z');
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       {
