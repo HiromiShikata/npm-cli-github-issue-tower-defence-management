@@ -28,7 +28,12 @@ describe('GmailInboundApi', () => {
               messagesAdded: [
                 { message: { id: 'm2' } },
                 { message: { id: 'm3' } },
+                { message: { id: 'm3' } },
               ],
+              labelsAdded: [
+                { message: { id: 'm5' }, labelIds: ['INBOX'] },
+              ],
+              labelsRemoved: [{ message: { id: 'm6' }, labelIds: ['SPAM'] }],
             },
           ],
         },
@@ -36,7 +41,20 @@ describe('GmailInboundApi', () => {
       .mockResolvedValueOnce({
         data: {
           historyId: 'h3',
-          history: [{ messages: [{ id: 'm3' }, { id: 'm4' }] }],
+          history: [
+            {
+              messages: [
+                { id: 'm3' },
+                { id: 'm4' },
+                { id: 'm5' },
+                { id: 'm6' },
+              ],
+              labelsAdded: [
+                { message: { id: 'm5' }, labelIds: ['INBOX'] },
+              ],
+              labelsRemoved: [{ message: { id: 'm6' }, labelIds: ['SPAM'] }],
+            },
+          ],
         },
       });
     const client = {
@@ -55,6 +73,7 @@ describe('GmailInboundApi', () => {
       kind: 'ok',
       historyId: 'h3',
       messageIds: ['m2', 'm3'],
+      otherMessageIds: ['m1', 'm4'],
     });
     expect(historyList).toHaveBeenNthCalledWith(1, {
       userId: 'me',
@@ -108,6 +127,7 @@ describe('GmailInboundApi', () => {
       kind: 'ok',
       historyId: 'h2',
       messageIds: [],
+      otherMessageIds: ['m9', 'm10'],
     });
   });
 
@@ -147,6 +167,7 @@ describe('GmailInboundApi', () => {
       kind: 'ok',
       historyId: 'h2',
       messageIds: ['new1'],
+      otherMessageIds: ['old1'],
     });
   });
 
@@ -173,6 +194,7 @@ describe('GmailInboundApi', () => {
       kind: 'ok',
       historyId: 'h2',
       messageIds: ['m1'],
+      otherMessageIds: [],
     });
     client.users.history.list.mockRejectedValueOnce({
       response: { status: 404 },

@@ -180,11 +180,14 @@ const delivery = (data: unknown): InboundPushDelivery => ({
   dataBase64: Buffer.from(JSON.stringify(data)).toString('base64'),
 });
 
-const gmailResource = (): GmailMessageResource => ({
+const gmailResource = (
+  overrides: Partial<GmailMessageResource> = {},
+): GmailMessageResource => ({
   id: 'm1',
   threadId: 't1',
   internalDate: String(Date.UTC(2026, 11, 13)),
   labelIds: [],
+  ...overrides,
   payload: {
     headers: [
       { name: 'From', value: 'sender@example.com' },
@@ -192,6 +195,7 @@ const gmailResource = (): GmailMessageResource => ({
     ],
     mimeType: 'text/plain',
     body: { data: Buffer.from('body').toString('base64url') },
+    ...overrides.payload,
   },
 });
 
@@ -321,7 +325,12 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     gmailApi: {
       listHistoryMessageIds: jest
         .fn()
-        .mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: ['m1'] }),
+        .mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1'],
+          otherMessageIds: [],
+        }),
       listMessageIdsSince: jest.fn().mockResolvedValue([]),
       currentHistoryId: jest.fn().mockResolvedValue('h1'),
       getMessage: jest.fn().mockResolvedValue({}),
@@ -367,6 +376,230 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
 };
 
 describe('ServeInboundMessagesUseCase history and concurrency', () => {
+  it('does not process an old message found only in other history records', async () => {
+    const { deps, processMessages, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-old',
+          messageIds: [],
+          otherMessageIds: ['old-only'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'old-only',
+            internalDate: String(Date.parse('2026-12-17T00:00:00Z')),
+          }),
+        ),
+      },
+    });
+    state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
+    state.state.gmailListFloorIso = '2026-12-12T23:59:00Z';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h-old' }),
+    ]);
+
+    expect(processMessages.execute).not.toHaveBeenCalled();
+  });
+
+  it('processes a newly arrived message found only in other history records once', async () => {
+    const { deps, processMessages, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-new',
+          messageIds: [],
+          otherMessageIds: ['new-only'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'new-only',
+            internalDate: String(Date.parse('2026-12-21T04:18:20Z')),
+          }),
+        ),
+      },
+    });
+    state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
+    state.state.gmailListFloorIso = '2026-12-21T04:00:00Z';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h-new' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [message({ messageId: 'new-only' })] }),
+    );
+  });
+
+  it('processes an inbox-moved message without the other-history time gate', async () => {
+    const { deps, processMessages, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-inbox',
+          messageIds: ['inbox-moved'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'inbox-moved',
+            internalDate: String(Date.parse('2026-12-17T00:00:00Z')),
+          }),
+        ),
+      },
+    });
+    state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
+    state.state.gmailListFloorIso = '2026-12-12T23:59:00Z';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h-inbox' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: 'at the threshold',
+      internalDate: '2026-12-21T04:18:20.000Z',
+      expectedCalls: 1,
+    },
+    {
+      name: 'one millisecond before the threshold',
+      internalDate: '2026-12-21T04:18:19.999Z',
+      expectedCalls: 0,
+    },
+  ])(
+    'uses an inclusive one-hour threshold for other history records $name',
+    async ({ internalDate, expectedCalls }) => {
+      const { deps, processMessages, state } = dependencies({
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          listHistoryMessageIds: jest.fn().mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h-boundary',
+            messageIds: [],
+            otherMessageIds: ['boundary-message'],
+          }),
+          getMessage: jest.fn().mockResolvedValue(
+            gmailResource({
+              id: 'boundary-message',
+              internalDate: String(Date.parse(internalDate)),
+            }),
+          ),
+        },
+      });
+      state.state.gmailMessagesListedAtIso = '2026-12-21T05:18:20Z';
+      state.state.gmailListFloorIso = '2026-12-21T00:00:00Z';
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h-boundary' }),
+      ]);
+
+      expect(processMessages.execute).toHaveBeenCalledTimes(expectedCalls);
+    },
+  );
+
+  it.each([
+    {
+      name: 'sent before the list floor',
+      internalDate: '2026-12-21T05:30:00.000Z',
+      listFloorIso: '2026-12-21T06:00:00Z',
+      expectedCalls: 0,
+    },
+    {
+      name: 'sent at the list floor',
+      internalDate: '2026-12-21T06:00:00.000Z',
+      listFloorIso: '2026-12-21T06:00:00Z',
+      expectedCalls: 1,
+    },
+  ])(
+    'keeps the list floor gate for other history records $name',
+    async ({ internalDate, listFloorIso, expectedCalls }) => {
+      const { deps, processMessages, state } = dependencies({
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          listHistoryMessageIds: jest.fn().mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h-floor',
+            messageIds: [],
+            otherMessageIds: ['floor-message'],
+          }),
+          getMessage: jest.fn().mockResolvedValue(
+            gmailResource({
+              id: 'floor-message',
+              internalDate: String(Date.parse(internalDate)),
+            }),
+          ),
+        },
+      });
+      state.state.gmailMessagesListedAtIso = '2026-12-21T05:00:00Z';
+      state.state.gmailListFloorIso = listFloorIso;
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h-floor' }),
+      ]);
+
+      expect(processMessages.execute).toHaveBeenCalledTimes(expectedCalls);
+    },
+  );
+
+  it.each([
+    {
+      name: 'uses serviceStartedAtIso when gmailMessagesListedAtIso is absent',
+      gmailMessagesListedAtIso: undefined,
+      internalDate: '2026-12-21T03:30:00.000Z',
+      expectedCalls: 1,
+    },
+    {
+      name: 'uses gmailMessagesListedAtIso when it is present',
+      gmailMessagesListedAtIso: '2026-12-21T05:00:00Z',
+      internalDate: '2026-12-21T03:30:00.000Z',
+      expectedCalls: 0,
+    },
+  ])(
+    '$name for the other-history threshold',
+    async ({ gmailMessagesListedAtIso, internalDate, expectedCalls }) => {
+      const { deps, processMessages, state } = dependencies({
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          listHistoryMessageIds: jest.fn().mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h-source',
+            messageIds: [],
+            otherMessageIds: ['source-message'],
+          }),
+          getMessage: jest.fn().mockResolvedValue(
+            gmailResource({
+              id: 'source-message',
+              internalDate: String(Date.parse(internalDate)),
+            }),
+          ),
+        },
+      });
+      state.state.serviceStartedAtIso = '2026-12-21T04:00:00Z';
+      state.state.gmailMessagesListedAtIso = gmailMessagesListedAtIso ?? null;
+      state.state.gmailListFloorIso = '2026-12-21T00:00:00Z';
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h-source' }),
+      ]);
+
+      expect(processMessages.execute).toHaveBeenCalledTimes(expectedCalls);
+    },
+  );
+
   it('processes fetched Gmail messages when only an old notification is pending', async () => {
     const { deps, state, processMessages } = dependencies({
       gmailApi: {
@@ -376,6 +609,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
           kind: 'ok',
           historyId: '101',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
       },
@@ -460,6 +694,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['dmarc-1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(
           dmarcMessage('dmarc-1', {
@@ -525,6 +760,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: ['dmarc-top-level-pass'],
+          otherMessageIds: [],
           }),
           getMessage: jest
             .fn()
@@ -597,6 +833,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: [message.id],
+          otherMessageIds: [],
           }),
           getMessage: jest.fn().mockResolvedValue(message),
           getAttachment: jest.fn().mockResolvedValue(Buffer.from('unused')),
@@ -625,6 +862,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['dmarc-2'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(
           dmarcMessage('dmarc-2', {
@@ -676,6 +914,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: [message.id],
+          otherMessageIds: [],
           }),
           getMessage: jest.fn().mockResolvedValue(message),
           getAttachment: jest.fn().mockResolvedValue(attachmentResult),
@@ -706,6 +945,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['dmarc-off'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(
           dmarcMessage('dmarc-off', {
@@ -768,6 +1008,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockImplementation(async (id: string) =>
           id === 'm1'
@@ -810,6 +1051,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockImplementation(async () =>
           consumedCodeMessage('m1', {
@@ -844,6 +1086,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(consumedCodeMessage('m1')),
       },
@@ -869,6 +1112,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(consumedCodeMessage('m1')),
       },
@@ -902,6 +1146,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage,
       },
@@ -943,6 +1188,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
         }),
         getMessage,
       },
@@ -988,6 +1234,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(consumedCodeMessage('m1')),
       },
@@ -1027,6 +1274,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(consumedCodeMessage('m1')),
       },
@@ -1066,6 +1314,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(consumedCodeMessage('m1')),
       },
@@ -1100,6 +1349,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockImplementation(async (id: string) => {
           getMessageCall += 1;
@@ -1168,16 +1418,19 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: ['m1'],
+          otherMessageIds: [],
           })
           .mockResolvedValueOnce({
             kind: 'ok',
             historyId: 'h2',
             messageIds: ['m2'],
+          otherMessageIds: [],
           })
           .mockResolvedValueOnce({
             kind: 'ok',
             historyId: 'h3',
             messageIds: [],
+          otherMessageIds: [],
           }),
         getMessage: jest
           .fn()
@@ -1255,6 +1508,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h2',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
         getMessage: jest.fn().mockResolvedValue(consumedCodeMessage('m1')),
       },
@@ -1338,6 +1592,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1'],
+          otherMessageIds: [],
         }),
       },
     });
@@ -1361,6 +1616,7 @@ describe('ServeInboundMessagesUseCase', () => {
           kind: 'ok',
           historyId: 'h1',
           messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
         }),
         getMessage: jest
           .fn()
@@ -1936,11 +2192,13 @@ describe('ServeInboundMessagesUseCase', () => {
         kind: 'ok',
         historyId: 'h1',
         messageIds: ['m1'],
+          otherMessageIds: [],
       })
       .mockResolvedValueOnce({
         kind: 'ok',
         historyId: 'h2',
         messageIds: [],
+          otherMessageIds: [],
       });
     const { deps, processMessages } = dependencies({
       recordIngestResult,
@@ -2072,11 +2330,13 @@ describe('ServeInboundMessagesUseCase', () => {
         kind: 'ok',
         historyId: 'h1',
         messageIds: ['m1'],
+          otherMessageIds: [],
       })
       .mockResolvedValueOnce({
         kind: 'ok',
         historyId: 'h2',
         messageIds: ['m1'],
+          otherMessageIds: [],
       });
     const { deps, acked } = dependencies({
       processMessages,
@@ -2870,6 +3130,7 @@ describe('ServeInboundMessagesUseCase', () => {
         listHistoryMessageIds: jest.fn().mockResolvedValue({
           kind: 'history',
           messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
           historyId: '200',
         }),
         getMessage: jest.fn().mockImplementation(async (id: string) => ({
@@ -3110,6 +3371,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: `h${messageNumber}`,
             messageIds: [`m${messageNumber}`],
+          otherMessageIds: [],
           };
         }),
         getMessage: jest.fn().mockImplementation(async (id: string) => ({
