@@ -35,59 +35,32 @@ const message = (subject: string): InboundMessage => ({
 
 describe('inbound meeting notes service', () => {
   it.each([
-    {
-      subject: 'Notes: weekly meeting',
-      body: 'body',
-      senders: [],
-      expected: true,
-    },
-    {
-      subject: '  Notes: weekly meeting',
-      body: 'body',
-      senders: [],
-      expected: true,
-    },
-    {
-      subject: 'Meeting notes',
-      body: 'body',
-      senders: [],
-      expected: false,
-    },
+    { subject: 'Notes: weekly meeting', body: 'body', expected: true },
+    { subject: '  Notes: weekly meeting', body: 'body', expected: true },
+    { subject: 'Meeting notes', body: 'body', expected: false },
     {
       subject: 'Transcript: HR weekly',
       body: `Read ${documentUrl}`,
-      senders: ['SENDER@example.com'],
       expected: true,
     },
-    {
-      subject: '議事録 HR定例',
-      body: `Read ${documentUrl}`,
-      senders: ['sender@example.com'],
-      expected: true,
-    },
+    { subject: '議事録 HR定例', body: `Read ${documentUrl}`, expected: true },
     {
       subject: 'Minutes of the sales review',
       body: `Read ${documentUrl}`,
-      senders: ['other@example.com'],
-      expected: false,
+      expected: true,
     },
     {
       subject: 'Transcript: HR weekly',
       body: 'No document link here',
-      senders: ['sender@example.com'],
       expected: false,
     },
-    {
-      subject: 'Weekly status',
-      body: `Read ${documentUrl}`,
-      senders: ['sender@example.com'],
-      expected: false,
-    },
+    { subject: 'Weekly status', body: `Read ${documentUrl}`, expected: false },
   ])(
-    'identifies meeting notes subjects: $subject from $senders',
-    ({ subject, body, senders, expected }) => {
-      const inbound = { ...message(subject), body };
-      expect(isMeetingNotesInboundMessage(inbound, senders)).toBe(expected);
+    'identifies meeting notes messages: $subject',
+    ({ subject, body, expected }) => {
+      expect(isMeetingNotesInboundMessage({ ...message(subject), body })).toBe(
+        expected,
+      );
     },
   );
 

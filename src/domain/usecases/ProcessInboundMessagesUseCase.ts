@@ -708,10 +708,7 @@ export class ProcessInboundMessagesUseCase {
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
-          isMeetingNotesInboundMessage(
-            message,
-            input.project.meetingNotesSenderAddresses ?? [],
-          ),
+          isMeetingNotesInboundMessage(message),
         );
         if (body.outcome === 'rateLimited') {
           outcomes.push({ messageKey, ...body });
@@ -793,17 +790,25 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     copiedIssueUrl: string | null,
   ): Promise<void> {
-    if (
-      !isMeetingNotesInboundMessage(
-        message,
-        input.project.meetingNotesSenderAddresses ?? [],
-      )
-    )
-      return;
+    if (!isMeetingNotesInboundMessage(message)) return;
+    let copyPosted = false;
+    const postCopyOnce = async (): Promise<void> => {
+      if (copiedIssueUrl === null || copyPosted) return;
+      copyPosted = true;
+      await this.dependencies.taskRepository.commentOnTask(
+        copiedIssueUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+    };
     const failure = async (
       stage: Parameters<typeof meetingNotesFailureCommentBodyOf>[0]['stage'],
       reason: string,
     ): Promise<void> => {
+      try {
+        await postCopyOnce();
+      } catch (error) {
+        this.dependencies.errorSink?.(error);
+      }
       const body = meetingNotesFailureCommentBodyOf({
         subject: message.subject,
         stage,
@@ -943,11 +948,7 @@ export class ProcessInboundMessagesUseCase {
         }
       }
     }
-    if (copiedIssueUrl !== null)
-      await this.dependencies.taskRepository.commentOnTask(
-        copiedIssueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+    await postCopyOnce();
     const recorded = analysis.analysis.items.filter(
       (item) => item.relatedIssueUrl !== null,
     );

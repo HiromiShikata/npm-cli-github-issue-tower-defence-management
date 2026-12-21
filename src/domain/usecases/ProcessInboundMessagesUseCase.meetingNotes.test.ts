@@ -7,6 +7,7 @@ import type { InboundProcessedStateRepository } from './adapter-interfaces/Inbou
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundMeetingNotesDocumentRepository } from './adapter-interfaces/InboundMeetingNotesDocumentRepository';
+import { inboundTaskCommentBodyOf } from '../services/inboundMessage/inboundTaskComment';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 
@@ -277,6 +278,10 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
 
     expect(fakes.comment).toHaveBeenCalledWith(
       firstUrl,
+      inboundTaskCommentBodyOf(message('Notes: weekly meeting')),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
       expect.stringContaining('Reason: reader failed'),
     );
   });
@@ -309,6 +314,23 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       expect.stringContaining('Reason: no document link in the notification'),
     );
     expect(fakes.reader).not.toHaveBeenCalled();
+  });
+
+  it('records a sender failure on the copied task for a transcript notification from another sender', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl)]);
+
+    await run(
+      fakes,
+      message('Transcript: HR weekly', documentUrl, 'other@example.com'),
+    );
+
+    expect(fakes.reader).not.toHaveBeenCalled();
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining(
+        'notes sender is not in meetingNotesSenderAddresses',
+      ),
+    );
   });
 
   it('reads a transcript notification from an allowlisted sender as meeting notes', async () => {

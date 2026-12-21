@@ -745,6 +745,26 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     }
   }
 
+  private async isOnProjectBoard(issueUrl: string): Promise<boolean> {
+    const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+    const [owner, repo] = repository.split('/');
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      'graphql',
+      '-f',
+      `query=${ISSUE_WORKFLOW_QUERY}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `number=${number}`,
+    ]);
+    if (result.exitCode !== 0)
+      throw new Error(failureMessageOf('gh project membership lookup', result));
+    return workflowItemsOf(result.stdout).length > 0;
+  }
+
   async readIssueWorkflowState(
     issueUrl: string,
   ): Promise<InboundIssueWorkflowState> {
@@ -897,7 +917,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             title: item.title,
           });
     }
-    return [...tasks.values()];
+    const boardTasks: CandidateTask[] = [];
+    for (const task of tasks.values())
+      if (await this.isOnProjectBoard(task.issueUrl)) boardTasks.push(task);
+    return boardTasks;
   }
 
   async createTask(input: {

@@ -314,25 +314,49 @@ describe('GhCliInboundTaskRepository', () => {
     );
   });
 
-  it('searches each keyword among open issues and de-duplicates issue URLs', async () => {
-    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
-      stdout: args.join(' ').includes('first keyword')
-        ? JSON.stringify({
-            total_count: 2,
-            items: [
-              { html_url: 'https://github.com/o/r/issues/7', title: 'Shared' },
-              { html_url: 'https://github.com/o/r/issues/8', title: 'Second' },
-            ],
-          })
-        : JSON.stringify({
-            total_count: 1,
-            items: [
-              { html_url: 'https://github.com/o/r/issues/7', title: 'Shared' },
-            ],
-          }),
-      stderr: '',
-      exitCode: 0,
-    }));
+  it('searches each keyword among open issues and keeps only issues on a project board', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      const joined = args.join(' ');
+      if (joined.includes('graphql'))
+        return joined.includes('number=7')
+          ? workflowLookupResponse([])
+          : {
+              stdout: JSON.stringify({
+                data: {
+                  repository: { issue: { projectItems: { nodes: [] } } },
+                },
+              }),
+              stderr: '',
+              exitCode: 0,
+            };
+      return {
+        stdout: joined.includes('first keyword')
+          ? JSON.stringify({
+              total_count: 2,
+              items: [
+                {
+                  html_url: 'https://github.com/o/r/issues/7',
+                  title: 'Shared',
+                },
+                {
+                  html_url: 'https://github.com/o/r/issues/8',
+                  title: 'Second',
+                },
+              ],
+            })
+          : JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url: 'https://github.com/o/r/issues/7',
+                  title: 'Shared',
+                },
+              ],
+            }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
 
     const repository = new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -345,7 +369,6 @@ describe('GhCliInboundTaskRepository', () => {
       ]),
     ).resolves.toEqual([
       { issueUrl: 'https://github.com/o/r/issues/7', title: 'Shared' },
-      { issueUrl: 'https://github.com/o/r/issues/8', title: 'Second' },
     ]);
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
       args.includes('search/issues'),

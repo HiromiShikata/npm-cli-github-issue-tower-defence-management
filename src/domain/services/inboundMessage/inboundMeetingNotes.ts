@@ -15,16 +15,11 @@ export const meetingNotesDocumentUrlOf = (body: string): string | null =>
 
 export const isMeetingNotesInboundMessage = (
   message: InboundMessage,
-  meetingNotesSenderAddresses: readonly string[],
 ): boolean => {
-  const subject = message.subject.trim();
-  if (subject.startsWith(MEETING_NOTES_SUBJECT_PREFIX)) return true;
-  const senderAddress = message.senderAddress.toLowerCase();
+  if (message.subject.trim().startsWith(MEETING_NOTES_SUBJECT_PREFIX))
+    return true;
   return (
-    MINUTES_OR_TRANSCRIPT_SUBJECT_PATTERN.test(subject) &&
-    meetingNotesSenderAddresses.some(
-      (configuredAddress) => configuredAddress.toLowerCase() === senderAddress,
-    ) &&
+    MINUTES_OR_TRANSCRIPT_SUBJECT_PATTERN.test(message.subject) &&
     meetingNotesDocumentUrlOf(message.body) !== null
   );
 };
