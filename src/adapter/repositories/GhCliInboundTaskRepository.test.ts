@@ -1113,6 +1113,37 @@ describe('GhCliInboundTaskRepository', () => {
     }
   });
 
+  it('does not link a sent-message id that appears only in a later edit diff when the creation-time body is unknown', async () => {
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const result = await runSentMessageSearch({
+        graphqlResponse: editsGraphqlResponse(
+          2,
+          finalEditPage([
+            {
+              createdAt: '2026-12-20T00:10:00Z',
+              diff: null,
+            },
+            {
+              createdAt: '2026-12-20T00:15:00Z',
+              diff: `Later edit contains ${idInBody}`,
+            },
+          ]),
+        ),
+        currentBody: idAbsentFromBody,
+        comments: [],
+      });
+      expect(result.tasks).toEqual([]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('https://github.com/example/tasks/issues/110'),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('reports an issue when a comment mentions the sent-message id despite an unknown creation-time body', async () => {
     const result = await runSentMessageSearch({
       graphqlResponse: editsGraphqlResponse(
