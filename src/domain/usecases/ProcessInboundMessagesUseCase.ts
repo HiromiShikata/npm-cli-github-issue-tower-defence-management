@@ -432,7 +432,10 @@ export class ProcessInboundMessagesUseCase {
               terms.conversationId,
             ),
           );
-    const sentRecordTasks = await this.sentRecordTasksOf(message, project);
+    const sentRecordTasks = eligibleCandidatesOf(
+      trackerKey,
+      await this.sentRecordTasksOf(message, project),
+    );
     const match = findSingleThreadMatchedTask(message, threadMatched);
     if (match.kind === 'singleThreadMatch')
       return {
