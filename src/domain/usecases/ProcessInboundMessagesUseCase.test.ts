@@ -1792,6 +1792,54 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('records only the written answer from a Japanese booking-page calendar reply', async () => {
+    const matchingTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/4',
+      title: 'Example Company Meeting',
+    };
+    const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
+    const result = await run(fakes, [
+      message('calendar-reply-japanese-booking-answer', {
+        senderAddress: 'guest@example.com',
+        subject:
+          '承諾: Example Company Meeting - 2026/12/22 (火) 12:00 ～ 13:00 (JST) (Example Guest)',
+        body: [
+          'Example Guest さんがこの招待を受諾しました。',
+          'Example Company Meeting 60分 (Example Guest)',
+          '2026/12/22 (火曜日) ⋅ 12:00 ～ 13:00',
+          'Google Meet に参加する',
+          'https://meet.example.com/abc-def',
+          '電話で参加',
+          'PIN: 1234567890',
+          '予約者:',
+          'Example Guest',
+          'guest@example.com',
+          '会社名',
+          'Example Company Inc.',
+          'お打ち合わせの準備のため、ご相談になりたいことをお書きください',
+          '①Example reason',
+          '②Example follow-up',
+          '',
+          '海野制作株式会社の担当の志方が、Google Meet でお話を伺います。',
+          'キャンセルまたは別の予定を予約',
+          'https://calendar.example.com/booking',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      matchingTask.issueUrl,
+      '①Example reason\n②Example follow-up',
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-japanese-booking-answer',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: matchingTask.issueUrl,
+      },
+    ]);
+  });
+
   it('marks a calendar reply processed after recording its responder comment', async () => {
     const matchingTask: CandidateTask = {
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/2',
@@ -2342,6 +2390,51 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:invitation-2',
+        outcome: 'calendarInvitationConflictRecorded',
+        issueUrl: openTask.issueUrl,
+      },
+    ]);
+  });
+
+  it('records every overlapping event for an invitation conflict', async () => {
+    const invitationTitle = 'Example Company Meeting';
+    const openTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/5',
+      title: invitationTitle,
+    };
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Other A',
+          startIso: '2026-12-17T01:00:00Z',
+          endIso: '2026-12-17T01:45:00Z',
+        },
+        {
+          title: 'Other B',
+          startIso: '2026-12-17T01:30:00Z',
+          endIso: '2026-12-17T02:00:00Z',
+        },
+      ]),
+      search: jest.fn(async () => [openTask]),
+    });
+    const result = await run(fakes, [
+      message('invitation-multiple-conflicts', {
+        subject:
+          'Invitation: Example Company Meeting @ Thu 17 Dec 2026 10:15am - 11:15am (GMT+9) (Example Guest)',
+      }),
+    ]);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      openTask.issueUrl,
+      expect.stringContaining('Other A'),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      openTask.issueUrl,
+      expect.stringContaining('Other B'),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-multiple-conflicts',
         outcome: 'calendarInvitationConflictRecorded',
         issueUrl: openTask.issueUrl,
       },
