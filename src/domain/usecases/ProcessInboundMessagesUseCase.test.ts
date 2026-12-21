@@ -2993,7 +2993,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('does not record a reply without a status sentence', async () => {
+  it('records the first paragraph of a reply with no status sentence on the matching open task', async () => {
     const openTask = {
       issueUrl: 'https://github.com/o/r/issues/1',
       title: 'Weekly sync',
@@ -3015,14 +3015,19 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      openTask.issueUrl,
+      'Sounds good, I will join.',
+    );
     expect([...fakes.processed]).toEqual([
       'gmail:calendar-reply-without-status-sentence',
     ]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-reply-without-status-sentence',
-        outcome: 'calendarReplyNoAction',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: openTask.issueUrl,
       },
     ]);
   });

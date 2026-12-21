@@ -301,7 +301,7 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
     expect(responderCommentOf(body)).toBe(expected);
   });
 
-  it('returns null when a body has no calendar reply status sentence', () => {
+  it('returns the first paragraph of a body with no status sentence and no event lines', () => {
     const body = [
       'Sounds good, I will join.',
       '',
@@ -309,7 +309,7 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
       'Example Guest - guest@example.com',
     ].join('\n');
 
-    expect(responderCommentOf(body)).toBeNull();
+    expect(responderCommentOf(body)).toBe('Sounds good, I will join.');
   });
 });
 
