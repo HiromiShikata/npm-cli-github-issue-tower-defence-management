@@ -1,10 +1,61 @@
 import {
   invitationTimeRangeOf,
   invitationTitleOf,
+  isCalendarReplySubject,
   isCalendarInvitationSubject,
   overlappingEventsOf,
+  replyMeetingTitleOf,
+  responderCommentOf,
   type OwnerCalendarEvent,
 } from './inboundCalendarInvitationConflict';
+
+describe('isCalendarReplySubject', () => {
+  it.each([
+    ['承諾: Weekly sync', true],
+    ['辞退: Weekly sync', true],
+    ['仮承諾: Weekly sync', true],
+    ['Accepted: Weekly sync', true],
+    ['Declined: Weekly sync', true],
+    ['Tentatively accepted: Weekly sync', true],
+    ['Weekly sync', false],
+    ['Re: Accepted: Weekly sync', false],
+    ['Invitation: Weekly sync', false],
+  ])('returns %s for %s', (subject, expected) => {
+    expect(isCalendarReplySubject(subject)).toBe(expected);
+  });
+});
+
+describe('replyMeetingTitleOf', () => {
+  it.each([
+    [
+      '承諾: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+      'Weekly sync',
+    ],
+    [
+      'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+      'Weekly sync',
+    ],
+  ])('extracts %s as %s', (subject, expected) => {
+    expect(replyMeetingTitleOf(subject)).toBe(expected);
+  });
+});
+
+describe('responderCommentOf', () => {
+  it.each([
+    [
+      'Invitation from Google Calendar\nYou have accepted this invitation\nJoin with Google Meet',
+      null,
+    ],
+    ['Please send the notes.', 'Please send the notes.'],
+    ['  \n\t  ', null],
+    [
+      'https://example.com/details\nYou have accepted this invitation\nSee you there.',
+      'See you there.',
+    ],
+  ])('returns %s as %s', (body, expected) => {
+    expect(responderCommentOf(body)).toBe(expected);
+  });
+});
 
 describe('isCalendarInvitationSubject', () => {
   it.each([

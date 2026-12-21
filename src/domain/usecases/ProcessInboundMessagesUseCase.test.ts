@@ -1673,11 +1673,111 @@ describe('ProcessInboundMessagesUseCase', () => {
       expect(result.outcomes).toEqual([
         {
           messageKey: 'gmail:calendar-rsvp-1',
-          outcome: 'calendarNotificationExcluded',
+          outcome: 'calendarReplyCommentUnrecorded',
         },
       ]);
     },
   );
+
+  it('treats a calendar reply without a responder comment as no action', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-reply-no-comment', {
+        senderAddress: 'someone@example.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+        body: 'Invitation from Google Calendar\nYou have accepted this invitation',
+      }),
+    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-no-comment',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+  });
+
+  it('records a responder comment on the first matching open task', async () => {
+    const matchingTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/1',
+      title: 'Weekly sync',
+    };
+    const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
+    const result = await run(fakes, [
+      message('calendar-reply-comment', {
+        senderAddress: 'someone@example.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+      }),
+    ]);
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'Weekly sync',
+      { includeTitle: true },
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      matchingTask.issueUrl,
+      'Please share the agenda.',
+    );
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-comment',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: matchingTask.issueUrl,
+      },
+    ]);
+  });
+
+  it('does not create a task when a responder comment has no matching open task', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-reply-unrecorded', {
+        senderAddress: 'someone@example.com',
+        subject:
+          'Declined: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+        body: 'I cannot attend this week.',
+      }),
+    ]);
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'Weekly sync',
+      { includeTitle: true },
+    );
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-unrecorded',
+        outcome: 'calendarReplyCommentUnrecorded',
+      },
+    ]);
+  });
+
+  it('does not create a task for a Japanese calendar reply from a normal sender', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-reply-japanese', {
+        senderAddress: 'someone@example.com',
+        subject: '承諾: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+        body: '了解しました。',
+      }),
+    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-japanese',
+        outcome: 'calendarReplyCommentUnrecorded',
+      },
+    ]);
+  });
 
   it('triages a Slack message whose subject starts with a calendar prefix', async () => {
     const fakes = fakesWith();
