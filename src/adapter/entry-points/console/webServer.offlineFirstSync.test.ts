@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { CONSOLE_SYNC_PAGE_BYTE_BUDGET } from './consoleSyncDelivery';
+import { CONSOLE_BUNDLE_VERSION_META_NAME } from './consoleBundleVersion';
 import { startWebServer, stopWebServer } from './webServer';
 
 const accessToken = 'offline-first-sync-test-token';
@@ -53,6 +54,14 @@ const writeJson = (dataDir: string, relativePath: string, value: unknown) => {
   const filePath = path.join(dataDir, relativePath);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify(value));
+};
+
+const writeUiDist = (uiDistDir: string) => {
+  fs.mkdirSync(uiDistDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(uiDistDir, 'index.html'),
+    `<meta name="${CONSOLE_BUNDLE_VERSION_META_NAME}" content="test">`,
+  );
 };
 
 type ListTabBody = {
@@ -129,9 +138,11 @@ describe('console offline-first sync routes', () => {
       items: [],
       stories: [{ name: 'Story A' }],
     });
+    const uiDistDir = path.join(temporaryDirectory, 'ui-dist');
+    writeUiDist(uiDistDir);
     server = await startWebServer({
       accessToken,
-      uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
+      uiDistDir,
       consoleDataOutputDir: dataDirectory,
       inTmuxDataDir: null,
       dashboardDir: null,
@@ -423,6 +434,7 @@ describe('console offline-first sync routes', () => {
       dashboardProjectNames: [],
       port: 0,
     };
+    writeUiDist(options.uiDistDir);
     let restartedServer: http.Server | null = null;
     try {
       const firstServer = await startWebServer(options);
