@@ -67,6 +67,40 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand).not.toHaveBeenCalled();
   });
 
+  it('records a conversation when the candidate body has a line in the same space', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'Conversation id: spaces/AAA/threads/T9\nother text',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AAA'),
+    ).resolves.toBe(true);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('does not match a space key that is only a prefix of another space', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'Conversation id: spaces/AAA/threads/T9\nother text',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AA'),
+    ).resolves.toBe(false);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
   it('records a conversation when only a candidate comment has its exact record line', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.some((arg) => arg.endsWith('/comments')))

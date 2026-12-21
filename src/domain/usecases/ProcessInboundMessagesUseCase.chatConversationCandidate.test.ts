@@ -128,7 +128,7 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
 
     expect(fakes.taskRecordsConversation).toHaveBeenCalledWith(
       task,
-      'spaces/AAA/threads/T1',
+      'spaces/AAA',
     );
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       task.issueUrl,
@@ -147,7 +147,57 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
 
     expect(fakes.taskRecordsConversation).toHaveBeenCalledWith(
       task,
-      'spaces/AAA/threads/T1',
+      'spaces/AAA',
+    );
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('keeps a sender match from another thread in the same space as a candidate', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [task]),
+      taskRecordsConversation: jest.fn(
+        async (_candidate: CandidateTask, conversationKey: string) =>
+          conversationKey === 'spaces/AAA',
+      ),
+    });
+
+    await run(
+      fakes,
+      chatMessage('m1', { conversationId: 'spaces/AAA/threads/T2' }),
+    );
+
+    expect(fakes.taskRecordsConversation).toHaveBeenCalledWith(
+      task,
+      'spaces/AAA',
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('creates a new task when the sender match is from another space', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [task]),
+      taskRecordsConversation: jest.fn(
+        async (_candidate: CandidateTask, conversationKey: string) =>
+          conversationKey === 'spaces/AAA',
+      ),
+    });
+
+    await run(
+      fakes,
+      chatMessage('m1', { conversationId: 'spaces/BBB/threads/T9' }),
+    );
+
+    expect(fakes.taskRecordsConversation).toHaveBeenCalledWith(
+      task,
+      'spaces/BBB',
     );
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
     expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
