@@ -1463,17 +1463,23 @@ const handleReviewImpl = async (
     const prDetail = priorMerged
       ? null
       : await issueRepository.getPullRequestDetail(prUrl);
+    const requestHeadSha = isNonEmptyString(body.headSha) ? body.headSha : null;
     const authenticatedUser = await issueRepository.getAuthenticatedUserLogin();
     const isSelfAuthored =
       prDetail !== null && prDetail.author === authenticatedUser;
+    const ownerSeenHeadSha =
+      requestHeadSha ??
+      (typeof prDetail?.headSha === 'string' ? prDetail.headSha : null);
     const runPullRequestWrite = <T>(task: () => Promise<T>): Promise<T> =>
-      typeof prDetail?.headSha === 'string'
-        ? runWithOwnerSeen({ headSha: prDetail.headSha }, task)
-        : task();
+      ownerSeenHeadSha === null
+        ? task()
+        : runWithOwnerSeen({ headSha: ownerSeenHeadSha }, task);
     if (!priorMerged && !isSelfAuthored) {
       try {
         await runPullRequestWrite(() =>
-          issueRepository.approvePullRequest(prUrl),
+          requestHeadSha === null
+            ? issueRepository.approvePullRequest(prUrl)
+            : issueRepository.approvePullRequest(prUrl, requestHeadSha),
         );
       } catch (error) {
         if (!(error instanceof Error && error.message.includes('HTTP 422'))) {
@@ -1484,7 +1490,9 @@ const handleReviewImpl = async (
     try {
       if (!priorMerged) {
         await runPullRequestWrite(() =>
-          issueRepository.mergePullRequest(prUrl),
+          requestHeadSha === null
+            ? issueRepository.mergePullRequest(prUrl)
+            : issueRepository.mergePullRequest(prUrl, requestHeadSha),
         );
       }
     } catch (error) {

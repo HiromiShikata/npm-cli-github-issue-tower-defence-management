@@ -5370,7 +5370,10 @@ export class ApiV3CheerioRestIssueRepository
     return body.login;
   };
 
-  approvePullRequest = async (prUrl: string): Promise<void> => {
+  approvePullRequest = async (
+    prUrl: string,
+    _ownerSeenHeadSha?: string | null,
+  ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const approveUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews`;
     const response = await this.fetchWithRateLimitRetryForWrite(
@@ -5391,7 +5394,10 @@ export class ApiV3CheerioRestIssueRepository
     }
   };
 
-  mergePullRequest = async (prUrl: string): Promise<void> => {
+  mergePullRequest = async (
+    prUrl: string,
+    ownerSeenHeadSha?: string | null,
+  ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const mergeUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/merge`;
     const headers = {
@@ -5405,9 +5411,14 @@ export class ApiV3CheerioRestIssueRepository
           fetch(mergeUrl, {
             method: 'PUT',
             headers,
-            body: JSON.stringify(
-              mergeMethod ? { merge_method: mergeMethod } : {},
-            ),
+            body: JSON.stringify({
+              ...(ownerSeenHeadSha === undefined || ownerSeenHeadSha === null
+                ? {}
+                : { sha: ownerSeenHeadSha }),
+              ...(mergeMethod === undefined
+                ? {}
+                : { merge_method: mergeMethod }),
+            }),
           }),
         { method: 'PUT', path: sanitizeRestPath(mergeUrl) },
       );
@@ -6346,6 +6357,7 @@ export class ApiV3CheerioRestIssueRepository
           { method: 'DELETE', path: sanitizeRestPath(deleteCommentUrl) },
         );
         if (!deleteResponse.ok) {
+          if (deleteResponse.status === 404) continue;
           await this.throwGitHubError(
             `Failed to delete comment ${commentId} on ${issueOrPrUrl}`,
             deleteResponse,

@@ -61,6 +61,7 @@ export type ConsoleOperationsApi = {
     actionId?: string,
     openedToActionMs?: number,
     actionRecord?: ConsoleActionRecord,
+    headSha?: string,
   ) => Promise<void>;
   setNextActionDate: (
     item: ConsoleListItem,
@@ -187,6 +188,7 @@ export const reviewRequest = (
   actionId?: string,
   openedToActionMs?: number,
   actionRecord?: ConsoleActionRecord,
+  headSha?: string,
 ): ConsoleReviewRequest => {
   if (action === 'approve_and_merge') {
     return {
@@ -195,6 +197,7 @@ export const reviewRequest = (
       prUrl,
       projectItemId: item.projectItemId,
       expectedStatusName: item.status,
+      ...(headSha === undefined ? {} : { headSha }),
       ...(actionId === undefined ? {} : { actionId }),
       ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
       ...consoleActionRecordBodyFields(actionRecord),
@@ -376,6 +379,7 @@ export const useConsoleOperations = (
       actionId?: string,
       openedToActionMs?: number,
       actionRecord?: ConsoleActionRecord,
+      headSha?: string,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -391,6 +395,7 @@ export const useConsoleOperations = (
           actionId,
           openedToActionMs,
           actionRecord,
+          headSha,
         ),
       );
       invalidateItemContent(item);

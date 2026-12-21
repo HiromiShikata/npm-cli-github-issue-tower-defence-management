@@ -61,6 +61,7 @@ export type ConsoleReviewRequest = {
   line?: number;
   side?: ConsoleReviewCommentSide;
   expectedStatusName?: string | null;
+  headSha?: string;
   actionId?: string;
   openedToActionMs?: number;
   elapsedAction?: string;
