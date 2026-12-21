@@ -68,9 +68,31 @@ const standardCalendarReplyLines = [
 const englishReplyStatusLine =
   /\b(has|have) (accepted|declined|tentatively accepted) this invitation\.?\s*$/i;
 const emailAddressLine = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
-const japaneseReplyStatusLine =
-  /招待を.*(?:受諾しました|承諾しました|辞退しました|仮承諾しました)。?$/;
-const labelledEventDetailLine = /^\S{1,20}[:：](?:\s|.+)$/;
+const japaneseReplyStatusLine = /(承諾|受諾|辞退|仮承諾)しました。\s*$/;
+const eventDetailLabels = [
+  '場所',
+  '会議URL',
+  '出席者',
+  '招待者',
+  '日時',
+  '参加者',
+  '主催者',
+  'Where',
+  'When',
+  'Who',
+  'Organizer',
+  'Guests',
+  'Joining instructions',
+  'Calendar',
+  'Location',
+  'Join by phone',
+];
+const labelledEventDetailLine = new RegExp(
+  `^(?:${eventDetailLabels.join('|')})[:：]`,
+  'i',
+);
+const calendarReplyDateTimeLine =
+  /\((?:月|火|水|木|金|土|日)(?:曜日)?\)|\d{1,2}:\d{2}\s*(?:～|~|-)\s*\d{1,2}:\d{2}/;
 const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
 const japaneseBookingPageBookerDetailsPrefix = '予約者:';
 const japaneseBookingPageAssigneeMarker = 'の担当の';
@@ -117,6 +139,37 @@ export const responderCommentOf = (body: string): string | null => {
     )
   )
     return null;
+  const japaneseReplyStatusIndex = bodyLines.findIndex((line) =>
+    japaneseReplyStatusLine.test(line.trim()),
+  );
+  if (japaneseReplyStatusIndex >= 0) {
+    const dateTimeIndex = bodyLines.findIndex(
+      (line, index) =>
+        index > japaneseReplyStatusIndex &&
+        calendarReplyDateTimeLine.test(line.trim()),
+    );
+    if (dateTimeIndex <= japaneseReplyStatusIndex) return null;
+    const eventTitleIndex = dateTimeIndex - 1;
+    if (eventTitleIndex <= japaneseReplyStatusIndex) return null;
+    const commentLines = bodyLines
+      .slice(japaneseReplyStatusIndex + 1, eventTitleIndex)
+      .filter((line) => {
+        const trimmedLine = line.trim();
+        return (
+          trimmedLine.length > 0 &&
+          !trimmedLine.includes('http://') &&
+          !trimmedLine.includes('https://') &&
+          !emailAddressLine.test(trimmedLine) &&
+          !calendarReplyDateTimeLine.test(trimmedLine) &&
+          !labelledEventDetailLine.test(trimmedLine) &&
+          !standardCalendarReplyLines.some((pattern) =>
+            pattern.test(trimmedLine),
+          )
+        );
+      });
+    const comment = commentLines.join('\n').trim();
+    return comment.length > 0 ? comment : null;
+  }
   const commentSourceLines = bodyLines.slice(englishReplyStatusIndex + 1);
   const commentBlockLines: string[] = [];
   for (const line of commentSourceLines) {
