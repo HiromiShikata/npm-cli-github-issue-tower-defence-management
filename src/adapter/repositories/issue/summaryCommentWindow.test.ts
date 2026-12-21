@@ -1,5 +1,6 @@
 import {
   hasSummaryCandidateCommentBody,
+  OLDER_COMMENT_MAX_PAGES,
   type OlderCommentPage,
   widenSummaryCommentWindow,
 } from './summaryCommentWindow';
@@ -40,8 +41,8 @@ describe('summaryCommentWindow', () => {
     expect(hasSummaryCandidateCommentBody(bodies)).toBe(true);
   });
 
-  it('keeps fetching older pages past any fixed page count until a candidate is found', async () => {
-    const olderPageCount = 7;
+  it('reads older pages up to the page bound until a candidate is found', async () => {
+    const olderPageCount = OLDER_COMMENT_MAX_PAGES - 1;
     const pages: Record<string, OlderCommentPage> = {};
     for (let page = 0; page < olderPageCount; page++) {
       const before = `c${(page + 1) * 10}`;
@@ -62,6 +63,22 @@ describe('summaryCommentWindow', () => {
     expect(fetchOlderPage).toHaveBeenCalledTimes(olderPageCount);
     expect(bodies[0]).toBe(REPORT);
     expect(hasSummaryCandidateCommentBody(bodies)).toBe(true);
+  });
+
+  it('stops at the page bound when every older comment is a notice', async () => {
+    const fetchOlderPage = jest.fn(
+      async (before: string): Promise<OlderCommentPage> => ({
+        bodies: [NOTICE],
+        pageInfo: { startCursor: `${before}x`, hasPreviousPage: true },
+      }),
+    );
+    const bodies = await widenSummaryCommentWindow(
+      [NOTICE],
+      { startCursor: 'start', hasPreviousPage: true },
+      fetchOlderPage,
+    );
+    expect(fetchOlderPage).toHaveBeenCalledTimes(OLDER_COMMENT_MAX_PAGES);
+    expect(bodies).toHaveLength(OLDER_COMMENT_MAX_PAGES + 1);
   });
 
   it('stops without a further request when no older comment page exists and only notices remain', async () => {
