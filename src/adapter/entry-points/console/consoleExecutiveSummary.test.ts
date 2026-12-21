@@ -1,15 +1,22 @@
-import { RATE_LIMIT_SESSION_END_MESSAGE } from '../../../../../../../../domain/usecases/autoStatusCheckComments';
-import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from '../../../../../../../../domain/usecases/CreateEstimationIssueUseCase';
+import { RATE_LIMIT_SESSION_END_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
+import { ESTIMATION_FIELD_CLEARED_COMMENT_SUFFIX } from '../../../domain/usecases/CreateEstimationIssueUseCase';
 import {
   BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
   DEPENDED_ISSUE_URLS_COMMENT_HEAD,
   REACTIVATION_TRIGGER_COMMENT_HEAD,
-} from '../../../../../../../../domain/usecases/dependencyNotificationCommentHeads';
+} from '../../../domain/usecases/dependencyNotificationCommentHeads';
 import {
   extractExecutiveSummary,
   extractLastCommentDisplayText,
-} from './executiveSummary';
-import type { ConsoleComment } from './types';
+  summarizeLastCommentBodies,
+} from './consoleExecutiveSummary';
+
+type ConsoleComment = {
+  id: number;
+  author: string;
+  body: string;
+  createdAt: string;
+};
 
 const makeComment = (body: string): ConsoleComment => ({
   id: 1,
@@ -593,5 +600,27 @@ describe('extractLastCommentDisplayText skipping TDPM notification comments', ()
 
   it('returns null for an empty list', () => {
     expect(extractLastCommentDisplayText([])).toBeNull();
+  });
+});
+
+describe('summarizeLastCommentBodies', () => {
+  it.each([
+    {
+      name: 'no comments',
+      bodies: [],
+      expected: null,
+    },
+    {
+      name: 'one plain comment',
+      bodies: ['Plain summary'],
+      expected: 'Plain summary',
+    },
+    {
+      name: 'the last of several comments',
+      bodies: ['older', 'latest'],
+      expected: 'latest',
+    },
+  ])('returns the display text for $name', ({ bodies, expected }) => {
+    expect(summarizeLastCommentBodies(bodies)).toBe(expected);
   });
 });

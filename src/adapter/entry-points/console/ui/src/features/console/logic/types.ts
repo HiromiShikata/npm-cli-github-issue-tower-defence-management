@@ -2,6 +2,8 @@ export type ConsoleColor =
   'GRAY' | 'BLUE' | 'GREEN' | 'YELLOW' | 'ORANGE' | 'RED' | 'PINK' | 'PURPLE';
 
 export type ConsoleListItem = {
+  /** Row summary derived by the server from recent comments; null when the item has none. */
+  executiveSummary?: string | null;
   number: number;
   title: string;
   url: string;

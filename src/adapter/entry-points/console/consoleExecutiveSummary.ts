@@ -1,9 +1,10 @@
-import { isTdpmNotificationCommentBody } from '../../../../../../../../domain/usecases/isTdpmNotificationCommentBody';
+import { isTdpmNotificationCommentBody } from '../../../domain/usecases/isTdpmNotificationCommentBody';
 import {
   isConsoleElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
-} from '../../../../../consoleElapsedTimeComment';
-import type { ConsoleComment } from './types';
+} from './consoleElapsedTimeComment';
+
+export type ExecutiveSummaryComment = { body: string };
 
 const EXECUTIVE_SUMMARY_HEADING =
   /##\s+(?:エグゼクティブサマリ(?:\s*\/\s*Executive\s+Summary)?|Executive\s+Summary)\s*\n/i;
@@ -167,8 +168,10 @@ const isEmptyElapsedTimeCommentBody = (body: string): boolean =>
     stripConsoleElapsedTimeLine(body).trim() === '') ||
   /^\[Elapsed time\].*$/.test(body.trim());
 
-export const extractLastCommentDisplayText = (
-  comments: ConsoleComment[],
+export const extractLastCommentDisplayText = <
+  Comment extends ExecutiveSummaryComment,
+>(
+  comments: Comment[],
 ): string | null => {
   const nonElapsed = comments.filter(
     (comment) => !isEmptyElapsedTimeCommentBody(comment.body),
@@ -191,3 +194,8 @@ export const extractLastCommentDisplayText = (
   const trimmed = body.trim();
   return trimmed.length > 0 ? trimmed : null;
 };
+
+export const summarizeLastCommentBodies = (
+  commentBodies: string[],
+): string | null =>
+  extractLastCommentDisplayText(commentBodies.map((body) => ({ body })));

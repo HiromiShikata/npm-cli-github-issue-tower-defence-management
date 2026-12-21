@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { REACTIVATION_TRIGGER_COMMENT_HEAD } from '../../../../../../../../../domain/usecases/dependencyNotificationCommentHeads';
-import { extractLastCommentDisplayText } from '../../logic/executiveSummary';
+import { extractLastCommentDisplayText } from '../../../../../../consoleExecutiveSummary';
 import { buildConsoleListRows } from '../../logic/grouping';
 import type { ConsoleOverlay } from '../../logic/types';
 import {

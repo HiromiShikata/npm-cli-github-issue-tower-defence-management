@@ -33,6 +33,7 @@ export type ProjectItem = {
   commentCount?: number;
   lastCommentId?: number | null;
   lastCommentUpdatedAt?: string | null;
+  lastCommentBodies?: string[];
   customFields: {
     name: string;
     value: string | null;
@@ -77,7 +78,7 @@ type ProjectV2ItemContentNode = {
   updatedAt: string;
   comments?: {
     totalCount: number;
-    nodes: { databaseId: number; updatedAt: string }[];
+    nodes: { databaseId: number; updatedAt: string; body: string }[];
   };
   author: { login: string } | null;
   labels: { nodes: { name: string }[] };
@@ -133,6 +134,12 @@ class ProjectSideItemLookupError extends Error {
 // these reduced limits do not drop any data while cutting the per-item node
 // budget to roughly one third.
 export const PROJECT_ITEM_LABELS_FIRST = 20;
+/** Recent comment bodies fetched per item, so the console list can derive each row summary without a per-item request. */
+export const RECENT_COMMENT_BODIES_COUNT = 3;
+
+export const lastCommentBodiesOf = (
+  comments: { nodes: { body: string }[] } | undefined,
+): string[] => (comments?.nodes ?? []).map((node) => node.body);
 export const PROJECT_ITEM_ASSIGNEES_FIRST = 10;
 
 const PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT = `
@@ -206,11 +213,12 @@ ${PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT}
               body
               createdAt
               updatedAt
-              comments(last: 1) {
+              comments(last: ${RECENT_COMMENT_BODIES_COUNT}) {
                 totalCount
                 nodes {
                   databaseId
                   updatedAt
+                  body
                 }
               }
               author {
@@ -745,7 +753,11 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               updatedAt: string;
               comments?: {
                 totalCount: number;
-                nodes: { databaseId: number; updatedAt: string }[];
+                nodes: {
+                  databaseId: number;
+                  updatedAt: string;
+                  body: string;
+                }[];
               };
               author: { login: string } | null;
               labels: { nodes: { name: string }[] };
@@ -800,7 +812,11 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
                     updatedAt: string;
                     comments?: {
                       totalCount: number;
-                      nodes: { databaseId: number; updatedAt: string }[];
+                      nodes: {
+                        databaseId: number;
+                        updatedAt: string;
+                        body: string;
+                      }[];
                     };
                     author: { login: string } | null;
                     labels: { nodes: { name: string }[] };
@@ -880,7 +896,11 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               updatedAt: string;
               comments?: {
                 totalCount: number;
-                nodes: { databaseId: number; updatedAt: string }[];
+                nodes: {
+                  databaseId: number;
+                  updatedAt: string;
+                  body: string;
+                }[];
               };
               author: { login: string } | null;
               labels: { nodes: { name: string }[] };
@@ -1111,6 +1131,7 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
       commentCount: item.content.comments?.totalCount,
       lastCommentId: item.content.comments?.nodes[0]?.databaseId ?? null,
       lastCommentUpdatedAt: item.content.comments?.nodes[0]?.updatedAt ?? null,
+      lastCommentBodies: lastCommentBodiesOf(item.content.comments),
       customFields: item.fieldValues.nodes
         .filter((field) => !!field.field)
         .map((field) => {

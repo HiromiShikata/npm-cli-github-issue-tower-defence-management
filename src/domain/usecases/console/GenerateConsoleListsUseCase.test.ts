@@ -296,6 +296,35 @@ describe('GenerateConsoleListsUseCase', () => {
   });
 
   describe('common item projection', () => {
+    it('derives each row summary from the issue recent comment bodies', () => {
+      const result = usecase.run({
+        project: projectWithStory,
+        issues: [
+          makeIssue({
+            status: 'Awaiting Owner',
+            isPr: true,
+            lastCommentBodies: ['older comment', 'latest comment'],
+          }),
+          makeIssue({
+            status: 'Awaiting Owner',
+            isPr: true,
+            lastCommentBodies: [],
+          }),
+        ],
+        pjcode: 'demo',
+        assigneeLogin: ASSIGNEE,
+        generatedAt,
+        workflowBlockerStoryName: null,
+        urlOfStoryView: null,
+        now: NOW,
+        summarizeLastComments: (bodies) => bodies[bodies.length - 1] ?? null,
+      });
+      expect(result.prs.items.map((item) => item.executiveSummary)).toEqual([
+        'latest comment',
+        null,
+      ]);
+    });
+
     it('projects the expected keys and never includes a body field', () => {
       const result = run([
         makeIssue({
@@ -315,6 +344,7 @@ describe('GenerateConsoleListsUseCase', () => {
           'commentCount',
           'createdAt',
           'dependedIssueUrls',
+          'executiveSummary',
           'isPr',
           'itemId',
           'labels',

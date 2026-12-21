@@ -4306,6 +4306,7 @@ const twoItemPrPayload = () => ({
       nextActionHour: null,
       dependedIssueUrls: [],
       labels: [],
+      executiveSummary: AWAITING_OWNER_LIST_VISIBILITY_COMMENT_BODY,
       createdAt: '2026-06-17T00:00:00.000Z',
     },
     {
@@ -4324,6 +4325,7 @@ const twoItemPrPayload = () => ({
       nextActionHour: null,
       dependedIssueUrls: [],
       labels: [],
+      executiveSummary: AWAITING_OWNER_LIST_VISIBILITY_COMMENT_BODY,
       createdAt: '2026-06-17T01:00:00.000Z',
     },
   ],
