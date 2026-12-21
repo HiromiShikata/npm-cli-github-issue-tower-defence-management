@@ -391,4 +391,65 @@ describe('console offline-first sync routes', () => {
     });
     expect(response).toBe(401);
   });
+
+  it('keeps a small delta across an HTTP server restart', async () => {
+    const restartDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-restart-delta-'),
+    );
+    const restartData = path.join(restartDirectory, 'data');
+    const actionStore = path.join(restartDirectory, 'actions');
+    fs.mkdirSync(restartData, { recursive: true });
+    const stories = Object.fromEntries(
+      Array.from({ length: 60 }, (_value, index) => [
+        `story-${index}`,
+        { title: `Story ${index}`, items: [] },
+      ]),
+    );
+    writeJson(restartData, 'example-project/prs/list.json', {
+      items: [{ projectItemId: 'row-1', title: 'before' }],
+    });
+    writeJson(restartData, 'example-project/stories/list.json', {
+      items: [],
+      stories,
+    });
+    const options = {
+      accessToken,
+      uiDistDir: path.join(restartDirectory, 'ui-dist'),
+      consoleDataOutputDir: restartData,
+      consoleActionStoreDir: actionStore,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    };
+    let restartedServer: http.Server | null = null;
+    try {
+      const firstServer = await startWebServer(options);
+      const first = parseListsBody(
+        await requestServer(firstServer, '/projects/example-project/lists'),
+      );
+      await stopWebServer(firstServer);
+      writeJson(restartData, 'example-project/prs/list.json', {
+        items: [{ projectItemId: 'row-1', title: 'after restart' }],
+      });
+      restartedServer = await startWebServer(options);
+      const response = await requestServer(
+        restartedServer,
+        `/projects/example-project/lists?since=${first.revision}`,
+      );
+      const delta = parseListsBody(response);
+      expect(delta.mode).toBe('delta');
+      expect(response.body.length).toBeLessThan(50_000);
+      expect(delta.tabs.prs.upserts).toEqual([
+        {
+          id: 'row-1',
+          row: { projectItemId: 'row-1', title: 'after restart' },
+        },
+      ]);
+    } finally {
+      if (restartedServer !== null) await stopWebServer(restartedServer);
+      fs.rmSync(restartDirectory, { recursive: true, force: true });
+    }
+  });
 });
