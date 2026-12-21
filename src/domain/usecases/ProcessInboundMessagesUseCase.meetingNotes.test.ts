@@ -8,6 +8,7 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundMeetingNotesDocumentRepository } from './adapter-interfaces/InboundMeetingNotesDocumentRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 
 const firstUrl = 'https://github.com/example-owner/example-tasks/issues/1';
 const secondUrl = 'https://github.com/example-owner/example-tasks/issues/2';
@@ -19,7 +20,9 @@ const browserReader = {
 };
 const firstTask: CandidateTask = { issueUrl: firstUrl, title: 'First task' };
 const secondTask: CandidateTask = { issueUrl: secondUrl, title: 'Second task' };
-const project: InboundIngestProjectConfig = {
+const project: InboundIngestProjectConfig & {
+  meetingNotesSenderAddresses: string[];
+} = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
   criteriaFilePath: '/unused',
@@ -27,13 +30,18 @@ const project: InboundIngestProjectConfig = {
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
   meetingNotesDocumentReader: browserReader,
+  meetingNotesSenderAddresses: ['sender@example.com'],
 };
 
-const message = (subject: string, body = documentUrl): InboundMessage => ({
+const message = (
+  subject: string,
+  body = documentUrl,
+  senderAddress = 'sender@example.com',
+): InboundMessage => ({
   messageId: 'message-1',
   channel: 'gmail',
   conversationId: 'thread-1',
-  senderAddress: 'sender@example.com',
+  senderAddress,
   senderDisplayName: null,
   sentAtIso: '2026-12-13T00:00:00Z',
   subject,
@@ -167,6 +175,52 @@ const analysisWith = (items: unknown[]) =>
   JSON.stringify({ summary: 'Meeting summary', items });
 
 describe('ProcessInboundMessagesUseCase meeting notes', () => {
+  it.each([
+    {
+      name: 'allowlisted sender',
+      senderAddress: 'sender@example.com',
+      configuredSenders: ['SENDER@EXAMPLE.COM'],
+      readsDocument: true,
+    },
+    {
+      name: 'other sender',
+      senderAddress: 'other@example.com',
+      configuredSenders: ['sender@example.com'],
+      readsDocument: false,
+    },
+    {
+      name: 'empty allowlist',
+      senderAddress: 'sender@example.com',
+      configuredSenders: [],
+      readsDocument: false,
+    },
+  ])('gates document reads by meeting notes sender: $name', async ({
+    senderAddress,
+    configuredSenders,
+    readsDocument,
+  }) => {
+    const fakes = fakesWith([actionTriage(firstUrl)]);
+
+    await run(
+      fakes,
+      message('Notes: weekly meeting', documentUrl, senderAddress),
+      {
+        ...project,
+        meetingNotesSenderAddresses: configuredSenders,
+      } as InboundIngestProjectConfig,
+    );
+
+    expect(fakes.reader).toHaveBeenCalledTimes(readsDocument ? 1 : 0);
+    if (!readsDocument) {
+      expect(fakes.comment).toHaveBeenCalledWith(
+        firstUrl,
+        expect.stringContaining(
+          'notes sender is not in meetingNotesSenderAddresses',
+        ),
+      );
+    }
+  });
+
   it('uses one reader input object and records an action item on the copied task', async () => {
     const fakes = fakesWith([
       actionTriage(firstUrl),
@@ -447,6 +501,54 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     );
     expect(body).toContain(`Neither\n- ${secondUrl}`);
     expect(body).not.toContain('unmatched');
+    expect(body).toContain('Approve each candidate');
+    const approvalSection = body.split('Approve each candidate')[1] ?? '';
+    expect(approvalSection).toContain('Candidate one title');
+    expect(approvalSection).toContain('Candidate two title');
+  });
+
+  it('lists a recorded item as Not recorded when its comment fails and records the other item', async () => {
+    const fakes = fakesWith([
+      JSON.stringify({
+        judgements: [
+          { messageId: 'message-1', category: 'action', candidateIssueUrl: firstUrl },
+          { messageId: 'message-1', category: 'action', candidateIssueUrl: secondUrl },
+        ],
+      }),
+      analysisWith([
+        {
+          text: 'First action',
+          title: 'First title',
+          story: 'First story',
+          sentence: 'First sentence',
+          sourceExcerpt: 'First excerpt',
+          searchKeywords: ['first action'],
+          relatedIssueUrl: firstUrl,
+        },
+        {
+          text: 'Second action',
+          title: 'Second title',
+          story: 'Second story',
+          sentence: 'Second sentence',
+          sourceExcerpt: 'Second excerpt',
+          searchKeywords: ['second action'],
+          relatedIssueUrl: secondUrl,
+        },
+      ]),
+    ]);
+    fakes.comment.mockImplementation(async (_issueUrl: string, body: string) => {
+      if (body.includes('First action')) throw new Error('comment failed');
+    });
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    const body = fakes.createTask.mock.calls[0][0].body;
+    expect(body).toContain('Not recorded');
+    expect(body).toContain('First title');
+    expect(fakes.comment).toHaveBeenCalledWith(
+      secondUrl,
+      expect.stringContaining('Second action'),
+    );
   });
 
   it('runs a keyword search between two analyses and records the second-pass match', async () => {
@@ -517,5 +619,36 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       expect.stringContaining('Reason: keyword search failed'),
     );
     expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('returns a search rate limit for retry without recording the item', async () => {
+    const fakes = fakesWith([
+      actionTriage(firstUrl),
+      analysisWith([
+        {
+          text: 'Rate limited action',
+          title: 'Rate limited title',
+          story: 'Rate limited story',
+          sentence: 'Rate limited sentence',
+          sourceExcerpt: 'Rate limited excerpt',
+          searchKeywords: ['rate limited action'],
+          relatedIssueUrl: null,
+        },
+      ]),
+    ]);
+    const rateLimitError = new InboundSearchRateLimitError('search rate limited', 123);
+    fakes.keywordSearch.mockRejectedValueOnce(rateLimitError);
+
+    const result = await run(fakes, message('Notes: weekly meeting'));
+
+    expect(result.outcomes).toContainEqual(
+      expect.objectContaining({
+        outcome: 'searchRateLimited',
+        reason: rateLimitError.message,
+        resetAtEpochSeconds: rateLimitError.resetAtEpochSeconds,
+      }),
+    );
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.processed).not.toContain('gmail:message-1');
   });
 });
