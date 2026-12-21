@@ -748,23 +748,16 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
+        const copiedIssueUrls = copiedIssueUrlsOf(body);
         await this.processMeetingNotes(
           input,
           aiItems.find(
             (candidate) => candidate.message.messageId === message.messageId,
           )?.candidates ?? [],
           message,
-          new Set(copiedIssueUrlsOf(body)),
+          new Set(copiedIssueUrls),
           triageUsages,
-          isMeetingNotesInboundMessage(message) &&
-            body.outcome === 'actionOnExistingTask'
-            ? async (issueUrl: string) => {
-                await this.dependencies.taskRepository.commentOnTask(
-                  issueUrl,
-                  inboundTaskCommentBodyOf(message),
-                );
-              }
-            : undefined,
+          copiedIssueUrls.length === 0 ? null : copiedIssueUrls[0],
         );
         await state.markProcessed([messageKey]);
       } catch (error) {
@@ -795,7 +788,7 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
     commentedIssueUrls: ReadonlySet<string>,
     triageUsages: InboundTriageUsage[],
-    recordCommented?: (issueUrl: string) => Promise<void>,
+    copiedIssueUrl: string | null,
   ): Promise<void> {
     if (!isMeetingNotesInboundMessage(message)) return;
     const failure = async (
@@ -941,6 +934,11 @@ export class ProcessInboundMessagesUseCase {
         }
       }
     }
+    if (copiedIssueUrl !== null)
+      await this.dependencies.taskRepository.commentOnTask(
+        copiedIssueUrl,
+        inboundTaskCommentBodyOf(message),
+      );
     const recorded = analysis.analysis.items.filter(
       (item) => item.relatedIssueUrl !== null,
     );
@@ -979,10 +977,6 @@ export class ProcessInboundMessagesUseCase {
         await failure('record', reason);
         notRecordedItems.push({ title: item.title, reason });
         continue;
-      }
-      if (recordCommented !== undefined) {
-        await recordCommented(item.relatedIssueUrl);
-        recordCommented = undefined;
       }
       let workflowState: InboundIssueWorkflowState;
       try {
