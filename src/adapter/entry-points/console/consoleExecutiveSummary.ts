@@ -1,6 +1,6 @@
 import { isTdpmNotificationCommentBody } from '../../../domain/usecases/isTdpmNotificationCommentBody';
 import {
-  isConsoleElapsedTimeCommentBody,
+  isEmptyElapsedTimeCommentBody,
   stripConsoleElapsedTimeLine,
 } from './consoleElapsedTimeComment';
 
@@ -162,11 +162,6 @@ export const extractExecutiveSummary = (body: string): string | null => {
     ),
   );
 };
-
-const isEmptyElapsedTimeCommentBody = (body: string): boolean =>
-  (isConsoleElapsedTimeCommentBody(body) &&
-    stripConsoleElapsedTimeLine(body).trim() === '') ||
-  /^\[Elapsed time\].*$/.test(body.trim());
 
 export const extractLastCommentDisplayText = <
   Comment extends ExecutiveSummaryComment,

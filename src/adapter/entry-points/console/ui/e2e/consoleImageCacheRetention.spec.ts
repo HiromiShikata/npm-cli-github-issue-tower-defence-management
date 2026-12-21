@@ -32,7 +32,14 @@ const readCachedImageUrls = (page: Page): Promise<string[]> =>
     );
   }, IMAGE_CACHE_NAME);
 
-const waitForImageCacheToSettle = async (page: Page): Promise<string[]> => {
+// Waits until every displayed-tab image is cached and the cache count has
+// stopped growing. A count that is merely stable is not enough: the prefetch
+// of the displayed tab can wait behind the priority gate for longer than
+// CACHE_STABLE_FOR_MS on a loaded runner.
+const waitForImageCacheToSettle = async (
+  page: Page,
+  requiredUrls: string[],
+): Promise<string[]> => {
   let previousCount = -1;
   let stableSince = Date.now();
   const deadline = Date.now() + 90_000;
@@ -43,7 +50,8 @@ const waitForImageCacheToSettle = async (page: Page): Promise<string[]> => {
       stableSince = Date.now();
     } else if (
       cached.length > 0 &&
-      Date.now() - stableSince > CACHE_STABLE_FOR_MS
+      Date.now() - stableSince > CACHE_STABLE_FOR_MS &&
+      requiredUrls.every((url) => cached.includes(url))
     ) {
       return cached;
     }
@@ -71,8 +79,6 @@ test('keeps every image of the displayed tab cached while background tabs prefet
     await waitForServiceWorkerControl(page);
     await expect(page.locator('.console-item-row').first()).toBeVisible();
 
-    const cachedImageUrls = await waitForImageCacheToSettle(page);
-
     const displayedTabImageUrls = Array.from(
       { length: DISPLAYED_TAB_ITEM_COUNT },
       (_, itemIndex) =>
@@ -82,6 +88,11 @@ test('keeps every image of the displayed tab cached while background tabs prefet
             `https://github.com/user-attachments/assets/priority-${4000 + itemIndex}-${imageIndex}`,
         ),
     ).flat();
+    const cachedImageUrls = await waitForImageCacheToSettle(
+      page,
+      displayedTabImageUrls,
+    );
+
     const cachedImageUrlSet = new Set(cachedImageUrls);
     expect(
       displayedTabImageUrls.filter((url) => !cachedImageUrlSet.has(url)),

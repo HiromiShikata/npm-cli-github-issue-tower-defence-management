@@ -45,3 +45,8 @@ export const shouldRecordConsoleElapsedTime = (itemUrl: string): boolean => {
     /^https:\/\/github\.com\/([^/]+)\/[^/]+\/(issues|pull)\/\d+$/.exec(itemUrl);
   return match?.[1] === 'HiromiShikata';
 };
+
+export const isEmptyElapsedTimeCommentBody = (body: string): boolean =>
+  (isConsoleElapsedTimeCommentBody(body) &&
+    stripConsoleElapsedTimeLine(body).trim() === '') ||
+  /^\[Elapsed time\].*$/.test(body.trim());

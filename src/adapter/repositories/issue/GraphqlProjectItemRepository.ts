@@ -7,6 +7,12 @@ import { Issue } from '../../../domain/entities/Issue';
 import { ProjectFieldWriteOutcome } from '../../../domain/entities/ProjectFieldWriteOutcome';
 import { pullRequestRefLineIssueUrls } from '../../../domain/services/pullRequestIssueRelation';
 import { LocalStorageRepository } from '../LocalStorageRepository';
+import {
+  type CommentPageInfo,
+  OLDER_COMMENT_PAGE_SIZE,
+  type OlderCommentPage,
+  widenSummaryCommentWindow,
+} from './summaryCommentWindow';
 import { sanitizeLogArgument } from '../errorSanitizer';
 import {
   GraphqlRateLimitError,
@@ -78,6 +84,7 @@ type ProjectV2ItemContentNode = {
   updatedAt: string;
   comments?: {
     totalCount: number;
+    pageInfo?: CommentPageInfo;
     nodes: { databaseId: number; updatedAt: string; body: string }[];
   };
   author: { login: string } | null;
@@ -214,6 +221,10 @@ ${PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT}
               updatedAt
               comments(last: ${RECENT_COMMENT_BODIES_COUNT}) {
                 totalCount
+                pageInfo {
+                  startCursor
+                  hasPreviousPage
+                }
                 nodes {
                   databaseId
                   updatedAt
@@ -752,6 +763,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               updatedAt: string;
               comments?: {
                 totalCount: number;
+                pageInfo?: CommentPageInfo;
                 nodes: {
                   databaseId: number;
                   updatedAt: string;
@@ -811,6 +823,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
                     updatedAt: string;
                     comments?: {
                       totalCount: number;
+                      pageInfo?: CommentPageInfo;
                       nodes: {
                         databaseId: number;
                         updatedAt: string;
@@ -895,6 +908,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
               updatedAt: string;
               comments?: {
                 totalCount: number;
+                pageInfo?: CommentPageInfo;
                 nodes: {
                   databaseId: number;
                   updatedAt: string;
@@ -961,12 +975,22 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
           `fetchProjectItems: page ${pageIndex}, nodes: ${pageNodes.length}, cumulative: ${cumulativeRawNodes}/${totalCount}`,
         );
         const nodes: ProjectV2ItemNode[] = pageNodes;
-        nodes.forEach((item) => {
+        for (const item of nodes) {
           const projectItem = this.mapProjectV2ItemNodeToProjectItem(item);
           if (projectItem) {
+            projectItem.lastCommentBodies = await widenSummaryCommentWindow(
+              projectItem.lastCommentBodies ?? [],
+              item.content?.comments?.pageInfo,
+              (before) =>
+                this.fetchOlderCommentPage(
+                  projectItem.nameWithOwner,
+                  projectItem.number,
+                  before,
+                ),
+            );
             issues.push(projectItem);
           }
-        });
+        }
         if (
           pageNodes.length > 0 &&
           !pageInfo.hasNextPage &&
@@ -1086,6 +1110,64 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
   private extractPlainCrossRepoIssueReferenceUrls = (
     body: string | null,
   ): string[] => pullRequestRefLineIssueUrls(body);
+  private fetchOlderCommentPage = async (
+    nameWithOwner: string,
+    number: number,
+    before: string,
+  ): Promise<OlderCommentPage> => {
+    const [owner, name] = nameWithOwner.split('/');
+    const query = `
+query GetOlderIssueComments($owner: String!, $name: String!, $number: Int!, $before: String!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: $number) {
+      ... on Issue {
+        comments(last: ${OLDER_COMMENT_PAGE_SIZE}, before: $before) {
+          pageInfo {
+            startCursor
+            hasPreviousPage
+          }
+          nodes {
+            body
+          }
+        }
+      }
+    }
+  }
+}
+`;
+    const response = await callWithRateLimitRetry(async () => {
+      const result = await postGithubGraphqlJson<{
+        data: {
+          repository: {
+            issueOrPullRequest: {
+              comments?: {
+                pageInfo: CommentPageInfo;
+                nodes: { body: string }[];
+              };
+            } | null;
+          } | null;
+        } | null;
+        errors?: GraphqlError[];
+      }>({
+        ghToken: this.ghToken,
+        query,
+        variables: { owner, name, number, before },
+      });
+      throwIfGraphqlRateLimitError(result);
+      return result;
+    });
+    if (response.errors && response.errors.length > 0) {
+      throw new Error(
+        `GitHub GraphQL errors: ${stringifyGraphqlErrorsForLog(response.errors)}`,
+      );
+    }
+    const comments = response.data?.repository?.issueOrPullRequest?.comments;
+    return {
+      bodies: (comments?.nodes ?? []).map((node) => node.body),
+      pageInfo: comments?.pageInfo ?? null,
+    };
+  };
+
   private mapProjectV2ItemNodeToProjectItem = (
     item: ProjectV2ItemNode | null,
   ): ProjectItem | null => {
