@@ -14,6 +14,29 @@ const containsTrackerKey = (text: string, trackerKey: string): boolean => {
   ).test(text);
 };
 
+const TRACKER_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-[0-9]+$/;
+const URL_PATTERN = /https?:\/\/[^\s<>"')\]]+/g;
+
+const containsTrackerKeyViewUrl = (
+  body: string,
+  trackerKey: string,
+): boolean => {
+  let containsTrackerKeyUrl = false;
+  for (const url of body.match(URL_PATTERN) ?? []) {
+    const finalPathSegment = url
+      .replace(/[?#].*$/, '')
+      .replace(/\/+$/, '')
+      .split('/')
+      .at(-1);
+    if (!finalPathSegment || !TRACKER_KEY_PATTERN.test(finalPathSegment)) {
+      continue;
+    }
+    if (finalPathSegment !== trackerKey) return false;
+    containsTrackerKeyUrl = true;
+  }
+  return containsTrackerKeyUrl;
+};
+
 export const eligibleCandidatesOf = (
   trackerKey: string | null,
   candidates: readonly CandidateTask[],
@@ -23,7 +46,7 @@ export const eligibleCandidatesOf = (
     (candidate) =>
       containsTrackerKey(candidate.title, trackerKey) ||
       (candidate.body !== undefined &&
-        containsTrackerKey(candidate.body, trackerKey)),
+        containsTrackerKeyViewUrl(candidate.body, trackerKey)),
   );
 };
 
