@@ -130,6 +130,71 @@ describe('responderCommentOf', () => {
   });
 });
 
+describe('responderCommentOf Japanese calendar reply layouts', () => {
+  it.each([
+    {
+      name: 'does not treat the Japanese event details as a comment',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: null,
+    },
+    {
+      name: 'keeps a colon-containing responder comment',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        'Note: bring the draft',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: 'Note: bring the draft',
+    },
+    {
+      name: 'keeps a free-text responder comment',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        '当日は資料を持参します。',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: '当日は資料を持参します。',
+    },
+    {
+      name: 'does not treat labelled event lines as a comment',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        '場所: オンライン',
+        '招待者: Example Guest',
+        '出席者: Example Guest',
+        '日時: 2026/12/22 (火) 12:00 ～ 13:00',
+        '参加者: Example Guest',
+        '主催者: Example Guest',
+        'Where: https://meet.example.com/x',
+        'Organizer: Example Guest',
+        '定例会議',
+      ].join('\n'),
+      expected: null,
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(responderCommentOf(body)).toBe(expected);
+  });
+});
+
 describe('isCalendarInvitationSubject', () => {
   it.each([
     ['Invitation: Weekly sync', true],

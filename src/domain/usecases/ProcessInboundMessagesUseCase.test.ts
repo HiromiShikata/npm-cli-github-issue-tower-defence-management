@@ -2812,6 +2812,78 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('marks a Japanese calendar reply with no comment as no action', async () => {
+    const openTask = {
+      issueUrl: 'https://github.com/o/r/issues/1',
+      title: '定例会議',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async () => [openTask]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-no-comment', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '承諾: 定例会議 - 2026/12/22 (火) 12:00 ～ 13:00',
+        body: [
+          'Example Guestさんがこの招待を承諾しました。',
+          '',
+          '定例会議',
+          '2026/12/22 (火) 12:00 ～ 13:00',
+          'Google Meet に参加する',
+          'https://meet.example.com/x',
+          'Example Guest - guest@example.com',
+        ].join('\n'),
+      }),
+    ]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-no-comment',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:calendar-reply-no-comment']);
+  });
+
+  it('posts a Japanese calendar reply comment to the matching open task', async () => {
+    const openTask = {
+      issueUrl: 'https://github.com/o/r/issues/1',
+      title: '定例会議',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async () => [openTask]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-comment', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '承諾: 定例会議 - 2026/12/22 (火) 12:00 ～ 13:00',
+        body: [
+          'Example Guestさんがこの招待を承諾しました。',
+          '',
+          '資料: 添付します',
+          '定例会議',
+          '2026/12/22 (火) 12:00 ～ 13:00',
+          'Google Meet に参加する',
+          'https://meet.example.com/x',
+          'Example Guest - guest@example.com',
+        ].join('\n'),
+      }),
+    ]);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      openTask.issueUrl,
+      '資料: 添付します',
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-comment',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: openTask.issueUrl,
+      },
+    ]);
+    expect([...fakes.processed]).toEqual(['gmail:calendar-reply-comment']);
+  });
+
   it('records the first open task for an invitation conflict', async () => {
     const invitationTitle = 'Weekly sync';
     const openTask = {
