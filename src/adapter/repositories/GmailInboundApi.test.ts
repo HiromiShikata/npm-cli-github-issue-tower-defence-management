@@ -72,7 +72,7 @@ describe('GmailInboundApi', () => {
     await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
       kind: 'ok',
       historyId: 'h3',
-      messageIds: ['m2', 'm3'],
+      messageIds: ['m2', 'm3', 'm5', 'm6'],
       otherMessageIds: ['m1', 'm4'],
     });
     expect(historyList).toHaveBeenNthCalledWith(1, {

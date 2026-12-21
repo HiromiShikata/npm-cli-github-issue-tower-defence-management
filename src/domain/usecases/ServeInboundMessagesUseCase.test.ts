@@ -433,7 +433,14 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 
     expect(processMessages.execute).toHaveBeenCalledTimes(1);
     expect(processMessages.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ messages: [message({ messageId: 'new-only' })] }),
+      expect.objectContaining({
+        messages: [
+          message({
+            messageId: 'new-only',
+            sentAtIso: '2026-12-21T04:18:20.000Z',
+          }),
+        ],
+      }),
     );
   });
 
