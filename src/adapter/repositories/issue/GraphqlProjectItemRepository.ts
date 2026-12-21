@@ -1004,6 +1004,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
       if (inconsistencyMessage === null && cumulativeRawNodes !== totalCount) {
         inconsistencyMessage = `fetchProjectItems: expected ${totalCount} items but accumulated ${cumulativeRawNodes}`;
       }
+      this.pruneOlderSummaryCommentsCache(issues);
       return { issues, inconsistencyMessage };
     };
     const firstAttempt = await fetchAllPages();
@@ -1107,6 +1108,16 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
   private extractPlainCrossRepoIssueReferenceUrls = (
     body: string | null,
   ): string[] => pullRequestRefLineIssueUrls(body);
+  private pruneOlderSummaryCommentsCache = (items: ProjectItem[]): void => {
+    const listedItemKeys = new Set(
+      items.map((item) => `${item.nameWithOwner}#${item.number}`),
+    );
+    for (const itemKey of this.olderSummaryCommentsByItemKey.keys()) {
+      if (!listedItemKeys.has(itemKey)) {
+        this.olderSummaryCommentsByItemKey.delete(itemKey);
+      }
+    }
+  };
   private widenProjectItemSummaryWindow = async (
     projectItem: ProjectItem,
     node: ProjectV2ItemNode | null,
