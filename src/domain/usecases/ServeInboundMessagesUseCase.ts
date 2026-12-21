@@ -404,7 +404,7 @@ export class ServeInboundMessagesUseCase {
     if (source === 'gmail')
       units = await this.prepareGmailUnits(units, gmailLabelIds);
     let all = true;
-    let onlyCalendarReplyCommentsUnrecorded = true;
+    let onlyRetryableCalendarOutcomes = true;
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
@@ -558,8 +558,11 @@ export class ServeInboundMessagesUseCase {
       let unitOk = true;
       for (const o of result.outcomes) {
         const attemptKey = o.messageKey;
-        if (o.outcome !== 'calendarReplyCommentUnrecorded')
-          onlyCalendarReplyCommentsUnrecorded = false;
+        if (
+          o.outcome !== 'calendarReplyCommentUnrecorded' &&
+          o.outcome !== 'calendarInvitationCheckUnavailable'
+        )
+          onlyRetryableCalendarOutcomes = false;
         if (o.outcome === 'rateLimited') {
           all = false;
           unitOk = false;
@@ -569,7 +572,10 @@ export class ServeInboundMessagesUseCase {
           unitOk = false;
           searchRateLimited = true;
           this.noteSearchRateLimit(o.resetAtEpochSeconds);
-        } else if (o.outcome === 'calendarReplyCommentUnrecorded') {
+        } else if (
+          o.outcome === 'calendarReplyCommentUnrecorded' ||
+          o.outcome === 'calendarInvitationCheckUnavailable'
+        ) {
           all = false;
           unitOk = false;
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
@@ -663,9 +669,9 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
-    const gmailOnlyCalendarReplyCommentsUnrecorded =
-      source === 'gmail' && !all && onlyCalendarReplyCommentsUnrecorded;
-    if ((all || gmailOnlyCalendarReplyCommentsUnrecorded) && !this.d.dryRun) {
+    const gmailOnlyRetryableCalendarOutcomes =
+      source === 'gmail' && !all && onlyRetryableCalendarOutcomes;
+    if ((all || gmailOnlyRetryableCalendarOutcomes) && !this.d.dryRun) {
       const n = this.d.clock.nowIso();
       this.namedState.update((current) =>
         source === 'gmail' && all
