@@ -1759,6 +1759,39 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('records a responder comment for a Japanese booking-page calendar reply', async () => {
+    const matchingTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/3',
+      title: 'Weekly sync',
+    };
+    const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
+    const result = await run(fakes, [
+      message('calendar-reply-japanese-booking-page', {
+        senderAddress: 'someone@example.com',
+        subject:
+          '承諾: Weekly sync - 2026/12/23 (水) 18:00 ～ 18:30 (JST) (Someone)',
+        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+      }),
+    ]);
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'Weekly sync',
+      { includeTitle: true },
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      matchingTask.issueUrl,
+      'Please share the agenda.',
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-japanese-booking-page',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: matchingTask.issueUrl,
+      },
+    ]);
+  });
+
   it('marks a calendar reply processed after recording its responder comment', async () => {
     const matchingTask: CandidateTask = {
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/2',

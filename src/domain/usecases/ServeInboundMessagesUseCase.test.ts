@@ -3934,6 +3934,76 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(listHistoryMessageIds).toHaveBeenNthCalledWith(2, 'h0');
   });
 
+  it('does not report Gmail stalled after an unrecorded calendar reply', async () => {
+    const processMessages = {
+      execute: async (
+        input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+      ) =>
+        new ProcessInboundMessagesUseCase({
+          triageRepository: {
+            runTriage: jest.fn().mockResolvedValue({
+              rawText: '{"judgements":[]}',
+              inputTokens: 1,
+              outputTokens: 1,
+            }),
+          },
+          taskRepository: {
+            searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            searchOpenTasksRecordingConversation: jest
+              .fn()
+              .mockResolvedValue([]),
+            findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
+            commentOnTask: jest.fn().mockResolvedValue(undefined),
+            createTask: jest.fn(),
+          },
+          processedStateRepository: {
+            isProcessed: async () => false,
+            markProcessed: jest.fn(),
+          },
+        }).execute(input),
+    };
+    const { deps, state } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            payload: {
+              headers: [
+                { name: 'From', value: 'someone@example.com' },
+                {
+                  name: 'Subject',
+                  value:
+                    '承諾: Weekly sync - 2026/12/23 (水) 18:00 ～ 18:30 (JST) (Someone)',
+                },
+              ],
+              mimeType: 'text/plain',
+              body: {
+                data: Buffer.from('Please share the agenda.').toString(
+                  'base64url',
+                ),
+              },
+            },
+          }),
+        ),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:15:01Z');
+    state.state.chatLastSuccessAtIso = '2026-12-13T00:15:01Z';
+
+    await useCase.checkStalls();
+
+    expect(
+      deps.stallIssueRepository.findOpenStallIssueUrl,
+    ).not.toHaveBeenCalled();
+    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+  });
+
   it('dry-runs Gmail baseline and skip decisions without acknowledgements or state writes', async () => {
     const { deps, state, acked, processMessages, logs } = dependencies({
       dryRun: true,

@@ -35,6 +35,14 @@ describe('replyMeetingTitleOf', () => {
       'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
       'Weekly sync',
     ],
+    [
+      '承諾: Weekly sync - 2026/12/23 (水) 18:00 ～ 18:30 (JST) (Someone)',
+      'Weekly sync',
+    ],
+    [
+      '承諾: Sync - part 2 - 2026/12/23 (水) 18:00 ～ 18:30 (JST) (Someone)',
+      'Sync - part 2',
+    ],
   ])('extracts %s as %s', (subject, expected) => {
     expect(replyMeetingTitleOf(subject)).toBe(expected);
   });
