@@ -167,6 +167,7 @@ import {
   isCompressibleStaticAssetPath,
   isContentHashedAssetPath,
   isVersionedMermaidFrameRequest,
+  prepareStaticAssetCompression,
   selectStaticAssetEncoding,
 } from './staticAssetDelivery';
 
@@ -2823,6 +2824,32 @@ const certificateAcquisition = async (
   }
 };
 
+const MERMAID_FRAME_REQUEST_PATHS_TO_WARM = [
+  '/mermaid-frame.html',
+  '/assets/mermaid-frame.js',
+] as const;
+
+const logStaticAssetWarmUpFailure = (error: unknown): void => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error('Static asset compression warm-up failed:', message);
+};
+
+const warmMermaidFrameCompression = (uiDistDir: string): void => {
+  for (const requestPath of MERMAID_FRAME_REQUEST_PATHS_TO_WARM) {
+    const filePath = resolveStaticFilePath(uiDistDir, requestPath);
+    if (filePath === null || !isCompressibleStaticAssetPath(filePath)) {
+      continue;
+    }
+    const content = readStaticFile(filePath);
+    if (content === null) {
+      continue;
+    }
+    prepareStaticAssetCompression({ filePath, content }).catch(
+      logStaticAssetWarmUpFailure,
+    );
+  }
+};
+
 export const logConsoleWarmUpFailure = (error: unknown): void => {
   const message = error instanceof Error ? error.message : String(error);
   console.error('Console issue cache warm-up failed:', message);
@@ -2855,6 +2882,7 @@ export const startWebServer = async (
       server.listen(options.port, listenHost, onListening);
     }
   });
+  warmMermaidFrameCompression(options.uiDistDir);
   if (options.warmIssueCachesAtStart === true) {
     const warmContext = operationContextOf(options);
     if (warmContext !== null) {

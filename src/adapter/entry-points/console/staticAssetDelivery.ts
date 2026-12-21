@@ -25,6 +25,34 @@ type CachedCompressedForms = {
 
 const compressedFormsByFilePath = new Map<string, CachedCompressedForms>();
 
+type PendingCompression = {
+  digest: string;
+  compressedForms: Promise<CachedCompressedForms>;
+};
+
+const pendingCompressionByFilePath = new Map<string, PendingCompression>();
+
+const compressBothForms = async (
+  digest: string,
+  content: Buffer,
+): Promise<CachedCompressedForms> => {
+  const [brotli, gzip] = await Promise.all([
+    new Promise<Buffer>((resolve, reject) => {
+      zlib.brotliCompress(
+        content,
+        { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } },
+        (error, result) => (error === null ? resolve(result) : reject(error)),
+      );
+    }),
+    new Promise<Buffer>((resolve, reject) => {
+      zlib.gzip(content, (error, result) =>
+        error === null ? resolve(result) : reject(error),
+      );
+    }),
+  ]);
+  return { digest, brotli, gzip };
+};
+
 export const isContentHashedAssetPath = (requestPath: string): boolean =>
   CONTENT_HASHED_ASSET_PATH.test(requestPath);
 
@@ -73,32 +101,39 @@ export const selectStaticAssetEncoding = (
   return 'identity';
 };
 
-const compressStaticAsset = async (
+const compressStaticAsset = (
   filePath: string,
   content: Buffer,
 ): Promise<CachedCompressedForms> => {
   const digest = createHash('sha256').update(content).digest('hex');
   const cached = compressedFormsByFilePath.get(filePath);
   if (cached?.digest === digest) {
-    return cached;
+    return Promise.resolve(cached);
   }
-  const [brotli, gzip] = await Promise.all([
-    new Promise<Buffer>((resolve, reject) => {
-      zlib.brotliCompress(
-        content,
-        { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } },
-        (error, result) => (error === null ? resolve(result) : reject(error)),
-      );
-    }),
-    new Promise<Buffer>((resolve, reject) => {
-      zlib.gzip(content, (error, result) =>
-        error === null ? resolve(result) : reject(error),
-      );
-    }),
-  ]);
-  const compressedForms = { digest, brotli, gzip };
-  compressedFormsByFilePath.set(filePath, compressedForms);
+  const pending = pendingCompressionByFilePath.get(filePath);
+  if (pending?.digest === digest) {
+    return pending.compressedForms;
+  }
+  const compressedForms = compressBothForms(digest, content).then(
+    (forms) => {
+      compressedFormsByFilePath.set(filePath, forms);
+      pendingCompressionByFilePath.delete(filePath);
+      return forms;
+    },
+    (error: unknown) => {
+      pendingCompressionByFilePath.delete(filePath);
+      throw error;
+    },
+  );
+  pendingCompressionByFilePath.set(filePath, { digest, compressedForms });
   return compressedForms;
+};
+
+export const prepareStaticAssetCompression = async (input: {
+  filePath: string;
+  content: Buffer;
+}): Promise<void> => {
+  await compressStaticAsset(input.filePath, input.content);
 };
 
 export const buildStaticAssetResponseBody = async (input: {
