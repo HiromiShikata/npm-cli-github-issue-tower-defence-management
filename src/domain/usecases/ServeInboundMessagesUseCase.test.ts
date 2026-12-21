@@ -3909,9 +3909,9 @@ describe('ServeInboundMessagesUseCase', () => {
               ],
               mimeType: 'text/plain',
               body: {
-                data: Buffer.from('I cannot attend this week.').toString(
-                  'base64url',
-                ),
+                data: Buffer.from(
+                  'Example Guest has declined this invitation.\nI cannot attend this week.',
+                ).toString('base64url'),
               },
             },
           }),
