@@ -68,6 +68,8 @@ const standardCalendarReplyLines = [
 const englishReplyStatusLine =
   /\b(has|have) (accepted|declined|tentatively accepted) this invitation\.?\s*$/i;
 const emailAddressLine = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+const wholeLineUrl = /^https?:\/\/\S+$/i;
+const wholeLineEmailAddress = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i;
 const japaneseReplyStatusLine = /(承諾|受諾|辞退|仮承諾)しました。\s*$/;
 const eventDetailLabels = [
   '場所',
@@ -157,9 +159,8 @@ export const responderCommentOf = (body: string): string | null => {
         const trimmedLine = line.trim();
         return (
           trimmedLine.length > 0 &&
-          !trimmedLine.includes('http://') &&
-          !trimmedLine.includes('https://') &&
-          !emailAddressLine.test(trimmedLine) &&
+          !wholeLineUrl.test(trimmedLine) &&
+          !wholeLineEmailAddress.test(trimmedLine) &&
           !calendarReplyDateTimeLine.test(trimmedLine) &&
           !labelledEventDetailLine.test(trimmedLine) &&
           !standardCalendarReplyLines.some((pattern) =>
