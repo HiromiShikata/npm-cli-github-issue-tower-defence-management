@@ -98,6 +98,7 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
     searchOpenTasksMentioningSentMessages: fakes.sentMessageSearch,
+    taskRecordsConversation: async () => true,
     findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,

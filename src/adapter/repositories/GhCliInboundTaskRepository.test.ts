@@ -50,6 +50,134 @@ describe('searchTermOf', () => {
 describe('GhCliInboundTaskRepository', () => {
   const assigneeLogin = 'hs-test-login';
 
+  it('records a conversation when the candidate body has its exact record line', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'Conversation id: spaces/AAA/threads/T1\nother text',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AAA/threads/T1'),
+    ).resolves.toBe(true);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('records a conversation when the candidate body has a line in the same space', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'Conversation id: spaces/AAA/threads/T9\nother text',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AAA'),
+    ).resolves.toBe(true);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('does not match a space key that is only a prefix of another space', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'Conversation id: spaces/AAA/threads/T9\nother text',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AA'),
+    ).resolves.toBe(false);
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a conversation when only a candidate comment has its exact record line', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'Conversation id: spaces/AAA/threads/T1',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'No conversation record in body',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AAA/threads/T1'),
+    ).resolves.toBe(true);
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not record a conversation when neither body nor comments has its exact record line', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'Conversation id: spaces/BBB/threads/T2',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'Conversation id: spaces/BBB/threads/T2',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, 'spaces/AAA/threads/T1'),
+    ).resolves.toBe(false);
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns false and runs no command for an empty conversation id', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+    const candidate = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+      title: 'Task 1',
+      body: 'Conversation id: spaces/AAA/threads/T1',
+    };
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(candidate, '  \n'),
+    ).resolves.toBe(false);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
   it.each(['', '   '])('rejects an empty assignee login: %j', (login) => {
     const { runner } = runnerReturning('{}');
     expect(() => new GhCliInboundTaskRepository(runner, login)).toThrow(Error);

@@ -149,3 +149,32 @@ describe('DryRunInboundTaskRepository', () => {
     );
   });
 });
+
+describe('DryRunInboundTaskRepository conversation record check', () => {
+  it('delegates the conversation record check to the reader', async () => {
+    const taskRecordsConversation = jest.fn(async () => true);
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      taskRecordsConversation,
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const r = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+    const candidate = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+      title: 'Task 1',
+    };
+    await expect(
+      r.taskRecordsConversation(candidate, 'conversation-1'),
+    ).resolves.toBe(true);
+    expect(taskRecordsConversation).toHaveBeenCalledWith(
+      candidate,
+      'conversation-1',
+    );
+  });
+});

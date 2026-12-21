@@ -54,6 +54,20 @@ const hasConversationRecordLine = (
     .split('\n')
     .some((line) => line.trim() === `Conversation id: ${conversationId}`);
 
+const hasConversationSpaceRecordLine = (
+  text: string | null,
+  conversationKey: string,
+): boolean => {
+  const prefix = `Conversation id: ${conversationKey}`;
+  return (
+    text !== null &&
+    text.split('\n').some((line) => {
+      const trimmedLine = line.trim();
+      return trimmedLine === prefix || trimmedLine.startsWith(`${prefix}/`);
+    })
+  );
+};
+
 const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
@@ -215,6 +229,19 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       items.filter((item) =>
         hasConversationRecordLine(item.body, conversationId),
       ),
+    );
+  }
+
+  async taskRecordsConversation(
+    candidate: CandidateTask,
+    conversationKey: string,
+  ): Promise<boolean> {
+    if (conversationKey.trim() === '') return false;
+    if (hasConversationSpaceRecordLine(candidate.body ?? null, conversationKey))
+      return true;
+    const comments = await this.issueCommentsOf(candidate.issueUrl);
+    return comments.some((comment) =>
+      hasConversationSpaceRecordLine(comment.body, conversationKey),
     );
   }
 
