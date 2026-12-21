@@ -13,9 +13,6 @@ export const meetingNotesDocumentUrlOf = (body: string): string | null =>
     /https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]+[^\s<>"'()\x5B\x5D]*/,
   )?.[0] ?? null;
 
-// A `Notes:` subject always counts. Other minutes or transcript subjects count
-// only from an allowlisted sender that links a meeting document, so an
-// unrelated mail with a similar subject is not routed to the reader.
 export const isMeetingNotesInboundMessage = (
   message: InboundMessage,
   meetingNotesSenderAddresses: readonly string[],
