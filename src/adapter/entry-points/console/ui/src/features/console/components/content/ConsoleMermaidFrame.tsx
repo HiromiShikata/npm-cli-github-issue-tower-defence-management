@@ -1,11 +1,4 @@
-import {
-  type MutableRefObject,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
-import { MermaidFrameDocumentContext } from '../../lib/mermaidFrameDocumentContext';
+import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import {
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
@@ -18,6 +11,7 @@ export type ConsoleMermaidFrameProps = {
   code: string;
   fillWidth: boolean;
   frameSource?: string;
+  frameDocument?: string | null;
 };
 
 type MermaidFrameState =
@@ -38,22 +32,15 @@ export const ConsoleMermaidFrame = ({
   code,
   fillWidth,
   frameSource = MERMAID_FRAME_PATH,
+  frameDocument: providedDocument = null,
 }: ConsoleMermaidFrameProps) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestIdRef = useRef<number>(0);
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
-  const { frameDocument: providedDocument, requestFrameDocument } = useContext(
-    MermaidFrameDocumentContext,
-  );
   const usesFrameDocument = frameSource.startsWith(MERMAID_FRAME_PATH);
   const frameDocument = usesFrameDocument ? providedDocument : null;
   const frameKey = frameDocument === null ? 'network' : 'document';
-  useEffect(() => {
-    if (usesFrameDocument) {
-      requestFrameDocument();
-    }
-  }, [usesFrameDocument, requestFrameDocument]);
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
   const isFrameLoaded = loadedFrameKey === frameKey;
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });

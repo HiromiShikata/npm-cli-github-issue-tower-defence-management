@@ -1,19 +1,29 @@
 import { render, waitFor } from '@testing-library/react';
-import { MermaidFrameDocumentContext } from '../../lib/mermaidFrameDocumentContext';
-import { resetMermaidFrameDocumentLoaderForTest } from '../../lib/mermaidFrameDocumentLoader';
-import { ConsoleMermaidFrameDocumentProvider } from '../../pages/ConsoleMermaidFrameDocumentProvider';
+import { useEffect } from 'react';
+import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
+import {
+  loadMermaidFrameDocument,
+  resetMermaidFrameDocumentLoaderForTest,
+} from '../../lib/mermaidFrameDocumentLoader';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
 
-const renderFrame = (frameSource?: string) =>
-  render(
-    <ConsoleMermaidFrameDocumentProvider>
-      <ConsoleMermaidFrame
-        code="graph TD; A-->B;"
-        fillWidth={false}
-        frameSource={frameSource}
-      />
-    </ConsoleMermaidFrameDocumentProvider>,
+const FrameWithLoadedDocument = ({ frameSource }: { frameSource?: string }) => {
+  const frameDocument = useMermaidFrameDocument();
+  useEffect(() => {
+    void loadMermaidFrameDocument();
+  }, []);
+  return (
+    <ConsoleMermaidFrame
+      code="graph TD; A-->B;"
+      fillWidth={false}
+      frameSource={frameSource}
+      frameDocument={frameDocument}
+    />
   );
+};
+
+const renderFrame = (frameSource?: string) =>
+  render(<FrameWithLoadedDocument frameSource={frameSource} />);
 
 const getFrame = (): HTMLIFrameElement => {
   const frame = document.querySelector('iframe[title="Mermaid diagram"]');
@@ -70,18 +80,12 @@ describe('ConsoleMermaidFrame frame document', () => {
 
   it('keeps a custom frame source even when a frame document is provided', () => {
     render(
-      <MermaidFrameDocumentContext.Provider
-        value={{
-          frameDocument: '<html></html>',
-          requestFrameDocument: () => {},
-        }}
-      >
-        <ConsoleMermaidFrame
-          code="graph TD; A-->B;"
-          fillWidth={false}
-          frameSource="data:text/html,mock"
-        />
-      </MermaidFrameDocumentContext.Provider>,
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameSource="data:text/html,mock"
+        frameDocument="<html></html>"
+      />,
     );
 
     expect(getFrame().getAttribute('src')).toBe('data:text/html,mock');

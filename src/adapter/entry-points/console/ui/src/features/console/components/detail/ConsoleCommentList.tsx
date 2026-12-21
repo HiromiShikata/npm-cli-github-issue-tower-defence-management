@@ -68,6 +68,7 @@ type ConsoleCommentBodyExpandedProps = {
     checkboxIndex: number,
   ) => void;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
+  mermaidFrameDocument?: string | null;
 };
 
 const ConsoleCommentBodyExpanded = ({
@@ -81,6 +82,7 @@ const ConsoleCommentBodyExpanded = ({
   repoContext,
   onCommentCheckboxToggle,
   attachmentKinds,
+  mermaidFrameDocument,
 }: ConsoleCommentBodyExpandedProps) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -113,6 +115,7 @@ const ConsoleCommentBodyExpanded = ({
         repoContext={repoContext}
         onCheckboxToggle={onCheckboxToggle}
         attachmentKinds={attachmentKinds}
+        mermaidFrameDocument={mermaidFrameDocument}
       />
     </div>
   );
@@ -146,6 +149,7 @@ export type ConsoleCommentListProps = {
   latestCount?: number;
   crossReferences?: ConsoleCrossReference[];
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
+  mermaidFrameDocument?: string | null;
 };
 
 export const ConsoleCommentList = ({
@@ -170,6 +174,7 @@ export const ConsoleCommentList = ({
   latestCount = DEFAULT_COMMENT_FOLD_LATEST_COUNT,
   crossReferences = [],
   attachmentKinds,
+  mermaidFrameDocument,
 }: ConsoleCommentListProps) => {
   const [revealedIdentities, setRevealedIdentities] = useState<Set<string>>(
     () => new Set(),
@@ -335,6 +340,7 @@ export const ConsoleCommentList = ({
             repoContext={repoContext}
             onCommentCheckboxToggle={onCommentCheckboxToggle}
             attachmentKinds={attachmentKinds}
+            mermaidFrameDocument={mermaidFrameDocument}
           />
         )}
       </article>

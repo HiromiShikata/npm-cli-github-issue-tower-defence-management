@@ -5,7 +5,6 @@ import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
 import { preloadMermaidFrame } from '@/features/console/lib/mermaidFramePreload';
 import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAirplaneModeFlag';
-import { ConsoleMermaidFrameDocumentProvider } from '@/features/console/pages/ConsoleMermaidFrameDocumentProvider';
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
 
@@ -32,9 +31,7 @@ if (container === null) {
 const renderConsolePage = (): void => {
   createRoot(container).render(
     <StrictMode>
-      <ConsoleMermaidFrameDocumentProvider>
-        <ConsolePage />
-      </ConsoleMermaidFrameDocumentProvider>
+      <ConsolePage />
     </StrictMode>,
   );
 };

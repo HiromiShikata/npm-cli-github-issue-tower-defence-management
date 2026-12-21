@@ -29,6 +29,7 @@ export type ConsolePullRequestSectionProps = {
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   onAddInlineComment?: ConsoleAddInlineComment;
+  mermaidFrameDocument?: string | null;
 };
 
 export const ConsolePullRequestDetail = ({
@@ -45,6 +46,7 @@ export const ConsolePullRequestDetail = ({
   buildImageProxyUrl,
   renderReferenceLink,
   onAddInlineComment,
+  mermaidFrameDocument,
 }: ConsolePullRequestSectionProps) => {
   const summary = pullRequest.summary;
   const pullRequestReference = parseGitHubReferenceUrl(pullRequest.url);
@@ -121,6 +123,7 @@ export const ConsolePullRequestDetail = ({
             buildImageProxyUrl={buildImageProxyUrl}
             renderReferenceLink={renderReferenceLink}
             repoContext={repoContext}
+            mermaidFrameDocument={mermaidFrameDocument}
           />
         )}
       </ConsolePanel>

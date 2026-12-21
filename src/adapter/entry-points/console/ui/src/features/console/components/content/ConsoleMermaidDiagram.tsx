@@ -5,11 +5,13 @@ import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
 export type ConsoleMermaidDiagramProps = {
   code: string;
   frameSource?: string;
+  frameDocument?: string | null;
 };
 
 export const ConsoleMermaidDiagram = ({
   code,
   frameSource,
+  frameDocument,
 }: ConsoleMermaidDiagramProps) => {
   const [isEnlarged, setIsEnlarged] = useState<boolean>(false);
 
@@ -19,6 +21,7 @@ export const ConsoleMermaidDiagram = ({
         code={code}
         fillWidth={false}
         frameSource={frameSource}
+        frameDocument={frameDocument}
       />
       <button
         type="button"
@@ -31,6 +34,7 @@ export const ConsoleMermaidDiagram = ({
         <ConsoleMermaidDiagramModalScreen
           code={code}
           frameSource={frameSource}
+          frameDocument={frameDocument}
           onClose={() => setIsEnlarged(false)}
         />
       )}

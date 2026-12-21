@@ -40,6 +40,7 @@ import {
   reviewRequest,
   TRIAGE_OPERATION_PATH,
 } from '../hooks/useConsoleOperations';
+import { useMermaidFrameDocument } from '../hooks/useMermaidFrameDocument';
 import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
@@ -52,6 +53,7 @@ import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
+import { loadMermaidFrameDocument } from '../lib/mermaidFrameDocumentLoader';
 import {
   type ClaimedPendingUploads,
   claimPendingUploads,
@@ -1376,6 +1378,10 @@ export const ConsoleItemDetailContainer = ({
       collectBareAttachmentUrls(comment.body),
     ),
   ];
+  const mermaidFrameDocument = useMermaidFrameDocument();
+  useEffect(() => {
+    void loadMermaidFrameDocument();
+  }, []);
   const attachmentKinds = useAttachmentKinds(
     [...new Set(attachmentUrls)],
     item.url,
@@ -1542,6 +1548,7 @@ export const ConsoleItemDetailContainer = ({
         onCreateIssueFromComment={onCreateIssueFromComment}
         createTaskBridge={createTaskBridge}
         attachmentKinds={attachmentKinds}
+        mermaidFrameDocument={mermaidFrameDocument}
         commentComposer={
           <ConsoleCommentComposer
             key={commentDraftRevision}
