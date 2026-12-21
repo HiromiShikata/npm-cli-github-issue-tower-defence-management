@@ -159,6 +159,13 @@ const chatSpaceLookupFailureReasonOf = (
   return `Chat space lookup failed for ${spaceName} with status ${status}`;
 };
 
+const copiedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
+  if (body.outcome === 'taskCreated') return [body.issueUrl];
+  if (body.outcome === 'threadMatchedWoken' && body.createdTask)
+    return [body.issueUrl];
+  return commentedIssueUrlsOf(body);
+};
+
 const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   if (body.outcome === 'ownerReplyTaskRouted')
     return [body.issueUrl, body.ownerReplyIssueUrl];
@@ -743,7 +750,7 @@ export class ProcessInboundMessagesUseCase {
             (candidate) => candidate.message.messageId === message.messageId,
           )?.candidates ?? [],
           message,
-          commentedIssueUrls,
+          new Set(copiedIssueUrlsOf(body)),
           triageUsages,
         );
         await state.markProcessed([messageKey]);

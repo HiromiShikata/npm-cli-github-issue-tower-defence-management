@@ -43,11 +43,13 @@ const message = (subject: string, body = documentUrl): InboundMessage => ({
   isSentByMailbox: false,
 });
 
+type CreateTaskInput = Parameters<InboundTaskRepository['createTask']>[0];
+
 type Fakes = {
   triage: jest.Mock;
   search: jest.Mock;
   comment: jest.Mock;
-  createTask: jest.Mock;
+  createTask: jest.Mock<Promise<CandidateTask>, [CreateTaskInput]>;
   reader: jest.Mock;
   processed: Set<string>;
 };
@@ -66,7 +68,7 @@ const fakesWith = (
     })),
     search: jest.fn(async () => [relatedTask, unmatchedTask]),
     comment: jest.fn(async () => undefined),
-    createTask: jest.fn(async () => ({
+    createTask: jest.fn(async (_input: CreateTaskInput) => ({
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/3',
       title: 'Proposal',
     })),
@@ -141,12 +143,12 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       expect.stringContaining('Record this action'),
     );
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(fakes.createTask.mock.calls[0][0].body).toContain(
-      `- ${relatedUrl} Record this action`,
+    const proposalBodies = fakes.createTask.mock.calls.map(
+      ([proposal]) => proposal.body,
     );
-    expect(fakes.createTask.mock.calls[0][0].body).toContain(
-      '- Follow up with owner',
-    );
+    expect(proposalBodies).toHaveLength(1);
+    expect(proposalBodies[0]).toContain(`- ${relatedUrl} Record this action`);
+    expect(proposalBodies[0]).toContain('- Follow up with owner');
     expect(fakes.processed).toContain('gmail:message-1');
   });
 
@@ -175,6 +177,31 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       expect.stringContaining('Reason: boom'),
     );
     expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.processed).toContain('gmail:message-1');
+  });
+
+  it('records a document failure on the task created for the notification', async () => {
+    const createdUrl =
+      'https://github.com/example-owner/example-tasks/issues/3';
+    const fakes = fakesWith(
+      [
+        JSON.stringify({
+          judgements: [
+            {
+              messageId: 'message-1',
+              category: 'action',
+              candidateIssueUrl: 'new',
+            },
+          ],
+        }),
+      ],
+      new Error('boom'),
+    );
+    await run(fakes, message('Notes: weekly meeting'));
+    expect(fakes.comment).toHaveBeenCalledWith(
+      createdUrl,
+      expect.stringContaining('Reason: boom'),
+    );
     expect(fakes.processed).toContain('gmail:message-1');
   });
 
