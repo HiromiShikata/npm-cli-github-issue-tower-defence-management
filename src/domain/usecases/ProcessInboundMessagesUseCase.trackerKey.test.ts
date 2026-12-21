@@ -55,6 +55,7 @@ type Fakes = {
   comment: jest.Mock;
   createTask: jest.Mock;
   findTaskByExactTitleUpdatedSince: jest.Mock;
+  processed: Set<string>;
   markProcessed: jest.Mock;
 };
 
@@ -74,6 +75,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
     title: 'new task',
   })),
   findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+  processed: new Set<string>(),
   markProcessed: jest.fn(async () => undefined),
   ...overrides,
 });
@@ -89,7 +91,7 @@ const useCaseWith = (fakes: Fakes) => {
   };
   const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
   const processedStateRepository: InboundProcessedStateRepository = {
-    isProcessed: async () => false,
+    isProcessed: async (key) => fakes.processed.has(key),
     markProcessed: fakes.markProcessed,
   };
   return new ProcessInboundMessagesUseCase({
@@ -247,6 +249,34 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
       fakes.triage.mock.calls;
     expect(triageCalls[0][0].prompt).toContain(sentRecordTask.issueUrl);
     expect(fakes.comment).toHaveBeenCalledWith(
+      sentRecordTask.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('does not comment on a sent-record task with a different key during retry', async () => {
+    const sentRecordTask: CandidateTask = {
+      issueUrl: 'https://example.atlassian.net/browse/OTHER-9',
+      title: 'OTHER-9 sample task',
+      body: 'sample body',
+    };
+    const fakes = fakesWith({
+      sentMessageSearch: jest.fn(async () => [sentRecordTask]),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
+    });
+    fakes.processed.add('inbound-body-done:gmail:m1');
+
+    await useCaseWith(fakes).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [{ ...message, subject: '[PROJ-374] sample subject' }],
+      reserveNewTask: () => true,
+    });
+
+    expect(fakes.comment).not.toHaveBeenCalledWith(
       sentRecordTask.issueUrl,
       expect.any(String),
     );

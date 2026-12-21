@@ -309,4 +309,23 @@ describe('eligibleCandidatesOf', () => {
   ])('$name', ({ trackerKey, candidates, expected }) => {
     expect(eligibleCandidatesOf(trackerKey, candidates)).toEqual(expected);
   });
+
+  it.each([
+    {
+      name: 'view URL followed directly by Japanese text is eligible',
+      body: '対応は https://example.backlog.com/view/PROJ-374の件です',
+      expectedEligible: true,
+    },
+    {
+      name: 'view URL followed directly by a full-width comma is eligible',
+      body: '次は https://example.backlog.com/view/PROJ-374、確認',
+      expectedEligible: true,
+    },
+  ])('$name', ({ body, expectedEligible }) => {
+    const candidates = [candidate('PROJ-374', 'sample task', body)];
+
+    expect(eligibleCandidatesOf('PROJ-374', candidates)).toEqual(
+      expectedEligible ? candidates : [],
+    );
+  });
 });
