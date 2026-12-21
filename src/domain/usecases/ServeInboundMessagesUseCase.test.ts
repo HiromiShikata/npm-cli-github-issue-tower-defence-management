@@ -1654,36 +1654,42 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(gmailApi.listSentMessageIdsByRfcMessageId).not.toHaveBeenCalled();
   });
 
-  it('routes a SENT Google Calendar booking notice to triage during Gmail delivery handling', async () => {
-    const subject = '予約が完了しました: Weekly sync';
-    const { deps, processMessages, logs } = dependencies({
-      gmailApi: {
-        ...dependencies().deps.gmailApi,
-        getMessage: jest
-          .fn()
-          .mockResolvedValue(calendarBookingNoticeMessage(subject)),
-      },
-    });
-    const useCase = new ServeInboundMessagesUseCase(deps);
+  it.each([
+    '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+    '予約をキャンセルしました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+  ])(
+    'routes a SENT Google Calendar booking notice to triage during Gmail delivery handling: %s',
+    async (subject) => {
+      const { deps, processMessages, logs } = dependencies({
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest
+            .fn()
+            .mockResolvedValue(calendarBookingNoticeMessage(subject)),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
 
-    await useCase.handleGmailDeliveries([
-      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
-    ]);
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
 
-    expect(processMessages.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        messages: [
-          expect.objectContaining({ isSentByMailbox: false, subject }),
-        ],
-      }),
-    );
-    expect(logs.some((line) => line.includes('"reason":"sentByMailbox"'))).toBe(
-      false,
-    );
-  });
+      expect(processMessages.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          messages: [
+            expect.objectContaining({ isSentByMailbox: false, subject }),
+          ],
+        }),
+      );
+      expect(
+        logs.some((line) => line.includes('"reason":"sentByMailbox"')),
+      ).toBe(false);
+    },
+  );
 
   it('routes a SENT Google Calendar booking notice to triage during consumed-code rechecks', async () => {
-    const subject = '予約が完了しました: Weekly sync';
+    const subject =
+      '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)';
     const gmailApi = {
       ...dependencies().deps.gmailApi,
       getMessage: jest
@@ -1734,6 +1740,7 @@ describe('ServeInboundMessagesUseCase', () => {
     '招待状Weekly sync',
     '更新された招待Weekly sync',
     'キャンセルされた予定Weekly sync',
+    '招待: Weekly sync - 2026/12/20 (日) 10:00 ～ 10:30 (JST) (guest@example.com)',
   ])(
     'skips a SENT Calendar invitation notice with reason sentByMailbox: %s',
     async (subject) => {

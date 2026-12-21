@@ -90,6 +90,38 @@ describe('gmailMessageToInboundMessage', () => {
       ],
       expected: true,
     })),
+    ...[
+      {
+        name: 'keeps the own-event Calendar invitation as mailbox-sent',
+        subject:
+          '招待: Weekly sync - 2026/12/20 (日) 10:00 ～ 10:30 (JST) (guest@example.com)',
+      },
+      {
+        name: 'keeps a Calendar cancellation notice as mailbox-sent',
+        subject:
+          '予定のキャンセル: Weekly sync - 2026/12/20 (日) 10:00 ～ 10:30 (JST)',
+      },
+      {
+        name: 'keeps an arbitrary Calendar notice as mailbox-sent',
+        subject: 'Weekly sync reminder',
+      },
+      {
+        name: 'keeps a Calendar notice containing a booking phrase as mailbox-sent',
+        subject: 'Re: 予約が完了しました: Weekly sync',
+      },
+    ].map(({ name, subject }) => ({
+      name,
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT'],
+      headers: [
+        {
+          name: 'Sender',
+          value: 'Google Calendar <calendar-notification@google.com>',
+        },
+        { name: 'Subject', value: subject },
+      ],
+      expected: true,
+    })),
     {
       name: 'keeps SENT Calendar RSVP notices as mailbox-sent',
       from: 'Mailbox <mailbox@example.com>',
@@ -108,7 +140,13 @@ describe('gmailMessageToInboundMessage', () => {
       name: 'keeps SENT booking mail without a Sender header as mailbox-sent',
       from: 'Mailbox <mailbox@example.com>',
       labels: ['SENT'],
-      headers: [{ name: 'Subject', value: '予約が完了しました: Weekly sync' }],
+      headers: [
+        {
+          name: 'Subject',
+          value:
+            '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+        },
+      ],
       expected: true,
     },
     {
@@ -117,7 +155,11 @@ describe('gmailMessageToInboundMessage', () => {
       labels: ['SENT'],
       headers: [
         { name: 'Sender', value: 'other@example.com' },
-        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+        {
+          name: 'Subject',
+          value:
+            '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+        },
       ],
       expected: true,
     },
@@ -130,7 +172,11 @@ describe('gmailMessageToInboundMessage', () => {
           name: 'Sender',
           value: 'calendar-notification@google.com.example.net',
         },
-        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+        {
+          name: 'Subject',
+          value:
+            '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+        },
       ],
       expected: true,
     },
@@ -140,7 +186,11 @@ describe('gmailMessageToInboundMessage', () => {
       labels: ['SENT'],
       headers: [
         { name: 'Sender', value: 'calendar-notification@evil.example' },
-        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+        {
+          name: 'Subject',
+          value:
+            '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+        },
       ],
       expected: true,
     },
@@ -150,7 +200,11 @@ describe('gmailMessageToInboundMessage', () => {
       labels: ['INBOX'],
       headers: [
         { name: 'Sender', value: 'calendar-notification@google.com' },
-        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+        {
+          name: 'Subject',
+          value:
+            '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+        },
       ],
       expected: false,
     },
@@ -163,7 +217,11 @@ describe('gmailMessageToInboundMessage', () => {
           name: 'Sender',
           value: 'Google Calendar <calendar-notification@google.com>',
         },
-        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+        {
+          name: 'Subject',
+          value:
+            '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+        },
       ],
       expected: false,
     },
@@ -173,7 +231,11 @@ describe('gmailMessageToInboundMessage', () => {
       labels: ['SENT', 'INBOX'],
       headers: [
         { name: 'sEnDeR', value: 'CALENDAR-NOTIFICATION@GOOGLE.COM' },
-        { name: 'Subject', value: '予約がキャンセルされました: Weekly sync' },
+        {
+          name: 'Subject',
+          value:
+            '予約をキャンセルしました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
+        },
       ],
       expected: false,
     },

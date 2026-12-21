@@ -6,11 +6,13 @@ describe('Google Calendar booking notices', () => {
   it.each([
     {
       name: 'booking confirmation',
-      subject: '予約が完了しました: Weekly sync',
+      subject:
+        '予約が完了しました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
     },
     {
       name: 'booking cancellation',
-      subject: '予約がキャンセルされました: Weekly sync',
+      subject:
+        '予約をキャンセルしました: Weekly sync (Booker Name) - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Mailbox Owner)',
     },
   ])('$name reaches inbound triage', ({ subject }) => {
     const inboundMessage = gmailMessageToInboundMessage({
