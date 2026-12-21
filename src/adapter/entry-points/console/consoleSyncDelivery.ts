@@ -7,6 +7,7 @@ export const CONSOLE_SYNC_PAGE_BYTE_BUDGET = 200 * 1024;
 export const CONSOLE_SYNC_DEFAULT_PAGE_LIMIT = 100;
 export const CONSOLE_SYNC_MAX_PAGE_LIMIT = 500;
 const CHANGE_HISTORY_LIMIT = 200;
+const FILE_CACHE_STABILITY_WINDOW_MS = 2000;
 
 export type ConsoleSyncResult =
   | { kind: 'ok'; body: unknown; oversized: boolean }
@@ -87,7 +88,7 @@ type CachedJsonFile = { value: unknown; json: string };
 
 type FileCache = Map<
   string,
-  { mtimeMs: number; size: number; file: CachedJsonFile }
+  { mtimeMs: number; size: number; readAtMs: number; file: CachedJsonFile }
 >;
 
 type ProjectSyncState = {
@@ -126,13 +127,24 @@ const readJsonCached = (cache: FileCache, filePath: string): CachedJsonFile => {
   if (
     hit !== undefined &&
     hit.mtimeMs === stat.mtimeMs &&
-    hit.size === stat.size
+    hit.size === stat.size &&
+    hit.readAtMs - hit.mtimeMs >= FILE_CACHE_STABILITY_WINDOW_MS
   )
     return hit.file;
   const json = fs.readFileSync(filePath, 'utf8');
-  const parsed: unknown = JSON.parse(json);
-  const file: CachedJsonFile = { value: parsed, json };
-  cache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, file });
+  let file: CachedJsonFile;
+  if (hit !== undefined && hit.file.json === json) {
+    file = hit.file;
+  } else {
+    const parsed: unknown = JSON.parse(json);
+    file = { value: parsed, json };
+  }
+  cache.set(filePath, {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    readAtMs: Date.now(),
+    file,
+  });
   return file;
 };
 
