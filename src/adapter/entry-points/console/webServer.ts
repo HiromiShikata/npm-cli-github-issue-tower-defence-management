@@ -934,6 +934,56 @@ const handleImageProxy = async (
     response.end();
     return;
   }
+  const rangeHeader = request.headers.range;
+  if (rangeHeader !== undefined && rangeHeader.startsWith('bytes=')) {
+    const range =
+      rangeHeader.slice('bytes='.length).split(',')[0]?.trim() ?? '';
+    const match = /^(\d*)-(\d*)$/.exec(range);
+    if (match === null || (match[1] === '' && match[2] === '')) {
+      response.writeHead(416, {
+        'Content-Range': `bytes */${result.body.length}`,
+      });
+      response.end();
+      return;
+    }
+    const total = result.body.length;
+    const start =
+      match[1] === ''
+        ? Math.max(0, total - Number(match[2]))
+        : Number(match[1]);
+    let end =
+      match[1] === ''
+        ? total - 1
+        : match[2] === ''
+          ? total - 1
+          : Number(match[2]);
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start >= total ||
+      start > end
+    ) {
+      response.writeHead(416, { 'Content-Range': `bytes */${total}` });
+      response.end();
+      return;
+    }
+    end = Math.min(end, total - 1);
+    const body = result.body.subarray(start, end + 1);
+    response.writeHead(206, {
+      'Content-Type': result.contentType,
+      'Content-Length': String(body.length),
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': cacheControl,
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': 'inline',
+      ETag: entityTag,
+    });
+    response.end(body);
+    return;
+  }
+  response.setHeader('Accept-Ranges', 'bytes');
   sendImage(response, result.contentType, result.body, cacheControl, entityTag);
 };
 
@@ -2684,7 +2734,14 @@ const createRequestHandler =
   };
 
 export const createWebServer = (options: WebServerOptions): http.Server => {
-  options.consoleSyncService ??= createConsoleSyncService();
+  const syncStateParent =
+    options.consoleActionStoreDir ?? options.consoleDataOutputDir;
+  options.consoleSyncService ??= createConsoleSyncService(
+    Date.now(),
+    syncStateParent === null
+      ? null
+      : path.join(syncStateParent, 'console-sync-state'),
+  );
   options.imageByteCache ??= createImageByteCache({
     maxTotalBytes: 64 * 1024 * 1024,
     maxEntryBytes: 20 * 1024 * 1024,

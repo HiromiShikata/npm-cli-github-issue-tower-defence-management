@@ -224,6 +224,7 @@ export const createItemDetailPrefetcher = (options: {
     readLocalMarkdownSources,
     gate,
   } = options;
+  const concurrencyBudget = Math.min(2, Math.max(1, concurrency));
   const queues: Record<ItemDetailPrefetchStage, ItemDetailPrefetchTarget[]> = {
     essentials: [],
     remainder: [],
@@ -246,9 +247,7 @@ export const createItemDetailPrefetcher = (options: {
   let inFlight = 0;
   let inFlightWeight = 0;
   const weightOf = (stage: ItemDetailPrefetchStage): number =>
-    stage === 'essentials'
-      ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
-      : 1;
+    stage === 'essentials' ? ESSENTIALS_REQUEST_COUNT : 1;
   let paused = false;
   const signatures = signatureStore.load();
   let completedSinceSave = 0;
@@ -264,6 +263,7 @@ export const createItemDetailPrefetcher = (options: {
     signal?: AbortSignal,
   ): Promise<void> => {
     try {
+      await yieldToMainThread();
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
         processedSignatures.set(target.url, target.signature);
@@ -272,6 +272,7 @@ export const createItemDetailPrefetcher = (options: {
         completedSinceSave += 1;
         if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
+        await yieldToMainThread();
         return;
       }
       await fetchItemRemainder(client, target, signal);
@@ -314,13 +315,13 @@ export const createItemDetailPrefetcher = (options: {
   const pump = (): void => {
     while (
       !paused &&
-      inFlightWeight < concurrency &&
+      inFlightWeight < concurrencyBudget &&
       queues.essentials.length + queues.remainder.length > 0
     ) {
       const stage: ItemDetailPrefetchStage =
         queues.essentials.length > 0 ? 'essentials' : 'remainder';
       const weight = weightOf(stage);
-      if (inFlightWeight + weight > concurrency) return;
+      if (inFlightWeight + weight > concurrencyBudget) return;
       const release =
         gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;

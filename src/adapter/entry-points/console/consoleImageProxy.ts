@@ -8,13 +8,13 @@ const RASTER_IMAGE_CONTENT_TYPES = new Set([
   'image/avif',
 ]);
 
-const isRasterImageContentType = (
-  contentType: string | null,
-): contentType is string =>
-  contentType !== null &&
-  RASTER_IMAGE_CONTENT_TYPES.has(
-    contentType.split(';', 1)[0].trim().toLowerCase(),
+const isSupportedMediaContentType = (contentType: string | null): boolean => {
+  if (contentType === null) return false;
+  const mediaType = contentType.split(';', 1)[0].trim().toLowerCase();
+  return (
+    RASTER_IMAGE_CONTENT_TYPES.has(mediaType) || mediaType.startsWith('video/')
   );
+};
 
 export const parseAllowedImageUrl = (url: string): URL | null => {
   let parsed: URL;
@@ -184,7 +184,7 @@ export const fetchProxiedImage = async (
       return { ok: false, statusCode: 502, error: `upstream ${result.status}` };
     }
     const contentType = result.contentType;
-    if (!isRasterImageContentType(contentType)) {
+    if (!isSupportedMediaContentType(contentType)) {
       return {
         ok: false,
         statusCode: 415,
@@ -193,7 +193,7 @@ export const fetchProxiedImage = async (
     }
     return {
       ok: true,
-      contentType,
+      contentType: contentType ?? 'application/octet-stream',
       body: result.body,
     };
   };

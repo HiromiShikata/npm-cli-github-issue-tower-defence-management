@@ -1,3 +1,5 @@
+import { yieldToMainThread } from './yieldToMainThread';
+
 export type ConsoleStoredTab = {
   document: Record<string, unknown>;
   hasItems: boolean;
@@ -13,6 +15,11 @@ export type ConsoleStoredLists = {
 
 export type ConsoleListsTabChange = {
   document?: Record<string, unknown>;
+  documentRows?: Record<
+    string,
+    { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
+  >;
+  documentRemoved?: string[];
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
@@ -50,7 +57,32 @@ export const applyConsoleListsResponse = (
   const changedTabs: string[] = [];
   for (const [tab, change] of Object.entries(response.tabs)) {
     const previous = base[tab];
-    const document = change.document ?? previous?.document;
+    if (previous === undefined && change.document === undefined) return RESYNC;
+    const document = {
+      ...(previous?.document ?? {}),
+      ...(change.document ?? {}),
+    };
+    for (const key of change.documentRemoved ?? []) delete document[key];
+    for (const [key, rows] of Object.entries(change.documentRows ?? {})) {
+      if (Array.isArray(document[key])) {
+        const current = document[key].filter(isRecord);
+        const byId = new Map(
+          current.map((row) => [
+            String(row.storyOptionId ?? row.id ?? row.projectItemId),
+            row,
+          ]),
+        );
+        for (const id of rows.removed) byId.delete(id);
+        for (const { id, row } of rows.upserts)
+          byId.set(id, isRecord(row) ? row : {});
+        document[key] = [...byId.values()];
+      } else {
+        const current = isRecord(document[key]) ? { ...document[key] } : {};
+        for (const id of rows.removed) delete current[id];
+        for (const { id, row } of rows.upserts) current[id] = row;
+        document[key] = current;
+      }
+    }
     if (document === undefined) return RESYNC;
     const hasItems =
       change.order !== undefined || (previous?.hasItems ?? false);
@@ -116,6 +148,15 @@ export const syncConsoleProjectLists = async (
     const body = await input.fetchLists(input.pjcode, since, input.signal);
     if (!isConsoleListsResponse(body)) {
       throw new Error('Invalid console list response');
+    }
+    if (body.mode === 'full') {
+      const rowCount = Object.values(body.tabs).reduce(
+        (count, tab) => count + tab.upserts.length,
+        0,
+      );
+      for (let offset = 50; offset < rowCount; offset += 50) {
+        await yieldToMainThread();
+      }
     }
     return applyConsoleListsResponse(input.pjcode, stored, body);
   };

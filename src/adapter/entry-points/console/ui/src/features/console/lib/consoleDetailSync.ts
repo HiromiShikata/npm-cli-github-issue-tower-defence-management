@@ -1,3 +1,5 @@
+import { yieldToMainThread } from './yieldToMainThread';
+
 export type ConsoleDetailPage = {
   revision: number;
   mode: 'full' | 'delta' | 'reset';
@@ -76,7 +78,13 @@ export const syncConsoleProjectDetails = async (
         await input.deleteDetails(input.pjcode, body.removedDetails);
       }
       if (body.details.length > 0) {
-        await input.writeDetails(input.pjcode, body.details);
+        for (let index = 0; index < body.details.length; index += 25) {
+          await input.writeDetails(
+            input.pjcode,
+            body.details.slice(index, index + 25),
+          );
+          if (index + 25 < body.details.length) await yieldToMainThread();
+        }
       }
       if (body.nextOffset === null) break;
       offset = body.nextOffset;

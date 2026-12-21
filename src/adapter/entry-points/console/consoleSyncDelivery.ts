@@ -14,6 +14,11 @@ export type ConsoleSyncResult =
 
 type ConsoleSyncTabDelta = {
   document?: Record<string, unknown>;
+  documentRows?: Record<
+    string,
+    { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
+  >;
+  documentRemoved?: string[];
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
@@ -31,6 +36,24 @@ type ListChangeRecord = {
   revision: number;
   tabs: Record<string, ConsoleSyncTabDelta>;
   removedTabs: string[];
+};
+
+type PersistedListState = {
+  revision: number;
+  baseRevision: number;
+  tabs: Array<{
+    tab: string;
+    document: Record<string, unknown>;
+    hasItems: boolean;
+    order: string[];
+    rows: Array<[string, unknown]>;
+  }>;
+  history: ListChangeRecord[];
+};
+
+type PersistedState = {
+  revision: number;
+  projects: Record<string, PersistedListState>;
 };
 
 type ListStreamState = {
@@ -82,6 +105,11 @@ export type ConsoleSyncService = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const isPersistedState = (value: unknown): value is PersistedState =>
+  isRecord(value) &&
+  typeof value.revision === 'number' &&
+  isRecord(value.projects);
 
 const readJsonCached = (cache: FileCache, filePath: string): CachedJsonFile => {
   const stat = fs.statSync(filePath);
@@ -170,9 +198,81 @@ const diffListTabs = (
   const tabs: Record<string, ConsoleSyncTabDelta> = {};
   for (const [tab, nextTab] of next) {
     const before = previous.get(tab);
+    const documentChanges: Record<string, unknown> = {};
+    const documentRemoved: string[] = [];
+    const documentRows: Record<
+      string,
+      { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
+    > = {};
+    if (before === undefined) {
+      Object.assign(documentChanges, nextTab.document);
+    } else {
+      for (const [key, value] of Object.entries(nextTab.document)) {
+        if (JSON.stringify(before.document[key]) !== JSON.stringify(value)) {
+          if (Array.isArray(value)) {
+            const stableRows = value.filter(isRecord).map((row) => {
+              const id = row.storyOptionId ?? row.id ?? row.projectItemId;
+              return typeof id === 'string' ? { id, row } : null;
+            });
+            const identifiedRows = stableRows.filter(
+              (entry): entry is { id: string; row: Record<string, unknown> } =>
+                entry !== null,
+            );
+            if (
+              identifiedRows.length === value.length &&
+              identifiedRows.length > 0
+            ) {
+              const previousRows = Array.isArray(before.document[key])
+                ? before.document[key].filter(isRecord)
+                : [];
+              const previousById = new Map(
+                previousRows.map((row) => [
+                  String(row.storyOptionId ?? row.id ?? row.projectItemId),
+                  row,
+                ]),
+              );
+              const upserts = identifiedRows.filter(
+                (entry) =>
+                  JSON.stringify(previousById.get(entry.id)) !==
+                  JSON.stringify(entry.row),
+              );
+              const removed = [...previousById.keys()].filter(
+                (id) => !identifiedRows.some((entry) => entry.id === id),
+              );
+              documentRows[key] = { upserts, removed };
+            } else documentChanges[key] = value;
+          } else if (isRecord(value) && isRecord(before.document[key])) {
+            const previousObject = before.document[key];
+            const objectRows = Object.entries(value).filter(([, row]) =>
+              isRecord(row),
+            );
+            if (
+              objectRows.length === Object.keys(value).length &&
+              objectRows.length > 0
+            ) {
+              const upserts = objectRows
+                .filter(
+                  ([id, row]) =>
+                    JSON.stringify(previousObject[id]) !== JSON.stringify(row),
+                )
+                .map(([id, row]) => ({ id, row }));
+              const removed = Object.keys(previousObject).filter(
+                (id) => !(id in value),
+              );
+              documentRows[key] = { upserts, removed };
+            } else documentChanges[key] = value;
+          } else documentChanges[key] = value;
+        }
+      }
+      for (const key of Object.keys(before.document)) {
+        if (!(key in nextTab.document)) documentRemoved.push(key);
+      }
+    }
     const documentChanged =
       before === undefined ||
-      before.documentJson !== nextTab.documentJson ||
+      Object.keys(documentChanges).length > 0 ||
+      Object.keys(documentRows).length > 0 ||
+      documentRemoved.length > 0 ||
       before.hasItems !== nextTab.hasItems;
     const orderChanged =
       before === undefined ||
@@ -186,7 +286,11 @@ const diffListTabs = (
     }
     if (!documentChanged && !orderChanged && upserts.length === 0) continue;
     tabs[tab] = {
-      ...(documentChanged ? { document: nextTab.document } : {}),
+      ...(Object.keys(documentChanges).length > 0
+        ? { document: documentChanges }
+        : {}),
+      ...(Object.keys(documentRows).length > 0 ? { documentRows } : {}),
+      ...(documentRemoved.length > 0 ? { documentRemoved } : {}),
       ...(nextTab.hasItems && (orderChanged || before?.hasItems !== true)
         ? { order: nextTab.order }
         : {}),
@@ -208,6 +312,11 @@ const mergeListHistory = (
     string,
     {
       document?: Record<string, unknown>;
+      documentRows: Record<
+        string,
+        { upserts: Map<string, unknown>; removed: Set<string> }
+      >;
+      documentRemoved: Set<string>;
       order?: string[];
       upserts: Map<string, unknown>;
     }
@@ -220,8 +329,32 @@ const mergeListHistory = (
     }
     for (const [tab, change] of Object.entries(record.tabs)) {
       removedTabs.delete(tab);
-      const entry = merged.get(tab) ?? { upserts: new Map<string, unknown>() };
+      const entry = merged.get(tab) ?? {
+        upserts: new Map<string, unknown>(),
+        documentRows: {},
+        documentRemoved: new Set<string>(),
+      };
       if (change.document !== undefined) entry.document = change.document;
+      for (const key of change.documentRemoved ?? []) {
+        entry.documentRemoved.add(key);
+        delete entry.documentRows[key];
+      }
+      for (const [key, rows] of Object.entries(change.documentRows ?? {})) {
+        entry.documentRemoved.delete(key);
+        const current = entry.documentRows[key] ?? {
+          upserts: new Map<string, unknown>(),
+          removed: new Set<string>(),
+        };
+        for (const id of rows.removed) {
+          current.removed.add(id);
+          current.upserts.delete(id);
+        }
+        for (const row of rows.upserts) {
+          current.removed.delete(row.id);
+          current.upserts.set(row.id, row.row);
+        }
+        entry.documentRows[key] = current;
+      }
       if (change.order !== undefined) entry.order = change.order;
       for (const { id, row } of change.upserts) entry.upserts.set(id, row);
       merged.set(tab, entry);
@@ -234,6 +367,22 @@ const mergeListHistory = (
     const finalIds = new Set(finalOrder ?? []);
     tabs[tab] = {
       ...(entry.document !== undefined ? { document: entry.document } : {}),
+      ...(Object.keys(entry.documentRows).length > 0
+        ? {
+            documentRows: Object.fromEntries(
+              Object.entries(entry.documentRows).map(([key, rows]) => [
+                key,
+                {
+                  upserts: [...rows.upserts].map(([id, row]) => ({ id, row })),
+                  removed: [...rows.removed],
+                },
+              ]),
+            ),
+          }
+        : {}),
+      ...(entry.documentRemoved.size > 0
+        ? { documentRemoved: [...entry.documentRemoved] }
+        : {}),
       ...(entry.order !== undefined ? { order: entry.order } : {}),
       upserts: [...entry.upserts]
         .filter(([id]) => finalIds.has(id))
@@ -257,6 +406,43 @@ const listFullBody = (state: ListStreamState): unknown => {
   }
   return { revision: state.revision, mode: 'full', tabs, removedTabs: [] };
 };
+
+const serializeListState = (state: ListStreamState): PersistedListState => ({
+  revision: state.revision,
+  baseRevision: state.baseRevision,
+  tabs: [...state.tabs].map(([tab, value]) => ({
+    tab,
+    document: value.document,
+    hasItems: value.hasItems,
+    order: value.order,
+    rows: [...value.rows],
+  })),
+  history: state.history,
+});
+
+const deserializeListState = (value: PersistedListState): ListStreamState => ({
+  revision: value.revision,
+  baseRevision: value.baseRevision,
+  tabs: new Map(
+    value.tabs.map((tab) => {
+      const rows = new Map(tab.rows);
+      return [
+        tab.tab,
+        {
+          document: tab.document,
+          documentJson: JSON.stringify(tab.document),
+          hasItems: tab.hasItems,
+          order: tab.order,
+          rows,
+          rowJson: new Map(
+            [...rows].map(([id, row]) => [id, JSON.stringify(row)]),
+          ),
+        },
+      ];
+    }),
+  ),
+  history: value.history,
+});
 
 const detailSortKey = (entries: Array<[string, DetailEntry]>) =>
   entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
@@ -363,13 +549,46 @@ const parseNonNegativeInteger = (value: number): boolean =>
 
 export const createConsoleSyncService = (
   seedRevision: number = Date.now(),
+  stateDirectory: string | null = null,
 ): ConsoleSyncService => {
-  let lastRevision = seedRevision;
+  const statePath =
+    stateDirectory === null ? null : path.join(stateDirectory, 'state.json');
+  let persisted: PersistedState | null = null;
+  if (statePath !== null) {
+    try {
+      const parsed: unknown = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      persisted = isPersistedState(parsed) ? parsed : null;
+    } catch {
+      persisted = null;
+    }
+  }
+  let lastRevision = Math.max(
+    seedRevision,
+    persisted?.revision ?? seedRevision,
+  );
   const nextRevision = (): number => {
     lastRevision += 1;
     return lastRevision;
   };
   const projects = new Map<string, ProjectSyncState>();
+  const persist = (): void => {
+    if (statePath === null) return;
+    if (stateDirectory === null) return;
+    const serialized: PersistedState = {
+      revision: lastRevision,
+      projects: Object.fromEntries(
+        [...projects].flatMap(([key, project]) =>
+          project.lists === null
+            ? []
+            : [[key, serializeListState(project.lists)]],
+        ),
+      ),
+    };
+    fs.mkdirSync(stateDirectory, { recursive: true });
+    const temporaryPath = `${statePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(temporaryPath, JSON.stringify(serialized));
+    fs.renameSync(temporaryPath, statePath);
+  };
   const stateFor = (
     dataDirectory: string,
     pjcode: string,
@@ -383,6 +602,8 @@ export const createConsoleSyncService = (
       lists: null,
       details: null,
     };
+    const saved = persisted?.projects[key];
+    if (saved !== undefined) created.lists = deserializeListState(saved);
     projects.set(key, created);
     return created;
   };
@@ -401,6 +622,7 @@ export const createConsoleSyncService = (
         tabs,
         history: [],
       };
+      persist();
       return state.lists;
     }
     const diff = diffListTabs(state.lists.tabs, tabs);
@@ -423,6 +645,7 @@ export const createConsoleSyncService = (
       tabs,
       history: trimmed ? history.slice(-CHANGE_HISTORY_LIMIT) : history,
     };
+    persist();
     return state.lists;
   };
 
