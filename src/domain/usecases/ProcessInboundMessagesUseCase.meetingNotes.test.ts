@@ -49,6 +49,9 @@ type WorkflowState = {
   nextActionHour: number | null;
 };
 type TaskRepositoryWithWorkflowState = InboundTaskRepository & {
+  findOpenTaskCandidatesByKeywords: (
+    keywords: readonly string[],
+  ) => Promise<Array<{ issueUrl: string; title: string }>>;
   readIssueWorkflowState: (issueUrl: string) => Promise<WorkflowState>;
   updateIssueWorkflowState: (
     issueUrl: string,
@@ -59,6 +62,7 @@ type TaskRepositoryWithWorkflowState = InboundTaskRepository & {
 type Fakes = {
   triage: jest.Mock;
   search: jest.Mock;
+  keywordSearch: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock<Promise<CandidateTask>, [CreateTaskInput]>;
   reader: jest.Mock;
@@ -74,6 +78,7 @@ const fakesWith = (
   triageReplies: string[],
   readerResult: string | Error = 'Meeting document text',
   workflowStates: Record<string, WorkflowState> = {},
+  keywordResults: CandidateTask[] = [],
 ): Fakes => {
   const processed = new Set<string>();
   let triageCall = 0;
@@ -84,6 +89,7 @@ const fakesWith = (
       outputTokens: 1,
     })),
     search: jest.fn(async () => [firstTask, secondTask]),
+    keywordSearch: jest.fn(async () => keywordResults),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async (_input: CreateTaskInput) => ({
       issueUrl: createdUrl,
@@ -116,6 +122,7 @@ const run = async (
 ) => {
   const taskRepository: TaskRepositoryWithWorkflowState = {
     searchOpenTasksMentioning: fakes.search,
+    findOpenTaskCandidatesByKeywords: fakes.keywordSearch,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: fakes.comment,
@@ -170,6 +177,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
           story: 'Action story',
           sentence: 'Action sentence',
           sourceExcerpt: 'Action excerpt',
+          searchKeywords: ['first action'],
           relatedIssueUrl: firstUrl,
         },
       ]),
@@ -256,6 +264,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             story: 'First meeting action',
             sentence: 'Complete the first action this week.',
             sourceExcerpt: 'The first action will be completed this week.',
+            searchKeywords: ['first action'],
             relatedIssueUrl: firstUrl,
           },
         ]),
@@ -293,7 +302,8 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             sentence: 'Review the Icebox action at the next meeting.',
             sourceExcerpt:
               'We will review the Icebox action at the next meeting.',
-            relatedIssueUrl: firstUrl,
+            searchKeywords: ['first action'],
+          relatedIssueUrl: firstUrl,
           },
         ]),
       ],
@@ -326,7 +336,8 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             story: 'First meeting action',
             sentence: 'Complete the first action this week.',
             sourceExcerpt: 'The first action will be completed this week.',
-            relatedIssueUrl: firstUrl,
+            searchKeywords: ['first action'],
+          relatedIssueUrl: firstUrl,
           },
           {
             text: 'Second action',
@@ -334,6 +345,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             story: 'Second meeting action',
             sentence: 'Complete the second action this week.',
             sourceExcerpt: 'The second action will be completed this week.',
+            searchKeywords: ['second action'],
             relatedIssueUrl: secondUrl,
           },
         ]),
@@ -375,7 +387,8 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             story: 'Moved story',
             sentence: 'Moved sentence',
             sourceExcerpt: 'Moved excerpt',
-            relatedIssueUrl: firstUrl,
+            searchKeywords: ['first action'],
+          relatedIssueUrl: firstUrl,
           },
           {
             text: 'Neither action',
@@ -383,7 +396,8 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             story: 'Neither story',
             sentence: 'Neither sentence',
             sourceExcerpt: 'Neither excerpt',
-            relatedIssueUrl: secondUrl,
+            searchKeywords: ['second action'],
+          relatedIssueUrl: secondUrl,
           },
           {
             text: 'Candidate one',
@@ -391,6 +405,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             story: 'Candidate one story',
             sentence: 'Candidate one sentence',
             sourceExcerpt: 'Candidate one excerpt',
+            searchKeywords: ['candidate action'],
             relatedIssueUrl: null,
           },
           {
@@ -399,6 +414,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             story: 'Candidate two story',
             sentence: 'Candidate two sentence',
             sourceExcerpt: 'Candidate two excerpt',
+            searchKeywords: ['candidate action'],
             relatedIssueUrl: null,
           },
         ]),
@@ -431,5 +447,73 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     );
     expect(body).toContain(`Neither\n- ${secondUrl}`);
     expect(body).not.toContain('unmatched');
+  });
+
+  it('runs a keyword search between two analyses and records the second-pass match', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'First pass action',
+            title: 'First pass title',
+            story: 'First pass story',
+            sentence: 'First pass sentence',
+            sourceExcerpt: 'First pass excerpt',
+            searchKeywords: ['unrelated keyword'],
+            relatedIssueUrl: null,
+          },
+        ]),
+        analysisWith([
+          {
+            text: 'Second pass action',
+            title: 'Second pass title',
+            story: 'Second pass story',
+            sentence: 'Second pass sentence',
+            sourceExcerpt: 'Second pass excerpt',
+            searchKeywords: ['matching task'],
+            relatedIssueUrl: secondUrl,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {},
+      [secondTask],
+    );
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    expect(fakes.keywordSearch).toHaveBeenCalledWith(['unrelated keyword']);
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      secondUrl,
+      expect.stringContaining('Second pass action'),
+    );
+  });
+
+  it('records a keyword search failure on the copied task without creating a proposal', async () => {
+    const fakes = fakesWith([
+      actionTriage(firstUrl),
+      analysisWith([
+        {
+          text: 'Search failure action',
+          title: 'Search failure title',
+          story: 'Search failure story',
+          sentence: 'Search failure sentence',
+          sourceExcerpt: 'Search failure excerpt',
+          searchKeywords: ['search failure'],
+          relatedIssueUrl: firstUrl,
+        },
+      ]),
+    ]);
+    fakes.keywordSearch.mockRejectedValueOnce(new Error('keyword search failed'));
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('Reason: keyword search failed'),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 });
