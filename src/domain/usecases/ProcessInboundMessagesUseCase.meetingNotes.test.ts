@@ -27,7 +27,10 @@ const project: InboundIngestProjectConfig = {
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
-  meetingNotesDocumentReaderCommand: ['example-reader'],
+  meetingNotesDocumentReader: {
+    kind: 'browserSession',
+    cdpEndpointUrl: 'http://127.0.0.1:9222',
+  },
 };
 
 const message = (subject: string, body = documentUrl): InboundMessage => ({
@@ -80,7 +83,11 @@ const fakesWith = (
   };
 };
 
-const run = async (fakes: Fakes, inboundMessage: InboundMessage) => {
+const run = async (
+  fakes: Fakes,
+  inboundMessage: InboundMessage,
+  projectConfig: InboundIngestProjectConfig = project,
+) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
@@ -104,7 +111,7 @@ const run = async (fakes: Fakes, inboundMessage: InboundMessage) => {
     sentMessagesOfThread: jest.fn(async () => []),
     meetingNotesDocumentRepository,
   }).execute({
-    project,
+    project: projectConfig,
     triageModel: 'example-model',
     criteriaText: 'criteria',
     messages: [inboundMessage],
@@ -134,8 +141,8 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     ]);
     await run(fakes, message('Notes: weekly meeting'));
     expect(fakes.reader).toHaveBeenCalledWith({
-      command: project.meetingNotesDocumentReaderCommand,
       documentUrl,
+      reader: project.meetingNotesDocumentReader,
     });
     expect(fakes.triage).toHaveBeenCalledTimes(2);
     expect(fakes.comment).toHaveBeenCalledWith(
@@ -269,5 +276,30 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     );
     expect(fakes.reader).not.toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('records that the document reader is not configured on the copied task', async () => {
+    const fakes = fakesWith([
+      JSON.stringify({
+        judgements: [
+          {
+            messageId: 'message-1',
+            category: 'action',
+            candidateIssueUrl: relatedUrl,
+          },
+        ],
+      }),
+    ]);
+    const unconfiguredProject = {
+      ...project,
+      meetingNotesDocumentReader: undefined,
+    };
+
+    await run(fakes, message('Notes: weekly meeting'), unconfiguredProject);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      relatedUrl,
+      expect.stringContaining('not configured'),
+    );
   });
 });

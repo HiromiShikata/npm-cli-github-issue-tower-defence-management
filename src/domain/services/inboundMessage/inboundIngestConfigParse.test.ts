@@ -60,45 +60,61 @@ describe('parseInboundIngestConfig', () => {
     ]);
   });
 
-  it('parses the optional meeting notes document reader command', () => {
-    expect(
-      Reflect.get(
-        parseInboundIngestConfig({
-          ...validRaw,
-          projects: [
-            {
-              ...validProject,
-              meetingNotesDocumentReaderCommand: ['reader', '--text'],
-            },
-          ],
-        }).projects[0],
-        'meetingNotesDocumentReaderCommand',
-      ),
-    ).toEqual(['reader', '--text']);
+  it('leaves the meeting notes document reader undefined when absent', () => {
     expect(parseInboundIngestConfig(validRaw).projects[0]).not.toHaveProperty(
-      'meetingNotesDocumentReaderCommand',
+      'meetingNotesDocumentReader',
     );
+    expect(
+      parseInboundIngestConfig(validRaw).projects[0].meetingNotesDocumentReader,
+    ).toBeUndefined();
   });
 
   it.each([
-    { command: [] },
-    { command: [''] },
-    { command: ['  '] },
-    { command: ['reader', ''] },
-    { command: [1] },
+    {
+      reader: {
+        kind: 'browserSession',
+        cdpEndpointUrl: 'http://127.0.0.1:9222',
+      },
+    },
+    {
+      reader: {
+        kind: 'googleDrive',
+        serviceAccountKeyFilePath: '/credentials/drive-reader.json',
+        mailboxAddress: 'mailbox@example.com',
+      },
+    },
+  ])('parses a valid meeting notes document reader: $reader', ({ reader }) => {
+    expect(
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [{ ...validProject, meetingNotesDocumentReader: reader }],
+      }).projects[0].meetingNotesDocumentReader,
+    ).toEqual(reader);
+  });
+
+  it.each([
+    { name: 'unknown kind', reader: { kind: 'command' } },
+    {
+      name: 'empty browser endpoint',
+      reader: { kind: 'browserSession', cdpEndpointUrl: '  ' },
+    },
+    {
+      name: 'missing mailbox address',
+      reader: {
+        kind: 'googleDrive',
+        serviceAccountKeyFilePath: '/credentials/drive-reader.json',
+      },
+    },
+    { name: 'non-object', reader: 'reader' },
   ])(
-    'rejects invalid meeting notes document reader command $command',
-    ({ command }) => {
+    'rejects an invalid meeting notes document reader: $name',
+    ({ reader }) => {
       expect(() =>
         parseInboundIngestConfig({
           ...validRaw,
-          projects: [
-            { ...validProject, meetingNotesDocumentReaderCommand: command },
-          ],
+          projects: [{ ...validProject, meetingNotesDocumentReader: reader }],
         }),
-      ).toThrow(
-        'inboundMessageIngest.projects[0].meetingNotesDocumentReaderCommand',
-      );
+      ).toThrow('inboundMessageIngest.projects[0].meetingNotesDocumentReader');
     },
   );
 
