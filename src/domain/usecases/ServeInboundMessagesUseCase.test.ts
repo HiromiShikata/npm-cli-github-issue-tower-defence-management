@@ -213,6 +213,31 @@ const groupRelayedMessage = (
   },
 });
 
+const calendarBookingNoticeMessage = (
+  subject: string,
+  overrides: Partial<GmailMessageResource> = {},
+): GmailMessageResource => ({
+  ...gmailResource(),
+  labelIds: ['SENT', 'INBOX'],
+  ...overrides,
+  payload: {
+    ...gmailResource().payload,
+    headers: [
+      { name: 'From', value: 'Mailbox <mailbox@example.com>' },
+      {
+        name: 'Sender',
+        value: 'Google Calendar <calendar-notification@google.com>',
+      },
+      { name: 'Reply-To', value: 'mailbox@example.com' },
+      { name: 'To', value: 'mailbox@example.com, booker@example.com' },
+      { name: 'Subject', value: subject },
+      { name: 'Message-ID', value: '<calendar-booking@google.com>' },
+      ...(overrides.payload?.headers ?? []),
+    ],
+    ...overrides.payload,
+  },
+});
+
 const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
   messageId: 'm1',
   channel: 'gmail',
@@ -1627,6 +1652,148 @@ describe('ServeInboundMessagesUseCase', () => {
       }),
     );
     expect(gmailApi.listSentMessageIdsByRfcMessageId).not.toHaveBeenCalled();
+  });
+
+  it('routes a SENT Google Calendar booking notice to triage during Gmail delivery handling', async () => {
+    const subject = '予約が完了しました: Weekly sync';
+    const { deps, processMessages, logs } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest
+          .fn()
+          .mockResolvedValue(calendarBookingNoticeMessage(subject)),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          expect.objectContaining({ isSentByMailbox: false, subject }),
+        ],
+      }),
+    );
+    expect(logs.some((line) => line.includes('"reason":"sentByMailbox"'))).toBe(
+      false,
+    );
+  });
+
+  it('routes a SENT Google Calendar booking notice to triage during consumed-code rechecks', async () => {
+    const subject = '予約が完了しました: Weekly sync';
+    const gmailApi = {
+      ...dependencies().deps.gmailApi,
+      getMessage: jest
+        .fn()
+        .mockResolvedValue(calendarBookingNoticeMessage(subject)),
+    };
+    const { deps, processMessages, state, logs } = dependencies({
+      config: {
+        ...consumedCodeConfig(),
+        gmail: {
+          ...consumedCodeConfig().gmail,
+          consumedCodeNotice: {
+            subjectIncludesAny: ['予約が完了しました'],
+            labelName: 'consumed-code-label',
+            waitMinutes: 5,
+          },
+        },
+      },
+      gmailApi,
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+    expect(consumedCodeHoldsOf(state.state)).toHaveLength(1);
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:05:00Z');
+
+    await useCase.sweepGmail();
+
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          expect.objectContaining({ isSentByMailbox: false, subject }),
+        ],
+      }),
+    );
+    expect(logs.some((line) => line.includes('"reason":"sentByMailbox"'))).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    'Invitation: Weekly sync',
+    'Updated invitation: Weekly sync',
+    'New invitation: Weekly sync',
+    'Canceled event: Weekly sync',
+    '招待状Weekly sync',
+    '更新された招待Weekly sync',
+    'キャンセルされた予定Weekly sync',
+  ])(
+    'skips a SENT Calendar invitation notice with reason sentByMailbox: %s',
+    async (subject) => {
+      const { deps, processMessages, logs } = dependencies({
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest
+            .fn()
+            .mockResolvedValue(calendarBookingNoticeMessage(subject)),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
+
+      expect(processMessages.execute).not.toHaveBeenCalled();
+      expect(
+        logs.filter((line) => line.includes('"reason":"sentByMailbox"')),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('skips a SENT Calendar invitation notice with reason sentByMailbox during consumed-code rechecks', async () => {
+    const subject = 'Invitation: Weekly sync';
+    const gmailApi = {
+      ...dependencies().deps.gmailApi,
+      getMessage: jest
+        .fn()
+        .mockResolvedValue(calendarBookingNoticeMessage(subject)),
+    };
+    const { deps, processMessages, state, logs } = dependencies({
+      config: {
+        ...consumedCodeConfig(),
+        gmail: {
+          ...consumedCodeConfig().gmail,
+          consumedCodeNotice: {
+            subjectIncludesAny: ['Invitation:'],
+            labelName: 'consumed-code-label',
+            waitMinutes: 5,
+          },
+        },
+      },
+      gmailApi,
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+    expect(consumedCodeHoldsOf(state.state)).toHaveLength(1);
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:05:00Z');
+
+    await useCase.sweepGmail();
+
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(
+      logs.filter((line) => line.includes('"reason":"sentByMailbox"')),
+    ).toHaveLength(1);
   });
 
   it('passes criteria reloaded between processing batches to processMessages', async () => {

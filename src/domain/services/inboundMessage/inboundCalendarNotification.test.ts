@@ -260,6 +260,15 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: false,
     },
     {
+      name: 'booking confirmation from the mailbox address',
+      message: {
+        ...baseMessage,
+        senderAddress: 'mailbox@example.com',
+        subject: '予約が完了しました: Weekly sync',
+      },
+      expected: false,
+    },
+    {
       name: 'calendar subject without a starting prefix',
       message: {
         ...baseMessage,

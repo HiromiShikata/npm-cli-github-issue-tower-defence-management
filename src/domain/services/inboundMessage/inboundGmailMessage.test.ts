@@ -2,7 +2,13 @@ import { gmailMessageToInboundMessage } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
 
 describe('gmailMessageToInboundMessage', () => {
-  const sentByMailboxCases = [
+  const sentByMailboxCases: {
+    name: string;
+    from?: string;
+    labels: string[];
+    headers: { name: string; value: string }[];
+    expected: boolean;
+  }[] = [
     {
       name: 'treats group-relayed mail with SENT and mailbox original sender as incoming',
       labels: ['SENT'],
@@ -61,6 +67,114 @@ describe('gmailMessageToInboundMessage', () => {
       name: 'treats mail without SENT and without a group header as incoming',
       labels: ['INBOX'],
       headers: [],
+      expected: false,
+    },
+    ...[
+      'Invitation: Weekly sync',
+      'Updated invitation: Weekly sync',
+      'New invitation: Weekly sync',
+      'Canceled event: Weekly sync',
+      '招待状Weekly sync',
+      '更新された招待Weekly sync',
+      'キャンセルされた予定Weekly sync',
+    ].map((subject) => ({
+      name: `keeps SENT Calendar ${subject} as mailbox-sent`,
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT'],
+      headers: [
+        {
+          name: 'Sender',
+          value: 'Google Calendar <calendar-notification@google.com>',
+        },
+        { name: 'Subject', value: subject },
+      ],
+      expected: true,
+    })),
+    {
+      name: 'keeps SENT Calendar RSVP notices as mailbox-sent',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT'],
+      headers: [
+        { name: 'Sender', value: 'calendar-notification@google.com' },
+        {
+          name: 'Subject',
+          value:
+            'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+        },
+      ],
+      expected: true,
+    },
+    {
+      name: 'keeps SENT booking mail without a Sender header as mailbox-sent',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT'],
+      headers: [{ name: 'Subject', value: '予約が完了しました: Weekly sync' }],
+      expected: true,
+    },
+    {
+      name: 'keeps SENT booking mail from another Sender as mailbox-sent',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT'],
+      headers: [
+        { name: 'Sender', value: 'other@example.com' },
+        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+      ],
+      expected: true,
+    },
+    {
+      name: 'keeps SENT booking mail from a look-alike Sender as mailbox-sent',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT'],
+      headers: [
+        {
+          name: 'Sender',
+          value: 'calendar-notification@google.com.example.net',
+        },
+        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+      ],
+      expected: true,
+    },
+    {
+      name: 'keeps SENT booking mail from an evil look-alike Sender as mailbox-sent',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT'],
+      headers: [
+        { name: 'Sender', value: 'calendar-notification@evil.example' },
+        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+      ],
+      expected: true,
+    },
+    {
+      name: 'treats a non-SENT booking confirmation as incoming',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['INBOX'],
+      headers: [
+        { name: 'Sender', value: 'calendar-notification@google.com' },
+        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+      ],
+      expected: false,
+    },
+    {
+      name: 'treats SENT quoted Calendar booking confirmation as incoming',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT', 'INBOX'],
+      headers: [
+        {
+          name: 'Sender',
+          value: 'Google Calendar <calendar-notification@google.com>',
+        },
+        { name: 'Subject', value: '予約が完了しました: Weekly sync' },
+      ],
+      expected: false,
+    },
+    {
+      name: 'treats SENT uppercase bare Calendar cancellation as incoming',
+      from: 'Mailbox <mailbox@example.com>',
+      labels: ['SENT', 'INBOX'],
+      headers: [
+        { name: 'sEnDeR', value: 'CALENDAR-NOTIFICATION@GOOGLE.COM' },
+        { name: 'Subject', value: '予約がキャンセルされました: Weekly sync' },
+      ],
       expected: false,
     },
   ] satisfies {
