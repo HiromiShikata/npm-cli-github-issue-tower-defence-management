@@ -5372,7 +5372,7 @@ export class ApiV3CheerioRestIssueRepository
 
   approvePullRequest = async (
     prUrl: string,
-    _ownerSeenHeadSha?: string | null,
+    ownerSeenHeadSha?: string | null,
   ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const approveUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews`;
@@ -5385,7 +5385,12 @@ export class ApiV3CheerioRestIssueRepository
             'Content-Type': 'application/json',
             Accept: 'application/vnd.github+json',
           },
-          body: JSON.stringify({ event: 'APPROVE' }),
+          body: JSON.stringify({
+            event: 'APPROVE',
+            ...(ownerSeenHeadSha === undefined || ownerSeenHeadSha === null
+              ? {}
+              : { commit_id: ownerSeenHeadSha }),
+          }),
         }),
       { method: 'POST', path: sanitizeRestPath(approveUrl) },
     );

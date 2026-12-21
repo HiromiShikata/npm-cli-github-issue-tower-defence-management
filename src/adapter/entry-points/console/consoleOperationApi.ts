@@ -1165,6 +1165,9 @@ const isMergeConflictRejectionError = (error: unknown): boolean =>
   error.message.includes('HTTP 405') &&
   error.message.toLowerCase().includes('merge conflicts');
 
+const isHeadChangedRejectionError = (error: unknown): boolean =>
+  error instanceof Error && error.message.includes('HTTP 409');
+
 const addChoreLabel = async (
   issueRepository: IssueRepository,
   issueUrl: string,
@@ -1496,6 +1499,11 @@ const handleReviewImpl = async (
         );
       }
     } catch (error) {
+      if (isHeadChangedRejectionError(error)) {
+        return badRequest(
+          'Cannot merge: the pull request head changed after it was displayed. Reload the pull request and review the new commits before merging.',
+        );
+      }
       if (
         error instanceof Error &&
         error.message.includes('403') &&
