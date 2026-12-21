@@ -13,6 +13,12 @@ const CALENDAR_NOTIFICATION_SUBJECT_PREFIXES = [
   '更新された招待',
   '招待状',
   'キャンセルされた予定',
+  'Accepted: ',
+  'Declined: ',
+  'Tentatively accepted: ',
+  '承諾:',
+  '辞退:',
+  '仮承諾:',
 ] as const;
 const GOOGLE_CALENDAR_RSVP_SUBJECT_PREFIXES = [
   'Accepted: ',
@@ -66,9 +72,7 @@ export const isCalendarNotificationInboundMessage = (
   );
   return (
     message.channel === 'gmail' &&
-    (isCalendarFromAddress ||
-      isCalendarSenderHeader ||
-      isGoogleCalendarRsvpSubject(message.subject) ||
+    (isGoogleCalendarRsvpSubject(message.subject) ||
       (hasCalendarSubjectPrefix &&
         (isCalendarFromAddress || isCalendarSenderHeader)))
   );

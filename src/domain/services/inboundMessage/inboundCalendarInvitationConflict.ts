@@ -66,7 +66,7 @@ const standardCalendarReplyLines = [
   /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b.*\d{1,2}:\d{2}/i,
 ];
 const englishReplyStatusLine =
-  /\b(has|have) (accepted|declined|tentatively accepted) this invitation\.\s*$/i;
+  /\b(has|have) (accepted|declined|tentatively accepted) this invitation\.?\s*$/i;
 const emailAddressLine = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
 const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
 const japaneseBookingPageBookerDetailsPrefix = '予約者:';
@@ -105,10 +105,16 @@ export const responderCommentOf = (body: string): string | null => {
   const englishReplyStatusIndex = bodyLines.findIndex((line) =>
     englishReplyStatusLine.test(line.trim()),
   );
-  const commentSourceLines =
-    englishReplyStatusIndex >= 0
-      ? bodyLines.slice(englishReplyStatusIndex + 1)
-      : bodyLines;
+  if (
+    englishReplyStatusIndex < 0 &&
+    bodyLines.some((line) =>
+      /^(?:When|Who|Organizer|Guests|Calendar|Location|Join by phone|(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b.*\d{1,2}:\d{2})/i.test(
+        line.trim(),
+      ),
+    )
+  )
+    return null;
+  const commentSourceLines = bodyLines.slice(englishReplyStatusIndex + 1);
   const commentBlockLines: string[] = [];
   for (const line of commentSourceLines) {
     if (line.trim().length === 0) break;

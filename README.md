@@ -21,6 +21,9 @@ without it, the token-list path comes from `claudeCodeOauthTokenListJsonPath` in
 `--configFilePath`, then `CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH`.
 
 The `inboundMessageIngest` configuration uses placeholder paths and values:
+The `ownerCalendar` block is required for the invitation check. Without it, an
+invitation mail is logged as `calendarInvitationCheckUnavailable`, is not marked
+processed, and is retried on each run; no task is created for it.
 
 ```yaml
 inboundMessageIngest:
