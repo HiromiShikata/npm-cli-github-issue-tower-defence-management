@@ -978,16 +978,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
         for (const item of nodes) {
           const projectItem = this.mapProjectV2ItemNodeToProjectItem(item);
           if (projectItem) {
-            projectItem.lastCommentBodies = await widenSummaryCommentWindow(
-              projectItem.lastCommentBodies ?? [],
-              item.content?.comments?.pageInfo,
-              (before) =>
-                this.fetchOlderCommentPage(
-                  projectItem.nameWithOwner,
-                  projectItem.number,
-                  before,
-                ),
-            );
+            await this.widenProjectItemSummaryWindow(projectItem, item);
             issues.push(projectItem);
           }
         }
@@ -1110,6 +1101,21 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
   private extractPlainCrossRepoIssueReferenceUrls = (
     body: string | null,
   ): string[] => pullRequestRefLineIssueUrls(body);
+  private widenProjectItemSummaryWindow = async (
+    projectItem: ProjectItem,
+    node: ProjectV2ItemNode | null,
+  ): Promise<void> => {
+    projectItem.lastCommentBodies = await widenSummaryCommentWindow(
+      projectItem.lastCommentBodies ?? [],
+      node?.content?.comments?.pageInfo,
+      (before) =>
+        this.fetchOlderCommentPage(
+          projectItem.nameWithOwner,
+          projectItem.number,
+          before,
+        ),
+    );
+  };
   private fetchOlderCommentPage = async (
     nameWithOwner: string,
     number: number,
@@ -1465,12 +1471,13 @@ query GetProjectItemsByIds($ids: [ID!]!) {
       console.log(
         `fetchProjectItemsByIds: batch ${batchIndex}, ids: ${batchIds.length}, nodes: ${nodes.length}`,
       );
-      nodes.forEach((node) => {
+      for (const node of nodes) {
         const projectItem = this.mapProjectV2ItemNodeToProjectItem(node);
         if (projectItem) {
+          await this.widenProjectItemSummaryWindow(projectItem, node);
           items.push(projectItem);
         }
-      });
+      }
     }
     return items;
   };

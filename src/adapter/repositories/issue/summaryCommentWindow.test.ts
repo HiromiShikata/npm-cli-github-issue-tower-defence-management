@@ -1,6 +1,5 @@
 import {
   hasSummaryCandidateCommentBody,
-  OLDER_COMMENT_MAX_PAGES,
   type OlderCommentPage,
   widenSummaryCommentWindow,
 } from './summaryCommentWindow';
@@ -41,11 +40,35 @@ describe('summaryCommentWindow', () => {
     expect(hasSummaryCandidateCommentBody(bodies)).toBe(true);
   });
 
-  it('stops at the page bound when every comment is a notice', async () => {
+  it('keeps fetching older pages past any fixed page count until a candidate is found', async () => {
+    const olderPageCount = 7;
+    const pages: Record<string, OlderCommentPage> = {};
+    for (let page = 0; page < olderPageCount; page++) {
+      const before = `c${(page + 1) * 10}`;
+      pages[before] = {
+        bodies: page === olderPageCount - 1 ? [REPORT] : [NOTICE],
+        pageInfo: {
+          startCursor: `c${(page + 2) * 10}`,
+          hasPreviousPage: true,
+        },
+      };
+    }
+    const fetchOlderPage = jest.fn(async (before: string) => pages[before]);
+    const bodies = await widenSummaryCommentWindow(
+      Array.from({ length: 10 }, () => NOTICE),
+      { startCursor: 'c10', hasPreviousPage: true },
+      fetchOlderPage,
+    );
+    expect(fetchOlderPage).toHaveBeenCalledTimes(olderPageCount);
+    expect(bodies[0]).toBe(REPORT);
+    expect(hasSummaryCandidateCommentBody(bodies)).toBe(true);
+  });
+
+  it('stops without a further request when no older comment page exists and only notices remain', async () => {
     const fetchOlderPage = jest.fn(
       async (before: string): Promise<OlderCommentPage> => ({
         bodies: [NOTICE],
-        pageInfo: { startCursor: `${before}x`, hasPreviousPage: true },
+        pageInfo: { startCursor: `${before}x`, hasPreviousPage: false },
       }),
     );
     const bodies = await widenSummaryCommentWindow(
@@ -53,8 +76,8 @@ describe('summaryCommentWindow', () => {
       { startCursor: 'start', hasPreviousPage: true },
       fetchOlderPage,
     );
-    expect(fetchOlderPage).toHaveBeenCalledTimes(OLDER_COMMENT_MAX_PAGES);
-    expect(bodies).toHaveLength(OLDER_COMMENT_MAX_PAGES + 1);
+    expect(fetchOlderPage).toHaveBeenCalledTimes(1);
+    expect(bodies).toEqual([NOTICE, NOTICE]);
   });
 
   it.each([
