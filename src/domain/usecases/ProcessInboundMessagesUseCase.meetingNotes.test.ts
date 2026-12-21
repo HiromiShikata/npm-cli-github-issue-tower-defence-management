@@ -349,13 +349,34 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
   });
 
   it('keeps recording the items when the copy comment fails after the document read', async () => {
-    const fakes = fakesWith([actionTriage(firstUrl)]);
-    fakes.comment.mockRejectedValueOnce(new Error('copy comment failed'));
+    const fakes = fakesWith([
+      actionTriage(firstUrl),
+      analysisWith([
+        {
+          text: 'Record this action',
+          title: 'Action title',
+          story: 'Action story',
+          sentence: 'Action sentence',
+          sourceExcerpt: 'Action excerpt',
+          searchKeywords: ['first action'],
+          relatedIssueUrl: firstUrl,
+        },
+      ]),
+    ]);
+    const copyBody = inboundTaskCommentBodyOf(message('Notes: weekly meeting'));
+    fakes.comment.mockImplementation(async (issueUrl: string, body: string) => {
+      if (issueUrl === firstUrl && body === copyBody)
+        throw new Error('copy comment failed');
+    });
 
     const result = await run(fakes, message('Notes: weekly meeting'));
 
     expect(result.outcomes).not.toContainEqual(
       expect.objectContaining({ outcome: 'failed' }),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('Record this action'),
     );
     expect(fakes.processed).toContain('gmail:message-1');
   });
