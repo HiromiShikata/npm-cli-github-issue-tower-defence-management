@@ -1086,7 +1086,7 @@ describe('GhCliInboundTaskRepository', () => {
     return { issueUrl, tasks };
   };
 
-  it('does not treat an issue body as a sent-message mention when the earliest edit has a null diff', async () => {
+  it('keeps an issue as a link candidate from its current body when the earliest edit has a null diff', async () => {
     const warnSpy = jest
       .spyOn(console, 'warn')
       .mockImplementation(() => undefined);
@@ -1104,7 +1104,9 @@ describe('GhCliInboundTaskRepository', () => {
         currentBody: idInBody,
         comments: [],
       });
-      expect(result.tasks).toEqual([]);
+      expect(result.tasks).toEqual([
+        { issueUrl: result.issueUrl, title: 'Body recorder' },
+      ]);
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('https://github.com/example/tasks/issues/110'),
       );
@@ -1286,7 +1288,7 @@ describe('GhCliInboundTaskRepository', () => {
     }
   });
 
-  it('does not treat the current body as a sent-message mention when the issue response is null', async () => {
+  it('keeps an issue as a link candidate from its current body when the issue response is null', async () => {
     const result = await runSentMessageSearch({
       graphqlResponse: {
         stdout: JSON.stringify({ data: { repository: { issue: null } } }),
@@ -1296,7 +1298,9 @@ describe('GhCliInboundTaskRepository', () => {
       currentBody: idInBody,
       comments: [],
     });
-    expect(result.tasks).toEqual([]);
+    expect(result.tasks).toEqual([
+      { issueUrl: result.issueUrl, title: 'Body recorder' },
+    ]);
   });
 
   it.each([

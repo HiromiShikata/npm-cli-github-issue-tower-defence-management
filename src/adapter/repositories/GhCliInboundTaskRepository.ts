@@ -291,7 +291,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
-    const creationTimeBodiesByUrl = new Map<string, string | null>();
+    const creationTimeBodiesByUrl = new Map<string, string>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -318,10 +318,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             creationTimeBodiesByUrl,
           );
           for (const { sentMessageId } of batch)
-            if (
-              creationTimeBody !== null &&
-              mentionsSentMessageId(creationTimeBody, sentMessageId)
-            )
+            if (mentionsSentMessageId(creationTimeBody, sentMessageId))
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
@@ -354,9 +351,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async creationTimeBodyOf(
     htmlUrl: string,
     currentBody: string,
-    cache: Map<string, string | null>,
-  ): Promise<string | null> {
-    if (cache.has(htmlUrl)) return cache.get(htmlUrl) ?? null;
+    cache: Map<string, string>,
+  ): Promise<string> {
+    const cached = cache.get(htmlUrl);
+    if (cached !== undefined) return cached;
     let repository: string;
     let number: string;
     try {
@@ -403,10 +401,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         );
       if (!editsPage.issueExists) {
         console.warn(
-          `gh issue body edit lookup of ${htmlUrl} returned a null issue; creation-time body unknown`,
+          `gh issue body edit lookup of ${htmlUrl} returned a null issue; the creation-time body is unknown, so the current body is judged for the sent-record link`,
         );
-        cache.set(htmlUrl, null);
-        return null;
+        cache.set(htmlUrl, currentBody);
+        return currentBody;
       }
       firstPageTotalCount ??= editsPage.totalCount;
       for (const edit of editsPage.nodes) {
@@ -430,10 +428,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
       );
     const creationTimeBody =
-      oldestCreatedAtIso === null ? currentBody : oldestDiff;
+      oldestCreatedAtIso === null ? currentBody : (oldestDiff ?? currentBody);
     if (oldestHasNullDiff)
       console.warn(
-        `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; the body mention is judged only from a known edit of the same second`,
+        oldestDiff === null
+          ? `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; the creation-time body is unknown, so the current body is judged for the sent-record link`
+          : `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; the body mention is judged from a known edit of the same second`,
       );
     cache.set(htmlUrl, creationTimeBody);
     return creationTimeBody;
