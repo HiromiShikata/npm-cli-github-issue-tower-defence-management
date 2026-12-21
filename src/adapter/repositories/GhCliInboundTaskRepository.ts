@@ -57,6 +57,7 @@ const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
 type IssueBodyEdit = { createdAtIso: string; diff: string | null };
 type IssueBodyEditsPage = {
+  issueExists: boolean;
   totalCount: number;
   hasNextPage: boolean;
   endCursor: string | null;
@@ -97,7 +98,13 @@ const issueBodyEditsPageOfResponse = (
     return null;
   const issue = repository.issue;
   if (issue === null)
-    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
+    return {
+      issueExists: false,
+      totalCount: 0,
+      hasNextPage: false,
+      endCursor: null,
+      nodes: [],
+    };
   if (
     typeof issue !== 'object' ||
     issue === null ||
@@ -113,7 +120,13 @@ const issueBodyEditsPageOfResponse = (
   )
     return null;
   if (edits.totalCount === 0)
-    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
+    return {
+      issueExists: true,
+      totalCount: 0,
+      hasNextPage: false,
+      endCursor: null,
+      nodes: [],
+    };
   if (
     !('pageInfo' in edits) ||
     typeof edits.pageInfo !== 'object' ||
@@ -134,6 +147,7 @@ const issueBodyEditsPageOfResponse = (
     nodes.push(edit);
   }
   return {
+    issueExists: true,
     totalCount: edits.totalCount,
     hasNextPage: edits.pageInfo.hasNextPage,
     endCursor: edits.pageInfo.endCursor,
@@ -387,6 +401,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw new Error(
           `gh issue body edit lookup returned no userContentEdits page: ${issueBodyEditsResponseShapeOf(result.stdout)} (issue: ${htmlUrl})`,
         );
+      if (!editsPage.issueExists) {
+        console.warn(
+          `gh issue body edit lookup of ${htmlUrl} returned a null issue; creation-time body unknown`,
+        );
+        cache.set(htmlUrl, null);
+        return null;
+      }
       firstPageTotalCount ??= editsPage.totalCount;
       for (const edit of editsPage.nodes) {
         if (
@@ -416,6 +437,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         : oldestHasNullDiff
           ? null
           : oldestDiff;
+    if (oldestHasNullDiff)
+      console.warn(
+        `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; creation-time body unknown`,
+      );
     cache.set(htmlUrl, creationTimeBody);
     return creationTimeBody;
   }
