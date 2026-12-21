@@ -1,0 +1,181 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-repo',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+
+const chatMessage = (
+  messageId: string,
+  overrides: Partial<InboundMessage> = {},
+): InboundMessage => ({
+  messageId,
+  channel: 'chat',
+  conversationId: 'spaces/AAA/threads/T1',
+  senderAddress: 'users/111',
+  sentAtIso: '2026-12-21T00:00:00Z',
+  subject: 'subject',
+  body: 'body',
+  labelIds: [],
+  isSentByMailbox: false,
+  senderDisplayName: null,
+  ...overrides,
+});
+
+const task: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-repo/issues/1',
+  title: 'Existing task',
+};
+
+type Fakes = {
+  triage: jest.Mock;
+  search: jest.Mock;
+  recordingSearch: jest.Mock;
+  taskRecordsConversation: jest.Mock;
+  commentOnTask: jest.Mock;
+  createTask: jest.Mock;
+  processed: Set<string>;
+  markProcessed: jest.Mock;
+};
+
+const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
+  const processed = new Set<string>();
+  return {
+    triage: jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action', candidateIssueUrl: task.issueUrl },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    })),
+    search: jest.fn(async () => []),
+    recordingSearch: jest.fn(async () => []),
+    taskRecordsConversation: jest.fn(async () => false),
+    commentOnTask: jest.fn(async () => undefined),
+    createTask: jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/2',
+      title: 'Created task',
+    })),
+    processed,
+    markProcessed: jest.fn(async (keys: string[]) => {
+      keys.forEach((key) => processed.add(key));
+    }),
+    ...overrides,
+  };
+};
+
+const useCaseWith = (fakes: Fakes) => {
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning: fakes.search,
+    searchOpenTasksRecordingConversation: fakes.recordingSearch,
+    taskRecordsConversation: fakes.taskRecordsConversation,
+    commentOnTask: fakes.commentOnTask,
+    createTask: fakes.createTask,
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+  };
+  const triageRepository: InboundTriageRepository = {
+    runTriage: fakes.triage,
+  };
+  const processedStateRepository: InboundProcessedStateRepository = {
+    isProcessed: async (key) => fakes.processed.has(key),
+    markProcessed: fakes.markProcessed,
+  };
+  return new ProcessInboundMessagesUseCase({
+    taskRepository,
+    triageRepository,
+    processedStateRepository,
+  });
+};
+
+const run = (fakes: Fakes, inboundMessage: InboundMessage) =>
+  useCaseWith(fakes).execute({
+    project,
+    triageModel: 'claude-haiku-5-5',
+    criteriaText: 'criteria',
+    messages: [inboundMessage],
+    reserveNewTask: () => true,
+  });
+
+describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
+  it('keeps a sender match from the same conversation as a candidate', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [task]),
+      taskRecordsConversation: jest.fn(async () => true),
+    });
+
+    await run(fakes, chatMessage('m1'));
+
+    expect(fakes.taskRecordsConversation).toHaveBeenCalledWith(
+      task,
+      'spaces/AAA/threads/T1',
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('creates a new task when a sender match is from another conversation', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [task]),
+      taskRecordsConversation: jest.fn(async () => false),
+    });
+
+    await run(fakes, chatMessage('m1'));
+
+    expect(fakes.taskRecordsConversation).toHaveBeenCalledWith(
+      task,
+      'spaces/AAA/threads/T1',
+    );
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+  });
+
+  it('keeps a tracker-key match from another conversation as a candidate', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async (_repository: string, searchText: string) =>
+        searchText === 'ABC-1' ? [task] : [],
+      ),
+      taskRecordsConversation: jest.fn(async () => false),
+    });
+
+    await run(fakes, chatMessage('m1', { subject: '[ABC-1] status update' }));
+
+    expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('keeps mail sender matches unchanged without checking their conversation', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [task]),
+      taskRecordsConversation: jest.fn(async () => false),
+    });
+
+    await run(
+      fakes,
+      chatMessage('m1', {
+        channel: 'gmail',
+        conversationId: 'thread-T2',
+        senderAddress: 'sender@example.com',
+      }),
+    );
+
+    expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(task.issueUrl, expect.any(String));
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+});
