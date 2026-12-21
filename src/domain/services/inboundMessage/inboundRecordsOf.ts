@@ -102,7 +102,10 @@ export const inboundWakePendingOf = (input: {
           ...(messageSource === undefined ? {} : { messageSource }),
         },
       ];
-    if (outcome.outcome === 'ownerReplyTaskRouted')
+    if (
+      outcome.outcome === 'ownerReplyTaskRouted' &&
+      !outcome.createdOwnerReplyTask
+    )
       return [
         {
           issueUrl: outcome.ownerReplyIssueUrl,
