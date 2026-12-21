@@ -68,6 +68,9 @@ const standardCalendarReplyLines = [
 const englishReplyStatusLine =
   /\b(has|have) (accepted|declined|tentatively accepted) this invitation\.?\s*$/i;
 const emailAddressLine = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
+const japaneseReplyStatusLine =
+  /招待を.*(?:受諾しました|承諾しました|辞退しました|仮承諾しました)。?$/;
+const labelledEventDetailLine = /^\S{1,20}[:：](?:\s|.+)$/;
 const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
 const japaneseBookingPageBookerDetailsPrefix = '予約者:';
 const japaneseBookingPageAssigneeMarker = 'の担当の';
@@ -127,6 +130,8 @@ export const responderCommentOf = (body: string): string | null => {
       !trimmedLine.includes('http://') &&
       !trimmedLine.includes('https://') &&
       !emailAddressLine.test(trimmedLine) &&
+      !japaneseReplyStatusLine.test(trimmedLine) &&
+      !labelledEventDetailLine.test(trimmedLine) &&
       !standardCalendarReplyLines.some((pattern) => pattern.test(trimmedLine))
     );
   });
