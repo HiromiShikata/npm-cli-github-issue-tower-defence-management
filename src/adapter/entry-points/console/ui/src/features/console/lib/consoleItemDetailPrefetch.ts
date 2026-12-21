@@ -17,6 +17,7 @@ import {
 import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
+export const ITEM_DETAIL_BACKFILL_CONCURRENCY = 2;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
 const ESSENTIALS_SIGNATURE_KEY_PREFIX = 'essentials:';
 
@@ -224,7 +225,6 @@ export const createItemDetailPrefetcher = (options: {
     readLocalMarkdownSources,
     gate,
   } = options;
-  const concurrencyBudget = Math.min(2, Math.max(1, concurrency));
   const queues: Record<ItemDetailPrefetchStage, ItemDetailPrefetchTarget[]> = {
     essentials: [],
     remainder: [],
@@ -247,7 +247,9 @@ export const createItemDetailPrefetcher = (options: {
   let inFlight = 0;
   let inFlightWeight = 0;
   const weightOf = (stage: ItemDetailPrefetchStage): number =>
-    stage === 'essentials' ? ESSENTIALS_REQUEST_COUNT : 1;
+    stage === 'essentials'
+      ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
+      : 1;
   let paused = false;
   const signatures = signatureStore.load();
   let completedSinceSave = 0;
@@ -263,7 +265,6 @@ export const createItemDetailPrefetcher = (options: {
     signal?: AbortSignal,
   ): Promise<void> => {
     try {
-      await yieldToMainThread();
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
         processedSignatures.set(target.url, target.signature);
@@ -315,13 +316,13 @@ export const createItemDetailPrefetcher = (options: {
   const pump = (): void => {
     while (
       !paused &&
-      inFlightWeight < concurrencyBudget &&
+      inFlightWeight < concurrency &&
       queues.essentials.length + queues.remainder.length > 0
     ) {
       const stage: ItemDetailPrefetchStage =
         queues.essentials.length > 0 ? 'essentials' : 'remainder';
       const weight = weightOf(stage);
-      if (inFlightWeight + weight > concurrencyBudget) return;
+      if (inFlightWeight + weight > concurrency) return;
       const release =
         gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
@@ -536,7 +537,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   hasLocalCopy: hasLocalItemDetailCopy,
   hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
   retryFailedImages: () => sharedConsoleImagePrefetcher.retryFailed(),
-  concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
+  concurrency: ITEM_DETAIL_BACKFILL_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
     networkFailureHandler?.();
