@@ -163,7 +163,7 @@ describe('overlappingEventsOf', () => {
   });
 
   it.each([
-    ['an own hold entry', '[HOLD] Focus block'],
+    ['an own hold entry', '[HOLD] Weekly sync'],
     ['an own invitation entry', 'Weekly sync'],
   ])('ignores %s', (_name, title) => {
     const event: OwnerCalendarEvent = {

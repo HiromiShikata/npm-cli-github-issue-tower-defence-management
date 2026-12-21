@@ -1607,7 +1607,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:m1', 'gmail:m2']);
   });
 
-  it('excludes calendar notifications before triage while processing plain messages', async () => {
+  it('checks calendar invitations before triage while processing plain messages', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-1', {
@@ -1631,7 +1631,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-1',
-        outcome: 'calendarNotificationExcluded',
+        outcome: 'calendarInvitationCheckUnavailable',
       },
       {
         messageKey: 'gmail:plain-1',
@@ -1863,6 +1863,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       {
         messageKey: 'gmail:calendar-reply-japanese',
         outcome: 'calendarReplyCommentUnrecorded',
+        responderComment: '了解しました。',
       },
     ]);
   });
@@ -2240,7 +2241,7 @@ describe('ProcessInboundMessagesUseCase', () => {
   it('checks the owner calendar and records no conflict without triage or writes', async () => {
     const ownerCalendarRepository = jest.fn(async () => [
       {
-        title: '[HOLD] Focus block',
+        title: '[HOLD] Weekly sync',
         startIso: '2026-12-17T02:05:00Z',
         endIso: '2026-12-17T02:20:00Z',
       },

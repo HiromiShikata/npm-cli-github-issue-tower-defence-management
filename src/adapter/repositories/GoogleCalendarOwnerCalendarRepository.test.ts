@@ -78,6 +78,11 @@ describe('GoogleCalendarOwnerCalendarRepository', () => {
         endIso: '2026-12-17T02:30:00Z',
       },
       {
+        title: 'All day event',
+        startIso: '2026-12-16T15:00:00.000Z',
+        endIso: '2026-12-17T15:00:00.000Z',
+      },
+      {
         title: '',
         startIso: '2026-12-17T03:00:00Z',
         endIso: '2026-12-17T03:30:00Z',
