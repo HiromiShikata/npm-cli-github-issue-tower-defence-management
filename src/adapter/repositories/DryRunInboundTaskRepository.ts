@@ -45,6 +45,15 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       sentMessages,
     );
   }
+  taskRecordsConversation(
+    candidate: CandidateTask,
+    conversationId: string,
+  ): Promise<boolean> {
+    if (this.reader.taskRecordsConversation === undefined)
+      return Promise.resolve(false);
+    return this.reader.taskRecordsConversation(candidate, conversationId);
+  }
+
   findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;
     title: string;

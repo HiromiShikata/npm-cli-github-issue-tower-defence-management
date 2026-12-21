@@ -218,6 +218,19 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
   }
 
+  async taskRecordsConversation(
+    candidate: CandidateTask,
+    conversationId: string,
+  ): Promise<boolean> {
+    if (conversationId.trim() === '') return false;
+    if (hasConversationRecordLine(candidate.body ?? null, conversationId))
+      return true;
+    const comments = await this.issueCommentsOf(candidate.issueUrl);
+    return comments.some((comment) =>
+      hasConversationRecordLine(comment.body, conversationId),
+    );
+  }
+
   async searchOpenTasksMentioningSentMessages(
     taskRepository: string,
     sentMessages: SentMessage[],

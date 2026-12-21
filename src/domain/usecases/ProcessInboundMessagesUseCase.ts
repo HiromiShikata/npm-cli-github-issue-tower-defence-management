@@ -469,12 +469,36 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.extraTerm,
           );
+    const conversationScopedCandidatesOf = async (
+      tasks: CandidateTask[],
+    ): Promise<CandidateTask[]> => {
+      if (message.channel !== 'chat') return tasks;
+      if (terms.conversationId === null) return [];
+      const taskRepository = this.dependencies.taskRepository;
+      if (taskRepository.taskRecordsConversation === undefined) return [];
+      const matchingTasks: CandidateTask[] = [];
+      for (const task of tasks)
+        if (
+          await taskRepository.taskRecordsConversation(
+            task,
+            terms.conversationId,
+          )
+        )
+          matchingTasks.push(task);
+      return matchingTasks;
+    };
     const candidates = mergeCandidateTasks(threadMatched, sentRecordTasks);
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const searchGroups: readonly (readonly CandidateTask[])[] = [
       eligibleCandidatesOf(trackerKey, trackerKeyMatches),
-      eligibleCandidatesOf(trackerKey, senderAddressMatches),
-      eligibleCandidatesOf(trackerKey, extraTermMatches),
+      eligibleCandidatesOf(
+        trackerKey,
+        await conversationScopedCandidatesOf(senderAddressMatches),
+      ),
+      eligibleCandidatesOf(
+        trackerKey,
+        await conversationScopedCandidatesOf(extraTermMatches),
+      ),
     ];
     const groupIndexes = searchGroups.map(() => 0);
     while (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {
