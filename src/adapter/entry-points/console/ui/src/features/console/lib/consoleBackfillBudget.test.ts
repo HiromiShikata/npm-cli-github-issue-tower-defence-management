@@ -1,8 +1,8 @@
 import type { ConsoleApiClient } from './consoleApi';
 import { syncConsoleProjectDetails } from './consoleDetailSync';
 import {
+  CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   createItemDetailPrefetcher,
-  ITEM_DETAIL_BACKFILL_CONCURRENCY,
   type ItemDetailPrefetchTarget,
 } from './consoleItemDetailPrefetch';
 
@@ -71,11 +71,12 @@ describe('console backfill scheduling budgets', () => {
     ).toBeGreaterThanOrEqual(2);
   });
 
-  it('keeps detail HTTP backfill at two requests in flight', async () => {
-    expect(ITEM_DETAIL_BACKFILL_CONCURRENCY).toBe(2);
+  it('yields after each completed essentials target within the concurrency budget', async () => {
+    jest.mocked(yieldToMainThread).mockClear();
     let active = 0;
     let maximum = 0;
     const releases: Array<() => void> = [];
+    const completedTargets = 8;
     const prefetcher = createItemDetailPrefetcher({
       client: clientWithBodyGate(
         () => {
@@ -92,15 +93,28 @@ describe('console backfill scheduling budgets', () => {
       ),
       signatureStore: { load: () => ({}), save: () => undefined },
       hasLocalCopy: async () => false,
-      concurrency: ITEM_DETAIL_BACKFILL_CONCURRENCY,
+      concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
       onNetworkFailure: () => undefined,
     });
-    await prefetcher.enqueue([target(1), target(2), target(3), target(4)]);
-    await Promise.resolve();
-    expect(maximum).toBeLessThanOrEqual(2);
-    releases.forEach((release) => {
-      release();
-    });
+    await prefetcher.enqueue(
+      Array.from({ length: completedTargets }, (_value, index) =>
+        target(index + 1),
+      ),
+    );
+    for (let completedCount = 0; completedCount < completedTargets;) {
+      while (releases.length === 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+      releases.shift()?.();
+      completedCount += 1;
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(
+        jest.mocked(yieldToMainThread).mock.calls.length,
+      ).toBeGreaterThanOrEqual(completedCount);
+    }
+    expect(maximum).toBeLessThanOrEqual(
+      CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
+    );
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
 
