@@ -417,11 +417,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           oldestCreatedAtIso = edit.createdAtIso;
           oldestDiff = edit.diff;
           oldestHasNullDiff = edit.diff === null;
-        } else if (
-          edit.createdAtIso === oldestCreatedAtIso &&
-          edit.diff === null
-        ) {
-          oldestHasNullDiff = true;
+        } else if (edit.createdAtIso === oldestCreatedAtIso) {
+          if (edit.diff === null) oldestHasNullDiff = true;
+          else oldestDiff ??= edit.diff;
         }
       }
       if (!editsPage.hasNextPage || editsPage.endCursor === null) break;
@@ -432,14 +430,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
       );
     const creationTimeBody =
-      oldestCreatedAtIso === null
-        ? currentBody
-        : oldestHasNullDiff
-          ? null
-          : oldestDiff;
+      oldestCreatedAtIso === null ? currentBody : oldestDiff;
     if (oldestHasNullDiff)
       console.warn(
-        `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; creation-time body unknown`,
+        `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; the body mention is judged only from a known edit of the same second`,
       );
     cache.set(htmlUrl, creationTimeBody);
     return creationTimeBody;

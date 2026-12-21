@@ -1113,7 +1113,7 @@ describe('GhCliInboundTaskRepository', () => {
     }
   });
 
-  it('does not link an id carried by a non-null edit that shares the earliest second with a null-diff edit', async () => {
+  it('links an id carried by a known edit that shares the earliest second with a null-diff edit', async () => {
     const warnSpy = jest
       .spyOn(console, 'warn')
       .mockImplementation(() => undefined);
@@ -1125,6 +1125,39 @@ describe('GhCliInboundTaskRepository', () => {
             {
               createdAt: '2026-12-20T00:10:00Z',
               diff: `Same-second edit contains ${idInBody}`,
+            },
+            {
+              createdAt: '2026-12-20T00:10:00Z',
+              diff: null,
+            },
+          ]),
+        ),
+        currentBody: idInBody,
+        comments: [],
+      });
+      expect(result.tasks).toEqual([
+        { issueUrl: result.issueUrl, title: 'Body recorder' },
+      ]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('https://github.com/example/tasks/issues/110'),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('does not link an id missing from the known edit that shares the earliest second with a null-diff edit', async () => {
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const result = await runSentMessageSearch({
+        graphqlResponse: editsGraphqlResponse(
+          2,
+          finalEditPage([
+            {
+              createdAt: '2026-12-20T00:10:00Z',
+              diff: `Same-second edit without the id`,
             },
             {
               createdAt: '2026-12-20T00:10:00Z',
