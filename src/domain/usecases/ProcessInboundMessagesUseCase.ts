@@ -365,18 +365,16 @@ export class ProcessInboundMessagesUseCase {
         });
         continue;
       }
-      const isCalendarNotification =
-        isCalendarNotificationInboundMessage(message);
-      const senderAddress = message.senderAddress.toLowerCase();
-      const isCalendarNotificationSender =
-        senderAddress.endsWith('@calendar.google.com') ||
-        senderAddress.endsWith('@notifications.google.com');
-      if (
-        message.channel === 'gmail' &&
-        isCalendarNotification &&
-        isCalendarNotificationSender &&
-        isCalendarReplySubject(message.subject)
-      ) {
+      const senderHeaderAddress =
+        'senderHeaderAddress' in message &&
+        typeof message.senderHeaderAddress === 'string'
+          ? message.senderHeaderAddress
+          : message.senderAddress;
+      const isCalendarNotification = isCalendarNotificationInboundMessage({
+        ...message,
+        senderAddress: senderHeaderAddress,
+      });
+      if (isCalendarNotification && isCalendarReplySubject(message.subject)) {
         const responderComment = responderCommentOf(message.body);
         if (responderComment === null) {
           await state.markProcessed([messageKey]);
@@ -422,9 +420,7 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       if (
-        message.channel === 'gmail' &&
         isCalendarNotification &&
-        isCalendarNotificationSender &&
         isCalendarInvitationSubject(message.subject)
       ) {
         const invitationRange = invitationTimeRangeOf(message.subject);
