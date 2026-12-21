@@ -404,6 +404,7 @@ export class ServeInboundMessagesUseCase {
     if (source === 'gmail')
       units = await this.prepareGmailUnits(units, gmailLabelIds);
     let all = true;
+    let onlyCalendarReplyCommentsUnrecorded = true;
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
@@ -557,6 +558,8 @@ export class ServeInboundMessagesUseCase {
       let unitOk = true;
       for (const o of result.outcomes) {
         const attemptKey = o.messageKey;
+        if (o.outcome !== 'calendarReplyCommentUnrecorded')
+          onlyCalendarReplyCommentsUnrecorded = false;
         if (o.outcome === 'rateLimited') {
           all = false;
           unitOk = false;
@@ -660,10 +663,12 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
-    if (all && !this.d.dryRun) {
+    const gmailOnlyCalendarReplyCommentsUnrecorded =
+      source === 'gmail' && !all && onlyCalendarReplyCommentsUnrecorded;
+    if ((all || gmailOnlyCalendarReplyCommentsUnrecorded) && !this.d.dryRun) {
       const n = this.d.clock.nowIso();
       this.namedState.update((current) =>
-        source === 'gmail'
+        source === 'gmail' && all
           ? (() => {
               const advancedHistoryId = advanceHistoryId(
                 current.gmailHistoryId,
@@ -680,9 +685,11 @@ export class ServeInboundMessagesUseCase {
                 ...(sweep ? { lastSweepAtIso: n } : {}),
               };
             })()
-          : {
-              chatLastSuccessAtIso: n,
-            },
+          : source === 'gmail'
+            ? { gmailLastSuccessAtIso: n }
+            : {
+                chatLastSuccessAtIso: n,
+              },
       );
       this.lastErrors[source] = null;
     }

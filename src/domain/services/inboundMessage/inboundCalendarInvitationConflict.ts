@@ -13,6 +13,7 @@ const invitationPrefix =
   /^(Invitation: |New invitation: |Updated invitation: |Canceled event: )/;
 const calendarReplyPrefix =
   /^(承諾:|辞退:|仮承諾:|Accepted:|Declined:|Tentatively accepted:)(?: ?)/;
+const japaneseCalendarReplyMeetingTitle = /^(.*) - (?=\d{4}\/\d{2}\/\d{2} \()/;
 const invitationTime =
   / @ [A-Za-z]{3} (\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{1,2})(?::(\d{2}))?(am|pm) - (\d{1,2})(?::(\d{2}))?(am|pm) \(GMT([+-]\d{1,2})(?::(\d{2}))?\)/i;
 const months = [
@@ -39,7 +40,10 @@ export const isCalendarReplySubject = (subject: string): boolean =>
 export const replyMeetingTitleOf = (subject: string): string => {
   const match = calendarReplyPrefix.exec(subject);
   if (match === null) return subject;
-  return subject.slice(match[0].length).split(' @ ', 1)[0].trim();
+  const replySubject = subject.slice(match[0].length);
+  const japaneseTitleMatch =
+    japaneseCalendarReplyMeetingTitle.exec(replySubject);
+  return (japaneseTitleMatch?.[1] ?? replySubject.split(' @ ', 1)[0]).trim();
 };
 
 const standardCalendarReplyLines = [
