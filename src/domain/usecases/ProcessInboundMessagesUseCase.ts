@@ -708,6 +708,7 @@ export class ProcessInboundMessagesUseCase {
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
+          isMeetingNotesInboundMessage(message),
         );
         if (body.outcome === 'rateLimited') {
           outcomes.push({ messageKey, ...body });
@@ -755,6 +756,15 @@ export class ProcessInboundMessagesUseCase {
           message,
           new Set(copiedIssueUrlsOf(body)),
           triageUsages,
+          isMeetingNotesInboundMessage(message) &&
+            body.outcome === 'actionOnExistingTask'
+            ? async (issueUrl: string) => {
+                await this.dependencies.taskRepository.commentOnTask(
+                  issueUrl,
+                  inboundTaskCommentBodyOf(message),
+                );
+              }
+            : undefined,
         );
         await state.markProcessed([messageKey]);
       } catch (error) {
@@ -785,6 +795,7 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
     commentedIssueUrls: ReadonlySet<string>,
     triageUsages: InboundTriageUsage[],
+    recordCommented?: (issueUrl: string) => Promise<void>,
   ): Promise<void> {
     if (!isMeetingNotesInboundMessage(message)) return;
     const failure = async (
@@ -817,6 +828,21 @@ export class ProcessInboundMessagesUseCase {
         }
       }
     };
+    const senderAddress = message.senderAddress.toLowerCase();
+    const configuredSenderAddresses =
+      input.project.meetingNotesSenderAddresses === undefined
+        ? []
+        : input.project.meetingNotesSenderAddresses;
+    const allowedSender = configuredSenderAddresses.some(
+      (configuredAddress) => configuredAddress.toLowerCase() === senderAddress,
+    );
+    if (!allowedSender) {
+      await failure(
+        'document',
+        'notes sender is not in meetingNotesSenderAddresses',
+      );
+      return;
+    }
     const documentUrl = meetingNotesDocumentUrlOf(message.body);
     if (documentUrl === null) {
       await failure('document', 'no document link in the notification');
@@ -879,6 +905,7 @@ export class ProcessInboundMessagesUseCase {
         keywordCandidates =
           await taskRepository.findOpenTaskCandidatesByKeywords(searchKeywords);
       } catch (error) {
+        if (error instanceof InboundSearchRateLimitError) throw error;
         await failure('record', errorReasonOf(error));
         return;
       }
@@ -935,6 +962,7 @@ export class ProcessInboundMessagesUseCase {
       movedToAwaitingWorkspace: boolean;
       nextActionCleared: boolean;
     }> = [];
+    const notRecordedItems: Array<{ title: string; reason: string }> = [];
     for (const item of recorded) {
       if (item.relatedIssueUrl === null) continue;
       try {
@@ -947,8 +975,14 @@ export class ProcessInboundMessagesUseCase {
           }),
         );
       } catch (error) {
-        await failure('record', errorReasonOf(error));
+        const reason = errorReasonOf(error);
+        await failure('record', reason);
+        notRecordedItems.push({ title: item.title, reason });
         continue;
+      }
+      if (recordCommented !== undefined) {
+        await recordCommented(item.relatedIssueUrl);
+        recordCommented = undefined;
       }
       let workflowState: InboundIssueWorkflowState;
       try {
@@ -1015,6 +1049,7 @@ export class ProcessInboundMessagesUseCase {
           documentUrl,
           summary: analysis.analysis.summary,
           recorded: recordedItems,
+          notRecorded: notRecordedItems,
           candidates: unmatched.map((item) => itemDetailsOf(item)),
         }),
         labelNames: input.project.newTaskLabelNames,
@@ -1248,6 +1283,7 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
+    deferMeetingNotesActionComment = false,
   ): Promise<InboundOutcomeBody> {
     const tasks = this.dependencies.taskRepository;
     if (judgement.category === 'ignore') {
@@ -1281,6 +1317,12 @@ export class ProcessInboundMessagesUseCase {
       }
     }
     if (threadTaskUrl !== null && judgement.category === 'action') {
+      if (deferMeetingNotesActionComment)
+        return {
+          outcome: 'threadMatchedWoken',
+          issueUrl: threadTaskUrl,
+          createdTask: false,
+        };
       await tasks.commentOnTask(
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
@@ -1308,6 +1350,8 @@ export class ProcessInboundMessagesUseCase {
     }
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
+      if (deferMeetingNotesActionComment && judgement.category === 'action')
+        return { outcome: 'actionOnExistingTask', issueUrl };
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
       if (threadTaskUrl !== null)
         return { outcome: 'threadMatchedWoken', issueUrl, createdTask: false };

@@ -163,6 +163,10 @@ export const meetingNotesProposalTaskBodyOf = (input: {
     movedToAwaitingWorkspace?: boolean;
     nextActionCleared?: boolean;
   }[];
+  notRecorded?: readonly {
+    title: string;
+    reason: string;
+  }[];
   candidates: readonly {
     title: string;
     story: string;
@@ -188,6 +192,13 @@ export const meetingNotesProposalTaskBodyOf = (input: {
           ].join('\n'),
         )),
     '',
+    '## Not recorded',
+    ...(input.notRecorded === undefined || input.notRecorded.length === 0
+      ? ['- none']
+      : input.notRecorded.map(
+          (item) => `- ${item.title}\n  Reason: ${item.reason}`,
+        )),
+    '',
     '## Candidates without an open task',
     ...(input.candidates.length === 0
       ? ['- none']
@@ -199,6 +210,9 @@ export const meetingNotesProposalTaskBodyOf = (input: {
             `  Verbatim source excerpt: ${candidate.sourceExcerpt}`,
           ].join('\n'),
         )),
+    '',
+    'Approve each candidate: only approved candidates become tasks.',
+    ...input.candidates.map((candidate) => `- ${candidate.title}`),
     '',
     '## Moved to Awaiting Workspace',
     ...input.recorded
