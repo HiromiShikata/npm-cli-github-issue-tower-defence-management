@@ -1665,7 +1665,11 @@ describe('ProcessInboundMessagesUseCase', () => {
     async ({ senderAddress, subject }) => {
       const fakes = fakesWith();
       const result = await run(fakes, [
-        message('calendar-rsvp-1', { senderAddress, subject }),
+        message('calendar-rsvp-1', {
+          senderAddress,
+          subject,
+          body: 'Invitation from Google Calendar\nYou have accepted this invitation',
+        }),
       ]);
       expect(fakes.triage).not.toHaveBeenCalled();
       expect(fakes.search).not.toHaveBeenCalled();
@@ -1673,7 +1677,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       expect(result.outcomes).toEqual([
         {
           messageKey: 'gmail:calendar-rsvp-1',
-          outcome: 'calendarReplyCommentUnrecorded',
+          outcome: 'calendarReplyNoAction',
         },
       ]);
     },
