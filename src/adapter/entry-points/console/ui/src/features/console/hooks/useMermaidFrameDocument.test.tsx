@@ -14,6 +14,7 @@ describe('useMermaidFrameDocument', () => {
     const fetcher = jest.fn(() =>
       Promise.resolve({
         ok: true,
+        headers: new Headers({ 'content-type': 'text/javascript' }),
         text: () => Promise.resolve('window.a = 1;'),
       } as Response),
     );
@@ -32,6 +33,7 @@ describe('useMermaidFrameDocument', () => {
     await loadMermaidFrameDocument(() =>
       Promise.resolve({
         ok: true,
+        headers: new Headers({ 'content-type': 'text/javascript' }),
         text: () => Promise.resolve('window.b = 2;'),
       } as Response),
     );

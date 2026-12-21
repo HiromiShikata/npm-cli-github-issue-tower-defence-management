@@ -48,6 +48,7 @@ describe('ConsoleMermaidFrame frame document', () => {
     globalThis.fetch = jest.fn(() =>
       Promise.resolve({
         ok: true,
+        headers: new Headers({ 'content-type': 'text/javascript' }),
         text: () => Promise.resolve('window.frameScriptRan = true;'),
       } as Response),
     );

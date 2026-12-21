@@ -5,6 +5,9 @@ import {
 
 export const MERMAID_FRAME_SCRIPT_URL = `${MERMAID_FRAME_SCRIPT_PATH}?v=${encodeURIComponent(__CONSOLE_BUNDLE_VERSION__)}`;
 
+const isJavaScriptResponse = (response: Response): boolean =>
+  (response.headers?.get('content-type') ?? '').includes('javascript');
+
 let loadedDocument: string | null = null;
 let pendingLoad: Promise<string | null> | null = null;
 const listeners = new Set<(frameDocument: string) => void>();
@@ -34,7 +37,9 @@ export const loadMermaidFrameDocument = (
     return Promise.resolve(null);
   }
   const load = fetcher(MERMAID_FRAME_SCRIPT_URL)
-    .then((response) => (response.ok ? response.text() : null))
+    .then((response) =>
+      response.ok && isJavaScriptResponse(response) ? response.text() : null,
+    )
     .then((scriptText) => {
       if (scriptText === null) {
         return null;

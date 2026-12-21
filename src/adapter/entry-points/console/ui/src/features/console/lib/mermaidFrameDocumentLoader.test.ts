@@ -5,8 +5,16 @@ import {
   resetMermaidFrameDocumentLoaderForTest,
 } from './mermaidFrameDocumentLoader';
 
-const respond = (body: string, ok = true): Promise<Response> =>
-  Promise.resolve({ ok, text: () => Promise.resolve(body) } as Response);
+const respond = (
+  body: string,
+  ok = true,
+  contentType = 'text/javascript; charset=utf-8',
+): Promise<Response> =>
+  Promise.resolve({
+    ok,
+    headers: new Headers({ 'content-type': contentType }),
+    text: () => Promise.resolve(body),
+  } as Response);
 
 describe('loadMermaidFrameDocument', () => {
   beforeEach(() => {
@@ -89,5 +97,14 @@ describe('loadMermaidFrameDocument', () => {
 
   it('gives null when the browser has no fetch', async () => {
     expect(await loadMermaidFrameDocument(undefined)).toBeNull();
+  });
+
+  it('gives null when the service worker answers with the cached HTML shell', async () => {
+    const result = await loadMermaidFrameDocument(() =>
+      respond('<html></html>', true, 'text/html; charset=utf-8'),
+    );
+
+    expect(result).toBeNull();
+    expect(readLoadedMermaidFrameDocument()).toBeNull();
   });
 });
