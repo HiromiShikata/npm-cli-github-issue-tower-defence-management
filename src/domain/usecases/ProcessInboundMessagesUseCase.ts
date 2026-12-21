@@ -367,8 +367,14 @@ export class ProcessInboundMessagesUseCase {
       }
       const isCalendarNotification =
         isCalendarNotificationInboundMessage(message);
+      const senderAddress = message.senderAddress.toLowerCase();
+      const isCalendarNotificationSender =
+        senderAddress.endsWith('@calendar.google.com') ||
+        senderAddress.endsWith('@notifications.google.com');
       if (
         message.channel === 'gmail' &&
+        isCalendarNotification &&
+        isCalendarNotificationSender &&
         isCalendarReplySubject(message.subject)
       ) {
         const responderComment = responderCommentOf(message.body);
@@ -417,13 +423,14 @@ export class ProcessInboundMessagesUseCase {
       }
       if (
         message.channel === 'gmail' &&
+        isCalendarNotification &&
+        isCalendarNotificationSender &&
         isCalendarInvitationSubject(message.subject)
       ) {
         const invitationRange = invitationTimeRangeOf(message.subject);
         const ownerCalendarRepository =
           this.dependencies.ownerCalendarRepository;
         if (invitationRange === null || ownerCalendarRepository === undefined) {
-          await state.markProcessed([messageKey]);
           outcomes.push({
             messageKey,
             outcome: 'calendarInvitationCheckUnavailable',

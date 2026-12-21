@@ -51,11 +51,22 @@ const standardCalendarReplyLines = [
   /^Reply for /,
   /^Invitation from Google Calendar/,
   /^You are receiving this/,
+  /^View all guest info$/,
   /^Forwarding this invitation/,
   /^To stop receiving/,
   /^Join with Google Meet/,
   /^Learn more/,
+  /^When$/,
+  /^Who$/,
+  /^Organizer$/,
+  /^Guests$/,
+  /^Calendar$/,
+  /^Location$/,
+  /^Join by phone$/,
+  /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b.*\d{1,2}:\d{2}/i,
 ];
+const englishReplyStatusLine =
+  /\b(has|have) (accepted|declined|tentatively accepted) this invitation\.\s*$/i;
 const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
 const japaneseBookingPageBookerDetailsPrefix = '予約者:';
 const japaneseBookingPageAssigneeMarker = 'の担当の';
@@ -90,7 +101,14 @@ export const responderCommentOf = (body: string): string | null => {
     )
   )
     return null;
-  const commentLines = body.split(/\r?\n/).filter((line) => {
+  const englishReplyStatusIndex = bodyLines.findIndex((line) =>
+    englishReplyStatusLine.test(line.trim()),
+  );
+  const commentSourceLines =
+    englishReplyStatusIndex >= 0
+      ? bodyLines.slice(englishReplyStatusIndex + 1)
+      : bodyLines;
+  const commentLines = commentSourceLines.filter((line) => {
     const trimmedLine = line.trim();
     return (
       trimmedLine.length > 0 &&
