@@ -154,6 +154,9 @@ export class ServeInboundMessagesUseCase {
         ...emptyGmailCycle(baseline ?? null, baseline !== null),
         baseline,
       };
+    const historyCursorObtainedAtMilliseconds = Date.parse(
+      this.d.clock.nowIso(),
+    );
     const h = await withInboundOperation('Gmail history list', null, () =>
       this.d.gmailApi.listHistoryMessageIds(start),
     );
@@ -181,11 +184,8 @@ export class ServeInboundMessagesUseCase {
     const listFloorMilliseconds = Date.parse(
       s.gmailListFloorIso ?? s.serviceStartedAtIso,
     );
-    const otherMessageListedAtMilliseconds = Date.parse(
-      s.gmailMessagesListedAtIso ?? s.serviceStartedAtIso,
-    );
     const otherMessageThresholdMilliseconds =
-      otherMessageListedAtMilliseconds - ONE_HOUR_IN_MILLISECONDS;
+      historyCursorObtainedAtMilliseconds - ONE_HOUR_IN_MILLISECONDS;
     const messages: InboundMessage[] = [];
     for (const id of ids) {
       if (excludedMessageIds.has(id)) continue;
