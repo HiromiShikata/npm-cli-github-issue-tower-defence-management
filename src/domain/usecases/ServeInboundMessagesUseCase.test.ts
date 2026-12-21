@@ -3900,7 +3900,7 @@ describe('ServeInboundMessagesUseCase', () => {
           gmailResource({
             payload: {
               headers: [
-                { name: 'From', value: 'someone@example.com' },
+                { name: 'From', value: 'notifier@calendar.google.com' },
                 {
                   name: 'Subject',
                   value:
@@ -3970,7 +3970,7 @@ describe('ServeInboundMessagesUseCase', () => {
           gmailResource({
             payload: {
               headers: [
-                { name: 'From', value: 'someone@example.com' },
+                { name: 'From', value: 'notifier@calendar.google.com' },
                 {
                   name: 'Subject',
                   value:

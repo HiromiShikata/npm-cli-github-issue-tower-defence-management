@@ -1972,6 +1972,43 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('does not record a guest email line of a plain English acceptance as the responder comment', async () => {
+    const fakes = fakesWith({ search: jest.fn(async () => [taskA]) });
+    const result = await run(fakes, [
+      message('calendar-reply-guest-email', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: [
+          'someone@example.com has accepted this invitation.',
+          'Invitation from Google Calendar',
+          'You are receiving this email because you are an attendee on the event.',
+          'View all guest info',
+          'Forwarding this invitation',
+          'When',
+          'Thu 17 Dec 2026 11am - 11:30am',
+          'Who',
+          'Organizer',
+          'Guests',
+          'guest@example.org',
+          'Calendar',
+          'Join with Google Meet',
+          'https://meet.google.com/example',
+          'Reply for Weekly sync',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:calendar-reply-guest-email']);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-guest-email',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+  });
+
   it('does not mark a calendar reply processed when recording its responder comment fails', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
