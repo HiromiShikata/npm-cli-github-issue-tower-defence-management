@@ -84,12 +84,14 @@ describe('renderMarkdownToSafeHtml issue reference scan performance', () => {
     ],
   ])('renders %s in under one second', (_name, source) => {
     renderMarkdownToSafeHtml(source, repositoryContext);
-    const elapsedMilliseconds = Array.from({ length: 5 }, () => {
-      const startedAt = performance.now();
-      renderMarkdownToSafeHtml(source, repositoryContext);
-      return performance.now() - startedAt;
-    });
+    const elapsedMilliseconds = Math.min(
+      ...Array.from({ length: 5 }, () => {
+        const startedAt = performance.now();
+        renderMarkdownToSafeHtml(source, repositoryContext);
+        return performance.now() - startedAt;
+      }),
+    );
 
-    expect(Math.min(...elapsedMilliseconds)).toBeLessThan(1000);
+    expect(elapsedMilliseconds).toBeLessThan(1000);
   });
 });
