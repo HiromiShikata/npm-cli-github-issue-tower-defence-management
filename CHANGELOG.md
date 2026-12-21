@@ -1,3 +1,9 @@
+# [2.272.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.7...v2.272.0) (2026-12-21)
+
+### Features
+
+* **console:** offline-first list delta sync and bounded detail backfill ([#4157](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4157)) ([712a6d5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/712a6d52c8db0e351457e7f3951e5d58e47731d0))
+
 ## [2.271.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.6...v2.271.7) (2026-12-21)
 
 ### Bug Fixes
