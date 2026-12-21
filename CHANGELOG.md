@@ -1,3 +1,9 @@
+## [2.272.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.2...v2.272.3) (2026-12-21)
+
+### Bug Fixes
+
+* **console:** stop intermittent console e2e and test failures on main ([#4182](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4182)) ([bae1874](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bae1874933afad6df65137f2e701204fa99ab93c))
+
 ## [2.272.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.1...v2.272.2) (2026-12-21)
 
 ### Bug Fixes
