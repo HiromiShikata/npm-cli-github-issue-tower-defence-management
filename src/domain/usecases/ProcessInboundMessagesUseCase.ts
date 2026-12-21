@@ -708,7 +708,10 @@ export class ProcessInboundMessagesUseCase {
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
-          isMeetingNotesInboundMessage(message),
+          isMeetingNotesInboundMessage(
+            message,
+            input.project.meetingNotesSenderAddresses ?? [],
+          ),
         );
         if (body.outcome === 'rateLimited') {
           outcomes.push({ messageKey, ...body });
@@ -790,7 +793,13 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     copiedIssueUrl: string | null,
   ): Promise<void> {
-    if (!isMeetingNotesInboundMessage(message)) return;
+    if (
+      !isMeetingNotesInboundMessage(
+        message,
+        input.project.meetingNotesSenderAddresses ?? [],
+      )
+    )
+      return;
     const failure = async (
       stage: Parameters<typeof meetingNotesFailureCommentBodyOf>[0]['stage'],
       reason: string,

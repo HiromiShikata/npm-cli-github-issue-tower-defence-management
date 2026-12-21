@@ -311,6 +311,14 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(fakes.reader).not.toHaveBeenCalled();
   });
 
+  it('reads a transcript notification from an allowlisted sender as meeting notes', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl)]);
+
+    await run(fakes, message('Transcript: HR weekly'));
+
+    expect(fakes.reader).toHaveBeenCalledTimes(1);
+  });
+
   it('updates an Awaiting Owner task after recording its comment and clears its next action', async () => {
     const fakes = fakesWith(
       [

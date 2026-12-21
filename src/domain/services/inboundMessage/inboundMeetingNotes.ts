@@ -5,14 +5,32 @@ import type {
 
 export const MEETING_NOTES_SUBJECT_PREFIX = 'Notes:';
 
-export const isMeetingNotesInboundMessage = (
-  message: InboundMessage,
-): boolean => message.subject.trim().startsWith(MEETING_NOTES_SUBJECT_PREFIX);
+const MINUTES_OR_TRANSCRIPT_SUBJECT_PATTERN =
+  /transcript|minutes|meeting notes|議事録|文字起こし/i;
 
 export const meetingNotesDocumentUrlOf = (body: string): string | null =>
   body.match(
     /https:\/\/docs\.google\.com\/document\/d\/[A-Za-z0-9_-]+[^\s<>"'()\x5B\x5D]*/,
   )?.[0] ?? null;
+
+// A `Notes:` subject always counts. Other minutes or transcript subjects count
+// only from an allowlisted sender that links a meeting document, so an
+// unrelated mail with a similar subject is not routed to the reader.
+export const isMeetingNotesInboundMessage = (
+  message: InboundMessage,
+  meetingNotesSenderAddresses: readonly string[],
+): boolean => {
+  const subject = message.subject.trim();
+  if (subject.startsWith(MEETING_NOTES_SUBJECT_PREFIX)) return true;
+  const senderAddress = message.senderAddress.toLowerCase();
+  return (
+    MINUTES_OR_TRANSCRIPT_SUBJECT_PATTERN.test(subject) &&
+    meetingNotesSenderAddresses.some(
+      (configuredAddress) => configuredAddress.toLowerCase() === senderAddress,
+    ) &&
+    meetingNotesDocumentUrlOf(message.body) !== null
+  );
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
