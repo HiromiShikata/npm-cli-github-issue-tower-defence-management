@@ -472,6 +472,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: searchItems[0].html_url,
         title: searchItems[0].title,
+        body: searchItems[0].body,
       },
     ]);
     expect(runCommand.mock.calls[0][1].join(' ')).toContain(
@@ -592,6 +593,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/example/tasks/issues/102',
           title: 'Open later mention',
+          body: 'a1b2c3d4e5f60001',
         },
       ],
     },
@@ -626,6 +628,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/example/tasks/issues/101',
           title: 'Open owner',
+          body: 'No sent id in body',
         },
       ],
     },
@@ -743,8 +746,16 @@ describe('GhCliInboundTaskRepository', () => {
 
     expect(result).toEqual(
       expect.arrayContaining([
-        { issueUrl: searchItems[0].html_url, title: searchItems[0].title },
-        { issueUrl: searchItems[1].html_url, title: searchItems[1].title },
+        {
+          issueUrl: searchItems[0].html_url,
+          title: searchItems[0].title,
+          body: searchItems[0].body,
+        },
+        {
+          issueUrl: searchItems[1].html_url,
+          title: searchItems[1].title,
+          body: searchItems[1].body,
+        },
       ]),
     );
     expect(result).toHaveLength(2);
@@ -811,6 +822,7 @@ describe('GhCliInboundTaskRepository', () => {
         {
           issueUrl: 'https://github.com/o/r/issues/40',
           title: 'Free-form mention',
+          body: 'No sent message id in body',
         },
       ]);
     },
@@ -921,6 +933,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/example/tasks/issues/106',
         title: 'Body recorder',
+        body: 'a1b2c3d4e5f60001',
       },
     ]);
   });
@@ -1260,6 +1273,7 @@ describe('GhCliInboundTaskRepository', () => {
       {
         issueUrl: 'https://github.com/example/tasks/issues/107',
         title: 'In-window recorder',
+        body: 'No id in body',
       },
     ]);
   });
