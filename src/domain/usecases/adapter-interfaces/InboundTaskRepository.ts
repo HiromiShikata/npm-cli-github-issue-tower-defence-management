@@ -1,10 +1,15 @@
 import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 
+export type InboundTaskSearchOptions = {
+  includeTitle?: boolean;
+};
+
 export interface InboundTaskRepository {
   searchOpenTasksMentioning(
     taskRepository: string,
     searchText: string,
+    options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingConversation(
     taskRepository: string,

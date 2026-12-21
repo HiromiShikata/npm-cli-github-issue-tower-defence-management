@@ -449,6 +449,7 @@ export class ProcessInboundMessagesUseCase {
         : await this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             trackerKey,
+            { includeTitle: true },
           );
     const senderAddressMatches =
       terms.senderAddress === null

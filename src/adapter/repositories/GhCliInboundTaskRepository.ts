@@ -13,7 +13,10 @@ import {
   type SentMessageMention,
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
-import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundTaskRepository,
+  InboundTaskSearchOptions,
+} from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const SENT_RECORD_SEARCH_MAX_PAGES = 10;
@@ -168,6 +171,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   async searchOpenTasksMentioning(
     taskRepository: string,
     searchText: string,
+    options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
@@ -175,12 +179,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       taskRepository,
       searchText,
       GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+      true,
+      true,
+      options?.includeTitle === true,
     );
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     const recentMatches = recentItems.filter(
       (item) =>
-        item.body !== null &&
-        item.body.toLowerCase().includes(term.toLowerCase()),
+        (item.body !== null &&
+          item.body.toLowerCase().includes(term.toLowerCase())) ||
+        (options?.includeTitle === true &&
+          item.title.toLowerCase().includes(term.toLowerCase())),
     );
     return this.mergeCandidateTasks(recentMatches, items).slice(
       0,
@@ -417,13 +426,14 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     perPage: number,
     searchInBody = true,
     searchOpenOnly = true,
+    searchInTitle = false,
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
     return this.searchIssueItems(
       `repo:${taskRepository} is:issue${
         searchOpenOnly ? ' is:open' : ''
-      } "${term}"${searchInBody ? ' in:body' : ''}`,
+      } "${term}"${searchInTitle ? ' in:title,body' : searchInBody ? ' in:body' : ''}`,
       perPage,
     );
   }
