@@ -206,6 +206,48 @@ describe('eligibleCandidatesOf', () => {
       ],
     },
     {
+      name: 'standalone key number in the title makes mixed tracker URLs eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'OTHER-9',
+          'PR374 high / review needed',
+          'https://example.backlog.com/view/PROJ-374 https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+      expected: [
+        candidate(
+          'OTHER-9',
+          'PR374 high / review needed',
+          'https://example.backlog.com/view/PROJ-374 https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+    },
+    {
+      name: 'mixed tracker URLs stay ineligible when the title lacks the key number',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'OTHER-9',
+          'PR review needed',
+          'https://example.backlog.com/view/PROJ-374 https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+      expected: [],
+    },
+    {
+      name: 'a key number inside longer numbers does not make mixed tracker URLs eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'OTHER-9',
+          'PR1374 high / 3741 review needed',
+          'https://example.backlog.com/view/PROJ-374 https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+      expected: [],
+    },
+    {
       name: 'only a different tracker key view URL in body is ineligible',
       trackerKey: 'PROJ-374',
       candidates: [
