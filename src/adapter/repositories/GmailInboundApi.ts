@@ -14,6 +14,8 @@ export class GmailInboundApi implements InboundGmailApi {
       let pageToken: string | undefined;
       let historyId = id;
       const messageIds = new Set<string>();
+      const otherMessageIds = new Set<string>();
+      const labelChangeMessageIds = new Set<string>();
       do {
         const r = await this.client.users.history.list({
           userId: 'me',
@@ -22,18 +24,37 @@ export class GmailInboundApi implements InboundGmailApi {
         });
         const h = r.data;
         historyId = h.historyId ?? historyId;
-        for (const history of h.history ?? [])
-          for (const messageId of [
+        for (const history of h.history ?? []) {
+          const historyMessageIds = [
             ...(history.messages ?? []).map((x) => x.id),
-            ...(history.messagesAdded ?? []).map((x) => x.message?.id),
-          ])
+          ].filter(
+            (messageId): messageId is string => typeof messageId === 'string',
+          );
+          const historyLabelChangeMessageIds = [
+            ...(history.labelsAdded ?? []).map((x) => x.message?.id),
+            ...(history.labelsRemoved ?? []).map((x) => x.message?.id),
+          ].filter(
+            (messageId): messageId is string => typeof messageId === 'string',
+          );
+          for (const messageId of historyMessageIds)
+            otherMessageIds.add(messageId);
+          for (const messageId of historyLabelChangeMessageIds)
+            labelChangeMessageIds.add(messageId);
+          for (const messageId of (history.messagesAdded ?? []).map(
+            (x) => x.message?.id,
+          ))
             if (typeof messageId === 'string') messageIds.add(messageId);
+        }
         pageToken = h.nextPageToken ?? undefined;
       } while (pageToken !== undefined);
+      for (const messageId of labelChangeMessageIds)
+        otherMessageIds.add(messageId);
+      for (const messageId of messageIds) otherMessageIds.delete(messageId);
       return {
         kind: 'ok',
         historyId,
         messageIds: [...messageIds],
+        otherMessageIds: [...otherMessageIds],
       };
     } catch (e) {
       if (isResponseError(e) && e.response?.status === 404)
@@ -200,9 +221,21 @@ type GmailClient = {
           nextPageToken?: string | null;
           history?:
             | {
+                messages?: { id?: string | null }[] | null;
                 messagesAdded?:
                   { message?: { id?: string | null } | null }[] | null;
-                messages?: { id?: string | null }[] | null;
+                labelsAdded?:
+                  | {
+                      message?: { id?: string | null } | null;
+                      labelIds?: string[] | null;
+                    }[]
+                  | null;
+                labelsRemoved?:
+                  | {
+                      message?: { id?: string | null } | null;
+                      labelIds?: string[] | null;
+                    }[]
+                  | null;
               }[]
             | null;
         };

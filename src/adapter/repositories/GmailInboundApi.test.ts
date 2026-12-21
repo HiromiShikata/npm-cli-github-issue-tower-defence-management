@@ -15,7 +15,7 @@ const gmailMessageResource = {
 };
 
 describe('GmailInboundApi', () => {
-  it('collects messages from every history page without restricting history types', async () => {
+  it('collects messagesAdded ids from every history page without restricting history types', async () => {
     const historyList = jest
       .fn()
       .mockResolvedValueOnce({
@@ -28,7 +28,10 @@ describe('GmailInboundApi', () => {
               messagesAdded: [
                 { message: { id: 'm2' } },
                 { message: { id: 'm3' } },
+                { message: { id: 'm3' } },
               ],
+              labelsAdded: [{ message: { id: 'm5' }, labelIds: ['INBOX'] }],
+              labelsRemoved: [{ message: { id: 'm6' }, labelIds: ['SPAM'] }],
             },
           ],
         },
@@ -36,7 +39,18 @@ describe('GmailInboundApi', () => {
       .mockResolvedValueOnce({
         data: {
           historyId: 'h3',
-          history: [{ messages: [{ id: 'm3' }, { id: 'm4' }] }],
+          history: [
+            {
+              messages: [
+                { id: 'm3' },
+                { id: 'm4' },
+                { id: 'm5' },
+                { id: 'm6' },
+              ],
+              labelsAdded: [{ message: { id: 'm5' }, labelIds: ['INBOX'] }],
+              labelsRemoved: [{ message: { id: 'm6' }, labelIds: ['SPAM'] }],
+            },
+          ],
         },
       });
     const client = {
@@ -54,7 +68,8 @@ describe('GmailInboundApi', () => {
     await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
       kind: 'ok',
       historyId: 'h3',
-      messageIds: ['m1', 'm2', 'm3', 'm4'],
+      messageIds: ['m2', 'm3'],
+      otherMessageIds: ['m1', 'm4', 'm5', 'm6'],
     });
     expect(historyList).toHaveBeenNthCalledWith(1, {
       userId: 'me',
@@ -71,7 +86,7 @@ describe('GmailInboundApi', () => {
     );
   });
 
-  it('lists messages of history records that change labels, so unprocessed inbox mail is not dropped', async () => {
+  it('does not list messages from history records that change labels', async () => {
     const client = {
       users: {
         threads: { get: jest.fn() },
@@ -107,7 +122,86 @@ describe('GmailInboundApi', () => {
     await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
       kind: 'ok',
       historyId: 'h2',
-      messageIds: ['m9', 'm10'],
+      messageIds: [],
+      otherMessageIds: ['m9', 'm10'],
+    });
+  });
+
+  it('keeps label changes in otherMessageIds while messagesAdded stays in messageIds', async () => {
+    const client = {
+      users: {
+        threads: { get: jest.fn() },
+        history: {
+          list: jest.fn().mockResolvedValue({
+            data: {
+              historyId: 'h2',
+              history: [
+                {
+                  messagesAdded: [{ message: { id: 'added' } }],
+                  labelsAdded: [
+                    { message: { id: 'inbox-label' }, labelIds: ['INBOX'] },
+                  ],
+                  labelsRemoved: [
+                    { message: { id: 'spam-label' }, labelIds: ['SPAM'] },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
+      kind: 'ok',
+      historyId: 'h2',
+      messageIds: ['added'],
+      otherMessageIds: ['inbox-label', 'spam-label'],
+    });
+  });
+
+  it('does not list an old message seen only in messages or label-change history records, but lists a messagesAdded message', async () => {
+    const client = {
+      users: {
+        threads: { get: jest.fn() },
+        history: {
+          list: jest.fn().mockResolvedValue({
+            data: {
+              historyId: 'h2',
+              history: [
+                { messages: [{ id: 'old1' }] },
+                {
+                  labelsAdded: [
+                    {
+                      message: { id: 'old1' },
+                      labelIds: ['STARRED'],
+                    },
+                  ],
+                  messages: [{ id: 'old1' }],
+                },
+                { messagesAdded: [{ message: { id: 'new1' } }] },
+              ],
+            },
+          }),
+        },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
+      kind: 'ok',
+      historyId: 'h2',
+      messageIds: ['new1'],
+      otherMessageIds: ['old1'],
     });
   });
 
@@ -134,6 +228,7 @@ describe('GmailInboundApi', () => {
       kind: 'ok',
       historyId: 'h2',
       messageIds: ['m1'],
+      otherMessageIds: [],
     });
     client.users.history.list.mockRejectedValueOnce({
       response: { status: 404 },

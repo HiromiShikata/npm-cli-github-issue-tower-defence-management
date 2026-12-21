@@ -1,10 +1,13 @@
 import type { GmailMessageResource } from '../../services/inboundMessage/inboundGmailMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 export interface InboundGmailApi {
-  listHistoryMessageIds(
-    id: string,
-  ): Promise<
-    | { kind: 'ok'; historyId: string; messageIds: string[] }
+  listHistoryMessageIds(id: string): Promise<
+    | {
+        kind: 'ok';
+        historyId: string;
+        messageIds: string[];
+        otherMessageIds?: string[];
+      }
     | { kind: 'historyExpired' }
   >;
   listMessageIdsSince(iso: string): Promise<string[]>;

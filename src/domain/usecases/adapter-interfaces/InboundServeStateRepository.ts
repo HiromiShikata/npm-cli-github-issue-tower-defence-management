@@ -11,6 +11,7 @@ export type InboundServeState = {
   chatBaselineAtIso: string | null;
   recentNewTaskCreatedAtIso: string[];
   gmailListFloorIso?: string | null;
+  gmailHistoryCursorObtainedAtIso?: string | null;
   consumedCodeHolds?: { messageId: string; dueAtIso: string }[];
 };
 export interface InboundServeStateRepository {

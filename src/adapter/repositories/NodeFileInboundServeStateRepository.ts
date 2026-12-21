@@ -92,6 +92,7 @@ const initialState = (startedAtIso: string): InboundServeState => ({
   lastSweepAtIso: null,
   chatBaselineAtIso: null,
   recentNewTaskCreatedAtIso: [],
+  gmailHistoryCursorObtainedAtIso: null,
   consumedCodeHolds: [],
 });
 const isNodeError = (error: unknown): error is { code?: string } =>
