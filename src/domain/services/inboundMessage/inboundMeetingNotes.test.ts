@@ -61,13 +61,31 @@ describe('inbound meeting notes service', () => {
       name: 'valid output',
       raw: JSON.stringify({
         summary: 'Summary',
-        items: [{ text: 'Do the work', relatedIssueUrl: candidateUrl }],
+        items: [
+          {
+            text: 'Do the work',
+            title: 'Complete the follow-up task',
+            story: 'Weekly meeting follow-up',
+            sentence: 'Complete the follow-up task this week.',
+            sourceExcerpt: 'We will complete the follow-up task this week.',
+            relatedIssueUrl: candidateUrl,
+          },
+        ],
       }),
       expected: {
         kind: 'analysis',
         analysis: {
           summary: 'Summary',
-          items: [{ text: 'Do the work', relatedIssueUrl: candidateUrl }],
+          items: [
+            {
+              text: 'Do the work',
+              title: 'Complete the follow-up task',
+              story: 'Weekly meeting follow-up',
+              sentence: 'Complete the follow-up task this week.',
+              sourceExcerpt: 'We will complete the follow-up task this week.',
+              relatedIssueUrl: candidateUrl,
+            },
+          ],
         },
       },
     },
@@ -78,6 +96,10 @@ describe('inbound meeting notes service', () => {
         items: [
           {
             text: 'Do the work',
+            title: 'Complete the unknown follow-up task',
+            story: 'Unknown task follow-up',
+            sentence: 'Complete the unknown follow-up task this week.',
+            sourceExcerpt: 'We will complete the unknown follow-up task this week.',
             relatedIssueUrl:
               'https://github.com/example-owner/example-tasks/issues/99',
           },
@@ -95,7 +117,16 @@ describe('inbound meeting notes service', () => {
       name: 'empty item text',
       raw: JSON.stringify({
         summary: 'Summary',
-        items: [{ text: '  ', relatedIssueUrl: null }],
+        items: [
+          {
+            text: '  ',
+            title: 'Review the incomplete item',
+            story: 'Incomplete item review',
+            sentence: 'Review the incomplete item next week.',
+            sourceExcerpt: 'We will review the incomplete item next week.',
+            relatedIssueUrl: null,
+          },
+        ],
       }),
       expected: { kind: 'failed' },
     },

@@ -239,7 +239,14 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       [
         actionTriage(firstUrl),
         analysisWith([
-          { text: 'First action', relatedIssueUrl: firstUrl },
+          {
+            text: 'First action',
+            title: 'Complete the first action',
+            story: 'First meeting action',
+            sentence: 'Complete the first action this week.',
+            sourceExcerpt: 'The first action will be completed this week.',
+            relatedIssueUrl: firstUrl,
+          },
         ]),
       ],
       'Meeting document text',
@@ -267,7 +274,16 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     const fakes = fakesWith(
       [
         actionTriage(firstUrl),
-        analysisWith([{ text: 'Icebox action', relatedIssueUrl: firstUrl }]),
+        analysisWith([
+          {
+            text: 'Icebox action',
+            title: 'Review the Icebox action',
+            story: 'Icebox follow-up',
+            sentence: 'Review the Icebox action at the next meeting.',
+            sourceExcerpt: 'We will review the Icebox action at the next meeting.',
+            relatedIssueUrl: firstUrl,
+          },
+        ]),
       ],
       'Meeting document text',
       {
@@ -292,8 +308,22 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       [
         actionTriage(firstUrl),
         analysisWith([
-          { text: 'First action', relatedIssueUrl: firstUrl },
-          { text: 'Second action', relatedIssueUrl: secondUrl },
+          {
+            text: 'First action',
+            title: 'Complete the first action',
+            story: 'First meeting action',
+            sentence: 'Complete the first action this week.',
+            sourceExcerpt: 'The first action will be completed this week.',
+            relatedIssueUrl: firstUrl,
+          },
+          {
+            text: 'Second action',
+            title: 'Complete the second action',
+            story: 'Second meeting action',
+            sentence: 'Complete the second action this week.',
+            sourceExcerpt: 'The second action will be completed this week.',
+            relatedIssueUrl: secondUrl,
+          },
         ]),
       ],
       'Meeting document text',
