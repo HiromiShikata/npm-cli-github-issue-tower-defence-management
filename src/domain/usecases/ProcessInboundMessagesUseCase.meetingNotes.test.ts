@@ -484,7 +484,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     await run(fakes, message('Notes: weekly meeting'));
 
     expect(fakes.keywordSearch).toHaveBeenCalledWith(['unrelated keyword']);
-    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(fakes.triage).toHaveBeenCalledTimes(3);
     expect(fakes.comment).toHaveBeenCalledWith(
       secondUrl,
       expect.stringContaining('Second pass action'),
