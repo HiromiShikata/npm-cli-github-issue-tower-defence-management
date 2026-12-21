@@ -303,7 +303,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             sourceExcerpt:
               'We will review the Icebox action at the next meeting.',
             searchKeywords: ['first action'],
-          relatedIssueUrl: firstUrl,
+            relatedIssueUrl: firstUrl,
           },
         ]),
       ],
@@ -337,7 +337,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             sentence: 'Complete the first action this week.',
             sourceExcerpt: 'The first action will be completed this week.',
             searchKeywords: ['first action'],
-          relatedIssueUrl: firstUrl,
+            relatedIssueUrl: firstUrl,
           },
           {
             text: 'Second action',
@@ -388,7 +388,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             sentence: 'Moved sentence',
             sourceExcerpt: 'Moved excerpt',
             searchKeywords: ['first action'],
-          relatedIssueUrl: firstUrl,
+            relatedIssueUrl: firstUrl,
           },
           {
             text: 'Neither action',
@@ -397,7 +397,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             sentence: 'Neither sentence',
             sourceExcerpt: 'Neither excerpt',
             searchKeywords: ['second action'],
-          relatedIssueUrl: secondUrl,
+            relatedIssueUrl: secondUrl,
           },
           {
             text: 'Candidate one',
@@ -506,7 +506,9 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
         },
       ]),
     ]);
-    fakes.keywordSearch.mockRejectedValueOnce(new Error('keyword search failed'));
+    fakes.keywordSearch.mockRejectedValueOnce(
+      new Error('keyword search failed'),
+    );
 
     await run(fakes, message('Notes: weekly meeting'));
 

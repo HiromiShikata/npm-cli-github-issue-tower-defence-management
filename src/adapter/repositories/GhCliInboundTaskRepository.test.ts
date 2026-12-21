@@ -245,10 +245,10 @@ describe('GhCliInboundTaskRepository', () => {
     await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
       assigneeLogin,
-    ).updateIssueWorkflowState(
-      'https://github.com/o/r/issues/7',
-      { status: 'Awaiting Workspace', clearNextAction: false },
-    );
+    ).updateIssueWorkflowState('https://github.com/o/r/issues/7', {
+      status: 'Awaiting Workspace',
+      clearNextAction: false,
+    });
 
     const mutationArgs = runCommand.mock.calls[1][1] as string[];
     expect(mutationArgs).not.toEqual(
@@ -278,16 +278,18 @@ describe('GhCliInboundTaskRepository', () => {
     await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
       assigneeLogin,
-    ).updateIssueWorkflowState(
-      'https://github.com/o/r/issues/7',
-      { status: null, clearNextAction: true },
-    );
+    ).updateIssueWorkflowState('https://github.com/o/r/issues/7', {
+      status: null,
+      clearNextAction: true,
+    });
 
     const workflowCalls = runCommand.mock.calls.slice(1);
     expect(workflowCalls).toHaveLength(2);
     for (const [program, args] of workflowCalls) {
       expect(program).toBe('gh');
-      expect(args).toEqual(expect.arrayContaining(['-F', 'projectId=PROJECT_1']));
+      expect(args).toEqual(
+        expect.arrayContaining(['-F', 'projectId=PROJECT_1']),
+      );
       expect(args).toEqual(expect.arrayContaining(['-F', 'itemId=ITEM_1']));
       expect(args.join(' ')).toContain('clearProjectV2ItemFieldValue');
       expect(args).not.toEqual(
@@ -314,21 +316,23 @@ describe('GhCliInboundTaskRepository', () => {
           })
         : JSON.stringify({
             total_count: 1,
-            items: [{ html_url: 'https://github.com/o/r/issues/7', title: 'Shared' }],
+            items: [
+              { html_url: 'https://github.com/o/r/issues/7', title: 'Shared' },
+            ],
           }),
       stderr: '',
       exitCode: 0,
     }));
 
     const repository = new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
-        assigneeLogin,
-      ) as GhCliInboundTaskRepository & {
-        findOpenTaskCandidatesByKeywords: (
-          taskRepository: string,
-          keywords: readonly string[],
-        ) => Promise<Array<{ issueUrl: string; title: string }>>;
-      };
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ) as GhCliInboundTaskRepository & {
+      findOpenTaskCandidatesByKeywords: (
+        taskRepository: string,
+        keywords: readonly string[],
+      ) => Promise<Array<{ issueUrl: string; title: string }>>;
+    };
     await expect(
       repository.findOpenTaskCandidatesByKeywords('o/r', [
         'first keyword',

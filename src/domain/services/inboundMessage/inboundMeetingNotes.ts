@@ -57,6 +57,17 @@ export const buildMeetingNotesPrompt = (input: {
     input.documentText,
   ].join('\n');
 
+const stringArrayOf = (value: unknown): string[] | null => {
+  if (!Array.isArray(value)) return null;
+  const parsed: unknown[] = value;
+  const strings: string[] = [];
+  for (const item of parsed) {
+    if (typeof item !== 'string') return null;
+    strings.push(item);
+  }
+  return strings;
+};
+
 export const parseMeetingNotesOutput = (
   rawText: string,
   candidateUrls: ReadonlySet<string>,
@@ -90,12 +101,11 @@ export const parseMeetingNotesOutput = (
       )
         return { kind: 'failed', reason: `item ${field} must be non-empty` };
     }
+    const searchKeywords = stringArrayOf(itemRecord.searchKeywords);
     if (
-      !Array.isArray(itemRecord.searchKeywords) ||
-      itemRecord.searchKeywords.length === 0 ||
-      itemRecord.searchKeywords.some(
-        (keyword) => typeof keyword !== 'string' || keyword.trim() === '',
-      )
+      searchKeywords === null ||
+      searchKeywords.length === 0 ||
+      searchKeywords.some((keyword) => keyword.trim() === '')
     )
       return {
         kind: 'failed',
@@ -129,9 +139,7 @@ export const parseMeetingNotesOutput = (
       story: story.trim(),
       sentence: sentence.trim(),
       sourceExcerpt: sourceExcerpt.trim(),
-      searchKeywords: itemRecord.searchKeywords.map((keyword) =>
-        keyword.trim(),
-      ),
+      searchKeywords: searchKeywords.map((keyword) => keyword.trim()),
     });
   }
   return {

@@ -867,26 +867,25 @@ export class ProcessInboundMessagesUseCase {
       await failure('analysis', analysis.reason);
       return;
     }
-    let analysisCandidates = [...candidates];
     const searchKeywords = [
       ...new Set(
         analysis.analysis.items.flatMap((item) => item.searchKeywords),
       ),
     ];
-    const keywordSearch =
-      this.dependencies.taskRepository.findOpenTaskCandidatesByKeywords;
-    if (keywordSearch !== undefined) {
+    const taskRepository = this.dependencies.taskRepository;
+    if (taskRepository.findOpenTaskCandidatesByKeywords !== undefined) {
       let keywordCandidates: CandidateTask[];
       try {
-        keywordCandidates = await keywordSearch.call(
-          this.dependencies.taskRepository,
-          searchKeywords,
-        );
+        keywordCandidates =
+          await taskRepository.findOpenTaskCandidatesByKeywords(searchKeywords);
       } catch (error) {
         await failure('record', errorReasonOf(error));
         return;
       }
-      analysisCandidates = mergeCandidateTasks(candidates, keywordCandidates);
+      const analysisCandidates = mergeCandidateTasks(
+        candidates,
+        keywordCandidates,
+      );
       if (keywordCandidates.length > 0) {
         try {
           const secondRun = await this.dependencies.triageRepository.runTriage({
