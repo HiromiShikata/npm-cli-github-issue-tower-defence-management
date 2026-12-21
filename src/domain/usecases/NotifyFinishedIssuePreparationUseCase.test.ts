@@ -9713,8 +9713,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         });
         const refusedStartHistory = Array.from({ length: 5 }, (_, index) =>
           createMockComment({
-            content:
-              'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+            content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
             createdAt: new Date(Date.now() - (index + 1) * 60 * 1000),
           }),
         );
