@@ -59,7 +59,7 @@ type Fakes = {
 };
 
 const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
-  triage: jest.fn(async () => ({
+  triage: jest.fn(async (_request: { model: string; prompt: string }) => ({
     rawText: JSON.stringify({ judgements: [] }),
     inputTokens: 1,
     outputTokens: 1,
@@ -128,7 +128,7 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
       search: jest.fn(async (_repository: string, term: string) =>
         term === 'PROJECTA-374' ? keyTasks : [wrongTask],
       ),
-      triage: jest.fn(async () => ({
+      triage: jest.fn(async (_request: { model: string; prompt: string }) => ({
         rawText: JSON.stringify({
           judgements: [
             {
