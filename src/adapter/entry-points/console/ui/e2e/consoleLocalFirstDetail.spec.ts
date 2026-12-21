@@ -108,6 +108,7 @@ test('opening an item with no local copy over a stalled network stops showing Lo
     await expect(row).toBeVisible();
     await row.click();
 
+    await expect(page.locator('.console-comment-loading')).toBeVisible();
     await expect(page.locator('.console-comment-loading')).toHaveCount(0, {
       timeout: 40_000,
     });

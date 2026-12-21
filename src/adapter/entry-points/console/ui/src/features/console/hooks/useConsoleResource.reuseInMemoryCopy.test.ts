@@ -161,6 +161,27 @@ describe('useConsoleResource reuseInMemoryCopy for cross references', () => {
     expect(fetcher.mock.calls.length).toBe(1);
   });
 
+  it('refreshes an in-memory local copy and shows the confirmed server value when reopening an item', async () => {
+    let servedFromLocalCopy = true;
+    const fetcher = jest.fn(async (_url: string) => {
+      servedFromLocalCopy = false;
+      return FRESH;
+    });
+    const cache = new ResourceCache<string>(
+      fetcher,
+      undefined,
+      () => servedFromLocalCopy,
+    );
+    cache.seed(KEY, STORED);
+
+    const { result } = openItem(cache);
+
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.data).toBe(FRESH));
+
+    expect(result.current.isUnconfirmedCopy).toBe(false);
+  });
+
   it('joins a prefetch that is still in flight when the item is opened, sends no second fetcher call, and shows the same data on a later open', async () => {
     const pending: { resolve: (value: string) => void } = {
       resolve: () => undefined,

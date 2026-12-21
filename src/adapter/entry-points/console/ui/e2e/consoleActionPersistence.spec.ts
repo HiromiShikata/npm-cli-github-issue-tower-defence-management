@@ -284,6 +284,7 @@ test.describe('console action persistence acceptance scenarios', () => {
     page,
   }) => {
     await openFixtureItemWithClock(page, harness);
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
     await pressCommentAndAwaitingWorkspace(page);
     await page.locator('.console-tab-pjname button').click();
     await page
