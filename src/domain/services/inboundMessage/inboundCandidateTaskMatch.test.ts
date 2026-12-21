@@ -22,11 +22,11 @@ const message: InboundMessage = {
 };
 
 const taskA: CandidateTask = {
-  issueUrl: 'https://github.com/o/r/issues/1',
+  issueUrl: 'https://example.atlassian.net/browse/PROJ-374',
   title: 'A',
 };
 const taskB: CandidateTask = {
-  issueUrl: 'https://github.com/o/r/issues/2',
+  issueUrl: 'https://example.atlassian.net/browse/OTHER-9',
   title: 'B',
 };
 
@@ -69,69 +69,175 @@ describe('mergeCandidateTasks', () => {
 
 describe('eligibleCandidatesOf', () => {
   const candidate = (
-    issueNumber: number,
+    issueKey: string,
     title: string,
     body?: string,
   ): CandidateTask => ({
-    issueUrl: `https://github.com/o/r/issues/${issueNumber}`,
+    issueUrl: `https://example.atlassian.net/browse/${issueKey}`,
     title,
     ...(body === undefined ? {} : { body }),
   });
 
   it.each([
     {
-      name: 'returns all candidates unchanged for an unkeyed message',
+      name: 'key only in title is eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [candidate('PROJ-374', 'PROJ-374 task')],
+      expected: [candidate('PROJ-374', 'PROJ-374 task')],
+    },
+    {
+      name: 'key only as a view URL in body is eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-374',
+          'Task',
+          'https://example.backlog.com/view/PROJ-374',
+        ),
+      ],
+      expected: [
+        candidate(
+          'PROJ-374',
+          'Task',
+          'https://example.backlog.com/view/PROJ-374',
+        ),
+      ],
+    },
+    {
+      name: 'key only as plain text in body is ineligible',
+      trackerKey: 'PROJ-374',
+      candidates: [candidate('PROJ-374', 'Task', 'body mentions PROJ-374')],
+      expected: [],
+    },
+    {
+      name: 'different tracker key URL in body makes the candidate ineligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'OTHER-9',
+          'Task',
+          'https://example.backlog.com/view/PROJ-374 https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+      expected: [],
+    },
+    {
+      name: 'title key makes a candidate eligible despite a different tracker key URL',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-374',
+          'PROJ-374 task',
+          'https://example.backlog.com/view/PROJ-374 https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+      expected: [
+        candidate(
+          'PROJ-374',
+          'PROJ-374 task',
+          'https://example.backlog.com/view/PROJ-374 https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+    },
+    {
+      name: 'only a different tracker key view URL in body is ineligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'OTHER-9',
+          'Task',
+          'https://example.backlog.com/view/OTHER-9',
+        ),
+      ],
+      expected: [],
+    },
+    {
+      name: 'a longer tracker key URL final segment is ineligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-3745',
+          'Task',
+          'https://example.backlog.com/view/PROJ-3745',
+        ),
+      ],
+      expected: [],
+    },
+    {
+      name: 'a key followed by notes in the URL path is ineligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate('PROJ-374', 'Task', 'https://example.com/PROJ-374/notes'),
+      ],
+      expected: [],
+    },
+    {
+      name: 'plain text of a different key is ignored beside a matching URL',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-374',
+          'Task',
+          'https://example.backlog.com/view/PROJ-374 and OTHER-9',
+        ),
+      ],
+      expected: [
+        candidate(
+          'PROJ-374',
+          'Task',
+          'https://example.backlog.com/view/PROJ-374 and OTHER-9',
+        ),
+      ],
+    },
+    {
+      name: 'a matching URL with a trailing slash and query string is eligible',
+      trackerKey: 'PROJ-374',
+      candidates: [
+        candidate(
+          'PROJ-374',
+          'Task',
+          'https://example.backlog.com/view/PROJ-374/?x=1',
+        ),
+      ],
+      expected: [
+        candidate(
+          'PROJ-374',
+          'Task',
+          'https://example.backlog.com/view/PROJ-374/?x=1',
+        ),
+      ],
+    },
+    {
+      name: 'null key returns all candidates unchanged',
       trackerKey: null,
-      candidates: [candidate(1, 'Unrelated'), candidate(2, 'Another')],
-      expected: [candidate(1, 'Unrelated'), candidate(2, 'Another')],
-    },
-    {
-      name: 'keeps a candidate whose title contains the key',
-      trackerKey: 'PROJECTA-374',
-      candidates: [candidate(1, 'PROJECTA-374 task')],
-      expected: [candidate(1, 'PROJECTA-374 task')],
-    },
-    {
-      name: 'keeps a candidate whose body contains the key',
-      trackerKey: 'PROJECTA-374',
-      candidates: [candidate(1, 'Task', 'body mentions PROJECTA-374 here')],
-      expected: [candidate(1, 'Task', 'body mentions PROJECTA-374 here')],
-    },
-    {
-      name: 'drops a candidate with a different title and no body',
-      trackerKey: 'PROJECTA-374',
-      candidates: [candidate(1, 'PROJECTA-369 task')],
-      expected: [],
-    },
-    {
-      name: 'drops a candidate whose body contains only a longer key',
-      trackerKey: 'PROJECTA-374',
-      candidates: [candidate(1, 'Task', 'PROJECTA-3745')],
-      expected: [],
-    },
-    {
-      name: 'drops a candidate whose body contains a prefixed key',
-      trackerKey: 'PROJECTA-374',
-      candidates: [candidate(1, 'Task', 'XPROJECTA-374')],
-      expected: [],
-    },
-    {
-      name: 'finds a key after the first 200 body characters',
-      trackerKey: 'PROJECTA-374',
-      candidates: [candidate(1, 'Task', `${'x'.repeat(500)} PROJECTA-374`)],
-      expected: [candidate(1, 'Task', `${'x'.repeat(500)} PROJECTA-374`)],
+      candidates: [
+        candidate('OTHER-9', 'Unrelated'),
+        candidate('PROJ-374', 'Another'),
+      ],
+      expected: [
+        candidate('OTHER-9', 'Unrelated'),
+        candidate('PROJ-374', 'Another'),
+      ],
     },
     {
       name: 'keeps matching candidates in their original order',
-      trackerKey: 'PROJECTA-374',
+      trackerKey: 'PROJ-374',
       candidates: [
-        candidate(1, 'PROJECTA-374 first'),
-        candidate(2, 'other', 'PROJECTA-374 second'),
-        candidate(3, 'PROJECTA-369'),
+        candidate('PROJ-374', 'PROJ-374 first'),
+        candidate(
+          'OTHER-9',
+          'other',
+          'https://example.backlog.com/view/PROJ-374',
+        ),
+        candidate('OTHER-9', 'OTHER-9'),
       ],
       expected: [
-        candidate(1, 'PROJECTA-374 first'),
-        candidate(2, 'other', 'PROJECTA-374 second'),
+        candidate('PROJ-374', 'PROJ-374 first'),
+        candidate(
+          'OTHER-9',
+          'other',
+          'https://example.backlog.com/view/PROJ-374',
+        ),
       ],
     },
   ])('$name', ({ trackerKey, candidates, expected }) => {

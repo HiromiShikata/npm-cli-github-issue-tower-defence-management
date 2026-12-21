@@ -27,7 +27,7 @@ const message: InboundMessage = {
   conversationId: 'thread-m1',
   senderAddress: 'sender@example.com',
   sentAtIso: '2026-12-13T00:00:00Z',
-  subject: '[PROJECTA-374] notice',
+  subject: '[PROJ-374] notice',
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
@@ -35,12 +35,12 @@ const message: InboundMessage = {
 };
 
 const wrongTask: CandidateTask = {
-  issueUrl: 'https://github.com/o/r/issues/369',
-  title: 'PROJECTA-369 task',
+  issueUrl: 'https://example.atlassian.net/browse/OTHER-9',
+  title: 'OTHER-9 task',
 };
 const matchingTask: CandidateTask = {
-  issueUrl: 'https://github.com/o/r/issues/374',
-  title: 'PROJECTA-374 task',
+  issueUrl: 'https://example.atlassian.net/browse/PROJ-374',
+  title: 'PROJ-374 task',
 };
 
 type Fakes = {
@@ -70,7 +70,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
   sentMessagesOfThread: jest.fn(async () => []),
   comment: jest.fn(async () => undefined),
   createTask: jest.fn(async () => ({
-    issueUrl: 'https://github.com/o/r/issues/999',
+    issueUrl: 'https://example.atlassian.net/browse/OTHER-9',
     title: 'new task',
   })),
   findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
@@ -126,7 +126,7 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
   ])('$name', async ({ keyTasks, triageTask, expectedCommentCalls }) => {
     const fakes = fakesWith({
       search: jest.fn(async (_repository: string, term: string) =>
-        term === 'PROJECTA-374' ? keyTasks : [wrongTask],
+        term === 'PROJ-374' ? keyTasks : [wrongTask],
       ),
       triage: jest.fn(async (_request: { model: string; prompt: string }) => ({
         rawText: JSON.stringify({
@@ -147,15 +147,15 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
 
     expect(fakes.search).toHaveBeenCalledWith(
       project.taskRepository,
-      'PROJECTA-374',
+      'PROJ-374',
     );
     expect(fakes.comment.mock.calls).toEqual(expectedCommentCalls);
   });
 
   it('excludes a sent-record task whose title and body lack the inbound tracker key', async () => {
     const sentRecordTask: CandidateTask = {
-      issueUrl: 'https://github.com/o/r/issues/7',
-      title: 'PROJECTB-7 sample task',
+      issueUrl: 'https://example.atlassian.net/browse/OTHER-9',
+      title: 'OTHER-9 sample task',
       body: 'sample body',
     };
     const fakes = fakesWith({
@@ -169,7 +169,7 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
       project,
       triageModel: 'claude-haiku-5-5',
       criteriaText: 'criteria',
-      messages: [{ ...message, subject: '[PROJECTA-374] sample subject' }],
+      messages: [{ ...message, subject: '[PROJ-374] sample subject' }],
       reserveNewTask: () => true,
     });
 
@@ -177,6 +177,49 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
       fakes.triage.mock.calls;
     expect(triageCalls[0][0].prompt).not.toContain(sentRecordTask.issueUrl);
     expect(fakes.comment).not.toHaveBeenCalledWith(
+      sentRecordTask.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('offers and records a sent-record task matched by its view URL', async () => {
+    const sentRecordTask: CandidateTask = {
+      issueUrl: 'https://example.atlassian.net/browse/PROJ-374',
+      title: 'sample task',
+      body: 'https://example.backlog.com/view/PROJ-374',
+    };
+    const fakes = fakesWith({
+      sentMessageSearch: jest.fn(async () => [sentRecordTask]),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
+      triage: jest.fn(async (_request: { model: string; prompt: string }) => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: message.messageId,
+              category: 'record',
+              candidateIssueUrl: sentRecordTask.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    await useCaseWith(fakes).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [{ ...message, subject: '[PROJ-374] sample subject' }],
+      reserveNewTask: () => true,
+    });
+
+    const triageCalls: [{ model: string; prompt: string }][] =
+      fakes.triage.mock.calls;
+    expect(triageCalls[0][0].prompt).toContain(sentRecordTask.issueUrl);
+    expect(fakes.comment).toHaveBeenCalledWith(
       sentRecordTask.issueUrl,
       expect.any(String),
     );
