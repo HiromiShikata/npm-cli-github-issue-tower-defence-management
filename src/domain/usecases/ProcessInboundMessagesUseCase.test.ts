@@ -2077,6 +2077,37 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('does not treat a Japanese reply without a booking prompt as a responder comment', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [{ ...taskA, title: 'Weekly sync' }]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-japanese-without-booking-prompt', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: [
+          'someone@example.com が招待を承諾しました。',
+          '日時: 2026年12月17日(木) 11:00～11:30',
+          '参加者: guest@example.org',
+          '主催者: guest@example.org',
+          'Google Calendar からの通知です。',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-japanese-without-booking-prompt',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-japanese-without-booking-prompt',
+    ]);
+  });
+
   it('does not record event details after a blank line of a plain English acceptance as the responder comment', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
