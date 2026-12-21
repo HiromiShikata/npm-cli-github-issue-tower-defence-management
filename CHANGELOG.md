@@ -1,3 +1,9 @@
+## [2.271.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.4...v2.271.5) (2026-12-21)
+
+### Bug Fixes
+
+* **console:** render Mermaid diagrams offline from the service worker cache without relying on the HTTP cache ([1b4b660](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1b4b6602413d04194b2051dbd130845e7dea9057))
+
 ## [2.271.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.3...v2.271.4) (2026-12-20)
 
 ### Bug Fixes
