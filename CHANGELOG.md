@@ -1,3 +1,9 @@
+## [2.272.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.0...v2.272.1) (2026-12-21)
+
+### Bug Fixes
+
+* **inbound:** triage Google Calendar booking notices sent on the mailbox's behalf ([#4174](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4174)) ([7f286ae](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7f286ae827de8cce0dbd49e954b0ba1dac4f054f))
+
 # [2.272.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.7...v2.272.0) (2026-12-21)
 
 ### Features
