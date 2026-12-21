@@ -10,7 +10,12 @@ export type InvitationTimeRange = {
 };
 
 const invitationPrefix =
-  /^(Invitation: |New invitation: |Updated invitation: |Canceled event: )/;
+  /^(Invitation: |New invitation: |Updated invitation: |Canceled event: |招待: |招待 - 更新: |予定のキャンセル: )/;
+// Japanese calendar subjects observed from the calendar sender, for example
+// `招待: <title> - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (<organizer>)`.
+const japaneseInvitationTime =
+  / - (\d{4})\/(\d{2})\/(\d{2}) \((?:月|火|水|木|金|土|日)\) (\d{1,2}):(\d{2}) ～ (\d{1,2}):(\d{2}) \(JST\)/;
+const japaneseInvitationTitle = /^(.*) - (?=\d{4}\/\d{2}\/\d{2} \()/;
 const calendarReplyPrefix =
   /^(承諾:|辞退:|仮承諾:|Accepted:|Declined:|Tentatively accepted:)(?: ?)/;
 const japaneseCalendarReplyMeetingTitle = /^(.*) - (?=\d{4}\/\d{2}\/\d{2} \()/;
@@ -197,8 +202,10 @@ export const responderCommentOf = (body: string): string | null => {
 export const invitationTitleOf = (subject: string): string => {
   const match = invitationPrefix.exec(subject);
   if (match === null) return subject;
-  const title = subject.slice(match[0].length).split(' @ ', 1)[0];
-  return title.trim();
+  const invitationBody = subject.slice(match[0].length);
+  const japaneseTitleMatch = japaneseInvitationTitle.exec(invitationBody);
+  if (japaneseTitleMatch !== null) return japaneseTitleMatch[1].trim();
+  return invitationBody.split(' @ ', 1)[0].trim();
 };
 
 const utcIsoOf = (
@@ -208,6 +215,7 @@ const utcIsoOf = (
   hour: number,
   minute: number,
   meridiem: string,
+  offsetSign: 1 | -1,
   offsetHours: number,
   offsetMinutes: number,
 ): string | null => {
@@ -218,7 +226,7 @@ const utcIsoOf = (
     hour > 12 ||
     minute < 0 ||
     minute > 59 ||
-    offsetHours < -23 ||
+    offsetHours < 0 ||
     offsetHours > 23 ||
     offsetMinutes < 0 ||
     offsetMinutes > 59
@@ -234,18 +242,55 @@ const utcIsoOf = (
     baseDate.getUTCMinutes() !== minute
   )
     return null;
-  const timestamp =
-    baseDate.getTime() -
-    (offsetHours * 60 + Math.sign(offsetHours || 1) * offsetMinutes) * 60_000;
+  const offsetTotalMinutes = offsetSign * (offsetHours * 60 + offsetMinutes);
+  const timestamp = baseDate.getTime() - offsetTotalMinutes * 60_000;
   const date = new Date(timestamp);
   return date.toISOString();
+};
+
+const japaneseInvitationTimeRangeOf = (
+  subject: string,
+): InvitationTimeRange | null => {
+  const match = japaneseInvitationTime.exec(subject);
+  if (match === null) return null;
+  const [
+    ,
+    yearText,
+    monthText,
+    dayText,
+    startText,
+    startMinuteText,
+    endText,
+    endMinuteText,
+  ] = match;
+  const year = Number(yearText);
+  const month = Number(monthText) - 1;
+  const day = Number(dayText);
+  const toIso = (hourText: string, minuteText: string): string | null => {
+    const hour = Number(hourText);
+    const minute = Number(minuteText);
+    if (hour > 23 || minute > 59) return null;
+    const base = new Date(Date.UTC(year, month, day, hour, minute));
+    if (
+      base.getUTCFullYear() !== year ||
+      base.getUTCMonth() !== month ||
+      base.getUTCDate() !== day
+    )
+      return null;
+    // JST is UTC+09:00.
+    return new Date(base.getTime() - 9 * 60 * 60_000).toISOString();
+  };
+  const startIso = toIso(startText, startMinuteText);
+  const endIso = toIso(endText, endMinuteText);
+  if (startIso === null || endIso === null || startIso >= endIso) return null;
+  return { startIso, endIso };
 };
 
 export const invitationTimeRangeOf = (
   subject: string,
 ): InvitationTimeRange | null => {
   const match = invitationTime.exec(subject);
-  if (match === null) return null;
+  if (match === null) return japaneseInvitationTimeRangeOf(subject);
   const [
     ,
     dayText,
@@ -263,7 +308,8 @@ export const invitationTimeRangeOf = (
   const month = months.indexOf(monthText.toLowerCase());
   const year = Number(yearText);
   const day = Number(dayText);
-  const offsetHours = Number(offsetHourText);
+  const offsetSign: 1 | -1 = offsetHourText.startsWith('-') ? -1 : 1;
+  const offsetHours = Math.abs(Number(offsetHourText));
   const offsetMinutes = Number(offsetMinuteText ?? 0);
   const startIso = utcIsoOf(
     year,
@@ -272,6 +318,7 @@ export const invitationTimeRangeOf = (
     Number(startHourText),
     Number(startMinuteText ?? 0),
     startMeridiem,
+    offsetSign,
     offsetHours,
     offsetMinutes,
   );
@@ -282,6 +329,7 @@ export const invitationTimeRangeOf = (
     Number(endHourText),
     Number(endMinuteText ?? 0),
     endMeridiem,
+    offsetSign,
     offsetHours,
     offsetMinutes,
   );

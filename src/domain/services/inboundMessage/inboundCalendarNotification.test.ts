@@ -153,6 +153,7 @@ describe('isCalendarNotificationInboundMessage', () => {
       name: 'accepted RSVP reply from the guest address',
       message: {
         ...baseMessage,
+        senderHeaderAddress: 'calendar-notification@google.com',
         senderAddress: 'guest@example.com',
         subject:
           'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
@@ -163,6 +164,7 @@ describe('isCalendarNotificationInboundMessage', () => {
       name: 'declined RSVP reply from another sender domain',
       message: {
         ...baseMessage,
+        senderHeaderAddress: 'calendar-notification@google.com',
         senderAddress: 'guest@another.example.net',
         subject:
           'Declined: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+5:30) (Calendar Owner)',
@@ -173,6 +175,7 @@ describe('isCalendarNotificationInboundMessage', () => {
       name: 'tentatively accepted RSVP reply with a negative offset',
       message: {
         ...baseMessage,
+        senderHeaderAddress: 'calendar-notification@google.com',
         senderAddress: 'guest@example.com',
         subject:
           'Tentatively accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
@@ -183,11 +186,22 @@ describe('isCalendarNotificationInboundMessage', () => {
       name: 'accepted RSVP reply with an offset without minutes',
       message: {
         ...baseMessage,
+        senderHeaderAddress: 'calendar-notification@google.com',
         senderAddress: 'guest@another.example.net',
         subject:
           'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
       },
       expected: true,
+    },
+    {
+      name: 'RSVP-shaped subject from a plain sender without a calendar Sender header',
+      message: {
+        ...baseMessage,
+        senderAddress: 'colleague@example.com',
+        subject:
+          'Accepted: Budget review @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (Organizer Name)',
+      },
+      expected: false,
     },
     {
       name: 'accepted subject without a calendar suffix',
@@ -301,6 +315,7 @@ describe('isCalendarNotificationInboundMessage', () => {
       isCalendarNotificationInboundMessage({
         ...baseMessage,
         senderAddress: 'guest@example.com',
+        senderHeaderAddress: 'calendar-notification@google.com',
         subject:
           'Accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
       }),

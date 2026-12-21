@@ -13,6 +13,9 @@ const CALENDAR_NOTIFICATION_SUBJECT_PREFIXES = [
   '更新された招待',
   '招待状',
   'キャンセルされた予定',
+  '招待: ',
+  '招待 - 更新: ',
+  '予定のキャンセル: ',
   'Accepted: ',
   'Declined: ',
   'Tentatively accepted: ',
@@ -73,7 +76,8 @@ export const isCalendarNotificationInboundMessage = (
   return (
     message.channel === 'gmail' &&
     (isCalendarFromAddress ||
-      isGoogleCalendarRsvpSubject(message.subject) ||
-      (hasCalendarSubjectPrefix && isCalendarSenderHeader))
+      (isCalendarSenderHeader &&
+        (hasCalendarSubjectPrefix ||
+          isGoogleCalendarRsvpSubject(message.subject))))
   );
 };

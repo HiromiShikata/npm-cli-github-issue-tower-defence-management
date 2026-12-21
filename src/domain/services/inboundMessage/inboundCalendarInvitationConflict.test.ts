@@ -342,6 +342,16 @@ describe('isCalendarInvitationSubject', () => {
     ['New invitation: Weekly sync', true],
     ['Updated invitation: Weekly sync', true],
     ['Canceled event: Weekly sync', true],
+    ['招待: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)', true],
+    [
+      '招待 - 更新: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
+      true,
+    ],
+    [
+      '予定のキャンセル: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
+      true,
+    ],
+    ['招待状にメモが追加されました', false],
     ['Weekly sync', false],
     ['Re: Invitation: Weekly sync', false],
   ])('returns %s for %s', (subject, expected) => {
@@ -367,6 +377,14 @@ describe('invitationTitleOf', () => {
       'Canceled event: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       'Weekly sync',
     ],
+    [
+      '招待: (仮)七海定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
+      '(仮)七海定例',
+    ],
+    [
+      '招待 - 更新: 定例 - 毎週 11:00～11:30 金曜日 (JST) (someone)',
+      '定例 - 毎週 11:00～11:30 金曜日 (JST) (someone)',
+    ],
   ])('extracts %s as %s', (subject, expected) => {
     expect(invitationTitleOf(subject)).toBe(expected);
   });
@@ -380,6 +398,25 @@ describe('invitationTimeRangeOf', () => {
         startIso: '2026-12-17T02:00:00.000Z',
         endIso: '2026-12-17T02:30:00.000Z',
       },
+    ],
+    [
+      'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT-00:30) (someone)',
+      {
+        startIso: '2026-12-17T11:30:00.000Z',
+        endIso: '2026-12-17T12:00:00.000Z',
+      },
+    ],
+    [
+      '招待: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
+      {
+        startIso: '2026-12-17T02:00:00.000Z',
+        endIso: '2026-12-17T02:30:00.000Z',
+      },
+    ],
+    ['招待: 定例 - 毎週 11:00～11:30 金曜日 (JST) (someone)', null],
+    [
+      '招待: 定例 - 2026年12月17日 (木) 午後9時 ～ 午後9時 (JST) (someone)',
+      null,
     ],
     ['Invitation: Weekly sync', null],
     ['Invitation: Weekly sync @ not a calendar time', null],
