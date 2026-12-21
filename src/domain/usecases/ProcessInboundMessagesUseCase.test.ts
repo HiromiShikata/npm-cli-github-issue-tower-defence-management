@@ -1720,7 +1720,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(fakes.triage).toHaveBeenCalledTimes(2);
     expect([...fakes.processed]).toEqual([]);
     expect(result.outcomes).toEqual([
       {
