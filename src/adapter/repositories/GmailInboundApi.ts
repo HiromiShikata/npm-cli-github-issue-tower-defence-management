@@ -15,6 +15,7 @@ export class GmailInboundApi implements InboundGmailApi {
       let historyId = id;
       const messageIds = new Set<string>();
       const otherMessageIds = new Set<string>();
+      const labelChangeMessageIds = new Set<string>();
       do {
         const r = await this.client.users.history.list({
           userId: 'me',
@@ -26,7 +27,10 @@ export class GmailInboundApi implements InboundGmailApi {
         for (const history of h.history ?? []) {
           const historyMessageIds = [
             ...(history.messages ?? []).map((x) => x.id),
-            ...(history.messagesAdded ?? []).map((x) => x.message?.id),
+          ].filter(
+            (messageId): messageId is string => typeof messageId === 'string',
+          );
+          const historyLabelChangeMessageIds = [
             ...(history.labelsAdded ?? []).map((x) => x.message?.id),
             ...(history.labelsRemoved ?? []).map((x) => x.message?.id),
           ].filter(
@@ -34,25 +38,17 @@ export class GmailInboundApi implements InboundGmailApi {
           );
           for (const messageId of historyMessageIds)
             otherMessageIds.add(messageId);
+          for (const messageId of historyLabelChangeMessageIds)
+            labelChangeMessageIds.add(messageId);
           for (const messageId of (history.messagesAdded ?? []).map(
             (x) => x.message?.id,
           ))
             if (typeof messageId === 'string') messageIds.add(messageId);
-          for (const record of history.labelsAdded ?? [])
-            if (
-              record.labelIds?.includes('INBOX') &&
-              typeof record.message?.id === 'string'
-            )
-              messageIds.add(record.message.id);
-          for (const record of history.labelsRemoved ?? [])
-            if (
-              record.labelIds?.includes('SPAM') &&
-              typeof record.message?.id === 'string'
-            )
-              messageIds.add(record.message.id);
         }
         pageToken = h.nextPageToken ?? undefined;
       } while (pageToken !== undefined);
+      for (const messageId of labelChangeMessageIds)
+        otherMessageIds.add(messageId);
       for (const messageId of messageIds) otherMessageIds.delete(messageId);
       return {
         kind: 'ok',
