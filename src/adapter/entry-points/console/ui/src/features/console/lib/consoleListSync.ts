@@ -34,10 +34,13 @@ export type ConsoleValuePatch =
     }
   | {
       kind: 'array';
+      key?: ArrayIdentityKey;
       upserts: Array<{ id: string; patch: ConsoleValuePatch }>;
       removed: string[];
       order?: string[];
     };
+
+type ArrayIdentityKey = 'projectItemId' | 'storyOptionId' | 'id';
 
 export type ConsoleListsResponse = {
   revision: number;
@@ -78,7 +81,12 @@ const applyConsoleValuePatch = (
   const byId = new Map<string, unknown>();
   if (Array.isArray(value)) {
     for (const row of value) {
-      const id = stableId(row);
+      const id: string | null =
+        patch.key === undefined
+          ? stableId(row)
+          : isRecord(row) && typeof row[patch.key] === 'string'
+            ? String(row[patch.key])
+            : null;
       if (id !== null) byId.set(id, row);
     }
   }

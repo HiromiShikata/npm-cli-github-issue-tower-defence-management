@@ -29,10 +29,13 @@ type ValuePatch =
   | { kind: 'object'; changes: Record<string, ValuePatch>; removed: string[] }
   | {
       kind: 'array';
+      key?: ArrayIdentityKey;
       upserts: Array<{ id: string; patch: ValuePatch }>;
       removed: string[];
       order?: string[];
     };
+
+type ArrayIdentityKey = 'projectItemId' | 'storyOptionId' | 'id';
 
 type ConsoleSyncTabState = {
   documentJson: string;
@@ -157,13 +160,44 @@ const stableId = (value: unknown): string | null => {
   return typeof id === 'string' ? id : null;
 };
 
-const stableArrayIds = (value: unknown): string[] | null => {
-  if (!Array.isArray(value) || value.length === 0) return null;
-  const ids = value.map(stableId);
-  if (ids.some((id) => id === null)) return null;
-  const strings = ids.filter((id): id is string => id !== null);
-  return new Set(strings).size === strings.length ? strings : null;
+const arrayIdentityKey = (
+  previous: unknown,
+  next: unknown,
+): ArrayIdentityKey | null => {
+  if (!Array.isArray(previous) || !Array.isArray(next)) return null;
+  const candidates: ArrayIdentityKey[] = [
+    'projectItemId',
+    'storyOptionId',
+    'id',
+  ];
+  for (const key of candidates) {
+    const previousIds = previous.map((row) =>
+      isRecord(row) && typeof row[key] === 'string' ? row[key] : null,
+    );
+    const nextIds = next.map((row) =>
+      isRecord(row) && typeof row[key] === 'string' ? row[key] : null,
+    );
+    if (
+      previousIds.every((id): id is string => id !== null) &&
+      nextIds.every((id): id is string => id !== null) &&
+      new Set(previousIds).size === previousIds.length &&
+      new Set(nextIds).size === nextIds.length
+    ) {
+      return key;
+    }
+  }
+  return null;
 };
+
+const arrayId = (value: unknown, key: ArrayIdentityKey): string | null =>
+  isRecord(value) && typeof value[key] === 'string' ? value[key] : null;
+
+const arrayIds = (value: unknown[], key: ArrayIdentityKey): string[] =>
+  value.map((row) => {
+    const id = arrayId(row, key);
+    if (id === null) throw new Error('Array identity is missing');
+    return id;
+  });
 
 const valuesEqual = (left: unknown, right: unknown): boolean => {
   if (left === right) return true;
@@ -201,22 +235,18 @@ const diffValue = (
       removed: Object.keys(previous).filter((key) => !(key in next)),
     };
   }
-  const previousIds = stableArrayIds(previous);
-  const nextIds = stableArrayIds(next);
-  if (
-    previousIds !== null &&
-    nextIds !== null &&
-    Array.isArray(previous) &&
-    Array.isArray(next)
-  ) {
+  const key = arrayIdentityKey(previous, next);
+  if (key !== null && Array.isArray(previous) && Array.isArray(next)) {
+    const previousIds = arrayIds(previous, key);
+    const nextIds = arrayIds(next, key);
     const previousById = new Map<string, unknown>();
     for (const row of previous) {
-      const id = stableId(row);
+      const id = arrayId(row, key);
       if (id !== null) previousById.set(id, row);
     }
     const upserts: Array<{ id: string; patch: ValuePatch }> = [];
     for (const row of next) {
-      const id = stableId(row);
+      const id = arrayId(row, key);
       if (id === null) continue;
       const patch = diffValue(previousById.get(id), row);
       if (patch !== undefined) upserts.push({ id, patch });
@@ -226,7 +256,13 @@ const diffValue = (
       JSON.stringify(previousIds) === JSON.stringify(nextIds)
         ? undefined
         : nextIds;
-    return { kind: 'array', upserts, removed, ...(order ? { order } : {}) };
+    return {
+      kind: 'array',
+      key,
+      upserts,
+      removed,
+      ...(order ? { order } : {}),
+    };
   }
   return { kind: 'set', value: next };
 };
@@ -277,6 +313,11 @@ const mergeValuePatches = (
     }
     return {
       kind: 'array',
+      ...(second.key !== undefined
+        ? { key: second.key }
+        : first.key !== undefined
+          ? { key: first.key }
+          : {}),
       upserts: [...upserts].map(([id, patch]) => ({ id, patch })),
       removed: [...removed],
       ...(second.order !== undefined
@@ -302,7 +343,12 @@ const applyValuePatch = (value: unknown, patch: ValuePatch): unknown => {
   const source = Array.isArray(value) ? value : [];
   const byId = new Map<string, unknown>();
   for (const row of source) {
-    const id = stableId(row);
+    const id: string | null =
+      patch.key === undefined
+        ? stableId(row)
+        : isRecord(row) && typeof row[patch.key] === 'string'
+          ? String(row[patch.key])
+          : null;
     if (id !== null) byId.set(id, row);
   }
   for (const id of patch.removed) byId.delete(id);
