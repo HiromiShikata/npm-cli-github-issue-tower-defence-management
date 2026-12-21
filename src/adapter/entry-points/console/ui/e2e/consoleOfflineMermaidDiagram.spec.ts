@@ -93,3 +93,156 @@ test('keeps the Mermaid frame ready for offline use once the console was opened 
     await harness.stop();
   }
 });
+
+const TWO_DIAGRAMS_BODY = [
+  '```mermaid',
+  'graph TD;',
+  '  A-->B;',
+  '```',
+  '',
+  'Second diagram',
+  '',
+  '```mermaid',
+  'graph LR;',
+  '  C-->D;',
+  '```',
+].join('\n');
+
+const expectBothDiagramsRendered = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  const frames = page.locator('iframe[title="Mermaid diagram"]');
+  await expect(frames).toHaveCount(2);
+  for (const index of [0, 1]) {
+    await expect(
+      page
+        .frameLocator('iframe[title="Mermaid diagram"]')
+        .nth(index)
+        .locator('svg'),
+    ).toBeVisible();
+  }
+};
+
+const disableHttpCache = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Network.enable');
+  await session.send('Network.setCacheDisabled', { cacheDisabled: true });
+};
+
+const openDetailWithDiagrams = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+  await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+  await page.getByRole('button', { name: 'Description' }).click();
+};
+
+test('renders every diagram of an item detail after an offline reload', async ({
+  page,
+  context,
+}) => {
+  const harness = await startConsoleE2eHarness({ itemBody: TWO_DIAGRAMS_BODY });
+  try {
+    await page.goto(harness.appRootUrl);
+    await openDetailWithDiagrams(page);
+    await expectBothDiagramsRendered(page);
+
+    await context.setOffline(true);
+    await page.reload();
+    await page.getByRole('button', { name: 'Description' }).click();
+
+    await expectBothDiagramsRendered(page);
+    await expect(
+      page.getByText('Rendering diagram...', { exact: false }),
+    ).toHaveCount(0);
+  } finally {
+    await context.setOffline(false);
+    await harness.stop();
+  }
+});
+
+test('renders every diagram after leaving the item detail and coming back offline without a reload', async ({
+  page,
+  context,
+}) => {
+  const harness = await startConsoleE2eHarness({ itemBody: TWO_DIAGRAMS_BODY });
+  try {
+    await page.goto(harness.appRootUrl);
+    await openDetailWithDiagrams(page);
+    await expectBothDiagramsRendered(page);
+
+    await context.setOffline(true);
+    await page.locator('.console-tab', { hasText: 'Todo by human' }).click();
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+    const description = page.getByRole('button', { name: 'Description' });
+    if ((await description.getAttribute('aria-expanded')) !== 'true') {
+      await description.click();
+    }
+
+    await expectBothDiagramsRendered(page);
+    await expect(
+      page.getByText('Rendering diagram...', { exact: false }),
+    ).toHaveCount(0);
+  } finally {
+    await context.setOffline(false);
+    await harness.stop();
+  }
+});
+
+test('renders every diagram of an item detail after an offline reload when the browser keeps no HTTP cache', async ({
+  page,
+  context,
+}) => {
+  const harness = await startConsoleE2eHarness({ itemBody: TWO_DIAGRAMS_BODY });
+  try {
+    await disableHttpCache(page);
+    await page.goto(harness.appRootUrl);
+    await openDetailWithDiagrams(page);
+    await expectBothDiagramsRendered(page);
+
+    await context.setOffline(true);
+    await page.reload();
+    await page.getByRole('button', { name: 'Description' }).click();
+
+    await expectBothDiagramsRendered(page);
+    await expect(
+      page.getByText('Rendering diagram...', { exact: false }),
+    ).toHaveCount(0);
+  } finally {
+    await context.setOffline(false);
+    await harness.stop();
+  }
+});
+
+test('renders every diagram after leaving the item detail and coming back offline without a reload when the browser keeps no HTTP cache', async ({
+  page,
+  context,
+}) => {
+  const harness = await startConsoleE2eHarness({ itemBody: TWO_DIAGRAMS_BODY });
+  try {
+    await disableHttpCache(page);
+    await page.goto(harness.appRootUrl);
+    await openDetailWithDiagrams(page);
+    await expectBothDiagramsRendered(page);
+
+    await context.setOffline(true);
+    await page.locator('.console-tab', { hasText: 'Todo by human' }).click();
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+    const description = page.getByRole('button', { name: 'Description' });
+    if ((await description.getAttribute('aria-expanded')) !== 'true') {
+      await description.click();
+    }
+
+    await expectBothDiagramsRendered(page);
+    await expect(
+      page.getByText('Rendering diagram...', { exact: false }),
+    ).toHaveCount(0);
+  } finally {
+    await context.setOffline(false);
+    await harness.stop();
+  }
+});

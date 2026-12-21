@@ -116,6 +116,7 @@ export type ConsoleItemDetailProps = {
   };
   createTaskBridge?: ConsoleCreateTaskBridge;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
+  mermaidFrameDocument?: string | null;
 };
 
 export const ConsoleItemDetail = ({
@@ -164,6 +165,7 @@ export const ConsoleItemDetail = ({
   onCreateIssueFromComment,
   createTaskBridge,
   attachmentKinds,
+  mermaidFrameDocument,
 }: ConsoleItemDetailProps) => {
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
@@ -464,6 +466,7 @@ export const ConsoleItemDetail = ({
               repoContext={repoContext}
               onCheckboxToggle={onBodyCheckboxToggle}
               attachmentKinds={attachmentKinds}
+              mermaidFrameDocument={mermaidFrameDocument}
             />
           )}
         </ConsolePanel>
@@ -502,6 +505,7 @@ export const ConsoleItemDetail = ({
             oldestCount={commentFoldSettings?.oldestCount}
             latestCount={commentFoldSettings?.latestCount}
             attachmentKinds={attachmentKinds}
+            mermaidFrameDocument={mermaidFrameDocument}
           />
         </ConsolePanel>
 
@@ -533,6 +537,7 @@ export const ConsoleItemDetail = ({
               buildImageProxyUrl={buildImageProxyUrl}
               renderReferenceLink={renderReferenceLink}
               onAddInlineComment={onAddInlineComment}
+              mermaidFrameDocument={mermaidFrameDocument}
             />
           ))}
       </div>

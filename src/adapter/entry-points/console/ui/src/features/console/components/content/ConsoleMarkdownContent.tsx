@@ -32,6 +32,7 @@ export type ConsoleCheckboxToggleHandler = (
 export type ConsoleMarkdownViewProps = {
   body: string;
   mermaidFrameSource?: string;
+  mermaidFrameDocument?: string | null;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
@@ -317,6 +318,7 @@ const ConsoleMarkdownHtmlBlock = ({
 export const ConsoleMarkdownContent = ({
   body,
   mermaidFrameSource = MERMAID_FRAME_SOURCE,
+  mermaidFrameDocument,
   buildImageProxyUrl,
   renderReferenceLink,
   repoContext,
@@ -342,6 +344,7 @@ export const ConsoleMarkdownContent = ({
             key={segment.key}
             code={segment.code}
             frameSource={mermaidFrameSource}
+            frameDocument={mermaidFrameDocument}
           />
         ) : (
           <ConsoleMarkdownHtmlBlock

@@ -11,6 +11,7 @@ export type ConsoleMermaidFrameProps = {
   code: string;
   fillWidth: boolean;
   frameSource?: string;
+  frameDocument?: string | null;
 };
 
 type MermaidFrameState =
@@ -31,12 +32,17 @@ export const ConsoleMermaidFrame = ({
   code,
   fillWidth,
   frameSource = MERMAID_FRAME_PATH,
+  frameDocument: providedDocument = null,
 }: ConsoleMermaidFrameProps) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestIdRef = useRef<number>(0);
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
-  const [isFrameLoaded, setIsFrameLoaded] = useState<boolean>(false);
+  const usesFrameDocument = frameSource.startsWith(MERMAID_FRAME_PATH);
+  const frameDocument = usesFrameDocument ? providedDocument : null;
+  const frameKey = frameDocument === null ? 'network' : 'document';
+  const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
+  const isFrameLoaded = loadedFrameKey === frameKey;
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
 
   useEffect(() => {
@@ -95,12 +101,14 @@ export const ConsoleMermaidFrame = ({
         </div>
       )}
       <iframe
+        key={frameKey}
         ref={frameRef}
-        src={frameSource}
+        src={frameDocument === null ? frameSource : undefined}
+        srcDoc={frameDocument ?? undefined}
         title="Mermaid diagram"
         sandbox="allow-scripts"
         className="console-mermaid-frame"
-        onLoad={() => setIsFrameLoaded(true)}
+        onLoad={() => setLoadedFrameKey(frameKey)}
         style={{ height: state.status === 'ready' ? state.height : 0 }}
       />
       {state.status === 'failed' && (

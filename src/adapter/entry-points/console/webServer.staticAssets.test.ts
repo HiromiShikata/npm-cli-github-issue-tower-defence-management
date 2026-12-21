@@ -178,6 +178,34 @@ describe('static asset headers', () => {
     }
   });
 
+  it('lets the console page run only the exact Mermaid frame script it embeds', async () => {
+    const withFrame = await startAssetServer({
+      'index.html': html,
+      'assets/mermaid-frame.js': javascript,
+    });
+    const withoutFrame = await startAssetServer({ 'index.html': html });
+    try {
+      const policy = String(
+        (await requestServer(withFrame.server, '/')).headers[
+          'content-security-policy'
+        ],
+      );
+      expect(policy).toMatch(
+        /script-src 'self' https:\/\/cdn\.jsdelivr\.net 'sha256-[A-Za-z0-9+/]{43}='; style-src/,
+      );
+      expect(
+        String(
+          (await requestServer(withoutFrame.server, '/')).headers[
+            'content-security-policy'
+          ],
+        ),
+      ).toContain("script-src 'self' https://cdn.jsdelivr.net;");
+    } finally {
+      await disposeAssetServer(withFrame.server, withFrame.tmpDir);
+      await disposeAssetServer(withoutFrame.server, withoutFrame.tmpDir);
+    }
+  });
+
   it('serves an unencoded response without Accept-Encoding with the original bytes', async () => {
     const originalBytes = Buffer.from([0, 1, 2, 255, 254]);
     const { server, tmpDir } = await startAssetServer({
