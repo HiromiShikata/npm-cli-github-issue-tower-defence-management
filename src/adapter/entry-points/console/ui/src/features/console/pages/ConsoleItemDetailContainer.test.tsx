@@ -3644,12 +3644,11 @@ describe('ConsoleItemDetailContainer', () => {
   });
 });
 
-const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
+describe('ConsoleItemDetailContainer copy-feedback persistence across a background-refresh-style item reference change (issue #3264)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
-describe('ConsoleItemDetailContainer copy-feedback persistence across a background-refresh-style item reference change (issue #3264)', () => {
   const buildCommentWithInlineCode = (): ConsoleComment & { id: number } => ({
     id: 9101,
     author: 'agent',
@@ -3699,13 +3698,14 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
       { name: 'npm test' },
       { timeout: 5000 },
     );
+    jest.useFakeTimers();
     await act(async () => {
       fireEvent.click(trigger);
     });
     expect(getByText('Copied')).toBeInTheDocument();
 
     await act(async () => {
-      await sleep(700);
+      jest.advanceTimersByTime(700);
     });
     expect(getByText('Copied')).toBeInTheDocument();
 
@@ -3729,12 +3729,12 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
     expect(getByText('Copied')).toBeInTheDocument();
 
     await act(async () => {
-      await sleep(650);
+      jest.advanceTimersByTime(650);
     });
     expect(getByText('Copied')).toBeInTheDocument();
 
     await act(async () => {
-      await sleep(300);
+      jest.advanceTimersByTime(300);
     });
     expect(queryByText('Copied')).toBeNull();
   });
@@ -3772,13 +3772,14 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
       { name: 'Copy code' },
       { timeout: 5000 },
     );
+    jest.useFakeTimers();
     await act(async () => {
       fireEvent.click(trigger);
     });
     expect(getByText('Copied')).toBeInTheDocument();
 
     await act(async () => {
-      await sleep(700);
+      jest.advanceTimersByTime(700);
     });
     expect(getByText('Copied')).toBeInTheDocument();
 
@@ -3802,12 +3803,12 @@ describe('ConsoleItemDetailContainer copy-feedback persistence across a backgrou
     expect(getByText('Copied')).toBeInTheDocument();
 
     await act(async () => {
-      await sleep(650);
+      jest.advanceTimersByTime(650);
     });
     expect(getByText('Copied')).toBeInTheDocument();
 
     await act(async () => {
-      await sleep(300);
+      jest.advanceTimersByTime(300);
     });
     expect(queryByText('Copied')).toBeNull();
   });

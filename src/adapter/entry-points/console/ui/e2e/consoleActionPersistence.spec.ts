@@ -42,6 +42,16 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await itemRowByText(page, ITEM_TITLE).click();
 };
 
+const openFixtureItemAfterTimerLanding = async (
+  page: Page,
+  harness: ConsoleE2eHarness,
+): Promise<void> => {
+  await page.goto(harness.appRootUrl);
+  await expect(page.locator('.console-composer-input')).toBeVisible();
+  await tabByLabel(page, 'Workflow Blocker').click();
+  await itemRowByText(page, ITEM_TITLE).click();
+};
+
 const openFixtureItemWithClock = async (
   page: Page,
   harness: ConsoleE2eHarness,
@@ -90,7 +100,7 @@ test.describe('console action persistence acceptance scenarios', () => {
         }),
       );
     });
-    await openFixtureItem(page, harness);
+    await openFixtureItemAfterTimerLanding(page, harness);
     await pressCommentAndAwaitingWorkspace(page);
 
     await expect.poll(() => readPersistedSubmits(page)).toHaveLength(1);
