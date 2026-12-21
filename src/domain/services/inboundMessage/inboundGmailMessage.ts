@@ -1,5 +1,4 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-import { isCalendarInvitationOrRsvpSubject } from './inboundCalendarNotification';
 export type GmailMessageResource = {
   id: string;
   threadId: string;
@@ -15,6 +14,10 @@ export type GmailMessageResource = {
 };
 const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
+const GOOGLE_CALENDAR_BOOKING_NOTICE_SUBJECT_PREFIXES = [
+  '予約が完了しました: ',
+  '予約をキャンセルしました: ',
+] as const;
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
 ): InboundMessage => {
@@ -51,7 +54,9 @@ export const gmailMessageToInboundMessage = (
   ).trim();
   const isGoogleCalendarBookingNotice =
     senderHeaderAddress.toLowerCase() === 'calendar-notification@google.com' &&
-    !isCalendarInvitationOrRsvpSubject(header('Subject'));
+    GOOGLE_CALENDAR_BOOKING_NOTICE_SUBJECT_PREFIXES.some((prefix) =>
+      header('Subject').startsWith(prefix),
+    );
   const isGroupRelayed = h.some(
     (headerValue) => headerValue.name.toLowerCase() === 'x-google-group-id',
   );
