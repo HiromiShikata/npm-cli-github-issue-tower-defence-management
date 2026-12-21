@@ -116,7 +116,8 @@ it.each([
 });
 
 it('compresses an asset once when identical content is requested while it is in flight', async () => {
-  const actualZlib = jest.requireActual<typeof import('node:zlib')>('node:zlib');
+  const actualZlib =
+    jest.requireActual<typeof import('node:zlib')>('node:zlib');
   const brotliCompressionSpy = jest
     .spyOn(zlib, 'brotliCompress')
     .mockImplementation((...args: unknown[]) => {
@@ -149,7 +150,8 @@ it('compresses an asset once when identical content is requested while it is in 
 });
 
 it('starts compressing an asset ahead of its first request and reuses that compression', async () => {
-  const actualZlib = jest.requireActual<typeof import('node:zlib')>('node:zlib');
+  const actualZlib =
+    jest.requireActual<typeof import('node:zlib')>('node:zlib');
   const brotliCompressionSpy = jest
     .spyOn(zlib, 'brotliCompress')
     .mockImplementation((...args: unknown[]) => {
