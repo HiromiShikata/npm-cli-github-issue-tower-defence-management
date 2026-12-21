@@ -122,10 +122,12 @@ describe('GmailInboundApi', () => {
               history: [
                 { messages: [{ id: 'old1' }] },
                 {
-                  labelsAdded: [{
-                    message: { id: 'old1' },
-                    labelIds: ['STARRED'],
-                  }],
+                  labelsAdded: [
+                    {
+                      message: { id: 'old1' },
+                      labelIds: ['STARRED'],
+                    },
+                  ],
                   messages: [{ id: 'old1' }],
                 },
                 { messagesAdded: [{ message: { id: 'new1' } }] },
