@@ -648,15 +648,15 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     expect(processMessages.execute).not.toHaveBeenCalled();
   });
 
-  it('processes an inbox-moved message without the other-history time gate', async () => {
+  it('does not process an old never-processed message re-added to INBOX', async () => {
     const { deps, processMessages, state } = dependencies({
       gmailApi: {
         ...dependencies().deps.gmailApi,
         listHistoryMessageIds: jest.fn().mockResolvedValue({
           kind: 'ok',
           historyId: 'h-inbox',
-          messageIds: ['inbox-moved'],
-          otherMessageIds: [],
+          messageIds: [],
+          otherMessageIds: ['inbox-moved'],
         }),
         getMessage: jest.fn().mockResolvedValue(
           gmailResource({
@@ -673,6 +673,42 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 
     await useCase.handleGmailDeliveries([
       delivery({ emailAddress: 'user@example.com', historyId: 'h-inbox' }),
+    ]);
+
+    expect(processMessages.execute).not.toHaveBeenCalled();
+  });
+
+  it('processes a recent message re-added to INBOX once', async () => {
+    const { deps, processMessages, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-inbox-recent',
+          messageIds: [],
+          otherMessageIds: ['inbox-moved-recent'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'inbox-moved-recent',
+            internalDate: String(Date.parse('2026-12-21T04:30:00Z')),
+          }),
+        ),
+      },
+    });
+    deps.clock.nowIso.mockReturnValue('2026-12-21T05:18:20Z');
+    Object.assign(state.state, {
+      gmailHistoryCursorObtainedAtIso: '2026-12-21T04:18:00.000Z',
+      gmailMessagesListedAtIso: '2026-12-21T04:18:20Z',
+      gmailListFloorIso: '2026-12-12T23:59:00Z',
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({
+        emailAddress: 'user@example.com',
+        historyId: 'h-inbox-recent',
+      }),
     ]);
 
     expect(processMessages.execute).toHaveBeenCalledTimes(1);
