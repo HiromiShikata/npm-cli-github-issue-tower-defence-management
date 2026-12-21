@@ -348,6 +348,18 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     );
   });
 
+  it('keeps recording the items when the copy comment fails after the document read', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl)]);
+    fakes.comment.mockRejectedValueOnce(new Error('copy comment failed'));
+
+    const result = await run(fakes, message('Notes: weekly meeting'));
+
+    expect(result.outcomes).not.toContainEqual(
+      expect.objectContaining({ outcome: 'failed' }),
+    );
+    expect(fakes.processed).toContain('gmail:message-1');
+  });
+
   it('reads a transcript notification from an allowlisted sender as meeting notes', async () => {
     const fakes = fakesWith([actionTriage(firstUrl)]);
 

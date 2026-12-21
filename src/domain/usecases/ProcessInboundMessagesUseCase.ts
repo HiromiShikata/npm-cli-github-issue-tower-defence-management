@@ -949,7 +949,11 @@ export class ProcessInboundMessagesUseCase {
         }
       }
     }
-    await postCopyOnce();
+    try {
+      await postCopyOnce();
+    } catch (error) {
+      this.dependencies.errorSink?.(error);
+    }
     const recorded = analysis.analysis.items.filter(
       (item) => item.relatedIssueUrl !== null,
     );
