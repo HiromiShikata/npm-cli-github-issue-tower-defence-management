@@ -392,6 +392,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
         ),
       },
     });
+    deps.clock.nowIso.mockReturnValue('2026-12-21T05:18:20Z');
     state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
     state.state.gmailListFloorIso = '2026-12-12T23:59:00Z';
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -421,6 +422,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
         ),
       },
     });
+    deps.clock.nowIso.mockReturnValue('2026-12-21T05:18:20Z');
     state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
     state.state.gmailListFloorIso = '2026-12-21T04:00:00Z';
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -460,6 +462,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
         ),
       },
     });
+    deps.clock.nowIso.mockReturnValue('2026-12-21T05:18:20Z');
     state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
     state.state.gmailListFloorIso = '2026-12-14T00:00:00Z';
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -489,6 +492,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
         ),
       },
     });
+    deps.clock.nowIso.mockReturnValue('2026-12-21T05:18:20Z');
     state.state.gmailMessagesListedAtIso = '2026-12-21T04:18:20Z';
     state.state.gmailListFloorIso = '2026-12-12T23:59:00Z';
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -531,6 +535,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
           ),
         },
       });
+      deps.clock.nowIso.mockReturnValue('2026-12-21T05:18:20Z');
       state.state.gmailMessagesListedAtIso = '2026-12-21T05:18:20Z';
       state.state.gmailListFloorIso = '2026-12-21T00:00:00Z';
       const useCase = new ServeInboundMessagesUseCase(deps);
@@ -576,6 +581,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
           ),
         },
       });
+      deps.clock.nowIso.mockReturnValue('2026-12-21T07:00:00Z');
       state.state.gmailMessagesListedAtIso = '2026-12-21T05:00:00Z';
       state.state.gmailListFloorIso = listFloorIso;
       const useCase = new ServeInboundMessagesUseCase(deps);
@@ -590,20 +596,20 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 
   it.each([
     {
-      name: 'uses serviceStartedAtIso when gmailMessagesListedAtIso is absent',
-      gmailMessagesListedAtIso: undefined,
-      internalDate: '2026-12-21T03:30:00.000Z',
+      name: 'uses the earlier cursor clock threshold',
+      clockIso: '2026-12-21T05:30:00Z',
+      internalDate: '2026-12-21T04:30:00.000Z',
       expectedCalls: 1,
     },
     {
-      name: 'uses gmailMessagesListedAtIso when it is present',
-      gmailMessagesListedAtIso: '2026-12-21T05:00:00Z',
-      internalDate: '2026-12-21T03:30:00.000Z',
+      name: 'uses the later cursor clock threshold',
+      clockIso: '2026-12-21T06:30:00Z',
+      internalDate: '2026-12-21T04:30:00.000Z',
       expectedCalls: 0,
     },
   ])(
-    '$name for the other-history threshold',
-    async ({ gmailMessagesListedAtIso, internalDate, expectedCalls }) => {
+    'anchors the other-history threshold to the cursor clock $name',
+    async ({ clockIso, internalDate, expectedCalls }) => {
       const { deps, processMessages, state } = dependencies({
         gmailApi: {
           ...dependencies().deps.gmailApi,
@@ -621,8 +627,8 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
           ),
         },
       });
-      state.state.serviceStartedAtIso = '2026-12-21T04:00:00Z';
-      state.state.gmailMessagesListedAtIso = gmailMessagesListedAtIso ?? null;
+      deps.clock.nowIso.mockReturnValue(clockIso);
+      state.state.gmailMessagesListedAtIso = '2026-12-21T05:00:00Z';
       state.state.gmailListFloorIso = '2026-12-21T00:00:00Z';
       const useCase = new ServeInboundMessagesUseCase(deps);
 
@@ -633,6 +639,38 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
       expect(processMessages.execute).toHaveBeenCalledTimes(expectedCalls);
     },
   );
+
+  it('does not move the other-history threshold when the clock advances during processing', async () => {
+    const { deps, processMessages, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-clock-advance',
+          messageIds: [],
+          otherMessageIds: ['clock-advance-message'],
+        }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'clock-advance-message',
+            internalDate: String(Date.parse('2026-12-21T04:59:59Z')),
+          }),
+        ),
+      },
+    });
+    deps.clock.nowIso
+      .mockReturnValueOnce('2026-12-21T06:00:00Z')
+      .mockReturnValue('2026-12-21T07:00:01Z');
+    state.state.gmailMessagesListedAtIso = '2026-12-21T05:59:59Z';
+    state.state.gmailListFloorIso = '2026-12-21T00:00:00Z';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h-clock-advance' }),
+    ]);
+
+    expect(processMessages.execute).not.toHaveBeenCalled();
+  });
 
   it('processes fetched Gmail messages when only an old notification is pending', async () => {
     const { deps, state, processMessages } = dependencies({
