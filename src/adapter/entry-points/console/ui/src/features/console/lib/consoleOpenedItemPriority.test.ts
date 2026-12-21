@@ -158,13 +158,9 @@ describe('opened item request priority', () => {
 
     await waitFor(() => {
       expect(started).toEqual(
-        expect.arrayContaining([
-          '/api/itembody',
-          '/api/comments',
-        ]),
+        expect.arrayContaining(['/api/itembody', '/api/comments']),
       );
     });
     expect(pending.length).toBeGreaterThan(0);
-
   });
 });
