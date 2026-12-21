@@ -3,8 +3,6 @@ import {
   MERMAID_FRAME_SCRIPT_PATH,
 } from '../../../../../mermaidFrameInlineDocument';
 
-// The version in the URL keeps a copy cached by an older build (a different
-// script, so a different CSP hash) from ever being used as the frame document.
 export const MERMAID_FRAME_SCRIPT_URL = `${MERMAID_FRAME_SCRIPT_PATH}?v=${encodeURIComponent(__CONSOLE_BUNDLE_VERSION__)}`;
 
 let loadedDocument: string | null = null;
