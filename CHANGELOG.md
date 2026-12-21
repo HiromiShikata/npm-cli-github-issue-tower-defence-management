@@ -1,3 +1,9 @@
+## [2.272.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.3...v2.272.4) (2026-12-21)
+
+### Bug Fixes
+
+* **inbound:** match tracker-keyed notifications to eligible tasks ([#4184](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4184)) ([cacfc48](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cacfc489c80146ba31b11fa76bd79d8d0bbb0ae5))
+
 ## [2.272.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.2...v2.272.3) (2026-12-21)
 
 ### Bug Fixes
