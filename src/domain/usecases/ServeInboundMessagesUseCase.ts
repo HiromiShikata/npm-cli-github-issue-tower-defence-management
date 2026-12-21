@@ -944,11 +944,8 @@ export class ServeInboundMessagesUseCase {
   }
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;
-    const recentNewTaskCreatedAtIso =
-      this.namedState.load().recentNewTaskCreatedAtIso;
-    if (recentNewTaskCreatedAtIso.length === 0) return 0;
     return newTaskCapWaitMilliseconds(
-      recentNewTaskCreatedAtIso,
+      this.namedState.load().recentNewTaskCreatedAtIso,
       this.d.clock.nowIso(),
       this.d.project.maxNewTasksPer10Minutes ?? 5,
     );
