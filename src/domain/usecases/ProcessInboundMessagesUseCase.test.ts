@@ -1805,7 +1805,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         senderAddress: 'notifier@calendar.google.com',
         subject:
           'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
-        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+        body: 'Example Guest has accepted this invitation.\nInvitation from Google Calendar\nPlease share the agenda.',
       }),
     ]);
     expect(fakes.search).toHaveBeenCalledWith(
@@ -1920,7 +1920,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         senderAddress: 'notifier@calendar.google.com',
         subject:
           'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
-        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+        body: 'Example Guest has accepted this invitation.\nInvitation from Google Calendar\nPlease share the agenda.',
       }),
     ]);
 
@@ -1950,7 +1950,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         senderAddress: 'notifier@calendar.google.com',
         subject:
           'Declined: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
-        body: 'I cannot attend this week.',
+        body: 'Example Guest has accepted this invitation.\nI cannot attend this week.',
       }),
     ]);
     expect(fakes.search).toHaveBeenCalledWith(
@@ -2336,7 +2336,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         senderAddress: 'notifier@calendar.google.com',
         subject:
           'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
-        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+        body: 'Example Guest has accepted this invitation.\nInvitation from Google Calendar\nPlease share the agenda.',
       }),
     ]);
 
