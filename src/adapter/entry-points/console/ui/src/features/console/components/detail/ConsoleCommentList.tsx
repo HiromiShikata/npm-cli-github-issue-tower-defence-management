@@ -88,7 +88,13 @@ const ConsoleCommentBodyExpanded = ({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const stop = (e: Event) => e.stopPropagation();
+    const stop = (e: Event) => {
+      const target = e.target;
+      if (target instanceof Element && target.closest('button') !== null) {
+        return;
+      }
+      e.stopPropagation();
+    };
     el.addEventListener('click', stop);
     return () => el.removeEventListener('click', stop);
   }, []);

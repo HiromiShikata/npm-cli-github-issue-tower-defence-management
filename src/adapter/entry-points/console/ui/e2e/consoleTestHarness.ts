@@ -755,6 +755,7 @@ const createStubIssueRepository = (
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[],
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[],
   itemBody?: string,
+  commentBody?: string,
   openedItemPriorityLoad?: {
     itemCount: number;
     commentDelayMs: number;
@@ -1054,7 +1055,7 @@ const createStubIssueRepository = (
       body:
         index === commentsPerItem - 1
           ? openedItemPriorityLoad === undefined
-            ? 'Console E2E fixture comment.'
+            ? (commentBody ?? 'Console E2E fixture comment.')
             : isSlowCommentsIssue || !hasRealisticCommentsPayload
               ? `Console E2E fixture comment ${issueNumber}.`
               : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
@@ -1199,6 +1200,7 @@ export type ConsoleE2eHarness = {
 
 export const startConsoleE2eHarness = async (options?: {
   itemBody?: string;
+  commentBody?: string;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -1481,6 +1483,7 @@ export const startConsoleE2eHarness = async (options?: {
         updateIssueBodyCalls,
         updateIssueCommentBodyCalls,
         options?.itemBody,
+        options?.commentBody,
         openedItemPriorityLoad,
       ),
       ...(options?.mergePullRequest !== undefined

@@ -246,3 +246,44 @@ test('renders every diagram after leaving the item detail and coming back offlin
     await harness.stop();
   }
 });
+
+for (const offline of [false, true]) {
+  test(`opens the enlarged Mermaid diagram of a comment with an SVG ${offline ? 'offline' : 'online'}`, async ({
+    page,
+    context,
+  }) => {
+    const harness = await startConsoleE2eHarness({ commentBody: MERMAID_BODY });
+    try {
+      await page.goto(harness.appRootUrl);
+      await page
+        .locator('.console-tab', { hasText: 'Workflow Blocker' })
+        .click();
+      await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+      await expect(
+        page
+          .frameLocator('iframe[title="Mermaid diagram"]')
+          .first()
+          .locator('svg'),
+      ).toBeVisible();
+
+      if (offline) {
+        await context.setOffline(true);
+        await page.reload();
+      }
+      await page.getByRole('button', { name: 'Enlarge diagram' }).click();
+
+      const dialog = page.getByRole('dialog', { name: 'Enlarged diagram' });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.frameLocator('iframe[title="Mermaid diagram"]').locator('svg'),
+      ).toBeVisible();
+      await expect(dialog.locator('iframe')).toHaveAttribute(
+        'sandbox',
+        'allow-scripts',
+      );
+    } finally {
+      await context.setOffline(false);
+      await harness.stop();
+    }
+  });
+}

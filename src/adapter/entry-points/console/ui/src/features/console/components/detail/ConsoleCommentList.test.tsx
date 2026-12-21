@@ -919,6 +919,36 @@ describe('ConsoleCommentList', () => {
     expect(onSubmitWorkflow).not.toHaveBeenCalled();
   });
 
+  it('lets a button inside an expanded comment body run its click handler', () => {
+    const onClick = jest.fn();
+    const comment = {
+      id: 1,
+      author: 'agent',
+      body: 'First line\nSecond line',
+      createdAt: '2026-09-01T10:00:00.000Z',
+    };
+    const { container } = render(
+      <ConsoleCommentList
+        comments={[comment]}
+        isLoading={false}
+        error={null}
+        now={now}
+      />,
+    );
+    const body = container.querySelector('.console-comment-body-expanded');
+    if (!body) throw new Error('body not found');
+    const button = document.createElement('button');
+    button.addEventListener('click', onClick);
+    document.addEventListener('click', onClick);
+    body.appendChild(button);
+    try {
+      fireEvent.click(button);
+      expect(onClick).toHaveBeenCalledTimes(2);
+    } finally {
+      document.removeEventListener('click', onClick);
+    }
+  });
+
   it('does not propagate click events from the expanded body to ancestor elements', () => {
     const comment = {
       id: 1,
