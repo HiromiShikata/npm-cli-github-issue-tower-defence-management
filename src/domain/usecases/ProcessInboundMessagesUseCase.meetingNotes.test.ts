@@ -71,7 +71,7 @@ type Fakes = {
   triage: jest.Mock;
   search: jest.Mock;
   keywordSearch: jest.Mock;
-  comment: jest.Mock;
+  comment: jest.Mock<Promise<void>, [string, string]>;
   createTask: jest.Mock<Promise<CandidateTask>, [CreateTaskInput]>;
   reader: jest.Mock;
   readIssueWorkflowState: jest.Mock<Promise<WorkflowState>, [string]>;
@@ -100,7 +100,7 @@ const fakesWith = (
     })),
     search: jest.fn(async () => [firstTask, secondTask]),
     keywordSearch: jest.fn(async () => keywordResults),
-    comment: jest.fn(async () => undefined),
+    comment: jest.fn<Promise<void>, [string, string]>(async () => undefined),
     createTask: jest.fn(async (_input: CreateTaskInput) => ({
       issueUrl: createdUrl,
       title: 'Proposal',
