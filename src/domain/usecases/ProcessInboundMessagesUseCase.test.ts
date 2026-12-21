@@ -218,6 +218,28 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('lists the tasks that hold a sent record of the thread before the sender matches', async () => {
+    const sentRecordTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/21',
+      title: 'Sent record',
+    };
+    const fakes = fakesWith({
+      sentMessageSearch: jest.fn(async () => [sentRecordTask]),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
+      search: jest.fn(async (_repo: string, text: string) =>
+        text === 'sender@example.com' ? [taskB] : [],
+      ),
+    });
+    await run(fakes, [message('m1')]);
+    const candidateUrls = triagePromptAt(fakes.triage, 0)
+      .split('\n')
+      .filter((line) => line.startsWith('  - https://'))
+      .map((line) => line.trim().split(' ')[1]);
+    expect(candidateUrls).toEqual([sentRecordTask.issueUrl, taskB.issueUrl]);
+  });
+
   it('keeps the sender and extra-term candidates within the candidate limit', async () => {
     const senderTasks: CandidateTask[] = Array.from(
       { length: 12 },
