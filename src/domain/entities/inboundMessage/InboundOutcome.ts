@@ -1,6 +1,10 @@
 export type InboundOutcome =
   | 'skipped'
   | 'calendarNotificationExcluded'
+  | 'calendarInvitationNoConflict'
+  | 'calendarInvitationConflictRecorded'
+  | 'calendarInvitationConflictTaskCreated'
+  | 'calendarInvitationCheckUnavailable'
   | 'recordedWithoutDestination'
   | 'recordedToDigest'
   | 'recorded'

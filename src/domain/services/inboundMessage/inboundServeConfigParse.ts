@@ -1,5 +1,11 @@
+import {
+  parseOwnerCalendarConfig,
+  type OwnerCalendarConfig,
+} from './inboundOwnerCalendarConfigParse';
+
 export type InboundServeConfig = {
   stateFilePath: string;
+  ownerCalendar?: OwnerCalendarConfig;
   sweepIntervalMinutes: number;
   stallThresholdMinutes: number;
   renewalMarginMinutes: number;
@@ -92,6 +98,9 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
   const labels = gmail.receivedLabelNames;
   return {
     stateFilePath: str(raw, 'stateFilePath', 'serve'),
+    ...(parseOwnerCalendarConfig(raw.ownerCalendar) === undefined
+      ? {}
+      : { ownerCalendar: parseOwnerCalendarConfig(raw.ownerCalendar) }),
     sweepIntervalMinutes: pos(raw, 'sweepIntervalMinutes', 'serve'),
     stallThresholdMinutes: pos(raw, 'stallThresholdMinutes', 'serve'),
     renewalMarginMinutes: pos(raw, 'renewalMarginMinutes', 'serve'),

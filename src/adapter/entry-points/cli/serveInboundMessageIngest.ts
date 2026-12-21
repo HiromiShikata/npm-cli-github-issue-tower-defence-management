@@ -43,6 +43,7 @@ import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatI
 import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
 import { googleServiceAccountClient } from './googleServiceAccountClient';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
+import { GoogleCalendarOwnerCalendarRepository } from '../../repositories/GoogleCalendarOwnerCalendarRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories/NodeFileInboundPendingIngestRecordRepository';
@@ -72,6 +73,7 @@ type ServeAdapters = {
   stateRepository: InboundServeStateRepository;
   stallIssueRepository: InboundStallIssueRepository;
   taskRepository: InboundTaskRepository;
+  ownerCalendarRepository?: GoogleCalendarOwnerCalendarRepository;
   processedStateRepository: InboundProcessedStateRepository;
   triageRepository: InboundTriageRepository;
   clock: Clock;
@@ -229,6 +231,24 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
       managerLogin,
     ),
     taskRepository: new GhCliInboundTaskRepository(runner, managerLogin),
+    ...(config.ownerCalendar === undefined
+      ? {}
+      : {
+          ownerCalendarRepository: new GoogleCalendarOwnerCalendarRepository({
+            calendarId: config.ownerCalendar.calendarId,
+            listEvents: async (input) => {
+              const auth = new google.auth.GoogleAuth({
+                keyFile: config.ownerCalendar?.serviceAccountKeyFilePath,
+                scopes: ['https://www.googleapis.com/auth/calendar.events'],
+                clientOptions: {
+                  subject: config.ownerCalendar?.impersonatedUserAddress,
+                },
+              });
+              const calendar = google.calendar({ version: 'v3', auth });
+              return (await calendar.events.list(input)).data;
+            },
+          }),
+        }),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       processedStateFilePath,
     ),
@@ -315,6 +335,9 @@ export const serveInboundMessageIngest = async (
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
     triageRepository: adapters.triageRepository,
+    ...(adapters.ownerCalendarRepository === undefined
+      ? {}
+      : { ownerCalendarRepository: adapters.ownerCalendarRepository }),
     taskRepository: options.dryRun
       ? dryTaskRepository(adapters.logWriter)
       : adapters.taskRepository,

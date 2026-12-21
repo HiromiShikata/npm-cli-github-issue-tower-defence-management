@@ -25,6 +25,10 @@ The `inboundMessageIngest` configuration uses placeholder paths and values:
 ```yaml
 inboundMessageIngest:
   stateFilePath: /path/to/processed.json
+  ownerCalendar:
+    calendarId: owner-calendar@example.com
+    serviceAccountKeyFilePath: /path/to/calendar-key.json
+    impersonatedUserAddress: owner@example.com
   stateDirectoryPath: /path/to/inbound-state
   triage:
     model: claude-haiku-5-5

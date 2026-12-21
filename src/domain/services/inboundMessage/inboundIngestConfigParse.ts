@@ -1,3 +1,4 @@
+import { parseOwnerCalendarConfig } from './inboundOwnerCalendarConfigParse';
 import type {
   InboundIngestConfig,
   InboundIngestProjectConfig,
@@ -120,6 +121,9 @@ export const parseInboundIngestConfig = (raw: unknown): InboundIngestConfig => {
     return parsed;
   });
   return {
+    ...(parseOwnerCalendarConfig(raw.ownerCalendar) === undefined
+      ? {}
+      : { ownerCalendar: parseOwnerCalendarConfig(raw.ownerCalendar) }),
     stateFilePath: requiredString(raw, 'stateFilePath', 'inboundMessageIngest'),
     triageModel: requiredString(triage, 'model', 'inboundMessageIngest.triage'),
     projects: parsedProjects,

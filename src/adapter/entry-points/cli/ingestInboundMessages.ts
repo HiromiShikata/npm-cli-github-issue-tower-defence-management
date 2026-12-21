@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
@@ -20,6 +21,7 @@ import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { GoogleCalendarOwnerCalendarRepository } from '../../repositories/GoogleCalendarOwnerCalendarRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
@@ -134,6 +136,24 @@ export const ingestInboundMessages = async (
       new OauthTokenSelectForTriage(tokenListJsonPath),
     ),
     taskRepository: new GhCliInboundTaskRepository(commandRunner, managerLogin),
+    ...(config.ownerCalendar === undefined
+      ? {}
+      : {
+          ownerCalendarRepository: new GoogleCalendarOwnerCalendarRepository({
+            calendarId: config.ownerCalendar.calendarId,
+            listEvents: async (input) => {
+              const auth = new google.auth.GoogleAuth({
+                keyFile: config.ownerCalendar?.serviceAccountKeyFilePath,
+                scopes: ['https://www.googleapis.com/auth/calendar.events'],
+                clientOptions: {
+                  subject: config.ownerCalendar?.impersonatedUserAddress,
+                },
+              });
+              const calendar = google.calendar({ version: 'v3', auth });
+              return (await calendar.events.list(input)).data;
+            },
+          }),
+        }),
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),

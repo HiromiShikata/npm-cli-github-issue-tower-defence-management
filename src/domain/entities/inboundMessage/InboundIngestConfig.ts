@@ -1,3 +1,5 @@
+import type { OwnerCalendarConfig } from '../../services/inboundMessage/inboundOwnerCalendarConfigParse';
+
 export type InboundNewTaskLabelRule = {
   titleIncludesAny: string[];
   labelNames: string[];
@@ -14,6 +16,7 @@ export type InboundIngestProjectConfig = {
 };
 
 export type InboundIngestConfig = {
+  ownerCalendar?: OwnerCalendarConfig;
   stateFilePath: string;
   triageModel: string;
   projects: InboundIngestProjectConfig[];

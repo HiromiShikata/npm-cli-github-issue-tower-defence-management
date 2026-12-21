@@ -17,6 +17,12 @@ import {
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
+  invitationTimeRangeOf,
+  invitationTitleOf,
+  isCalendarInvitationSubject,
+  overlappingEventsOf,
+} from '../services/inboundMessage/inboundCalendarInvitationConflict';
+import {
   inboundMessageKeyOf,
   inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
@@ -43,6 +49,7 @@ import {
 } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { OwnerCalendarRepository } from './adapter-interfaces/OwnerCalendarRepository';
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
@@ -63,6 +70,10 @@ import {
 export type InboundOutcomeBody =
   | { outcome: 'skipped'; reason: InboundSkipReason }
   | { outcome: 'calendarNotificationExcluded' }
+  | { outcome: 'calendarInvitationNoConflict' }
+  | { outcome: 'calendarInvitationCheckUnavailable' }
+  | { outcome: 'calendarInvitationConflictRecorded'; issueUrl: string }
+  | { outcome: 'calendarInvitationConflictTaskCreated' }
   | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recordedToDigest'; issueUrl: string }
   | { outcome: 'recorded'; issueUrl: string }
@@ -104,6 +115,7 @@ export type ProcessInboundMessagesResult = {
 export type ProcessInboundMessagesDependencies = {
   triageRepository: InboundTriageRepository;
   taskRepository: InboundTaskRepository;
+  ownerCalendarRepository?: OwnerCalendarRepository;
   processedStateRepository: InboundProcessedStateRepository;
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
@@ -347,7 +359,86 @@ export class ProcessInboundMessagesUseCase {
         });
         continue;
       }
-      if (isCalendarNotificationInboundMessage(message)) {
+      const isCalendarNotification =
+        isCalendarNotificationInboundMessage(message);
+      if (
+        message.channel === 'gmail' &&
+        isCalendarInvitationSubject(message.subject) &&
+        (!isCalendarNotification ||
+          this.dependencies.ownerCalendarRepository !== undefined)
+      ) {
+        await state.markProcessed([messageKey]);
+        const invitationRange = invitationTimeRangeOf(message.subject);
+        const ownerCalendarRepository =
+          this.dependencies.ownerCalendarRepository;
+        if (invitationRange === null || ownerCalendarRepository === undefined) {
+          outcomes.push({
+            messageKey,
+            outcome: 'calendarInvitationCheckUnavailable',
+          });
+          continue;
+        }
+        const events =
+          await ownerCalendarRepository.listEventsBetween(invitationRange);
+        const conflicts = overlappingEventsOf({
+          invitationTitle: invitationTitleOf(message.subject),
+          invitationRange,
+          events,
+        });
+        const conflict = conflicts[0];
+        if (conflict === undefined) {
+          outcomes.push({
+            messageKey,
+            outcome: 'calendarInvitationNoConflict',
+          });
+          continue;
+        }
+        const title = invitationTitleOf(message.subject);
+        const conflictBody = `Calendar conflict: ${conflict.title} (${conflict.startIso} - ${conflict.endIso})`;
+        const openTasks =
+          await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            input.project.taskRepository,
+            title,
+            { includeTitle: true },
+          );
+        const openTask = openTasks[0];
+        if (openTask !== undefined) {
+          await this.dependencies.taskRepository.commentOnTask(
+            openTask.issueUrl,
+            conflictBody,
+          );
+          outcomes.push({
+            messageKey,
+            outcome: 'calendarInvitationConflictRecorded',
+            issueUrl: openTask.issueUrl,
+          });
+          continue;
+        }
+        if (!input.reserveNewTask()) {
+          outcomes.push({ messageKey, outcome: 'rateLimited' });
+          continue;
+        }
+        try {
+          await this.dependencies.taskRepository.createTask({
+            taskRepository: input.project.taskRepository,
+            title: `Calendar conflict: ${title}`,
+            body: `${conflictBody} for invitation ${title}.`,
+            labelNames: newTaskLabelNamesOf({
+              title,
+              project: input.project,
+            }),
+          });
+        } catch (error) {
+          input.releaseNewTaskReservation?.();
+          throw error;
+        }
+        outcomes.push({
+          messageKey,
+          outcome: 'calendarInvitationConflictTaskCreated',
+        });
+        continue;
+      }
+      if (isCalendarNotification) {
         await state.markProcessed([messageKey]);
         outcomes.push({
           messageKey,
