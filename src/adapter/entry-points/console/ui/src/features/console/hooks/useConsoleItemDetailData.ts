@@ -83,6 +83,10 @@ export const useConsoleItemDetailData = (
   );
   const resourceKey =
     pjcode !== null && pjcode !== undefined && !storedDetailReady ? null : key;
+  const commentsResourceKey =
+    key !== null && caches.comments.peek(key) !== undefined
+      ? key
+      : resourceKey;
 
   useEffect(() => {
     if (
@@ -158,7 +162,7 @@ export const useConsoleItemDetailData = (
   );
   const comments = useConsoleResource(
     caches.comments,
-    resourceKey,
+    commentsResourceKey,
     url,
     EMPTY_COMMENTS,
     undefined,
