@@ -171,6 +171,7 @@ export const responderCommentOf = (body: string): string | null => {
     const comment = commentLines.join('\n').trim();
     return comment.length > 0 ? comment : null;
   }
+  if (englishReplyStatusIndex < 0) return null;
   const commentSourceLines = bodyLines.slice(englishReplyStatusIndex + 1);
   const commentBlockLines: string[] = [];
   for (const line of commentSourceLines) {
