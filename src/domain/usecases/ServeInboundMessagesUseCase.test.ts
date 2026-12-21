@@ -3935,18 +3935,19 @@ describe('ServeInboundMessagesUseCase', () => {
   });
 
   it('does not advance history when an invitation check cannot run', async () => {
-    const { deps, state, acked, processMessages } = dependencies({
-      processMessages: {
-        execute: jest.fn().mockResolvedValue({
-          outcomes: [
-            {
-              messageKey: 'gmail:m1',
-              outcome: 'calendarInvitationCheckUnavailable',
-            },
-          ],
-          triageUsages: [],
-        }),
-      },
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'calendarInvitationCheckUnavailable',
+          },
+        ],
+        triageUsages: [],
+      }),
+    };
+    const { deps, state, acked } = dependencies({
+      processMessages,
     });
     const listHistoryMessageIds = deps.gmailApi.listHistoryMessageIds;
     const useCase = new ServeInboundMessagesUseCase(deps);
