@@ -35,6 +35,5 @@ export type Issue = {
   commentCount?: number;
   lastCommentId?: number | null;
   lastCommentUpdatedAt?: Date | null;
-  /** Bodies of the most recent comments, oldest first. */
   lastCommentBodies?: string[];
 };

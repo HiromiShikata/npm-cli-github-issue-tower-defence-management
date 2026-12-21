@@ -20,6 +20,7 @@ import type {
   RelatedPullRequest,
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { RECENT_COMMENT_BODIES_COUNT } from '../../../../repositories/issue/GraphqlProjectItemRepository';
+import { summarizeLastCommentBodies } from '../../consoleExecutiveSummary';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
   deleteProjectTimer,
@@ -91,6 +92,7 @@ export type ConsoleE2eUpdateIssueCommentBodyCall = {
 
 type ConsoleFixtureListItem = {
   number: number;
+  executiveSummary?: string | null;
   title: string;
   url: string;
   repo: string;
@@ -1285,7 +1287,14 @@ export const startConsoleE2eHarness = async (options?: {
           'TDPM Console port',
           '2026-06-18T04:00:00.000Z',
         ),
-    );
+    ).map((item) => ({
+      ...item,
+      executiveSummary: summarizeLastCommentBodies(
+        buildE2eCommentBodies(item.number, openedItemPriorityLoad).slice(
+          -RECENT_COMMENT_BODIES_COUNT,
+        ),
+      ),
+    }));
     fs.writeFileSync(
       path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
       JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),

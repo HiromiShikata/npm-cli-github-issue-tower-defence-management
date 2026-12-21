@@ -43,7 +43,6 @@ export type ConsoleListItem = {
   lastCommentUpdatedAt?: string | null;
   relatedOpenPullRequestUrls: string[];
   isClosed?: boolean;
-  /** Row summary derived from the issue's recent comments; absent when the input supplies no summarizer. */
   executiveSummary?: string | null;
 };
 
@@ -124,7 +123,6 @@ export type GenerateConsoleListsInput = {
   now: Date;
   defaultTaskNameWithOwner?: string | null;
   visibleAssigneeLogins?: string[] | null;
-  /** Derives the row summary from recent comment bodies, oldest first. */
   summarizeLastComments?: (commentBodies: string[]) => string | null;
 };
 
