@@ -70,10 +70,12 @@ describe('ConsoleMermaidFrame frame document', () => {
 
   it('keeps a custom frame source even when a frame document is provided', () => {
     render(
-      <MermaidFrameDocumentContext.Provider value={{
+      <MermaidFrameDocumentContext.Provider
+        value={{
           frameDocument: '<html></html>',
           requestFrameDocument: () => {},
-        }}>
+        }}
+      >
         <ConsoleMermaidFrame
           code="graph TD; A-->B;"
           fillWidth={false}

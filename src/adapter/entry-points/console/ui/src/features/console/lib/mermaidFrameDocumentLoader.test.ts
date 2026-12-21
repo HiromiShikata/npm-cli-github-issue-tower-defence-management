@@ -41,7 +41,9 @@ describe('loadMermaidFrameDocument', () => {
 
     const requested = requests[0];
     expect(requested).toBe(MERMAID_FRAME_SCRIPT_URL);
-    expect(requested).toMatch(/^\/assets\/mermaid-frame\.js\?v=[A-Za-z0-9_.-]{4,64}$/);
+    expect(requested).toMatch(
+      /^\/assets\/mermaid-frame\.js\?v=[A-Za-z0-9_.-]{4,64}$/,
+    );
   });
 
   it('gives null when only an older build copy is cached and the network is gone', async () => {
