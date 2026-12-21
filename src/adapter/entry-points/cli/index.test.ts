@@ -2807,6 +2807,59 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       );
     });
 
+    it('should pass noWorkerAdmitted true to the use case when --noWorkerAdmitted is given', async () => {
+      const mockRun = jest.fn().mockResolvedValue(undefined);
+      jest
+        .mocked(NotifyFinishedIssuePreparationUseCase)
+        .mockImplementation(function (
+          this: NotifyFinishedIssuePreparationUseCase,
+        ) {
+          this.run = mockRun;
+          return this;
+        });
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'notifyFinishedIssuePreparation',
+        '--configFilePath',
+        configFilePath,
+        '--issueUrl',
+        'https://github.com/test/repo/issues/1',
+        '--noWorkerAdmitted',
+      ]);
+
+      expect(mockRun).toHaveBeenCalledWith(
+        expect.objectContaining({ noWorkerAdmitted: true }),
+      );
+    });
+
+    it('should pass noWorkerAdmitted false to the use case when --noWorkerAdmitted is omitted', async () => {
+      const mockRun = jest.fn().mockResolvedValue(undefined);
+      jest
+        .mocked(NotifyFinishedIssuePreparationUseCase)
+        .mockImplementation(function (
+          this: NotifyFinishedIssuePreparationUseCase,
+        ) {
+          this.run = mockRun;
+          return this;
+        });
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'notifyFinishedIssuePreparation',
+        '--configFilePath',
+        configFilePath,
+        '--issueUrl',
+        'https://github.com/test/repo/issues/1',
+      ]);
+
+      expect(mockRun).toHaveBeenCalledWith(
+        expect.objectContaining({ noWorkerAdmitted: false }),
+      );
+    });
+
     it.each([
       { rawValue: 'yesterday' },
       { rawValue: '2026-09-25' },
