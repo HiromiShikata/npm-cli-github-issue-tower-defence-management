@@ -145,4 +145,34 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
     );
     expect(fakes.comment.mock.calls).toEqual(expectedCommentCalls);
   });
+
+  it('excludes a sent-record task whose title and body lack the inbound tracker key', async () => {
+    const sentRecordTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/7',
+      title: 'PROJECTB-7 sample task',
+      body: 'sample body',
+    };
+    const fakes = fakesWith({
+      sentMessageSearch: jest.fn(async () => [sentRecordTask]),
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
+    });
+
+    await useCaseWith(fakes).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [{ ...message, subject: '[PROJECTA-374] sample subject' }],
+      reserveNewTask: () => true,
+    });
+
+    expect(fakes.triage.mock.calls[0][0].prompt).not.toContain(
+      sentRecordTask.issueUrl,
+    );
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      sentRecordTask.issueUrl,
+      expect.any(String),
+    );
+  });
 });
