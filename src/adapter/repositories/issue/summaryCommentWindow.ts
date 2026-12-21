@@ -14,8 +14,6 @@ export type OlderCommentPage = {
   pageInfo: CommentPageInfo | null;
 };
 
-// A body can be the row summary only when it is neither a TDPM notice nor an
-// empty elapsed-time record. The summary is the newest such body.
 export const hasSummaryCandidateCommentBody = (bodies: string[]): boolean =>
   bodies.some(
     (body) =>
@@ -23,10 +21,6 @@ export const hasSummaryCandidateCommentBody = (bodies: string[]): boolean =>
       !isEmptyElapsedTimeCommentBody(body),
   );
 
-// Widens the recent-comment window backwards only while it holds no summary
-// candidate, so the summary is the newest candidate comment of the item. The
-// number of extra pages is bounded by OLDER_COMMENT_MAX_PAGES; the common case
-// (a candidate within the recent window) makes no extra request.
 export const widenSummaryCommentWindow = async (
   recentBodies: string[],
   recentPageInfo: CommentPageInfo | undefined,

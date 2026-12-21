@@ -32,10 +32,6 @@ const readCachedImageUrls = (page: Page): Promise<string[]> =>
     );
   }, IMAGE_CACHE_NAME);
 
-// Waits until every displayed-tab image is cached and the cache count has
-// stopped growing. A count that is merely stable is not enough: the prefetch
-// of the displayed tab can wait behind the priority gate for longer than
-// CACHE_STABLE_FOR_MS on a loaded runner.
 const waitForImageCacheToSettle = async (
   page: Page,
   requiredUrls: string[],
