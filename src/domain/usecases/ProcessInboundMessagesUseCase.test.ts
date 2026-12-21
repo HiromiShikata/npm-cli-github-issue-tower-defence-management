@@ -2903,7 +2903,6 @@ describe('ProcessInboundMessagesUseCase', () => {
       },
     ]);
 
-    // The retry finds the task that was created and comments on it instead.
     const retryFakes = fakesWith({
       ownerCalendarRepository: events,
       search: jest.fn(async () => [

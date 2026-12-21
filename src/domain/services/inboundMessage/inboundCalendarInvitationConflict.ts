@@ -11,8 +11,6 @@ export type InvitationTimeRange = {
 
 const invitationPrefix =
   /^(Invitation: |New invitation: |Updated invitation: |Canceled event: |招待: |招待 - 更新: |予定のキャンセル: )/;
-// Japanese calendar subjects observed from the calendar sender, for example
-// `招待: <title> - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (<organizer>)`.
 const japaneseInvitationTime =
   / - (\d{4})\/(\d{2})\/(\d{2}) \((?:月|火|水|木|金|土|日)\) (\d{1,2}):(\d{2}) ～ (\d{1,2}):(\d{2}) \(JST\)/;
 const japaneseInvitationTitle = /^(.*) - (?=\d{4}\/\d{2}\/\d{2} \()/;
@@ -277,7 +275,6 @@ const japaneseInvitationTimeRangeOf = (
       base.getUTCDate() !== day
     )
       return null;
-    // JST is UTC+09:00.
     return new Date(base.getTime() - 9 * 60 * 60_000).toISOString();
   };
   const startIso = toIso(startText, startMinuteText);

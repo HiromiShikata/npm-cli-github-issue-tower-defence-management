@@ -137,8 +137,6 @@ const commentOnTaskOnce = async (
   issueUrl: string,
   body: string,
 ): Promise<void> => {
-  // A comment that already exists on the task is not posted again, so a retry
-  // after a failed processed-state write does not duplicate it.
   if (
     taskRepository.taskHasComment !== undefined &&
     (await taskRepository.taskHasComment(issueUrl, body))
@@ -501,7 +499,6 @@ export class ProcessInboundMessagesUseCase {
               project: input.project,
             }),
           });
-          // The task now exists, so a failure below must not release its reservation.
           taskReserved = false;
           await state.markProcessed([messageKey]);
           outcomes.push({
