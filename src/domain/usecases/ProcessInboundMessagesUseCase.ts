@@ -446,7 +446,7 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.extraTerm,
           );
-    const candidates = mergeCandidateTasks(threadMatched);
+    const candidates = mergeCandidateTasks(threadMatched, sentRecordTasks);
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const searchGroups: readonly (readonly CandidateTask[])[] = [
       senderAddressMatches,
