@@ -5,6 +5,7 @@ export type InboundMessage = {
   channel: InboundChannelKind;
   conversationId: string;
   senderAddress: string;
+  senderHeaderAddress?: string;
   senderDisplayName: string | null;
   sentAtIso: string;
   subject: string;

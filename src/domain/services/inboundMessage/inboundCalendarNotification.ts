@@ -4,6 +4,7 @@ const CALENDAR_NOTIFICATION_SENDER_DOMAINS: readonly string[] = [
   'calendar.google.com',
   'notifications.google.com',
 ];
+const CALENDAR_NOTIFICATION_SENDER_LOCAL_PART = 'calendar-notification';
 const CALENDAR_NOTIFICATION_SUBJECT_PREFIXES = [
   'Updated invitation',
   'New invitation',
@@ -45,18 +46,30 @@ const isGoogleCalendarRsvpSubject = (subject: string): boolean => {
 export const isCalendarNotificationInboundMessage = (
   message: InboundMessage,
 ): boolean => {
-  const senderDomain = message.senderAddress
-    .slice(message.senderAddress.lastIndexOf('@') + 1)
-    .toLowerCase();
-  const isCalendarSender =
-    CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(senderDomain);
+  const isCalendarSender = (address: string): boolean => {
+    const normalizedAddress = address.toLowerCase();
+    const separatorIndex = normalizedAddress.lastIndexOf('@');
+    const localPart = normalizedAddress.slice(0, separatorIndex);
+    const domain = normalizedAddress.slice(separatorIndex + 1);
+    return (
+      CALENDAR_NOTIFICATION_SENDER_DOMAINS.includes(domain) ||
+      (domain === 'google.com' &&
+        localPart === CALENDAR_NOTIFICATION_SENDER_LOCAL_PART)
+    );
+  };
+  const isCalendarFromAddress = isCalendarSender(message.senderAddress);
+  const isCalendarSenderHeader =
+    message.senderHeaderAddress !== undefined &&
+    isCalendarSender(message.senderHeaderAddress);
   const hasCalendarSubjectPrefix = CALENDAR_NOTIFICATION_SUBJECT_PREFIXES.some(
     (prefix) => message.subject.startsWith(prefix),
   );
   return (
     message.channel === 'gmail' &&
-    (isCalendarSender ||
+    (isCalendarFromAddress ||
+      isCalendarSenderHeader ||
       isGoogleCalendarRsvpSubject(message.subject) ||
-      (hasCalendarSubjectPrefix && isCalendarSender))
+      (hasCalendarSubjectPrefix &&
+        (isCalendarFromAddress || isCalendarSenderHeader)))
   );
 };

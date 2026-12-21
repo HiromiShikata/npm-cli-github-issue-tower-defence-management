@@ -75,6 +75,7 @@ export const gmailMessageToInboundMessage = (
     channel: 'gmail',
     conversationId: m.threadId,
     senderAddress,
+    ...(senderHeaderAddress === '' ? {} : { senderHeaderAddress }),
     senderDisplayName: displayName.trim() || null,
     sentAtIso: new Date(Number(m.internalDate) || 0).toISOString(),
     subject: header('Subject'),

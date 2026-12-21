@@ -365,15 +365,8 @@ export class ProcessInboundMessagesUseCase {
         });
         continue;
       }
-      const senderHeaderAddress =
-        'senderHeaderAddress' in message &&
-        typeof message.senderHeaderAddress === 'string'
-          ? message.senderHeaderAddress
-          : message.senderAddress;
-      const isCalendarNotification = isCalendarNotificationInboundMessage({
-        ...message,
-        senderAddress: senderHeaderAddress,
-      });
+      const isCalendarNotification =
+        isCalendarNotificationInboundMessage(message);
       if (isCalendarNotification && isCalendarReplySubject(message.subject)) {
         const responderComment = responderCommentOf(message.body);
         if (responderComment === null) {
