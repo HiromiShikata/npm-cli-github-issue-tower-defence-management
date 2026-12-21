@@ -9,6 +9,7 @@ import { pullRequestRefLineIssueUrls } from '../../../domain/services/pullReques
 import { LocalStorageRepository } from '../LocalStorageRepository';
 import {
   type CommentPageInfo,
+  hasSummaryCandidateCommentBody,
   OLDER_COMMENT_PAGE_SIZE,
   type OlderCommentPage,
   widenSummaryCommentWindow,
@@ -525,6 +526,11 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
   ) {
     super(localStorageRepository, ghToken, readGhTokens);
   }
+
+  private readonly olderSummaryCommentsByItemKey = new Map<
+    string,
+    { totalCount: number; olderBodies: string[] }
+  >();
 
   getProjectItemById = async (
     projectItemId: string,
@@ -1105,8 +1111,22 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
     projectItem: ProjectItem,
     node: ProjectV2ItemNode | null,
   ): Promise<void> => {
-    projectItem.lastCommentBodies = await widenSummaryCommentWindow(
-      projectItem.lastCommentBodies ?? [],
+    const recentBodies = projectItem.lastCommentBodies ?? [];
+    const totalCount = node?.content?.comments?.totalCount;
+    const itemKey = `${projectItem.nameWithOwner}#${projectItem.number}`;
+    const needsOlderComments = !hasSummaryCandidateCommentBody(recentBodies);
+    const cached = this.olderSummaryCommentsByItemKey.get(itemKey);
+    if (
+      needsOlderComments &&
+      totalCount !== undefined &&
+      cached !== undefined &&
+      cached.totalCount === totalCount
+    ) {
+      projectItem.lastCommentBodies = [...cached.olderBodies, ...recentBodies];
+      return;
+    }
+    const widenedBodies = await widenSummaryCommentWindow(
+      recentBodies,
       node?.content?.comments?.pageInfo,
       (before) =>
         this.fetchOlderCommentPage(
@@ -1115,6 +1135,16 @@ query GetProjectItemIdsOfRepository($projectId: ID!, $after: String, $query: Str
           before,
         ),
     );
+    projectItem.lastCommentBodies = widenedBodies;
+    if (needsOlderComments && totalCount !== undefined) {
+      this.olderSummaryCommentsByItemKey.set(itemKey, {
+        totalCount,
+        olderBodies: widenedBodies.slice(
+          0,
+          widenedBodies.length - recentBodies.length,
+        ),
+      });
+    }
   };
   private fetchOlderCommentPage = async (
     nameWithOwner: string,

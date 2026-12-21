@@ -173,6 +173,82 @@ describe('GraphqlProjectItemRepository', () => {
       jest.useFakeTimers();
     });
 
+    it('reads the older comment pages of an item once while its comment count is unchanged', async () => {
+      mockPost.mockReset();
+      const notice =
+        'Session ended due to API rate limit; returning to Awaiting Workspace without incrementing the consecutive-no-report counter.';
+      const report = '## エグゼクティブサマリ\n\n- 結論: 完了\n';
+      const listResponse = () =>
+        mockJsonResponse({
+          data: {
+            node: {
+              items: {
+                totalCount: 1,
+                pageInfo: { endCursor: null, hasNextPage: false },
+                nodes: [
+                  {
+                    id: 'item-notices',
+                    fieldValues: { nodes: [] },
+                    content: {
+                      repository: {
+                        nameWithOwner: 'owner/repo',
+                        isArchived: false,
+                      },
+                      number: 1,
+                      title: 'Issue',
+                      state: 'OPEN',
+                      url: 'https://github.com/owner/repo/issues/1',
+                      body: null,
+                      createdAt: '2024-01-01T00:00:00Z',
+                      updatedAt: '2024-01-01T00:00:00Z',
+                      labels: { nodes: [] },
+                      assignees: { nodes: [] },
+                      comments: {
+                        totalCount: 11,
+                        pageInfo: { startCursor: 'c10', hasPreviousPage: true },
+                        nodes: Array.from({ length: 10 }, (_, index) => ({
+                          databaseId: index + 2,
+                          updatedAt: '2024-01-01T00:00:00Z',
+                          body: notice,
+                        })),
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      mockPost
+        .mockReturnValueOnce(listResponse())
+        .mockReturnValueOnce(
+          mockJsonResponse({
+            data: {
+              repository: {
+                issueOrPullRequest: {
+                  comments: {
+                    pageInfo: { startCursor: null, hasPreviousPage: false },
+                    nodes: [{ body: report }],
+                  },
+                },
+              },
+            },
+          }),
+        )
+        .mockReturnValueOnce(listResponse());
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+
+      const first = await repository.fetchProjectItems('test-project-id');
+      const second = await repository.fetchProjectItems('test-project-id');
+
+      expect(first.issues[0].lastCommentBodies?.[0]).toBe(report);
+      expect(second.issues[0].lastCommentBodies?.[0]).toBe(report);
+      expect(mockPost).toHaveBeenCalledTimes(3);
+    });
+
     it('maps an iteration field name and title without producing an unnamed custom field', async () => {
       mockPost.mockReturnValueOnce(
         mockJsonResponse({
