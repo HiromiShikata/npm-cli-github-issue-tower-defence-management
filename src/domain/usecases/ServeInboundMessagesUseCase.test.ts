@@ -666,7 +666,10 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     const useCase = new ServeInboundMessagesUseCase(deps);
 
     await useCase.handleGmailDeliveries([
-      delivery({ emailAddress: 'user@example.com', historyId: 'h-clock-advance' }),
+      delivery({
+        emailAddress: 'user@example.com',
+        historyId: 'h-clock-advance',
+      }),
     ]);
 
     expect(processMessages.execute).not.toHaveBeenCalled();
