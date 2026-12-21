@@ -133,6 +133,31 @@ describe('responderCommentOf', () => {
 describe('responderCommentOf Japanese calendar reply layouts', () => {
   it.each([
     {
+      name: 'does not treat the Japanese event details as a comment without a blank line',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: null,
+    },
+    {
+      name: 'keeps a responder comment before the Japanese event details without a blank line',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        'Note: bring the draft',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: 'Note: bring the draft',
+    },
+    {
       name: 'does not treat the Japanese event details as a comment',
       body: [
         'Example Guestさんがこの招待を承諾しました。',

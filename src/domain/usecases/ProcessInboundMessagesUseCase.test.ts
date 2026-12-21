@@ -2845,6 +2845,40 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed]).toEqual(['gmail:calendar-reply-no-comment']);
   });
 
+  it('marks a Japanese calendar reply without a blank line as no action', async () => {
+    const openTask = {
+      issueUrl: 'https://github.com/o/r/issues/1',
+      title: '定例会議',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async () => [openTask]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-no-blank-line', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '承諾: 定例会議 - 2026/12/22 (火) 12:00 ～ 13:00',
+        body: [
+          'Example Guestさんがこの招待を承諾しました。',
+          '定例会議',
+          '2026/12/22 (火) 12:00 ～ 13:00',
+          'Google Meet に参加する',
+          'https://meet.example.com/x',
+          'Example Guest - guest@example.com',
+        ].join('\n'),
+      }),
+    ]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-no-blank-line',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-no-blank-line',
+    ]);
+  });
+
   it('posts a Japanese calendar reply comment to the matching open task', async () => {
     const openTask = {
       issueUrl: 'https://github.com/o/r/issues/1',
