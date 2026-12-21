@@ -872,7 +872,10 @@ describe('GhCliInboundTaskRepository', () => {
     stderr: '',
     exitCode: 0,
   });
-  const bodyRecorderSearchResponse = (body: string) => ({
+  const bodyRecorderSearchResponse = (
+    body: string,
+    createdAt = '2026-12-20T00:03:00Z',
+  ) => ({
     stdout: JSON.stringify({
       total_count: 1,
       items: [
@@ -881,7 +884,7 @@ describe('GhCliInboundTaskRepository', () => {
           title: 'Body recorder',
           state: 'open',
           body,
-          created_at: '2026-12-20T00:03:00Z',
+          created_at: createdAt,
         },
       ],
     }),
@@ -1053,6 +1056,7 @@ describe('GhCliInboundTaskRepository', () => {
     currentBody,
     comments,
     sentMessageIds = [snapshotSentId],
+    issueCreatedAtIso,
   }: {
     graphqlResponse: {
       stdout: string;
@@ -1062,11 +1066,12 @@ describe('GhCliInboundTaskRepository', () => {
     currentBody: string;
     comments: unknown[];
     sentMessageIds?: string[];
+    issueCreatedAtIso?: string;
   }) => {
     const issueUrl = 'https://github.com/example/tasks/issues/110';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.includes('search/issues'))
-        return bodyRecorderSearchResponse(currentBody);
+        return bodyRecorderSearchResponse(currentBody, issueCreatedAtIso);
       if (args[0] === 'api' && args.includes('graphql')) return graphqlResponse;
       if (args.some((arg) => arg.endsWith('/issues/110/comments')))
         return { stdout: JSON.stringify(comments), stderr: '', exitCode: 0 };
@@ -1085,6 +1090,42 @@ describe('GhCliInboundTaskRepository', () => {
     );
     return { issueUrl, tasks };
   };
+
+  it.each([
+    {
+      name: 'null earliest diff',
+      graphqlResponse: editsGraphqlResponse(
+        1,
+        finalEditPage([{ createdAt: '2026-12-20T00:10:00Z', diff: null }]),
+      ),
+    },
+    {
+      name: 'null issue response',
+      graphqlResponse: {
+        stdout: JSON.stringify({ data: { repository: { issue: null } } }),
+        stderr: '',
+        exitCode: 0,
+      },
+    },
+  ])(
+    'does not link a task created outside the sent window from its current body when the creation-time body is unknown ($name)',
+    async ({ graphqlResponse }) => {
+      const warnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const result = await runSentMessageSearch({
+          graphqlResponse,
+          currentBody: idInBody,
+          comments: [],
+          issueCreatedAtIso: '2026-12-20T05:00:00Z',
+        });
+        expect(result.tasks).toEqual([]);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    },
+  );
 
   it('keeps an issue as a link candidate from its current body when the earliest edit has a null diff', async () => {
     const warnSpy = jest

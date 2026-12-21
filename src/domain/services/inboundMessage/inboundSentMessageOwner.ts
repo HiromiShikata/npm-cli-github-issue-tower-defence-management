@@ -15,20 +15,27 @@ export const mentionsSentMessageId = (
 ): boolean =>
   new RegExp(`(?<![0-9a-z])${sentMessageId}(?![0-9a-z])`).test(text);
 
+export const isWithinSentMessageWindow = (
+  sentAtIso: string,
+  atIso: string,
+): boolean => {
+  const sentAt = Date.parse(sentAtIso);
+  const at = Date.parse(atIso);
+  return at >= sentAt && at <= sentAt + 60 * 60 * 1000;
+};
+
 export const sentMessageOwnersOf = (
   sentMessages: readonly SentMessage[],
   mentions: readonly SentMessageMention[],
 ): string[] => {
   const owners = new Set<string>();
   for (const sentMessage of sentMessages) {
-    const sentAt = Date.parse(sentMessage.sentAtIso);
     const ownMentions = mentions.filter(
       (mention) => mention.sentMessageId === sentMessage.sentMessageId,
     );
-    const inWindow = ownMentions.filter((mention) => {
-      const mentionedAt = Date.parse(mention.mentionedAtIso);
-      return mentionedAt >= sentAt && mentionedAt <= sentAt + 60 * 60 * 1000;
-    });
+    const inWindow = ownMentions.filter((mention) =>
+      isWithinSentMessageWindow(sentMessage.sentAtIso, mention.mentionedAtIso),
+    );
     if (inWindow.length > 0) {
       for (const mention of inWindow) owners.add(mention.issueUrl);
       continue;

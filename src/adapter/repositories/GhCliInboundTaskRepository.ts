@@ -12,7 +12,10 @@ import {
   sentMessageOwnersOf,
   type SentMessageMention,
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
-import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import {
+  isWithinSentMessageWindow,
+  type SentMessage,
+} from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
@@ -55,6 +58,7 @@ const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
+type CreationTimeBody = { body: string; known: boolean };
 type IssueBodyEdit = { createdAtIso: string; diff: string | null };
 type IssueBodyEditsPage = {
   issueExists: boolean;
@@ -291,7 +295,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
-    const creationTimeBodiesByUrl = new Map<string, string>();
+    const creationTimeBodiesByUrl = new Map<string, CreationTimeBody>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -317,8 +321,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             body,
             creationTimeBodiesByUrl,
           );
-          for (const { sentMessageId } of batch)
-            if (mentionsSentMessageId(creationTimeBody, sentMessageId))
+          for (const { sentMessageId, sentAtIso } of batch)
+            if (
+              mentionsSentMessageId(creationTimeBody.body, sentMessageId) &&
+              (creationTimeBody.known ||
+                isWithinSentMessageWindow(sentAtIso, item.createdAtIso))
+            )
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
@@ -351,8 +359,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async creationTimeBodyOf(
     htmlUrl: string,
     currentBody: string,
-    cache: Map<string, string>,
-  ): Promise<string> {
+    cache: Map<string, CreationTimeBody>,
+  ): Promise<CreationTimeBody> {
     const cached = cache.get(htmlUrl);
     if (cached !== undefined) return cached;
     let repository: string;
@@ -401,10 +409,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         );
       if (!editsPage.issueExists) {
         console.warn(
-          `gh issue body edit lookup of ${htmlUrl} returned a null issue; the creation-time body is unknown, so the current body is judged for the sent-record link`,
+          `gh issue body edit lookup of ${htmlUrl} returned a null issue; the creation-time body is unknown, so the current body is judged for the sent-record link only when the issue was created within one hour after the send`,
         );
-        cache.set(htmlUrl, currentBody);
-        return currentBody;
+        const unknown = { body: currentBody, known: false };
+        cache.set(htmlUrl, unknown);
+        return unknown;
       }
       firstPageTotalCount ??= editsPage.totalCount;
       for (const edit of editsPage.nodes) {
@@ -427,12 +436,16 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error(
         `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
       );
-    const creationTimeBody =
-      oldestCreatedAtIso === null ? currentBody : (oldestDiff ?? currentBody);
+    const creationTimeBody: CreationTimeBody =
+      oldestCreatedAtIso === null
+        ? { body: currentBody, known: true }
+        : oldestDiff === null
+          ? { body: currentBody, known: false }
+          : { body: oldestDiff, known: true };
     if (oldestHasNullDiff)
       console.warn(
         oldestDiff === null
-          ? `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; the creation-time body is unknown, so the current body is judged for the sent-record link`
+          ? `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; the creation-time body is unknown, so the current body is judged for the sent-record link only when the issue was created within one hour after the send`
           : `gh issue body edit lookup of ${htmlUrl} has a null diff on its earliest edit; the body mention is judged from a known edit of the same second`,
       );
     cache.set(htmlUrl, creationTimeBody);
