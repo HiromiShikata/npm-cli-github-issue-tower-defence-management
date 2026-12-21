@@ -1087,20 +1087,30 @@ describe('GhCliInboundTaskRepository', () => {
   };
 
   it('does not treat an issue body as a sent-message mention when the earliest edit has a null diff', async () => {
-    const result = await runSentMessageSearch({
-      graphqlResponse: editsGraphqlResponse(
-        1,
-        finalEditPage([
-          {
-            createdAt: '2026-12-20T00:10:00Z',
-            diff: null,
-          },
-        ]),
-      ),
-      currentBody: idInBody,
-      comments: [],
-    });
-    expect(result.tasks).toEqual([]);
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const result = await runSentMessageSearch({
+        graphqlResponse: editsGraphqlResponse(
+          1,
+          finalEditPage([
+            {
+              createdAt: '2026-12-20T00:10:00Z',
+              diff: null,
+            },
+          ]),
+        ),
+        currentBody: idInBody,
+        comments: [],
+      });
+      expect(result.tasks).toEqual([]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('https://github.com/example/tasks/issues/110'),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('reports an issue when a comment mentions the sent-message id despite an unknown creation-time body', async () => {
@@ -1154,19 +1164,42 @@ describe('GhCliInboundTaskRepository', () => {
     expect(laterBodyResult.tasks).toEqual([]);
   });
 
-  it('treats a null issue response as zero edits and still reports a comment mention', async () => {
+  it('treats a null issue response as an unknown creation-time body and still reports a comment mention', async () => {
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const result = await runSentMessageSearch({
+        graphqlResponse: {
+          stdout: JSON.stringify({ data: { repository: { issue: null } } }),
+          stderr: '',
+          exitCode: 0,
+        },
+        currentBody: idAbsentFromBody,
+        comments: [{ body: snapshotSentId, created_at: '2026-12-20T00:11:00Z' }],
+      });
+      expect(result.tasks).toEqual([
+        { issueUrl: result.issueUrl, title: 'Body recorder' },
+      ]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('https://github.com/example/tasks/issues/110'),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('does not treat the current body as a sent-message mention when the issue response is null', async () => {
     const result = await runSentMessageSearch({
       graphqlResponse: {
         stdout: JSON.stringify({ data: { repository: { issue: null } } }),
         stderr: '',
         exitCode: 0,
       },
-      currentBody: idAbsentFromBody,
-      comments: [{ body: snapshotSentId, created_at: '2026-12-20T00:11:00Z' }],
+      currentBody: idInBody,
+      comments: [],
     });
-    expect(result.tasks).toEqual([
-      { issueUrl: result.issueUrl, title: 'Body recorder' },
-    ]);
+    expect(result.tasks).toEqual([]);
   });
 
   it.each([
