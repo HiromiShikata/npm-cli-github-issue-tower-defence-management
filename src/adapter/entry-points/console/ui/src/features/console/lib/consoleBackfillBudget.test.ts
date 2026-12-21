@@ -2,6 +2,7 @@ import type { ConsoleApiClient } from './consoleApi';
 import { syncConsoleProjectDetails } from './consoleDetailSync';
 import {
   createItemDetailPrefetcher,
+  ITEM_DETAIL_BACKFILL_CONCURRENCY,
   type ItemDetailPrefetchTarget,
 } from './consoleItemDetailPrefetch';
 
@@ -71,6 +72,7 @@ describe('console backfill scheduling budgets', () => {
   });
 
   it('keeps detail HTTP backfill at two requests in flight', async () => {
+    expect(ITEM_DETAIL_BACKFILL_CONCURRENCY).toBe(2);
     let active = 0;
     let maximum = 0;
     const releases: Array<() => void> = [];
@@ -90,7 +92,7 @@ describe('console backfill scheduling budgets', () => {
       ),
       signatureStore: { load: () => ({}), save: () => undefined },
       hasLocalCopy: async () => false,
-      concurrency: 10,
+      concurrency: ITEM_DETAIL_BACKFILL_CONCURRENCY,
       onNetworkFailure: () => undefined,
     });
     await prefetcher.enqueue([target(1), target(2), target(3), target(4)]);
