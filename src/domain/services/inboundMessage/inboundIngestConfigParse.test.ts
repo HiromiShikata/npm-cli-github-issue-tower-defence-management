@@ -1,4 +1,9 @@
 import { parseInboundIngestConfig } from './inboundIngestConfigParse';
+import type { InboundIngestProjectConfig } from '../../entities/inboundMessage/InboundIngestConfig';
+
+const meetingNotesSenderAddressesOf = (
+  project: InboundIngestProjectConfig,
+): string[] | undefined => project.meetingNotesSenderAddresses;
 
 const validProject = {
   projectCode: 'example',
@@ -21,7 +26,7 @@ describe('parseInboundIngestConfig', () => {
     expect(parseInboundIngestConfig(validRaw)).toEqual({
       stateFilePath: '/var/lib/example/inbound-state.json',
       triageModel: 'claude-haiku-5-5',
-      projects: [validProject],
+      projects: [{ ...validProject, meetingNotesSenderAddresses: [] }],
     });
   });
 
@@ -59,6 +64,159 @@ describe('parseInboundIngestConfig', () => {
       },
     ]);
   });
+
+  it('leaves the meeting notes document reader undefined when absent', () => {
+    expect(parseInboundIngestConfig(validRaw).projects[0]).not.toHaveProperty(
+      'meetingNotesDocumentReader',
+    );
+    expect(
+      parseInboundIngestConfig(validRaw).projects[0].meetingNotesDocumentReader,
+    ).toBeUndefined();
+  });
+
+  it('parses meeting notes sender addresses and defaults them to an empty list', () => {
+    expect(
+      meetingNotesSenderAddressesOf(
+        parseInboundIngestConfig(validRaw).projects[0],
+      ),
+    ).toEqual([]);
+    expect(
+      meetingNotesSenderAddressesOf(
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [
+            {
+              ...validProject,
+              meetingNotesSenderAddresses: [
+                'notes@example.com',
+                'second@example.com',
+              ],
+            },
+          ],
+        }).projects[0],
+      ),
+    ).toEqual(['notes@example.com', 'second@example.com']);
+  });
+
+  it.each([
+    { name: 'non-array', value: 'notes@example.com' },
+    { name: 'empty entry', value: [''] },
+  ])(
+    'rejects an invalid meetingNotesSenderAddresses value: $name',
+    ({ value }) => {
+      expect(() =>
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [{ ...validProject, meetingNotesSenderAddresses: value }],
+        }),
+      ).toThrow('inboundMessageIngest.projects[0].meetingNotesSenderAddresses');
+    },
+  );
+
+  it.each([
+    {
+      reader: {
+        kind: 'browserSession',
+        cdpEndpointUrl: 'http://127.0.0.1:9222',
+      },
+    },
+    {
+      reader: {
+        kind: 'browserSession',
+        browserProfileName: 'example-profile',
+        browserPortCommand: ['port-tool', '--profile-name'],
+      },
+    },
+    {
+      reader: {
+        kind: 'googleDrive',
+        serviceAccountKeyFilePath: '/credentials/drive-reader.json',
+        mailboxAddress: 'mailbox@example.com',
+      },
+    },
+  ])('parses a valid meeting notes document reader: $reader', ({ reader }) => {
+    expect(
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [
+          {
+            ...validProject,
+            meetingNotesDocumentReader: reader,
+            meetingNotesSenderAddresses: [],
+          },
+        ],
+      }).projects[0].meetingNotesDocumentReader,
+    ).toEqual(reader);
+  });
+
+  it('rejects a meeting notes reader without an explicit sender list', () => {
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [
+          {
+            ...validProject,
+            meetingNotesDocumentReader: {
+              kind: 'browserSession',
+              cdpEndpointUrl: 'http://127.0.0.1:9222',
+            },
+          },
+        ],
+      }),
+    ).toThrow(
+      'inboundMessageIngest.projects[0].meetingNotesSenderAddresses is required',
+    );
+  });
+
+  it('keeps a project without a notes reader valid when the sender list is absent', () => {
+    expect(
+      parseInboundIngestConfig({ ...validRaw, projects: [validProject] })
+        .projects[0].meetingNotesSenderAddresses,
+    ).toEqual([]);
+  });
+
+  it.each([
+    { name: 'unknown kind', reader: { kind: 'command' } },
+    {
+      name: 'both endpoint and profile',
+      reader: {
+        kind: 'browserSession',
+        cdpEndpointUrl: 'http://127.0.0.1:9222',
+        browserProfileName: 'example-profile',
+        browserPortCommand: ['port-tool', '--profile-name'],
+      },
+    },
+    {
+      name: 'profile without a port command',
+      reader: { kind: 'browserSession', browserProfileName: 'example-profile' },
+    },
+    {
+      name: 'neither endpoint nor profile',
+      reader: { kind: 'browserSession' },
+    },
+    {
+      name: 'empty browser endpoint',
+      reader: { kind: 'browserSession', cdpEndpointUrl: '  ' },
+    },
+    {
+      name: 'missing mailbox address',
+      reader: {
+        kind: 'googleDrive',
+        serviceAccountKeyFilePath: '/credentials/drive-reader.json',
+      },
+    },
+    { name: 'non-object', reader: 'reader' },
+  ])(
+    'rejects an invalid meeting notes document reader: $name',
+    ({ reader }) => {
+      expect(() =>
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [{ ...validProject, meetingNotesDocumentReader: reader }],
+        }),
+      ).toThrow('inboundMessageIngest.projects[0].meetingNotesDocumentReader');
+    },
+  );
 
   it.each([
     {

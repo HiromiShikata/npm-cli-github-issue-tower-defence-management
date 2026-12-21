@@ -14,6 +14,7 @@ import {
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type {
+  InboundIssueWorkflowState,
   InboundTaskRepository,
   InboundTaskSearchOptions,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
@@ -71,6 +72,105 @@ const hasConversationSpaceRecordLine = (
 const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
+
+const TDPM_TRACKING_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){projectItems(first:10){nodes{agent:fieldValueByName(name:"Agent"){... on ProjectV2ItemFieldSingleSelectValue{name}} status:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}`;
+
+const isObjectValue = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const valueAt = (value: unknown, key: string): unknown =>
+  isObjectValue(value) ? value[key] : undefined;
+
+const fieldNameOf = (value: unknown): string | null => {
+  const name = valueAt(value, 'name');
+  return typeof name === 'string' ? name : null;
+};
+
+const trackingNodesOf = (
+  stdout: string,
+): { agent: string | null; status: string | null }[] => {
+  const parsed: unknown = JSON.parse(stdout);
+  const nodes = valueAt(
+    valueAt(
+      valueAt(valueAt(valueAt(parsed, 'data'), 'repository'), 'issue'),
+      'projectItems',
+    ),
+    'nodes',
+  );
+  if (!Array.isArray(nodes))
+    throw new Error('GitHub TDPM tracking response has an unexpected shape');
+  return nodes.map((node: unknown) => ({
+    agent: fieldNameOf(valueAt(node, 'agent')),
+    status: fieldNameOf(valueAt(node, 'status')),
+  }));
+};
+
+const ISSUE_WORKFLOW_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){projectItems(first:100){nodes{id project{id fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}} ... on ProjectV2Field{id name}}}} field{name} value{... on ProjectV2ItemFieldSingleSelectValue{name optionId} ... on ProjectV2ItemFieldDateValue{date} ... on ProjectV2ItemFieldNumberValue{number}}}}}}}}`;
+const UPDATE_PROJECT_FIELD_MUTATION = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId,value:$value}){projectV2Item{id}}}`;
+const CLEAR_PROJECT_FIELD_MUTATION = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!){clearProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId}){projectV2Item{id}}}`;
+
+type WorkflowItem = {
+  id: string;
+  project: {
+    id: string;
+    fields: {
+      nodes: Array<{
+        id: string;
+        name: string;
+        options?: Array<{ id: string; name: string }>;
+      }>;
+    };
+  };
+  field: { name: string };
+  value: {
+    name?: string;
+    optionId?: string;
+    date?: string;
+    number?: number;
+  } | null;
+};
+
+const isWorkflowItem = (value: unknown): value is WorkflowItem =>
+  typeof value === 'object' &&
+  value !== null &&
+  'id' in value &&
+  typeof value.id === 'string' &&
+  'project' in value &&
+  typeof value.project === 'object' &&
+  value.project !== null &&
+  'id' in value.project &&
+  typeof value.project.id === 'string' &&
+  'field' in value &&
+  typeof value.field === 'object' &&
+  value.field !== null &&
+  'name' in value.field &&
+  typeof value.field.name === 'string';
+
+const workflowItemsOf = (stdout: string): WorkflowItem[] => {
+  const parsed: unknown = JSON.parse(stdout);
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('data' in parsed) ||
+    typeof parsed.data !== 'object' ||
+    parsed.data === null ||
+    !('repository' in parsed.data) ||
+    typeof parsed.data.repository !== 'object' ||
+    parsed.data.repository === null ||
+    !('issue' in parsed.data.repository) ||
+    typeof parsed.data.repository.issue !== 'object' ||
+    parsed.data.repository.issue === null ||
+    !('projectItems' in parsed.data.repository.issue) ||
+    typeof parsed.data.repository.issue.projectItems !== 'object' ||
+    parsed.data.repository.issue.projectItems === null ||
+    !('nodes' in parsed.data.repository.issue.projectItems) ||
+    !Array.isArray(parsed.data.repository.issue.projectItems.nodes)
+  )
+    throw new Error('GitHub workflow state response has an unexpected shape');
+  return parsed.data.repository.issue.projectItems.nodes.flatMap((node) =>
+    isWorkflowItem(node) ? [node] : [],
+  );
+};
 
 type IssueBodyEdit = { createdAtIso: string; diff: string };
 type IssueBodyEditsPage = {
@@ -172,6 +272,7 @@ const summaryOf = (body: string | null): string => {
 };
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
+  private lastTaskRepository: string | null = null;
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -187,6 +288,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
+    this.lastTaskRepository = taskRepository;
     const term = searchTermOf(searchText);
     if (term === '') return [];
     const items = await this.searchOpenTasksByTerm(
@@ -673,6 +775,186 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw await this.rateLimitErrorOf('gh comment', result, 'core');
       throw new Error(failureMessageOf('gh comment', result));
     }
+  }
+
+  private async isTdpmTracked(issueUrl: string): Promise<boolean> {
+    const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+    const [owner, repo] = repository.split('/');
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      'graphql',
+      '-f',
+      `query=${TDPM_TRACKING_QUERY}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `number=${number}`,
+    ]);
+    if (result.exitCode !== 0)
+      throw new Error(failureMessageOf('gh TDPM tracking lookup', result));
+    return trackingNodesOf(result.stdout).some(
+      (node) => node.agent !== null && node.status !== 'Icebox',
+    );
+  }
+
+  async readIssueWorkflowState(
+    issueUrl: string,
+  ): Promise<InboundIssueWorkflowState> {
+    const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+    const [owner, repo] = repository.split('/');
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      'graphql',
+      '-f',
+      `query=${ISSUE_WORKFLOW_QUERY}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `number=${number}`,
+    ]);
+    if (result.exitCode !== 0)
+      throw new Error(failureMessageOf('gh workflow state lookup', result));
+    const item = workflowItemsOf(result.stdout)[0];
+    if (item === undefined)
+      throw new Error(`issue is not in a project: ${issueUrl}`);
+    const fields = workflowItemsOf(result.stdout).filter(
+      (candidate) => candidate.project.id === item.project.id,
+    );
+    const valueOf = (name: string) =>
+      fields.find((candidate) => candidate.field.name === name)?.value ?? null;
+    const status = valueOf('Status');
+    const nextActionDate = valueOf('Next Action Date');
+    const nextActionHour = valueOf('Next Action Hour');
+    return {
+      status: status?.name ?? null,
+      nextActionDate:
+        nextActionDate?.date === undefined
+          ? null
+          : new Date(`${nextActionDate.date}T00:00:00Z`),
+      nextActionHour:
+        nextActionHour?.number ??
+        (nextActionHour?.name === undefined
+          ? null
+          : Number(nextActionHour.name)),
+    };
+  }
+
+  async updateIssueWorkflowState(
+    issueUrl: string,
+    change: { status: string | null; clearNextAction: boolean },
+  ): Promise<void> {
+    const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+    const [owner, repo] = repository.split('/');
+    const lookup = await this.commandRunner.runCommand('gh', [
+      'api',
+      'graphql',
+      '-f',
+      `query=${ISSUE_WORKFLOW_QUERY}`,
+      '-F',
+      `owner=${owner}`,
+      '-F',
+      `repo=${repo}`,
+      '-F',
+      `number=${number}`,
+    ]);
+    if (lookup.exitCode !== 0)
+      throw new Error(failureMessageOf('gh workflow state lookup', lookup));
+    const items = workflowItemsOf(lookup.stdout);
+    const item = items[0];
+    if (item === undefined)
+      throw new Error(`issue is not in a project: ${issueUrl}`);
+    const updateStatus = async (
+      fieldId: string,
+      optionId: string,
+    ): Promise<void> => {
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        'graphql',
+        '-f',
+        `query=${UPDATE_PROJECT_FIELD_MUTATION.replace('$value:ProjectV2FieldValue!', '').replace('value:$value', `value:{singleSelectOptionId:"${optionId}"}`)}`,
+        '-F',
+        `projectId=${item.project.id}`,
+        '-F',
+        `itemId=${item.id}`,
+        '-F',
+        `fieldId=${fieldId}`,
+      ]);
+      if (result.exitCode !== 0)
+        throw new Error(failureMessageOf('gh workflow state update', result));
+    };
+    const clear = async (fieldId: string): Promise<void> => {
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        'graphql',
+        '-f',
+        `query=${CLEAR_PROJECT_FIELD_MUTATION}`,
+        '-F',
+        `projectId=${item.project.id}`,
+        '-F',
+        `itemId=${item.id}`,
+        '-F',
+        `fieldId=${fieldId}`,
+      ]);
+      if (result.exitCode !== 0)
+        throw new Error(failureMessageOf('gh workflow state update', result));
+    };
+    if (change.status !== null) {
+      const field = item.project.fields.nodes.find(
+        (candidate) => candidate.name === 'Status',
+      );
+      const option = field?.options?.find(
+        (candidate) => candidate.name === change.status,
+      );
+      if (field === undefined || option === undefined)
+        throw new Error(`project has no ${change.status} status option`);
+      await updateStatus(field.id, option.id);
+    }
+    if (change.clearNextAction) {
+      for (const fieldName of ['Next Action Date', 'Next Action Hour']) {
+        const field = item.project.fields.nodes.find(
+          (candidate) => candidate.name === fieldName,
+        );
+        if (field !== undefined) await clear(field.id);
+      }
+    }
+  }
+
+  async findOpenTaskCandidatesByKeywords(
+    keywordsOrRepository: readonly string[] | string,
+    repositoryKeywords?: readonly string[],
+  ): Promise<CandidateTask[]> {
+    const taskRepository =
+      typeof keywordsOrRepository === 'string'
+        ? keywordsOrRepository
+        : this.lastTaskRepository;
+    const keywords =
+      typeof keywordsOrRepository === 'string'
+        ? repositoryKeywords === undefined
+          ? []
+          : repositoryKeywords
+        : keywordsOrRepository;
+    if (taskRepository === null || keywords.length === 0) return [];
+    const tasks = new Map<string, CandidateTask>();
+    for (const keyword of keywords) {
+      const items = await this.searchIssueItems(
+        `repo:${taskRepository} is:issue state:open "${searchTermOf(keyword)}"`,
+        GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+      );
+      for (const item of items)
+        if (!tasks.has(item.htmlUrl))
+          tasks.set(item.htmlUrl, {
+            issueUrl: item.htmlUrl,
+            title: item.title,
+          });
+    }
+    const trackedTasks: CandidateTask[] = [];
+    for (const task of tasks.values())
+      if (await this.isTdpmTracked(task.issueUrl)) trackedTasks.push(task);
+    return trackedTasks;
   }
 
   async createTask(input: {

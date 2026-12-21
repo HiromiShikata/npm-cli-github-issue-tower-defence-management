@@ -7,7 +7,10 @@ import {
 } from './GhCliInboundTaskRepository';
 
 const runnerReturning = (stdout: string, exitCode = 0) => {
-  const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+  const runCommand = jest.fn<
+    Promise<{ stdout: string; stderr: string; exitCode: number }>,
+    [string, string[]]
+  >(async (_program, args) => ({
     stdout: args.includes('search/issues')
       ? stdout
       : args.some(
@@ -33,6 +36,80 @@ const noBodyEditsResponse = {
   stderr: '',
   exitCode: 0,
 };
+
+const workflowLookupResponse = (fields: unknown[]) => ({
+  stdout: JSON.stringify({
+    data: {
+      repository: {
+        issue: {
+          projectItems: {
+            nodes: [
+              {
+                id: 'ITEM_1',
+                project: { id: 'PROJECT_1', fields: { nodes: fields } },
+                field: { name: 'Status' },
+                value: { name: 'Awaiting Owner' },
+              },
+            ],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+});
+
+const trackingLookupResponse = (nodes: unknown[]) => ({
+  stdout: JSON.stringify({
+    data: { repository: { issue: { projectItems: { nodes } } } },
+  }),
+  stderr: '',
+  exitCode: 0,
+});
+
+describe('findOpenTaskCandidatesByKeywords TDPM tracking', () => {
+  const trackingAssigneeLogin = 'hs-test-login';
+  it.each([
+    {
+      name: 'Icebox status',
+      nodes: [{ agent: { name: 'Worker' }, status: { name: 'Icebox' } }],
+    },
+    {
+      name: 'no Agent value',
+      nodes: [{ agent: null, status: { name: 'Awaiting Owner' } }],
+    },
+    { name: 'not on a project', nodes: [] },
+  ])(
+    'drops a keyword match that is not TDPM-tracked: $name',
+    async ({ nodes }) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) =>
+        args.join(' ').includes('graphql')
+          ? trackingLookupResponse(nodes)
+          : {
+              stdout: JSON.stringify({
+                total_count: 1,
+                items: [
+                  {
+                    html_url: 'https://github.com/o/r/issues/9',
+                    title: 'Untracked',
+                  },
+                ],
+              }),
+              stderr: '',
+              exitCode: 0,
+            },
+      );
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        trackingAssigneeLogin,
+      );
+      await expect(
+        repository.findOpenTaskCandidatesByKeywords('o/r', ['keyword']),
+      ).resolves.toEqual([]);
+    },
+  );
+});
 
 describe('searchTermOf', () => {
   it.each([
@@ -203,6 +280,149 @@ describe('GhCliInboundTaskRepository', () => {
       'q=repo:o/r is:issue is:open "thread-1" in:body',
     );
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
+  });
+
+  it('inlines the single-select option in the workflow mutation input', async () => {
+    const runCommand = jest
+      .fn<
+        Promise<{ stdout: string; stderr: string; exitCode: number }>,
+        [string, string[]]
+      >()
+      .mockResolvedValueOnce(
+        workflowLookupResponse([
+          {
+            id: 'STATUS_FIELD',
+            name: 'Status',
+            options: [{ id: 'OPTION_WORKSPACE', name: 'Awaiting Workspace' }],
+          },
+        ]),
+      )
+      .mockResolvedValue({ stdout: '{}', stderr: '', exitCode: 0 });
+
+    await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ).updateIssueWorkflowState('https://github.com/o/r/issues/7', {
+      status: 'Awaiting Workspace',
+      clearNextAction: false,
+    });
+
+    const mutationArgs = runCommand.mock.calls[1][1];
+    expect(mutationArgs).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/^value=/)]),
+    );
+    expect(mutationArgs.join(' ')).toContain(
+      'value:{singleSelectOptionId:"OPTION_WORKSPACE"}',
+    );
+  });
+
+  it('clears each set Next Action field with clearProjectV2ItemFieldValue', async () => {
+    const runCommand = jest
+      .fn<
+        Promise<{ stdout: string; stderr: string; exitCode: number }>,
+        [string, string[]]
+      >()
+      .mockResolvedValueOnce(
+        workflowLookupResponse([
+          {
+            id: 'STATUS_FIELD',
+            name: 'Status',
+            options: [{ id: 'OPTION_OWNER', name: 'Awaiting Owner' }],
+          },
+          { id: 'DATE_FIELD', name: 'Next Action Date' },
+          { id: 'HOUR_FIELD', name: 'Next Action Hour' },
+        ]),
+      )
+      .mockResolvedValue({ stdout: '{}', stderr: '', exitCode: 0 });
+
+    await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ).updateIssueWorkflowState('https://github.com/o/r/issues/7', {
+      status: null,
+      clearNextAction: true,
+    });
+
+    const workflowCalls: Array<[string, string[]]> =
+      runCommand.mock.calls.slice(1);
+    expect(workflowCalls).toHaveLength(2);
+    for (const [program, args] of workflowCalls) {
+      expect(program).toBe('gh');
+      expect(args).toEqual(
+        expect.arrayContaining(['-F', 'projectId=PROJECT_1']),
+      );
+      expect(args).toEqual(expect.arrayContaining(['-F', 'itemId=ITEM_1']));
+      expect(args.join(' ')).toContain('clearProjectV2ItemFieldValue');
+      expect(args).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(/^value=$/)]),
+      );
+    }
+    expect(workflowCalls.map(([, args]) => args.join(' '))).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('fieldId=DATE_FIELD'),
+        expect.stringContaining('fieldId=HOUR_FIELD'),
+      ]),
+    );
+  });
+
+  it('searches each keyword among open issues and keeps only issues on a project board', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      const joined = args.join(' ');
+      if (joined.includes('graphql'))
+        return joined.includes('number=7')
+          ? trackingLookupResponse([
+              { agent: { name: 'Worker' }, status: { name: 'Awaiting Owner' } },
+            ])
+          : trackingLookupResponse([]);
+      return {
+        stdout: joined.includes('first keyword')
+          ? JSON.stringify({
+              total_count: 2,
+              items: [
+                {
+                  html_url: 'https://github.com/o/r/issues/7',
+                  title: 'Shared',
+                },
+                {
+                  html_url: 'https://github.com/o/r/issues/8',
+                  title: 'Second',
+                },
+              ],
+            })
+          : JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url: 'https://github.com/o/r/issues/7',
+                  title: 'Shared',
+                },
+              ],
+            }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+    await expect(
+      repository.findOpenTaskCandidatesByKeywords('o/r', [
+        'first keyword',
+        'second keyword',
+      ]),
+    ).resolves.toEqual([
+      { issueUrl: 'https://github.com/o/r/issues/7', title: 'Shared' },
+    ]);
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(2);
+    expect(searchCalls[0][1].join(' ')).toContain('first keyword');
+    expect(searchCalls[0][1].join(' ')).toContain('state:open');
+    expect(searchCalls[1][1].join(' ')).toContain('second keyword');
+    expect(searchCalls[1][1].join(' ')).toContain('state:open');
   });
 
   it('searches titles and bodies when title inclusion is requested', async () => {

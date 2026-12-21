@@ -33,6 +33,16 @@ import {
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
+  buildMeetingNotesPrompt,
+  isMeetingNotesInboundMessage,
+  meetingNotesDocumentUrlOf,
+  meetingNotesFailureCommentBodyOf,
+  meetingNotesProposalTaskBodyOf,
+  meetingNotesProposalTaskTitleOf,
+  meetingNotesRecordCommentBodyOf,
+  parseMeetingNotesOutput,
+} from '../services/inboundMessage/inboundMeetingNotes';
+import {
   candidateSearchTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
@@ -41,11 +51,15 @@ import {
   inboundDigestIssueTitleOf,
 } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
-import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundIssueWorkflowState,
+  InboundTaskRepository,
+} from './adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
+import type { InboundMeetingNotesDocumentRepository } from './adapter-interfaces/InboundMeetingNotesDocumentRepository';
 import {
   InboundChatSpaceLookupError,
   type InboundChatSpaceRepository,
@@ -111,6 +125,7 @@ export type ProcessInboundMessagesDependencies = {
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
+  meetingNotesDocumentRepository?: InboundMeetingNotesDocumentRepository;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -145,6 +160,13 @@ const chatSpaceLookupFailureReasonOf = (
       ? error.status
       : 'unknown';
   return `Chat space lookup failed for ${spaceName} with status ${status}`;
+};
+
+const copiedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
+  if (body.outcome === 'taskCreated') return [body.issueUrl];
+  if (body.outcome === 'threadMatchedWoken' && body.createdTask)
+    return [body.issueUrl];
+  return commentedIssueUrlsOf(body);
 };
 
 const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
@@ -686,6 +708,7 @@ export class ProcessInboundMessagesUseCase {
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
+          isMeetingNotesInboundMessage(message),
         );
         if (body.outcome === 'rateLimited') {
           outcomes.push({ messageKey, ...body });
@@ -725,6 +748,17 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
+        const copiedIssueUrls = copiedIssueUrlsOf(body);
+        await this.processMeetingNotes(
+          input,
+          aiItems.find(
+            (candidate) => candidate.message.messageId === message.messageId,
+          )?.candidates ?? [],
+          message,
+          new Set(copiedIssueUrls),
+          triageUsages,
+          copiedIssueUrls.length === 0 ? null : copiedIssueUrls[0],
+        );
         await state.markProcessed([messageKey]);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
@@ -742,6 +776,311 @@ export class ProcessInboundMessagesUseCase {
           reason: errorReasonOf(error),
         });
       }
+    }
+  }
+
+  private async processMeetingNotes(
+    input: {
+      project: InboundIngestProjectConfig;
+      triageModel: string;
+    },
+    candidates: readonly CandidateTask[],
+    message: InboundMessage,
+    commentedIssueUrls: ReadonlySet<string>,
+    triageUsages: InboundTriageUsage[],
+    copiedIssueUrl: string | null,
+  ): Promise<void> {
+    if (!isMeetingNotesInboundMessage(message)) return;
+    let copyPosted = false;
+    const postCopyOnce = async (): Promise<void> => {
+      if (copiedIssueUrl === null || copyPosted) return;
+      copyPosted = true;
+      await this.dependencies.taskRepository.commentOnTask(
+        copiedIssueUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+    };
+    const failure = async (
+      stage: Parameters<typeof meetingNotesFailureCommentBodyOf>[0]['stage'],
+      reason: string,
+    ): Promise<void> => {
+      try {
+        await postCopyOnce();
+      } catch (error) {
+        this.dependencies.errorSink?.(error);
+      }
+      const body = meetingNotesFailureCommentBodyOf({
+        subject: message.subject,
+        stage,
+        reason,
+        documentUrl: meetingNotesDocumentUrlOf(message.body),
+      });
+      if (commentedIssueUrls.size === 0) {
+        try {
+          await this.dependencies.taskRepository.createTask({
+            taskRepository: input.project.taskRepository,
+            title: meetingNotesProposalTaskTitleOf(message.subject),
+            body,
+            labelNames: input.project.newTaskLabelNames,
+          });
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+        }
+        return;
+      }
+      for (const issueUrl of commentedIssueUrls) {
+        try {
+          await this.dependencies.taskRepository.commentOnTask(issueUrl, body);
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+        }
+      }
+    };
+    const documentUrl = meetingNotesDocumentUrlOf(message.body);
+    if (documentUrl === null) {
+      await failure('document', 'no document link in the notification');
+      return;
+    }
+    const reader = this.dependencies.meetingNotesDocumentRepository;
+    const configuredReader = input.project.meetingNotesDocumentReader;
+    if (reader === undefined || configuredReader === undefined) {
+      await failure(
+        'document',
+        'document reader is not configured for this inbox',
+      );
+      return;
+    }
+    let documentText: string;
+    try {
+      documentText = await reader.readDocumentText({
+        documentUrl,
+        reader: configuredReader,
+      });
+    } catch (error) {
+      await failure('document', errorReasonOf(error));
+      return;
+    }
+    let analysis: ReturnType<typeof parseMeetingNotesOutput>;
+    try {
+      const run = await this.dependencies.triageRepository.runTriage({
+        model: input.triageModel,
+        prompt: buildMeetingNotesPrompt({
+          subject: message.subject,
+          documentText,
+          candidates,
+        }),
+      });
+      triageUsages.push({
+        inputTokens: run.inputTokens,
+        outputTokens: run.outputTokens,
+      });
+      analysis = parseMeetingNotesOutput(
+        run.rawText,
+        new Set(candidates.map((candidate) => candidate.issueUrl)),
+      );
+    } catch (error) {
+      await failure('analysis', errorReasonOf(error));
+      return;
+    }
+    if (analysis.kind === 'failed') {
+      await failure('analysis', analysis.reason);
+      return;
+    }
+    const searchKeywords = [
+      ...new Set(
+        analysis.analysis.items.flatMap((item) => item.searchKeywords),
+      ),
+    ];
+    const taskRepository = this.dependencies.taskRepository;
+    let keywordSearchRateLimitNote: string | null = null;
+    if (taskRepository.findOpenTaskCandidatesByKeywords !== undefined) {
+      let keywordCandidates: CandidateTask[] = [];
+      try {
+        keywordCandidates =
+          await taskRepository.findOpenTaskCandidatesByKeywords(searchKeywords);
+      } catch (error) {
+        if (!(error instanceof InboundSearchRateLimitError)) {
+          await failure('record', errorReasonOf(error));
+          return;
+        }
+        keywordSearchRateLimitNote = `Open-task keyword search was rate limited${
+          error.resetAtEpochSeconds === null
+            ? ''
+            : ` until ${new Date(error.resetAtEpochSeconds * 1000).toISOString()}`
+        }. Items were matched only against the candidates found first; check each unmatched item for an existing open task.`;
+      }
+      const analysisCandidates = mergeCandidateTasks(
+        candidates,
+        keywordCandidates,
+      );
+      if (keywordCandidates.length > 0) {
+        try {
+          const secondRun = await this.dependencies.triageRepository.runTriage({
+            model: input.triageModel,
+            prompt: buildMeetingNotesPrompt({
+              subject: message.subject,
+              documentText,
+              candidates: analysisCandidates,
+            }),
+          });
+          triageUsages.push({
+            inputTokens: secondRun.inputTokens,
+            outputTokens: secondRun.outputTokens,
+          });
+          analysis = parseMeetingNotesOutput(
+            secondRun.rawText,
+            new Set(analysisCandidates.map((candidate) => candidate.issueUrl)),
+          );
+        } catch (error) {
+          await failure('analysis', errorReasonOf(error));
+          return;
+        }
+        if (analysis.kind === 'failed') {
+          await failure('analysis', analysis.reason);
+          return;
+        }
+      }
+    }
+    try {
+      await postCopyOnce();
+    } catch (error) {
+      this.dependencies.errorSink?.(error);
+    }
+    const senderAddress = message.senderAddress.toLowerCase();
+    const trustedSender = (
+      input.project.meetingNotesSenderAddresses ?? []
+    ).some(
+      (configuredAddress) => configuredAddress.toLowerCase() === senderAddress,
+    );
+    const copyNotes = [
+      ...(keywordSearchRateLimitNote === null
+        ? []
+        : [
+            `Open-task keyword search was rate limited, so items were matched only against the candidates found first.\nReason: ${keywordSearchRateLimitNote}`,
+          ]),
+      ...(trustedSender
+        ? []
+        : [
+            'The sender is not in meetingNotesSenderAddresses, so items from this notes mail were not written to open tasks. They are listed in the proposal task for approval.',
+          ]),
+    ];
+    for (const note of copyNotes) {
+      if (copiedIssueUrl === null) {
+        this.dependencies.errorSink?.(new Error(note));
+        continue;
+      }
+      try {
+        await this.dependencies.taskRepository.commentOnTask(
+          copiedIssueUrl,
+          `Meeting notes note.\nSubject: ${message.subject}\n${note}${documentUrl === null ? '' : `\nDocument: ${documentUrl}`}`,
+        );
+      } catch (error) {
+        this.dependencies.errorSink?.(error);
+      }
+    }
+    const recorded = trustedSender
+      ? analysis.analysis.items.filter((item) => item.relatedIssueUrl !== null)
+      : [];
+    const itemDetailsOf = (item: (typeof analysis.analysis.items)[number]) => ({
+      title: item.title,
+      story: item.story,
+      sentence: item.sentence,
+      sourceExcerpt: item.sourceExcerpt,
+    });
+    const unmatched = trustedSender
+      ? analysis.analysis.items.filter((item) => item.relatedIssueUrl === null)
+      : analysis.analysis.items;
+    const recordedItems: Array<{
+      issueUrl: string;
+      title: string;
+      story: string;
+      sentence: string;
+      sourceExcerpt: string;
+      movedToAwaitingWorkspace: boolean;
+      nextActionCleared: boolean;
+    }> = [];
+    const notRecordedItems: Array<{ title: string; reason: string }> = [];
+    for (const item of recorded) {
+      if (item.relatedIssueUrl === null) continue;
+      try {
+        await this.dependencies.taskRepository.commentOnTask(
+          item.relatedIssueUrl,
+          meetingNotesRecordCommentBodyOf({
+            subject: message.subject,
+            documentUrl,
+            text: item.text,
+          }),
+        );
+      } catch (error) {
+        const reason = errorReasonOf(error);
+        await failure('record', reason);
+        notRecordedItems.push({ title: item.title, reason });
+        continue;
+      }
+      let workflowState: InboundIssueWorkflowState;
+      try {
+        if (
+          this.dependencies.taskRepository.readIssueWorkflowState === undefined
+        )
+          throw new Error('workflow state reader is not configured');
+        workflowState =
+          await this.dependencies.taskRepository.readIssueWorkflowState(
+            item.relatedIssueUrl,
+          );
+      } catch (error) {
+        await failure('record', errorReasonOf(error));
+        recordedItems.push({
+          issueUrl: item.relatedIssueUrl,
+          ...itemDetailsOf(item),
+          movedToAwaitingWorkspace: false,
+          nextActionCleared: false,
+        });
+        continue;
+      }
+      const shouldMoveToAwaitingWorkspace =
+        workflowState.status === 'Awaiting Owner' ||
+        workflowState.status === 'Awaiting Quality Check';
+      let movedToAwaitingWorkspace = false;
+      try {
+        if (shouldMoveToAwaitingWorkspace) {
+          const updateIssueWorkflowState =
+            this.dependencies.taskRepository.updateIssueWorkflowState?.bind(
+              this.dependencies.taskRepository,
+            );
+          if (updateIssueWorkflowState === undefined)
+            throw new Error('workflow state updater is not configured');
+          await updateIssueWorkflowState(item.relatedIssueUrl, {
+            status: 'Awaiting Workspace',
+            clearNextAction: false,
+          });
+          movedToAwaitingWorkspace = true;
+        }
+      } catch (error) {
+        await failure('record', errorReasonOf(error));
+      }
+      recordedItems.push({
+        issueUrl: item.relatedIssueUrl,
+        ...itemDetailsOf(item),
+        movedToAwaitingWorkspace,
+        nextActionCleared: false,
+      });
+    }
+    if (recorded.length === 0 && unmatched.length === 0) return;
+    try {
+      await this.dependencies.taskRepository.createTask({
+        taskRepository: input.project.taskRepository,
+        title: meetingNotesProposalTaskTitleOf(message.subject),
+        body: meetingNotesProposalTaskBodyOf({
+          documentUrl,
+          summary: analysis.analysis.summary,
+          recorded: recordedItems,
+          notRecorded: notRecordedItems,
+          candidates: unmatched.map((item) => itemDetailsOf(item)),
+        }),
+        labelNames: input.project.newTaskLabelNames,
+      });
+    } catch (error) {
+      await failure('proposal', errorReasonOf(error));
     }
   }
 
@@ -969,6 +1308,7 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
+    deferMeetingNotesActionComment = false,
   ): Promise<InboundOutcomeBody> {
     const tasks = this.dependencies.taskRepository;
     if (judgement.category === 'ignore') {
@@ -1002,6 +1342,12 @@ export class ProcessInboundMessagesUseCase {
       }
     }
     if (threadTaskUrl !== null && judgement.category === 'action') {
+      if (deferMeetingNotesActionComment)
+        return {
+          outcome: 'threadMatchedWoken',
+          issueUrl: threadTaskUrl,
+          createdTask: false,
+        };
       await tasks.commentOnTask(
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
@@ -1029,6 +1375,8 @@ export class ProcessInboundMessagesUseCase {
     }
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
+      if (deferMeetingNotesActionComment && judgement.category === 'action')
+        return { outcome: 'actionOnExistingTask', issueUrl };
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
       if (threadTaskUrl !== null)
         return { outcome: 'threadMatchedWoken', issueUrl, createdTask: false };

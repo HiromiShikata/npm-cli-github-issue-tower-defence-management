@@ -22,6 +22,13 @@ import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
+import { ChromeCdpMeetingNotesDocumentRepository } from '../../repositories/ChromeCdpMeetingNotesDocumentRepository';
+import { cdpEndpointUrlOfBrowserProfile } from '../../repositories/browserProfileCdpEndpoint';
+import { DispatchingMeetingNotesDocumentRepository } from '../../repositories/DispatchingMeetingNotesDocumentRepository';
+import {
+  GoogleDriveMeetingNotesDocumentRepository,
+  googleDriveDocumentTextExporter,
+} from '../../repositories/GoogleDriveMeetingNotesDocumentRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 
 export type IngestInboundMessagesOptions = {
@@ -137,6 +144,19 @@ export const ingestInboundMessages = async (
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
+    meetingNotesDocumentRepository:
+      new DispatchingMeetingNotesDocumentRepository(
+        new ChromeCdpMeetingNotesDocumentRepository(
+          (endpointUrl) =>
+            import('playwright').then(({ chromium }) =>
+              chromium.connectOverCDP(endpointUrl),
+            ),
+          cdpEndpointUrlOfBrowserProfile,
+        ),
+        new GoogleDriveMeetingNotesDocumentRepository(
+          googleDriveDocumentTextExporter,
+        ),
+      ),
   });
   let reservationState =
     stateRepository?.load().recentNewTaskCreatedAtIso ?? [];

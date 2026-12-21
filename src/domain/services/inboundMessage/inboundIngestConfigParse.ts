@@ -1,6 +1,7 @@
 import type {
   InboundIngestConfig,
   InboundIngestProjectConfig,
+  InboundMeetingNotesDocumentReader,
   InboundNewTaskLabelRule,
 } from '../../entities/inboundMessage/InboundIngestConfig';
 
@@ -71,6 +72,90 @@ const newTaskLabelRulesOf = (
   });
 };
 
+const nonEmptyStringArrayOf = (value: unknown, path: string): string[] => {
+  const strings = isUnknownArray(value)
+    ? value.filter(
+        (item): item is string =>
+          typeof item === 'string' && item.trim() !== '',
+      )
+    : [];
+  if (
+    !isUnknownArray(value) ||
+    strings.length === 0 ||
+    strings.length !== value.length
+  )
+    throw new Error(`${path} must be a non-empty array of non-empty strings`);
+  return strings;
+};
+
+const meetingNotesDocumentReaderOf = (
+  record: Record<string, unknown>,
+  path: string,
+): InboundMeetingNotesDocumentReader | undefined => {
+  const value = record.meetingNotesDocumentReader;
+  if (value === undefined) return undefined;
+  if (!isRecord(value))
+    throw new Error(`${path}.meetingNotesDocumentReader must be an object`);
+  if (value.kind === 'browserSession') {
+    const readerPath = `${path}.meetingNotesDocumentReader`;
+    const hasEndpoint = value.cdpEndpointUrl !== undefined;
+    const hasProfile = value.browserProfileName !== undefined;
+    if (hasEndpoint === hasProfile)
+      throw new Error(
+        `${readerPath} must set exactly one of cdpEndpointUrl or browserProfileName`,
+      );
+    if (hasProfile)
+      return {
+        kind: 'browserSession',
+        browserProfileName: requiredString(
+          value,
+          'browserProfileName',
+          readerPath,
+        ),
+        browserPortCommand: nonEmptyStringArrayOf(
+          value.browserPortCommand,
+          `${readerPath}.browserPortCommand`,
+        ),
+      };
+    return {
+      kind: 'browserSession',
+      cdpEndpointUrl: requiredString(value, 'cdpEndpointUrl', readerPath),
+    };
+  }
+  if (value.kind === 'googleDrive')
+    return {
+      kind: 'googleDrive',
+      serviceAccountKeyFilePath: requiredString(
+        value,
+        'serviceAccountKeyFilePath',
+        `${path}.meetingNotesDocumentReader`,
+      ),
+      mailboxAddress: requiredString(
+        value,
+        'mailboxAddress',
+        `${path}.meetingNotesDocumentReader`,
+      ),
+    };
+  throw new Error(
+    `${path}.meetingNotesDocumentReader.kind must be browserSession or googleDrive`,
+  );
+};
+
+const meetingNotesSenderAddressesOf = (
+  record: Record<string, unknown>,
+  path: string,
+  hasMeetingNotesDocumentReader: boolean,
+): string[] => {
+  if (record.meetingNotesSenderAddresses === undefined) {
+    if (hasMeetingNotesDocumentReader)
+      throw new Error(
+        `${path}.meetingNotesSenderAddresses is required when meetingNotesDocumentReader is set (use [] to list notes without writing to open tasks)`,
+      );
+    return [];
+  }
+  return stringArray(record, 'meetingNotesSenderAddresses', path);
+};
+
 const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   if (!isRecord(raw)) throw new Error(`${path} must be an object`);
   const taskRepository = requiredString(raw, 'taskRepository', path);
@@ -86,6 +171,12 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
       `${path}.maxNewTasksPer10Minutes must be a positive safe integer`,
     );
   }
+  const meetingNotesDocumentReader = meetingNotesDocumentReaderOf(raw, path);
+  const meetingNotesSenderAddresses = meetingNotesSenderAddressesOf(
+    raw,
+    path,
+    meetingNotesDocumentReader !== undefined,
+  );
   return {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
@@ -94,6 +185,10 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     newTaskLabelNames: stringArray(raw, 'newTaskLabelNames', path),
     newTaskLabelRules: newTaskLabelRulesOf(raw, path),
     maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
+    meetingNotesSenderAddresses,
+    ...(meetingNotesDocumentReader === undefined
+      ? {}
+      : { meetingNotesDocumentReader }),
   };
 };
 
