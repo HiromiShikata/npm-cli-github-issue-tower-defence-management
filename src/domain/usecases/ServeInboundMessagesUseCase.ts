@@ -204,7 +204,7 @@ export class ServeInboundMessagesUseCase {
           (typeof raw.internalDate === 'string' &&
             Number(raw.internalDate) >= otherMessageThresholdMilliseconds);
         if (
-          typeof raw.internalDate !== 'string' ||
+          (typeof raw.internalDate !== 'string' && !isOtherMessage) ||
           (Date.parse(message.sentAtIso) >= listFloorMilliseconds &&
             isWithinOtherMessageThreshold)
         )
