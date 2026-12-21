@@ -1,5 +1,8 @@
 import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
-import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundTaskRepository,
+  InboundTaskSearchOptions,
+} from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 export class DryRunInboundTaskRepository implements InboundTaskRepository {
   private readonly reader: InboundTaskRepository;
@@ -14,8 +17,13 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   searchOpenTasksMentioning(
     taskRepository: string,
     searchText: string,
+    options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
-    return this.reader.searchOpenTasksMentioning(taskRepository, searchText);
+    return this.reader.searchOpenTasksMentioning(
+      taskRepository,
+      searchText,
+      options,
+    );
   }
   searchOpenTasksRecordingConversation(
     taskRepository: string,

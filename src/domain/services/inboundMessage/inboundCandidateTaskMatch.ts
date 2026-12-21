@@ -15,7 +15,7 @@ const containsTrackerKey = (text: string, trackerKey: string): boolean => {
 };
 
 const TRACKER_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-[0-9]+$/;
-const URL_PATTERN = /https?:\/\/[^\s<>"')\]]+/g;
+const URL_PATTERN = /https?:\/\/[^\s<>"')\]\u0080-\uFFFF]+/g;
 
 const containsTrackerKeyViewUrl = (
   body: string,

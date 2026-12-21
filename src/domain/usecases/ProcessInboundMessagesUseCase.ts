@@ -222,10 +222,14 @@ export class ProcessInboundMessagesUseCase {
             message,
             input.project,
           );
-          sentRecordTasksByMessageKey.set(messageKey, sentRecordTasks);
+          const eligibleSentRecordTasks = eligibleCandidatesOf(
+            trackerKeyOf(message),
+            sentRecordTasks,
+          );
+          sentRecordTasksByMessageKey.set(messageKey, eligibleSentRecordTasks);
           const retrySentRecordResult = await this.postSentRecordComments(
             message,
-            sentRecordTasks,
+            eligibleSentRecordTasks,
             new Set(),
           );
           outcomes.push(...retrySentRecordResult.outcomes);
