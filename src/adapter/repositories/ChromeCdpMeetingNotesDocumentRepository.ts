@@ -31,6 +31,12 @@ export class ChromeCdpMeetingNotesDocumentRepository {
     private readonly connectOverCdp: (
       endpointUrl: string,
     ) => Promise<ChromeCdpBrowserLike>,
+    private readonly endpointUrlOfBrowserProfile: (reader: {
+      browserProfileName: string;
+      browserPortCommand: string[];
+    }) => Promise<string> = async () => {
+      throw new Error('no browser profile resolver is configured');
+    },
   ) {}
 
   async readDocumentText(input: {
@@ -41,7 +47,11 @@ export class ChromeCdpMeetingNotesDocumentRepository {
     >;
   }): Promise<string> {
     const fileId = fileIdOf(input.documentUrl);
-    const browser = await this.connectOverCdp(input.reader.cdpEndpointUrl);
+    const endpointUrl =
+      'cdpEndpointUrl' in input.reader
+        ? input.reader.cdpEndpointUrl
+        : await this.endpointUrlOfBrowserProfile(input.reader);
+    const browser = await this.connectOverCdp(endpointUrl);
     const context = browser.contexts()[0];
     if (context === undefined)
       throw new Error('no browser context is available');

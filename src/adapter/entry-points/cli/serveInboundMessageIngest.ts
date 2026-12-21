@@ -58,6 +58,7 @@ import type { InboundThreadAnswerRepository } from '../../../domain/usecases/ada
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
 import { ChromeCdpMeetingNotesDocumentRepository } from '../../repositories/ChromeCdpMeetingNotesDocumentRepository';
+import { cdpEndpointUrlOfBrowserProfile } from '../../repositories/browserProfileCdpEndpoint';
 import { DispatchingMeetingNotesDocumentRepository } from '../../repositories/DispatchingMeetingNotesDocumentRepository';
 import {
   GoogleDriveMeetingNotesDocumentRepository,
@@ -349,10 +350,12 @@ export const serveInboundMessageIngest = async (
     },
     meetingNotesDocumentRepository:
       new DispatchingMeetingNotesDocumentRepository(
-        new ChromeCdpMeetingNotesDocumentRepository((endpointUrl) =>
-          import('playwright').then(({ chromium }) =>
-            chromium.connectOverCDP(endpointUrl),
-          ),
+        new ChromeCdpMeetingNotesDocumentRepository(
+          (endpointUrl) =>
+            import('playwright').then(({ chromium }) =>
+              chromium.connectOverCDP(endpointUrl),
+            ),
+          cdpEndpointUrlOfBrowserProfile,
         ),
         new GoogleDriveMeetingNotesDocumentRepository(
           googleDriveDocumentTextExporter,

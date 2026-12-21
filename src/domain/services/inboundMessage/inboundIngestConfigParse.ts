@@ -72,6 +72,22 @@ const newTaskLabelRulesOf = (
   });
 };
 
+const nonEmptyStringArrayOf = (value: unknown, path: string): string[] => {
+  const strings = isUnknownArray(value)
+    ? value.filter(
+        (item): item is string =>
+          typeof item === 'string' && item.trim() !== '',
+      )
+    : [];
+  if (
+    !isUnknownArray(value) ||
+    strings.length === 0 ||
+    strings.length !== value.length
+  )
+    throw new Error(`${path} must be a non-empty array of non-empty strings`);
+  return strings;
+};
+
 const meetingNotesDocumentReaderOf = (
   record: Record<string, unknown>,
   path: string,
@@ -80,15 +96,32 @@ const meetingNotesDocumentReaderOf = (
   if (value === undefined) return undefined;
   if (!isRecord(value))
     throw new Error(`${path}.meetingNotesDocumentReader must be an object`);
-  if (value.kind === 'browserSession')
+  if (value.kind === 'browserSession') {
+    const readerPath = `${path}.meetingNotesDocumentReader`;
+    const hasEndpoint = value.cdpEndpointUrl !== undefined;
+    const hasProfile = value.browserProfileName !== undefined;
+    if (hasEndpoint === hasProfile)
+      throw new Error(
+        `${readerPath} must set exactly one of cdpEndpointUrl or browserProfileName`,
+      );
+    if (hasProfile)
+      return {
+        kind: 'browserSession',
+        browserProfileName: requiredString(
+          value,
+          'browserProfileName',
+          readerPath,
+        ),
+        browserPortCommand: nonEmptyStringArrayOf(
+          value.browserPortCommand,
+          `${readerPath}.browserPortCommand`,
+        ),
+      };
     return {
       kind: 'browserSession',
-      cdpEndpointUrl: requiredString(
-        value,
-        'cdpEndpointUrl',
-        `${path}.meetingNotesDocumentReader`,
-      ),
+      cdpEndpointUrl: requiredString(value, 'cdpEndpointUrl', readerPath),
     };
+  }
   if (value.kind === 'googleDrive')
     return {
       kind: 'googleDrive',

@@ -122,6 +122,13 @@ describe('parseInboundIngestConfig', () => {
     },
     {
       reader: {
+        kind: 'browserSession',
+        browserProfileName: 'example-profile',
+        browserPortCommand: ['port-tool', '--profile-name'],
+      },
+    },
+    {
+      reader: {
         kind: 'googleDrive',
         serviceAccountKeyFilePath: '/credentials/drive-reader.json',
         mailboxAddress: 'mailbox@example.com',
@@ -138,6 +145,23 @@ describe('parseInboundIngestConfig', () => {
 
   it.each([
     { name: 'unknown kind', reader: { kind: 'command' } },
+    {
+      name: 'both endpoint and profile',
+      reader: {
+        kind: 'browserSession',
+        cdpEndpointUrl: 'http://127.0.0.1:9222',
+        browserProfileName: 'example-profile',
+        browserPortCommand: ['port-tool', '--profile-name'],
+      },
+    },
+    {
+      name: 'profile without a port command',
+      reader: { kind: 'browserSession', browserProfileName: 'example-profile' },
+    },
+    {
+      name: 'neither endpoint nor profile',
+      reader: { kind: 'browserSession' },
+    },
     {
       name: 'empty browser endpoint',
       reader: { kind: 'browserSession', cdpEndpointUrl: '  ' },

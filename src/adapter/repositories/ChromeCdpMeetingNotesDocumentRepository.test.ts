@@ -63,6 +63,43 @@ describe('ChromeCdpMeetingNotesDocumentRepository', () => {
     expect(connectOverCdp).toHaveBeenCalledWith(reader.cdpEndpointUrl);
   });
 
+  it('resolves the endpoint from the browser profile on every read', async () => {
+    const profileReader = {
+      kind: 'browserSession' as const,
+      browserProfileName: 'example-profile',
+      browserPortCommand: ['port-tool', '--profile-name'],
+    };
+    const resolveProfile = jest
+      .fn<
+        Promise<string>,
+        [{ browserProfileName: string; browserPortCommand: string[] }]
+      >()
+      .mockResolvedValueOnce('http://127.0.0.1:9347')
+      .mockResolvedValueOnce('http://127.0.0.1:9512');
+    const connectOverCdp = jest.fn(async (endpointUrl: string) => {
+      expect(['http://127.0.0.1:9347', 'http://127.0.0.1:9512']).toContain(
+        endpointUrl,
+      );
+      return browserWithResponse({
+        status: 200,
+        url: exportUrl,
+        headers: { 'content-type': 'text/plain' },
+        text: 'meeting text',
+      });
+    });
+    const repository = new ChromeCdpMeetingNotesDocumentRepository(
+      connectOverCdp,
+      (reader) => resolveProfile(reader),
+    );
+
+    await repository.readDocumentText({ documentUrl, reader: profileReader });
+    await repository.readDocumentText({ documentUrl, reader: profileReader });
+
+    expect(resolveProfile).toHaveBeenNthCalledWith(1, profileReader);
+    expect(resolveProfile).toHaveBeenNthCalledWith(2, profileReader);
+    expect(connectOverCdp).toHaveBeenNthCalledWith(2, 'http://127.0.0.1:9512');
+  });
+
   const noContextBrowser: ChromeCdpBrowserLike = { contexts: () => [] };
 
   it.each([

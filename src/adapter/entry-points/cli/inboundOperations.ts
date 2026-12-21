@@ -76,6 +76,7 @@ import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
 import { googleServiceAccountClient } from './googleServiceAccountClient';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import { ChromeCdpMeetingNotesDocumentRepository } from '../../repositories/ChromeCdpMeetingNotesDocumentRepository';
+import { cdpEndpointUrlOfBrowserProfile } from '../../repositories/browserProfileCdpEndpoint';
 import { DispatchingMeetingNotesDocumentRepository } from '../../repositories/DispatchingMeetingNotesDocumentRepository';
 import {
   GoogleDriveMeetingNotesDocumentRepository,
@@ -612,10 +613,12 @@ export const runIngestSlackInboundMessages = async (
       : { ownerReplyTask: { bodyNote: config.ownerReplyTaskBodyNote } }),
     meetingNotesDocumentRepository:
       new DispatchingMeetingNotesDocumentRepository(
-        new ChromeCdpMeetingNotesDocumentRepository((endpointUrl) =>
-          import('playwright').then(({ chromium }) =>
-            chromium.connectOverCDP(endpointUrl),
-          ),
+        new ChromeCdpMeetingNotesDocumentRepository(
+          (endpointUrl) =>
+            import('playwright').then(({ chromium }) =>
+              chromium.connectOverCDP(endpointUrl),
+            ),
+          cdpEndpointUrlOfBrowserProfile,
         ),
         new GoogleDriveMeetingNotesDocumentRepository(
           googleDriveDocumentTextExporter,

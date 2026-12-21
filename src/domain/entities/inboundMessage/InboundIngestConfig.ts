@@ -6,6 +6,11 @@ export type InboundNewTaskLabelRule = {
 export type InboundMeetingNotesDocumentReader =
   | { kind: 'browserSession'; cdpEndpointUrl: string }
   | {
+      kind: 'browserSession';
+      browserProfileName: string;
+      browserPortCommand: string[];
+    }
+  | {
       kind: 'googleDrive';
       serviceAccountKeyFilePath: string;
       mailboxAddress: string;
