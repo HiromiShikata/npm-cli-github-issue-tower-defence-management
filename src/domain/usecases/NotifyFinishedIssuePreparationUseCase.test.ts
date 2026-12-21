@@ -9704,6 +9704,71 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       },
     );
 
+    it.each([2, 3])(
+      'never escalates a refused start to Failed Preparation at threshold %s',
+      async (thresholdForAutoReject) => {
+        const issue = createMockIssue({
+          url: 'https://github.com/user/repo/issues/1',
+          status: 'Preparation',
+        });
+        const refusedStartHistory = Array.from({ length: 5 }, (_, index) =>
+          createMockComment({
+            content:
+              'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+            createdAt: new Date(Date.now() - (index + 1) * 60 * 1000),
+          }),
+        );
+        mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+        mockIssueRepository.get.mockResolvedValue(issue);
+        mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+          refusedStartHistory,
+        );
+
+        await useCase.run({
+          projectUrl: 'https://github.com/users/user/projects/1',
+          issueUrl: 'https://github.com/user/repo/issues/1',
+          thresholdForAutoReject,
+          workflowBlockerResolvedWebhookUrl: null,
+          allowedIssueAuthors: ['test-user'],
+          noWorkerAdmitted: true,
+        });
+
+        expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+          mockProject,
+          expect.anything(),
+          'failed-preparation-id',
+        );
+        expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+      },
+    );
+
+    it('logs that the dispatch returned to Awaiting Workspace because no worker was admitted', async () => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Preparation',
+      });
+      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        noWorkerAdmitted: true,
+      });
+
+      expect(logSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'no worker was admitted; returned to Awaiting Workspace without counting a missing report: https://github.com/user/repo/issues/1',
+        ),
+      );
+      logSpy.mockRestore();
+    });
+
     it('returns the issue to Awaiting Workspace without counting or commenting when noWorkerAdmitted is true', async () => {
       const issue = createMockIssue({
         url: 'https://github.com/user/repo/issues/1',
