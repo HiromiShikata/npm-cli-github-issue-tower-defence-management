@@ -549,6 +549,20 @@ export class NotifyFinishedIssuePreparationUseCase {
     const hasNoReportRejection = rejections.some(
       (r) => r.type === 'NO_REPORT_FROM_AGENT_BOT',
     );
+    if (hasNoReportRejection && params.noWorkerAdmitted === true) {
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      console.log(
+        `notifyFinishedIssuePreparation: no worker was admitted; returned to Awaiting Workspace without counting a missing report: ${params.issueUrl}`,
+      );
+      await this.issueRepository.update(issue, project);
+      await this.issueRepository.updateStatus(
+        project,
+        issue,
+        awaitingWorkspaceStatusOption.id,
+      );
+      await this.patchConsoleTab(issue);
+      return;
+    }
     if (
       workflowError === null &&
       params.noWorkerAdmitted !== true &&
