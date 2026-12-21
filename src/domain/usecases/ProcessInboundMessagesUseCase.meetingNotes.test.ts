@@ -79,6 +79,7 @@ type Fakes = {
     Promise<void>,
     [string, { status: string | null; clearNextAction: boolean }]
   >;
+  threadMatches: CandidateTask[];
   processed: Set<string>;
 };
 
@@ -87,6 +88,7 @@ const fakesWith = (
   readerResult: string | Error = 'Meeting document text',
   workflowStates: Record<string, WorkflowState> = {},
   keywordResults: CandidateTask[] = [],
+  threadMatches: CandidateTask[] = [],
 ): Fakes => {
   const processed = new Set<string>();
   let triageCall = 0;
@@ -119,6 +121,7 @@ const fakesWith = (
         _change: { status: string | null; clearNextAction: boolean },
       ) => undefined,
     ),
+    threadMatches,
     processed,
   };
 };
@@ -131,7 +134,9 @@ const run = async (
   const taskRepository: TaskRepositoryWithWorkflowState = {
     searchOpenTasksMentioning: fakes.search,
     findOpenTaskCandidatesByKeywords: fakes.keywordSearch,
-    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(
+      async () => fakes.threadMatches,
+    ),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
@@ -662,5 +667,117 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     );
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(fakes.processed).not.toContain('gmail:message-1');
+  });
+
+  it('posts the copy comment to the action destination when the first recorded item is on another task', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'Second task action',
+            title: 'Second task title',
+            story: 'Second task story',
+            sentence: 'Second task sentence',
+            sourceExcerpt: 'Second task excerpt',
+            searchKeywords: ['second task'],
+            relatedIssueUrl: secondUrl,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [secondUrl]: {
+          status: 'Icebox',
+          nextActionDate: null,
+          nextActionHour: null,
+        },
+      },
+    );
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    const firstTaskComments = fakes.comment.mock.calls.filter(
+      ([issueUrl]) => issueUrl === firstUrl,
+    );
+    const secondTaskComments = fakes.comment.mock.calls.filter(
+      ([issueUrl]) => issueUrl === secondUrl,
+    );
+    expect(firstTaskComments).toHaveLength(1);
+    expect(firstTaskComments[0][1]).toContain('Subject: Notes: weekly meeting');
+    expect(secondTaskComments).toHaveLength(1);
+    expect(secondTaskComments[0][1]).toContain(
+      'Meeting notes: Notes: weekly meeting',
+    );
+  });
+
+  it('posts one copy comment when every analyzed item remains a candidate', async () => {
+    const fakes = fakesWith([
+      actionTriage(firstUrl),
+      analysisWith([
+        {
+          text: 'Candidate action',
+          title: 'Candidate title',
+          story: 'Candidate story',
+          sentence: 'Candidate sentence',
+          sourceExcerpt: 'Candidate excerpt',
+          searchKeywords: ['candidate action'],
+          relatedIssueUrl: null,
+        },
+      ]),
+    ]);
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    const firstTaskComments = fakes.comment.mock.calls.filter(
+      ([issueUrl]) => issueUrl === firstUrl,
+    );
+    expect(firstTaskComments).toHaveLength(1);
+    expect(firstTaskComments[0][1]).toContain('Subject: Notes: weekly meeting');
+    expect(firstTaskComments[0][1]).not.toContain('Meeting notes:');
+  });
+
+  it('posts one copy comment when the analysis yields no items', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl), analysisWith([])]);
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    const firstTaskComments = fakes.comment.mock.calls.filter(
+      ([issueUrl]) => issueUrl === firstUrl,
+    );
+    expect(firstTaskComments).toHaveLength(1);
+    expect(firstTaskComments[0][1]).toContain('Subject: Notes: weekly meeting');
+  });
+
+  it('posts one copy comment to the thread-matched task when no item is recorded', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'Candidate action',
+            title: 'Candidate title',
+            story: 'Candidate story',
+            sentence: 'Candidate sentence',
+            sourceExcerpt: 'Candidate excerpt',
+            searchKeywords: ['candidate action'],
+            relatedIssueUrl: null,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {},
+      [],
+      [firstTask],
+    );
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    const firstTaskComments = fakes.comment.mock.calls.filter(
+      ([issueUrl]) => issueUrl === firstUrl,
+    );
+    expect(firstTaskComments).toHaveLength(1);
+    expect(firstTaskComments[0][1]).toContain('Subject: Notes: weekly meeting');
+    expect(firstTaskComments[0][1]).not.toContain('Meeting notes:');
   });
 });
