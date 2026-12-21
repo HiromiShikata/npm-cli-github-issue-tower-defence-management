@@ -61,14 +61,10 @@ const hasConversationSpaceRecordLine = (
   const prefix = `Conversation id: ${conversationKey}`;
   return (
     text !== null &&
-    text
-      .split('\n')
-      .some((line) => {
-        const trimmedLine = line.trim();
-        return (
-          trimmedLine === prefix || trimmedLine.startsWith(`${prefix}/`)
-        );
-      })
+    text.split('\n').some((line) => {
+      const trimmedLine = line.trim();
+      return trimmedLine === prefix || trimmedLine.startsWith(`${prefix}/`);
+    })
   );
 };
 

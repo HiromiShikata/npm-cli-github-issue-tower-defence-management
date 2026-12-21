@@ -482,12 +482,7 @@ export class ProcessInboundMessagesUseCase {
       if (taskRepository.taskRecordsConversation === undefined) return [];
       const matchingTasks: CandidateTask[] = [];
       for (const task of tasks)
-        if (
-          await taskRepository.taskRecordsConversation(
-            task,
-            conversationKey,
-          )
-        )
+        if (await taskRepository.taskRecordsConversation(task, conversationKey))
           matchingTasks.push(task);
       return matchingTasks;
     };
