@@ -576,6 +576,8 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
       .mockReset()
       .mockReturnValueOnce('2026-12-09T00:00:00.000Z')
       .mockReturnValueOnce('2026-12-21T06:40:00.000Z')
+      .mockReturnValueOnce('2026-12-21T06:40:00.000Z')
+      .mockReturnValueOnce('2026-12-21T06:40:00.000Z')
       .mockReturnValue('2026-12-21T07:00:00.000Z');
     const useCase = new ServeInboundMessagesUseCase(deps);
 
@@ -584,7 +586,10 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     ]);
 
     expect(processMessages.execute).not.toHaveBeenCalled();
-    expect(state.state.gmailHistoryId).toBe('h-baseline');
+    expect(state.state.gmailHistoryId).toBe('h-baseline-next');
+    expect(gmailHistoryCursorObtainedAtIsoOf(state.state)).toBe(
+      '2026-12-21T06:40:00.000Z',
+    );
   });
 
   it('keeps the cursor obtained time when the cursor does not advance', async () => {
