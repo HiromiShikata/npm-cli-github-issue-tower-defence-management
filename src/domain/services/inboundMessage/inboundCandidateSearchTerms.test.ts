@@ -105,16 +105,8 @@ describe('candidateSearchTermsOf', () => {
 
 describe('trackerKeyOf', () => {
   it.each([
-    [
-      'a first tracker key',
-      '[PROJECTA-374] sample subject',
-      'PROJECTA-374',
-    ],
-    [
-      'a second tracker key',
-      '[PROJECTB-44] sample subject',
-      'PROJECTB-44',
-    ],
+    ['a first tracker key', '[PROJECTA-374] sample subject', 'PROJECTA-374'],
+    ['a second tracker key', '[PROJECTB-44] sample subject', 'PROJECTB-44'],
     [
       'a reply prefix before the key',
       'Re: [PROJECTA-367] sample subject',
