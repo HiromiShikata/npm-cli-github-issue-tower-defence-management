@@ -55,7 +55,7 @@ const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
-type IssueBodyEdit = { createdAtIso: string; diff: string };
+type IssueBodyEdit = { createdAtIso: string; diff: string | null };
 type IssueBodyEditsPage = {
   totalCount: number;
   hasNextPage: boolean;
@@ -66,7 +66,8 @@ type IssueBodyEditsPage = {
 const issueBodyEditOfNode = (node: unknown): IssueBodyEdit | null => {
   if (typeof node !== 'object' || node === null) return null;
   if (!('createdAt' in node) || typeof node.createdAt !== 'string') return null;
-  if (!('diff' in node) || typeof node.diff !== 'string') return null;
+  if (!('diff' in node) || (typeof node.diff !== 'string' && node.diff !== null))
+    return null;
   return { createdAtIso: node.createdAt, diff: node.diff };
 };
 
@@ -92,6 +93,8 @@ const issueBodyEditsPageOfResponse = (
   )
     return null;
   const issue = repository.issue;
+  if (issue === null)
+    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
   if (
     typeof issue !== 'object' ||
     issue === null ||
@@ -133,6 +136,54 @@ const issueBodyEditsPageOfResponse = (
     endCursor: edits.pageInfo.endCursor,
     nodes,
   };
+};
+
+const issueBodyEditsResponseShapeOf = (stdout: string): string => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return 'response is not valid JSON';
+  }
+  if (typeof parsed !== 'object' || parsed === null) return 'response is not an object';
+  if (!('data' in parsed)) return 'data is missing';
+  if (typeof parsed.data !== 'object' || parsed.data === null)
+    return 'data is not an object';
+  if (!('repository' in parsed.data)) return 'repository is missing';
+  if (typeof parsed.data.repository !== 'object' || parsed.data.repository === null)
+    return 'repository is not an object';
+  if (!('issue' in parsed.data.repository)) return 'issue is missing';
+  if (parsed.data.repository.issue === null) return 'issue is null';
+  if (
+    typeof parsed.data.repository.issue !== 'object' ||
+    parsed.data.repository.issue === null
+  )
+    return 'issue is not an object';
+  if (!('userContentEdits' in parsed.data.repository.issue))
+    return 'userContentEdits is missing';
+  if (
+    typeof parsed.data.repository.issue.userContentEdits !== 'object' ||
+    parsed.data.repository.issue.userContentEdits === null
+  )
+    return 'userContentEdits is not an object';
+  if (!('totalCount' in parsed.data.repository.issue.userContentEdits))
+    return 'totalCount is missing';
+  if (typeof parsed.data.repository.issue.userContentEdits.totalCount !== 'number')
+    return 'totalCount is not a number';
+  if (parsed.data.repository.issue.userContentEdits.totalCount === 0)
+    return 'userContentEdits page is absent';
+  if (!('pageInfo' in parsed.data.repository.issue.userContentEdits))
+    return 'pageInfo is missing';
+  if (
+    typeof parsed.data.repository.issue.userContentEdits.pageInfo !== 'object' ||
+    parsed.data.repository.issue.userContentEdits.pageInfo === null
+  )
+    return 'pageInfo is not an object';
+  if (!('nodes' in parsed.data.repository.issue.userContentEdits))
+    return 'nodes is missing';
+  if (!Array.isArray(parsed.data.repository.issue.userContentEdits.nodes))
+    return 'nodes is not an array';
+  return 'an edit node has an unrecognised shape';
 };
 
 const failureMessageOf = (
@@ -216,7 +267,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
-    const creationTimeBodiesByUrl = new Map<string, string>();
+    const creationTimeBodiesByUrl = new Map<string, string | null>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -243,7 +294,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             creationTimeBodiesByUrl,
           );
           for (const { sentMessageId } of batch)
-            if (mentionsSentMessageId(creationTimeBody, sentMessageId))
+            if (
+              creationTimeBody !== null &&
+              mentionsSentMessageId(creationTimeBody, sentMessageId)
+            )
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
@@ -276,13 +330,23 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async creationTimeBodyOf(
     htmlUrl: string,
     currentBody: string,
-    cache: Map<string, string>,
-  ): Promise<string> {
-    const cached = cache.get(htmlUrl);
-    if (cached !== undefined) return cached;
-    const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
+    cache: Map<string, string | null>,
+  ): Promise<string | null> {
+    if (cache.has(htmlUrl)) return cache.get(htmlUrl) ?? null;
+    let repository: string;
+    let number: string;
+    try {
+      ({ repository, number } = issueRepositoryAndNumberOf(htmlUrl));
+    } catch (error) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)} (issue: ${htmlUrl})`,
+        { cause: error },
+      );
+    }
     const [owner, repo] = repository.split('/');
-    let oldest: IssueBodyEdit | null = null;
+    let oldestCreatedAtIso: string | null = null;
+    let oldestDiff: string | null = null;
+    let oldestHasNullDiff = false;
     let firstPageTotalCount: number | null = null;
     let cursor: string | null = null;
     for (let page = 1; ; page += 1) {
@@ -305,24 +369,40 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         `cursor=${cursor ?? 'null'}`,
       ]);
       if (result.exitCode !== 0)
-        throw new Error(failureMessageOf('gh issue body edit lookup', result));
+        throw new Error(
+          `${failureMessageOf('gh issue body edit lookup', result)} (issue: ${htmlUrl})`,
+        );
       const editsPage = issueBodyEditsPageOfResponse(result.stdout);
       if (editsPage === null)
         throw new Error(
-          'gh issue body edit lookup returned no userContentEdits page',
+          `gh issue body edit lookup returned no userContentEdits page: ${issueBodyEditsResponseShapeOf(result.stdout)} (issue: ${htmlUrl})`,
         );
       firstPageTotalCount ??= editsPage.totalCount;
-      for (const edit of editsPage.nodes)
-        if (oldest === null || edit.createdAtIso < oldest.createdAtIso)
-          oldest = edit;
+      for (const edit of editsPage.nodes) {
+        if (
+          oldestCreatedAtIso === null ||
+          edit.createdAtIso < oldestCreatedAtIso
+        ) {
+          oldestCreatedAtIso = edit.createdAtIso;
+          oldestDiff = edit.diff;
+          oldestHasNullDiff = edit.diff === null;
+        } else if (edit.createdAtIso === oldestCreatedAtIso && edit.diff === null) {
+          oldestHasNullDiff = true;
+        }
+      }
       if (!editsPage.hasNextPage || editsPage.endCursor === null) break;
       cursor = editsPage.endCursor;
     }
-    if (oldest === null && firstPageTotalCount !== 0)
+    if (oldestCreatedAtIso === null && firstPageTotalCount !== 0)
       throw new Error(
         `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
       );
-    const creationTimeBody = oldest === null ? currentBody : oldest.diff;
+    const creationTimeBody =
+      oldestCreatedAtIso === null
+        ? currentBody
+        : oldestHasNullDiff
+          ? null
+          : oldestDiff;
     cache.set(htmlUrl, creationTimeBody);
     return creationTimeBody;
   }
