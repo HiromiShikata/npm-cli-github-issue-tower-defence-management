@@ -4,6 +4,8 @@ import type {
   InboundMessage,
   InboundTriageJudgement,
 } from '../../entities/inboundMessage/InboundMessage';
+import { trackerKeyOf } from './inboundCandidateSearchTerms';
+import { eligibleCandidatesOf } from './inboundCandidateTaskMatch';
 
 export const INBOUND_BODY_EXCERPT_MAX_CHARACTERS = 2000;
 
@@ -163,7 +165,11 @@ export const parseInboundTriageOutput = (
   const candidateUrlsByMessageId = new Map<string, Set<string>>(
     items.map((item) => [
       item.message.messageId,
-      new Set(item.candidates.map((task) => task.issueUrl)),
+      new Set(
+        eligibleCandidatesOf(trackerKeyOf(item.message), item.candidates).map(
+          (task) => task.issueUrl,
+        ),
+      ),
     ]),
   );
   const unjudged = new Set(items.map((item) => item.message.messageId));

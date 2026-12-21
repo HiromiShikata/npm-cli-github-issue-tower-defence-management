@@ -6,6 +6,9 @@ export type InboundCandidateSearchTerms = {
   extraTerm: string | null;
 };
 
+export const trackerKeyOf = (message: InboundMessage): string | null =>
+  message.subject.match(/\[([A-Z][A-Z0-9_]*-[0-9]+)\]/)?.[1] ?? null;
+
 const firstPhoneNumberOf = (message: InboundMessage): string | null => {
   const candidates = message.subject.match(
     /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g,

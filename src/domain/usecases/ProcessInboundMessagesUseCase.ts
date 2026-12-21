@@ -5,6 +5,7 @@ import type {
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import {
+  eligibleCandidatesOf,
   findSingleThreadMatchedTask,
   mergeCandidateTasks,
 } from '../services/inboundMessage/inboundCandidateTaskMatch';
@@ -31,7 +32,10 @@ import {
   type InboundTriageBatchItem,
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
-import { candidateSearchTermsOf } from '../services/inboundMessage/inboundCandidateSearchTerms';
+import {
+  candidateSearchTermsOf,
+  trackerKeyOf,
+} from '../services/inboundMessage/inboundCandidateSearchTerms';
 import {
   inboundDigestIssueBody,
   inboundDigestIssueTitleOf,
@@ -417,12 +421,16 @@ export class ProcessInboundMessagesUseCase {
     sentRecordTasks: CandidateTask[];
   }> {
     const terms = candidateSearchTermsOf(message);
+    const trackerKey = trackerKeyOf(message);
     const threadMatched =
       terms.conversationId === null
         ? []
-        : await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
-            project.taskRepository,
-            terms.conversationId,
+        : eligibleCandidatesOf(
+            trackerKey,
+            await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+              project.taskRepository,
+              terms.conversationId,
+            ),
           );
     const sentRecordTasks = await this.sentRecordTasksOf(message, project);
     const match = findSingleThreadMatchedTask(message, threadMatched);
@@ -432,6 +440,13 @@ export class ProcessInboundMessagesUseCase {
         singleThreadMatchUrl: match.task.issueUrl,
         sentRecordTasks,
       };
+    const trackerKeyMatches =
+      trackerKey === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            trackerKey,
+          );
     const senderAddressMatches =
       terms.senderAddress === null
         ? []
@@ -449,8 +464,9 @@ export class ProcessInboundMessagesUseCase {
     const candidates = mergeCandidateTasks(threadMatched, sentRecordTasks);
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const searchGroups: readonly (readonly CandidateTask[])[] = [
-      senderAddressMatches,
-      extraTermMatches,
+      eligibleCandidatesOf(trackerKey, trackerKeyMatches),
+      eligibleCandidatesOf(trackerKey, senderAddressMatches),
+      eligibleCandidatesOf(trackerKey, extraTermMatches),
     ];
     const groupIndexes = searchGroups.map(() => 0);
     while (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {

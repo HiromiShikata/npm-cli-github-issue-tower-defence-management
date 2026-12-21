@@ -18,6 +18,7 @@ export type InboundMessage = {
 export type CandidateTask = {
   issueUrl: string;
   title: string;
+  body?: string;
   summary?: string;
 };
 
