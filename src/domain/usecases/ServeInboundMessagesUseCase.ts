@@ -558,10 +558,9 @@ export class ServeInboundMessagesUseCase {
       let unitOk = true;
       for (const o of result.outcomes) {
         const attemptKey = o.messageKey;
-        if (
-          o.outcome !== 'calendarReplyCommentUnrecorded' &&
-          o.outcome !== 'calendarInvitationCheckUnavailable'
-        )
+        // Only a reply waiting for its task keeps Gmail reported as healthy; an
+        // invitation whose check cannot run is never handled, so it must not.
+        if (o.outcome !== 'calendarReplyCommentUnrecorded')
           onlyRetryableCalendarOutcomes = false;
         if (o.outcome === 'rateLimited') {
           all = false;

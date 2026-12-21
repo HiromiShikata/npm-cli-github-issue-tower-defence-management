@@ -3969,6 +3969,31 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(acked).toEqual([]);
   });
 
+  it('reports Gmail stalled while an invitation whose check cannot run stays unhandled', async () => {
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'calendarInvitationCheckUnavailable',
+          },
+        ],
+        triageUsages: [],
+      }),
+    };
+    const { deps, state } = dependencies({ processMessages });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:15:01Z');
+    state.state.chatLastSuccessAtIso = '2026-12-13T00:15:01Z';
+    await useCase.checkStalls();
+
+    expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalled();
+  });
+
   it('does not report Gmail stalled after an unrecorded calendar reply', async () => {
     const processMessages = {
       execute: async (

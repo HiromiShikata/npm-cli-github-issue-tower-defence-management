@@ -132,6 +132,21 @@ export type ProcessInboundMessagesDependencies = {
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
 };
 
+const commentOnTaskOnce = async (
+  taskRepository: InboundTaskRepository,
+  issueUrl: string,
+  body: string,
+): Promise<void> => {
+  // A comment that already exists on the task is not posted again, so a retry
+  // after a failed processed-state write does not duplicate it.
+  if (
+    taskRepository.taskHasComment !== undefined &&
+    (await taskRepository.taskHasComment(issueUrl, body))
+  )
+    return;
+  await taskRepository.commentOnTask(issueUrl, body);
+};
+
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -393,7 +408,8 @@ export class ProcessInboundMessagesUseCase {
             });
             continue;
           }
-          await this.dependencies.taskRepository.commentOnTask(
+          await commentOnTaskOnce(
+            this.dependencies.taskRepository,
             openTask.issueUrl,
             responderComment,
           );
@@ -458,7 +474,8 @@ export class ProcessInboundMessagesUseCase {
             );
           const openTask = openTasks[0];
           if (openTask !== undefined) {
-            await this.dependencies.taskRepository.commentOnTask(
+            await commentOnTaskOnce(
+              this.dependencies.taskRepository,
               openTask.issueUrl,
               conflictBody,
             );
@@ -484,6 +501,8 @@ export class ProcessInboundMessagesUseCase {
               project: input.project,
             }),
           });
+          // The task now exists, so a failure below must not release its reservation.
+          taskReserved = false;
           await state.markProcessed([messageKey]);
           outcomes.push({
             messageKey,

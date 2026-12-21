@@ -70,6 +70,7 @@ type Fakes = {
   processed: Set<string>;
   markProcessed: jest.Mock;
   ownerCalendarRepository?: jest.Mock;
+  taskHasComment?: jest.Mock;
 };
 
 const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
@@ -108,6 +109,9 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
+    ...(fakes.taskHasComment === undefined
+      ? {}
+      : { taskHasComment: fakes.taskHasComment }),
   };
   const processedStateRepository: InboundProcessedStateRepository = {
     isProcessed: async (key) => fakes.processed.has(key),
@@ -2808,6 +2812,145 @@ describe('ProcessInboundMessagesUseCase', () => {
       {
         messageKey: 'gmail:invitation-1',
         outcome: 'calendarInvitationNoConflict',
+      },
+    ]);
+  });
+
+  it('creates a conflict task for a Japanese-subject invitation that overlaps an owner event', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Team review',
+          startIso: '2026-12-17T02:05:00Z',
+          endIso: '2026-12-17T02:20:00Z',
+        },
+      ]),
+    });
+    const result = await run(fakes, [
+      message('invitation-japanese', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '招待: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)',
+      }),
+    ]);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Calendar conflict: 定例' }),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-japanese',
+        outcome: 'calendarInvitationConflictTaskCreated',
+      },
+    ]);
+  });
+
+  it('leaves a recurring Japanese-subject invitation unprocessed because its time cannot be checked', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => []),
+    });
+    const result = await run(fakes, [
+      message('invitation-japanese-weekly', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '招待 - 更新: 定例 - 毎週 11:00～11:30 金曜日 (JST) (someone)',
+      }),
+    ]);
+    expect([...fakes.processed]).toEqual([]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-japanese-weekly',
+        outcome: 'calendarInvitationCheckUnavailable',
+      },
+    ]);
+  });
+
+  it('does not create a second conflict task when the processed-state write fails after the task is created', async () => {
+    const events = jest.fn(async () => [
+      {
+        title: 'Team review',
+        startIso: '2026-12-17T02:05:00Z',
+        endIso: '2026-12-17T02:20:00Z',
+      },
+    ]);
+    const failingFakes = fakesWith({
+      ownerCalendarRepository: events,
+      markProcessed: jest.fn(async () => {
+        throw new Error('state write failed');
+      }),
+    });
+    const release = jest.fn();
+    const invitation = message('invitation-state-write', {
+      senderAddress: 'notifier@calendar.google.com',
+      subject:
+        'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+    });
+    const firstRun = await useCaseWith(failingFakes).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [invitation],
+      reserveNewTask: () => true,
+      releaseNewTaskReservation: release,
+    });
+    expect(failingFakes.createTask).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    expect(firstRun.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-state-write',
+        outcome: 'failed',
+        reason: 'state write failed',
+      },
+    ]);
+
+    // The retry finds the task that was created and comments on it instead.
+    const retryFakes = fakesWith({
+      ownerCalendarRepository: events,
+      search: jest.fn(async () => [
+        {
+          issueUrl: 'https://github.com/o/r/issues/9',
+          title: 'Calendar conflict: Weekly sync',
+        },
+      ]),
+    });
+    const retryRun = await run(retryFakes, [invitation]);
+    expect(retryFakes.createTask).not.toHaveBeenCalled();
+    expect(retryFakes.comment).toHaveBeenCalledTimes(1);
+    expect(retryRun.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-state-write',
+        outcome: 'calendarInvitationConflictRecorded',
+        issueUrl: 'https://github.com/o/r/issues/9',
+      },
+    ]);
+  });
+
+  it('does not post a responder comment again when the open task already holds it', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+      taskHasComment: jest.fn(async () => true),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-already-recorded', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+        body: 'Example Guest has accepted this invitation.\nInvitation from Google Calendar\nPlease share the agenda.',
+      }),
+    ]);
+    expect(fakes.taskHasComment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      'Please share the agenda.',
+    );
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-already-recorded',
+    ]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-already-recorded',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: taskA.issueUrl,
       },
     ]);
   });

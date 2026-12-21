@@ -30,6 +30,7 @@ export interface InboundTaskRepository {
     updatedSinceIso: string;
   }): Promise<CandidateTask | null>;
   commentOnTask(issueUrl: string, body: string): Promise<void>;
+  taskHasComment?(issueUrl: string, body: string): Promise<boolean>;
   createTask(input: {
     taskRepository: string;
     title: string;

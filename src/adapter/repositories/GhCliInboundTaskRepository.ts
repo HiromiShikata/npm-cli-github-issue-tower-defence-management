@@ -666,6 +666,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
   }
 
+  async taskHasComment(issueUrl: string, body: string): Promise<boolean> {
+    const comments = await this.issueCommentsOf(issueUrl);
+    return comments.some((comment) => comment.body.trim() === body.trim());
+  }
+
   async commentOnTask(issueUrl: string, body: string): Promise<void> {
     const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
     const result = await this.commandRunner.runCommand('gh', [

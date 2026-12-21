@@ -1654,6 +1654,27 @@ describe('GhCliInboundTaskRepository', () => {
     expect(searchRunCommand).toHaveBeenCalledTimes(1);
   });
 
+  it('reports whether the task already holds a comment with the same body', async () => {
+    const comments = JSON.stringify([
+      { body: 'Please share the agenda.', created_at: '2026-12-17T00:00:00Z' },
+    ]);
+    const { runner } = runnerReturning(comments);
+    const repository = new GhCliInboundTaskRepository(runner, assigneeLogin);
+    await expect(
+      repository.taskHasComment(
+        'https://github.com/o/r/issues/7',
+        'Please share the agenda.',
+      ),
+    ).resolves.toBe(true);
+    const { runner: otherRunner } = runnerReturning(comments);
+    await expect(
+      new GhCliInboundTaskRepository(otherRunner, assigneeLogin).taskHasComment(
+        'https://github.com/o/r/issues/7',
+        'A different comment',
+      ),
+    ).resolves.toBe(false);
+  });
+
   it('posts a comment to the issue number in the URL', async () => {
     const { runner, runCommand } = runnerReturning('{}');
     await new GhCliInboundTaskRepository(runner, assigneeLogin).commentOnTask(
