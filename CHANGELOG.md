@@ -1,3 +1,10 @@
+## [2.272.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.1...v2.272.2) (2026-12-21)
+
+### Bug Fixes
+
+* **dmarc:** accept [Preview] prefix on DMARC aggregate report subject ([#4178](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4178)) ([bdd757c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bdd757c9a1b2e3566d47cd5d257964800bf786e7))
+* **inbound-triage:** list sent-record tasks as triage candidates ([#4177](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4177)) ([e114bee](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e114beebe9abdf4b644ed5750bae0bae10d9659f))
+
 ## [2.272.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.0...v2.272.1) (2026-12-21)
 
 ### Bug Fixes
