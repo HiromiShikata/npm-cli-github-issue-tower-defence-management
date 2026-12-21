@@ -143,17 +143,14 @@ describe('inbound meeting notes service', () => {
           story: 'Recorded Story',
           sentence: 'Recorded sentence',
           sourceExcerpt: 'Recorded excerpt',
-          status: 'Awaiting Workspace',
         },
       ],
       candidates: [
         {
-          issueUrl: 'https://github.com/example-owner/example-tasks/issues/2',
           title: 'Candidate title',
           story: 'Candidate Story',
           sentence: 'Candidate sentence',
           sourceExcerpt: 'Candidate excerpt',
-          status: 'neither',
         },
       ],
     });
@@ -169,7 +166,7 @@ describe('inbound meeting notes service', () => {
       'Candidate excerpt',
       'Awaiting Workspace',
       'Next Action Date and Next Action Hour cleared',
-      'neither',
+      'Neither',
     ]) {
       expect(proposalBody).toContain(value);
     }

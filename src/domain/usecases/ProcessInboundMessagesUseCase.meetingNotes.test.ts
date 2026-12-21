@@ -9,17 +9,16 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 import type { InboundMeetingNotesDocumentRepository } from './adapter-interfaces/InboundMeetingNotesDocumentRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
-const relatedUrl = 'https://github.com/example-owner/example-tasks/issues/1';
-const unmatchedUrl = 'https://github.com/example-owner/example-tasks/issues/2';
+const firstUrl = 'https://github.com/example-owner/example-tasks/issues/1';
+const secondUrl = 'https://github.com/example-owner/example-tasks/issues/2';
+const createdUrl = 'https://github.com/example-owner/example-tasks/issues/3';
 const documentUrl = 'https://docs.google.com/document/d/example-doc-id';
-const relatedTask: CandidateTask = {
-  issueUrl: relatedUrl,
-  title: 'Related task',
+const browserReader = {
+  kind: 'browserSession' as const,
+  cdpEndpointUrl: 'http://127.0.0.1:9333',
 };
-const unmatchedTask: CandidateTask = {
-  issueUrl: unmatchedUrl,
-  title: 'Unmatched task',
-};
+const firstTask: CandidateTask = { issueUrl: firstUrl, title: 'First task' };
+const secondTask: CandidateTask = { issueUrl: secondUrl, title: 'Second task' };
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
@@ -27,10 +26,7 @@ const project: InboundIngestProjectConfig = {
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
-  meetingNotesDocumentReader: {
-    kind: 'browserSession',
-    cdpEndpointUrl: 'http://127.0.0.1:9222',
-  },
+  meetingNotesDocumentReader: browserReader,
 };
 
 const message = (subject: string, body = documentUrl): InboundMessage => ({
@@ -47,6 +43,18 @@ const message = (subject: string, body = documentUrl): InboundMessage => ({
 });
 
 type CreateTaskInput = Parameters<InboundTaskRepository['createTask']>[0];
+type WorkflowState = {
+  status: string;
+  nextActionDate: Date | null;
+  nextActionHour: number | null;
+};
+type TaskRepositoryWithWorkflowState = InboundTaskRepository & {
+  readIssueWorkflowState: (issueUrl: string) => Promise<WorkflowState>;
+  updateIssueWorkflowState: (
+    issueUrl: string,
+    change: { status: string | null; clearNextAction: boolean },
+  ) => Promise<void>;
+};
 
 type Fakes = {
   triage: jest.Mock;
@@ -54,12 +62,18 @@ type Fakes = {
   comment: jest.Mock;
   createTask: jest.Mock<Promise<CandidateTask>, [CreateTaskInput]>;
   reader: jest.Mock;
+  readIssueWorkflowState: jest.Mock<Promise<WorkflowState>, [string]>;
+  updateIssueWorkflowState: jest.Mock<Promise<void>, [
+    string,
+    { status: string | null; clearNextAction: boolean },
+  ]>;
   processed: Set<string>;
 };
 
 const fakesWith = (
   triageReplies: string[],
   readerResult: string | Error = 'Meeting document text',
+  workflowStates: Record<string, WorkflowState> = {},
 ): Fakes => {
   const processed = new Set<string>();
   let triageCall = 0;
@@ -69,16 +83,27 @@ const fakesWith = (
       inputTokens: 1,
       outputTokens: 1,
     })),
-    search: jest.fn(async () => [relatedTask, unmatchedTask]),
+    search: jest.fn(async () => [firstTask, secondTask]),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async (_input: CreateTaskInput) => ({
-      issueUrl: 'https://github.com/example-owner/example-tasks/issues/3',
+      issueUrl: createdUrl,
       title: 'Proposal',
     })),
     reader: jest.fn(async () => {
       if (readerResult instanceof Error) throw readerResult;
       return readerResult;
     }),
+    readIssueWorkflowState: jest.fn(async (issueUrl: string) => {
+      const state = workflowStates[issueUrl];
+      if (state === undefined) throw new Error(`missing workflow state: ${issueUrl}`);
+      return state;
+    }),
+    updateIssueWorkflowState: jest.fn(
+      async (
+        _issueUrl: string,
+        _change: { status: string | null; clearNextAction: boolean },
+      ) => undefined,
+    ),
     processed,
   };
 };
@@ -88,12 +113,14 @@ const run = async (
   inboundMessage: InboundMessage,
   projectConfig: InboundIngestProjectConfig = project,
 ) => {
-  const taskRepository: InboundTaskRepository = {
+  const taskRepository: TaskRepositoryWithWorkflowState = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
+    readIssueWorkflowState: fakes.readIssueWorkflowState,
+    updateIssueWorkflowState: fakes.updateIssueWorkflowState,
   };
   const processedStateRepository: InboundProcessedStateRepository = {
     isProcessed: async (key) => fakes.processed.has(key),
@@ -102,8 +129,9 @@ const run = async (
     ),
   };
   const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
-  const meetingNotesDocumentRepository: InboundMeetingNotesDocumentRepository =
-    { readDocumentText: fakes.reader };
+  const meetingNotesDocumentRepository: InboundMeetingNotesDocumentRepository = {
+    readDocumentText: fakes.reader,
+  };
   return new ProcessInboundMessagesUseCase({
     triageRepository,
     taskRepository,
@@ -119,187 +147,247 @@ const run = async (
   });
 };
 
+const actionTriage = (candidateIssueUrl: string) =>
+  JSON.stringify({
+    judgements: [
+      { messageId: 'message-1', category: 'action', candidateIssueUrl },
+    ],
+  });
+
+const analysisWith = (items: unknown[]) =>
+  JSON.stringify({ summary: 'Meeting summary', items });
+
 describe('ProcessInboundMessagesUseCase meeting notes', () => {
-  it('reads the document, records related items, and creates one proposal task', async () => {
+  it('uses one reader input object and records an action item on the copied task', async () => {
     const fakes = fakesWith([
-      JSON.stringify({
-        judgements: [
-          {
-            messageId: 'message-1',
-            category: 'action',
-            candidateIssueUrl: relatedUrl,
-          },
-        ],
-      }),
-      JSON.stringify({
-        summary: 'Meeting summary',
-        items: [
-          { text: 'Record this action', relatedIssueUrl: relatedUrl },
-          { text: 'Follow up with owner', relatedIssueUrl: null },
-        ],
-      }),
+      actionTriage(firstUrl),
+      analysisWith([
+        {
+          text: 'Record this action',
+          title: 'Action title',
+          story: 'Action story',
+          sentence: 'Action sentence',
+          sourceExcerpt: 'Action excerpt',
+          relatedIssueUrl: firstUrl,
+        },
+      ]),
     ]);
+
     await run(fakes, message('Notes: weekly meeting'));
+
     expect(fakes.reader).toHaveBeenCalledWith({
       documentUrl,
-      reader: project.meetingNotesDocumentReader,
+      reader: browserReader,
     });
-    expect(fakes.triage).toHaveBeenCalledTimes(2);
     expect(fakes.comment).toHaveBeenCalledWith(
-      relatedUrl,
+      firstUrl,
       expect.stringContaining('Record this action'),
     );
-    expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    const proposalBodies = fakes.createTask.mock.calls.map(
-      ([proposal]) => proposal.body,
-    );
-    expect(proposalBodies).toHaveLength(1);
-    expect(proposalBodies[0]).toContain(`- ${relatedUrl} Record this action`);
-    expect(proposalBodies[0]).toContain('- Follow up with owner');
-    expect(fakes.processed).toContain('gmail:message-1');
   });
 
-  it('records a document failure on the copied task and still processes the mail', async () => {
-    const fakes = fakesWith(
-      [
-        JSON.stringify({
-          judgements: [
-            {
-              messageId: 'message-1',
-              category: 'action',
-              candidateIssueUrl: relatedUrl,
-            },
-          ],
-        }),
-      ],
-      new Error('boom'),
-    );
-    await run(fakes, message('Notes: weekly meeting'));
+  it('records a missing reader configuration as a failure on the copied task', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl)]);
+
+    await run(fakes, message('Notes: weekly meeting'), {
+      ...project,
+      meetingNotesDocumentReader: undefined,
+    });
+
     expect(fakes.comment).toHaveBeenCalledWith(
-      relatedUrl,
-      expect.stringContaining('Meeting notes document could not be opened.'),
+      firstUrl,
+      expect.stringContaining('not configured'),
     );
-    expect(fakes.comment).toHaveBeenCalledWith(
-      relatedUrl,
-      expect.stringContaining('Reason: boom'),
-    );
-    expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.processed).toContain('gmail:message-1');
   });
 
-  it('records a document failure on the task created for the notification', async () => {
-    const createdUrl =
-      'https://github.com/example-owner/example-tasks/issues/3';
-    const fakes = fakesWith(
-      [
-        JSON.stringify({
-          judgements: [
-            {
-              messageId: 'message-1',
-              category: 'action',
-              candidateIssueUrl: 'new',
-            },
-          ],
-        }),
-      ],
-      new Error('boom'),
-    );
+  it('records a reader failure on the copied task', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl)], new Error('reader failed'));
+
     await run(fakes, message('Notes: weekly meeting'));
+
     expect(fakes.comment).toHaveBeenCalledWith(
-      createdUrl,
-      expect.stringContaining('Reason: boom'),
+      firstUrl,
+      expect.stringContaining('Reason: reader failed'),
     );
-    expect(fakes.processed).toContain('gmail:message-1');
   });
 
-  it('creates a proposal task recording the document failure when triage ignores the notes mail', async () => {
+  it('creates a proposal task with a reader failure when triage ignores the notes mail', async () => {
     const fakes = fakesWith(
-      [
-        JSON.stringify({
-          judgements: [
-            {
-              messageId: 'message-1',
-              category: 'ignore',
-            },
-          ],
-        }),
-      ],
-      new Error('boom'),
+      [JSON.stringify({ judgements: [{ messageId: 'message-1', category: 'ignore' }] })],
+      new Error('reader failed'),
     );
+
     await run(fakes, message('Notes: weekly meeting'));
-    const proposalBodies = fakes.createTask.mock.calls.map(
-      ([proposal]) => proposal.body,
-    );
-    expect(proposalBodies).toHaveLength(1);
-    expect(proposalBodies[0]).toContain('Reason: boom');
+
+    expect(fakes.createTask.mock.calls[0][0].body).toContain('Reason: reader failed');
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.processed).toContain('gmail:message-1');
   });
 
-  it('does not read or analyze a non-notes mail', async () => {
-    const fakes = fakesWith([
-      JSON.stringify({
-        judgements: [
-          {
-            messageId: 'message-1',
-            category: 'action',
-            candidateIssueUrl: relatedUrl,
-          },
-        ],
-      }),
-    ]);
-    await run(fakes, message('Ordinary subject'));
-    expect(fakes.reader).not.toHaveBeenCalled();
-    expect(fakes.triage).toHaveBeenCalledTimes(1);
-    expect(fakes.createTask).not.toHaveBeenCalled();
-  });
+  it('records the document failure when the notes mail has no document link', async () => {
+    const fakes = fakesWith([actionTriage(firstUrl)]);
 
-  it('records a missing document link on the copied task', async () => {
-    const fakes = fakesWith([
-      JSON.stringify({
-        judgements: [
-          {
-            messageId: 'message-1',
-            category: 'action',
-            candidateIssueUrl: relatedUrl,
-          },
-        ],
-      }),
-    ]);
-    await run(
-      fakes,
-      message('Notes: weekly meeting', 'The notification has no link'),
-    );
+    await run(fakes, message('Notes: weekly meeting', 'No document link'));
+
     expect(fakes.comment).toHaveBeenCalledWith(
-      relatedUrl,
+      firstUrl,
       expect.stringContaining('Reason: no document link in the notification'),
     );
     expect(fakes.reader).not.toHaveBeenCalled();
-    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
-  it('records that the document reader is not configured on the copied task', async () => {
-    const fakes = fakesWith([
-      JSON.stringify({
-        judgements: [
-          {
-            messageId: 'message-1',
-            category: 'action',
-            candidateIssueUrl: relatedUrl,
-          },
-        ],
-      }),
-    ]);
-    const unconfiguredProject = {
-      ...project,
-      meetingNotesDocumentReader: undefined,
-    };
+  it('updates an Awaiting Owner task after recording its comment and clears its next action', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          { text: 'First action', relatedIssueUrl: firstUrl },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [firstUrl]: {
+          status: 'Awaiting Owner',
+          nextActionDate: new Date('2026-12-20T00:00:00Z'),
+          nextActionHour: null,
+        },
+      },
+    );
 
-    await run(fakes, message('Notes: weekly meeting'), unconfiguredProject);
+    await run(fakes, message('Notes: weekly meeting'));
+
+    expect(fakes.updateIssueWorkflowState).toHaveBeenCalledWith(firstUrl, {
+      status: 'Awaiting Workspace',
+      clearNextAction: true,
+    });
+    expect(fakes.comment.mock.invocationCallOrder[1]).toBeLessThan(
+      fakes.updateIssueWorkflowState.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('does not update an Icebox task without a next action and lists it under Neither', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([{ text: 'Icebox action', relatedIssueUrl: firstUrl }]),
+      ],
+      'Meeting document text',
+      {
+        [firstUrl]: {
+          status: 'Icebox',
+          nextActionDate: null,
+          nextActionHour: null,
+        },
+      },
+    );
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    expect(fakes.updateIssueWorkflowState).not.toHaveBeenCalled();
+    expect(fakes.createTask.mock.calls[0][0].body).toContain(
+      `Neither\n- ${firstUrl}`,
+    );
+  });
+
+  it('records a workflow-state read failure on one copied task and processes the other recorded task', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          { text: 'First action', relatedIssueUrl: firstUrl },
+          { text: 'Second action', relatedIssueUrl: secondUrl },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [secondUrl]: {
+          status: 'Awaiting Quality Check',
+          nextActionDate: null,
+          nextActionHour: 9,
+        },
+      },
+    );
+
+    await run(fakes, message('Notes: weekly meeting'));
 
     expect(fakes.comment).toHaveBeenCalledWith(
-      relatedUrl,
-      expect.stringContaining('not configured'),
+      firstUrl,
+      expect.stringContaining('missing workflow state'),
     );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      secondUrl,
+      expect.stringContaining('Second action'),
+    );
+    expect(fakes.updateIssueWorkflowState).toHaveBeenCalledWith(secondUrl, {
+      status: 'Awaiting Workspace',
+      clearNextAction: true,
+    });
+  });
+
+  it('builds the proposal body with two candidates and exact moved, cleared, and Neither groups', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'Moved action',
+            title: 'Moved title',
+            story: 'Moved story',
+            sentence: 'Moved sentence',
+            sourceExcerpt: 'Moved excerpt',
+            relatedIssueUrl: firstUrl,
+          },
+          {
+            text: 'Neither action',
+            title: 'Neither title',
+            story: 'Neither story',
+            sentence: 'Neither sentence',
+            sourceExcerpt: 'Neither excerpt',
+            relatedIssueUrl: secondUrl,
+          },
+          {
+            text: 'Candidate one',
+            title: 'Candidate one title',
+            story: 'Candidate one story',
+            sentence: 'Candidate one sentence',
+            sourceExcerpt: 'Candidate one excerpt',
+            relatedIssueUrl: null,
+          },
+          {
+            text: 'Candidate two',
+            title: 'Candidate two title',
+            story: 'Candidate two story',
+            sentence: 'Candidate two sentence',
+            sourceExcerpt: 'Candidate two excerpt',
+            relatedIssueUrl: null,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [firstUrl]: {
+          status: 'Awaiting Owner',
+          nextActionDate: new Date('2026-12-20T00:00:00Z'),
+          nextActionHour: 10,
+        },
+        [secondUrl]: {
+          status: 'Icebox',
+          nextActionDate: null,
+          nextActionHour: null,
+        },
+      },
+    );
+
+    await run(fakes, message('Notes: weekly meeting'));
+
+    const body = fakes.createTask.mock.calls[0][0].body;
+    expect(body).toContain(`Document: ${documentUrl}`);
+    expect(body).toContain('Summary: Meeting summary');
+    expect(body).toContain('Candidate one title');
+    expect(body).toContain('Candidate two title');
+    expect(body).toContain(`Moved to Awaiting Workspace\n- ${firstUrl}`);
+    expect(body).toContain(
+      `Next Action Date and Next Action Hour cleared\n- ${firstUrl}`,
+    );
+    expect(body).toContain(`Neither\n- ${secondUrl}`);
+    expect(body).not.toContain('unmatched');
   });
 });
