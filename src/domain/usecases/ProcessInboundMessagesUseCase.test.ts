@@ -6,6 +6,7 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type { OwnerCalendarRepository } from './adapter-interfaces/OwnerCalendarRepository';
 import { inboundDigestIssueBody } from '../services/inboundMessage/inboundDigestIssue';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
@@ -64,6 +65,7 @@ type Fakes = {
   findTaskByExactTitleUpdatedSince: jest.Mock;
   processed: Set<string>;
   markProcessed: jest.Mock;
+  ownerCalendarRepository?: jest.Mock;
 };
 
 const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
@@ -112,6 +114,13 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     taskRepository,
     processedStateRepository,
     sentMessagesOfThread: fakes.sentMessagesOfThread,
+    ...(fakes.ownerCalendarRepository === undefined
+      ? {}
+      : {
+          ownerCalendarRepository: {
+            listEventsBetween: fakes.ownerCalendarRepository,
+          } satisfies OwnerCalendarRepository,
+        }),
     ...(clock === undefined ? {} : { clock }),
   });
 };
@@ -2038,6 +2047,165 @@ describe('ProcessInboundMessagesUseCase', () => {
     const result = await run(fakes, [message('m1')]);
     expect(fakes.search).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([]);
+  });
+
+  it('checks the owner calendar and records no conflict without triage or writes', async () => {
+    const ownerCalendarRepository = jest.fn(async () => [
+      {
+        title: '[HOLD] Focus block',
+        startIso: '2026-12-17T02:05:00Z',
+        endIso: '2026-12-17T02:20:00Z',
+      },
+      {
+        title: 'Weekly sync',
+        startIso: '2026-12-17T02:05:00Z',
+        endIso: '2026-12-17T02:20:00Z',
+      },
+    ]);
+    const fakes = fakesWith({ ownerCalendarRepository });
+    const result = await run(fakes, [
+      message('invitation-1', {
+        senderAddress: 'someone@example.com',
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+    expect(ownerCalendarRepository).toHaveBeenCalledWith({
+      startIso: '2026-12-17T02:00:00.000Z',
+      endIso: '2026-12-17T02:30:00.000Z',
+    });
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-1',
+        outcome: 'calendarInvitationNoConflict',
+      },
+    ]);
+  });
+
+  it('records the first open task for an invitation conflict', async () => {
+    const invitationTitle = 'Weekly sync';
+    const openTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/1',
+      title: invitationTitle,
+    };
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Team review',
+          startIso: '2026-12-17T02:05:00Z',
+          endIso: '2026-12-17T02:20:00Z',
+        },
+      ]),
+      search: jest.fn(async () => [openTask]),
+    });
+    const result = await run(fakes, [
+      message('invitation-2', {
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      invitationTitle,
+      true,
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      openTask.issueUrl,
+      expect.stringContaining('Team review'),
+    );
+    expect(fakes.comment.mock.calls[0]?.[1]).toEqual(
+      expect.stringContaining('2026-12-17T02:05:00Z'),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-2',
+        outcome: 'calendarInvitationConflictRecorded',
+        issueUrl: openTask.issueUrl,
+      },
+    ]);
+  });
+
+  it('creates one task when an invitation conflict has no open task', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Team review',
+          startIso: '2026-12-17T02:05:00Z',
+          endIso: '2026-12-17T02:20:00Z',
+        },
+      ]),
+    });
+    const result = await run(fakes, [
+      message('invitation-3', {
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringContaining('Weekly sync'),
+        body: expect.stringContaining('Team review'),
+      }),
+    );
+    expect(JSON.stringify(fakes.createTask.mock.calls)).toContain(
+      '2026-12-17T02:05:00Z',
+    );
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-3',
+        outcome: 'calendarInvitationConflictTaskCreated',
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'without an owner calendar repository',
+      fakes: fakesWith(),
+      subject:
+        'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+    },
+    {
+      name: 'with an unparseable invitation time',
+      fakes: fakesWith({ ownerCalendarRepository: jest.fn(async () => []) }),
+      subject: 'Invitation: Weekly sync @ not a calendar time',
+    },
+  ])(
+    'marks the invitation as unavailable $name',
+    async ({ fakes, subject, name }) => {
+      const messageId = `unavailable-${name}`;
+      const result = await run(fakes, [message(messageId, { subject })]);
+      expect(fakes.triage).not.toHaveBeenCalled();
+      expect(fakes.comment).not.toHaveBeenCalled();
+      expect(fakes.createTask).not.toHaveBeenCalled();
+      expect([...fakes.processed]).toEqual([`gmail:${messageId}`]);
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: `gmail:${messageId}`,
+          outcome: 'calendarInvitationCheckUnavailable',
+        },
+      ]);
+    },
+  );
+
+  it('keeps an ordinary Gmail message in triage without checking the calendar', async () => {
+    const ownerCalendarRepository = jest.fn(async () => []);
+    const fakes = fakesWith({ ownerCalendarRepository });
+    const result = await run(fakes, [
+      message('ordinary-1', {
+        senderAddress: 'someone@example.com',
+        subject: 'Weekly sync',
+      }),
+    ]);
+    expect(ownerCalendarRepository).not.toHaveBeenCalled();
+    expect(fakes.triage).toHaveBeenCalled();
+    expect(result.outcomes[0]?.outcome).toBe('unjudged');
   });
 });
 
