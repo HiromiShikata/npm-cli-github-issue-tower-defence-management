@@ -46,10 +46,36 @@ describe('isDmarcAggregateReportSubject', () => {
   it.each([
     { subject: 'Report Domain: example.com', expected: true },
     { subject: '  report domain: example.com', expected: true },
+    {
+      subject:
+        '[Preview] Report Domain: uminoseisaku.com Submitter: enterprise.protection.outlook.com Report-ID: 123',
+      expected: true,
+    },
+    { subject: '[preview] report domain: example.com', expected: true },
+    { subject: '  [PREVIEW] Report Domain: example.com  ', expected: true },
     { subject: 'Report Domainless: example.com', expected: false },
     { subject: 'Aggregate report: example.com', expected: false },
+    { subject: '[Preview]Report Domain: example.com', expected: false },
+    { subject: '[Draft] Report Domain: example.com', expected: false },
+    { subject: 'Re: Report Domain: example.com', expected: false },
+    { subject: '[Preview] Report Domainless: example.com', expected: false },
+    { subject: '[Preview] Aggregate report: example.com', expected: false },
+    { subject: 'Fwd: [Preview] Report Domain: example.com', expected: false },
+    {
+      subject: '[Preview] [Preview] Report Domain: example.com',
+      expected: false,
+    },
   ])('$subject returns $expected', ({ subject, expected }) => {
     expect(isDmarcAggregateReportSubject(subject)).toBe(expected);
+  });
+
+  it('recognises an all-pass [Preview] report subject', () => {
+    const subject =
+      '[Preview] Report Domain: uminoseisaku.com Submitter: enterprise.protection.outlook.com Report-ID: 123';
+    const xml = xmlDocument(record('pass', 'pass'));
+
+    expect(isDmarcAggregateReportSubject(subject)).toBe(true);
+    expect(classifyDmarcAggregateXml(xml)).toEqual({ kind: 'allPass' });
   });
 });
 

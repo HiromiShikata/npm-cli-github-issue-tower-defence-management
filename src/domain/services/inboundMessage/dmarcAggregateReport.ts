@@ -3,7 +3,7 @@ import { gunzipSync, inflateRawSync } from 'node:zlib';
 const DMARC_DECOMPRESSION_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 export const isDmarcAggregateReportSubject = (subject: string): boolean =>
-  /^report domain:/i.test(subject.trim());
+  /^(?:\[preview\] )?report domain:/i.test(subject.trim());
 
 export const extractDmarcReportXml = (
   filename: string,
