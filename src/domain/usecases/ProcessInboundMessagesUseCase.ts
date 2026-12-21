@@ -946,32 +946,50 @@ export class ProcessInboundMessagesUseCase {
     } catch (error) {
       this.dependencies.errorSink?.(error);
     }
-    if (keywordSearchRateLimitNote !== null) {
-      const note = keywordSearchRateLimitNote;
-      if (copiedIssueUrl === null)
-        this.dependencies.errorSink?.(new Error(note));
-      else
-        try {
-          await this.dependencies.taskRepository.commentOnTask(
-            copiedIssueUrl,
-            `Meeting notes were recorded with a limited open-task search.\nSubject: ${message.subject}\nReason: ${note}${documentUrl === null ? '' : `\nDocument: ${documentUrl}`}`,
-          );
-        } catch (error) {
-          this.dependencies.errorSink?.(error);
-        }
-    }
-    const recorded = analysis.analysis.items.filter(
-      (item) => item.relatedIssueUrl !== null,
+    const senderAddress = message.senderAddress.toLowerCase();
+    const trustedSender = (
+      input.project.meetingNotesSenderAddresses ?? []
+    ).some(
+      (configuredAddress) => configuredAddress.toLowerCase() === senderAddress,
     );
+    const copyNotes = [
+      ...(keywordSearchRateLimitNote === null
+        ? []
+        : [
+            `Open-task keyword search was rate limited, so items were matched only against the candidates found first.\nReason: ${keywordSearchRateLimitNote}`,
+          ]),
+      ...(trustedSender
+        ? []
+        : [
+            'The sender is not in meetingNotesSenderAddresses, so items from this notes mail were not written to open tasks. They are listed in the proposal task for approval.',
+          ]),
+    ];
+    for (const note of copyNotes) {
+      if (copiedIssueUrl === null) {
+        this.dependencies.errorSink?.(new Error(note));
+        continue;
+      }
+      try {
+        await this.dependencies.taskRepository.commentOnTask(
+          copiedIssueUrl,
+          `Meeting notes note.\nSubject: ${message.subject}\n${note}${documentUrl === null ? '' : `\nDocument: ${documentUrl}`}`,
+        );
+      } catch (error) {
+        this.dependencies.errorSink?.(error);
+      }
+    }
+    const recorded = trustedSender
+      ? analysis.analysis.items.filter((item) => item.relatedIssueUrl !== null)
+      : [];
     const itemDetailsOf = (item: (typeof analysis.analysis.items)[number]) => ({
       title: item.title,
       story: item.story,
       sentence: item.sentence,
       sourceExcerpt: item.sourceExcerpt,
     });
-    const unmatched = analysis.analysis.items.filter(
-      (item) => item.relatedIssueUrl === null,
-    );
+    const unmatched = trustedSender
+      ? analysis.analysis.items.filter((item) => item.relatedIssueUrl === null)
+      : analysis.analysis.items;
     const recordedItems: Array<{
       issueUrl: string;
       title: string;

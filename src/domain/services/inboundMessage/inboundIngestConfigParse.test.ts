@@ -1,4 +1,9 @@
 import { parseInboundIngestConfig } from './inboundIngestConfigParse';
+import type { InboundIngestProjectConfig } from '../../entities/inboundMessage/InboundIngestConfig';
+
+const meetingNotesSenderAddressesOf = (
+  project: InboundIngestProjectConfig,
+): string[] | undefined => project.meetingNotesSenderAddresses;
 
 const validProject = {
   projectCode: 'example',
@@ -21,7 +26,7 @@ describe('parseInboundIngestConfig', () => {
     expect(parseInboundIngestConfig(validRaw)).toEqual({
       stateFilePath: '/var/lib/example/inbound-state.json',
       triageModel: 'claude-haiku-5-5',
-      projects: [validProject],
+      projects: [{ ...validProject, meetingNotesSenderAddresses: [] }],
     });
   });
 
@@ -68,6 +73,45 @@ describe('parseInboundIngestConfig', () => {
       parseInboundIngestConfig(validRaw).projects[0].meetingNotesDocumentReader,
     ).toBeUndefined();
   });
+
+  it('parses meeting notes sender addresses and defaults them to an empty list', () => {
+    expect(
+      meetingNotesSenderAddressesOf(
+        parseInboundIngestConfig(validRaw).projects[0],
+      ),
+    ).toEqual([]);
+    expect(
+      meetingNotesSenderAddressesOf(
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [
+            {
+              ...validProject,
+              meetingNotesSenderAddresses: [
+                'notes@example.com',
+                'second@example.com',
+              ],
+            },
+          ],
+        }).projects[0],
+      ),
+    ).toEqual(['notes@example.com', 'second@example.com']);
+  });
+
+  it.each([
+    { name: 'non-array', value: 'notes@example.com' },
+    { name: 'empty entry', value: [''] },
+  ])(
+    'rejects an invalid meetingNotesSenderAddresses value: $name',
+    ({ value }) => {
+      expect(() =>
+        parseInboundIngestConfig({
+          ...validRaw,
+          projects: [{ ...validProject, meetingNotesSenderAddresses: value }],
+        }),
+      ).toThrow('inboundMessageIngest.projects[0].meetingNotesSenderAddresses');
+    },
+  );
 
   it.each([
     {

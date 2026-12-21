@@ -29,6 +29,7 @@ const project: InboundIngestProjectConfig = {
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
   meetingNotesDocumentReader: browserReader,
+  meetingNotesSenderAddresses: ['sender@example.com'],
 };
 
 const message = (
@@ -334,6 +335,50 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       expect.stringContaining('Record this action'),
     );
     expect(fakes.processed).toContain('gmail:message-1');
+  });
+
+  it('lists the items of a notes mail from an unlisted sender for approval without writing to open tasks', async () => {
+    const fakes = fakesWith(
+      [
+        actionTriage(firstUrl),
+        analysisWith([
+          {
+            text: 'Unlisted action',
+            title: 'Unlisted title',
+            story: 'Unlisted story',
+            sentence: 'Unlisted sentence',
+            sourceExcerpt: 'Unlisted excerpt',
+            searchKeywords: ['unlisted action'],
+            relatedIssueUrl: firstUrl,
+          },
+        ]),
+      ],
+      'Meeting document text',
+      {
+        [firstUrl]: {
+          status: 'Awaiting Owner',
+          nextActionDate: new Date('2026-12-20T00:00:00Z'),
+          nextActionHour: null,
+        },
+      },
+    );
+
+    await run(
+      fakes,
+      message('Notes: weekly meeting', documentUrl, 'other@example.com'),
+    );
+
+    expect(fakes.reader).toHaveBeenCalledTimes(1);
+    expect(fakes.updateIssueWorkflowState).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('Unlisted action'),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      firstUrl,
+      expect.stringContaining('not in meetingNotesSenderAddresses'),
+    );
+    expect(fakes.createTask.mock.calls[0][0].body).toContain('Unlisted title');
   });
 
   it('reads a transcript notification as meeting notes', async () => {

@@ -108,6 +108,14 @@ const meetingNotesDocumentReaderOf = (
   );
 };
 
+const meetingNotesSenderAddressesOf = (
+  record: Record<string, unknown>,
+  path: string,
+): string[] => {
+  if (record.meetingNotesSenderAddresses === undefined) return [];
+  return stringArray(record, 'meetingNotesSenderAddresses', path);
+};
+
 const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   if (!isRecord(raw)) throw new Error(`${path} must be an object`);
   const taskRepository = requiredString(raw, 'taskRepository', path);
@@ -124,6 +132,7 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     );
   }
   const meetingNotesDocumentReader = meetingNotesDocumentReaderOf(raw, path);
+  const meetingNotesSenderAddresses = meetingNotesSenderAddressesOf(raw, path);
   return {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
@@ -132,6 +141,7 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     newTaskLabelNames: stringArray(raw, 'newTaskLabelNames', path),
     newTaskLabelRules: newTaskLabelRulesOf(raw, path),
     maxNewTasksPer10Minutes: rate === undefined ? 5 : rate,
+    meetingNotesSenderAddresses,
     ...(meetingNotesDocumentReader === undefined
       ? {}
       : { meetingNotesDocumentReader }),
