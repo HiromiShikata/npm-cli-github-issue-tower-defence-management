@@ -75,6 +75,7 @@ const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
 const ISSUE_WORKFLOW_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){projectItems(first:100){nodes{id project{id fields(first:100){nodes{... on ProjectV2SingleSelectField{id name options{id name}} ... on ProjectV2Field{id name}}}} field{name} value{... on ProjectV2ItemFieldSingleSelectValue{name optionId} ... on ProjectV2ItemFieldDateValue{date} ... on ProjectV2ItemFieldNumberValue{number}}}}}}}}`;
 const UPDATE_PROJECT_FIELD_MUTATION = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!,$value:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId,value:$value}){projectV2Item{id}}}`;
+const CLEAR_PROJECT_FIELD_MUTATION = `mutation($projectId:ID!,$itemId:ID!,$fieldId:ID!){clearProjectV2ItemFieldValue(input:{projectId:$projectId,itemId:$itemId,fieldId:$fieldId}){projectV2Item{id}}}`;
 
 type WorkflowItem = {
   id: string;
@@ -239,6 +240,7 @@ const summaryOf = (body: string | null): string => {
 };
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
+  private lastTaskRepository: string | null = null;
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -254,6 +256,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
+    this.lastTaskRepository = taskRepository;
     const term = searchTermOf(searchText);
     if (term === '') return [];
     const items = await this.searchOpenTasksByTerm(
@@ -810,20 +813,37 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const item = items[0];
     if (item === undefined)
       throw new Error(`issue is not in a project: ${issueUrl}`);
-    const update = async (fieldId: string, value: object): Promise<void> => {
+    const updateStatus = async (
+      fieldId: string,
+      optionId: string,
+    ): Promise<void> => {
       const result = await this.commandRunner.runCommand('gh', [
         'api',
         'graphql',
         '-f',
-        `query=${UPDATE_PROJECT_FIELD_MUTATION}`,
+        `query=${UPDATE_PROJECT_FIELD_MUTATION.replace('$value:ProjectV2FieldValue!', '').replace('value:$value', `value:{singleSelectOptionId:"${optionId}"}`)}`,
         '-F',
         `projectId=${item.project.id}`,
         '-F',
         `itemId=${item.id}`,
         '-F',
         `fieldId=${fieldId}`,
+      ]);
+      if (result.exitCode !== 0)
+        throw new Error(failureMessageOf('gh workflow state update', result));
+    };
+    const clear = async (fieldId: string): Promise<void> => {
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        'graphql',
         '-f',
-        `value=${JSON.stringify(value)}`,
+        `query=${CLEAR_PROJECT_FIELD_MUTATION}`,
+        '-F',
+        `projectId=${item.project.id}`,
+        '-F',
+        `itemId=${item.id}`,
+        '-F',
+        `fieldId=${fieldId}`,
       ]);
       if (result.exitCode !== 0)
         throw new Error(failureMessageOf('gh workflow state update', result));
@@ -837,16 +857,47 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       );
       if (field === undefined || option === undefined)
         throw new Error(`project has no ${change.status} status option`);
-      await update(field.id, { singleSelectOptionId: option.id });
+      await updateStatus(field.id, option.id);
     }
     if (change.clearNextAction) {
       for (const fieldName of ['Next Action Date', 'Next Action Hour']) {
         const field = item.project.fields.nodes.find(
           (candidate) => candidate.name === fieldName,
         );
-        if (field !== undefined) await update(field.id, {});
+        if (field !== undefined) await clear(field.id);
       }
     }
+  }
+
+  async findOpenTaskCandidatesByKeywords(
+    keywordsOrRepository: readonly string[] | string,
+    repositoryKeywords?: readonly string[],
+  ): Promise<CandidateTask[]> {
+    const taskRepository =
+      typeof keywordsOrRepository === 'string'
+        ? keywordsOrRepository
+        : this.lastTaskRepository;
+    const keywords =
+      typeof keywordsOrRepository === 'string'
+        ? repositoryKeywords === undefined
+          ? []
+          : repositoryKeywords
+        : keywordsOrRepository;
+    if (taskRepository === null || keywords.length === 0) return [];
+    const tasks = new Map<string, CandidateTask>();
+    for (const keyword of keywords) {
+      const items = await this.searchIssueItems(
+        `repo:${taskRepository} is:issue state:open "${searchTermOf(keyword)}"`,
+        GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+      );
+      for (const item of items)
+        if (!tasks.has(item.htmlUrl))
+          tasks.set(item.htmlUrl, {
+            issueUrl: item.htmlUrl,
+            title: item.title,
+          });
+    }
+    return [...tasks.values()];
   }
 
   async createTask(input: {

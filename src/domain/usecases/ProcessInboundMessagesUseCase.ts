@@ -867,6 +867,54 @@ export class ProcessInboundMessagesUseCase {
       await failure('analysis', analysis.reason);
       return;
     }
+    let analysisCandidates = [...candidates];
+    const searchKeywords = [
+      ...new Set(
+        analysis.analysis.items.flatMap((item) => item.searchKeywords),
+      ),
+    ];
+    const keywordSearch =
+      this.dependencies.taskRepository.findOpenTaskCandidatesByKeywords;
+    if (keywordSearch !== undefined) {
+      let keywordCandidates: CandidateTask[];
+      try {
+        keywordCandidates = await keywordSearch.call(
+          this.dependencies.taskRepository,
+          searchKeywords,
+        );
+      } catch (error) {
+        await failure('record', errorReasonOf(error));
+        return;
+      }
+      analysisCandidates = mergeCandidateTasks(candidates, keywordCandidates);
+      if (keywordCandidates.length > 0) {
+        try {
+          const secondRun = await this.dependencies.triageRepository.runTriage({
+            model: input.triageModel,
+            prompt: buildMeetingNotesPrompt({
+              subject: message.subject,
+              documentText,
+              candidates: analysisCandidates,
+            }),
+          });
+          triageUsages.push({
+            inputTokens: secondRun.inputTokens,
+            outputTokens: secondRun.outputTokens,
+          });
+          analysis = parseMeetingNotesOutput(
+            secondRun.rawText,
+            new Set(analysisCandidates.map((candidate) => candidate.issueUrl)),
+          );
+        } catch (error) {
+          await failure('analysis', errorReasonOf(error));
+          return;
+        }
+        if (analysis.kind === 'failed') {
+          await failure('analysis', analysis.reason);
+          return;
+        }
+      }
+    }
     const recorded = analysis.analysis.items.filter(
       (item) => item.relatedIssueUrl !== null,
     );

@@ -12,6 +12,9 @@ export type InboundIssueWorkflowState = {
 };
 
 export interface InboundTaskRepository {
+  findOpenTaskCandidatesByKeywords?(
+    keywords: readonly string[],
+  ): Promise<CandidateTask[]>;
   searchOpenTasksMentioning(
     taskRepository: string,
     searchText: string,
