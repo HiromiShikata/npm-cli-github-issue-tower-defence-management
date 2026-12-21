@@ -275,13 +275,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           issueUrl: item.htmlUrl,
           title: item.title,
         };
-        if (
-          item.body !== null &&
-          /(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]+-\d+(?![A-Za-z0-9_-])/.test(
-            item.body,
-          )
-        )
-          task.body = item.body;
+        if (item.body !== null) task.body = item.body;
         return task;
       });
   }
