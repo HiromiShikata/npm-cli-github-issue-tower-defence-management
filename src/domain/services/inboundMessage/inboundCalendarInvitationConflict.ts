@@ -109,7 +109,12 @@ export const responderCommentOf = (body: string): string | null => {
     englishReplyStatusIndex >= 0
       ? bodyLines.slice(englishReplyStatusIndex + 1)
       : bodyLines;
-  const commentLines = commentSourceLines.filter((line) => {
+  const commentBlockLines: string[] = [];
+  for (const line of commentSourceLines) {
+    if (line.trim().length === 0) break;
+    commentBlockLines.push(line);
+  }
+  const commentLines = commentBlockLines.filter((line) => {
     const trimmedLine = line.trim();
     return (
       trimmedLine.length > 0 &&
