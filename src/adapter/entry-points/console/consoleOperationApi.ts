@@ -33,6 +33,10 @@ import {
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import {
+  isQueuedRateLimitWriteError,
+  isQueuedRateLimitWriteResult,
+} from '../../repositories/issue/rateLimitWriteQueue';
+import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
@@ -72,6 +76,10 @@ import {
   shouldRecordConsoleElapsedTime,
   type ConsoleElapsedTimeRecord,
 } from './consoleElapsedTimeComment';
+import {
+  runWithExpectedStatusName,
+  runWithOwnerSeen,
+} from './consoleRateLimitWriteRouting';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -841,6 +849,14 @@ const readExpectedStatusAtActionTime = (
   };
 };
 
+const runWithExpectedStatusAtActionTime = <T>(
+  expectedStatusAtActionTime: ExpectedStatusAtActionTime,
+  task: () => Promise<T>,
+): Promise<T> =>
+  expectedStatusAtActionTime.present
+    ? runWithExpectedStatusName(expectedStatusAtActionTime.statusName, task)
+    : task();
+
 const describeStatusNameForMismatchMessage = (
   statusName: string | null,
 ): string => (statusName === null ? 'no Status' : `"${statusName}"`);
@@ -969,6 +985,7 @@ const writeStatusForDecision = async (
   projectItemId: string,
   statusId: string,
   statusName: string,
+  expectedStatusAtActionTime: ExpectedStatusAtActionTime,
   decision: { kind: 'write'; staleOverwrite: StaleOverwrite | null },
 ): Promise<void> => {
   if (decision.staleOverwrite !== null) {
@@ -980,11 +997,113 @@ const writeStatusForDecision = async (
       statusName,
     );
   }
-  await issueRepository.updateStatus(
-    project,
-    projectItemReference(issueUrl, projectItemId),
-    statusId,
-  );
+  const updateStatus = () =>
+    issueRepository.updateStatus(
+      project,
+      projectItemReference(issueUrl, projectItemId),
+      statusId,
+    );
+  if (expectedStatusAtActionTime.present) {
+    await runWithExpectedStatusName(
+      expectedStatusAtActionTime.statusName,
+      updateStatus,
+    );
+  } else {
+    const cachedIssues = await issueRepository.readCachedIssues(project.id);
+    const cachedIssue = cachedIssues?.issues.find(
+      (issue) => issue.url === issueUrl,
+    );
+    if (typeof cachedIssue?.status !== 'string') {
+      await updateStatus();
+      return;
+    }
+    await runWithExpectedStatusName(cachedIssue.status, updateStatus);
+  }
+};
+
+const ownerSeenForProjectField = async (
+  issueRepository: IssueRepository,
+  issueUrl: string,
+  field:
+    | 'story'
+    | 'nextActionDate'
+    | 'nextActionHour'
+    | 'agentOptionId'
+    | 'dependedIssueUrls',
+  knownIssue?: Issue | null,
+): Promise<{
+  story?: string | null;
+  nextActionDate?: string | null;
+  nextActionHour?: number | null;
+  agentOptionId?: string | null;
+  dependedIssueUrls?: string[] | null;
+}> => {
+  const issue =
+    knownIssue === undefined
+      ? await readIssueForWritePreRead(issueRepository, issueUrl)
+      : knownIssue;
+  if (field === 'nextActionDate') {
+    return {
+      nextActionDate: issue?.nextActionDate?.toISOString().slice(0, 10) ?? null,
+    };
+  }
+  return { [field]: issue?.[field] ?? null };
+};
+
+const rateLimitedWritePreReadIssueUrls = new Set<string>();
+
+const consumeRateLimitedWritePreRead = (issueUrl: string): boolean =>
+  rateLimitedWritePreReadIssueUrls.delete(issueUrl);
+
+const readIssueForWritePreRead = async (
+  issueRepository: IssueRepository,
+  issueUrl: string,
+): Promise<Issue | null> => {
+  try {
+    return await issueRepository.getIssueByUrlForWritePreRead(issueUrl);
+  } catch (error) {
+    if (!(error instanceof GitHubRateLimitError)) throw error;
+    try {
+      return await issueRepository.getIssueByUrl(issueUrl);
+    } catch (fallbackError) {
+      if (!(fallbackError instanceof GitHubRateLimitError)) throw fallbackError;
+      const repositoryReference = extractRepositoryReference(issueUrl);
+      if (repositoryReference === null) throw fallbackError;
+      rateLimitedWritePreReadIssueUrls.add(issueUrl);
+      const issueNumberMatch = /\/(?:issues|pull)\/(\d+)(?:$|[/?#])/.exec(
+        issueUrl,
+      );
+      return {
+        nameWithOwner: `${repositoryReference.owner}/${repositoryReference.repo}`,
+        number: Number(issueNumberMatch?.[1] ?? 0),
+        title: '',
+        state: 'OPEN',
+        status: null,
+        story: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        estimationMinutes: null,
+        dependedIssueUrls: [],
+        completionDate50PercentConfidence: null,
+        url: issueUrl,
+        assignees: [],
+        labels: [],
+        org: repositoryReference.owner,
+        repo: repositoryReference.repo,
+        body: '',
+        itemId: '',
+        isPr: issueUrl.includes('/pull/'),
+        isInProgress: false,
+        isClosed: false,
+        createdAt: new Date(0),
+        author: '',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+        agent: null,
+        stateReason: null,
+      };
+    }
+  }
 };
 
 type StatusWriteOutcome =
@@ -1034,6 +1153,7 @@ const updateStatusByName = async (
       projectItemId,
       statusId,
       statusName,
+      expectedStatusAtActionTime,
       decision,
     );
   }
@@ -1045,21 +1165,26 @@ const isMergeConflictRejectionError = (error: unknown): boolean =>
   error.message.includes('HTTP 405') &&
   error.message.toLowerCase().includes('merge conflicts');
 
+const isHeadChangedRejectionError = (error: unknown): boolean =>
+  error instanceof Error && error.message.includes('HTTP 409');
+
 const addChoreLabel = async (
   issueRepository: IssueRepository,
   issueUrl: string,
 ): Promise<ConsoleOperationResponse | null> => {
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
   if (issue === null) {
     return badGateway(`issue "${issueUrl}" could not be loaded`);
   }
   if (issue.labels.includes(CHORE_LABEL_NAME)) {
     return null;
   }
-  await issueRepository.updateLabels(issue, [
-    ...issue.labels,
-    CHORE_LABEL_NAME,
-  ]);
+  const updateResult = await runWithOwnerSeen({ labels: issue.labels }, () =>
+    issueRepository.updateLabels(issue, [...issue.labels, CHORE_LABEL_NAME]),
+  );
+  if (isQueuedRateLimitWriteResult(updateResult)) {
+    return { statusCode: 200, body: { ok: true, queued: true } };
+  }
   return null;
 };
 
@@ -1117,13 +1242,17 @@ const handleReviewImpl = async (
       }
     }
     const statusFailure = isNonEmptyString(issueUrl)
-      ? await updateStatusByName(
-          context.resolveIssueRepository(issueUrl),
-          project,
-          issueUrl,
-          projectItemId,
-          AWAITING_WORKSPACE_STATUS_NAME,
+      ? await runWithExpectedStatusAtActionTime(
           expectedStatusAtActionTime,
+          () =>
+            updateStatusByName(
+              context.resolveIssueRepository(issueUrl),
+              project,
+              issueUrl,
+              projectItemId,
+              AWAITING_WORKSPACE_STATUS_NAME,
+              expectedStatusAtActionTime,
+            ),
         )
       : null;
     if (statusFailure?.kind === 'failed') {
@@ -1179,23 +1308,32 @@ const handleReviewImpl = async (
     if (!isNonEmptyString(issueUrl)) {
       return badRequest('issueUrl is required for unnecessary');
     }
-    const linkFailure = await rejectWhenPullRequestIsNotLinkedToProjectItem(
-      context.resolveIssueRepository(prUrl),
-      project,
-      prUrl,
-      projectItemId,
-      true,
+    await readIssueForWritePreRead(
+      context.resolveIssueRepository(issueUrl),
+      issueUrl,
     );
-    if (linkFailure !== null) {
+    const skipProjectItemValidation = consumeRateLimitedWritePreRead(issueUrl);
+    const linkFailure = skipProjectItemValidation
+      ? null
+      : await rejectWhenPullRequestIsNotLinkedToProjectItem(
+          context.resolveIssueRepository(prUrl),
+          project,
+          prUrl,
+          projectItemId,
+          true,
+        );
+    if (!skipProjectItemValidation && linkFailure !== null) {
       return linkFailure;
     }
-    const issueUrlFailure = await rejectWhenUrlIsNotProjectItemUrl(
-      context.resolveIssueRepository(issueUrl),
-      project,
-      issueUrl,
-      projectItemId,
-    );
-    if (issueUrlFailure !== null) {
+    const issueUrlFailure = skipProjectItemValidation
+      ? null
+      : await rejectWhenUrlIsNotProjectItemUrl(
+          context.resolveIssueRepository(issueUrl),
+          project,
+          issueUrl,
+          projectItemId,
+        );
+    if (!skipProjectItemValidation && issueUrlFailure !== null) {
       return issueUrlFailure;
     }
     const labelFailure = await addChoreLabel(
@@ -1205,13 +1343,17 @@ const handleReviewImpl = async (
     if (labelFailure !== null) {
       return labelFailure;
     }
-    const failure = await updateStatusByName(
-      context.resolveIssueRepository(issueUrl),
-      project,
-      issueUrl,
-      projectItemId,
-      AWAITING_WORKSPACE_STATUS_NAME,
+    const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
+      () =>
+        updateStatusByName(
+          context.resolveIssueRepository(issueUrl),
+          project,
+          issueUrl,
+          projectItemId,
+          AWAITING_WORKSPACE_STATUS_NAME,
+          expectedStatusAtActionTime,
+        ),
     );
     if (failure.kind === 'failed') {
       return failure.response;
@@ -1282,13 +1424,17 @@ const handleReviewImpl = async (
             elapsedAction,
           ),
         );
-        const conflictFailure = await updateStatusByName(
-          issueRepository,
-          project,
-          prUrl,
-          projectItemId,
-          AWAITING_WORKSPACE_STATUS_NAME,
+        const conflictFailure = await runWithExpectedStatusAtActionTime(
           expectedStatusAtActionTime,
+          () =>
+            updateStatusByName(
+              issueRepository,
+              project,
+              prUrl,
+              projectItemId,
+              AWAITING_WORKSPACE_STATUS_NAME,
+              expectedStatusAtActionTime,
+            ),
         );
         if (conflictFailure.kind === 'failed') {
           return conflictFailure.response;
@@ -1320,12 +1466,24 @@ const handleReviewImpl = async (
     const prDetail = priorMerged
       ? null
       : await issueRepository.getPullRequestDetail(prUrl);
+    const requestHeadSha = isNonEmptyString(body.headSha) ? body.headSha : null;
     const authenticatedUser = await issueRepository.getAuthenticatedUserLogin();
     const isSelfAuthored =
       prDetail !== null && prDetail.author === authenticatedUser;
+    const ownerSeenHeadSha =
+      requestHeadSha ??
+      (typeof prDetail?.headSha === 'string' ? prDetail.headSha : null);
+    const runPullRequestWrite = <T>(task: () => Promise<T>): Promise<T> =>
+      ownerSeenHeadSha === null
+        ? task()
+        : runWithOwnerSeen({ headSha: ownerSeenHeadSha }, task);
     if (!priorMerged && !isSelfAuthored) {
       try {
-        await issueRepository.approvePullRequest(prUrl);
+        await runPullRequestWrite(() =>
+          requestHeadSha === null
+            ? issueRepository.approvePullRequest(prUrl)
+            : issueRepository.approvePullRequest(prUrl, requestHeadSha),
+        );
       } catch (error) {
         if (!(error instanceof Error && error.message.includes('HTTP 422'))) {
           throw error;
@@ -1333,8 +1491,19 @@ const handleReviewImpl = async (
       }
     }
     try {
-      if (!priorMerged) await issueRepository.mergePullRequest(prUrl);
+      if (!priorMerged) {
+        await runPullRequestWrite(() =>
+          requestHeadSha === null
+            ? issueRepository.mergePullRequest(prUrl)
+            : issueRepository.mergePullRequest(prUrl, requestHeadSha),
+        );
+      }
     } catch (error) {
+      if (isHeadChangedRejectionError(error)) {
+        return badRequest(
+          'Cannot merge: the pull request head changed after it was displayed. Reload the pull request and review the new commits before merging.',
+        );
+      }
       if (
         error instanceof Error &&
         error.message.includes('403') &&
@@ -1351,13 +1520,17 @@ const handleReviewImpl = async (
     }
     let failure: StatusWriteOutcome;
     try {
-      failure = await updateStatusByName(
-        issueRepository,
-        project,
-        prUrl,
-        projectItemId,
-        AWAITING_WORKSPACE_STATUS_NAME,
+      failure = await runWithExpectedStatusAtActionTime(
         expectedStatusAtActionTime,
+        () =>
+          updateStatusByName(
+            issueRepository,
+            project,
+            prUrl,
+            projectItemId,
+            AWAITING_WORKSPACE_STATUS_NAME,
+            expectedStatusAtActionTime,
+          ),
       );
     } catch (error) {
       return {
@@ -1422,13 +1595,17 @@ const handleReviewImpl = async (
         appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
         inlineCommentLocation,
       );
-    const failure = await updateStatusByName(
-      context.resolveIssueRepository(prUrl),
-      project,
-      prUrl,
-      projectItemId,
-      AWAITING_WORKSPACE_STATUS_NAME,
+    const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
+      () =>
+        updateStatusByName(
+          context.resolveIssueRepository(prUrl),
+          project,
+          prUrl,
+          projectItemId,
+          AWAITING_WORKSPACE_STATUS_NAME,
+          expectedStatusAtActionTime,
+        ),
     );
     if (failure.kind === 'failed') {
       return failure.response;
@@ -1601,13 +1778,27 @@ const handleTriageImpl = async (
     return binding;
   }
   const { project, pjcode } = binding;
-  const linkFailure = await rejectWhenUrlIsNotProjectItemUrl(
-    context.resolveIssueRepository(issueUrl),
-    project,
-    issueUrl,
-    projectItemId,
-  );
-  if (linkFailure !== null) {
+  const preReadIssue =
+    action === 'set_story' ||
+    action === 'set_agent' ||
+    action === 'set_next_action_date' ||
+    action === 'set_next_action_hour' ||
+    action === 'set_depended_issue'
+      ? await readIssueForWritePreRead(
+          context.resolveIssueRepository(issueUrl),
+          issueUrl,
+        )
+      : undefined;
+  const skipProjectItemValidation = consumeRateLimitedWritePreRead(issueUrl);
+  const linkFailure = skipProjectItemValidation
+    ? null
+    : await rejectWhenUrlIsNotProjectItemUrl(
+        context.resolveIssueRepository(issueUrl),
+        project,
+        issueUrl,
+        projectItemId,
+      );
+  if (!skipProjectItemValidation && linkFailure !== null) {
     return linkFailure;
   }
   if (action === 'set_status') {
@@ -1701,6 +1892,7 @@ const handleTriageImpl = async (
             projectItemId,
             statusId,
             statusName,
+            expectedStatusAtTap,
             decision,
           );
         }
@@ -1811,12 +2003,21 @@ const handleTriageImpl = async (
     if (project.story === null) {
       return badRequest('project does not have a story field');
     }
+    const storyField = project.story;
     const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'story',
+      preReadIssue,
+    );
     try {
-      await issueRepo.updateStory(
-        { ...project, story: project.story },
-        projectItemReference(issueUrl, projectItemId),
-        storyOptionId,
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateStory(
+          { ...project, story: storyField },
+          projectItemReference(issueUrl, projectItemId),
+          storyOptionId,
+        ),
       );
     } catch (error) {
       if (
@@ -1830,6 +2031,7 @@ const handleTriageImpl = async (
       if (freshProject === null || freshProject.story === null) {
         throw error;
       }
+      const freshStoryField = freshProject.story;
       const staleName = project.story.stories.find(
         (s) => s.id === storyOptionId,
       )?.name;
@@ -1838,10 +2040,12 @@ const handleTriageImpl = async (
           ? storyOptionId
           : (freshProject.story.stories.find((s) => s.name === staleName)?.id ??
             storyOptionId);
-      await issueRepo.updateStory(
-        { ...freshProject, story: freshProject.story },
-        projectItemReference(issueUrl, projectItemId),
-        freshOptionId,
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateStory(
+          { ...freshProject, story: freshStoryField },
+          projectItemReference(issueUrl, projectItemId),
+          freshOptionId,
+        ),
       );
       context.updateProjectCacheEntry?.(pjcode, freshProject);
     }
@@ -1880,10 +2084,20 @@ const handleTriageImpl = async (
     if (project.agent === null) {
       return badRequest('project does not have an agent field');
     }
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'agentOptionId',
+      preReadIssue,
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .setIssueAgentField(issueUrl, project, agentOptionId);
+      const updateResult = await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.setIssueAgentField(issueUrl, project, agentOptionId),
+      );
+      if (isQueuedRateLimitWriteResult(updateResult)) {
+        return { statusCode: 200, body: { ok: true, queued: true } };
+      }
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -1923,6 +2137,7 @@ const handleTriageImpl = async (
     if (project.nextActionHour === null) {
       return badRequest('project does not have a nextActionHour field');
     }
+    const nextActionHourField = project.nextActionHour;
     const hoursToAdd =
       action === 'snooze_1hour' ? 1 : action === 'snooze_3hours' ? 3 : 6;
     const now = Date.now();
@@ -1930,21 +2145,35 @@ const handleTriageImpl = async (
     const crossesMidnight = rawHour >= 24;
     const targetHour = rawHour % 24;
     const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeenHour = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionHour',
+    );
     try {
-      await issueRepo.updateNextActionHour(
-        { ...project, nextActionHour: project.nextActionHour },
-        projectItemReference(issueUrl, projectItemId),
-        targetHour,
+      await runWithOwnerSeen(ownerSeenHour, () =>
+        issueRepo.updateNextActionHour(
+          { ...project, nextActionHour: nextActionHourField },
+          projectItemReference(issueUrl, projectItemId),
+          targetHour,
+        ),
       );
       if (crossesMidnight) {
         const tomorrow = new Date(now);
         tomorrow.setUTCHours(0, 0, 0, 0);
         tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-        await issueRepo.updateNextActionDate(
+        const ownerSeenDate = await ownerSeenForProjectField(
+          issueRepo,
           issueUrl,
-          project,
-          tomorrow,
-          projectItemId,
+          'nextActionDate',
+        );
+        await runWithOwnerSeen(ownerSeenDate, () =>
+          issueRepo.updateNextActionDate(
+            issueUrl,
+            project,
+            tomorrow,
+            projectItemId,
+          ),
         );
       }
     } catch (error) {
@@ -1996,10 +2225,21 @@ const handleTriageImpl = async (
               ? 5
               : 7;
     const target = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionDate',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionDate(issueUrl, project, target, projectItemId);
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionDate(
+          issueUrl,
+          project,
+          target,
+          projectItemId,
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -2024,10 +2264,21 @@ const handleTriageImpl = async (
     ).getUTCDate();
     const targetDay = Math.min(sourceDay, lastDayOfTargetMonth);
     const target = new Date(Date.UTC(targetYear, targetMonth, targetDay));
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionDate',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionDate(issueUrl, project, target, projectItemId);
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionDate(
+          issueUrl,
+          project,
+          target,
+          projectItemId,
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -2047,15 +2298,22 @@ const handleTriageImpl = async (
     if (project.nextActionDate === null) {
       return badRequest('project does not have a nextActionDate field');
     }
+    const nextActionDateField = project.nextActionDate;
     if (nextActionDate === '') {
+      const issueRepo = context.resolveIssueRepository(issueUrl);
+      const ownerSeen = await ownerSeenForProjectField(
+        issueRepo,
+        issueUrl,
+        'nextActionDate',
+      );
       try {
-        await context
-          .resolveIssueRepository(issueUrl)
-          .clearProjectField(
+        await runWithOwnerSeen(ownerSeen, () =>
+          issueRepo.clearProjectField(
             project,
-            project.nextActionDate.fieldId,
+            nextActionDateField.fieldId,
             projectItemReference(issueUrl, projectItemId),
-          );
+          ),
+        );
       } catch (error) {
         if (!(error instanceof StaleProjectItemError)) throw error;
         return badRequest(
@@ -2083,10 +2341,21 @@ const handleTriageImpl = async (
         'nextActionDate must be a valid YYYY-MM-DD date for set_next_action_date',
       );
     }
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionDate',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionDate(issueUrl, project, target, projectItemId);
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionDate(
+          issueUrl,
+          project,
+          target,
+          projectItemId,
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -2106,15 +2375,22 @@ const handleTriageImpl = async (
     if (project.nextActionHour === null) {
       return badRequest('project does not have a nextActionHour field');
     }
+    const nextActionHourField = project.nextActionHour;
     if (nextActionHour === null) {
+      const issueRepo = context.resolveIssueRepository(issueUrl);
+      const ownerSeen = await ownerSeenForProjectField(
+        issueRepo,
+        issueUrl,
+        'nextActionHour',
+      );
       try {
-        await context
-          .resolveIssueRepository(issueUrl)
-          .clearProjectField(
+        await runWithOwnerSeen(ownerSeen, () =>
+          issueRepo.clearProjectField(
             project,
-            project.nextActionHour.fieldId,
+            nextActionHourField.fieldId,
             projectItemReference(issueUrl, projectItemId),
-          );
+          ),
+        );
       } catch (error) {
         if (!(error instanceof StaleProjectItemError)) throw error;
         return badRequest(
@@ -2138,14 +2414,20 @@ const handleTriageImpl = async (
         'nextActionHour must be an integer from 0 to 23 for set_next_action_hour',
       );
     }
+    const issueRepo = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepo,
+      issueUrl,
+      'nextActionHour',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .updateNextActionHour(
-          { ...project, nextActionHour: project.nextActionHour },
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepo.updateNextActionHour(
+          { ...project, nextActionHour: nextActionHourField },
           projectItemReference(issueUrl, projectItemId),
           nextActionHour,
-        );
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -2202,6 +2484,16 @@ const handleCommentImpl = async (
         url,
         appendElapsedTimeIfRecordable(url, commentBody, elapsedAction),
       );
+    if (isQueuedRateLimitWriteResult(posted)) {
+      return {
+        statusCode: 200,
+        body: {
+          ok: false,
+          error: posted.error ?? 'GitHub API rate limit exceeded',
+          rateLimitResetAt: posted.rateLimitResetAt ?? null,
+        },
+      };
+    }
     const resultBody = {
       ok: true,
       comment: {
@@ -2214,6 +2506,16 @@ const handleCommentImpl = async (
     return { statusCode: 200, body: resultBody };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
+    if (isQueuedRateLimitWriteError(error)) {
+      return {
+        statusCode: 200,
+        body: {
+          ok: false,
+          error: 'GitHub API rate limit exceeded',
+          rateLimitResetAt: null,
+        },
+      };
+    }
     console.error(
       '[handleComment] upstream comment post failed:',
       { pjcode, url },
@@ -2996,6 +3298,11 @@ const handleCreateIssueImpl = async (
     assignee: string,
   ): Promise<
     | { kind: 'created'; url: string }
+    | {
+        kind: 'rateLimited';
+        error: string;
+        rateLimitResetAt: string | null;
+      }
     | { kind: 'rejected'; error: string }
     | { kind: 'ambiguous'; error: string }
   > => {
@@ -3008,6 +3315,13 @@ const handleCreateIssueImpl = async (
         [assignee],
         [],
       );
+      if (isQueuedRateLimitWriteResult(issueNumber)) {
+        return {
+          kind: 'rateLimited',
+          error: issueNumber.error ?? 'GitHub API rate limit exceeded',
+          rateLimitResetAt: issueNumber.rateLimitResetAt ?? null,
+        };
+      }
       return {
         kind: 'created',
         url: `https://github.com/${nameWithOwner}/issues/${issueNumber}`,
@@ -3031,6 +3345,10 @@ const handleCreateIssueImpl = async (
     recreated: boolean,
   ): Promise<
     | string
+    | {
+        error: string;
+        rateLimitResetAt: string | null;
+      }
     | { error: string; issueCreated?: boolean; listingUnavailable?: boolean }
   > => {
     const listing = await findCreatedIssueWithinWindow(assignee);
@@ -3049,6 +3367,7 @@ const handleCreateIssueImpl = async (
     recreatedThisRun = true;
     const retried = await attemptCreate(assignee);
     if (retried.kind === 'created') return retried.url;
+    if (retried.kind === 'rateLimited') return retried;
     if (retried.kind === 'rejected') {
       persistCreationIntent(refreshedCreatedFrom, assignee, false);
       return { error: retried.error, issueCreated: false };
@@ -3099,6 +3418,10 @@ const handleCreateIssueImpl = async (
       if (intentError !== null) return { error: intentError };
       const created = await attemptCreate(authenticatedUser);
       if (created.kind === 'created') return created.url;
+      if (created.kind === 'rateLimited') {
+        releaseCreationIntent();
+        return created;
+      }
       if (created.kind === 'rejected') {
         releaseCreationIntent();
         return { error: created.error, issueCreated: false };
@@ -3106,6 +3429,16 @@ const handleCreateIssueImpl = async (
       return recoverUnconfirmedCreation(authenticatedUser, false);
     })());
   if (typeof issueUrlResult !== 'string') {
+    if ('rateLimitResetAt' in issueUrlResult) {
+      return {
+        statusCode: 200,
+        body: {
+          ok: false,
+          error: issueUrlResult.error,
+          rateLimitResetAt: issueUrlResult.rateLimitResetAt,
+        },
+      };
+    }
     if (
       actionId !== null &&
       issueUrlResult.issueCreated !== false &&
@@ -3531,6 +3864,12 @@ export const handleCreateWorkflowIssue = async (
     [],
     [],
   );
+  if (isQueuedRateLimitWriteResult(issueNumber)) {
+    return {
+      statusCode: 200,
+      body: issueNumber,
+    };
+  }
   const issueUrl = `https://github.com/${nameWithOwner}/issues/${issueNumber}`;
   return { statusCode: 200, body: { ok: true, issueUrl } };
 };
@@ -3946,13 +4285,18 @@ export const handleIntmux = async (
   if (linkFailure !== null) {
     return linkFailure;
   }
-  const failure = await updateStatusByName(
-    context.resolveIssueRepository(issueUrl),
-    project,
-    issueUrl,
-    projectItemId,
-    IN_TMUX_BY_HUMAN_STATUS_NAME,
-    readExpectedStatusAtActionTime(body),
+  const expectedStatusAtActionTime = readExpectedStatusAtActionTime(body);
+  const failure = await runWithExpectedStatusAtActionTime(
+    expectedStatusAtActionTime,
+    () =>
+      updateStatusByName(
+        context.resolveIssueRepository(issueUrl),
+        project,
+        issueUrl,
+        projectItemId,
+        IN_TMUX_BY_HUMAN_STATUS_NAME,
+        expectedStatusAtActionTime,
+      ),
   );
   if (failure.kind === 'failed') {
     return failure.response;
@@ -4246,14 +4590,20 @@ export const handleSetDependedIssueUrl = async (
     if (linkFailure !== null) {
       return linkFailure;
     }
+    const issueRepository = context.resolveIssueRepository(issueUrl);
+    const ownerSeen = await ownerSeenForProjectField(
+      issueRepository,
+      issueUrl,
+      'dependedIssueUrls',
+    );
     try {
-      await context
-        .resolveIssueRepository(issueUrl)
-        .replaceDependedIssueUrlField(
+      await runWithOwnerSeen(ownerSeen, () =>
+        issueRepository.replaceDependedIssueUrlField(
           project,
           projectItemReference(issueUrl, projectItemId),
           dependedIssueUrl === '' ? null : dependedIssueUrl,
-        );
+        ),
+      );
     } catch (error) {
       if (!(error instanceof StaleProjectItemError)) throw error;
       return badRequest(
@@ -4280,9 +4630,15 @@ export const handleSetDependedIssueUrl = async (
       return linkFailure;
     }
   }
-  await context
-    .resolveIssueRepository(issueUrl)
-    .setDependedIssueUrl(issueUrl, project, dependedIssueUrl);
+  const issueRepository = context.resolveIssueRepository(issueUrl);
+  const ownerSeen = await ownerSeenForProjectField(
+    issueRepository,
+    issueUrl,
+    'dependedIssueUrls',
+  );
+  await runWithOwnerSeen(ownerSeen, () =>
+    issueRepository.setDependedIssueUrl(issueUrl, project, dependedIssueUrl),
+  );
   return successAfterElapsedTimeComment(
     context.resolveIssueRepository(issueUrl),
     issueUrl,
@@ -4310,9 +4666,13 @@ export const handleDeleteAllComments = async (
   if (repositoryFailure !== null) {
     return repositoryFailure;
   }
-  await context
-    .resolveIssueRepository(issueUrl)
-    .deleteAllCommentsByUrl(issueUrl);
+  const issueRepository = context.resolveIssueRepository(issueUrl);
+  const comments =
+    (await issueRepository.getIssueOrPullRequestComments(issueUrl)) ?? [];
+  await runWithOwnerSeen(
+    { commentIds: comments.map((comment) => comment.id) },
+    () => issueRepository.deleteAllCommentsByUrl(issueUrl),
+  );
   return ok();
 };
 
@@ -4532,12 +4892,16 @@ export const handleIssueRename = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  await issueRepository.updateIssueTitle(issue, newTitle);
-  return ok();
+  const updateResult = await runWithOwnerSeen({ title: issue.title }, () =>
+    issueRepository.updateIssueTitle(issue, newTitle),
+  );
+  return isQueuedRateLimitWriteResult(updateResult)
+    ? { statusCode: 200, body: { ok: true, queued: true } }
+    : ok();
 };
 
 export const handleIssueBodyUpdate = async (
@@ -4565,12 +4929,16 @@ export const handleIssueBodyUpdate = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  await issueRepository.updateIssueBody(issue, newBody);
-  return ok();
+  const updateResult = await runWithOwnerSeen({ body: issue.body }, () =>
+    issueRepository.updateIssueBody(issue, newBody),
+  );
+  return isQueuedRateLimitWriteResult(updateResult)
+    ? { statusCode: 200, body: { ok: true, queued: true } }
+    : ok();
 };
 
 export const handleIssueCommentBodyUpdate = async (

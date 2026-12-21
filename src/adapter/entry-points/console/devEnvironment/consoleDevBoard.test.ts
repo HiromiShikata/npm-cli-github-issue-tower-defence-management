@@ -76,6 +76,30 @@ afterEach(() => {
 });
 
 describe('console development board', () => {
+  it('returns the same found issue as getIssueByUrl for a write pre-read', async () => {
+    const board = createConsoleDevBoard({
+      pjcode: 'dev',
+      consoleDataOutputDir: createTemporaryDirectory(),
+      devLogin: 'developer',
+    });
+    const repository = createConsoleDevIssueRepository(board);
+    await repository.createNewIssue(
+      'acme',
+      'tasks',
+      'write pre-read issue',
+      'body',
+      [],
+      [],
+    );
+    const issueUrl = 'https://github.com/acme/tasks/issues/1';
+
+    const issue = await repository.getIssueByUrl(issueUrl);
+    const preReadIssue =
+      await repository.getIssueByUrlForWritePreRead(issueUrl);
+
+    expect(preReadIssue).toEqual(issue);
+  });
+
   test.each([
     { organization: 'acme', repository: 'tasks', title: 'first task' },
     { organization: 'example', repository: 'work', title: 'second task' },

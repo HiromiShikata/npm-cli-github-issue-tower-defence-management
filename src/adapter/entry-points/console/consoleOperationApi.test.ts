@@ -26,6 +26,11 @@ import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/aut
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
+import {
+  wrapWithRateLimitWriteQueue,
+  type RateLimitQueuedWrite,
+  type RateLimitWriteQueue,
+} from '../../repositories/issue/rateLimitWriteQueue';
 import * as projectConfig from '../cli/projectConfig';
 import * as consoleActionResultStore from './consoleActionResultStore';
 import { formatConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
@@ -66,6 +71,10 @@ import {
 } from './consoleOperationApi';
 import { createConsoleProjectResolver } from './consoleProjectResolver';
 import { readProjectTimer } from './consoleProjectTimerStore';
+import {
+  currentExpectedStatusName,
+  hasExpectedStatusNameContext,
+} from './consoleRateLimitWriteRouting';
 import { createWebServer } from './webServer';
 
 const hasErrorMessage = (body: unknown): body is { error: string } =>
@@ -1131,6 +1140,122 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.mergePullRequest).toHaveBeenCalledTimes(1);
       expect(issueRepository.updateStatus).toHaveBeenCalledTimes(2);
     });
+
+    it('writes a status without an owner-seen status inside the cached status context', async () => {
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.readCachedIssues.mockResolvedValue({
+        issues: [
+          { ...issue, url: 'https://github.com/o/r/issues/9', status: 'Other' },
+          { ...issue, url: prUrl, status: 'In Review' },
+        ],
+        lastFetchedAt: '2026-10-25T00:00:00.000Z',
+      });
+      const observed: Array<{
+        hasContext: boolean;
+        expectedStatusName: string | null;
+      }> = [];
+      issueRepository.updateStatus.mockImplementation(async () => {
+        observed.push({
+          hasContext: hasExpectedStatusNameContext(),
+          expectedStatusName: currentExpectedStatusName(),
+        });
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId: 'review-cached-status-context',
+        prUrl,
+        projectItemId: 'PVTI_a',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.readCachedIssues).toHaveBeenCalledWith(project.id);
+      expect(observed).toEqual([
+        { hasContext: true, expectedStatusName: 'In Review' },
+      ]);
+    });
+
+    it('writes a status for a cached issue without a status with no owner-seen status', async () => {
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.readCachedIssues.mockResolvedValue({
+        issues: [{ ...issue, url: prUrl, status: null }],
+        lastFetchedAt: '2026-10-25T00:00:00.000Z',
+      });
+      const observed: Array<{
+        hasContext: boolean;
+        expectedStatusName: string | null;
+      }> = [];
+      issueRepository.updateStatus.mockImplementation(async () => {
+        observed.push({
+          hasContext: hasExpectedStatusNameContext(),
+          expectedStatusName: currentExpectedStatusName(),
+        });
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        actionId: 'review-null-cached-status-context',
+        prUrl,
+        projectItemId: 'PVTI_a',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(observed).toEqual([
+        { hasContext: false, expectedStatusName: null },
+      ]);
+    });
+
+    it('writes a status with no owner-seen status when the cache does not know the issue', async () => {
+      const cases: Array<{
+        name: string;
+        cached: Awaited<ReturnType<IssueRepository['readCachedIssues']>>;
+      }> = [
+        {
+          name: 'issue absent from cache',
+          cached: {
+            issues: [
+              {
+                ...issue,
+                url: 'https://github.com/o/r/issues/9',
+                status: 'Other',
+              },
+            ],
+            lastFetchedAt: '2026-10-25T00:00:00.000Z',
+          },
+        },
+        { name: 'cache read returns null', cached: null },
+      ];
+      for (const testCase of cases) {
+        issueRepository.readCachedIssues.mockResolvedValue(testCase.cached);
+        const observed: Array<{
+          hasContext: boolean;
+          expectedStatusName: string | null;
+        }> = [];
+        issueRepository.updateStatus.mockReset();
+        issueRepository.updateStatus.mockImplementation(async () => {
+          observed.push({
+            hasContext: hasExpectedStatusNameContext(),
+            expectedStatusName: currentExpectedStatusName(),
+          });
+        });
+
+        const response = await handleReview(context, {
+          pjcode: 'acme',
+          action: 'approve_and_merge',
+          actionId: `review-unknown-cache-${testCase.name}`,
+          prUrl: 'https://github.com/o/r/pull/1',
+          projectItemId: 'PVTI_a',
+        });
+
+        expect([testCase.name, response.statusCode, observed]).toEqual([
+          testCase.name,
+          200,
+          [{ hasContext: false, expectedStatusName: null }],
+        ]);
+      }
+    });
     const reviewProjectItemIds = [
       'PVTI_a',
       'PVTI_b',
@@ -1373,6 +1498,11 @@ describe('consoleOperationApi', () => {
         }
         if (action === 'unnecessary') {
           issueRepository.getIssueByUrl.mockResolvedValue({
+            ...issue,
+            url: 'https://github.com/o/r/issues/1',
+            labels: [],
+          });
+          issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
             ...issue,
             url: 'https://github.com/o/r/issues/1',
             labels: [],
@@ -1992,6 +2122,12 @@ describe('consoleOperationApi', () => {
         itemId: 'PVTI_row5_review',
         status: 'Done',
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/9',
+        itemId: 'PVTI_row5_review',
+        status: 'Done',
+      });
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'close',
@@ -2006,6 +2142,12 @@ describe('consoleOperationApi', () => {
 
     it('updateStatusByName treats a review close with a linked issue as success without writing the Status when the live Status already equals Awaiting workspace, and still closes the pull request, comments and records done', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/9',
+        itemId: 'PVTI_review_already_target',
+        status: 'Awaiting workspace',
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/9',
         itemId: 'PVTI_review_already_target',
@@ -2034,6 +2176,14 @@ describe('consoleOperationApi', () => {
 
     it('marks a pull request unnecessary by closing it, labelling the item chore and moving it to Awaiting workspace', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/7',
+        org: 'o',
+        repo: 'r',
+        number: 7,
+        labels: ['bug'],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/7',
         org: 'o',
@@ -2106,6 +2256,14 @@ describe('consoleOperationApi', () => {
         number: 7,
         labels: [],
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/HiromiShikata/r/issues/7',
+        org: 'HiromiShikata',
+        repo: 'r',
+        number: 7,
+        labels: [],
+      });
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'unnecessary',
@@ -2136,6 +2294,14 @@ describe('consoleOperationApi', () => {
 
     it('tells the linked issue that the unnecessary pull request must not be created again', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/9',
+        org: 'o',
+        repo: 'r',
+        number: 9,
+        labels: ['bug'],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/9',
         org: 'o',
@@ -2180,6 +2346,14 @@ describe('consoleOperationApi', () => {
 
     it('keeps the chore label once when the unnecessary item already carries it', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/8',
+        org: 'o',
+        repo: 'r',
+        number: 8,
+        labels: ['chore'],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/8',
         org: 'o',
@@ -2357,6 +2531,41 @@ describe('consoleOperationApi', () => {
         'https://github.com/o/r/pull/1',
       );
       expect(issueRepository.updateStatus).toHaveBeenCalled();
+    });
+
+    it('uses the pull request head SHA supplied by the console request over the click-time head', async () => {
+      issueRepository.getPullRequestDetail.mockResolvedValue({
+        title: 'Test PR',
+        state: 'open',
+        merged: false,
+        isDraft: false,
+        additions: 0,
+        deletions: 0,
+        changedFiles: 0,
+        headRefName: 'feature',
+        baseRefName: 'main',
+        headSha: 'click-time-head',
+        author: 'other-user',
+        files: [],
+      });
+
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_a',
+        headSha: 'owner-seen-head',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.approvePullRequest).toHaveBeenCalledWith(
+        'https://github.com/o/r/pull/1',
+        'owner-seen-head',
+      );
+      expect(issueRepository.mergePullRequest).toHaveBeenCalledWith(
+        'https://github.com/o/r/pull/1',
+        'owner-seen-head',
+      );
     });
 
     it('re-throws errors other than HTTP 422 from approvePullRequest', async () => {
@@ -2580,6 +2789,30 @@ describe('consoleOperationApi', () => {
           projectItemId: 'PVTI_merge405other',
         }),
       ).rejects.toThrow('HTTP 405 Required status check is expected');
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 without a conflict comment or Status update when the pull request head changed during merge', async () => {
+      issueRepository.mergePullRequest.mockRejectedValue(
+        new Error(
+          'Failed to merge PR https://github.com/o/r/pull/1: HTTP 409 Head branch was modified. Review and try the merge again.',
+        ),
+      );
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_merge405',
+        headSha: 'seen-head-sha',
+      });
+      expect(response).toEqual({
+        statusCode: 400,
+        body: {
+          error:
+            'Cannot merge: the pull request head changed after it was displayed. Reload the pull request and review the new commits before merging.',
+        },
+      });
       expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
       expect(issueRepository.updateStatus).not.toHaveBeenCalled();
     });
@@ -6528,6 +6761,53 @@ describe('consoleOperationApi', () => {
       jest.restoreAllMocks();
     });
 
+    it('returns main rate-limit failure response and stores a queued comment', async () => {
+      const rateLimitError = new GitHubRateLimitError(
+        'HTTP 403 GitHub API rate limit exceeded',
+        '2026-09-05T15:20:00.000Z',
+      );
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queue: RateLimitWriteQueue = {
+        append: (item) => queuedItems.push(item),
+        list: () => queuedItems,
+        update: () => undefined,
+        remove: () => undefined,
+        deadLetter: () => undefined,
+      };
+      issueRepository.createCommentByUrl.mockRejectedValue(rateLimitError);
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['createCommentByUrl'],
+        tokenKey: 'owner-token',
+        queue,
+        now: () => new Date('2026-09-05T15:19:00.000Z'),
+        log: () => undefined,
+      });
+      const body = {
+        actionId: 'queued-comment-action',
+        pjcode: 'acme',
+        url: 'https://github.com/o/r/issues/1',
+        body: 'ok',
+      };
+
+      const response = await handleComment(
+        { ...context, resolveIssueRepository: () => queuedRepository },
+        body,
+      );
+
+      expect(response).toEqual({
+        statusCode: 200,
+        body: {
+          ok: false,
+          error: rateLimitError.message,
+          rateLimitResetAt: rateLimitError.rateLimitResetAt,
+        },
+      });
+      expect(queue.list()).toEqual([
+        expect.objectContaining({ method: 'createCommentByUrl' }),
+      ]);
+    });
+
     it('logs a warning and uses null pjcode when pjcode is absent from the request body', async () => {
       const consoleWarnSpy = jest
         .spyOn(console, 'warn')
@@ -7060,6 +7340,60 @@ describe('consoleOperationApi', () => {
         createdIssue,
         'fresh_id',
       );
+    });
+
+    it('returns main rate-limit failure response and stores a queued task creation', async () => {
+      const rateLimitError = new GitHubRateLimitError(
+        'HTTP 403 GitHub API rate limit exceeded',
+        '2026-09-05T15:20:00.000Z',
+      );
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queue: RateLimitWriteQueue = {
+        append: (item) => queuedItems.push(item),
+        list: () => queuedItems,
+        update: () => undefined,
+        remove: () => undefined,
+        deadLetter: () => undefined,
+      };
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+      issueRepository.createNewIssue.mockRejectedValue(rateLimitError);
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['createNewIssue'],
+        tokenKey: 'owner-token',
+        queue,
+        now: () => new Date('2026-09-05T15:19:00.000Z'),
+        log: () => undefined,
+      });
+
+      const response = await handleCreateIssue(
+        {
+          ...contextWithCreateIssueProjectRepository(() => ({
+            getProject: jest.fn().mockResolvedValue(projectWithStory()),
+            updateStoryList: jest.fn(),
+          })),
+          resolveIssueRepository: () => queuedRepository,
+        },
+        {
+          actionId: 'queued-create-action',
+          pjcode: 'acme',
+          title: 'New task title',
+          storyName: 'Portal redesign',
+          nameWithOwner: 'acme-labs/portal',
+        },
+      );
+
+      expect(response).toEqual({
+        statusCode: 200,
+        body: {
+          ok: false,
+          error: rateLimitError.message,
+          rateLimitResetAt: rateLimitError.rateLimitResetAt,
+        },
+      });
+      expect(queue.list()).toEqual([
+        expect.objectContaining({ method: 'createNewIssue' }),
+      ]);
     });
 
     it('creates the issue once and returns the first result when the same actionId is posted again', async () => {
@@ -15189,6 +15523,50 @@ describe('consoleOperationApi', () => {
   });
 
   describe('handleIssueRename', () => {
+    it('captures the console cached title as ownerSeen when the rename is queued', async () => {
+      const issueUrl = 'https://github.com/o/r/issues/42';
+      const issueToRename: Issue = {
+        ...issue,
+        url: issueUrl,
+        title: 'Cached title',
+      };
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queue: RateLimitWriteQueue = {
+        append: (item) => queuedItems.push(item),
+        list: () => queuedItems,
+        update: () => undefined,
+        remove: () => undefined,
+        deadLetter: () => undefined,
+      };
+      issueRepository.getIssueByUrl.mockResolvedValue(issueToRename);
+      issueRepository.getIssueByUrlForWritePreRead.mockImplementation(
+        async (url) => {
+          await issueRepository.getIssueByUrl(url);
+          return issueToRename;
+        },
+      );
+      issueRepository.updateIssueTitle.mockRejectedValue(
+        new GitHubRateLimitError('rate limited', '2026-09-05T15:20:00.000Z'),
+      );
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['updateIssueTitle'],
+        tokenKey: issueUrl,
+        queue,
+        now: () => new Date('2026-09-05T15:19:00.000Z'),
+        log: () => undefined,
+      });
+
+      await handleIssueRename(
+        { ...context, resolveIssueRepository: () => queuedRepository },
+        { issueUrl, newTitle: 'New title' },
+      );
+
+      expect(queuedItems[0]).toEqual(
+        expect.objectContaining({ ownerSeen: { title: 'Cached title' } }),
+      );
+    });
+
     it('renames the issue and returns 200', async () => {
       const issueToRename: Issue = {
         ...issue,
@@ -15196,6 +15574,12 @@ describe('consoleOperationApi', () => {
         title: 'Old title',
       };
       issueRepository.getIssueByUrl.mockResolvedValue(issueToRename);
+      issueRepository.getIssueByUrlForWritePreRead.mockImplementation(
+        async (url) => {
+          await issueRepository.getIssueByUrl(url);
+          return issueToRename;
+        },
+      );
       issueRepository.updateIssueTitle.mockResolvedValue(undefined);
       const response = await handleIssueRename(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
@@ -15214,6 +15598,7 @@ describe('consoleOperationApi', () => {
 
     it('returns 404 when the issue is not found', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue(null);
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(null);
       const response = await handleIssueRename(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
         newTitle: 'New title',
@@ -15241,6 +15626,11 @@ describe('consoleOperationApi', () => {
         url: 'https://github.com/o/r/issues/42',
         title: 'Old title',
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/42',
+        title: 'Old title',
+      });
       issueRepository.updateIssueTitle.mockRejectedValue(
         new Error('API failure'),
       );
@@ -15264,6 +15654,12 @@ describe('consoleOperationApi', () => {
         body: 'Old body',
       };
       issueRepository.getIssueByUrl.mockResolvedValue(issueToUpdate);
+      issueRepository.getIssueByUrlForWritePreRead.mockImplementation(
+        async (url) => {
+          await issueRepository.getIssueByUrl(url);
+          return issueToUpdate;
+        },
+      );
       issueRepository.updateIssueBody.mockResolvedValue(undefined);
       const response = await handleIssueBodyUpdate(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
@@ -15281,6 +15677,7 @@ describe('consoleOperationApi', () => {
 
     it('returns 404 when the issue is not found', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue(null);
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(null);
       const response = await handleIssueBodyUpdate(context, {
         issueUrl: 'https://github.com/o/r/issues/42',
         body: '- [x] New body',
@@ -15304,6 +15701,10 @@ describe('consoleOperationApi', () => {
 
     it('propagates an error from updateIssueBody (resulting in 502 from webServer)', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/42',
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/42',
       });
@@ -15846,6 +16247,13 @@ describe('consoleOperationApi', () => {
         repo: 'r',
         number: 1,
       });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/1',
+        org: 'o',
+        repo: 'r',
+        number: 1,
+      });
       issueRepository.createNewIssue.mockResolvedValue(42);
       issueRepository.setDependedIssueUrl.mockResolvedValue(undefined);
       attachmentUpload.mockClear();
@@ -16106,6 +16514,11 @@ describe('consoleOperationApi', () => {
         },
       ]);
       issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/1',
+        labels: [],
+      });
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
         ...issue,
         url: 'https://github.com/o/r/issues/1',
         labels: [],

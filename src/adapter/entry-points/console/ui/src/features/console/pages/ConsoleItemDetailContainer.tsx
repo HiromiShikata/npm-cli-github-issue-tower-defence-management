@@ -149,6 +149,7 @@ const buildReviewOfflinePayload = (
   action: ConsoleReviewAction,
   pendingComments: ConsolePendingReviewComment[],
   actionId?: string,
+  headSha?: string,
 ): ConsoleOfflinePayload => ({
   ...itemOfflineBase(item),
   apiPath: REVIEW_OPERATION_PATH,
@@ -159,6 +160,9 @@ const buildReviewOfflinePayload = (
     action,
     pendingComments,
     actionId,
+    undefined,
+    undefined,
+    headSha,
   ) as unknown as Record<string, unknown>,
 });
 
@@ -597,6 +601,7 @@ export const ConsoleItemDetailContainer = ({
           item.url);
       const reviewComments =
         action === 'request_changes' ? pendingReviewComments : [];
+      const renderedHeadSha = detail.commits.at(-1)?.sha;
       const timing = consoleItemActionTiming(item, { action });
       onQueueAction({
         kind: { type: 'review', action },
@@ -610,6 +615,7 @@ export const ConsoleItemDetailContainer = ({
             actionId,
             timing.openedToActionMs,
             timing.actionRecord,
+            ...(renderedHeadSha === undefined ? [] : [renderedHeadSha]),
           ),
         offline: [
           withConsoleActionTiming(
@@ -620,6 +626,7 @@ export const ConsoleItemDetailContainer = ({
               action,
               reviewComments,
               actionId,
+              renderedHeadSha,
             ),
             timing,
           ),

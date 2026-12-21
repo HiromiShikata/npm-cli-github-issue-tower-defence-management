@@ -101,6 +101,26 @@ describe('createIssueWithAttachments notices and delivery', () => {
     return notices;
   };
 
+  it('shows the main rate-limit text when task creation is queued', async () => {
+    const rateLimitMessage = 'HTTP 403 GitHub API rate limit exceeded';
+    jest.spyOn(consoleApi, 'postConsoleCreateIssue').mockResolvedValue({
+      httpStatus: 200,
+      body: {
+        ok: false,
+        error: rateLimitMessage,
+        rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+      },
+    });
+
+    const error = await run([]).then(
+      () => null,
+      (cause: unknown) => cause,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(rateLimitMessage);
+    expect((error as Error).message).not.toContain('could not be confirmed');
+  });
+
   it('reports a transient upload failure as retried automatically with the full message logged', async () => {
     failureByFileName.set('limited.png', new Error(RATE_LIMIT_REASON));
 

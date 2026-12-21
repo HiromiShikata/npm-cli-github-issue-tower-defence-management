@@ -597,6 +597,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+type PullRequestReviewCommentResponseItem = {
+  path: string;
+  line: number;
+  side: PullRequestReviewCommentSide;
+  body: string;
+  created_at: string;
+};
+
+function isPullRequestReviewCommentResponseItem(
+  value: unknown,
+): value is PullRequestReviewCommentResponseItem {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.path === 'string' &&
+    typeof value.line === 'number' &&
+    (value.side === 'LEFT' || value.side === 'RIGHT') &&
+    typeof value.body === 'string' &&
+    typeof value.created_at === 'string'
+  );
+}
+
 type IssueEventResponseItem = {
   event: string;
   created_at: string;
@@ -901,7 +922,7 @@ type PullRequestDetailResponse = {
   additions: number;
   deletions: number;
   changed_files: number;
-  head: { ref: string };
+  head: { ref: string; sha: string };
   base: { ref: string };
   user: { login: string } | null;
   body: string | null;
@@ -2077,6 +2098,8 @@ export class ApiV3CheerioRestIssueRepository
     }
     return issue;
   };
+  getIssueByUrlForWritePreRead = (url: string): Promise<Issue | null> =>
+    this.getIssueByUrl(url);
   addIssueToProject = async (
     project: Project,
     issueUrl: string,
@@ -5347,7 +5370,10 @@ export class ApiV3CheerioRestIssueRepository
     return body.login;
   };
 
-  approvePullRequest = async (prUrl: string): Promise<void> => {
+  approvePullRequest = async (
+    prUrl: string,
+    ownerSeenHeadSha?: string | null,
+  ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const approveUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews`;
     const response = await this.fetchWithRateLimitRetryForWrite(
@@ -5359,7 +5385,12 @@ export class ApiV3CheerioRestIssueRepository
             'Content-Type': 'application/json',
             Accept: 'application/vnd.github+json',
           },
-          body: JSON.stringify({ event: 'APPROVE' }),
+          body: JSON.stringify({
+            event: 'APPROVE',
+            ...(ownerSeenHeadSha === undefined || ownerSeenHeadSha === null
+              ? {}
+              : { commit_id: ownerSeenHeadSha }),
+          }),
         }),
       { method: 'POST', path: sanitizeRestPath(approveUrl) },
     );
@@ -5368,7 +5399,10 @@ export class ApiV3CheerioRestIssueRepository
     }
   };
 
-  mergePullRequest = async (prUrl: string): Promise<void> => {
+  mergePullRequest = async (
+    prUrl: string,
+    ownerSeenHeadSha?: string | null,
+  ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const mergeUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/merge`;
     const headers = {
@@ -5382,9 +5416,14 @@ export class ApiV3CheerioRestIssueRepository
           fetch(mergeUrl, {
             method: 'PUT',
             headers,
-            body: JSON.stringify(
-              mergeMethod ? { merge_method: mergeMethod } : {},
-            ),
+            body: JSON.stringify({
+              ...(ownerSeenHeadSha === undefined || ownerSeenHeadSha === null
+                ? {}
+                : { sha: ownerSeenHeadSha }),
+              ...(mergeMethod === undefined
+                ? {}
+                : { merge_method: mergeMethod }),
+            }),
           }),
         { method: 'PUT', path: sanitizeRestPath(mergeUrl) },
       );
@@ -5557,6 +5596,60 @@ export class ApiV3CheerioRestIssueRepository
       );
     }
     return body.head.sha;
+  };
+
+  listPullRequestReviewComments = async (
+    pullRequestUrl: string,
+  ): Promise<
+    Array<{
+      path: string;
+      line: number;
+      side: PullRequestReviewCommentSide;
+      body: string;
+      createdAt: Date;
+    }>
+  > => {
+    const {
+      owner,
+      repo,
+      issueNumber: prNumber,
+    } = this.parseIssueUrl(pullRequestUrl);
+    const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/comments?per_page=100`;
+    const response = await this.fetchWithRateLimitRetry(
+      () =>
+        fetch(commentsUrl, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${this.ghToken}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }),
+      { method: 'GET', path: sanitizeRestPath(commentsUrl) },
+    );
+    if (!response.ok) {
+      await this.throwGitHubError(
+        `Failed to fetch review comments for ${pullRequestUrl}`,
+        response,
+      );
+    }
+    const body: unknown = await response.json();
+    if (!Array.isArray(body)) {
+      throw new Error(
+        `Unexpected review comments response for ${pullRequestUrl}`,
+      );
+    }
+    return body.flatMap((entry) => {
+      if (!isPullRequestReviewCommentResponseItem(entry)) return [];
+      return [
+        {
+          path: entry.path,
+          line: entry.line,
+          side: entry.side,
+          body: entry.body,
+          createdAt: new Date(entry.created_at),
+        },
+      ];
+    });
   };
 
   createPullRequestReviewComment = async (
@@ -5976,6 +6069,7 @@ export class ApiV3CheerioRestIssueRepository
       changedFiles: detailBody.changed_files,
       headRefName: detailBody.head.ref,
       baseRefName: detailBody.base.ref,
+      headSha: detailBody.head.sha,
       author: detailBody.user?.login ?? '',
       files,
     };
@@ -6226,12 +6320,19 @@ export class ApiV3CheerioRestIssueRepository
     };
   };
 
-  deleteAllCommentsByUrl = async (issueOrPrUrl: string): Promise<void> => {
+  deleteAllCommentsByUrl = async (
+    issueOrPrUrl: string,
+    commentIds?: readonly (number | string)[],
+  ): Promise<void> => {
     let deletedCommentCount = 0;
     try {
-      await this.deleteAllCommentsByUrlCountingDeletions(issueOrPrUrl, () => {
-        deletedCommentCount += 1;
-      });
+      await this.deleteAllCommentsByUrlCountingDeletions(
+        issueOrPrUrl,
+        () => {
+          deletedCommentCount += 1;
+        },
+        commentIds,
+      );
     } finally {
       if (deletedCommentCount > 0) {
         await this.markStoredIssueCommentListForRevalidation(issueOrPrUrl);
@@ -6242,9 +6343,35 @@ export class ApiV3CheerioRestIssueRepository
   private deleteAllCommentsByUrlCountingDeletions = async (
     issueOrPrUrl: string,
     onCommentDeleted: () => void,
+    commentIds?: readonly (number | string)[],
   ): Promise<void> => {
     const { owner, repo, issueNumber } = this.parseIssueUrl(issueOrPrUrl);
     const perPage = 100;
+    if (commentIds !== undefined) {
+      for (const commentId of commentIds) {
+        const deleteCommentUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/comments/${commentId}`;
+        const deleteResponse = await this.fetchWithRateLimitRetryForWrite(
+          () =>
+            fetch(deleteCommentUrl, {
+              method: 'DELETE',
+              headers: {
+                Authorization: `Bearer ${this.ghToken}`,
+                Accept: 'application/vnd.github+json',
+              },
+            }),
+          { method: 'DELETE', path: sanitizeRestPath(deleteCommentUrl) },
+        );
+        if (!deleteResponse.ok) {
+          if (deleteResponse.status === 404) continue;
+          await this.throwGitHubError(
+            `Failed to delete comment ${commentId} on ${issueOrPrUrl}`,
+            deleteResponse,
+          );
+        }
+        onCommentDeleted();
+      }
+      return;
+    }
     while (true) {
       const listCommentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}/comments?per_page=${perPage}&page=1`;
       const response = await this.fetchWithRateLimitRetry(

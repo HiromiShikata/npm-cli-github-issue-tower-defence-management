@@ -801,6 +801,8 @@ const createStubIssueRepository = (
   removeIssueFromProjectCache: async (): Promise<void> => undefined,
   getIssueByUrl: async (url: string): Promise<Issue | null> =>
     buildIssueForUrl(url),
+  getIssueByUrlForWritePreRead: async (url: string): Promise<Issue | null> =>
+    buildIssueForUrl(url),
   getIssueBodyByUrl: async (url: string): Promise<string | null> =>
     buildIssueForUrl(url)?.body ?? null,
   createNewIssue: async (
@@ -1064,6 +1066,7 @@ const createStubIssueRepository = (
       createdAt: new Date('2026-06-17T06:12:40.000Z'),
     }));
   },
+  listPullRequestReviewComments: async () => [],
   getPullRequestDetail: async (
     url: string,
   ): Promise<PullRequestDetail | null> =>
