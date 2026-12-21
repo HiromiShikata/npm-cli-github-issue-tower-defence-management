@@ -1,3 +1,10 @@
+## [2.271.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.5...v2.271.6) (2026-12-21)
+
+### Bug Fixes
+
+* **console:** let Enlarge diagram open inside an expanded comment ([481259b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/481259bf15f8d6984b36a139741b643aa1881e06))
+* **console:** queue owner-token writes rejected by rate limit ([#4114](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4114)) ([e0bb2f6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e0bb2f6677e595bb242b924e03fa610be20adcf5))
+
 ## [2.271.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.271.4...v2.271.5) (2026-12-21)
 
 ### Bug Fixes
