@@ -1641,6 +1641,27 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('checks a calendar sender invitation as unavailable without an owner calendar repository', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-sender-invitation', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:calendar-sender-invitation']);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-sender-invitation',
+        outcome: 'calendarInvitationCheckUnavailable',
+      },
+    ]);
+  });
+
   it.each([
     {
       name: 'accepted reply from the guest address',
@@ -1738,6 +1759,40 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('marks a calendar reply processed after recording its responder comment', async () => {
+    const matchingTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/2',
+      title: 'Weekly sync',
+    };
+    const fakes = fakesWith({ search: jest.fn(async () => [matchingTask]) });
+    const result = await run(fakes, [
+      message('calendar-reply-comment-processed', {
+        senderAddress: 'someone@example.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+      }),
+    ]);
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      matchingTask.issueUrl,
+      'Please share the agenda.',
+    );
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-comment-processed',
+    ]);
+    expect(fakes.markProcessed.mock.invocationCallOrder[0]).toBeGreaterThan(
+      fakes.comment.mock.invocationCallOrder[0],
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-comment-processed',
+        outcome: 'calendarReplyCommentRecorded',
+        issueUrl: matchingTask.issueUrl,
+      },
+    ]);
+  });
+
   it('does not create a task when a responder comment has no matching open task', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
@@ -1760,6 +1815,35 @@ describe('ProcessInboundMessagesUseCase', () => {
       {
         messageKey: 'gmail:calendar-reply-unrecorded',
         outcome: 'calendarReplyCommentUnrecorded',
+        responderComment: 'I cannot attend this week.',
+      },
+    ]);
+    expect([...fakes.processed]).toEqual(['gmail:calendar-reply-unrecorded']);
+  });
+
+  it('does not mark a calendar reply processed when recording its responder comment fails', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [taskA]),
+      comment: jest.fn(async () => {
+        throw new Error('comment unavailable');
+      }),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-comment-failed', {
+        senderAddress: 'someone@example.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+      }),
+    ]);
+
+    expect([...fakes.processed]).toEqual([]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-comment-failed',
+        outcome: 'failed',
+        reason: 'comment unavailable',
       },
     ]);
   });
@@ -2256,6 +2340,31 @@ describe('ProcessInboundMessagesUseCase', () => {
       {
         messageKey: 'gmail:invitation-3',
         outcome: 'calendarInvitationConflictTaskCreated',
+      },
+    ]);
+  });
+
+  it('does not mark an invitation processed when checking the owner calendar fails', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => {
+        throw new Error('calendar unavailable');
+      }),
+    });
+    const result = await run(fakes, [
+      message('invitation-calendar-failed', {
+        subject:
+          'Invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      }),
+    ]);
+
+    expect([...fakes.processed]).toEqual([]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-calendar-failed',
+        outcome: 'failed',
+        reason: 'calendar unavailable',
       },
     ]);
   });
