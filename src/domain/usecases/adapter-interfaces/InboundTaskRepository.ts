@@ -21,7 +21,7 @@ export interface InboundTaskRepository {
   ): Promise<CandidateTask[]>;
   taskRecordsConversation?(
     candidate: CandidateTask,
-    conversationId: string,
+    conversationKey: string,
   ): Promise<boolean>;
   findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;

@@ -469,11 +469,15 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.extraTerm,
           );
+    const conversationKey =
+      message.channel === 'chat'
+        ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
+        : null;
     const conversationScopedCandidatesOf = async (
       tasks: CandidateTask[],
     ): Promise<CandidateTask[]> => {
       if (message.channel !== 'chat') return tasks;
-      if (terms.conversationId === null) return [];
+      if (conversationKey === null) return [];
       const taskRepository = this.dependencies.taskRepository;
       if (taskRepository.taskRecordsConversation === undefined) return [];
       const matchingTasks: CandidateTask[] = [];
@@ -481,7 +485,7 @@ export class ProcessInboundMessagesUseCase {
         if (
           await taskRepository.taskRecordsConversation(
             task,
-            terms.conversationId,
+            conversationKey,
           )
         )
           matchingTasks.push(task);
