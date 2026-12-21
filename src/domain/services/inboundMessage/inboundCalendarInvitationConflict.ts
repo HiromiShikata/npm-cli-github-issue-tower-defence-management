@@ -58,7 +58,7 @@ const standardCalendarReplyLines = [
 ];
 const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
 const japaneseBookingPageBookerDetailsPrefix = '予約者:';
-const japaneseBookingPageAssigneePrefix = '海野制作株式会社の担当';
+const japaneseBookingPageAssigneeMarker = 'の担当の';
 
 export const responderCommentOf = (body: string): string | null => {
   const bodyLines = body.split(/\r?\n/);
@@ -70,7 +70,7 @@ export const responderCommentOf = (body: string): string | null => {
     for (const line of bodyLines.slice(answerPromptIndex + 1)) {
       const trimmedLine = line.trim();
       if (
-        trimmedLine.startsWith(japaneseBookingPageAssigneePrefix) ||
+        trimmedLine.includes(japaneseBookingPageAssigneeMarker) ||
         standardCalendarReplyLines.some((pattern) => pattern.test(trimmedLine))
       )
         break;

@@ -1820,7 +1820,7 @@ describe('ProcessInboundMessagesUseCase', () => {
           '①Example reason',
           '②Example follow-up',
           '',
-          '海野制作株式会社の担当の志方が、Google Meet でお話を伺います。',
+          'Example Company の担当の Example Host が、Google Meet でお話を伺います。',
           'キャンセルまたは別の予定を予約',
           'https://calendar.example.com/booking',
         ].join('\n'),
