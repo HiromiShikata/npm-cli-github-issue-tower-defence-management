@@ -3854,6 +3854,86 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(state.state.gmailHistoryId).toBe('100');
   });
 
+  it('does not advance the saved Gmail history cursor for an unrecorded calendar reply and lists it again on the next run', async () => {
+    const processed = new Set<string>();
+    const listHistoryMessageIds = jest.fn().mockResolvedValue({
+      kind: 'ok',
+      historyId: 'h1',
+      messageIds: ['m1'],
+      otherMessageIds: [],
+    });
+    const processMessages = {
+      execute: async (
+        input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+      ) =>
+        new ProcessInboundMessagesUseCase({
+          triageRepository: {
+            runTriage: jest.fn().mockResolvedValue({
+              rawText: '{"judgements":[]}',
+              inputTokens: 1,
+              outputTokens: 1,
+            }),
+          },
+          taskRepository: {
+            searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
+            searchOpenTasksRecordingConversation: jest
+              .fn()
+              .mockResolvedValue([]),
+            findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
+            commentOnTask: jest.fn().mockResolvedValue(undefined),
+            createTask: jest.fn(),
+          },
+          processedStateRepository: {
+            isProcessed: async (key: string) => processed.has(key),
+            markProcessed: jest.fn(async (keys: string[]) => {
+              keys.forEach((key) => processed.add(key));
+            }),
+          },
+        }).execute(input),
+    };
+    const { deps, state } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds,
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            payload: {
+              headers: [
+                { name: 'From', value: 'someone@example.com' },
+                {
+                  name: 'Subject',
+                  value:
+                    'Declined: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+                },
+              ],
+              mimeType: 'text/plain',
+              body: {
+                data: Buffer.from('I cannot attend this week.').toString(
+                  'base64url',
+                ),
+              },
+            },
+          }),
+        ),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(state.state.gmailHistoryId).toBe('h0');
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    expect(listHistoryMessageIds).toHaveBeenNthCalledWith(1, 'h0');
+    expect(listHistoryMessageIds).toHaveBeenNthCalledWith(2, 'h0');
+  });
+
   it('dry-runs Gmail baseline and skip decisions without acknowledgements or state writes', async () => {
     const { deps, state, acked, processMessages, logs } = dependencies({
       dryRun: true,
