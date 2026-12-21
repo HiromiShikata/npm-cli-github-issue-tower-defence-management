@@ -2144,6 +2144,37 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('does not treat labelled event lines of a Japanese reply as a responder comment', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [{ ...taskA, title: 'Weekly sync' }]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-japanese-labelled-event-lines', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+        body: [
+          'someone@example.com が招待を承諾しました。',
+          '場所: 会議室A',
+          '会議URL: https://calendar.example.com/room',
+          '出席者: guest@example.org',
+          'Google Calendar からの通知です。',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-japanese-labelled-event-lines',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-japanese-labelled-event-lines',
+    ]);
+  });
+
   it('does not record event details after a blank line of a plain English acceptance as the responder comment', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
