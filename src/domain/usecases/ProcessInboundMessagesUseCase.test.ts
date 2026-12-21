@@ -2110,7 +2110,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.search).toHaveBeenCalledWith(
       project.taskRepository,
       invitationTitle,
-      true,
+      { includeTitle: true },
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       openTask.issueUrl,
