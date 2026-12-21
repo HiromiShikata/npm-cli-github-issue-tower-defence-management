@@ -1040,17 +1040,13 @@ export class ProcessInboundMessagesUseCase {
       const shouldMoveToAwaitingWorkspace =
         workflowState.status === 'Awaiting Owner' ||
         workflowState.status === 'Awaiting Quality Check';
-      const shouldClearNextAction =
-        workflowState.nextActionDate !== null ||
-        workflowState.nextActionHour !== null;
       let movedToAwaitingWorkspace = false;
-      let nextActionCleared = false;
       try {
-        const updateIssueWorkflowState =
-          this.dependencies.taskRepository.updateIssueWorkflowState?.bind(
-            this.dependencies.taskRepository,
-          );
         if (shouldMoveToAwaitingWorkspace) {
+          const updateIssueWorkflowState =
+            this.dependencies.taskRepository.updateIssueWorkflowState?.bind(
+              this.dependencies.taskRepository,
+            );
           if (updateIssueWorkflowState === undefined)
             throw new Error('workflow state updater is not configured');
           await updateIssueWorkflowState(item.relatedIssueUrl, {
@@ -1059,15 +1055,6 @@ export class ProcessInboundMessagesUseCase {
           });
           movedToAwaitingWorkspace = true;
         }
-        if (shouldClearNextAction) {
-          if (updateIssueWorkflowState === undefined)
-            throw new Error('workflow state updater is not configured');
-          await updateIssueWorkflowState(item.relatedIssueUrl, {
-            status: null,
-            clearNextAction: true,
-          });
-          nextActionCleared = true;
-        }
       } catch (error) {
         await failure('record', errorReasonOf(error));
       }
@@ -1075,7 +1062,7 @@ export class ProcessInboundMessagesUseCase {
         issueUrl: item.relatedIssueUrl,
         ...itemDetailsOf(item),
         movedToAwaitingWorkspace,
-        nextActionCleared,
+        nextActionCleared: false,
       });
     }
     if (recorded.length === 0 && unmatched.length === 0) return;

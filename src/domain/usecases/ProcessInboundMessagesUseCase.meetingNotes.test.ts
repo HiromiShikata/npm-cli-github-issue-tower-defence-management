@@ -389,7 +389,7 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(fakes.reader).toHaveBeenCalledTimes(1);
   });
 
-  it('updates an Awaiting Owner task after recording its comment and clears its next action', async () => {
+  it('moves an Awaiting Owner task to Awaiting Workspace after recording its comment and leaves its next action', async () => {
     const fakes = fakesWith(
       [
         actionTriage(firstUrl),
@@ -417,19 +417,11 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
 
     await run(fakes, message('Notes: weekly meeting'));
 
-    expect(fakes.updateIssueWorkflowState).toHaveBeenNthCalledWith(
-      1,
-      firstUrl,
-      { status: 'Awaiting Workspace', clearNextAction: false },
-    );
-    expect(fakes.updateIssueWorkflowState).toHaveBeenNthCalledWith(
-      2,
-      firstUrl,
-      {
-        status: null,
-        clearNextAction: true,
-      },
-    );
+    expect(fakes.updateIssueWorkflowState).toHaveBeenCalledTimes(1);
+    expect(fakes.updateIssueWorkflowState).toHaveBeenCalledWith(firstUrl, {
+      status: 'Awaiting Workspace',
+      clearNextAction: false,
+    });
     expect(fakes.comment.mock.invocationCallOrder[1]).toBeLessThan(
       fakes.updateIssueWorkflowState.mock.invocationCallOrder[0],
     );
@@ -519,10 +511,6 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       status: 'Awaiting Workspace',
       clearNextAction: false,
     });
-    expect(fakes.updateIssueWorkflowState).toHaveBeenCalledWith(secondUrl, {
-      status: null,
-      clearNextAction: true,
-    });
   });
 
   it('builds the proposal body with two candidates and exact moved, cleared, and Neither groups', async () => {
@@ -592,9 +580,8 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
     expect(body).toContain('Candidate two title');
     expect(body).toContain(`Moved to Awaiting Workspace\n- ${firstUrl}`);
     expect(body).toContain(
-      `Next Action Date and Next Action Hour cleared\n- ${firstUrl}`,
+      `Next Action Date and Next Action Hour cleared\nNeither\n- ${secondUrl}`,
     );
-    expect(body).toContain(`Neither\n- ${secondUrl}`);
     expect(body).not.toContain('unmatched');
     expect(body).toContain('Approve each candidate');
     const approvalSection = body.split('Approve each candidate')[1] ?? '';
@@ -769,50 +756,6 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
       expect.stringContaining('Rate limited action'),
     );
     expect(fakes.processed).toContain('gmail:message-1');
-  });
-
-  it('reports the move as applied when the Next Action clear fails after the Status move', async () => {
-    const fakes = fakesWith(
-      [
-        actionTriage(firstUrl),
-        analysisWith([
-          {
-            text: 'Partial action',
-            title: 'Partial title',
-            story: 'Partial story',
-            sentence: 'Partial sentence',
-            sourceExcerpt: 'Partial excerpt',
-            searchKeywords: ['partial action'],
-            relatedIssueUrl: firstUrl,
-          },
-        ]),
-      ],
-      'Meeting document text',
-      {
-        [firstUrl]: {
-          status: 'Awaiting Owner',
-          nextActionDate: new Date('2026-12-20T00:00:00Z'),
-          nextActionHour: null,
-        },
-      },
-    );
-    fakes.updateIssueWorkflowState.mockImplementation(
-      async (_issueUrl, change) => {
-        if (change.clearNextAction) throw new Error('clear failed');
-      },
-    );
-
-    await run(fakes, message('Notes: weekly meeting'));
-
-    expect(fakes.comment).toHaveBeenCalledWith(
-      firstUrl,
-      expect.stringContaining('Reason: clear failed'),
-    );
-    const body = fakes.createTask.mock.calls[0][0].body;
-    expect(body).toContain(
-      `## Moved to Awaiting Workspace\n- ${firstUrl} Partial title\n`,
-    );
-    expect(body).not.toContain(`Neither\n- ${firstUrl}`);
   });
 
   it('posts the copy comment to the action destination when the first recorded item is on another task', async () => {
