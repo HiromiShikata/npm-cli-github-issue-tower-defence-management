@@ -46,18 +46,35 @@ const createProject = (directory: string, projectCode: string): void => {
   });
 };
 
+const isConsoleListsResponse = (body: unknown): body is ConsoleListsResponse =>
+  typeof body === 'object' &&
+  body !== null &&
+  'revision' in body &&
+  'mode' in body &&
+  'tabs' in body &&
+  'removedTabs' in body;
+
 const responseFrom = (body: unknown): ConsoleListsResponse => {
-  if (
-    typeof body !== 'object' ||
-    body === null ||
-    !('revision' in body) ||
-    !('mode' in body) ||
-    !('tabs' in body) ||
-    !('removedTabs' in body)
-  ) {
+  if (!isConsoleListsResponse(body)) {
     throw new Error('unexpected list response');
   }
-  return body as ConsoleListsResponse;
+  return body;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const readJsonRecord = (filePath: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (!isRecord(value)) throw new Error('unexpected list source');
+  return value;
+};
+
+const storiesOf = (document: unknown): Record<string, unknown> => {
+  if (!isRecord(document) || !isRecord(document.stories)) {
+    throw new Error('unexpected stories document');
+  }
+  return document.stories;
 };
 
 const readListsBody = (
@@ -134,13 +151,11 @@ describe('console sync delivery delta contract', () => {
     writeJson(directory, 'example-project/stories/list.json', {
       items: [],
       stories: Object.fromEntries(
-        Object.entries(
-          (full.tabs.stories.document as { stories: Record<string, unknown> })
-            .stories,
-        ).map(([key, value], index) =>
-          index < 3
-            ? [key, { ...(value as object), title: `Changed ${index}` }]
-            : [key, value],
+        Object.entries(storiesOf(full.tabs.stories.document)).map(
+          ([key, value], index) =>
+            index < 3 && isRecord(value)
+              ? [key, { ...value, title: `Changed ${index}` }]
+              : [key, value],
         ),
       ),
       generatedAt: '2026-01-01T00:00:00.000Z',
@@ -189,10 +204,7 @@ describe('console sync delivery delta contract', () => {
     );
     for (const tab of CONSOLE_LIST_TAB_NAMES) {
       const filePath = path.join(directory, `example-project/${tab}/list.json`);
-      const value = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<
-        string,
-        unknown
-      >;
+      const value = readJsonRecord(filePath);
       value.generatedAt = '2026-01-01T00:01:00.000Z';
       writeJson(directory, `example-project/${tab}/list.json`, value);
     }
@@ -204,10 +216,7 @@ describe('console sync delivery delta contract', () => {
 
   it('continues a previous revision after a restart with persistent state', () => {
     const stateDirectory = path.join(directory, 'state');
-    const createWithState = createConsoleSyncService as unknown as (
-      seedRevision: number,
-      stateDirectory: string,
-    ) => ReturnType<typeof createConsoleSyncService>;
+    const createWithState = createConsoleSyncService;
     const firstService = createWithState(100, stateDirectory);
     const first = responseFrom(
       readListsBody(firstService, directory, 'example-project', null),
@@ -235,10 +244,7 @@ describe('console sync delivery delta contract', () => {
   });
 
   it('returns a full body when persistent state is missing or corrupted', () => {
-    const createWithState = createConsoleSyncService as unknown as (
-      seedRevision: number,
-      stateDirectory: string,
-    ) => ReturnType<typeof createConsoleSyncService>;
+    const createWithState = createConsoleSyncService;
     const stateDirectory = path.join(directory, 'broken-state');
     fs.mkdirSync(stateDirectory, { recursive: true });
     fs.writeFileSync(path.join(stateDirectory, 'state.json'), '{broken');
