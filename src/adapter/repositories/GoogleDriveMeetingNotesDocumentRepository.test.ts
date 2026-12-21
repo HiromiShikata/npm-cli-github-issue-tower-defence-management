@@ -1,5 +1,4 @@
 import type { InboundMeetingNotesDocumentReader } from '../../domain/entities/inboundMessage/InboundIngestConfig';
-import { ChromeCdpMeetingNotesDocumentRepository } from './ChromeCdpMeetingNotesDocumentRepository';
 import { DispatchingMeetingNotesDocumentRepository } from './DispatchingMeetingNotesDocumentRepository';
 import { GoogleDriveMeetingNotesDocumentRepository } from './GoogleDriveMeetingNotesDocumentRepository';
 
@@ -13,18 +12,20 @@ const reader = {
 
 describe('GoogleDriveMeetingNotesDocumentRepository', () => {
   it('exports the document with every configured reader value and returns text unchanged', async () => {
-    const exportDocumentAsText = jest.fn(async (input: {
-      fileId: string;
-      serviceAccountKeyFilePath: string;
-      mailboxAddress: string;
-    }) => {
-      expect(input).toEqual({
-        fileId: 'meeting-456',
-        serviceAccountKeyFilePath: reader.serviceAccountKeyFilePath,
-        mailboxAddress: reader.mailboxAddress,
-      });
-      return 'drive meeting text';
-    });
+    const exportDocumentAsText = jest.fn(
+      async (input: {
+        fileId: string;
+        serviceAccountKeyFilePath: string;
+        mailboxAddress: string;
+      }) => {
+        expect(input).toEqual({
+          fileId: 'meeting-456',
+          serviceAccountKeyFilePath: reader.serviceAccountKeyFilePath,
+          mailboxAddress: reader.mailboxAddress,
+        });
+        return 'drive meeting text';
+      },
+    );
     const repository = new GoogleDriveMeetingNotesDocumentRepository(
       exportDocumentAsText,
     );
@@ -74,32 +75,39 @@ describe('DispatchingMeetingNotesDocumentRepository', () => {
       expected: 'browser text',
     },
     { reader, expected: 'drive text' },
-  ])('routes $reader.kind to only its matching repository', async ({ reader, expected }) => {
-    const browserRepository = {
-      readDocumentText: jest.fn(async (_input: {
-        documentUrl: string;
-        reader: InboundMeetingNotesDocumentReader;
-      }) => 'browser text'),
-    };
-    const driveRepository = {
-      readDocumentText: jest.fn(async (_input: {
-        documentUrl: string;
-        reader: InboundMeetingNotesDocumentReader;
-      }) => 'drive text'),
-    };
-    const repository = new DispatchingMeetingNotesDocumentRepository(
-      browserRepository,
-      driveRepository,
-    );
-    const input = { documentUrl, reader };
+  ])(
+    'routes $reader.kind to only its matching repository',
+    async ({ reader, expected }) => {
+      const browserRepository = {
+        readDocumentText: jest.fn(
+          async (_input: {
+            documentUrl: string;
+            reader: InboundMeetingNotesDocumentReader;
+          }) => 'browser text',
+        ),
+      };
+      const driveRepository = {
+        readDocumentText: jest.fn(
+          async (_input: {
+            documentUrl: string;
+            reader: InboundMeetingNotesDocumentReader;
+          }) => 'drive text',
+        ),
+      };
+      const repository = new DispatchingMeetingNotesDocumentRepository(
+        browserRepository,
+        driveRepository,
+      );
+      const input = { documentUrl, reader };
 
-    await expect(repository.readDocumentText(input)).resolves.toBe(expected);
-    if (reader.kind === 'browserSession') {
-      expect(browserRepository.readDocumentText.mock.calls[0][0]).toBe(input);
-      expect(driveRepository.readDocumentText).not.toHaveBeenCalled();
-    } else {
-      expect(driveRepository.readDocumentText.mock.calls[0][0]).toBe(input);
-      expect(browserRepository.readDocumentText).not.toHaveBeenCalled();
-    }
-  });
+      await expect(repository.readDocumentText(input)).resolves.toBe(expected);
+      if (reader.kind === 'browserSession') {
+        expect(browserRepository.readDocumentText.mock.calls[0][0]).toBe(input);
+        expect(driveRepository.readDocumentText).not.toHaveBeenCalled();
+      } else {
+        expect(driveRepository.readDocumentText.mock.calls[0][0]).toBe(input);
+        expect(browserRepository.readDocumentText).not.toHaveBeenCalled();
+      }
+    },
+  );
 });

@@ -63,10 +63,10 @@ type Fakes = {
   createTask: jest.Mock<Promise<CandidateTask>, [CreateTaskInput]>;
   reader: jest.Mock;
   readIssueWorkflowState: jest.Mock<Promise<WorkflowState>, [string]>;
-  updateIssueWorkflowState: jest.Mock<Promise<void>, [
-    string,
-    { status: string | null; clearNextAction: boolean },
-  ]>;
+  updateIssueWorkflowState: jest.Mock<
+    Promise<void>,
+    [string, { status: string | null; clearNextAction: boolean }]
+  >;
   processed: Set<string>;
 };
 
@@ -95,7 +95,8 @@ const fakesWith = (
     }),
     readIssueWorkflowState: jest.fn(async (issueUrl: string) => {
       const state = workflowStates[issueUrl];
-      if (state === undefined) throw new Error(`missing workflow state: ${issueUrl}`);
+      if (state === undefined)
+        throw new Error(`missing workflow state: ${issueUrl}`);
       return state;
     }),
     updateIssueWorkflowState: jest.fn(
@@ -129,9 +130,10 @@ const run = async (
     ),
   };
   const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
-  const meetingNotesDocumentRepository: InboundMeetingNotesDocumentRepository = {
-    readDocumentText: fakes.reader,
-  };
+  const meetingNotesDocumentRepository: InboundMeetingNotesDocumentRepository =
+    {
+      readDocumentText: fakes.reader,
+    };
   return new ProcessInboundMessagesUseCase({
     triageRepository,
     taskRepository,
@@ -200,7 +202,10 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
   });
 
   it('records a reader failure on the copied task', async () => {
-    const fakes = fakesWith([actionTriage(firstUrl)], new Error('reader failed'));
+    const fakes = fakesWith(
+      [actionTriage(firstUrl)],
+      new Error('reader failed'),
+    );
 
     await run(fakes, message('Notes: weekly meeting'));
 
@@ -212,13 +217,19 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
 
   it('creates a proposal task with a reader failure when triage ignores the notes mail', async () => {
     const fakes = fakesWith(
-      [JSON.stringify({ judgements: [{ messageId: 'message-1', category: 'ignore' }] })],
+      [
+        JSON.stringify({
+          judgements: [{ messageId: 'message-1', category: 'ignore' }],
+        }),
+      ],
       new Error('reader failed'),
     );
 
     await run(fakes, message('Notes: weekly meeting'));
 
-    expect(fakes.createTask.mock.calls[0][0].body).toContain('Reason: reader failed');
+    expect(fakes.createTask.mock.calls[0][0].body).toContain(
+      'Reason: reader failed',
+    );
     expect(fakes.comment).not.toHaveBeenCalled();
   });
 
@@ -280,7 +291,8 @@ describe('ProcessInboundMessagesUseCase meeting notes', () => {
             title: 'Review the Icebox action',
             story: 'Icebox follow-up',
             sentence: 'Review the Icebox action at the next meeting.',
-            sourceExcerpt: 'We will review the Icebox action at the next meeting.',
+            sourceExcerpt:
+              'We will review the Icebox action at the next meeting.',
             relatedIssueUrl: firstUrl,
           },
         ]),

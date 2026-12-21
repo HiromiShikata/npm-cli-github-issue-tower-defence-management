@@ -63,10 +63,12 @@ describe('ChromeCdpMeetingNotesDocumentRepository', () => {
     expect(connectOverCdp).toHaveBeenCalledWith(reader.cdpEndpointUrl);
   });
 
+  const noContextBrowser: ChromeCdpBrowserLike = { contexts: () => [] };
+
   it.each([
     {
       name: 'no browser context',
-      browser: { contexts: () => [] } as ChromeCdpBrowserLike,
+      browser: noContextBrowser,
       reason: 'no browser context',
     },
     {
@@ -113,22 +115,25 @@ describe('ChromeCdpMeetingNotesDocumentRepository', () => {
     'https://example.com/document/d/meeting-123',
     'https://docs.google.com/spreadsheets/d/meeting-123',
     'https://docs.google.com/document/d/',
-  ])('rejects non-Google-Docs URL %s without connecting', async (invalidUrl) => {
-    const connectOverCdp = jest.fn(async () =>
-      browserWithResponse({
-        status: 200,
-        url: exportUrl,
-        headers: { 'content-type': 'text/plain' },
-        text: 'unused',
-      }),
-    );
-    const repository = new ChromeCdpMeetingNotesDocumentRepository(
-      connectOverCdp,
-    );
+  ])(
+    'rejects non-Google-Docs URL %s without connecting',
+    async (invalidUrl) => {
+      const connectOverCdp = jest.fn(async () =>
+        browserWithResponse({
+          status: 200,
+          url: exportUrl,
+          headers: { 'content-type': 'text/plain' },
+          text: 'unused',
+        }),
+      );
+      const repository = new ChromeCdpMeetingNotesDocumentRepository(
+        connectOverCdp,
+      );
 
-    await expect(
-      repository.readDocumentText({ documentUrl: invalidUrl, reader }),
-    ).rejects.toThrow('not a Google Docs document URL');
-    expect(connectOverCdp).not.toHaveBeenCalled();
-  });
+      await expect(
+        repository.readDocumentText({ documentUrl: invalidUrl, reader }),
+      ).rejects.toThrow('not a Google Docs document URL');
+      expect(connectOverCdp).not.toHaveBeenCalled();
+    },
+  );
 });

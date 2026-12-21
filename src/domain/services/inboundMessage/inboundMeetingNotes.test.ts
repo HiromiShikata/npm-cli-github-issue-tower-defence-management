@@ -99,7 +99,8 @@ describe('inbound meeting notes service', () => {
             title: 'Complete the unknown follow-up task',
             story: 'Unknown task follow-up',
             sentence: 'Complete the unknown follow-up task this week.',
-            sourceExcerpt: 'We will complete the unknown follow-up task this week.',
+            sourceExcerpt:
+              'We will complete the unknown follow-up task this week.',
             relatedIssueUrl:
               'https://github.com/example-owner/example-tasks/issues/99',
           },
