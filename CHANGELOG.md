@@ -1,3 +1,9 @@
+## [2.272.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.6...v2.272.7) (2026-12-21)
+
+### Bug Fixes
+
+* **notify-finished:** do not count a dispatch whose worker was never admitted as a missing report ([#4193](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4193)) ([97ca4ba](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/97ca4bafcefff4e0aa045be58283685727a58cf5))
+
 ## [2.272.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.5...v2.272.6) (2026-12-21)
 
 ### Bug Fixes
