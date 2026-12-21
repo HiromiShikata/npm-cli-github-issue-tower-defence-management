@@ -255,6 +255,20 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
       expected: '連絡は guest@example.com まで',
     },
     {
+      name: 'keeps a responder comment before a timezone-suffixed date line',
+      body: [
+        'Example Guestさんがこの招待を承諾しました。',
+        '',
+        '連絡は後ほど送ります。',
+        '定例会議',
+        '2026/12/22 (火) 12:00 ～ 13:00 (JST)',
+        'Google Meet に参加する',
+        'https://meet.example.com/x',
+        'Example Guest - guest@example.com',
+      ].join('\n'),
+      expected: '連絡は後ほど送ります。',
+    },
+    {
       name: 'does not treat an event-detail URL between status and title as a comment',
       body: [
         'Example Guestさんがこの招待を承諾しました。',
@@ -285,6 +299,17 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
     },
   ])('$name', ({ body, expected }) => {
     expect(responderCommentOf(body)).toBe(expected);
+  });
+
+  it('returns null when a body has no calendar reply status sentence', () => {
+    const body = [
+      'Sounds good, I will join.',
+      '',
+      'Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9)',
+      'Example Guest - guest@example.com',
+    ].join('\n');
+
+    expect(responderCommentOf(body)).toBeNull();
   });
 });
 
