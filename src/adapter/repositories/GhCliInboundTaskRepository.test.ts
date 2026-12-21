@@ -77,6 +77,63 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
 
+  it('searches titles and bodies when title inclusion is requested', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+
+    await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true });
+
+    expect(runCommand).toHaveBeenNthCalledWith(1, 'gh', [
+      'api',
+      '-X',
+      'GET',
+      'search/issues',
+      '-f',
+      'q=repo:o/r is:issue is:open "PROJ-374" in:title,body',
+      '-f',
+      'sort=updated',
+      '-f',
+      'order=desc',
+      '-f',
+      'per_page=10',
+    ]);
+  });
+
+  it('returns a recent open task whose title contains the term', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+      stdout: args.includes('search/issues')
+        ? JSON.stringify({ total_count: 0, items: [] })
+        : JSON.stringify([
+            {
+              html_url: 'https://github.com/o/r/issues/374',
+              title: 'PROJ-374 sample task',
+              state: 'open',
+              body: 'sample body',
+            },
+          ]),
+      stderr: '',
+      exitCode: 0,
+    }));
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/o/r/issues/374',
+        title: 'PROJ-374 sample task',
+        body: 'sample body',
+        summary: 'sample body',
+      },
+    ]);
+  });
+
   it.each([
     {
       name: 'returns an issue found only in the recent REST list',

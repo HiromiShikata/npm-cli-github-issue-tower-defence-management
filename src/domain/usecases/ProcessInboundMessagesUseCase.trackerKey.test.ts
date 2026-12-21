@@ -145,11 +145,38 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
 
     await run(fakes);
 
-    expect(fakes.search).toHaveBeenCalledWith(
+    expect(fakes.search).toHaveBeenNthCalledWith(
+      1,
       project.taskRepository,
       'PROJ-374',
+      { includeTitle: true },
     );
     expect(fakes.comment.mock.calls).toEqual(expectedCommentCalls);
+  });
+
+  it('offers a tracker-key task found by its title', async () => {
+    const titleMatchedTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/374',
+      title: 'PROJ-374 sample task',
+      body: 'sample body',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async (_repository: string, term: string) =>
+        term === 'PROJ-374' ? [titleMatchedTask] : [],
+      ),
+    });
+
+    await useCaseWith(fakes).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [{ ...message, subject: '[PROJ-374] sample subject' }],
+      reserveNewTask: () => true,
+    });
+
+    const triageCalls: [{ model: string; prompt: string }][] =
+      fakes.triage.mock.calls;
+    expect(triageCalls[0][0].prompt).toContain(titleMatchedTask.issueUrl);
   });
 
   it('excludes a sent-record task whose title and body lack the inbound tracker key', async () => {
