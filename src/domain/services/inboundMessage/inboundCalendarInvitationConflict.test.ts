@@ -54,7 +54,7 @@ describe('responderCommentOf', () => {
       'Invitation from Google Calendar\nYou have accepted this invitation\nJoin with Google Meet',
       null,
     ],
-    ['Please send the notes.', 'Please send the notes.'],
+    ['Please send the notes.', null],
     ['  \n\t  ', null],
     [
       'https://example.com/details\nYou have accepted this invitation\nSee you there.',
@@ -301,7 +301,7 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
     expect(responderCommentOf(body)).toBe(expected);
   });
 
-  it('returns the first paragraph of a body with no status sentence and no event lines', () => {
+  it('returns null for a body with no status sentence', () => {
     const body = [
       'Sounds good, I will join.',
       '',
@@ -309,7 +309,30 @@ describe('responderCommentOf Japanese calendar reply layouts', () => {
       'Example Guest - guest@example.com',
     ].join('\n');
 
-    expect(responderCommentOf(body)).toBe('Sounds good, I will join.');
+    expect(responderCommentOf(body)).toBeNull();
+  });
+
+  it('returns null for the observed live Japanese reply layout', () => {
+    const body = [
+      'Example Guestさんがこの招待を承諾しました。',
+      '',
+      '定例会議',
+      '2026/12/22 (火) ⋅ 12:00 ～ 13:00',
+      'Google Meet',
+      'Google Meet に参加する',
+      'https://meet.example.com/x',
+      '',
+      '場所',
+      'https://meet.example.com/room',
+      '',
+      '参加者',
+      'Example Guest',
+      'guest@example.com',
+      '',
+      'Example footer text',
+    ].join('\n');
+
+    expect(responderCommentOf(body)).toBeNull();
   });
 });
 

@@ -2993,7 +2993,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('records the first paragraph of a reply with no status sentence on the matching open task', async () => {
+  it('leaves a reply with no status sentence unrecorded as no action', async () => {
     const openTask = {
       issueUrl: 'https://github.com/o/r/issues/1',
       title: 'Weekly sync',
@@ -3015,20 +3015,60 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.comment).toHaveBeenCalledTimes(1);
-    expect(fakes.comment).toHaveBeenCalledWith(
-      openTask.issueUrl,
-      'Sounds good, I will join.',
-    );
+    expect(fakes.comment).not.toHaveBeenCalled();
     expect([...fakes.processed]).toEqual([
       'gmail:calendar-reply-without-status-sentence',
     ]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-reply-without-status-sentence',
-        outcome: 'calendarReplyCommentRecorded',
-        issueUrl: openTask.issueUrl,
+        outcome: 'calendarReplyNoAction',
       },
+    ]);
+  });
+
+  it('leaves the observed live Japanese reply layout as no action', async () => {
+    const openTask = {
+      issueUrl: 'https://github.com/o/r/issues/1',
+      title: '定例会議',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async () => [openTask]),
+    });
+    const result = await run(fakes, [
+      message('calendar-reply-observed-live-japanese-layout', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: '承諾: 定例会議 - 2026/12/22 (火) 12:00 ～ 13:00',
+        body: [
+          'Example Guestさんがこの招待を承諾しました。',
+          '',
+          '定例会議',
+          '2026/12/22 (火) ⋅ 12:00 ～ 13:00',
+          'Google Meet',
+          'Google Meet に参加する',
+          'https://meet.example.com/x',
+          '',
+          '場所',
+          'https://meet.example.com/room',
+          '',
+          '参加者',
+          'Example Guest',
+          'guest@example.com',
+          '',
+          'Example footer text',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-observed-live-japanese-layout',
+        outcome: 'calendarReplyNoAction',
+      },
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-observed-live-japanese-layout',
     ]);
   });
 
