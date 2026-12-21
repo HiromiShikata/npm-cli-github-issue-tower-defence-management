@@ -1082,7 +1082,7 @@ inboundMessageIngest:
       # meetingNotesDocumentReader: {kind: browserSession, cdpEndpointUrl: http://127.0.0.1:9222} # read through an authenticated browser session at a fixed endpoint
       # meetingNotesDocumentReader: {kind: browserSession, browserProfileName: example-profile, browserPortCommand: [<command>, --profile-name]} # resolve the browser profile debugging endpoint with the command at each read (the port changes on each browser start)
       # meetingNotesDocumentReader: {kind: googleDrive, serviceAccountKeyFilePath: /etc/example/drive-reader.json, mailboxAddress: mailbox@example.com} # read through delegated Google Drive access
-      # meetingNotesSenderAddresses: [notes@example.com] # only these case-insensitive sender addresses may write to open tasks; when unset, only gemini-notes@google.com may
+      # meetingNotesSenderAddresses: [notes@example.com] # only these case-insensitive sender addresses may open meeting notes documents
       # newTaskLabelRules: [{titleIncludesAny: [example phrase], labelNames: [example-label]}]
 ```
 

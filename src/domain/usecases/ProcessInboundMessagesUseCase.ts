@@ -184,8 +184,6 @@ const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   return [];
 };
 
-const defaultMeetingNotesSenderAddresses = ['gemini-notes@google.com'];
-
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -950,8 +948,7 @@ export class ProcessInboundMessagesUseCase {
     }
     const senderAddress = message.senderAddress.toLowerCase();
     const trustedSender = (
-      input.project.meetingNotesSenderAddresses ??
-      defaultMeetingNotesSenderAddresses
+      input.project.meetingNotesSenderAddresses ?? []
     ).some(
       (configuredAddress) => configuredAddress.toLowerCase() === senderAddress,
     );
