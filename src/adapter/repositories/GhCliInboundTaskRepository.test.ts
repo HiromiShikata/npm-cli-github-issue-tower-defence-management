@@ -841,7 +841,7 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
-  type EditNode = { createdAt: string; diff: string };
+  type EditNode = { createdAt: string; diff: string | null };
   type EditPage = {
     nodes: EditNode[];
     hasNextPage: boolean;
@@ -1045,6 +1045,178 @@ describe('GhCliInboundTaskRepository', () => {
         },
       ]);
       expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
+    },
+  );
+
+  const runSentMessageSearch = async ({
+    graphqlResponse,
+    currentBody,
+    comments,
+    sentMessageIds = [snapshotSentId],
+  }: {
+    graphqlResponse: {
+      stdout: string;
+      stderr: string;
+      exitCode: number;
+    };
+    currentBody: string;
+    comments: unknown[];
+    sentMessageIds?: string[];
+  }) => {
+    const issueUrl = 'https://github.com/example/tasks/issues/110';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(currentBody);
+      if (args[0] === 'api' && args.includes('graphql')) return graphqlResponse;
+      if (args.some((arg) => arg.endsWith('/issues/110/comments')))
+        return { stdout: JSON.stringify(comments), stderr: '', exitCode: 0 };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+    const tasks = await repository.searchOpenTasksMentioningSentMessages(
+      'example/tasks',
+      sentMessageIds.map((sentMessageId) => ({
+        sentMessageId,
+        sentAtIso: '2026-12-20T00:00:00Z',
+      })),
+    );
+    return { issueUrl, tasks };
+  };
+
+  it('does not treat an issue body as a sent-message mention when the earliest edit has a null diff', async () => {
+    const result = await runSentMessageSearch({
+      graphqlResponse: editsGraphqlResponse(
+        1,
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: null,
+          },
+        ]),
+      ),
+      currentBody: idInBody,
+      comments: [],
+    });
+    expect(result.tasks).toEqual([]);
+  });
+
+  it('reports an issue when a comment mentions the sent-message id despite an unknown creation-time body', async () => {
+    const result = await runSentMessageSearch({
+      graphqlResponse: editsGraphqlResponse(
+        1,
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: null,
+          },
+        ]),
+      ),
+      currentBody: idAbsentFromBody,
+      comments: [{ body: snapshotSentId, created_at: '2026-12-20T00:11:00Z' }],
+    });
+    expect(result.tasks).toEqual([
+      { issueUrl: result.issueUrl, title: 'Body recorder' },
+    ]);
+  });
+
+  it('uses the earliest string diff and excludes an id present only in the later current body', async () => {
+    const laterBodyId = 'a1b2c3d4e5f60009';
+    const graphqlResponse = editsGraphqlResponse(
+      2,
+      finalEditPage([
+        {
+          createdAt: '2026-12-20T00:20:00Z',
+          diff: null,
+        },
+        {
+          createdAt: '2026-12-20T00:10:00Z',
+          diff: idInBody,
+        },
+      ]),
+    );
+    const matchingResult = await runSentMessageSearch({
+      graphqlResponse,
+      currentBody: `Current body contains ${laterBodyId}`,
+      comments: [],
+    });
+    expect(matchingResult.tasks).toEqual([
+      { issueUrl: matchingResult.issueUrl, title: 'Body recorder' },
+    ]);
+    const laterBodyResult = await runSentMessageSearch({
+      graphqlResponse,
+      currentBody: `Current body contains ${laterBodyId}`,
+      comments: [],
+      sentMessageIds: [laterBodyId],
+    });
+    expect(laterBodyResult.tasks).toEqual([]);
+  });
+
+  it('treats a null issue response as zero edits and still reports a comment mention', async () => {
+    const result = await runSentMessageSearch({
+      graphqlResponse: {
+        stdout: JSON.stringify({ data: { repository: { issue: null } } }),
+        stderr: '',
+        exitCode: 0,
+      },
+      currentBody: idAbsentFromBody,
+      comments: [{ body: snapshotSentId, created_at: '2026-12-20T00:11:00Z' }],
+    });
+    expect(result.tasks).toEqual([
+      { issueUrl: result.issueUrl, title: 'Body recorder' },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'gh command exits non-zero',
+      graphqlResponse: {
+        stdout: '',
+        stderr: 'graphql request failed',
+        exitCode: 1,
+      },
+      expectedPrefix: 'gh issue body edit lookup failed with exit code 1',
+    },
+    {
+      name: 'response is not valid JSON',
+      graphqlResponse: { stdout: '{', stderr: '', exitCode: 0 },
+      expectedPrefix:
+        'gh issue body edit lookup returned no userContentEdits page',
+    },
+    {
+      name: 'response shape is unrecognised',
+      graphqlResponse: {
+        stdout: JSON.stringify({
+          data: {
+            repository: {
+              issue: { userContentEdits: { totalCount: 1, nodes: {} } },
+            },
+          },
+        }),
+        stderr: '',
+        exitCode: 0,
+      },
+      expectedPrefix:
+        'gh issue body edit lookup returned no userContentEdits page',
+    },
+    {
+      name: 'totalCount is non-zero but no nodes are returned',
+      graphqlResponse: editsGraphqlResponse(1, finalEditPage([])),
+      expectedPrefix: 'gh issue body edit lookup of',
+    },
+  ])(
+    '$name includes the issue URL in the thrown error',
+    async ({ graphqlResponse, expectedPrefix }) => {
+      const issueUrl = 'https://github.com/example/tasks/issues/110';
+      await expect(
+        runSentMessageSearch({
+          graphqlResponse,
+          currentBody: idAbsentFromBody,
+          comments: [],
+        }),
+      ).rejects.toThrow(new RegExp(`^${expectedPrefix}.*${issueUrl}`));
     },
   );
 
