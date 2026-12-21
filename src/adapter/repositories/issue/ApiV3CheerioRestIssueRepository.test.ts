@@ -5129,7 +5129,11 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const request = fetchSpy.mock.calls[0]?.[1];
       expect(request?.body).toBe(JSON.stringify({}));
-      expect(JSON.parse(String(request?.body))).not.toHaveProperty('sha');
+      const requestBody = request?.body;
+      if (typeof requestBody !== 'string') {
+        throw new Error('merge API request body is not a string');
+      }
+      expect(JSON.parse(requestBody)).not.toHaveProperty('sha');
     });
 
     it('should fall back to squash merge when the repository disallows merge commits (HTTP 405)', async () => {

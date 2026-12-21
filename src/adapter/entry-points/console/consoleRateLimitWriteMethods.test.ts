@@ -88,7 +88,7 @@ describe('retryable console writes', () => {
     });
 
     await runWithOwnerSeen(
-      Object.assign({ commentIds: ['comment-1', 'comment-2'] }),
+      { commentIds: ['comment-1', 'comment-2'] },
       async () => {
         await expect(
           wrapped.deleteAllCommentsByUrl(
