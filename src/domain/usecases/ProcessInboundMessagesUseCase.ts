@@ -903,9 +903,6 @@ export class ProcessInboundMessagesUseCase {
           await failure('record', errorReasonOf(error));
           return;
         }
-        // The copy task already exists for this mail (act() ran before this
-        // point), so rethrowing would make the retry create a second copy.
-        // Continue with the triage candidates and say so on the copy.
         keywordSearchRateLimitNote = `Open-task keyword search was rate limited${
           error.resetAtEpochSeconds === null
             ? ''
@@ -1028,9 +1025,6 @@ export class ProcessInboundMessagesUseCase {
       const shouldClearNextAction =
         workflowState.nextActionDate !== null ||
         workflowState.nextActionHour !== null;
-      // Status and Next Action are separate steps. Each flag is set only after
-      // its own step succeeds, so a failed clear after a successful move still
-      // reports the move as applied.
       let movedToAwaitingWorkspace = false;
       let nextActionCleared = false;
       try {
