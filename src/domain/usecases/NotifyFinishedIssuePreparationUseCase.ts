@@ -122,6 +122,7 @@ type NotifyFinishedIssuePreparationParams = {
   tdpmReportingRepository?: string | null;
   projectName?: string | null;
   dispatchStartedAt?: Date | null;
+  noWorkerAdmitted?: boolean | null;
 };
 
 const parseOrgRepo = (
@@ -550,6 +551,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     );
     if (
       workflowError === null &&
+      params.noWorkerAdmitted !== true &&
       issueHasUnansweredOwnerConfirmationRequest(
         comments,
         isTrustedAuthor,

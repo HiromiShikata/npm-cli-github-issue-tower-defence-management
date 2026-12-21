@@ -260,6 +260,7 @@ type NotifyFinishedOptions = {
   promptTooLongOnResume?: boolean;
   moveToFailedPreparation?: boolean;
   dispatchStartedAt?: string;
+  noWorkerAdmitted?: boolean;
   sessionLogFilePath?: string;
   sessionWasResumed?: boolean;
 };
@@ -986,6 +987,10 @@ program
     "ISO-8601 UTC timestamp (for example 2026-01-31T09:00:00Z) at which the item entered Preparation for the session that just ended; an agent report posted before it is not counted as that session's report, so a session that posts nothing is counted toward the consecutive-no-report threshold",
   )
   .option(
+    '--noWorkerAdmitted',
+    'The dispatch admitted no worker, so an owner-confirmation request from an earlier dispatch must not route the issue to Awaiting Owner',
+  )
+  .option(
     '--sessionLogFilePath <path>',
     'Path to the log of the worker session that just ended; it is classified once before the notification, and a usage-limit or rejected rate-limit ending, a prompt too long on resume, or a third consecutive ending with the same non-completed terminal_reason sets --rateLimitRejected, --promptTooLongOnResume, or --moveToFailedPreparation with its own session error line',
   )
@@ -1178,6 +1183,7 @@ program
             tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
             projectName: config.projectName ?? null,
             dispatchStartedAt,
+            noWorkerAdmitted: options.noWorkerAdmitted === true,
           });
         } catch (e) {
           if (e instanceof GitHubRateLimitError) {
