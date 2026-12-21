@@ -2,7 +2,7 @@ import type { AttachmentKind } from './attachmentMedia';
 import { renderMarkdownToSafeHtml } from './markdown';
 
 const videoUrl = 'https://github.com/user-attachments/assets/video_1';
-const itemUrl = 'https://github.com/acme/repo/issues/1';
+const itemUrl = 'https://github.com/example-owner/example-repo/issues/1';
 const media = (kind: AttachmentKind) => ({
   itemUrl,
   kinds: new Map([[videoUrl, kind]]),

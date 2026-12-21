@@ -1,19 +1,19 @@
 import type { ConsoleApiClient } from './consoleApi';
+import { syncConsoleProjectDetails } from './consoleDetailSync';
 import {
   createItemDetailPrefetcher,
   type ItemDetailPrefetchTarget,
 } from './consoleItemDetailPrefetch';
-import { syncConsoleProjectDetails } from './consoleDetailSync';
 
 jest.mock('./yieldToMainThread', () => ({
   yieldToMainThread: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { yieldToMainThread } from './yieldToMainThread';
 import {
-  syncConsoleProjectLists,
   type ConsoleListsResponse,
+  syncConsoleProjectLists,
 } from './consoleListSync';
+import { yieldToMainThread } from './yieldToMainThread';
 
 const target = (index: number): ItemDetailPrefetchTarget => ({
   url: `https://github.com/example-owner/example-repo/issues/${index}`,
@@ -96,7 +96,9 @@ describe('console backfill scheduling budgets', () => {
     await prefetcher.enqueue([target(1), target(2), target(3), target(4)]);
     await Promise.resolve();
     expect(maximum).toBeLessThanOrEqual(2);
-    releases.forEach((release) => release());
+    releases.forEach((release) => {
+      release();
+    });
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
 
