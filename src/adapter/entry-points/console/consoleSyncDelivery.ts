@@ -15,11 +15,6 @@ export type ConsoleSyncResult =
 type ConsoleSyncTabDelta = {
   document?: Record<string, unknown>;
   documentPatch?: ValuePatch;
-  documentRows?: Record<
-    string,
-    { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
-  >;
-  documentRemoved?: string[];
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
@@ -421,12 +416,7 @@ const diffListTabs = (
   for (const [tab, nextTab] of next) {
     const before = previous.get(tab);
     const documentChanges: Record<string, unknown> = {};
-    const documentRemoved: string[] = [];
     let documentPatch: ValuePatch | undefined;
-    const documentRows: Record<
-      string,
-      { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
-    > = {};
     if (before === undefined) {
       Object.assign(documentChanges, nextTab.document);
     } else {
@@ -443,16 +433,11 @@ const diffListTabs = (
       if (Object.keys(changes).length > 0 || removed.length > 0) {
         documentPatch = { kind: 'object', changes, removed };
       }
-      for (const key of Object.keys(before.document)) {
-        if (!(key in nextTab.document)) documentRemoved.push(key);
-      }
     }
     const documentChanged =
       before === undefined ||
       Object.keys(documentChanges).length > 0 ||
-      Object.keys(documentRows).length > 0 ||
       documentPatch !== undefined ||
-      documentRemoved.length > 0 ||
       before.hasItems !== nextTab.hasItems;
     const orderChanged =
       before === undefined ||
@@ -470,8 +455,6 @@ const diffListTabs = (
         ? { document: documentChanges }
         : {}),
       ...(documentPatch !== undefined ? { documentPatch } : {}),
-      ...(Object.keys(documentRows).length > 0 ? { documentRows } : {}),
-      ...(documentRemoved.length > 0 ? { documentRemoved } : {}),
       ...(nextTab.hasItems && (orderChanged || before?.hasItems !== true)
         ? { order: nextTab.order }
         : {}),
@@ -494,11 +477,6 @@ const mergeListHistory = (
     {
       document?: Record<string, unknown>;
       documentPatch?: ValuePatch;
-      documentRows: Record<
-        string,
-        { upserts: Map<string, unknown>; removed: Set<string> }
-      >;
-      documentRemoved: Set<string>;
       order?: string[];
       upserts: Map<string, unknown>;
     }
@@ -513,8 +491,6 @@ const mergeListHistory = (
       removedTabs.delete(tab);
       const entry = merged.get(tab) ?? {
         upserts: new Map<string, unknown>(),
-        documentRows: {},
-        documentRemoved: new Set<string>(),
       };
       if (change.document !== undefined) {
         entry.document = { ...(entry.document ?? {}), ...change.document };
@@ -524,27 +500,6 @@ const mergeListHistory = (
           entry.documentPatch === undefined
             ? change.documentPatch
             : mergeValuePatches(entry.documentPatch, change.documentPatch);
-      }
-      for (const key of change.documentRemoved ?? []) {
-        entry.documentRemoved.add(key);
-        delete entry.document?.[key];
-        delete entry.documentRows[key];
-      }
-      for (const [key, rows] of Object.entries(change.documentRows ?? {})) {
-        entry.documentRemoved.delete(key);
-        const current = entry.documentRows[key] ?? {
-          upserts: new Map<string, unknown>(),
-          removed: new Set<string>(),
-        };
-        for (const id of rows.removed) {
-          current.removed.add(id);
-          current.upserts.delete(id);
-        }
-        for (const row of rows.upserts) {
-          current.removed.delete(row.id);
-          current.upserts.set(row.id, row.row);
-        }
-        entry.documentRows[key] = current;
       }
       if (change.order !== undefined) entry.order = change.order;
       for (const { id, row } of change.upserts) entry.upserts.set(id, row);
@@ -560,22 +515,6 @@ const mergeListHistory = (
       ...(entry.document !== undefined ? { document: entry.document } : {}),
       ...(entry.documentPatch !== undefined
         ? { documentPatch: entry.documentPatch }
-        : {}),
-      ...(Object.keys(entry.documentRows).length > 0
-        ? {
-            documentRows: Object.fromEntries(
-              Object.entries(entry.documentRows).map(([key, rows]) => [
-                key,
-                {
-                  upserts: [...rows.upserts].map(([id, row]) => ({ id, row })),
-                  removed: [...rows.removed],
-                },
-              ]),
-            ),
-          }
-        : {}),
-      ...(entry.documentRemoved.size > 0
-        ? { documentRemoved: [...entry.documentRemoved] }
         : {}),
       ...(entry.order !== undefined ? { order: entry.order } : {}),
       upserts: [...entry.upserts]

@@ -16,11 +16,6 @@ export type ConsoleStoredLists = {
 export type ConsoleListsTabChange = {
   document?: Record<string, unknown>;
   documentPatch?: ConsoleValuePatch;
-  documentRows?: Record<
-    string,
-    { upserts: Array<{ id: string; row: unknown }>; removed: string[] }
-  >;
-  documentRemoved?: string[];
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
@@ -124,27 +119,6 @@ export const applyConsoleListsResponse = (
         ? document
         : applyConsoleValuePatch(document, change.documentPatch);
     if (!isRecord(patchedDocument)) return RESYNC;
-    for (const key of change.documentRemoved ?? []) delete document[key];
-    for (const [key, rows] of Object.entries(change.documentRows ?? {})) {
-      if (Array.isArray(document[key])) {
-        const current = document[key].filter(isRecord);
-        const byId = new Map(
-          current.map((row) => [
-            String(row.storyOptionId ?? row.id ?? row.projectItemId),
-            row,
-          ]),
-        );
-        for (const id of rows.removed) byId.delete(id);
-        for (const { id, row } of rows.upserts)
-          byId.set(id, isRecord(row) ? row : {});
-        document[key] = [...byId.values()];
-      } else {
-        const current = isRecord(document[key]) ? { ...document[key] } : {};
-        for (const id of rows.removed) delete current[id];
-        for (const { id, row } of rows.upserts) current[id] = row;
-        document[key] = current;
-      }
-    }
     const hasItems =
       change.order !== undefined || (previous?.hasItems ?? false);
     const rows: Record<string, unknown> = { ...(previous?.rows ?? {}) };
