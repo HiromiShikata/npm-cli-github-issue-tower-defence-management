@@ -1839,7 +1839,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         senderAddress: 'notifier@calendar.google.com',
         subject:
           '承諾: Weekly sync - 2026/12/23 (水) 18:00 ～ 18:30 (JST) (Someone)',
-        body: 'Invitation from Google Calendar\nPlease share the agenda.',
+        body: 'Example Guestさんがこの招待を承諾しました。\nPlease share the agenda.\n\nWeekly sync\n2026/12/23 (水) 18:00 ～ 18:30 (JST)\nGoogle Meet に参加する\nhttps://meet.example.com/x\nExample Guest - guest@example.com',
       }),
     ]);
 
