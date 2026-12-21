@@ -20,10 +20,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export type MeetingNotesItem = {
   text: string;
   relatedIssueUrl: string | null;
-  title?: string;
-  story?: string;
-  sentence?: string;
-  sourceExcerpt?: string;
+  title: string;
+  story: string;
+  sentence: string;
+  sourceExcerpt: string;
 };
 
 export type MeetingNotesAnalysis = {
@@ -78,6 +78,23 @@ export const parseMeetingNotesOutput = (
     const itemRecord = item;
     if (typeof itemRecord.text !== 'string' || itemRecord.text.trim() === '')
       return { kind: 'failed', reason: 'item text must be non-empty' };
+    for (const field of ['title', 'story', 'sentence', 'sourceExcerpt']) {
+      if (
+        typeof itemRecord[field] !== 'string' ||
+        itemRecord[field].trim() === ''
+      )
+        return { kind: 'failed', reason: `item ${field} must be non-empty` };
+    }
+    const requiredTextOf = (field: string): string => {
+      const value = itemRecord[field];
+      if (typeof value !== 'string')
+        throw new Error(`item ${field} is not text`);
+      return value;
+    };
+    const title = requiredTextOf('title');
+    const story = requiredTextOf('story');
+    const sentence = requiredTextOf('sentence');
+    const sourceExcerpt = requiredTextOf('sourceExcerpt');
     const relatedIssueUrl = itemRecord.relatedIssueUrl;
     if (
       relatedIssueUrl !== null &&
@@ -88,22 +105,13 @@ export const parseMeetingNotesOutput = (
         kind: 'failed',
         reason: 'item relatedIssueUrl is not a candidate',
       };
-    const optionalDetails: Pick<
-      MeetingNotesItem,
-      'title' | 'story' | 'sentence' | 'sourceExcerpt'
-    > = {};
-    if (typeof itemRecord.title === 'string')
-      optionalDetails.title = itemRecord.title;
-    if (typeof itemRecord.story === 'string')
-      optionalDetails.story = itemRecord.story;
-    if (typeof itemRecord.sentence === 'string')
-      optionalDetails.sentence = itemRecord.sentence;
-    if (typeof itemRecord.sourceExcerpt === 'string')
-      optionalDetails.sourceExcerpt = itemRecord.sourceExcerpt;
     items.push({
       text: itemRecord.text.trim(),
       relatedIssueUrl,
-      ...optionalDetails,
+      title: title.trim(),
+      story: story.trim(),
+      sentence: sentence.trim(),
+      sourceExcerpt: sourceExcerpt.trim(),
     });
   }
   return {
@@ -124,15 +132,14 @@ export const meetingNotesProposalTaskBodyOf = (input: {
     story: string;
     sentence: string;
     sourceExcerpt: string;
-    status: string;
+    movedToAwaitingWorkspace?: boolean;
+    nextActionCleared?: boolean;
   }[];
   candidates: readonly {
-    issueUrl: string;
     title: string;
     story: string;
     sentence: string;
     sourceExcerpt: string;
-    status: string;
   }[];
 }): string =>
   [
@@ -150,7 +157,6 @@ export const meetingNotesProposalTaskBodyOf = (input: {
             `  Story: ${item.story}`,
             `  One sentence: ${item.sentence}`,
             `  Verbatim source excerpt: ${item.sourceExcerpt}`,
-            `  Status: ${item.status}`,
           ].join('\n'),
         )),
     '',
@@ -159,40 +165,29 @@ export const meetingNotesProposalTaskBodyOf = (input: {
       ? ['- none']
       : input.candidates.map((candidate) =>
           [
-            candidate.issueUrl
-              ? `- ${candidate.issueUrl} ${candidate.title}`
-              : `- ${candidate.title}`,
+            `- ${candidate.title}`,
             `  Story: ${candidate.story}`,
             `  One sentence: ${candidate.sentence}`,
             `  Verbatim source excerpt: ${candidate.sourceExcerpt}`,
-            `  Status: ${candidate.status}`,
           ].join('\n'),
         )),
     '',
-    '## Awaiting Workspace',
+    '## Moved to Awaiting Workspace',
     ...input.recorded
-      .concat(input.candidates)
-      .filter((item) => item.status === 'Awaiting Workspace')
-      .map((item) =>
-        item.issueUrl ? `- ${item.issueUrl} ${item.title}` : `- ${item.title}`,
-      ),
+      .filter((item) => item.movedToAwaitingWorkspace === true)
+      .map((item) => `- ${item.issueUrl} ${item.title}`),
     '## Next Action Date and Next Action Hour cleared',
     ...input.recorded
-      .concat(input.candidates)
+      .filter((item) => item.nextActionCleared === true)
+      .map((item) => `- ${item.issueUrl} ${item.title}`),
+    'Neither',
+    ...input.recorded
       .filter(
         (item) =>
-          item.status === 'Next Action Date and Next Action Hour cleared',
+          item.movedToAwaitingWorkspace !== true &&
+          item.nextActionCleared !== true,
       )
-      .map((item) =>
-        item.issueUrl ? `- ${item.issueUrl} ${item.title}` : `- ${item.title}`,
-      ),
-    '## neither',
-    ...input.recorded
-      .concat(input.candidates)
-      .filter((item) => item.status === 'neither')
-      .map((item) =>
-        item.issueUrl ? `- ${item.issueUrl} ${item.title}` : `- ${item.title}`,
-      ),
+      .map((item) => `- ${item.issueUrl} ${item.title}`),
   ].join('\n');
 
 export const meetingNotesRecordCommentBodyOf = (input: {

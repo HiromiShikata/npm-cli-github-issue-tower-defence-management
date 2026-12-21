@@ -51,7 +51,10 @@ import {
   inboundDigestIssueTitleOf,
 } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
-import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundIssueWorkflowState,
+  InboundTaskRepository,
+} from './adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
@@ -868,17 +871,26 @@ export class ProcessInboundMessagesUseCase {
       (item) => item.relatedIssueUrl !== null,
     );
     const itemDetailsOf = (item: (typeof analysis.analysis.items)[number]) => ({
-      title: item.title ?? item.text,
-      story: item.story ?? '',
-      sentence: item.sentence ?? item.text,
-      sourceExcerpt: item.sourceExcerpt ?? item.text,
+      title: item.title,
+      story: item.story,
+      sentence: item.sentence,
+      sourceExcerpt: item.sourceExcerpt,
     });
     const unmatched = analysis.analysis.items.filter(
       (item) => item.relatedIssueUrl === null,
     );
-    try {
-      for (const item of recorded) {
-        if (item.relatedIssueUrl === null) continue;
+    const recordedItems: Array<{
+      issueUrl: string;
+      title: string;
+      story: string;
+      sentence: string;
+      sourceExcerpt: string;
+      movedToAwaitingWorkspace: boolean;
+      nextActionCleared: boolean;
+    }> = [];
+    for (const item of recorded) {
+      if (item.relatedIssueUrl === null) continue;
+      try {
         await this.dependencies.taskRepository.commentOnTask(
           item.relatedIssueUrl,
           meetingNotesRecordCommentBodyOf({
@@ -887,10 +899,65 @@ export class ProcessInboundMessagesUseCase {
             text: item.text,
           }),
         );
+      } catch (error) {
+        await failure('record', errorReasonOf(error));
+        continue;
       }
-    } catch (error) {
-      await failure('record', errorReasonOf(error));
-      return;
+      let workflowState: InboundIssueWorkflowState;
+      try {
+        if (
+          this.dependencies.taskRepository.readIssueWorkflowState === undefined
+        )
+          throw new Error('workflow state reader is not configured');
+        workflowState =
+          await this.dependencies.taskRepository.readIssueWorkflowState(
+            item.relatedIssueUrl,
+          );
+      } catch (error) {
+        await failure('record', errorReasonOf(error));
+        recordedItems.push({
+          issueUrl: item.relatedIssueUrl,
+          ...itemDetailsOf(item),
+          movedToAwaitingWorkspace: false,
+          nextActionCleared: false,
+        });
+        continue;
+      }
+      const shouldMoveToAwaitingWorkspace =
+        workflowState.status === 'Awaiting Owner' ||
+        workflowState.status === 'Awaiting Quality Check';
+      const shouldClearNextAction =
+        workflowState.nextActionDate !== null ||
+        workflowState.nextActionHour !== null;
+      try {
+        const updateIssueWorkflowState =
+          this.dependencies.taskRepository.updateIssueWorkflowState?.bind(
+            this.dependencies.taskRepository,
+          );
+        if (shouldMoveToAwaitingWorkspace || shouldClearNextAction) {
+          if (updateIssueWorkflowState === undefined)
+            throw new Error('workflow state updater is not configured');
+          await updateIssueWorkflowState(item.relatedIssueUrl, {
+            status: shouldMoveToAwaitingWorkspace ? 'Awaiting Workspace' : null,
+            clearNextAction: shouldClearNextAction,
+          });
+        }
+      } catch (error) {
+        await failure('record', errorReasonOf(error));
+        recordedItems.push({
+          issueUrl: item.relatedIssueUrl,
+          ...itemDetailsOf(item),
+          movedToAwaitingWorkspace: false,
+          nextActionCleared: false,
+        });
+        continue;
+      }
+      recordedItems.push({
+        issueUrl: item.relatedIssueUrl,
+        ...itemDetailsOf(item),
+        movedToAwaitingWorkspace: shouldMoveToAwaitingWorkspace,
+        nextActionCleared: shouldClearNextAction,
+      });
     }
     if (recorded.length === 0 && unmatched.length === 0) return;
     try {
@@ -900,22 +967,8 @@ export class ProcessInboundMessagesUseCase {
         body: meetingNotesProposalTaskBodyOf({
           documentUrl,
           summary: analysis.analysis.summary,
-          recorded: recorded.flatMap((item) =>
-            item.relatedIssueUrl === null
-              ? []
-              : [
-                  {
-                    issueUrl: item.relatedIssueUrl,
-                    ...itemDetailsOf(item),
-                    status: 'neither',
-                  },
-                ],
-          ),
-          candidates: unmatched.map((item, index) => ({
-            issueUrl: index === 0 ? '' : `unmatched-${index}`,
-            ...itemDetailsOf(item),
-            status: 'neither',
-          })),
+          recorded: recordedItems,
+          candidates: unmatched.map((item) => itemDetailsOf(item)),
         }),
         labelNames: input.project.newTaskLabelNames,
       });

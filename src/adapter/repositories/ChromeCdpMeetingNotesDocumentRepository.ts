@@ -33,39 +33,15 @@ export class ChromeCdpMeetingNotesDocumentRepository {
     ) => Promise<ChromeCdpBrowserLike>,
   ) {}
 
-  async readDocumentText(
-    documentUrl: string,
-    cdpEndpointUrl?: string,
-  ): Promise<string>;
   async readDocumentText(input: {
     documentUrl: string;
     reader: Extract<
       InboundMeetingNotesDocumentReader,
       { kind: 'browserSession' }
     >;
-  }): Promise<string>;
-  async readDocumentText(
-    documentUrlOrInput:
-      | string
-      | {
-          documentUrl: string;
-          reader: Extract<
-            InboundMeetingNotesDocumentReader,
-            { kind: 'browserSession' }
-          >;
-        },
-    cdpEndpointUrl = 'http://127.0.0.1:9222',
-  ): Promise<string> {
-    const documentUrl =
-      typeof documentUrlOrInput === 'string'
-        ? documentUrlOrInput
-        : documentUrlOrInput.documentUrl;
-    const endpointUrl =
-      typeof documentUrlOrInput === 'string'
-        ? cdpEndpointUrl
-        : documentUrlOrInput.reader.cdpEndpointUrl;
-    const fileId = fileIdOf(documentUrl);
-    const browser = await this.connectOverCdp(endpointUrl);
+  }): Promise<string> {
+    const fileId = fileIdOf(input.documentUrl);
+    const browser = await this.connectOverCdp(input.reader.cdpEndpointUrl);
     const context = browser.contexts()[0];
     if (context === undefined)
       throw new Error('no browser context is available');

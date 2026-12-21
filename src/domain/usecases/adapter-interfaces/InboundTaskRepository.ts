@@ -5,6 +5,12 @@ export type InboundTaskSearchOptions = {
   includeTitle?: boolean;
 };
 
+export type InboundIssueWorkflowState = {
+  status: string | null;
+  nextActionDate: Date | null;
+  nextActionHour: number | null;
+};
+
 export interface InboundTaskRepository {
   searchOpenTasksMentioning(
     taskRepository: string,
@@ -29,6 +35,11 @@ export interface InboundTaskRepository {
     updatedSinceIso: string;
   }): Promise<CandidateTask | null>;
   commentOnTask(issueUrl: string, body: string): Promise<void>;
+  readIssueWorkflowState?(issueUrl: string): Promise<InboundIssueWorkflowState>;
+  updateIssueWorkflowState?(
+    issueUrl: string,
+    change: { status: string | null; clearNextAction: boolean },
+  ): Promise<void>;
   createTask(input: {
     taskRepository: string;
     title: string;

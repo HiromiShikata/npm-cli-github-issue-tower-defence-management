@@ -3,10 +3,39 @@ import type { InboundMeetingNotesDocumentReader } from '../../domain/entities/in
 import { ChromeCdpMeetingNotesDocumentRepository } from './ChromeCdpMeetingNotesDocumentRepository';
 import { GoogleDriveMeetingNotesDocumentRepository } from './GoogleDriveMeetingNotesDocumentRepository';
 
+type BrowserMeetingNotesInput = {
+  documentUrl: string;
+  reader: Extract<
+    InboundMeetingNotesDocumentReader,
+    { kind: 'browserSession' }
+  >;
+};
+type GoogleDriveMeetingNotesInput = {
+  documentUrl: string;
+  reader: Extract<InboundMeetingNotesDocumentReader, { kind: 'googleDrive' }>;
+};
+
+const isBrowserMeetingNotesInput = (input: {
+  documentUrl: string;
+  reader: InboundMeetingNotesDocumentReader;
+}): input is BrowserMeetingNotesInput => input.reader.kind === 'browserSession';
+
+const isGoogleDriveMeetingNotesInput = (input: {
+  documentUrl: string;
+  reader: InboundMeetingNotesDocumentReader;
+}): input is GoogleDriveMeetingNotesInput =>
+  input.reader.kind === 'googleDrive';
+
 export class DispatchingMeetingNotesDocumentRepository implements InboundMeetingNotesDocumentRepository {
   constructor(
-    private readonly browserRepository: ChromeCdpMeetingNotesDocumentRepository,
-    private readonly driveRepository: GoogleDriveMeetingNotesDocumentRepository,
+    private readonly browserRepository: Pick<
+      ChromeCdpMeetingNotesDocumentRepository,
+      'readDocumentText'
+    >,
+    private readonly driveRepository: Pick<
+      GoogleDriveMeetingNotesDocumentRepository,
+      'readDocumentText'
+    >,
   ) {}
 
   readDocumentText(input: {
@@ -21,14 +50,10 @@ export class DispatchingMeetingNotesDocumentRepository implements InboundMeeting
       return Promise.reject(
         new Error(`not a Google Docs document URL: ${input.documentUrl}`),
       );
-    if (input.reader.kind === 'browserSession')
-      return this.browserRepository.readDocumentText({
-        documentUrl: input.documentUrl,
-        reader: input.reader,
-      });
-    return this.driveRepository.readDocumentText({
-      documentUrl: input.documentUrl,
-      reader: input.reader,
-    });
+    if (isBrowserMeetingNotesInput(input))
+      return this.browserRepository.readDocumentText(input);
+    if (isGoogleDriveMeetingNotesInput(input))
+      return this.driveRepository.readDocumentText(input);
+    return Promise.reject(new Error('unsupported meeting notes reader'));
   }
 }

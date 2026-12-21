@@ -1,5 +1,6 @@
 import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
 import type {
+  InboundIssueWorkflowState,
   InboundTaskRepository,
   InboundTaskSearchOptions,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
@@ -63,6 +64,19 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   }
   async commentOnTask(issueUrl: string, _body: string): Promise<void> {
     this.intendedActions.push(`commentOnTask ${issueUrl}`);
+  }
+  readIssueWorkflowState(issueUrl: string): Promise<InboundIssueWorkflowState> {
+    if (this.reader.readIssueWorkflowState === undefined)
+      return Promise.reject(
+        new Error('workflow state reader is not configured'),
+      );
+    return this.reader.readIssueWorkflowState(issueUrl);
+  }
+  async updateIssueWorkflowState(
+    issueUrl: string,
+    _change: { status: string | null; clearNextAction: boolean },
+  ): Promise<void> {
+    this.intendedActions.push(`updateIssueWorkflowState ${issueUrl}`);
   }
   async createTask(input: {
     taskRepository: string;

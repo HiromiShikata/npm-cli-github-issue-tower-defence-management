@@ -42,35 +42,20 @@ export class GoogleDriveMeetingNotesDocumentRepository {
     }) => Promise<string>,
   ) {}
 
-  async readDocumentText(
-    documentUrl: string,
-    reader: Omit<GoogleDriveReader, 'kind'>,
-  ): Promise<string>;
   async readDocumentText(input: {
     documentUrl: string;
     reader: GoogleDriveReader;
-  }): Promise<string>;
-  async readDocumentText(
-    documentUrlOrInput:
-      string | { documentUrl: string; reader: GoogleDriveReader },
-    reader?: Omit<GoogleDriveReader, 'kind'>,
-  ): Promise<string> {
-    const documentUrl =
-      typeof documentUrlOrInput === 'string'
-        ? documentUrlOrInput
-        : documentUrlOrInput.documentUrl;
-    const configuredReader =
-      typeof documentUrlOrInput === 'string'
-        ? reader
-        : documentUrlOrInput.reader;
-    if (configuredReader === undefined)
-      throw new Error('Google Drive reader is not configured');
-    const fileId = fileIdOf(documentUrl);
+  }): Promise<string> {
+    const fileId = fileIdOf(input.documentUrl);
     try {
-      return await this.exportDocumentAsText({ fileId, ...configuredReader });
+      return await this.exportDocumentAsText({
+        fileId,
+        serviceAccountKeyFilePath: input.reader.serviceAccountKeyFilePath,
+        mailboxAddress: input.reader.mailboxAddress,
+      });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`${documentUrl}: ${reason}`, { cause: error });
+      throw new Error(`${input.documentUrl}: ${reason}`, { cause: error });
     }
   }
 }
