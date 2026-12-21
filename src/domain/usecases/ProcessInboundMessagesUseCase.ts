@@ -19,8 +19,11 @@ import { isCalendarNotificationInboundMessage } from '../services/inboundMessage
 import {
   invitationTimeRangeOf,
   invitationTitleOf,
+  isCalendarReplySubject,
   isCalendarInvitationSubject,
   overlappingEventsOf,
+  replyMeetingTitleOf,
+  responderCommentOf,
 } from '../services/inboundMessage/inboundCalendarInvitationConflict';
 import {
   inboundMessageKeyOf,
@@ -74,6 +77,9 @@ export type InboundOutcomeBody =
   | { outcome: 'calendarInvitationCheckUnavailable' }
   | { outcome: 'calendarInvitationConflictRecorded'; issueUrl: string }
   | { outcome: 'calendarInvitationConflictTaskCreated' }
+  | { outcome: 'calendarReplyNoAction' }
+  | { outcome: 'calendarReplyCommentRecorded'; issueUrl: string }
+  | { outcome: 'calendarReplyCommentUnrecorded' }
   | { outcome: 'recordedWithoutDestination' }
   | { outcome: 'recordedToDigest'; issueUrl: string }
   | { outcome: 'recorded'; issueUrl: string }
@@ -361,6 +367,44 @@ export class ProcessInboundMessagesUseCase {
       }
       const isCalendarNotification =
         isCalendarNotificationInboundMessage(message);
+      if (
+        message.channel === 'gmail' &&
+        isCalendarReplySubject(message.subject)
+      ) {
+        await state.markProcessed([messageKey]);
+        const responderComment = responderCommentOf(message.body);
+        if (responderComment === null) {
+          outcomes.push({
+            messageKey,
+            outcome: 'calendarReplyNoAction',
+          });
+          continue;
+        }
+        const openTasks =
+          await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            input.project.taskRepository,
+            replyMeetingTitleOf(message.subject),
+            { includeTitle: true },
+          );
+        const openTask = openTasks[0];
+        if (openTask === undefined) {
+          outcomes.push({
+            messageKey,
+            outcome: 'calendarReplyCommentUnrecorded',
+          });
+          continue;
+        }
+        await this.dependencies.taskRepository.commentOnTask(
+          openTask.issueUrl,
+          responderComment,
+        );
+        outcomes.push({
+          messageKey,
+          outcome: 'calendarReplyCommentRecorded',
+          issueUrl: openTask.issueUrl,
+        });
+        continue;
+      }
       if (
         message.channel === 'gmail' &&
         isCalendarInvitationSubject(message.subject) &&

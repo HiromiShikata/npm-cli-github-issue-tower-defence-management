@@ -11,6 +11,8 @@ export type InvitationTimeRange = {
 
 const invitationPrefix =
   /^(Invitation: |New invitation: |Updated invitation: |Canceled event: )/;
+const calendarReplyPrefix =
+  /^(承諾:|辞退:|仮承諾:|Accepted:|Declined:|Tentatively accepted:)(?: ?)/;
 const invitationTime =
   / @ [A-Za-z]{3} (\d{1,2}) ([A-Za-z]{3}) (\d{4}) (\d{1,2})(?::(\d{2}))?(am|pm) - (\d{1,2})(?::(\d{2}))?(am|pm) \(GMT([+-]\d{1,2})(?::(\d{2}))?\)/i;
 const months = [
@@ -30,6 +32,40 @@ const months = [
 
 export const isCalendarInvitationSubject = (subject: string): boolean =>
   invitationPrefix.test(subject);
+
+export const isCalendarReplySubject = (subject: string): boolean =>
+  calendarReplyPrefix.test(subject);
+
+export const replyMeetingTitleOf = (subject: string): string => {
+  const match = calendarReplyPrefix.exec(subject);
+  if (match === null) return subject;
+  return subject.slice(match[0].length).split(' @ ', 1)[0].trim();
+};
+
+const standardCalendarReplyLines = [
+  /(has|have) (accepted|declined|tentatively accepted) this invitation/i,
+  /^Reply for /,
+  /^Invitation from Google Calendar/,
+  /^You are receiving this/,
+  /^Forwarding this invitation/,
+  /^To stop receiving/,
+  /^Join with Google Meet/,
+  /^Learn more/,
+];
+
+export const responderCommentOf = (body: string): string | null => {
+  const commentLines = body.split(/\r?\n/).filter((line) => {
+    const trimmedLine = line.trim();
+    return (
+      trimmedLine.length > 0 &&
+      !trimmedLine.includes('http://') &&
+      !trimmedLine.includes('https://') &&
+      !standardCalendarReplyLines.some((pattern) => pattern.test(trimmedLine))
+    );
+  });
+  const comment = commentLines.join('\n').trim();
+  return comment.length > 0 ? comment : null;
+};
 
 export const invitationTitleOf = (subject: string): string => {
   const match = invitationPrefix.exec(subject);

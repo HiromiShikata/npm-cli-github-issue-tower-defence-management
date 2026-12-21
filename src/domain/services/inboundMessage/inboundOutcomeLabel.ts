@@ -7,7 +7,8 @@ export const labelNameForOutcome = (
   outcome === 'actionOnExistingTask' ||
   outcome === 'threadMatchedWoken' ||
   outcome === 'threadMatchedNotWoken' ||
-  outcome === 'calendarInvitationConflictRecorded'
+  outcome === 'calendarInvitationConflictRecorded' ||
+  outcome === 'calendarReplyCommentRecorded'
     ? names.recorded
     : outcome === 'taskCreated' ||
         outcome === 'calendarInvitationConflictTaskCreated'
@@ -19,6 +20,7 @@ export const labelNameForOutcome = (
           outcome === 'calendarNotificationExcluded' ||
           outcome === 'recordedWithoutDestination' ||
           outcome === 'recordedToDigest' ||
-          outcome === 'calendarInvitationNoConflict'
+          outcome === 'calendarInvitationNoConflict' ||
+          outcome === 'calendarReplyNoAction'
         ? names.noAction
         : null;
