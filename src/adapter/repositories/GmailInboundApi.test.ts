@@ -30,9 +30,7 @@ describe('GmailInboundApi', () => {
                 { message: { id: 'm3' } },
                 { message: { id: 'm3' } },
               ],
-              labelsAdded: [
-                { message: { id: 'm5' }, labelIds: ['INBOX'] },
-              ],
+              labelsAdded: [{ message: { id: 'm5' }, labelIds: ['INBOX'] }],
               labelsRemoved: [{ message: { id: 'm6' }, labelIds: ['SPAM'] }],
             },
           ],
@@ -49,9 +47,7 @@ describe('GmailInboundApi', () => {
                 { id: 'm5' },
                 { id: 'm6' },
               ],
-              labelsAdded: [
-                { message: { id: 'm5' }, labelIds: ['INBOX'] },
-              ],
+              labelsAdded: [{ message: { id: 'm5' }, labelIds: ['INBOX'] }],
               labelsRemoved: [{ message: { id: 'm6' }, labelIds: ['SPAM'] }],
             },
           ],

@@ -323,14 +323,12 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
       }),
     },
     gmailApi: {
-      listHistoryMessageIds: jest
-        .fn()
-        .mockResolvedValue({
-          kind: 'ok',
-          historyId: 'h1',
-          messageIds: ['m1'],
-          otherMessageIds: [],
-        }),
+      listHistoryMessageIds: jest.fn().mockResolvedValue({
+        kind: 'ok',
+        historyId: 'h1',
+        messageIds: ['m1'],
+        otherMessageIds: [],
+      }),
       listMessageIdsSince: jest.fn().mockResolvedValue([]),
       currentHistoryId: jest.fn().mockResolvedValue('h1'),
       getMessage: jest.fn().mockResolvedValue({}),
@@ -796,7 +794,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: ['dmarc-top-level-pass'],
-          otherMessageIds: [],
+            otherMessageIds: [],
           }),
           getMessage: jest
             .fn()
@@ -869,7 +867,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: [message.id],
-          otherMessageIds: [],
+            otherMessageIds: [],
           }),
           getMessage: jest.fn().mockResolvedValue(message),
           getAttachment: jest.fn().mockResolvedValue(Buffer.from('unused')),
@@ -950,7 +948,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: [message.id],
-          otherMessageIds: [],
+            otherMessageIds: [],
           }),
           getMessage: jest.fn().mockResolvedValue(message),
           getAttachment: jest.fn().mockResolvedValue(attachmentResult),
@@ -1454,19 +1452,19 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: 'h1',
             messageIds: ['m1'],
-          otherMessageIds: [],
+            otherMessageIds: [],
           })
           .mockResolvedValueOnce({
             kind: 'ok',
             historyId: 'h2',
             messageIds: ['m2'],
-          otherMessageIds: [],
+            otherMessageIds: [],
           })
           .mockResolvedValueOnce({
             kind: 'ok',
             historyId: 'h3',
             messageIds: [],
-          otherMessageIds: [],
+            otherMessageIds: [],
           }),
         getMessage: jest
           .fn()
@@ -2228,13 +2226,13 @@ describe('ServeInboundMessagesUseCase', () => {
         kind: 'ok',
         historyId: 'h1',
         messageIds: ['m1'],
-          otherMessageIds: [],
+        otherMessageIds: [],
       })
       .mockResolvedValueOnce({
         kind: 'ok',
         historyId: 'h2',
         messageIds: [],
-          otherMessageIds: [],
+        otherMessageIds: [],
       });
     const { deps, processMessages } = dependencies({
       recordIngestResult,
@@ -2366,13 +2364,13 @@ describe('ServeInboundMessagesUseCase', () => {
         kind: 'ok',
         historyId: 'h1',
         messageIds: ['m1'],
-          otherMessageIds: [],
+        otherMessageIds: [],
       })
       .mockResolvedValueOnce({
         kind: 'ok',
         historyId: 'h2',
         messageIds: ['m1'],
-          otherMessageIds: [],
+        otherMessageIds: [],
       });
     const { deps, acked } = dependencies({
       processMessages,
@@ -3407,7 +3405,7 @@ describe('ServeInboundMessagesUseCase', () => {
             kind: 'ok',
             historyId: `h${messageNumber}`,
             messageIds: [`m${messageNumber}`],
-          otherMessageIds: [],
+            otherMessageIds: [],
           };
         }),
         getMessage: jest.fn().mockImplementation(async (id: string) => ({
