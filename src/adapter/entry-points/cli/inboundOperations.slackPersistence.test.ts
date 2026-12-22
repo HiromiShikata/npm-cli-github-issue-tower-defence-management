@@ -315,8 +315,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(result.outcomes).toEqual([
       {
         messageKey: 'slack:C1EXAMPLE/1797175800.000000',
-        outcome: 'threadMatchedWoken',
-        createdTask: false,
+        outcome: 'actionOnExistingTask',
         issueUrl,
       },
     ]);
@@ -386,7 +385,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
         {
           issueUrl,
           recordedAtIso: '2026-12-13T16:00:00.000Z',
-          reason: 'threadMatchedWoken',
+          reason: 'actionOnExistingTask',
           messageSource: {
             channel: 'slack',
             messageId: 'C1EXAMPLE/1797175800.000000',
@@ -528,8 +527,7 @@ test('reuses the existing channel cursor when a message fails', async () => {
   expect(secondRun.outcomes).toEqual([
     {
       messageKey: 'slack:C1EXAMPLE/1797175800.000000',
-      outcome: 'threadMatchedWoken',
-      createdTask: false,
+      outcome: 'actionOnExistingTask',
       issueUrl,
     },
   ]);
