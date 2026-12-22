@@ -2,7 +2,6 @@ import type { InboundMessage } from '../../entities/inboundMessage/InboundMessag
 
 export type InboundCandidateSearchTerms = {
   conversationId: string | null;
-  senderAddress: string | null;
   counterpartyTerm: string | null;
   extraTerm: string | null;
 };
@@ -119,7 +118,6 @@ export const candidateSearchTermsOf = (
   message: InboundMessage,
 ): InboundCandidateSearchTerms => ({
   conversationId: message.conversationId === '' ? null : message.conversationId,
-  senderAddress: message.senderAddress === '' ? null : message.senderAddress,
   counterpartyTerm: counterpartyTermOf(message),
   extraTerm:
     message.channel === 'chat'

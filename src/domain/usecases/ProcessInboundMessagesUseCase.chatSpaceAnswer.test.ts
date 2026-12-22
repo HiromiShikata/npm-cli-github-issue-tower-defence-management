@@ -39,7 +39,7 @@ const harness = (args: {
   spaceLookup?: (spaceName: string) => Promise<boolean>;
   withChatSpaceRepository?: boolean;
   recordAnswerError?: Error;
-  candidateFailureSenderAddress?: string;
+  candidateFailureSearchText?: string;
 }) => {
   const processed = new Set<string>();
   const recorded: InboundThreadAnswer[] = [];
@@ -55,7 +55,7 @@ const harness = (args: {
   }));
   const searchOpenTasksMentioning = jest.fn(
     async (_repository: string, searchText: string) => {
-      if (searchText === args.candidateFailureSenderAddress)
+      if (searchText === args.candidateFailureSearchText)
         throw new Error('candidate search unavailable');
       return [];
     },
@@ -263,6 +263,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     const first = chatMessage({
       messageId: 'spaces/A/messages/M1',
       senderAddress: 'users/failing',
+      senderDisplayName: 'Failing Person',
       chatSpaceName: 'spaces/A',
     });
     const second = chatMessage({
@@ -273,7 +274,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     });
     const h = harness({
       messages: [first, second],
-      candidateFailureSenderAddress: 'users/failing',
+      candidateFailureSearchText: 'Failing Person',
       spaceLookup: async (spaceName) => {
         if (spaceName === 'spaces/B')
           throw Object.assign(new Error('HTTP 403'), {

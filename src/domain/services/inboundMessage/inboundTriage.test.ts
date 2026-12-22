@@ -383,7 +383,7 @@ describe('buildInboundTriagePrompt', () => {
       items,
     });
     expect(prompt).toContain(
-      'Each message lists at most 10 candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning the sender address and the extra term (the sender display name for a chat message, or the first phone number in the subject). Thread matches come first; the remaining candidates are balanced across the sender address and the extra term. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.',
+      'Each message lists at most 10 candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.',
     );
   });
 

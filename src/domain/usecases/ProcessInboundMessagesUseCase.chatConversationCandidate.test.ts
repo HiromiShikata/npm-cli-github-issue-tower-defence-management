@@ -31,7 +31,7 @@ const chatMessage = (
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
-  senderDisplayName: null,
+  senderDisplayName: 'Taro Sample',
   ...overrides,
 });
 
@@ -118,7 +118,7 @@ const run = (fakes: Fakes, inboundMessage: InboundMessage) =>
   });
 
 describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
-  it('keeps a sender match from the same conversation as a candidate', async () => {
+  it('keeps a display-name match from the same conversation as a candidate', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [task]),
       taskRecordsConversation: jest.fn(async () => true),
@@ -137,7 +137,7 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
-  it('creates a new task when a sender match is from another conversation', async () => {
+  it('creates a new task when a display-name match is from another conversation', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [task]),
       taskRecordsConversation: jest.fn(async () => false),
@@ -156,7 +156,7 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
     );
   });
 
-  it('keeps a sender match from another thread in the same space as a candidate', async () => {
+  it('keeps a display-name match from another thread in the same space as a candidate', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [task]),
       taskRecordsConversation: jest.fn(
@@ -181,7 +181,7 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
-  it('creates a new task when the sender match is from another space', async () => {
+  it('creates a new task when the display-name match is from another space', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [task]),
       taskRecordsConversation: jest.fn(
@@ -226,7 +226,7 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
-  it('keeps mail sender matches unchanged without checking their conversation', async () => {
+  it('does not list a mail sender-address match, so it neither checks the conversation nor comments on the task', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [task]),
       taskRecordsConversation: jest.fn(async () => false),
@@ -238,14 +238,16 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
         channel: 'gmail',
         conversationId: 'thread-T2',
         senderAddress: 'sender@example.com',
+        senderDisplayName: null,
       }),
     );
 
-    expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(
-      task.issueUrl,
-      expect.any(String),
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'sender@example.com',
     );
-    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
+    expect(fakes.commentOnTask).not.toHaveBeenCalled();
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
   });
 });

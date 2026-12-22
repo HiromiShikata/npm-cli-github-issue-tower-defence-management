@@ -40,7 +40,7 @@ const message = (messageId: string): InboundMessage => ({
   senderAddress: 'sender@example.com',
   senderDisplayName: null,
   sentAtIso: '2026-12-18T01:02:03Z',
-  subject: 'subject',
+  subject: 'SMS 090-1234-5678',
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
@@ -90,7 +90,7 @@ const buildUseCase = (setup: Setup) => {
       if (setup.searchError) throw setup.searchError;
       return setup.ownerReplyCandidates ?? [];
     }
-    return text === 'sender@example.com' ? [otherTask, ownerHeldTask] : [];
+    return text === '09012345678' ? [otherTask, ownerHeldTask] : [];
   });
   const readIssueStatus = jest.fn(async (_url: string) => {
     if (setup.readStatusError) throw setup.readStatusError;

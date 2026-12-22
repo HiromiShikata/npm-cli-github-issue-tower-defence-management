@@ -546,13 +546,6 @@ export class ProcessInboundMessagesUseCase {
         ),
       );
     };
-    const senderAddressMatches = async (): Promise<CandidateTask[]> =>
-      isDeliveryFailure || terms.senderAddress === null
-        ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
-            terms.senderAddress,
-          );
     const counterpartyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || terms.counterpartyTerm === null
         ? []
@@ -692,13 +685,6 @@ export class ProcessInboundMessagesUseCase {
         ),
       async () =>
         eligibleCandidatesOf(trackerKey, await identifierCandidates()),
-      async () =>
-        eligibleCandidatesOf(
-          trackerKey,
-          await conversationScopedCandidatesOf(
-            occurrenceDateCandidatesOf(await senderAddressMatches()),
-          ),
-        ),
       async () =>
         eligibleCandidatesOf(
           trackerKey,

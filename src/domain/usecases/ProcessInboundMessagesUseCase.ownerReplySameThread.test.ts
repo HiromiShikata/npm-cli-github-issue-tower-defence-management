@@ -45,7 +45,7 @@ const message = (
   senderAddress: 'sender@example.com',
   senderDisplayName: null,
   sentAtIso,
-  subject: `subject ${messageId}`,
+  subject: `SMS 090-1234-5678 ${messageId}`,
   body: `body ${messageId}`,
   labelIds: [],
   isSentByMailbox: false,
@@ -72,7 +72,7 @@ const buildUseCase = (input: {
       return input.searchReturnsCreatedTasks
         ? created.filter((task) => (task.summary ?? '').includes(text))
         : [];
-    return text === 'sender@example.com' ? [otherTask, ownerHeldTask] : [];
+    return text === '09012345678' ? [otherTask, ownerHeldTask] : [];
   });
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,

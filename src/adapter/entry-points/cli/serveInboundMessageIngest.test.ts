@@ -92,7 +92,7 @@ const gmailMessage = {
   payload: {
     headers: [
       { name: 'From', value: 'sender@example.com' },
-      { name: 'Subject', value: 'subject' },
+      { name: 'Subject', value: 'SMS 090-1234-5678' },
     ],
     mimeType: 'text/plain',
     body: { data: Buffer.from('body').toString('base64url') },

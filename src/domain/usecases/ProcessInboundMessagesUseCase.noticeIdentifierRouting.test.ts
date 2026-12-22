@@ -227,7 +227,7 @@ describe('ProcessInboundMessagesUseCase notice identifier routing', () => {
     const { comment } = await runWith({
       inbound: {
         ...message,
-        subject: "Notes: 'Weekly sync' 22 Dec 2026",
+        subject: "Notes: 'Weekly sync' 22 Dec 2026 SMS 090-1234-5678",
       },
       mentioningTasks: [sameOccurrenceTask],
       triageTask: sameOccurrenceTask,
