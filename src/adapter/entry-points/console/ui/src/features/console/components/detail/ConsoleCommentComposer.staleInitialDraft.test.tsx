@@ -137,4 +137,20 @@ describe('ConsoleCommentComposer stale initial draft', () => {
     expect(textarea).toHaveValue('');
     expect(onDraftChange).toHaveBeenLastCalledWith('');
   });
+
+  it('reports the restored initial draft to the parent on mount', () => {
+    const onSubmit = jest.fn(submitComment);
+    const onDraftChange = jest.fn();
+
+    render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        initialDraft="restored text"
+        onSubmit={onSubmit}
+        onDraftChange={onDraftChange}
+      />,
+    );
+
+    expect(onDraftChange).toHaveBeenCalledWith('restored text');
+  });
 });
