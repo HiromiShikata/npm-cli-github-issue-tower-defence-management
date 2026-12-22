@@ -27,6 +27,15 @@ const escapeRegExp = (text: string): string =>
 
 type SearchComment = { body: string; createdAtIso: string };
 
+const isMentionedAtOrAfterSentMessage = (
+  sentMessage: SentMessage,
+  mentionedAtIso: string,
+): boolean => {
+  const sentAt = Date.parse(sentMessage.sentAtIso);
+  const mentionedAt = Date.parse(mentionedAtIso);
+  return mentionedAt >= sentAt;
+};
+
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
 export const RECENT_OPEN_ISSUE_WINDOW_MS = 10 * 60 * 1000;
@@ -422,13 +431,40 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]> {
+    return this.searchOpenTasksMentioningSentMessagesInternal(
+      taskRepository,
+      sentMessages,
+      options?.rootConversationId,
+    );
+  }
+
+  async searchOpenTasksMentioningConversationAfterSentMessages(
+    taskRepository: string,
+    conversationId: string,
+    sentMessages: SentMessage[],
+  ): Promise<CandidateTask[]> {
+    if (sentMessages.length === 0 || conversationId.trim() === '') return [];
+    return this.searchOpenTasksMentioningSentMessagesInternal(
+      taskRepository,
+      sentMessages,
+      undefined,
+      conversationId,
+    );
+  }
+
+  private async searchOpenTasksMentioningSentMessagesInternal(
+    taskRepository: string,
+    sentMessages: SentMessage[],
+    rootConversationId?: string,
+    conversationId?: string,
+  ): Promise<CandidateTask[]> {
     if (sentMessages.length === 0) return [];
-    const rootConversationId = options?.rootConversationId;
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
     const mentionDecidingBodiesByUrl = new Map<string, string[]>();
     const creationBodyUnknownUrls = new Set<string>();
     const unmatchedSentMessageWarnings = new Set<string>();
+    const conversationMentionedIssueUrls = new Set<string>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -441,7 +477,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       );
       const items = await this.searchOpenTasksByAnyTerm(
         taskRepository,
-        batch.map(({ sentMessageId }) => sentMessageId),
+        [
+          ...batch.map(({ sentMessageId }) => sentMessageId),
+          ...(conversationId === undefined ? [] : [conversationId]),
+        ],
         100,
       );
       for (const item of items) {
@@ -455,28 +494,50 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             mentionDecidingBodiesByUrl,
             creationBodyUnknownUrls,
           );
-          for (const { sentMessageId } of batch) {
-            const isMentioned = mentionDecidingBodies.some(
-              (bodyText) =>
-                mentionsSentMessageId(bodyText, sentMessageId) &&
-                (sentMessageId !== rootConversationId ||
-                  hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
-                  hasConversationRecordLine(bodyText, sentMessageId) ||
-                  hasConversationSpaceRecordLine(bodyText, sentMessageId)),
-            );
-            if (isMentioned)
-              mentions.push({
-                sentMessageId,
-                issueUrl: item.htmlUrl,
-                mentionedAtIso: item.createdAtIso,
-              });
-            else if (creationBodyUnknownUrls.has(item.htmlUrl)) {
-              const warningKey = `${item.htmlUrl}\u0000${sentMessageId}`;
-              if (!unmatchedSentMessageWarnings.has(warningKey)) {
-                console.warn(
-                  `GhCliInboundTaskRepository: sent-message ID ${sentMessageId} is not mentioned in any known body revision or the current body of ${item.htmlUrl}, and the oldest body edit has no recorded diff, so whether the creation-time body mentioned it is unknown`,
-                );
-                unmatchedSentMessageWarnings.add(warningKey);
+          if (conversationId === undefined) {
+            for (const { sentMessageId } of batch) {
+              const isMentioned = mentionDecidingBodies.some(
+                (bodyText) =>
+                  mentionsSentMessageId(bodyText, sentMessageId) &&
+                  (sentMessageId !== rootConversationId ||
+                    hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
+                    hasConversationRecordLine(bodyText, sentMessageId) ||
+                    hasConversationSpaceRecordLine(bodyText, sentMessageId)),
+              );
+              if (isMentioned)
+                mentions.push({
+                  sentMessageId,
+                  issueUrl: item.htmlUrl,
+                  mentionedAtIso: item.createdAtIso,
+                });
+              else if (creationBodyUnknownUrls.has(item.htmlUrl)) {
+                const warningKey = `${item.htmlUrl}\u0000${sentMessageId}`;
+                if (!unmatchedSentMessageWarnings.has(warningKey)) {
+                  console.warn(
+                    `GhCliInboundTaskRepository: sent-message ID ${sentMessageId} is not mentioned in any known body revision or the current body of ${item.htmlUrl}, and the oldest body edit has no recorded diff, so whether the creation-time body mentioned it is unknown`,
+                  );
+                  unmatchedSentMessageWarnings.add(warningKey);
+                }
+              }
+            }
+          }
+          if (
+            conversationId !== undefined &&
+            conversationId.trim() !== '' &&
+            mentionDecidingBodies.some((bodyText) =>
+              mentionsSentMessageId(bodyText, conversationId),
+            )
+          ) {
+            for (const sentMessage of batch) {
+              if (
+                isMentionedAtOrAfterSentMessage(sentMessage, item.createdAtIso)
+              ) {
+                conversationMentionedIssueUrls.add(item.htmlUrl);
+                mentions.push({
+                  sentMessageId: sentMessage.sentMessageId,
+                  issueUrl: item.htmlUrl,
+                  mentionedAtIso: item.createdAtIso,
+                });
               }
             }
           }
@@ -488,35 +549,62 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         }
         for (const comment of comments) {
           if (isInboundTaskCommentBody(comment.body)) continue;
-          for (const { sentMessageId } of batch) {
-            const isRootSentMessage =
-              sentMessageId === rootConversationId &&
-              rootConversationId !== undefined;
-            if (
-              mentionsSentMessageId(comment.body, sentMessageId) &&
-              (!isRootSentMessage ||
-                hasConversationCommentRecord(
-                  comment.body,
-                  rootConversationId,
-                ) ||
-                (/^\s*From: :robot:/.test(comment.body) &&
-                  hasSentTableRecordForMessageId(
+          if (conversationId === undefined) {
+            for (const { sentMessageId } of batch) {
+              const isRootSentMessage =
+                sentMessageId === rootConversationId &&
+                rootConversationId !== undefined;
+              if (
+                mentionsSentMessageId(comment.body, sentMessageId) &&
+                (!isRootSentMessage ||
+                  hasConversationCommentRecord(
                     comment.body,
                     rootConversationId,
-                  )))
-            )
-              mentions.push({
-                sentMessageId,
-                issueUrl: item.htmlUrl,
-                mentionedAtIso: comment.createdAtIso,
-              });
+                  ) ||
+                  (/^\s*From: :robot:/.test(comment.body) &&
+                    hasSentTableRecordForMessageId(
+                      comment.body,
+                      rootConversationId,
+                    )))
+              )
+                mentions.push({
+                  sentMessageId,
+                  issueUrl: item.htmlUrl,
+                  mentionedAtIso: comment.createdAtIso,
+                });
+            }
+          }
+          if (
+            conversationId !== undefined &&
+            conversationId.trim() !== '' &&
+            mentionsSentMessageId(comment.body, conversationId)
+          ) {
+            for (const sentMessage of batch) {
+              if (
+                isMentionedAtOrAfterSentMessage(
+                  sentMessage,
+                  comment.createdAtIso,
+                )
+              ) {
+                conversationMentionedIssueUrls.add(item.htmlUrl);
+                mentions.push({
+                  sentMessageId: sentMessage.sentMessageId,
+                  issueUrl: item.htmlUrl,
+                  mentionedAtIso: comment.createdAtIso,
+                });
+              }
+            }
           }
         }
       }
     }
     const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
-      .filter((item) => owners.has(item.htmlUrl))
+      .filter(
+        (item) =>
+          owners.has(item.htmlUrl) ||
+          conversationMentionedIssueUrls.has(item.htmlUrl),
+      )
       .map((item) => {
         const task: CandidateTask = {
           issueUrl: item.htmlUrl,

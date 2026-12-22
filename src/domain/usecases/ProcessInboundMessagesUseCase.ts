@@ -1080,14 +1080,35 @@ export class ProcessInboundMessagesUseCase {
       (sentMessage) => sentMessage.sentMessageId !== conversationId,
     );
     if (
-      this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages !==
+      this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages ===
       undefined
     )
-      return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
+      return [];
+    const sentRecordTasks =
+      await this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
         project.taskRepository,
         nonRootSentMessages,
       );
-    return [];
+    if (
+      this.dependencies.taskRepository
+        .searchOpenTasksMentioningConversationAfterSentMessages === undefined
+    )
+      return sentRecordTasks;
+    const conversationRecordTasks =
+      await this.dependencies.taskRepository.searchOpenTasksMentioningConversationAfterSentMessages(
+        project.taskRepository,
+        conversationId,
+        nonRootSentMessages,
+      );
+    const sentRecordTaskUrls = new Set(
+      sentRecordTasks.map((task) => task.issueUrl),
+    );
+    return [
+      ...sentRecordTasks,
+      ...conversationRecordTasks.filter(
+        (task) => !sentRecordTaskUrls.has(task.issueUrl),
+      ),
+    ];
   }
 
   private async rootSentRecordTasksOf(

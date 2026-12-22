@@ -1209,6 +1209,114 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
+  it('returns every open task recording a thread after its earliest sent message and excludes earlier or ingest-only mentions', async () => {
+    const threadId = 'thread0000000001';
+    const sentMessages = [
+      { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
+      { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
+    ];
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/1',
+        title: 'Task A',
+        state: 'open',
+        body: 'Task body without a sent message id',
+        created_at: '2026-12-20T00:01:00Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/2',
+        title: 'Task B',
+        state: 'open',
+        body: `Task body records ${threadId}`,
+        created_at: '2026-12-23T00:00:00Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/3',
+        title: 'Task C',
+        state: 'open',
+        body: 'Task body without a sent message id',
+        created_at: '2026-12-19T23:59:00Z',
+      },
+      {
+        html_url: 'https://github.com/example/tasks/issues/4',
+        title: 'Task D',
+        state: 'open',
+        body: 'Task body without a sent message id',
+        created_at: '2026-12-20T00:03:00Z',
+      },
+    ];
+    const commentsByIssueNumber = {
+      '1': [
+        {
+          body: `Human sent-record note for ${threadId}`,
+          created_at: '2026-12-20T03:00:00Z',
+        },
+      ],
+      '2': [],
+      '3': [
+        {
+          body: `Human sent-record note for ${threadId}`,
+          created_at: '2026-12-19T23:59:00Z',
+        },
+      ],
+      '4': [
+        {
+          body: ingestWrittenComment(threadId),
+          created_at: '2026-12-23T00:00:00Z',
+        },
+      ],
+    };
+    const runCommand = repositorySearchRunner(
+      searchItems,
+      commentsByIssueNumber,
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningConversationAfterSentMessages(
+        'example/tasks',
+        threadId,
+        sentMessages,
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: searchItems[0].html_url,
+        title: searchItems[0].title,
+        body: searchItems[0].body,
+      },
+      {
+        issueUrl: searchItems[1].html_url,
+        title: searchItems[1].title,
+        body: searchItems[1].body,
+      },
+    ]);
+    expect(runCommand.mock.calls[0][1].join(' ')).toContain(`"${threadId}"`);
+
+    const blankConversationRunCommand = jest.fn(
+      async (_program: string, _args: string[]) => ({
+        stdout: '[]',
+        stderr: '',
+        exitCode: 0,
+      }),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        {
+          runCommand: blankConversationRunCommand,
+          spawnInteractive: () => undefined,
+        },
+        assigneeLogin,
+      ).searchOpenTasksMentioningConversationAfterSentMessages(
+        'example/tasks',
+        '   ',
+        sentMessages,
+      ),
+    ).resolves.toEqual([]);
+    expect(blankConversationRunCommand).not.toHaveBeenCalled();
+  });
+
   it('returns the full body for a sent-record task containing a tracker key', async () => {
     const sentMessageId = 'a1b2c3d4e5f60001';
     const body = 'sample body PROJECTA-374 sample tail';
