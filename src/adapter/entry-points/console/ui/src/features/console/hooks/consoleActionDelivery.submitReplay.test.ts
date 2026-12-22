@@ -1,18 +1,15 @@
 import 'fake-indexeddb/auto';
 
 import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
-import {
-  awaitPersistedConsoleAction,
-  diagnoseOfflinePayloadsHeld,
-  flushPersistedConsoleActions,
-  persistConsoleAction,
-} from './consoleActionDelivery';
+import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import type {
   ConsoleOfflinePayload,
   ConsoleOfflineQueuedAction,
 } from './useConsoleActionQueue';
 
 type DiagnosticEvent = Record<string, unknown>;
+
+const loadDelivery = async () => import('./consoleActionDelivery');
 
 const events = (): DiagnosticEvent[] => {
   const raw = localStorage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY);
@@ -58,6 +55,7 @@ const heldPayload = (
 });
 
 beforeEach(() => {
+  jest.resetModules();
   localStorage.clear();
   Object.defineProperty(navigator, 'onLine', {
     configurable: true,
@@ -95,6 +93,8 @@ describe('submit diagnostics replay content', () => {
       }),
     },
   ])('records the full request body when $name is persisted', async ({ action: queued }) => {
+    const { awaitPersistedConsoleAction, persistConsoleAction } =
+      await loadDelivery();
     persistConsoleAction(queued, 'queued_action');
     await awaitPersistedConsoleAction(queued.id);
 
@@ -110,7 +110,8 @@ describe('submit diagnostics replay content', () => {
     );
   });
 
-  test('records each offline payload with its api path and full request body', () => {
+  test('records each offline payload with its api path and full request body', async () => {
+    const { diagnoseOfflinePayloadsHeld } = await loadDelivery();
     const payloads = [
       heldPayload('held-comment', '/api/comment', { comment: 'held' }),
       heldPayload('held-status', '/api/status', { statusName: 'Done' }),
@@ -144,7 +145,7 @@ describe('submit diagnostics replay content', () => {
       name: 'server rejection',
       response: { ok: false, status: 422, json: async () => ({ error: 'no' }) },
       reason: 'rejected',
-      errorName: 'Error',
+      errorName: new ConsoleOperationRejectedError('no', null, 422).name,
       errorMessage: expect.any(String),
     },
     {
@@ -157,6 +158,11 @@ describe('submit diagnostics replay content', () => {
   ])(
     'records exactly one resend failure for a $name',
     async ({ response, reason, errorName, errorMessage }) => {
+      const {
+        awaitPersistedConsoleAction,
+        flushPersistedConsoleActions,
+        persistConsoleAction,
+      } = await loadDelivery();
       const queued = action(`resend-${reason}`, '/api/comment', {
         comment: 'retry me',
       });
@@ -186,6 +192,11 @@ describe('submit diagnostics replay content', () => {
   );
 
   test('does not record a resend failure after delivery', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
     const queued = action('delivered-1', '/api/comment', { comment: 'sent' });
     persistConsoleAction(queued, 'queued_action');
     await awaitPersistedConsoleAction(queued.id);
@@ -203,6 +214,11 @@ describe('submit diagnostics replay content', () => {
   });
 
   test('records a network failure when delivery stops on a network-class error', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
     const queued = action('gate-stopped-1', '/api/comment', { comment: 'held' });
     persistConsoleAction(queued, 'queued_action');
     await awaitPersistedConsoleAction(queued.id);
@@ -227,6 +243,11 @@ describe('submit diagnostics replay content', () => {
   });
 
   test('diagnostics send rejection does not change delivery', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
     class RejectedDiagnosticsRequest {
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
