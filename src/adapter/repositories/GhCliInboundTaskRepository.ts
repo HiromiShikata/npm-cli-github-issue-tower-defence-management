@@ -79,6 +79,7 @@ type IssueBodyEditsPage = {
   totalCount: number;
   hasNextPage: boolean;
   endCursor: string | null;
+  rawNodeCount: number;
   nodes: IssueBodyEdit[];
 };
 
@@ -123,7 +124,13 @@ const issueBodyEditsPageOfResponse = (
     return null;
   const edits = issue.userContentEdits;
   if (edits === null)
-    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
+    return {
+      totalCount: 0,
+      hasNextPage: false,
+      endCursor: null,
+      rawNodeCount: 0,
+      nodes: [],
+    };
   if (
     typeof edits !== 'object' ||
     !('totalCount' in edits) ||
@@ -131,7 +138,13 @@ const issueBodyEditsPageOfResponse = (
   )
     return null;
   if (edits.totalCount === 0)
-    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
+    return {
+      totalCount: 0,
+      hasNextPage: false,
+      endCursor: null,
+      rawNodeCount: 0,
+      nodes: [],
+    };
   if (
     !('pageInfo' in edits) ||
     typeof edits.pageInfo !== 'object' ||
@@ -156,6 +169,7 @@ const issueBodyEditsPageOfResponse = (
     totalCount: edits.totalCount,
     hasNextPage: edits.pageInfo.hasNextPage,
     endCursor: edits.pageInfo.endCursor,
+    rawNodeCount: edits.nodes.length,
     nodes,
   };
 };
@@ -387,6 +401,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
     const [owner, repo] = repository.split('/');
     let oldest: IssueBodyEdit | null = null;
+    let rawNodeCount = 0;
+    let firstPageTotalCount = 0;
     let cursor: string | null = null;
     for (let page = 1; ; page += 1) {
       if (page > ISSUE_BODY_EDITS_MAX_PAGES)
@@ -414,12 +430,18 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw new Error(
           'gh issue body edit lookup returned no userContentEdits page',
         );
+      if (page === 1) firstPageTotalCount = editsPage.totalCount;
+      rawNodeCount += editsPage.rawNodeCount;
       for (const edit of editsPage.nodes)
         if (oldest === null || edit.createdAtIso < oldest.createdAtIso)
           oldest = edit;
       if (!editsPage.hasNextPage || editsPage.endCursor === null) break;
       cursor = editsPage.endCursor;
     }
+    if (firstPageTotalCount !== 0 && rawNodeCount === 0)
+      throw new Error(
+        `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
+      );
     const creationTimeBody = oldest === null ? currentBody : oldest.diff;
     cache.set(htmlUrl, creationTimeBody);
     return creationTimeBody;
