@@ -367,7 +367,6 @@ export const overlappingEventsOf = (input: {
   events: OwnerCalendarEvent[];
 }): OwnerCalendarEvent[] =>
   input.events.filter((event) => {
-    // The owner's calendar mirror of the same meeting overlaps its own invitation.
     const mirrorTitle = event.title
       .replace(/^\[HOLD\] /, '')
       .replace(/^[^\s]+@[^\s]+ /, '');
