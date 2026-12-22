@@ -57,7 +57,9 @@ it('searches sent records by message and conversation and comments every returne
   const searchOpenTasksMentioningConversationNearSentMessages = jest.fn(
     async () => [sentRecordTasks[1], conversationOnlySentRecordTask],
   );
-  const commentOnTask = jest.fn(async () => undefined);
+  const commentOnTask = jest.fn(
+    async (_issueUrl: string, _body: string) => undefined,
+  );
   const triage = jest.fn<
     Promise<InboundTriageRunResult>,
     [{ model: string; prompt: string }]
@@ -118,14 +120,10 @@ it('searches sent records by message and conversation and comments every returne
   );
   expect(
     searchOpenTasksMentioningConversationNearSentMessages,
-  ).toHaveBeenCalledWith(
-    project.taskRepository,
-    inboundReply.conversationId,
-    [
-      { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
-      { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
-    ],
-  );
+  ).toHaveBeenCalledWith(project.taskRepository, inboundReply.conversationId, [
+    { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
+    { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
+  ]);
   expect(commentOnTask).toHaveBeenCalledWith(
     sentRecordTasks[0].issueUrl,
     expect.any(String),
@@ -139,9 +137,7 @@ it('searches sent records by message and conversation and comments every returne
     expect.any(String),
   );
   expect(commentOnTask).toHaveBeenCalledTimes(3);
-  expect(
-    commentOnTask.mock.calls.map(([issueUrl]) => issueUrl),
-  ).toEqual([
+  expect(commentOnTask.mock.calls.map(([issueUrl]) => issueUrl)).toEqual([
     sentRecordTasks[0].issueUrl,
     sentRecordTasks[1].issueUrl,
     conversationOnlySentRecordTask.issueUrl,
