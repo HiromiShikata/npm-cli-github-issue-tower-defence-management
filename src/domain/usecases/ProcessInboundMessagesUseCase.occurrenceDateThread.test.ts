@@ -56,10 +56,12 @@ const run = async ({
   inbound,
   recordingTasks = [],
   searchTasks = [],
+  sentRecordTasks = [],
 }: {
   inbound: InboundMessage;
   recordingTasks?: CandidateTask[];
   searchTasks?: CandidateTask[];
+  sentRecordTasks?: CandidateTask[];
 }) => {
   const triage = jest.fn<
     Promise<InboundTriageRunResult>,
@@ -73,7 +75,7 @@ const run = async ({
     searchOpenTasksMentioning: jest.fn(async () => searchTasks),
     searchOpenTasksRecordingConversation: jest.fn(async () => recordingTasks),
     taskRecordsConversation: jest.fn(async () => true),
-    searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
+    searchOpenTasksMentioningSentMessages: jest.fn(async () => sentRecordTasks),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: jest.fn(async () => undefined),
     createTask: jest.fn(async () => task('999', 'Created task')),
@@ -88,6 +90,9 @@ const run = async ({
     taskRepository,
     triageRepository,
     processedStateRepository,
+    sentMessagesOfThread: jest.fn(async () => [
+      { sentMessageId: 'sent-1', sentAtIso: '2026-12-21T00:00:00Z' },
+    ]),
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
@@ -125,5 +130,15 @@ describe('ProcessInboundMessagesUseCase occurrence-date conversation candidates'
     expect(triage.mock.calls[0][0].prompt).not.toContain(
       unrelatedTask.issueUrl,
     );
+  });
+
+  it('keeps an undated sent-record task for a dated notes subject in the same thread', async () => {
+    const sentRecordTask = task('103', 'Weekly sync notes');
+    const triage = await run({
+      inbound: gmailMessage("Notes: 'Weekly sync' 22 Dec 2026"),
+      sentRecordTasks: [sentRecordTask],
+    });
+
+    expect(triage.mock.calls[0][0].prompt).toContain(sentRecordTask.issueUrl);
   });
 });
