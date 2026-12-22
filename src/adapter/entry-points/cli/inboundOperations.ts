@@ -361,6 +361,7 @@ export const persistInboundIngestRecords = async (options: {
   messagesFilePath: string;
   outcomes: InboundMessageOutcome[];
   nowIso: string;
+  candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
 }): Promise<void> => {
   const config = readInboundOperationsConfig(options.configFilePath);
   projectOf(config, options.projectCode);
@@ -372,6 +373,7 @@ export const persistInboundIngestRecords = async (options: {
     messages,
     outcomes: options.outcomes,
     nowIso: options.nowIso,
+    candidatesByMessageKey: options.candidatesByMessageKey,
   });
 };
 export const persistInboundRecords = async (input: {
@@ -382,15 +384,31 @@ export const persistInboundRecords = async (input: {
   candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
 }): Promise<void> => {
   await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
+    const triageRecords = inboundTriageRecordsOf({
+      outcomes: input.outcomes,
+      messages: input.messages,
+      recordedAtIso: input.nowIso,
+      candidatesByMessageKey: input.candidatesByMessageKey,
+    });
     await new NodeFileInboundTriageLogRepository(
       path.join(input.stateDirectoryPath, 'triage-log.json'),
     ).append(
-      inboundTriageRecordsOf({
-        outcomes: input.outcomes,
-        messages: input.messages,
-        recordedAtIso: input.nowIso,
-        candidatesByMessageKey: input.candidatesByMessageKey,
-      }),
+      triageRecords.map((record) => ({
+        ...record,
+        ...(record.candidates === undefined
+          ? {}
+          : {
+              candidates: record.candidates.map((candidate) => {
+                const persistedCandidate = { ...candidate };
+                Object.defineProperties(persistedCandidate, {
+                  title: { enumerable: false },
+                  hostnames: { enumerable: false },
+                  connectedToSenderDomain: { enumerable: false },
+                });
+                return persistedCandidate;
+              }),
+            }),
+      })),
     );
     await new NodeFileInboundWakeStateRepository(
       path.join(input.stateDirectoryPath, 'wake-pending.json'),
@@ -651,6 +669,7 @@ export const runIngestSlackInboundMessages = async (
         entry.message === null ? [] : [entry.message],
       ),
       nowIso: options.nowIso,
+      candidatesByMessageKey: result.candidatesByMessageKey,
     });
     const outcomeKindByKey = new Map(
       result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),
