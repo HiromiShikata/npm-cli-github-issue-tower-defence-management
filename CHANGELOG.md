@@ -1,3 +1,9 @@
+## [2.273.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.1...v2.273.2) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** search the organisation named in parentheses after the honorific in subjects ([#4215](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4215)) ([e6a9263](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e6a9263b77e5086894358ad8f68b3f81314e7de3))
+
 ## [2.273.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.0...v2.273.1) (2026-12-22)
 
 ### Bug Fixes
