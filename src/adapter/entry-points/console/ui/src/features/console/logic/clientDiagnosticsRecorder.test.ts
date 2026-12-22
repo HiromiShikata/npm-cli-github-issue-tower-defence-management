@@ -274,6 +274,46 @@ describe('client diagnostics recorder delivery rules', () => {
     expect(storedIds(memory.values)).toEqual(['a', 'b']);
   });
 
+  test.each([
+    ['HTTP 401', Object.assign(new Error('HTTP 401'), { status: 401 })],
+    ['HTTP 403', Object.assign(new Error('HTTP 403'), { status: 403 })],
+  ])(
+    'keeps the whole buffered batch for a transient %s failure',
+    async (_name, failure) => {
+      const attempts: string[][] = [];
+      const { recorder, memory, sendErrors, rejected } = setup({
+        send: async (events) => {
+          attempts.push(events.map((item) => item.id));
+          throw failure;
+        },
+      });
+      recorder.record(event('a'));
+      recorder.record(event('b'));
+
+      await recorder.flush();
+
+      expect(attempts).toEqual([['a', 'b']]);
+      expect(sendErrors).toEqual([failure]);
+      expect(rejected).toEqual([]);
+      expect(recorder.buffered().map((item) => item.id)).toEqual(['a', 'b']);
+      expect(storedIds(memory.values)).toEqual(['a', 'b']);
+    },
+  );
+
+  test('drops a single event rejected with HTTP 413', async () => {
+    const rejection = Object.assign(new Error('HTTP 413'), { status: 413 });
+    const { recorder, memory, rejected } = setup({
+      send: () => Promise.reject(rejection),
+    });
+    recorder.record(event('too-large'));
+
+    await recorder.flush();
+
+    expect(rejected).toEqual([{ event: event('too-large'), cause: rejection }]);
+    expect(recorder.buffered()).toEqual([]);
+    expect(storedIds(memory.values)).toEqual([]);
+  });
+
   test('recording an event sends it without an explicit flush', async () => {
     const { recorder, sent } = setup();
     recorder.record(event('solo'));
