@@ -494,6 +494,12 @@ export class ProcessInboundMessagesUseCase {
           (identifier) => task.body?.includes(identifier) === true,
         ),
     );
+    const rootSentRecordTasks = conversationOccurrenceDateCandidatesOf(
+      eligibleCandidatesOf(
+        trackerKey,
+        await this.rootSentRecordTasksOf(message, project),
+      ),
+    );
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || trackerKey === null
         ? []
@@ -639,8 +645,15 @@ export class ProcessInboundMessagesUseCase {
         phoneMatchUrls: [],
         sentRecordTasks,
       };
-    let filteredThreadMatched =
-      conversationOccurrenceDateCandidatesOf(threadMatched);
+    const threadMatchedWithRootSentRecords = mergeCandidateTasks(
+      threadMatched,
+      rootSentRecordTasks.filter(
+        (task) => !isThreadMatchWithDifferentPlatformIdentifiers(message, task),
+      ),
+    );
+    let filteredThreadMatched = conversationOccurrenceDateCandidatesOf(
+      threadMatchedWithRootSentRecords,
+    );
     let initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
@@ -667,7 +680,7 @@ export class ProcessInboundMessagesUseCase {
     );
     if (lacksThreadReplyHeader && identifierMatchedTasks.length === 0)
       identifierMatchedTasks.push(
-        ...threadMatched.filter((task) =>
+        ...threadMatchedWithRootSentRecords.filter((task) =>
           identifiers.some((identifier) => task.body?.includes(identifier)),
         ),
       );
@@ -675,10 +688,10 @@ export class ProcessInboundMessagesUseCase {
       identifierMatchedTasks.map((task) => task.issueUrl),
     );
     const trustedThreadMatched = excludesUntrustedThreadMatches
-      ? threadMatched.filter((task) =>
+      ? threadMatchedWithRootSentRecords.filter((task) =>
           identifierMatchedIssueUrls.has(task.issueUrl),
         )
-      : threadMatched;
+      : threadMatchedWithRootSentRecords;
     filteredThreadMatched =
       conversationOccurrenceDateCandidatesOf(trustedThreadMatched);
     initialCandidates = mergeCandidateTasks(
@@ -1063,15 +1076,42 @@ export class ProcessInboundMessagesUseCase {
       this.dependencies.sentMessagesOfThread === undefined
         ? []
         : await this.dependencies.sentMessagesOfThread(conversationId);
+    const nonRootSentMessages = sentMessages.filter(
+      (sentMessage) => sentMessage.sentMessageId !== conversationId,
+    );
     if (
       this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages !==
       undefined
     )
       return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
         project.taskRepository,
-        sentMessages,
+        nonRootSentMessages,
       );
     return [];
+  }
+
+  private async rootSentRecordTasksOf(
+    message: InboundMessage,
+    project: InboundIngestProjectConfig,
+  ): Promise<CandidateTask[]> {
+    if (message.channel !== 'gmail') return [];
+    const conversationId = candidateSearchTermsOf(message).conversationId;
+    if (conversationId === null) return [];
+    if (this.dependencies.sentMessagesOfThread === undefined) return [];
+    if (
+      this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages ===
+      undefined
+    )
+      return [];
+    const rootSentMessages = (
+      await this.dependencies.sentMessagesOfThread(conversationId)
+    ).filter((sentMessage) => sentMessage.sentMessageId === conversationId);
+    if (rootSentMessages.length === 0) return [];
+    return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
+      project.taskRepository,
+      rootSentMessages,
+      { rootConversationId: conversationId },
+    );
   }
 
   private async postSentRecordComments(

@@ -22,6 +22,9 @@ import type {
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const SENT_RECORD_SEARCH_MAX_PAGES = 10;
 
+const escapeRegExp = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 type SearchComment = { body: string; createdAtIso: string };
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
@@ -66,6 +69,82 @@ const hasConversationSpaceRecordLine = (
       const trimmedLine = line.trim();
       return trimmedLine === prefix || trimmedLine.startsWith(`${prefix}/`);
     })
+  );
+};
+
+const hasSentTableRecordForMessageId = (
+  text: string,
+  sentMessageId: string,
+): boolean =>
+  new RegExp(
+    `^\\s*\\|\\s*送信\\s*\\|\\s*\\x60?${escapeRegExp(sentMessageId)}\\x60?\\s*\\|?\\s*$`,
+    'm',
+  ).test(text);
+
+const hasThreadIdSentence = (text: string, conversationKey: string): boolean =>
+  new RegExp(
+    `(?:^|[\\s。！？])スレッドの ID は ${escapeRegExp(conversationKey)}(?=$|[\\s。！？])`,
+  ).test(text);
+
+const hasConversationCommentRecord = (
+  text: string,
+  conversationKey: string,
+): boolean => {
+  const isAgentWrittenComment = /^\s*From: :robot:/.test(text);
+  if (isAgentWrittenComment) {
+    const threadLabels =
+      '(?:Gmail\\s+スレッド\\s+ID|スレッド(?:\\s+ID)?|Thread(?:\\s+ID)?|会話\\s+ID)';
+    const sentLabels = '(?:送信(?:日時)?|Sent)';
+    const escapedConversationKey = escapeRegExp(conversationKey);
+    const hasThreadTableRecord = new RegExp(
+      `^\\s*\\|\\s*${threadLabels}\\s*\\|\\s*\\x60?${escapedConversationKey}\\x60?\\s*\\|?\\s*$`,
+      'im',
+    );
+    const hasThreadLineRecord = new RegExp(
+      `^\\s*[-*]?\\s*${threadLabels}\\s*[:：]\\s*\\x60?${escapedConversationKey}\\x60?\\s*$`,
+      'im',
+    );
+    const hasSentTableRecord = new RegExp(
+      `^\\s*\\|\\s*${sentLabels}\\s*\\|`,
+      'im',
+    );
+    const hasSentLineRecord = new RegExp(
+      `^\\s*[-*]?\\s*${sentLabels}\\s*[:：]`,
+      'im',
+    );
+    const reportLinesOutsideFencedCodeBlocks: string[] = [];
+    let isInsideFencedCodeBlock = false;
+    for (const line of text.split('\n')) {
+      if (/^\s*```/.test(line)) {
+        isInsideFencedCodeBlock = !isInsideFencedCodeBlock;
+        continue;
+      }
+      if (!isInsideFencedCodeBlock)
+        reportLinesOutsideFencedCodeBlocks.push(line);
+    }
+    const reportTextOutsideFencedCodeBlocks =
+      reportLinesOutsideFencedCodeBlocks.join('\n');
+    const unquotedReportText = reportTextOutsideFencedCodeBlocks.replace(
+      /`[^`]*`/g,
+      '',
+    );
+    const hasRelayedInboundMessageHeader = text
+      .split('\n')
+      .some((line) => /^\s*(?:Sender:|Sent at \(UTC\):)/.test(line));
+    return (
+      ((hasThreadTableRecord.test(text) || hasThreadLineRecord.test(text)) &&
+        (hasSentTableRecord.test(text) || hasSentLineRecord.test(text))) ||
+      (!hasRelayedInboundMessageHeader &&
+        hasConversationSpaceRecordLine(unquotedReportText, conversationKey))
+    );
+  }
+  if (/^\s*Sender:/.test(text)) {
+    return false;
+  }
+  const unquotedText = text.replace(/`[^`]*`/g, '');
+  return (
+    hasConversationSpaceRecordLine(unquotedText, conversationKey) ||
+    hasThreadIdSentence(unquotedText, conversationKey)
   );
 };
 
@@ -293,14 +372,31 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       100,
     );
     const recentItems = await this.recentOpenIssueItems(taskRepository);
-    return this.mergeCandidateTasks(
-      recentItems.filter((item) =>
-        hasConversationRecordLine(item.body, conversationId),
-      ),
-      items.filter((item) =>
-        hasConversationRecordLine(item.body, conversationId),
-      ),
-    );
+    const candidates = this.mergeCandidateTasks(recentItems, items);
+    const matchingCandidates: CandidateTask[] = [];
+    for (const candidate of candidates) {
+      const hasBodyRecord =
+        hasConversationRecordLine(candidate.body ?? null, conversationId) ||
+        hasConversationSpaceRecordLine(candidate.body ?? null, conversationId);
+      if (hasBodyRecord) matchingCandidates.push(candidate);
+      else {
+        const hasCommentRecord = (
+          await this.issueCommentsOf(candidate.issueUrl)
+        ).some(
+          (comment) =>
+            !isInboundTaskCommentBody(comment.body) &&
+            /^\s*From: :robot:/.test(comment.body) &&
+            hasConversationCommentRecord(comment.body, conversationId),
+        );
+        if (hasCommentRecord)
+          matchingCandidates.push({
+            issueUrl: candidate.issueUrl,
+            title: candidate.title,
+            ...(candidate.body === undefined ? {} : { body: candidate.body }),
+          });
+      }
+    }
+    return matchingCandidates;
   }
 
   async taskRecordsConversation(
@@ -308,21 +404,26 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     conversationKey: string,
   ): Promise<boolean> {
     if (conversationKey.trim() === '') return false;
-    if (hasConversationSpaceRecordLine(candidate.body ?? null, conversationKey))
+    if (
+      hasConversationRecordLine(candidate.body ?? null, conversationKey) ||
+      hasConversationSpaceRecordLine(candidate.body ?? null, conversationKey)
+    )
       return true;
     const comments = await this.issueCommentsOf(candidate.issueUrl);
     return comments.some(
       (comment) =>
         !isInboundTaskCommentBody(comment.body) &&
-        hasConversationSpaceRecordLine(comment.body, conversationKey),
+        hasConversationCommentRecord(comment.body, conversationKey),
     );
   }
 
   async searchOpenTasksMentioningSentMessages(
     taskRepository: string,
     sentMessages: SentMessage[],
+    options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]> {
     if (sentMessages.length === 0) return [];
+    const rootConversationId = options?.rootConversationId;
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
     const mentionDecidingBodiesByUrl = new Map<string, string[]>();
@@ -355,8 +456,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             creationBodyUnknownUrls,
           );
           for (const { sentMessageId } of batch) {
-            const isMentioned = mentionDecidingBodies.some((bodyText) =>
-              mentionsSentMessageId(bodyText, sentMessageId),
+            const isMentioned = mentionDecidingBodies.some(
+              (bodyText) =>
+                mentionsSentMessageId(bodyText, sentMessageId) &&
+                (sentMessageId !== rootConversationId ||
+                  hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
+                  hasConversationRecordLine(bodyText, sentMessageId) ||
+                  hasConversationSpaceRecordLine(bodyText, sentMessageId)),
             );
             if (isMentioned)
               mentions.push({
@@ -383,7 +489,22 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         for (const comment of comments) {
           if (isInboundTaskCommentBody(comment.body)) continue;
           for (const { sentMessageId } of batch) {
-            if (mentionsSentMessageId(comment.body, sentMessageId))
+            const isRootSentMessage =
+              sentMessageId === rootConversationId &&
+              rootConversationId !== undefined;
+            if (
+              mentionsSentMessageId(comment.body, sentMessageId) &&
+              (!isRootSentMessage ||
+                hasConversationCommentRecord(
+                  comment.body,
+                  rootConversationId,
+                ) ||
+                (/^\s*From: :robot:/.test(comment.body) &&
+                  hasSentTableRecordForMessageId(
+                    comment.body,
+                    rootConversationId,
+                  )))
+            )
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
