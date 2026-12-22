@@ -165,6 +165,125 @@ describe('GmailInboundApi', () => {
     });
   });
 
+  it('excludes every history message whose message record carries the DRAFT label', async () => {
+    const client = {
+      users: {
+        threads: { get: jest.fn() },
+        history: {
+          list: jest.fn().mockResolvedValue({
+            data: {
+              historyId: 'h2',
+              history: [
+                {
+                  messagesAdded: [
+                    { message: { id: 'kept-added', labelIds: ['INBOX'] } },
+                    { message: { id: 'draft-added', labelIds: ['DRAFT'] } },
+                    {
+                      message: {
+                        id: 'draft-cross-record',
+                        labelIds: ['DRAFT'],
+                      },
+                    },
+                  ],
+                  messages: [
+                    { id: 'kept-message', labelIds: ['INBOX'] },
+                    { id: 'draft-message', labelIds: ['DRAFT'] },
+                    { id: 'draft-cross-record', labelIds: ['INBOX'] },
+                  ],
+                  labelsAdded: [
+                    {
+                      message: {
+                        id: 'kept-label-added',
+                        labelIds: ['INBOX'],
+                      },
+                      labelIds: ['INBOX'],
+                    },
+                    {
+                      message: {
+                        id: 'draft-label-added',
+                        labelIds: ['DRAFT'],
+                      },
+                      labelIds: ['DRAFT'],
+                    },
+                  ],
+                  labelsRemoved: [
+                    {
+                      message: {
+                        id: 'kept-label-removed',
+                        labelIds: ['INBOX'],
+                      },
+                      labelIds: ['TRASH'],
+                    },
+                    {
+                      message: {
+                        id: 'draft-label-removed',
+                        labelIds: ['DRAFT'],
+                      },
+                      labelIds: ['DRAFT'],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
+        messages: { list: jest.fn(), get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(api.listHistoryMessageIds('h1')).resolves.toEqual({
+      kind: 'ok',
+      historyId: 'h2',
+      messageIds: ['kept-added'],
+      otherMessageIds: [
+        'kept-message',
+        'kept-label-added',
+        'kept-label-removed',
+      ],
+    });
+  });
+
+  it('excludes drafts from the history-expired message search', async () => {
+    const messagesList = jest
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          messages: [{ id: 'm1' }],
+          nextPageToken: 'next',
+        },
+      })
+      .mockResolvedValueOnce({ data: { messages: [{ id: 'm2' }] } });
+    const client = {
+      users: {
+        threads: { get: jest.fn() },
+        history: { list: jest.fn() },
+        messages: { list: messagesList, get: jest.fn(), modify: jest.fn() },
+        getProfile: jest.fn(),
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(
+      api.listMessageIdsSince('2026-12-13T00:00:00Z'),
+    ).resolves.toEqual(['m1', 'm2']);
+    expect(messagesList).toHaveBeenNthCalledWith(1, {
+      userId: 'me',
+      q: 'after:1797120000 -in:drafts',
+      pageToken: undefined,
+    });
+    expect(messagesList).toHaveBeenNthCalledWith(2, {
+      userId: 'me',
+      q: 'after:1797120000 -in:drafts',
+      pageToken: 'next',
+    });
+  });
+
   it('does not list an old message seen only in messages or label-change history records, but lists a messagesAdded message', async () => {
     const client = {
       users: {
@@ -314,6 +433,30 @@ describe('GmailInboundApi', () => {
     };
     const api = new GmailInboundApi(client, {});
     await expect(api.getMessage('m1')).resolves.toBeNull();
+  });
+
+  it('propagates a non-404 message read error', async () => {
+    const client = {
+      users: {
+        threads: { get: jest.fn() },
+        history: { list: jest.fn() },
+        messages: {
+          get: jest.fn().mockRejectedValue({
+            response: { status: 503 },
+            message: 'temporary outage',
+          }),
+          modify: jest.fn(),
+        },
+        labels: { list: jest.fn(), create: jest.fn() },
+        watch: jest.fn(),
+      },
+    };
+    const api = new GmailInboundApi(client, {});
+
+    await expect(api.getMessage('m1')).rejects.toMatchObject({
+      response: { status: 503 },
+      message: 'temporary outage',
+    });
   });
 
   it('caches label ids after the first lookup and drops the cache when labelling fails', async () => {

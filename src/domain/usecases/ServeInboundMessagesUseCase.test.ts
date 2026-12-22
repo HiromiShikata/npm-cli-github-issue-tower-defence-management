@@ -2979,6 +2979,75 @@ describe('ServeInboundMessagesUseCase', () => {
     );
   });
 
+  it('persists a gone Gmail message id without duplicating its skip log', async () => {
+    const { deps, state, logs } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        getMessage: jest.fn().mockResolvedValue(null),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '5' }),
+    ]);
+
+    expect(state.state).toEqual(
+      expect.objectContaining({ gmailGoneMessageIds: ['m1'] }),
+    );
+    expect(
+      logs.filter(
+        (line) => line === 'skipped Gmail message m1: no longer in the mailbox',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('does not refetch a persisted gone Gmail message when a held history window is listed again', async () => {
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [{ messageKey: 'gmail:live', outcome: 'rateLimited' }],
+        triageUsages: [],
+      }),
+    };
+    const { deps, state, logs } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['gone', 'live'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            id === 'gone' ? null : gmailResource({ id }),
+          ),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    const gmailDelivery = delivery({ emailAddress: 'u', historyId: 'h1' });
+
+    await useCase.handleGmailDeliveries([gmailDelivery]);
+    await useCase.handleGmailDeliveries([gmailDelivery]);
+
+    expect(
+      deps.gmailApi.getMessage.mock.calls.filter(
+        ([messageId]) => messageId === 'gone',
+      ),
+    ).toHaveLength(1);
+    expect(state.state).toEqual(
+      expect.objectContaining({ gmailGoneMessageIds: ['gone'] }),
+    );
+    expect(
+      logs.filter(
+        (line) =>
+          line === 'skipped Gmail message gone: no longer in the mailbox',
+      ),
+    ).toHaveLength(1);
+  });
+
   it('never sends an empty ack id for idle pulls or sweeps', async () => {
     const { deps, acked } = dependencies({
       gmailApi: {
