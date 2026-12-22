@@ -1074,7 +1074,7 @@ Config file schema (YAML, placeholder values only):
 
 ```yaml
 inboundMessageIngest:
-  activityCommand: /path/to/activity-command # optional; called with --since and --until ISO timestamps and emits JSON lines with at, issueUrl, and host; the window is 30 minutes before through 1 minute after each message
+  activityCommand: /path/to/activity-command # optional; the producer command output contract is the already-documented JSON-lines format, with at, issueUrl, and host on each line; the window is from 30 minutes before the message's receipt until 1 minute after it, both inclusive. The clocks of the mail server, the agent host, and the receipt stamp differ, so an activity record written at the same moment as a message can be logged a few seconds after its receipt time.
   activityOwnDomains: [example.com] # optional registrable domains excluded from sender matches
   stateFilePath: /var/lib/example/inbound-state.json # processed message keys
   triage:
