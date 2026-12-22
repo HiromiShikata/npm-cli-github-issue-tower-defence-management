@@ -1663,6 +1663,28 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
+  it('rejects when a non-zero edit totalCount returns no edit nodes', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idInBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return editsGraphqlResponse(1, finalEditPage([]));
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow('returned no edit nodes for a non-zero totalCount');
+  });
+
   it('rejects when the body edit GraphQL response has a null issue', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.includes('search/issues'))
