@@ -170,9 +170,8 @@ export const useConsoleConnectivity = (options: {
   useEffect(() => {
     const onServerReachable = (event: Event): void => {
       if (isOnlineRef.current) return;
-      const requestStartedAt = (
-        event as CustomEvent<ServerReachableDetail>
-      ).detail?.requestStartedAt;
+      const requestStartedAt = (event as CustomEvent<ServerReachableDetail>)
+        .detail?.requestStartedAt;
       if (
         typeof requestStartedAt === 'number' &&
         requestStartedAt < lastOfflineObservedAtRef.current
