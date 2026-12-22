@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 
-import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
 import type {
   ConsoleOfflinePayload,
   ConsoleOfflineQueuedAction,

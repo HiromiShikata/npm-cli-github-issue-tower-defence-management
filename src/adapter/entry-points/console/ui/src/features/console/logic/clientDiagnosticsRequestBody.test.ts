@@ -1,15 +1,13 @@
 import {
-  recordClientDiagnostic,
   type ClientDiagnosticDraft,
+  recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
-import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from './clientDiagnosticsRecorder';
-import {
-  CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT,
-  createClientDiagnosticsRecorder,
+import { CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES } from './clientDiagnosticsContract';
+import { 
+  CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT,CLIENT_DIAGNOSTICS_STORAGE_KEY, 
   type ClientDiagnosticEvent,
   type ClientDiagnosticsKeyValueStorage,
-} from './clientDiagnosticsRecorder';
-import { CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES } from './clientDiagnosticsContract';
+  createClientDiagnosticsRecorder,} from './clientDiagnosticsRecorder';
 
 type DiagnosticEvent = Record<string, unknown>;
 
