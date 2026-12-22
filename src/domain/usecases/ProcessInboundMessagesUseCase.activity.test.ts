@@ -3,8 +3,7 @@ import type {
   InboundMessage,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
-import type { InboundActivityRepository } from './adapter-interfaces/InboundActivityRepository';
-import type { InboundIssueRepository } from './adapter-interfaces/InboundIssueRepository';
+import type { InboundTriageRunResult } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -51,8 +50,10 @@ type ActivityRead = {
   problems: string[];
 };
 
+type TriageInput = { model: string; prompt: string };
+
 type Fakes = {
-  triage: jest.Mock;
+  triage: jest.Mock<Promise<InboundTriageRunResult>, [TriageInput]>;
   search: jest.Mock;
   recordingSearch: jest.Mock;
   sentMessageSearch: jest.Mock;
@@ -60,11 +61,11 @@ type Fakes = {
   markProcessed: jest.Mock;
   readActivity: jest.Mock<Promise<ActivityRead>>;
   readOpenIssueTitle: jest.Mock<Promise<string | null>>;
-  errorSink: jest.Mock;
+  errorSink: jest.Mock<void, [unknown]>;
 };
 
 const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
-  triage: jest.fn(async () => ({
+  triage: jest.fn<Promise<InboundTriageRunResult>, [TriageInput]>(async () => ({
     rawText: '{"judgements":[]}',
     inputTokens: 1,
     outputTokens: 1,
@@ -76,7 +77,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
   markProcessed: jest.fn(async () => undefined),
   readActivity: jest.fn(async () => ({ records: [], problems: [] })),
   readOpenIssueTitle: jest.fn(async () => null),
-  errorSink: jest.fn(),
+  errorSink: jest.fn<void, [unknown]>(),
   ...overrides,
 });
 
@@ -97,10 +98,10 @@ const useCaseWith = (fakes: Fakes, ownDomains: readonly string[] = []) =>
     },
     activityRepository: {
       readActivity: fakes.readActivity,
-    } as InboundActivityRepository,
+    },
     issueRepository: {
       readOpenIssueTitle: fakes.readOpenIssueTitle,
-    } as InboundIssueRepository,
+    },
     activityOwnDomains: ownDomains,
     errorSink: fakes.errorSink,
   });
@@ -229,12 +230,14 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
     'excludes $name while still triaging the message',
     async ({ readOpenIssueTitle, expectedError }) => {
       const fakes = fakesWith({
-        triage: jest.fn(async () => ({
-          rawText:
-            '{"judgements":[{"messageId":"m1","category":"ignore","candidateIssueUrl":null}]}',
-          inputTokens: 1,
-          outputTokens: 1,
-        })),
+        triage: jest.fn<Promise<InboundTriageRunResult>, [TriageInput]>(
+          async () => ({
+            rawText:
+              '{"judgements":[{"messageId":"m1","category":"ignore","candidateIssueUrl":null}]}',
+            inputTokens: 1,
+            outputTokens: 1,
+          }),
+        ),
         readActivity: jest.fn(async () => ({
           records: [activity(1, '2026-12-13T00:00:00Z', 'build.example.net')],
           problems: [],
