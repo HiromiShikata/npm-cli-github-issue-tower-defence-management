@@ -44,6 +44,40 @@ describe('activityCandidatesOf', () => {
     ).toEqual([issue(2), issue(1)]);
   });
 
+  it.each([
+    {
+      name: 'includes receivedAt minus 30 minutes exactly',
+      at: '2026-12-12T23:30:00.000Z',
+      expectedIssueUrls: [issue(1)],
+    },
+    {
+      name: 'excludes receivedAt minus 30 minutes minus 1 second',
+      at: '2026-12-12T23:29:59.000Z',
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'includes receivedAt plus 59 seconds',
+      at: '2026-12-13T00:00:59.000Z',
+      expectedIssueUrls: [issue(1)],
+    },
+    {
+      name: 'includes receivedAt plus 60 seconds',
+      at: '2026-12-13T00:01:00.000Z',
+      expectedIssueUrls: [issue(1)],
+    },
+    {
+      name: 'excludes receivedAt plus 61 seconds',
+      at: '2026-12-13T00:01:01.000Z',
+      expectedIssueUrls: [],
+    },
+  ])('handles activity window boundary: $name', ({ at, expectedIssueUrls }) => {
+    expect(
+      candidates([record(at, issue(1), 'unrelated.example.net')]).map(
+        (candidate) => candidate.issueUrl,
+      ),
+    ).toEqual(expectedIssueUrls);
+  });
+
   it('filters non-real hostnames and closed issues', () => {
     expect(
       candidates([
