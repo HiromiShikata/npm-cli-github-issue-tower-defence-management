@@ -61,16 +61,13 @@ export const activityCandidatesOf = (input: {
       value.hostnames.some(
         (host) => registrableDomainOf(host) === senderDomain,
       );
-    const hostnames = connected
-      ? [
-          ...value.hostnames.filter(
-            (host) => registrableDomainOf(host) === senderDomain,
-          ),
-          ...value.hostnames.filter(
-            (host) => registrableDomainOf(host) !== senderDomain,
-          ),
-        ]
-      : value.hostnames;
+    const matchedHostnames = value.hostnames.filter(
+      (host) => connected && registrableDomainOf(host) === senderDomain,
+    );
+    const otherHostnames = value.hostnames.filter(
+      (host) => !connected || registrableDomainOf(host) !== senderDomain,
+    );
+    const hostnames = [...matchedHostnames, ...otherHostnames];
     return {
       issueUrl,
       title: input.titleByOpenIssueUrl.get(issueUrl) as string,
