@@ -141,4 +141,29 @@ describe('ProcessInboundMessagesUseCase occurrence-date conversation candidates'
 
     expect(triage.mock.calls[0][0].prompt).toContain(sentRecordTask.issueUrl);
   });
+
+  it('keeps an undated tracker-key task named in a dated notes subject', async () => {
+    const trackerKeyTask = task('104', '[ABC-12] Weekly sync');
+    const triage = await run({
+      inbound: gmailMessage("Notes: [ABC-12] 'Weekly sync' 22 Dec 2026"),
+      searchTasks: [trackerKeyTask],
+    });
+
+    expect(triage.mock.calls[0][0].prompt).toContain(trackerKeyTask.issueUrl);
+  });
+
+  it('keeps an undated platform-identifier task named in a dated notes subject', async () => {
+    const platformIdentifierTask = task('105', 'Talk room 12345678 follow-up');
+    const triage = await run({
+      inbound: {
+        ...gmailMessage("Notes: 'Weekly sync' 22 Dec 2026"),
+        body: 'Talk room ID: 12345678\nPlease reply on the platform.',
+      },
+      searchTasks: [platformIdentifierTask],
+    });
+
+    expect(triage.mock.calls[0][0].prompt).toContain(
+      platformIdentifierTask.issueUrl,
+    );
+  });
 });
