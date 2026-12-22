@@ -22,6 +22,9 @@ import type {
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const SENT_RECORD_SEARCH_MAX_PAGES = 10;
 
+const escapeRegExp = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 type SearchComment = { body: string; createdAtIso: string };
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
@@ -68,6 +71,104 @@ const hasConversationSpaceRecordLine = (
     })
   );
 };
+
+const hasThreadIdSentence = (text: string, conversationKey: string): boolean =>
+  new RegExp(
+    `(?:^|[\\s。！？])スレッドの ID は ${escapeRegExp(conversationKey)}(?=$|[\\s。！？])`,
+  ).test(text);
+
+const hasConversationCommentRecord = (
+  text: string,
+  conversationKey: string,
+): boolean => {
+  const isAgentWrittenComment = /^\s*From: :robot:/.test(text);
+  if (isAgentWrittenComment) {
+    const threadLabels =
+      '(?:Gmail\\s+スレッド\\s+ID|スレッド(?:\\s+ID)?|Thread(?:\\s+ID)?|会話\\s+ID)';
+    const sentLabels = '(?:送信(?:日時)?|Sent)';
+    const escapedConversationKey = escapeRegExp(conversationKey);
+    const hasThreadTableRecord = new RegExp(
+      `^\\s*\\|\\s*${threadLabels}\\s*\\|\\s*\\x60?${escapedConversationKey}\\x60?\\s*\\|?\\s*$`,
+      'im',
+    );
+    const hasThreadLineRecord = new RegExp(
+      `^\\s*[-*]?\\s*${threadLabels}\\s*[:：]\\s*\\x60?${escapedConversationKey}\\x60?\\s*$`,
+      'im',
+    );
+    const hasSentTableRecord = new RegExp(
+      `^\\s*\\|\\s*${sentLabels}\\s*\\|`,
+      'im',
+    );
+    const hasSentLineRecord = new RegExp(
+      `^\\s*[-*]?\\s*${sentLabels}\\s*[:：]`,
+      'im',
+    );
+    const reportLinesOutsideFencedCodeBlocks: string[] = [];
+    let isInsideFencedCodeBlock = false;
+    for (const line of text.split('\n')) {
+      if (/^\s*```/.test(line)) {
+        isInsideFencedCodeBlock = !isInsideFencedCodeBlock;
+        continue;
+      }
+      if (!isInsideFencedCodeBlock)
+        reportLinesOutsideFencedCodeBlocks.push(line);
+    }
+    const reportTextOutsideFencedCodeBlocks =
+      reportLinesOutsideFencedCodeBlocks.join('\n');
+    const unquotedReportText = reportTextOutsideFencedCodeBlocks.replace(
+      /`[^`]*`/g,
+      '',
+    );
+    const hasRelayedInboundMessageHeader = text
+      .split('\n')
+      .some((line) => /^\s*(?:Sender:|Sent at \(UTC\):)/.test(line));
+    return (
+      ((hasThreadTableRecord.test(text) || hasThreadLineRecord.test(text)) &&
+        (hasSentTableRecord.test(text) || hasSentLineRecord.test(text))) ||
+      (!hasRelayedInboundMessageHeader &&
+        (hasConversationSpaceRecordLine(unquotedReportText, conversationKey) ||
+          hasThreadIdSentence(unquotedReportText, conversationKey)))
+    );
+  }
+  if (/^\s*Sender:/.test(text)) {
+    return false;
+  }
+  const unquotedText = text.replace(/`[^`]*`/g, '');
+  return (
+    hasConversationSpaceRecordLine(unquotedText, conversationKey) ||
+    hasThreadIdSentence(unquotedText, conversationKey)
+  );
+};
+
+const hasLabeledIdentifierComment = (
+  text: string,
+  identifier: string,
+): boolean => {
+  const escapedIdentifier = escapeRegExp(identifier);
+  const labels =
+    '(?:Conversation id|トークルーム|取引|注文|案件|予約|申込|受付|会話|talk[\\s_-]*room|transaction|order|reservation|booking|ID|番号|#)';
+  if (/^\s*From: :robot:/.test(text)) {
+    const hasLabeledLine = new RegExp(
+      `^\\s*(?:[-*]\\s*)?(?<![A-Za-z0-9])${labels}(?:[\\s_-]*(?:ID|番号))?(?:[\\s_-]*No\\.?)?\\s*(?:[:：]|No\\.|(?=(?<!\\d)${escapedIdentifier}(?!\\d)))\\s*(?:(?<!\\d)${escapedIdentifier}(?!\\d)|https?://[^\\s/?#]+(?:\\/[^\\s?#/]*)*\\/${escapedIdentifier}(?=\\/|\\?|#|$))`,
+      'im',
+    );
+    const hasLabeledTableCell = new RegExp(
+      `^\\s*\\|\\s*${labels}(?:[\\s_-]*(?:ID|番号))?(?:[\\s_-]*No\\.?)?\\s*\\|\\s*\\x60?${escapedIdentifier}\\x60?\\s*\\|?\\s*$`,
+      'im',
+    );
+    return hasLabeledLine.test(text) || hasLabeledTableCell.test(text);
+  }
+  return new RegExp(escapedIdentifier, 'i').test(text);
+};
+
+const commentMentionsTerm = (
+  commentBody: string,
+  term: string,
+  includeInboundWrittenComments: boolean,
+): boolean =>
+  includeInboundWrittenComments
+    ? commentBody.toLowerCase().includes(term.toLowerCase())
+    : hasLabeledIdentifierComment(commentBody, term);
 
 const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
@@ -314,7 +415,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return comments.some(
       (comment) =>
         !isInboundTaskCommentBody(comment.body) &&
-        hasConversationSpaceRecordLine(comment.body, conversationKey),
+        hasConversationCommentRecord(comment.body, conversationKey),
     );
   }
 
@@ -537,7 +638,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchInTitle: boolean,
     includeInboundWrittenComments = false,
   ): Promise<SearchItem[]> {
-    const normalizedTerms = terms.map((term) => term.toLowerCase());
     const filteredItems: SearchItem[] = [];
     for (const item of items) {
       if (terms.some((term) => itemMentionsTerm(item, term, searchInTitle))) {
@@ -550,8 +650,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           (comment) =>
             (includeInboundWrittenComments ||
               !isInboundTaskCommentBody(comment.body)) &&
-            normalizedTerms.some((normalizedTerm) =>
-              comment.body.toLowerCase().includes(normalizedTerm),
+            terms.some((term) =>
+              commentMentionsTerm(
+                comment.body,
+                term,
+                includeInboundWrittenComments,
+              ),
             ),
         )
       ) {

@@ -2293,6 +2293,23 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.search).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([]);
   });
+  it('does not use the inbound conversation id as a sent-record id', async () => {
+    const sentMessageSearch = jest.fn(async () => [taskB]);
+    const fakes = fakesWith({
+      sentMessageSearch,
+      sentMessagesOfThread: jest.fn(async () => [
+        { sentMessageId: 'thread-001', sentAtIso: '2026-12-13T00:00:00Z' },
+      ]),
+    });
+
+    await run(fakes, [message('m1', { conversationId: 'thread-001' })]);
+
+    expect(sentMessageSearch).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      taskB.issueUrl,
+      expect.any(String),
+    );
+  });
 });
 
 describe('ProcessInboundMessagesUseCase batching limits', () => {

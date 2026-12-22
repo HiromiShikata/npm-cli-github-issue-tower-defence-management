@@ -218,6 +218,152 @@ describe('GhCliInboundTaskRepository', () => {
     ).resolves.toBe(expected);
   });
 
+  it.each([
+    {
+      name: 'records an agent-written table comment',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '| 送信 | synthetic message |',
+        '| スレッド | thread-001 |',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'records an agent-written table comment with a backticked thread',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '| 送信 | synthetic message |',
+        '| スレッド | `thread-001` |',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'records an agent-written labelled-line comment',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '- 送信: synthetic message',
+        '- スレッド ID: thread-001',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'does not record an investigation sentence with a send row',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '| 送信 | synthetic message |',
+        '会話 ID thread-001 で一致した',
+      ].join('\n'),
+      expected: false,
+    },
+    {
+      name: 'does not record an agent thread field without a send field',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '| スレッド | thread-001 |',
+      ].join('\n'),
+      expected: false,
+    },
+    {
+      name: 'does not record a different agent thread value',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '| 送信 | synthetic message |',
+        '| スレッド | thread-0012 |',
+      ].join('\n'),
+      expected: false,
+    },
+    {
+      name: 'does not record an ingest-written comment with both fields',
+      comment: ingestWrittenComment(
+        ['| 送信 | synthetic message |', '| スレッド | thread-001 |'].join(
+          '\n',
+        ),
+      ),
+      expected: false,
+    },
+  ])('$name as a conversation record', async ({ comment, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            { body: comment, created_at: '2026-12-20T00:01:00Z' },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Synthetic task',
+          body: 'No conversation record in body',
+        },
+        'thread-001',
+      ),
+    ).resolves.toBe(expected);
+  });
+
+  it.each([
+    {
+      name: 'matches a full thread id line in an agent report to its space key',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        'Conversation id: spaces/AAA/threads/T1',
+        'Replied in the thread.',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'does not match a thread id line of another space in an agent report',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        'Conversation id: spaces/AAAB/threads/T1',
+        'Replied in the thread.',
+      ].join('\n'),
+      expected: false,
+    },
+  ])('$name', async ({ comment, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            { body: comment, created_at: '2026-12-20T00:01:00Z' },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Synthetic task',
+          body: 'No conversation record in body',
+        },
+        'spaces/AAA',
+      ),
+    ).resolves.toBe(expected);
+  });
+
   it('does not record a conversation when neither body nor comments has its exact record line', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.some((arg) => arg.endsWith('/comments')))
@@ -402,6 +548,76 @@ describe('GhCliInboundTaskRepository', () => {
         summary: 'Task body without the phone number',
       },
     ]);
+  });
+
+  it.each([
+    'From: :robot: developer (model)\n\n- 発信者 09000000001 から折り返し待ち',
+    'From: :robot: developer (model)\n\n電話番号: 09000000001',
+    'From: :robot: developer (model)\n\n- 相手の番号は 09000000001 です',
+  ])(
+    'returns a task when an agent-written comment contains the caller phone number: %s',
+    async (comment) => {
+      const runCommand = repositorySearchRunner(
+        [
+          {
+            html_url: 'https://github.com/example/tasks/issues/1',
+            title: 'Sample task',
+            state: 'open',
+            body: 'Task body without the phone number',
+          },
+        ],
+        {
+          '1': [{ body: comment, created_at: '2026-12-20T00:01:00Z' }],
+        },
+      );
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioning('example/tasks', '09000000001', {
+          includeComments: true,
+          includeInboundWrittenComments: true,
+        }),
+      ).resolves.toEqual([
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Task body without the phone number',
+          summary: 'Task body without the phone number',
+        },
+      ]);
+    },
+  );
+
+  it('does not return an agent-written prose comment match without inbound comment inclusion', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          state: 'open',
+          body: 'Task body without the phone number',
+        },
+      ],
+      {
+        '1': [
+          {
+            body: 'From: :robot: developer (model)\n\n- 相手の番号は 09000000001 です',
+            created_at: '2026-12-20T00:01:00Z',
+          },
+        ],
+      },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([]);
   });
 
   it('does not return an inbound-written comment match without inbound comment inclusion', async () => {
@@ -2516,6 +2732,966 @@ describe('GhCliInboundTaskRepository', () => {
       'b',
     ]);
   });
+  it('matches a bare conversation id line in an agent report comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'From: :robot: general (test-model)\nConversation id: 1234567',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
+          title: 'Counterparty A',
+          body: 'No identifier in body',
+        },
+        '1234567',
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it.each([
+    ['Sender: sender@example.com'],
+    ['Sent at (UTC): 2026-12-21T00:00:00Z'],
+  ])(
+    'ignores a bare conversation id line in an agent report comment relaying a message with %s',
+    async (relayedHeader) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              {
+                body: `From: :robot: general (test-model)\nConversation id: 1234567\n${relayedHeader}`,
+                created_at: '2026-12-21T00:00:00Z',
+              },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${args.join(' ')}`);
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).taskRecordsConversation(
+          {
+            issueUrl:
+              'https://github.com/example-owner/example-repo/issues/9002',
+            title: 'Counterparty A',
+            body: 'No identifier in body',
+          },
+          '1234567',
+        ),
+      ).resolves.toBe(false);
+    },
+  );
+
+  it.each([
+    ['inside a fenced code block', '```\nConversation id: 1234567\n```'],
+    [
+      'inside a fenced code block with inline backticks',
+      '```\nrun `ls\nConversation id: 1234567\n```',
+    ],
+    ['inside a blockquote', '> Conversation id: 1234567'],
+  ])(
+    'ignores a bare conversation id line in an agent report comment when it is %s',
+    async (_location, conversationIdLine) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              {
+                body: `From: :robot: general (test-model)\n${conversationIdLine}`,
+                created_at: '2026-12-21T00:00:00Z',
+              },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${args.join(' ')}`);
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).taskRecordsConversation(
+          {
+            issueUrl:
+              'https://github.com/example-owner/example-repo/issues/9003',
+            title: 'Counterparty A',
+            body: 'No identifier in body',
+          },
+          '1234567',
+        ),
+      ).resolves.toBe(false);
+    },
+  );
+
+  it.each([
+    ['a different conversation id', '7654321'],
+    ['a conversation id with a suffix', '12345679'],
+  ])(
+    'does not match an agent report conversation id when it is %s',
+    async (_caseName, conversationId) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              {
+                body: `From: :robot: general (test-model)\nConversation id: ${conversationId}`,
+                created_at: '2026-12-21T00:00:00Z',
+              },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${args.join(' ')}`);
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).taskRecordsConversation(
+          {
+            issueUrl:
+              'https://github.com/example-owner/example-repo/issues/9006',
+            title: 'Counterparty A',
+            body: 'No identifier in body',
+          },
+          '1234567',
+        ),
+      ).resolves.toBe(false);
+    },
+  );
+
+  it('counts a thread id sentence in an agent report comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'From: :robot: general (test-model)\nスレッドの ID は 1234567 のメールを記録しました',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9004',
+          title: 'Counterparty A',
+          body: 'No identifier in body',
+        },
+        '1234567',
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it.each([
+    [
+      'an inline code span',
+      'From: :robot: general (test-model)\n`スレッドの ID は 1234567`',
+    ],
+    [
+      'a fenced code block',
+      'From: :robot: general (test-model)\n```\nスレッドの ID は 1234567\n```',
+    ],
+    [
+      'a relayed inbound message',
+      'From: :robot: general (test-model)\nSender: sender@example.com\nスレッドの ID は 1234567',
+    ],
+    [
+      'a relayed inbound message with a sent-at line',
+      'From: :robot: general (test-model)\nSent at (UTC): 2026-12-21T00:00:00Z\nスレッドの ID は 1234567',
+    ],
+    [
+      'thread id prose in a bullet list',
+      'From: :robot: general (test-model)\n- 1a298549e7cc3ccb（BATONZ 交渉通知、別の thread）\n  - 受信 11:20:09Z、thread 1234567\n  - 失敗 26 行、最初 12:01:10.969Z',
+    ],
+  ])(
+    'does not count a thread id sentence in an agent report when it is %s',
+    async (_caseName, commentBody) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              {
+                body: commentBody,
+                created_at: '2026-12-21T00:00:00Z',
+              },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${args.join(' ')}`);
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).taskRecordsConversation(
+          {
+            issueUrl:
+              'https://github.com/example-owner/example-repo/issues/9007',
+            title: 'Counterparty A',
+            body: 'No identifier in body',
+          },
+          '1234567',
+        ),
+      ).resolves.toBe(false);
+    },
+  );
+
+  it('still accepts a thread id sentence in a non-agent comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'スレッドの ID は 1234567',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9005',
+          title: 'Counterparty A',
+          body: 'No identifier in body',
+        },
+        '1234567',
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('ignores a conversation id quoted in code spans in an agent comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'From: :robot: general (test-model)\n`Conversation id: 1234567` and `"1234567" in:body`',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
+          title: 'Counterparty A',
+          body: 'No identifier in body',
+        },
+        '1234567',
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('escapes regex metacharacters in a conversation key', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'スレッドの ID は a(b.c',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
+          title: 'Counterparty A',
+          body: 'No conversation record in body',
+        },
+        'a(b.c',
+      ),
+    ).resolves.toBe(true);
+
+    const nonMatchingCommentRunCommand = jest.fn(
+      async (_program: string, args: string[]) => {
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              {
+                body: 'スレッドの ID は aXbYc',
+                created_at: '2026-12-21T00:00:00Z',
+              },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${args.join(' ')}`);
+      },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        {
+          runCommand: nonMatchingCommentRunCommand,
+          spawnInteractive: () => undefined,
+        },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
+          title: 'Counterparty A',
+          body: 'No conversation record in body',
+        },
+        'a(b.c',
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('accepts an identifier record line in a non-agent comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'Conversation id: 1234567',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9002',
+          title: 'Counterparty A',
+          body: 'No identifier in body',
+        },
+        '1234567',
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('accepts an identifier record line in the task body', async () => {
+    const { runner, runCommand } = runnerReturning('{}');
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9003',
+          title: 'Counterparty A',
+          body: 'Conversation id: 1234567',
+        },
+        '1234567',
+      ),
+    ).resolves.toBe(true);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('excludes a task whose only identifier mention is in an agent report comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url:
+                  'https://github.com/example-owner/example-repo/issues/9001',
+                title: 'Counterparty A',
+                body: 'No identifier in body',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'From: :robot: general (test-model)\n報告本文のトークルーム 1234567 は対象外',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it('includes a task whose identifier is a labelled record in a non-agent comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url:
+                  'https://github.com/example-owner/example-repo/issues/9002',
+                title: 'Counterparty A',
+                body: 'No identifier in body',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'トークルームNo: 1234567',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-owner/example-repo/issues/9002',
+        title: 'Counterparty A',
+        body: 'No identifier in body',
+        summary: 'No identifier in body',
+      },
+    ]);
+  });
+
+  it('includes a task whose agent comment has a labelled identifier record line', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url:
+                  'https://github.com/example-owner/example-repo/issues/9004',
+                title: 'Counterparty A',
+                body: 'No identifier in body',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'From: :robot: general (test-model)\nトークルームNo: 1234567',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-owner/example-repo/issues/9004',
+        title: 'Counterparty A',
+        body: 'No identifier in body',
+        summary: 'No identifier in body',
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'accepts a space-separated talk-room identifier',
+      commentBody: 'From: :robot: general (test-model)\n- トークルーム 1234567',
+      expected: true,
+    },
+    {
+      name: 'accepts a space-separated transaction identifier',
+      commentBody: 'From: :robot: general (test-model)\n- 取引番号 1234567',
+      expected: true,
+    },
+    {
+      name: 'rejects an identifier in free agent prose',
+      commentBody:
+        'From: :robot: general (test-model)\nThe counterparty mentioned 1234567 in passing',
+      expected: false,
+    },
+  ])(
+    'matches space-separated labelled identifiers in agent comments: $name',
+    async ({ commentBody, expected }) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.includes('search/issues'))
+          return {
+            stdout: JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url:
+                    'https://github.com/example-owner/example-repo/issues/9006',
+                  title: 'Counterparty A',
+                  body: 'No identifier in body',
+                },
+              ],
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              { body: commentBody, created_at: '2026-12-21T00:00:00Z' },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+          includeComments: true,
+        }),
+      ).resolves.toEqual(
+        expected
+          ? [
+              {
+                issueUrl:
+                  'https://github.com/example-owner/example-repo/issues/9006',
+                title: 'Counterparty A',
+                body: 'No identifier in body',
+                summary: 'No identifier in body',
+              },
+            ]
+          : [],
+      );
+    },
+  );
+
+  it('accepts a labelled talk-room URL line in an agent comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url:
+                  'https://github.com/example-owner/example-repo/issues/9005',
+                title: 'Counterparty A',
+                body: 'No identifier in body',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'From: :robot: general (test-model)\n- talk room: https://example-platform.test/rooms/1234567',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-owner/example-repo/issues/9005',
+        title: 'Counterparty A',
+        body: 'No identifier in body',
+        summary: 'No identifier in body',
+      },
+    ]);
+  });
+
+  it('ignores an identifier after a label that is a substring of an ordinary word in an agent comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url:
+                  'https://github.com/example-owner/example-repo/issues/9006',
+                title: 'Counterparty A',
+                body: 'No identifier in body',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'From: :robot: agent\nPayment paid 1234567 received',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it('matches a Japanese label preceded by a Japanese particle in a non-agent comment', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url:
+                  'https://github.com/example-owner/example-repo/issues/9007',
+                title: 'Counterparty A',
+                body: 'No identifier in body',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'ご注文 1234567 の件です',
+              created_at: '2026-12-21T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-owner/example-repo/issues/9007',
+        title: 'Counterparty A',
+        body: 'No identifier in body',
+        summary: 'No identifier in body',
+      },
+    ]);
+  });
+
+  it('includes a task whose body contains the identifier', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url:
+                  'https://github.com/example-owner/example-repo/issues/9003',
+                title: 'Counterparty A',
+                body: 'トークルームNo: 1234567',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: '[]',
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-owner/example-repo/issues/9003',
+        title: 'Counterparty A',
+        body: 'トークルームNo: 1234567',
+        summary: 'トークルームNo: 1234567',
+      },
+    ]);
+  });
+
+  it('links a waiting task whose sent-record comment is written as a table row', async () => {
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/1001',
+        title: 'Waiting task',
+        state: 'open',
+        body: 'Body without the sent message id',
+        created_at: '2026-12-19T00:00:00Z',
+      },
+    ];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) return noBodyEditsResponse;
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: searchItems.length,
+            items: searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      return {
+        stdout: JSON.stringify([
+          {
+            body: 'From: :robot: general (test-model)\n\n| sent-001 | thread-001 |',
+            created_at: '2026-12-19T00:00:00Z',
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        { sentMessageId: 'sent-001', sentAtIso: '2026-12-19T00:00:00Z' },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: searchItems[0].html_url,
+        title: searchItems[0].title,
+        body: searchItems[0].body,
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'accepts a prose thread id in a task comment',
+      commentBody: 'スレッドの ID は thread-001',
+      expected: true,
+    },
+    {
+      name: 'does not accept a quoted thread id in a task comment',
+      commentBody: '`"thread-001" in:body`',
+      expected: false,
+    },
+    {
+      name: 'does not accept an ingest-relayed conversation line in a task comment',
+      commentBody: 'Sender: Counterparty A\nConversation id: thread-001',
+      expected: false,
+    },
+  ])('$name', async ({ commentBody, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            { body: commentBody, created_at: '2026-12-21T00:00:00Z' },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
+          title: 'Inbound task',
+          body: 'No conversation record in body',
+        },
+        'thread-001',
+      ),
+    ).resolves.toBe(expected);
+  });
+
+  it.each([
+    '- 予約番号: 12345678',
+    '予約番号：12345678',
+    '- 取引ID: 12345678',
+    '- 受付番号：12345678',
+    'Order No. 12345678',
+  ])(
+    'counts a compound record label line in an agent report',
+    async (recordLine) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.includes('search/issues'))
+          return {
+            stdout: JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  html_url:
+                    'https://github.com/example-owner/example-repo/issues/9007',
+                  title: 'Counterparty A',
+                  body: 'No identifier in body',
+                },
+              ],
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              {
+                body: `From: :robot: general (test-model)\n${recordLine}`,
+                created_at: '2026-12-21T00:00:00Z',
+              },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioning('example-owner/example-repo', '12345678', {
+          includeComments: true,
+        }),
+      ).resolves.toEqual([
+        {
+          issueUrl: 'https://github.com/example-owner/example-repo/issues/9007',
+          title: 'Counterparty A',
+          body: 'No identifier in body',
+          summary: 'No identifier in body',
+        },
+      ]);
+    },
+  );
 });
 
 describe('GhCliInboundTaskRepository search failures', () => {

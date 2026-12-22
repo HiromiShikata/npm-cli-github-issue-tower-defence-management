@@ -1063,13 +1063,17 @@ export class ProcessInboundMessagesUseCase {
       this.dependencies.sentMessagesOfThread === undefined
         ? []
         : await this.dependencies.sentMessagesOfThread(conversationId);
+    const threadSentMessages = sentMessages.filter(
+      (sentMessage) => sentMessage.sentMessageId !== conversationId,
+    );
+    if (sentMessages.length > 0 && threadSentMessages.length === 0) return [];
     if (
       this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages !==
       undefined
     )
       return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
         project.taskRepository,
-        sentMessages,
+        threadSentMessages,
       );
     return [];
   }
