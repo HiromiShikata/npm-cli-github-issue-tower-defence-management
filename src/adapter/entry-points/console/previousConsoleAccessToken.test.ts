@@ -1,6 +1,7 @@
 import {
   MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS,
   resolvePreviousConsoleAccessToken,
+  resolvePreviousConsoleAccessTokens,
 } from './previousConsoleAccessToken';
 import { authorizeConsoleRequest } from './webServer';
 
@@ -116,6 +117,133 @@ describe('resolvePreviousConsoleAccessToken', () => {
       expect(result.warning).toEqual(expect.any(String));
       expect(result.warning).not.toContain(previousToken);
       expect(result.warning).not.toContain(currentToken);
+    },
+  );
+});
+
+describe('resolvePreviousConsoleAccessTokens', () => {
+  const now = new Date('2026-11-29T00:00:00.000Z');
+  const currentToken = 'current-token';
+  const firstPreviousToken = 'first-previous-token';
+  const secondPreviousToken = 'second-previous-token';
+  const validExpiry = new Date(
+    now.getTime() + 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  it.each([
+    {
+      name: 'two valid entries',
+      input: {
+        entries: [
+          { token: firstPreviousToken, expiresAt: validExpiry },
+          { token: secondPreviousToken, expiresAt: validExpiry },
+        ],
+      },
+      expectedPrevious: [firstPreviousToken, secondPreviousToken],
+      warningCount: 0,
+    },
+    {
+      name: 'legacy pair plus one entry',
+      input: {
+        previousToken: firstPreviousToken,
+        previousExpiresAt: validExpiry,
+        entries: [{ token: secondPreviousToken, expiresAt: validExpiry }],
+      },
+      expectedPrevious: [firstPreviousToken, secondPreviousToken],
+      warningCount: 0,
+    },
+    {
+      name: 'entry with a missing token',
+      input: { entries: [{ token: undefined, expiresAt: validExpiry }] },
+      expectedPrevious: [],
+      warningCount: 1,
+    },
+    {
+      name: 'entry with a missing expiry',
+      input: { entries: [{ token: firstPreviousToken, expiresAt: undefined }] },
+      expectedPrevious: [],
+      warningCount: 1,
+    },
+    {
+      name: 'entry with neither token nor expiry',
+      input: { entries: [{ token: undefined, expiresAt: undefined }] },
+      expectedPrevious: [],
+      warningCount: 1,
+    },
+    {
+      name: 'entry with neither token nor expiry alongside a valid entry',
+      input: {
+        entries: [
+          { token: undefined, expiresAt: undefined },
+          { token: firstPreviousToken, expiresAt: validExpiry },
+        ],
+      },
+      expectedPrevious: [firstPreviousToken],
+      warningCount: 1,
+    },
+    {
+      name: 'entry with a non-UTC ISO expiry',
+      input: {
+        entries: [
+          { token: firstPreviousToken, expiresAt: '2026-11-29T09:00:00+09:00' },
+        ],
+      },
+      expectedPrevious: [],
+      warningCount: 1,
+    },
+    {
+      name: 'entry more than seven days after now',
+      input: {
+        entries: [
+          {
+            token: firstPreviousToken,
+            expiresAt: new Date(
+              now.getTime() + MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS + 1,
+            ).toISOString(),
+          },
+        ],
+      },
+      expectedPrevious: [],
+      warningCount: 1,
+    },
+    {
+      name: 'already expired entry',
+      input: {
+        entries: [
+          {
+            token: firstPreviousToken,
+            expiresAt: new Date(now.getTime() - 1).toISOString(),
+          },
+        ],
+      },
+      expectedPrevious: [],
+      warningCount: 0,
+    },
+    {
+      name: 'entry equal to the current token',
+      input: { entries: [{ token: currentToken, expiresAt: validExpiry }] },
+      expectedPrevious: [],
+      warningCount: 1,
+    },
+    {
+      name: 'no previous token and no entries',
+      input: {},
+      expectedPrevious: [],
+      warningCount: 0,
+    },
+  ])(
+    '$name resolves the configured previous token list',
+    ({ input, expectedPrevious, warningCount }) => {
+      const result = resolvePreviousConsoleAccessTokens({
+        currentToken,
+        now,
+        ...input,
+      });
+
+      expect(result.previous.map(({ token }) => token)).toEqual(
+        expectedPrevious,
+      );
+      expect(result.warnings).toHaveLength(warningCount);
     },
   );
 });

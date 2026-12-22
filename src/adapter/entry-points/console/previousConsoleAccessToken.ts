@@ -80,3 +80,64 @@ export const resolvePreviousConsoleAccessToken = (input: {
     warning: null,
   };
 };
+
+export const resolvePreviousConsoleAccessTokens = (input: {
+  currentToken: string;
+  previousToken?: string;
+  previousExpiresAt?: string;
+  entries?: ReadonlyArray<{
+    token: string | undefined;
+    expiresAt: string | undefined;
+  }>;
+  now: Date;
+}): { previous: PreviousConsoleAccessToken[]; warnings: string[] } => {
+  const previous: PreviousConsoleAccessToken[] = [];
+  const warnings: string[] = [];
+  const legacyResolution = resolvePreviousConsoleAccessToken({
+    currentToken: input.currentToken,
+    previousToken: input.previousToken,
+    previousExpiresAt: input.previousExpiresAt,
+    now: input.now,
+  });
+  if (legacyResolution.previous !== null) {
+    previous.push(legacyResolution.previous);
+  }
+  if (legacyResolution.warning !== null) {
+    warnings.push(legacyResolution.warning);
+  }
+
+  for (const entry of input.entries ?? []) {
+    if (entry.token === undefined && entry.expiresAt === undefined) {
+      warnings.push(
+        'previousConsoleAccessTokens entries must each set token and expiresAt.',
+      );
+      continue;
+    }
+    if (entry.token === input.currentToken) {
+      warnings.push(
+        'previousConsoleAccessTokens must not contain the current access token.',
+      );
+      continue;
+    }
+    if (
+      entry.expiresAt !== undefined &&
+      PREVIOUS_CONSOLE_ACCESS_TOKEN_EXPIRY_PATTERN.test(entry.expiresAt) &&
+      Date.parse(entry.expiresAt) <= input.now.getTime()
+    ) {
+      continue;
+    }
+    const resolution = resolvePreviousConsoleAccessToken({
+      currentToken: input.currentToken,
+      previousToken: entry.token,
+      previousExpiresAt: entry.expiresAt,
+      now: input.now,
+    });
+    if (resolution.previous !== null) {
+      previous.push(resolution.previous);
+    }
+    if (resolution.warning !== null) {
+      warnings.push(resolution.warning);
+    }
+  }
+  return { previous, warnings };
+};

@@ -37,6 +37,10 @@ export type ConfigFile = {
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   previousConsoleAccessToken?: string;
   previousConsoleAccessTokenExpiresAt?: string;
+  previousConsoleAccessTokens?: Array<{
+    token: string | undefined;
+    expiresAt: string | undefined;
+  }>;
   consoleProjects?: Record<string, string>;
   consoleGithubTokens?: Record<string, string>;
   consoleGithubAppPrivateKeyPaths?: Record<string, string[]>;
@@ -127,6 +131,36 @@ const getStringArrayValue = (
     strings.push(item);
   }
   return strings;
+};
+
+const getPreviousConsoleAccessTokensValue = (
+  obj: Record<string, unknown>,
+):
+  | Array<{ token: string | undefined; expiresAt: string | undefined }>
+  | undefined => {
+  if (
+    !Object.prototype.hasOwnProperty.call(obj, 'previousConsoleAccessTokens')
+  ) {
+    return undefined;
+  }
+  const value = obj.previousConsoleAccessTokens;
+  if (!Array.isArray(value)) {
+    return [{ token: undefined, expiresAt: undefined }];
+  }
+  const entries: Array<{
+    token: string | undefined;
+    expiresAt: string | undefined;
+  }> = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      entries.push({ token: undefined, expiresAt: undefined });
+      continue;
+    }
+    const token = getStringValue(entry, 'token');
+    const expiresAt = getStringValue(entry, 'expiresAt');
+    entries.push({ token, expiresAt });
+  }
+  return entries;
 };
 
 const getConsoleTimeTrackingSelectionValue = (
@@ -325,6 +359,7 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
         parsed,
         'previousConsoleAccessTokenExpiresAt',
       ),
+      previousConsoleAccessTokens: getPreviousConsoleAccessTokensValue(parsed),
       consoleProjects: getStringRecordValue(parsed, 'consoleProjects'),
       consoleGithubTokens: getStringRecordValue(parsed, 'consoleGithubTokens'),
       consoleGithubAppPrivateKeyPaths: getStringArrayRecordValue(

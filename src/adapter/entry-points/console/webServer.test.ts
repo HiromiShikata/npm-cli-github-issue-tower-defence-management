@@ -465,6 +465,7 @@ describe('previous console access token web server behavior', () => {
   const optionsFor = (
     overrides: Partial<{
       previousAccessToken: PreviousConsoleAccessToken | null;
+      previousAccessTokens?: PreviousConsoleAccessToken[];
       dashboardDir: string | null;
       dashboardDataDir: string | null;
       dashboardProjectNames: string[];
@@ -481,6 +482,7 @@ describe('previous console access token web server behavior', () => {
       overrides.previousAccessToken === undefined
         ? previousAccessToken
         : overrides.previousAccessToken,
+    previousAccessTokens: overrides.previousAccessTokens,
   });
 
   it.each([
@@ -597,6 +599,109 @@ describe('previous console access token web server behavior', () => {
     expect(response.setHeader).not.toHaveBeenCalledWith(
       'X-Tdpm-Console-Current-Access-Token',
       expect.anything(),
+    );
+  });
+
+  it.each([
+    { token: 'previous-console-token-1' },
+    { token: 'previous-console-token-2' },
+  ])(
+    'hands the current token to each configured previous token on HTTPS',
+    async ({ token }) => {
+      const response = responseFor();
+
+      await handleWebRequest(
+        optionsFor({
+          previousAccessToken: null,
+          previousAccessTokens: [
+            {
+              token: 'previous-console-token-1',
+              expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+            },
+            {
+              token: 'previous-console-token-2',
+              expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+            },
+          ],
+        }),
+        requestFor(`/api/projects?k=${token}`),
+        response,
+        true,
+      );
+
+      expect(response.writeHead).not.toHaveBeenCalledWith(
+        401,
+        expect.anything(),
+      );
+      expect(response.setHeader).toHaveBeenCalledWith(
+        'Set-Cookie',
+        buildTokenCookie(currentToken, true),
+      );
+    },
+  );
+
+  it.each([
+    {
+      name: 'an expired previous token',
+      token: 'expired-previous-token',
+      secure: true,
+      expiresAt: new Date('2026-11-28T23:59:59.999Z'),
+    },
+    {
+      name: 'an unknown token',
+      token: 'unknown-token',
+      secure: true,
+      expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+    },
+    {
+      name: 'a previous token over plain HTTP',
+      token: previousToken,
+      secure: false,
+      expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+    },
+  ])(
+    'rejects $name without handing off the current token',
+    async ({ token, secure, expiresAt }) => {
+      const response = responseFor();
+
+      await handleWebRequest(
+        optionsFor({
+          previousAccessToken: null,
+          previousAccessTokens: [
+            { token: 'expired-previous-token', expiresAt },
+            { token: previousToken, expiresAt },
+          ],
+        }),
+        requestFor(`/api/projects?k=${token}`),
+        response,
+        secure,
+      );
+
+      expect(response.writeHead).toHaveBeenCalledWith(
+        401,
+        expect.objectContaining({ 'Cache-Control': 'no-store' }),
+      );
+      expect(response.setHeader).not.toHaveBeenCalledWith(
+        'Set-Cookie',
+        buildTokenCookie(currentToken, true),
+      );
+    },
+  );
+
+  it('does not hand off a cookie to a current-token HTTPS request', async () => {
+    const response = responseFor();
+
+    await handleWebRequest(
+      optionsFor(),
+      requestFor(`/api/projects?k=${currentToken}`),
+      response,
+      true,
+    );
+
+    expect(response.writeHead).not.toHaveBeenCalledWith(401, expect.anything());
+    expect(response.setHeader).not.toHaveBeenCalledWith(
+      'Set-Cookie',
+      buildTokenCookie(currentToken, true),
     );
   });
 
