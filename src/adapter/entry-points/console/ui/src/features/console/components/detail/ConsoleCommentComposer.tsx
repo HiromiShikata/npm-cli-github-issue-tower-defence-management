@@ -214,6 +214,9 @@ export const ConsoleCommentComposer = ({
     };
   }, []);
   useEffect(() => {
+    onDraftChangeRef.current?.(draftRef.current);
+  }, []);
+  useEffect(() => {
     if (
       pendingSubmittedBodyRef.current !== null ||
       initialDraftValue === lastSubmittedBodyRef.current
