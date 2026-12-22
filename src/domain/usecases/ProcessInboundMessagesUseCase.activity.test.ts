@@ -279,6 +279,56 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'an unconnected thread candidate before a connected activity candidate',
+      threadCandidates: [candidate(10, 'Thread task')],
+      records: [
+        activity(10, '2026-12-13T00:00:00Z', 'build.example.net'),
+        activity(11, '2026-12-13T00:01:00Z', 'app.customer.co.jp'),
+      ],
+      expectedIssueNumbers: [11, 10],
+    },
+    {
+      name: 'an unconnected thread candidate before connected and unconnected activity candidates',
+      threadCandidates: [candidate(20, 'Thread task')],
+      records: [
+        activity(20, '2026-12-13T00:00:00Z', 'build.example.net'),
+        activity(21, '2026-12-13T00:01:00Z', 'app.customer.co.jp'),
+        activity(22, '2026-12-13T00:02:00Z', 'ci.example.net'),
+      ],
+      expectedIssueNumbers: [21, 20, 22],
+    },
+    {
+      name: 'connected thread and activity candidates in existing order',
+      threadCandidates: [candidate(30, 'Thread task')],
+      records: [
+        activity(30, '2026-12-13T00:00:00Z', 'app.customer.co.jp'),
+        activity(31, '2026-12-13T00:01:00Z', 'api.customer.co.jp'),
+      ],
+      expectedIssueNumbers: [30, 31],
+    },
+  ])(
+    'orders $name',
+    async ({ threadCandidates, records, expectedIssueNumbers }) => {
+      const fakes = fakesWith({
+        recordingSearch: jest.fn(async () => threadCandidates),
+        readActivity: jest.fn(async () => ({ records, problems: [] })),
+        readOpenIssueTitle: jest.fn(async () => 'Activity task'),
+      });
+      await run(fakes, [
+        message('m1', '2026-12-13T00:30:00Z', {
+          senderAddress: 'sender@customer.co.jp',
+        }),
+      ]);
+      expect(candidateUrlsOf(promptOf(fakes))).toEqual(
+        expectedIssueNumbers.map(
+          (issueNumber) => `https://github.com/o/r/issues/${issueNumber}`,
+        ),
+      );
+    },
+  );
+
   it('merges activity candidates on the single-thread early return', async () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => [candidate(1, 'Thread task')]),
