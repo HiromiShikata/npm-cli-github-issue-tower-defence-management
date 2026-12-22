@@ -65,10 +65,6 @@ import {
   type InboundActivityCandidate,
 } from '../services/inboundMessage/inboundActivityCandidates';
 import {
-  registrableDomainOf,
-  senderRegistrableDomainOf,
-} from '../services/inboundMessage/inboundActivityHostname';
-import {
   InboundChatSpaceLookupError,
   type InboundChatSpaceRepository,
 } from './adapter-interfaces/InboundChatSpaceRepository';
@@ -800,14 +796,6 @@ export class ProcessInboundMessagesUseCase {
           );
     const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
     const mergeActivity = (candidates: CandidateTask[]): CandidateTask[] => {
-      const senderDomain = senderRegistrableDomainOf(message.senderAddress);
-      const isConnectedActivity = (task: CandidateTask): boolean =>
-        task.activity?.connectedToSenderDomain === true ||
-        (senderDomain !== null &&
-          (task.activity?.hostnames.some(
-            (hostname) => registrableDomainOf(hostname) === senderDomain,
-          ) ??
-            false));
       const activityByUrl = new Map(
         activityCandidates.map((candidate) => [candidate.issueUrl, candidate]),
       );
@@ -825,16 +813,20 @@ export class ProcessInboundMessagesUseCase {
           title: candidate.title,
           activity: candidate,
         }))
-        .sort(
-          (a, b) =>
-            Number(isConnectedActivity(b)) - Number(isConnectedActivity(a)),
-        )
         .slice(0, ACTIVITY_ONLY_CANDIDATES_MAX_PER_MESSAGE);
       return [
-        ...merged.filter((task) => isConnectedActivity(task)),
-        ...newCandidates.filter((task) => isConnectedActivity(task)),
-        ...merged.filter((task) => !isConnectedActivity(task)),
-        ...newCandidates.filter((task) => !isConnectedActivity(task)),
+        ...merged.filter(
+          (task) => task.activity?.connectedToSenderDomain === true,
+        ),
+        ...newCandidates.filter(
+          (task) => task.activity?.connectedToSenderDomain === true,
+        ),
+        ...merged.filter(
+          (task) => task.activity?.connectedToSenderDomain !== true,
+        ),
+        ...newCandidates.filter(
+          (task) => task.activity?.connectedToSenderDomain !== true,
+        ),
       ];
     };
     if (
