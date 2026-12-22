@@ -535,27 +535,29 @@ export class ProcessInboundMessagesUseCase {
             { includeTitle: true },
           );
     const identifiers = platformIdentifierTermsOf(message);
+    let identifierMatchesCache: CandidateTask[] | null = null;
     const identifierMatches = async (): Promise<CandidateTask[]> =>
-      identifiers.length === 0
-        ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioningAny ===
-            undefined
-          ? (
-              await Promise.all(
-                identifiers.map((identifier) =>
-                  this.dependencies.taskRepository.searchOpenTasksMentioning(
-                    project.taskRepository,
-                    identifier,
-                    { includeComments: true },
+      (identifierMatchesCache ??=
+        identifiers.length === 0
+          ? []
+          : this.dependencies.taskRepository.searchOpenTasksMentioningAny ===
+              undefined
+            ? (
+                await Promise.all(
+                  identifiers.map((identifier) =>
+                    this.dependencies.taskRepository.searchOpenTasksMentioning(
+                      project.taskRepository,
+                      identifier,
+                      { includeComments: true },
+                    ),
                   ),
-                ),
-              )
-            ).flat()
-          : this.dependencies.taskRepository.searchOpenTasksMentioningAny(
-              project.taskRepository,
-              identifiers,
-              { includeComments: true },
-            );
+                )
+              ).flat()
+            : await this.dependencies.taskRepository.searchOpenTasksMentioningAny(
+                project.taskRepository,
+                identifiers,
+                { includeComments: true },
+              ));
     const senderAddressMatches = async (): Promise<CandidateTask[]> =>
       terms.senderAddress === null
         ? []
@@ -587,19 +589,53 @@ export class ProcessInboundMessagesUseCase {
           matchingTasks.push(task);
       return matchingTasks;
     };
-    const threadMatched =
+    const recordingThreadTasks =
       terms.conversationId === null
         ? []
         : await conversationScopedCandidatesOf(
-            eligibleCandidatesOf(
-              trackerKey,
-              await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
-                project.taskRepository,
-                terms.conversationId,
-              ),
+            await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+              project.taskRepository,
+              terms.conversationId,
             ),
           );
+    const filteredRecordingThreadTasks =
+      occurrenceDateCandidatesOf(recordingThreadTasks);
+    if (
+      filteredRecordingThreadTasks.length >=
+      INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
+    )
+      return {
+        item: {
+          message,
+          candidates: filteredRecordingThreadTasks.slice(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+          ),
+        },
+        singleThreadMatchUrl: null,
+        sentRecordTasks,
+      };
+    const threadMatched = eligibleCandidatesOf(
+      trackerKey,
+      filteredRecordingThreadTasks,
+    );
     const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
+    const initialCandidates = mergeCandidateTasks(
+      filteredThreadMatched,
+      sentRecordTasks,
+    );
+    if (initialCandidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
+      return {
+        item: {
+          message,
+          candidates: initialCandidates.slice(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+          ),
+        },
+        singleThreadMatchUrl: null,
+        sentRecordTasks,
+      };
     const identifierMatchedTasks = mergeCandidateTasks(
       await conversationScopedCandidatesOf(
         occurrenceDateCandidatesOf(await identifierMatches()),
@@ -620,22 +656,31 @@ export class ProcessInboundMessagesUseCase {
     );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const searchGroups: readonly (() => Promise<CandidateTask[]>)[] = [
-      async () => eligibleCandidatesOf(trackerKey, await trackerKeyMatches()),
       async () =>
-        eligibleCandidatesOf(
-          trackerKey,
-          await conversationScopedCandidatesOf(await identifierMatches()),
+        occurrenceDateCandidatesOf(
+          eligibleCandidatesOf(trackerKey, await trackerKeyMatches()),
         ),
       async () =>
         eligibleCandidatesOf(
           trackerKey,
-          await conversationScopedCandidatesOf(await senderAddressMatches()),
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(await identifierMatches()),
+          ),
         ),
       async () =>
         eligibleCandidatesOf(
           trackerKey,
-          await conversationScopedCandidatesOf(await extraTermMatches()),
-      ),
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(await senderAddressMatches()),
+          ),
+        ),
+      async () =>
+        eligibleCandidatesOf(
+          trackerKey,
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(await extraTermMatches()),
+          ),
+        ),
     ];
     const groupIndexes = searchGroups.map(() => 0);
     const loadedGroups: (CandidateTask[] | null)[] = searchGroups.map(
