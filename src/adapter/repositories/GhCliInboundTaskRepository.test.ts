@@ -1858,6 +1858,119 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
+  const unmatchedIdWarningCases: {
+    name: string;
+    currentBody: string;
+    pages: EditPage[];
+    expectedIssueUrls: string[];
+    expectedWarnings: string[];
+  }[] = [
+    {
+      name: 'oldest null diff and no later mention warns with the sent-message ID',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+      expectedWarnings: [
+        `GhCliInboundTaskRepository: the oldest body edit of ${issueUrl} has no recorded diff (1 of 2 edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+        `GhCliInboundTaskRepository: sent-message ID ${snapshotSentId} is not mentioned in any known body revision or the current body of ${issueUrl}, and the oldest body edit has no recorded diff, so whether the creation-time body mentioned it is unknown`,
+      ],
+    },
+    {
+      name: 'oldest null diff and a later mention does not warn with the sent-message ID',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [issueUrl],
+      expectedWarnings: [
+        `GhCliInboundTaskRepository: the oldest body edit of ${issueUrl} has no recorded diff (1 of 2 edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+      ],
+    },
+    {
+      name: 'oldest text diff lacking the ID does not warn with the sent-message ID',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+      expectedWarnings: [],
+    },
+    {
+      name: 'no edits and no ID in the current body does not warn with the sent-message ID',
+      currentBody: idAbsentFromBody,
+      pages: [finalEditPage([])],
+      expectedIssueUrls: [],
+      expectedWarnings: [],
+    },
+  ];
+
+  it.each(unmatchedIdWarningCases)(
+    'warns when the sent-message ID is unmatched with an unknown creation-time body: $name',
+    async ({ currentBody, pages, expectedIssueUrls, expectedWarnings }) => {
+      const consoleWarnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => {});
+      try {
+        let graphqlCallCount = 0;
+        const runCommand = jest.fn(async (_program: string, args: string[]) => {
+          if (args.includes('search/issues'))
+            return bodyRecorderSearchResponse(currentBody);
+          if (args[0] === 'api' && args.includes('graphql')) {
+            const page = pages[Math.min(graphqlCallCount, pages.length - 1)];
+            graphqlCallCount += 1;
+            const totalCount = pages.reduce(
+              (sum, editPage) => sum + editPage.nodes.length,
+              0,
+            );
+            return editsGraphqlResponse(totalCount, page);
+          }
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        });
+        const tasks = await new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ]);
+
+        expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
+        expect(consoleWarnSpy.mock.calls).toEqual(
+          expectedWarnings.map((warning) => [warning]),
+        );
+      } finally {
+        consoleWarnSpy.mockRestore();
+      }
+    },
+  );
+
   it('uses the current body when userContentEdits is null', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.includes('search/issues'))
