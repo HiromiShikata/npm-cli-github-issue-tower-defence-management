@@ -226,6 +226,76 @@ describe('loadConfigFile consoleAccessToken', () => {
   });
 });
 
+describe('loadConfigFile previousConsoleAccessTokens', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-config-console-access-tokens-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const writeConfig = (content: string): string => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(filePath, content);
+    return filePath;
+  };
+
+  it('parses previousConsoleAccessTokens from the config file', () => {
+    const filePath = writeConfig(
+      [
+        "projectName: 'demo'",
+        'previousConsoleAccessTokens:',
+        '  - token: previous-token-1',
+        "    expiresAt: '2026-12-01T00:00:00.000Z'",
+        '  - token: previous-token-2',
+        "    expiresAt: '2026-12-02T00:00:00.000Z'",
+      ].join('\n'),
+    );
+
+    expect(loadConfigFile(filePath).previousConsoleAccessTokens).toEqual([
+      {
+        token: 'previous-token-1',
+        expiresAt: '2026-12-01T00:00:00.000Z',
+      },
+      {
+        token: 'previous-token-2',
+        expiresAt: '2026-12-02T00:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('yields undefined when previousConsoleAccessTokens is absent', () => {
+    const filePath = writeConfig("projectName: 'demo'\n");
+
+    expect(loadConfigFile(filePath).previousConsoleAccessTokens).toBeUndefined();
+  });
+
+  it.each([
+    {
+      name: 'a non-array value',
+      value: 'previousConsoleAccessTokens: not-an-array',
+    },
+    {
+      name: 'an entry without a string token',
+      value:
+        'previousConsoleAccessTokens:\n  - expiresAt: 2026-12-01T00:00:00.000Z',
+    },
+    {
+      name: 'an entry without a string expiry',
+      value: 'previousConsoleAccessTokens:\n  - token: previous-token',
+    },
+  ])('$name is rejected like other invalid config values', ({ value }) => {
+    const filePath = writeConfig(`projectName: 'demo'\n${value}\n`);
+
+    expect(loadConfigFile(filePath).previousConsoleAccessTokens).toBeUndefined();
+  });
+});
+
 describe('loadConfigFile consoleTimeTrackingSelection', () => {
   let dir: string;
 
