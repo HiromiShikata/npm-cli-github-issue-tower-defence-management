@@ -10,9 +10,6 @@ export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
 
 export const CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS = 10_000;
 
-const isBrowserOffline = (): boolean =>
-  typeof navigator !== 'undefined' && navigator.onLine === false;
-
 // Resolves on any HTTP answer, whatever its status: the console server is
 // reachable as soon as it answers. Rejects only when no answer arrives (network
 // failure or timeout), which is the one case that means the console is offline.
@@ -168,7 +165,7 @@ export const useConsoleConnectivity = (options: {
 
   useEffect(() => {
     const onServerReachable = (): void => {
-      if (isOnlineRef.current || isBrowserOffline()) return;
+      if (isOnlineRef.current) return;
       markOnline();
       onOnlineRef.current();
     };
@@ -183,7 +180,7 @@ export const useConsoleConnectivity = (options: {
       if (!isOnlineRef.current) void checkRef.current();
     };
     const onWindowOffline = (): void => {
-      reportOffline(new Error('browser offline event'));
+      void checkRef.current();
     };
     window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, onServerReachable);
     window.addEventListener(CONSOLE_LOCAL_COPY_SERVED_EVENT, onLocalCopyServed);
@@ -201,7 +198,7 @@ export const useConsoleConnectivity = (options: {
       window.removeEventListener('online', checkOnOnline);
       window.removeEventListener('offline', onWindowOffline);
     };
-  }, [markOnline, reportNetworkFailure, reportOffline]);
+  }, [markOnline, reportNetworkFailure]);
 
   useEffect(() => {
     const checkOnResume = (): void => {
@@ -221,7 +218,7 @@ export const useConsoleConnectivity = (options: {
   useEffect(() => {
     mountedRef.current = true;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      reportOffline(new Error('navigator.onLine false'));
+      void checkRef.current();
     } else if (typeof navigator !== 'undefined' && navigator.onLine) {
       markOnline();
     }
@@ -229,7 +226,7 @@ export const useConsoleConnectivity = (options: {
       mountedRef.current = false;
       clearTimer();
     };
-  }, [clearTimer, markOnline, reportOffline]);
+  }, [clearTimer, markOnline]);
 
   return {
     isOnline,

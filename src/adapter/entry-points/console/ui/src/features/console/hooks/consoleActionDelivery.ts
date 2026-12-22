@@ -736,9 +736,6 @@ export const deliverConsoleAction = async (
 ): Promise<unknown> => {
   const existingDelivery = inFlightDeliveries.get(action.id);
   if (existingDelivery !== undefined) return existingDelivery;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    throw new ConsoleNetworkError('The browser is offline.');
-  }
   const delivery = (async (): Promise<unknown> => {
     assertNoUnfinishedUploadPlaceholderInRequest(action.requestBody);
     if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {

@@ -36,7 +36,7 @@ describe('useConsoleConnectivity saved-copy probes', () => {
     jest.useRealTimers();
   });
 
-  it('starts offline when navigator.onLine is false without probing or calling onOnline', () => {
+  it('probes the server when navigator.onLine is false instead of deciding offline', () => {
     Object.defineProperty(navigator, 'onLine', {
       configurable: true,
       value: false,
@@ -52,7 +52,7 @@ describe('useConsoleConnectivity saved-copy probes', () => {
       isOnline: result.current.isOnline,
       probeCalls: probeOnline.mock.calls.length,
       onOnlineCalls: onOnline.mock.calls.length,
-    }).toEqual({ isOnline: false, probeCalls: 0, onOnlineCalls: 0 });
+    }).toEqual({ isOnline: true, probeCalls: 1, onOnlineCalls: 0 });
   });
 
   it.each([

@@ -12,7 +12,6 @@ import {
 import {
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
-  ConsoleNetworkError,
   ConsoleOperationRejectedError,
   isNetworkError,
   setElapsedCommentFailureHandler,
@@ -545,8 +544,6 @@ export const useConsoleActionQueue = (
         });
       };
       const offlinePayloads = (action.offline ?? []) as ConsoleOfflinePayload[];
-      const browserReportsOffline =
-        typeof navigator !== 'undefined' && navigator.onLine === false;
       const actionHoldOffline = (): void => {
         diagnoseOfflinePayloadsHeld(offlinePayloads);
         releasePersistedConsoleActions(
@@ -566,10 +563,9 @@ export const useConsoleActionQueue = (
       if (
         sentStepCount === 0 &&
         offlinePayloads.length > 0 &&
-        (browserReportsOffline ||
-          hasPendingPersistedConsoleActionsAhead(
-            offlinePayloads.map((payload) => String(payload.id)),
-          ))
+        hasPendingPersistedConsoleActionsAhead(
+          offlinePayloads.map((payload) => String(payload.id)),
+        )
       ) {
         releaseReloadHoldFor(action);
         releasePersistedConsoleActions(
@@ -607,9 +603,8 @@ export const useConsoleActionQueue = (
         return;
       }
       setWriteState({ status: 'unconfirmed', attempt });
-      const commitAttempt: Promise<unknown> = browserReportsOffline
-        ? Promise.reject(new ConsoleNetworkError('The browser is offline.'))
-        : action.commitWithActionId === undefined
+      const commitAttempt: Promise<unknown> =
+        action.commitWithActionId === undefined
           ? action.commit(sentStepCount)
           : action.commitWithActionId(
               sentStepCount,
