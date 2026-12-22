@@ -107,6 +107,12 @@ export const resolvePreviousConsoleAccessTokens = (input: {
   }
 
   for (const entry of input.entries ?? []) {
+    if (entry.token === undefined && entry.expiresAt === undefined) {
+      warnings.push(
+        'previousConsoleAccessTokens entries must each set token and expiresAt.',
+      );
+      continue;
+    }
     if (entry.token === input.currentToken) {
       warnings.push(
         'previousConsoleAccessTokens must not contain the current access token.',
