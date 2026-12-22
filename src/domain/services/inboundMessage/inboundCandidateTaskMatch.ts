@@ -2,7 +2,7 @@ import type {
   CandidateTask,
   InboundMessage,
 } from '../../entities/inboundMessage/InboundMessage';
-import { labeledPlatformIdentifiersOf } from './inboundCandidateSearchTerms';
+import { labeledPlatformIdentifierPairsOf } from './inboundCandidateSearchTerms';
 
 export type ThreadMatchResult =
   | { kind: 'singleThreadMatch'; task: CandidateTask }
@@ -83,18 +83,34 @@ export const isThreadMatchWithDifferentPlatformIdentifiers = (
   message: InboundMessage,
   task: CandidateTask,
 ): boolean => {
-  const messageIdentifiers = new Set(
-    labeledPlatformIdentifiersOf(`${message.subject}\n${message.body}`).filter(
-      (identifier) => /[A-Za-z]/.test(identifier),
-    ),
+  const identifiersOf = (text: string): Map<string, Set<string>> => {
+    const identifiers = new Map<string, Set<string>>();
+    for (const { label, code } of labeledPlatformIdentifierPairsOf(text)) {
+      if (!/[A-Za-z]/.test(code)) continue;
+      const leadingLetters = code.match(/^[A-Za-z]+/)?.[0].toUpperCase();
+      if (leadingLetters === undefined) continue;
+      const kind = `${label.toUpperCase()}${leadingLetters}`;
+      const codes = identifiers.get(kind) ?? new Set<string>();
+      codes.add(code.toUpperCase());
+      identifiers.set(kind, codes);
+    }
+    return identifiers;
+  };
+  const messageIdentifiers = identifiersOf(
+    `${message.subject}\n${message.body}`,
   );
-  const taskIdentifiers = labeledPlatformIdentifiersOf(
-    `${task.title}\n${task.body ?? ''}`,
-  ).filter((identifier) => /[A-Za-z]/.test(identifier));
+  const taskIdentifiers = identifiersOf(`${task.title}\n${task.body ?? ''}`);
+  const sharedKinds = [...messageIdentifiers.keys()].filter((kind) =>
+    taskIdentifiers.has(kind),
+  );
   return (
-    messageIdentifiers.size > 0 &&
-    taskIdentifiers.length > 0 &&
-    !taskIdentifiers.some((identifier) => messageIdentifiers.has(identifier))
+    sharedKinds.length > 0 &&
+    sharedKinds.every(
+      (kind) =>
+        ![...(messageIdentifiers.get(kind) ?? [])].some((identifier) =>
+          taskIdentifiers.get(kind)?.has(identifier),
+        ),
+    )
   );
 };
 
