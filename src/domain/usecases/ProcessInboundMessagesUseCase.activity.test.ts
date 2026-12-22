@@ -170,7 +170,7 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
     expect(fakes.readActivity).toHaveBeenCalledTimes(1);
     expect(fakes.readActivity).toHaveBeenCalledWith({
       sinceIso: '2026-12-12T23:30:00.000Z',
-      untilIso: '2026-12-13T01:01:00.000Z',
+      untilIso: '2026-12-13T01:00:00.000Z',
     });
   });
 
@@ -178,8 +178,8 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
     const fakes = fakesWith({
       readActivity: jest.fn(async () => ({
         records: [
-          activity(1, '2026-12-13T00:00:00Z', 'build.example.net'),
-          activity(2, '2026-12-13T00:31:01Z', 'outside.example.net'),
+          activity(1, '2026-12-13T00:30:00Z', 'build.example.net'),
+          activity(2, '2026-12-13T00:30:01Z', 'outside.example.net'),
         ],
         problems: [],
       })),
@@ -350,7 +350,7 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
 
   it('keeps activity candidates additional to the ten non-activity candidates', async () => {
     const nonActivityTasks = Array.from({ length: 10 }, (_, index) =>
-      candidate(index + 10, `Task ${index}`),
+      candidate(index + 10, `PROJECTA-374 Task ${index}`),
     );
     const fakes = fakesWith({
       search: jest.fn(async () => nonActivityTasks),
@@ -360,7 +360,11 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
       })),
       readOpenIssueTitle: jest.fn(async () => 'Activity task'),
     });
-    await run(fakes, [message('m1', '2026-12-13T00:00:00Z')]);
+    await run(fakes, [
+      message('m1', '2026-12-13T00:00:00Z', {
+        subject: '[PROJECTA-374] subject',
+      }),
+    ]);
     expect(candidateLinesOf(promptOf(fakes))).toHaveLength(11);
     expect(promptOf(fakes)).toContain(
       'https://github.com/o/r/issues/1 Activity task | activity: build.example.net',

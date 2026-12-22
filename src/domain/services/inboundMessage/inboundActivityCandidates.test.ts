@@ -37,9 +37,9 @@ describe('activityCandidatesOf', () => {
     expect(
       candidates([
         record('2026-12-12T23:30:00.000Z', issue(1), 'one.example.com'),
-        record('2026-12-13T00:01:00.000Z', issue(2), 'two.example.com'),
+        record('2026-12-13T00:00:00.000Z', issue(2), 'two.example.com'),
         record('2026-12-12T23:29:59.999Z', issue(3), 'three.example.com'),
-        record('2026-12-13T00:01:00.001Z', issue(4), 'four.example.com'),
+        record('2026-12-13T00:00:01.000Z', issue(4), 'four.example.com'),
       ]).map((candidate) => candidate.issueUrl),
     ).toEqual([issue(2), issue(1)]);
   });
@@ -56,18 +56,13 @@ describe('activityCandidatesOf', () => {
       expectedIssueUrls: [],
     },
     {
-      name: 'includes receivedAt plus 59 seconds',
-      at: '2026-12-13T00:00:59.000Z',
+      name: 'includes receivedAt exactly',
+      at: '2026-12-13T00:00:00.000Z',
       expectedIssueUrls: [issue(1)],
     },
     {
-      name: 'includes receivedAt plus 60 seconds',
-      at: '2026-12-13T00:01:00.000Z',
-      expectedIssueUrls: [issue(1)],
-    },
-    {
-      name: 'excludes receivedAt plus 61 seconds',
-      at: '2026-12-13T00:01:01.000Z',
+      name: 'excludes one second after receivedAt',
+      at: '2026-12-13T00:00:01.000Z',
       expectedIssueUrls: [],
     },
   ])('handles activity window boundary: $name', ({ at, expectedIssueUrls }) => {
