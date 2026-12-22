@@ -805,10 +805,15 @@ export class ProcessInboundMessagesUseCase {
         ...merged.filter(
           (task) => task.activity?.connectedToSenderDomain === true,
         ),
+        ...newCandidates.filter(
+          (task) => task.activity.connectedToSenderDomain === true,
+        ),
         ...merged.filter(
           (task) => task.activity?.connectedToSenderDomain !== true,
         ),
-        ...newCandidates,
+        ...newCandidates.filter(
+          (task) => task.activity.connectedToSenderDomain !== true,
+        ),
       ];
     };
     if (
