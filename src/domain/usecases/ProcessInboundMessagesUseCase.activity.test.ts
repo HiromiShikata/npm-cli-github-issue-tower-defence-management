@@ -397,7 +397,7 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
           senderAddress: 'sender@customer.co.jp',
         }),
       ],
-      ['customer.co.jp'],
+      ['umino.example'],
     );
 
     expect(candidateLinesOf(promptOf(fakes))).toHaveLength(10);
