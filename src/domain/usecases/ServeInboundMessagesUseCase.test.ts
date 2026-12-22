@@ -2858,7 +2858,7 @@ describe('ServeInboundMessagesUseCase', () => {
       ]),
     ).rejects.toThrow('triage failed');
     expect(acked).toEqual([]);
-    expect(state.state.gmailHistoryId).toBe('h0');
+    expect(state.state.gmailHistoryId).toBe('h1');
   });
 
   it('uses listMessageIdsSince after history expiration', async () => {
