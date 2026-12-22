@@ -212,6 +212,8 @@ const isPersistedState = (value: unknown): value is PersistedState => {
   );
 };
 
+const pendingPersistedStates = new Map<string, PersistedState>();
+
 const readJsonCached = (cache: FileCache, filePath: string): CachedJsonFile => {
   const hit = cache.get(filePath);
   const json = fs.readFileSync(filePath, 'utf8');
@@ -690,12 +692,25 @@ const deserializeDetailState = (
       {
         revision: entry.revision,
         json: entry.json,
-        detail: JSON.parse(entry.json),
+        detail: parsePersistedDetailJson(entry.json, id),
       },
     ]),
   ),
   history: value.history.slice(-CHANGE_HISTORY_LIMIT),
 });
+
+const parsePersistedDetailJson = (json: string, detailId: string): object => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!isRecord(parsed)) {
+      throw new Error('detail is not an object');
+    }
+    return parsed;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Malformed persisted detail ${detailId}: ${reason}`);
+  }
+};
 
 const detailSortKey = (entries: Array<[string, DetailEntry]>) =>
   entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
@@ -824,6 +839,9 @@ export const createConsoleSyncService = (
           throw error;
         }
       }
+      if (persisted === null && !persistedStateWasInvalid) {
+        persisted = pendingPersistedStates.get(statePath) ?? null;
+      }
     }
   }
   let lastRevision = Math.max(
@@ -835,6 +853,9 @@ export const createConsoleSyncService = (
     return lastRevision;
   };
   const projects = new Map<string, ProjectSyncState>();
+  let pendingPersist: PersistedState | null = null;
+  let persistInFlight = false;
+  let persistSequence = 0;
   const persist = (): void => {
     if (statePath === null) return;
     if (stateDirectory === null) return;
@@ -860,10 +881,29 @@ export const createConsoleSyncService = (
         ),
       ),
     };
-    fs.mkdirSync(stateDirectory, { recursive: true });
-    const temporaryPath = `${statePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(temporaryPath, JSON.stringify(serialized));
-    fs.renameSync(temporaryPath, statePath);
+    pendingPersist = serialized;
+    pendingPersistedStates.set(statePath, serialized);
+    if (persistInFlight) return;
+    const nextPersist = pendingPersist;
+    pendingPersist = null;
+    persistInFlight = true;
+    const temporaryPath = `${statePath}.${process.pid}.${++persistSequence}.tmp`;
+    void fs.promises
+      .mkdir(stateDirectory, { recursive: true })
+      .then(() =>
+        fs.promises.writeFile(temporaryPath, JSON.stringify(nextPersist)),
+      )
+      .then(() => fs.promises.rename(temporaryPath, statePath))
+      .catch((error: unknown) => {
+        console.error('Failed to persist console sync state', error);
+      })
+      .finally(() => {
+        if (pendingPersistedStates.get(statePath) === nextPersist) {
+          pendingPersistedStates.delete(statePath);
+        }
+        persistInFlight = false;
+        if (pendingPersist !== null) persist();
+      });
   };
   const stateFor = (
     dataDirectory: string,

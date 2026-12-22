@@ -81,8 +81,21 @@ type CodeRegion = {
   end: number;
 };
 
+const CODE_REGION_CACHE_LIMIT = 64;
+const codeRegionCache = new Map<string, CodeRegion[]>();
+
 const codeRegionsFromMarkdown = (markdown: string): CodeRegion[] => {
-  if (!markdown.includes('`') && !markdown.includes('\n')) return [];
+  const cached = codeRegionCache.get(markdown);
+  if (cached !== undefined) return cached;
+  if (!markdown.includes('`') && !markdown.includes('\n')) {
+    if (codeRegionCache.size >= CODE_REGION_CACHE_LIMIT) {
+      const oldest = codeRegionCache.keys().next().value;
+      if (oldest !== undefined) codeRegionCache.delete(oldest);
+    }
+    const regions: CodeRegion[] = [];
+    codeRegionCache.set(markdown, regions);
+    return regions;
+  }
   const fencedRegions: CodeRegion[] = [];
   let lineStart = 0;
   let openFence: { character: string; length: number; start: number } | null =
@@ -190,9 +203,15 @@ const codeRegionsFromMarkdown = (markdown: string): CodeRegion[] => {
       activeStart = runStart;
     }
   }
-  return [...fencedRegions, ...spanRegions].sort(
+  const regions = [...fencedRegions, ...spanRegions].sort(
     (left, right) => left.start - right.start,
   );
+  if (codeRegionCache.size >= CODE_REGION_CACHE_LIMIT) {
+    const oldest = codeRegionCache.keys().next().value;
+    if (oldest !== undefined) codeRegionCache.delete(oldest);
+  }
+  codeRegionCache.set(markdown, regions);
+  return regions;
 };
 
 const isDestinationEndBeforeClose = (
@@ -644,6 +663,7 @@ export const createImagePrefetcher = (options: {
     attempts: number;
   }> = [];
   const seen = new Set<string>();
+  const storedCopyKeys = new Set<string>();
   const failed = new Map<string, (typeof queue)[number]>();
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   const keyOf = (src: string, itemUrl: string): string =>
@@ -737,13 +757,13 @@ export const createImagePrefetcher = (options: {
       const requested =
         options.hasStoredCopy === undefined
           ? requestImage()
-          : options
-              .hasStoredCopy(proxyUrl)
-              .then((stored) =>
-                stored || runningItem.controller.signal.aborted
-                  ? undefined
-                  : requestImage(),
-              );
+          : options.hasStoredCopy(proxyUrl).then((stored) => {
+              if (stored) {
+                storedCopyKeys.add(keyOf(item.src, item.itemUrl));
+                return;
+              }
+              if (!runningItem.controller.signal.aborted) return requestImage();
+            });
       void requested.then(
         () => {
           if (timeoutId !== undefined) clearTimeout(timeoutId);
@@ -955,6 +975,7 @@ export const createImagePrefetcher = (options: {
           imageSrcsByItemUrl.set(itemUrl, itemSrcs);
           if (isNewPair) addedImageSources.add(src);
           const key = keyOf(src, itemUrl);
+          if (storedCopyKeys.has(key)) continue;
           if (seen.has(key)) {
             const queuedItem = queuedBySrc.get(key);
             queuedItem?.itemUrls.add(itemUrl);
