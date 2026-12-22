@@ -1,3 +1,10 @@
+## [2.273.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.0...v2.273.1) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** fix intermittent consoleImageCacheRetention e2e failure on main ([#4211](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4211)) ([55e15af](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/55e15afeaf20f0d0f68c4897347759a060033d37))
+* **inbound:** keep Gmail cursor moving past failed messages ([#4209](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4209)) ([e37b2aa](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e37b2aa9847069d1106ef3b68f6c9ac21b44d20d))
+
 # [2.273.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.14...v2.273.0) (2026-12-22)
 
 ### Bug Fixes
