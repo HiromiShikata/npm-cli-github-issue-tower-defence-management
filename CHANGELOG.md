@@ -1,3 +1,10 @@
+## [2.273.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.6...v2.273.7) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** scroll to the top on item open and defer the description markdown ([#4223](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4223)) ([2407ec5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2407ec5c1a7418e18e7401676fee77eddcf2f88a))
+* **console:** show held actions in the offline bar while online ([#4219](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4219)) ([cf65965](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cf65965bef59baa75a5e1686e0ebff093cae54a3))
+
 ## [2.273.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.5...v2.273.6) (2026-12-22)
 
 ### Bug Fixes
