@@ -1,3 +1,9 @@
+## [2.273.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.2...v2.273.3) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** deliver held submits by server reachability instead of navigator.onLine ([#4203](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4203)) ([c8e2ad8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c8e2ad8041dcb6a889f35d1caaa13f3e9e808899))
+
 ## [2.273.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.1...v2.273.2) (2026-12-22)
 
 ### Bug Fixes
