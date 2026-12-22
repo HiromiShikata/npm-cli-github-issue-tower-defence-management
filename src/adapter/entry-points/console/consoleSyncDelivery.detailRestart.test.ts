@@ -75,7 +75,30 @@ describe('console detail sync delivery across restart', () => {
     createDetails(dataDirectory, projectCode);
   });
 
-  afterEach(() => fs.rmSync(dataDirectory, { recursive: true, force: true }));
+  afterEach(async () => {
+    const stateDirectory = path.join(dataDirectory, 'state');
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      let hasTemporaryFile = false;
+      let stateIsReadable = true;
+      try {
+        hasTemporaryFile = fs
+          .readdirSync(stateDirectory)
+          .some((entry) => entry.endsWith('.tmp'));
+        const statePath = path.join(stateDirectory, 'state.json');
+        if (fs.existsSync(statePath)) JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      } catch {
+        stateIsReadable = false;
+      }
+      if (!hasTemporaryFile && stateIsReadable) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    fs.rmSync(dataDirectory, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 50,
+    });
+  });
 
   it('returns only a changed detail after a restart', () => {
     const stateDirectory = path.join(dataDirectory, 'state');
