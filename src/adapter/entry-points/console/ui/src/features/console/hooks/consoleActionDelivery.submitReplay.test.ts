@@ -92,23 +92,26 @@ describe('submit diagnostics replay content', () => {
         attachmentReferenceIds: ['file-ref-1', 'file-ref-2'],
       }),
     },
-  ])('records the full request body when $name is persisted', async ({ action: queued }) => {
-    const { awaitPersistedConsoleAction, persistConsoleAction } =
-      await loadDelivery();
-    persistConsoleAction(queued, 'queued_action');
-    await awaitPersistedConsoleAction(queued.id);
+  ])(
+    'records the full request body when $name is persisted',
+    async ({ action: queued }) => {
+      const { awaitPersistedConsoleAction, persistConsoleAction } =
+        await loadDelivery();
+      persistConsoleAction(queued, 'queued_action');
+      await awaitPersistedConsoleAction(queued.id);
 
-    expect(events()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: 'submit_persisted',
-          actionId: queued.id,
-          apiPath: queued.apiPath,
-          requestBody: queued.requestBody,
-        }),
-      ]),
-    );
-  });
+      expect(events()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'submit_persisted',
+            actionId: queued.id,
+            apiPath: queued.apiPath,
+            requestBody: queued.requestBody,
+          }),
+        ]),
+      );
+    },
+  );
 
   test('records each offline payload with its api path and full request body', async () => {
     const { diagnoseOfflinePayloadsHeld } = await loadDelivery();
@@ -219,7 +222,9 @@ describe('submit diagnostics replay content', () => {
       flushPersistedConsoleActions,
       persistConsoleAction,
     } = await loadDelivery();
-    const queued = action('gate-stopped-1', '/api/comment', { comment: 'held' });
+    const queued = action('gate-stopped-1', '/api/comment', {
+      comment: 'held',
+    });
     persistConsoleAction(queued, 'queued_action');
     await awaitPersistedConsoleAction(queued.id);
     global.fetch = jest.fn(async () => {

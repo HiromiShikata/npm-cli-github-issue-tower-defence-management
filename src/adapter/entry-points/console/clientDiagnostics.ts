@@ -36,12 +36,7 @@ export type ClientDiagnosticEvent = {
 } & Record<string, unknown>;
 
 type FieldKind =
-  | 'string'
-  | 'count'
-  | 'source'
-  | 'stringList'
-  | 'boolean'
-  | 'object';
+  'string' | 'count' | 'source' | 'stringList' | 'boolean' | 'object';
 const FIELD_SPECS: Record<
   ClientDiagnosticFieldName,
   { kind: FieldKind; maxLength: number; required?: boolean }

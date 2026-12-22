@@ -54,7 +54,11 @@ const baseEvent = {
 
 describe('client diagnostics requestBody server contract', () => {
   test('accepts and logs the full requestBody JSON', async () => {
-    const requestBody = { comment: 'hello', statusName: 'Done', refs: ['a', 'b'] };
+    const requestBody = {
+      comment: 'hello',
+      statusName: 'Done',
+      refs: ['a', 'b'],
+    };
     const lines: string[] = [];
     const result = response();
 
@@ -92,12 +96,19 @@ describe('client diagnostics requestBody server contract', () => {
   test('rejects an oversized request body without logging', async () => {
     const lines: string[] = [];
     const result = response();
-    const oversized = { events: [{ ...baseEvent, requestBody: { content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_BODY_BYTES) } }] };
+    const oversized = {
+      events: [
+        {
+          ...baseEvent,
+          requestBody: {
+            content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_BODY_BYTES),
+          },
+        },
+      ],
+    };
 
-    await handleClientDiagnosticsPost(
-      request(oversized),
-      result,
-      (line) => lines.push(line),
+    await handleClientDiagnosticsPost(request(oversized), result, (line) =>
+      lines.push(line),
     );
 
     expect(result.statusCode).toBe(400);
@@ -107,7 +118,9 @@ describe('client diagnostics requestBody server contract', () => {
   test('accepts an event at the requestBody boundary under the total body limit', async () => {
     const lines: string[] = [];
     const result = response();
-    const requestBody = { content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES - 14) };
+    const requestBody = {
+      content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES - 14),
+    };
 
     await handleClientDiagnosticsPost(
       request({ events: [{ ...baseEvent, requestBody }] }),

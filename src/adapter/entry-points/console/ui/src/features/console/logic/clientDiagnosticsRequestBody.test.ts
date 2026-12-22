@@ -43,12 +43,16 @@ describe('diagnostic requestBody budget', () => {
   test.each([
     {
       name: 'at the limit',
-      body: { content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES - 14) },
+      body: {
+        content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES - 14),
+      },
       keepsBody: true,
     },
     {
       name: 'one byte above the limit',
-      body: { content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES - 13) },
+      body: {
+        content: 'x'.repeat(CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES - 13),
+      },
       keepsBody: false,
     },
   ])('records requestBody $name', ({ body, keepsBody }) => {
@@ -65,7 +69,9 @@ describe('diagnostic requestBody budget', () => {
       actionId: 'budget-1',
       apiPath: '/api/comment',
       at: expect.any(String),
-      ...(keepsBody ? { requestBody: body } : { reason: 'request_body_too_large' }),
+      ...(keepsBody
+        ? { requestBody: body }
+        : { reason: 'request_body_too_large' }),
     });
     if (!keepsBody) expect(event).not.toHaveProperty('requestBody');
   });
@@ -73,51 +79,64 @@ describe('diagnostic requestBody budget', () => {
   test.each([
     {
       name: 'under the storage limit',
-      events: () => [eventWithArraySize('under', CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT - 1)],
+      events: () => [
+        eventWithArraySize('under', CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT - 1),
+      ],
       expectedIds: ['under'],
     },
     {
       name: 'exactly at the storage limit',
-      events: () => [eventWithArraySize('exact', CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT)],
+      events: () => [
+        eventWithArraySize('exact', CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT),
+      ],
       expectedIds: ['exact'],
     },
     {
       name: 'over the storage limit',
       events: () => [
         eventWithArraySize('oldest', CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT / 2),
-        eventWithArraySize('newest', CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT / 2 + 100),
+        eventWithArraySize(
+          'newest',
+          CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT / 2 + 100,
+        ),
       ],
       expectedIds: ['newest'],
     },
     {
       name: 'one oversized event alone',
       events: () => [
-        eventWithArraySize('oversized', CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT + 1),
+        eventWithArraySize(
+          'oversized',
+          CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT + 1,
+        ),
       ],
       expectedIds: [],
     },
-  ])('keeps the newest events when the serialized buffer is $name', ({ events, expectedIds }) => {
-    const values = new Map<string, string>();
-    const storage: ClientDiagnosticsKeyValueStorage = {
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => values.set(key, value),
-    };
-    const recorder = createClientDiagnosticsRecorder({
-      storage,
-      send: () => new Promise<void>(() => undefined),
-      createId: () => 'generated-id',
-      onStorageError: () => undefined,
-      onSendError: () => undefined,
-    });
+  ])(
+    'keeps the newest events when the serialized buffer is $name',
+    ({ events, expectedIds }) => {
+      const values = new Map<string, string>();
+      const storage: ClientDiagnosticsKeyValueStorage = {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value),
+      };
+      const recorder = createClientDiagnosticsRecorder({
+        storage,
+        send: () => new Promise<void>(() => undefined),
+        createId: () => 'generated-id',
+        onStorageError: () => undefined,
+        onSendError: () => undefined,
+      });
 
-    for (const diagnosticEvent of events()) recorder.record(diagnosticEvent);
+      for (const diagnosticEvent of events()) recorder.record(diagnosticEvent);
 
-    const stored = JSON.parse(
-      values.get(CLIENT_DIAGNOSTICS_STORAGE_KEY) ?? '[]',
-    ) as ClientDiagnosticEvent[];
-    expect(stored.map(({ id }) => id)).toEqual(expectedIds);
-    expect(stored.at(-1)?.id).toBe(expectedIds.at(-1));
-  });
+      const stored = JSON.parse(
+        values.get(CLIENT_DIAGNOSTICS_STORAGE_KEY) ?? '[]',
+      ) as ClientDiagnosticEvent[];
+      expect(stored.map(({ id }) => id)).toEqual(expectedIds);
+      expect(stored.at(-1)?.id).toBe(expectedIds.at(-1));
+    },
+  );
 
   test('reports a save error when storage rejects persistence', () => {
     const cause = new Error('storage full');
@@ -132,7 +151,8 @@ describe('diagnostic requestBody budget', () => {
       storage,
       send: () => new Promise<void>(() => undefined),
       createId: () => 'generated-id',
-      onStorageError: (operation, error) => storageErrors.push([operation, error]),
+      onStorageError: (operation, error) =>
+        storageErrors.push([operation, error]),
       onSendError: () => undefined,
     });
 

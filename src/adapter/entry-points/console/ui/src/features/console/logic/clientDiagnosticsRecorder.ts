@@ -41,7 +41,8 @@ const fitBufferToStorageLimit = (
   let retainedBytes = 2;
   let firstRetainedIndex = events.length;
   for (let index = events.length - 1; index >= 0; index -= 1) {
-    retainedBytes += eventByteSizes[index] + (index < events.length - 1 ? 1 : 0);
+    retainedBytes +=
+      eventByteSizes[index] + (index < events.length - 1 ? 1 : 0);
     if (retainedBytes > CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT) break;
     firstRetainedIndex = index;
   }
