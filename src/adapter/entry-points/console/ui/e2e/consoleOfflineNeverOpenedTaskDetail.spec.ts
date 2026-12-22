@@ -99,8 +99,7 @@ test('stores and opens every never-opened actionable task detail offline', async
     await page.route('**/api/comments*', async (route) => {
       if (
         documentReady &&
-        commentRequestsCompleted >=
-        OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
+        commentRequestsCompleted >= OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
       ) {
         await holdRequest();
       }

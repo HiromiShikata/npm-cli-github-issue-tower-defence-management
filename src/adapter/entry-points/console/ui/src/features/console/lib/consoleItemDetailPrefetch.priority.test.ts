@@ -71,7 +71,9 @@ const runPrefetch = async (
   await prefetcher.enqueue(itemDetailTargetsFromListPayload({ items }));
   await tick();
   if (laterItems.length > 0) {
-    await prefetcher.enqueue(itemDetailTargetsFromListPayload({ items: laterItems }));
+    await prefetcher.enqueue(
+      itemDetailTargetsFromListPayload({ items: laterItems }),
+    );
   }
   releaseFirstBody();
   await flushAll();
@@ -97,7 +99,9 @@ describe('priority-aware item detail prefetch', () => {
   ])('$name', async ({ items, expectedNumbers }) => {
     const bodyCalls = await runPrefetch(items);
     expect(bodyCalls).toEqual(
-      expectedNumbers.map((number) => `https://example.invalid/issues/${number}`),
+      expectedNumbers.map(
+        (number) => `https://example.invalid/issues/${number}`,
+      ),
     );
   });
 

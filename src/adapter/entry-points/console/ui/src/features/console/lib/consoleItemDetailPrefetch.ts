@@ -409,9 +409,7 @@ export const createItemDetailPrefetcher = (options: {
         gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
       const target =
-        stage === 'essentials'
-          ? takeEssentialTarget()
-          : queues[stage].shift();
+        stage === 'essentials' ? takeEssentialTarget() : queues[stage].shift();
       if (target === undefined) {
         release();
         return;

@@ -75,23 +75,26 @@ describe('item detail prefetch retries', () => {
       failure: new ConsoleRateLimitedError('rate limited', 429),
     },
     { name: 'generic Error', failure: new Error('unexpected failure') },
-  ])('$name succeeds on the second attempt and stores its signature', async ({ failure }) => {
-    const { store, signatures } = createSignatureStore();
-    const { client, bodyAttempts } = createClient(failure, 1);
-    const prefetcher = createItemDetailPrefetcher({
-      client,
-      signatureStore: store,
-      hasLocalCopy: async () => false,
-      concurrency: 1,
-      onNetworkFailure: jest.fn(),
-    });
+  ])(
+    '$name succeeds on the second attempt and stores its signature',
+    async ({ failure }) => {
+      const { store, signatures } = createSignatureStore();
+      const { client, bodyAttempts } = createClient(failure, 1);
+      const prefetcher = createItemDetailPrefetcher({
+        client,
+        signatureStore: store,
+        hasLocalCopy: async () => false,
+        concurrency: 1,
+        onNetworkFailure: jest.fn(),
+      });
 
-    await prefetcher.enqueue([target]);
-    await flushAll();
+      await prefetcher.enqueue([target]);
+      await flushAll();
 
-    expect(bodyAttempts()).toBe(2);
-    expect(signatures()[target.url]).toBe(target.signature);
-  });
+      expect(bodyAttempts()).toBe(2);
+      expect(signatures()[target.url]).toBe(target.signature);
+    },
+  );
 
   it('drops an item after three failed attempts without a fourth attempt', async () => {
     const { store, signatures } = createSignatureStore();
