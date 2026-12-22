@@ -34,6 +34,7 @@ import {
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   candidateSearchTermsOf,
+  platformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
 import {
@@ -455,6 +456,15 @@ export class ProcessInboundMessagesUseCase {
             trackerKey,
             { includeTitle: true },
           );
+    const identifierMatches: CandidateTask[][] = [];
+    for (const identifier of platformIdentifierTermsOf(message))
+      identifierMatches.push(
+        await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          project.taskRepository,
+          identifier,
+          { includeComments: true },
+        ),
+      );
     const senderAddressMatches =
       terms.senderAddress === null
         ? []
@@ -488,8 +498,17 @@ export class ProcessInboundMessagesUseCase {
     };
     const candidates = mergeCandidateTasks(threadMatched, sentRecordTasks);
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
+    const identifierSearchGroups: CandidateTask[][] = [];
+    for (const identifierGroup of identifierMatches)
+      identifierSearchGroups.push(
+        eligibleCandidatesOf(
+          trackerKey,
+          await conversationScopedCandidatesOf(identifierGroup),
+        ),
+      );
     const searchGroups: readonly (readonly CandidateTask[])[] = [
       eligibleCandidatesOf(trackerKey, trackerKeyMatches),
+      ...identifierSearchGroups,
       eligibleCandidatesOf(
         trackerKey,
         await conversationScopedCandidatesOf(senderAddressMatches),

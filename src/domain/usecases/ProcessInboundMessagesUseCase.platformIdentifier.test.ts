@@ -5,10 +5,7 @@ import type {
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
-import type {
-  InboundTriageRepository,
-  InboundTriageRunResult,
-} from './adapter-interfaces/InboundTriageRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -46,21 +43,24 @@ const unrelatedTask: CandidateTask = {
 const runWith = async (
   search: jest.Mock,
   triageJudgementTask: CandidateTask,
+  inbound: InboundMessage = notice,
 ) => {
   const comment = jest.fn(async () => undefined);
-  const triage = jest.fn(async (_request: { model: string; prompt: string }) => ({
-    rawText: JSON.stringify({
-      judgements: [
-        {
-          messageId: notice.messageId,
-          category: 'record',
-          candidateIssueUrl: triageJudgementTask.issueUrl,
-        },
-      ],
+  const triage = jest.fn(
+    async (_request: { model: string; prompt: string }) => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: inbound.messageId,
+            category: 'record',
+            candidateIssueUrl: triageJudgementTask.issueUrl,
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
     }),
-    inputTokens: 1,
-    outputTokens: 1,
-  }));
+  );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
@@ -69,11 +69,7 @@ const runWith = async (
     commentOnTask: comment,
     createTask: jest.fn(async () => unrelatedTask),
   };
-  const triageRepository: InboundTriageRepository = {
-    runTriage: triage as unknown as (
-      request: { model: string; prompt: string },
-    ) => Promise<InboundTriageRunResult>,
-  };
+  const triageRepository: InboundTriageRepository = { runTriage: triage };
   const processedStateRepository: InboundProcessedStateRepository = {
     isProcessed: async () => false,
     markProcessed: jest.fn(async () => undefined),
@@ -87,7 +83,7 @@ const runWith = async (
     project,
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
-    messages: [notice],
+    messages: [inbound],
     reserveNewTask: () => true,
   });
   return { comment, triage };
@@ -118,8 +114,21 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
   });
 
   it('does not search for an identifier when the notice carries none', async () => {
-    const search = jest.fn(async (_repository: string, _term: string) => [] as CandidateTask[]);
-    await runWith(search, unrelatedTask);
-    expect(search.mock.calls.map((call) => call[1])).not.toContain('12345678');
+    const search = jest.fn(
+      async (
+        _repository: string,
+        _term: string,
+        _options?: unknown,
+      ): Promise<CandidateTask[]> => [],
+    );
+    await runWith(search, unrelatedTask, {
+      ...notice,
+      body: 'Plain notice text without any identifier',
+    });
+    expect(search).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      expect.any(String),
+      { includeComments: true },
+    );
   });
 });

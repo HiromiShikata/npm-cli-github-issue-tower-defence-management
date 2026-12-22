@@ -136,7 +136,9 @@ describe('platformIdentifierTermsOf', () => {
     },
     {
       name: 'takes the numeric last segment of a platform URL',
-      overrides: { body: 'See https://platform.example/talk_rooms/23456789?tab=1' },
+      overrides: {
+        body: 'See https://platform.example/talk_rooms/23456789?tab=1',
+      },
       expected: ['23456789'],
     },
     {

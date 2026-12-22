@@ -3,6 +3,7 @@ import type { SentMessage } from '../../services/inboundMessage/inboundSentMessa
 
 export type InboundTaskSearchOptions = {
   includeTitle?: boolean;
+  includeComments?: boolean;
 };
 
 export interface InboundTaskRepository {
