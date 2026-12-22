@@ -473,6 +473,8 @@ export const useConsoleTabData = (
       revision: number,
     ): void => {
       if (publishedRevisions.current.get(activeProjectCode) === revision) {
+        setSettledTabs(emptySettledTabs(true));
+        setIsLoading(false);
         return;
       }
       publishedRevisions.current.set(activeProjectCode, revision);

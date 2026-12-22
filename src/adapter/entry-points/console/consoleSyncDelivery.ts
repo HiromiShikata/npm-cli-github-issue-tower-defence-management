@@ -858,49 +858,74 @@ export const createConsoleSyncService = (
   let pendingPersist: PersistedState | null = null;
   let persistInFlight = false;
   let persistSequence = 0;
-  const persist = (): void => {
+  const persistedProjectStates = new Map(
+    Object.entries(persisted?.projects ?? {}),
+  );
+  const persistedProjectJson = new Map(
+    [...persistedProjectStates].map(([key, project]) => [
+      key,
+      JSON.stringify(project),
+    ]),
+  );
+  const dirtyProjectKeys = new Set<string>();
+  const persist = (changedProjectKey?: string): void => {
     if (statePath === null) return;
     if (stateDirectory === null) return;
-    const serialized: PersistedState = {
+    if (changedProjectKey !== undefined)
+      dirtyProjectKeys.add(changedProjectKey);
+    for (const projectKey of dirtyProjectKeys) {
+      const project = projects.get(projectKey);
+      if (project === undefined) continue;
+      if (project.lists === null && project.details === null) {
+        persistedProjectStates.delete(projectKey);
+        persistedProjectJson.delete(projectKey);
+        continue;
+      }
+      const serializedProject = {
+        ...(project.lists === null
+          ? {}
+          : { lists: serializeListState(project.lists) }),
+        ...(project.details === null
+          ? {}
+          : { details: serializeDetailState(project.details) }),
+      };
+      persistedProjectStates.set(projectKey, serializedProject);
+      persistedProjectJson.set(projectKey, JSON.stringify(serializedProject));
+    }
+    dirtyProjectKeys.clear();
+    const serializedProjects = [...persistedProjectStates]
+      .map(([projectKey]) => {
+        const projectJson = persistedProjectJson.get(projectKey);
+        if (projectJson === undefined) {
+          throw new Error(
+            `Missing serialized console sync project ${projectKey}`,
+          );
+        }
+        return `${JSON.stringify(projectKey)}:${projectJson}`;
+      })
+      .join(',');
+    const serialized = `{"revision":${lastRevision},"projects":{${serializedProjects}}}`;
+    const nextPersist: PersistedState = {
       revision: lastRevision,
-      projects: Object.fromEntries(
-        [...projects].flatMap(([key, project]) =>
-          project.lists === null && project.details === null
-            ? []
-            : [
-                [
-                  key,
-                  {
-                    ...(project.lists === null
-                      ? {}
-                      : { lists: serializeListState(project.lists) }),
-                    ...(project.details === null
-                      ? {}
-                      : { details: serializeDetailState(project.details) }),
-                  },
-                ],
-              ],
-        ),
-      ),
+      projects: Object.fromEntries(persistedProjectStates),
     };
-    pendingPersist = serialized;
-    pendingPersistedStates.set(statePath, serialized);
+    pendingPersist = nextPersist;
+    pendingPersistedStates.set(statePath, nextPersist);
     if (persistInFlight) return;
-    const nextPersist = pendingPersist;
+    const persistToWrite = nextPersist;
+    const serializedToWrite = serialized;
     pendingPersist = null;
     persistInFlight = true;
     const temporaryPath = `${statePath}.${process.pid}.${++persistSequence}.tmp`;
     void fs.promises
       .mkdir(stateDirectory, { recursive: true })
-      .then(() =>
-        fs.promises.writeFile(temporaryPath, JSON.stringify(nextPersist)),
-      )
+      .then(() => fs.promises.writeFile(temporaryPath, serializedToWrite))
       .then(() => fs.promises.rename(temporaryPath, statePath))
       .catch((error: unknown) => {
         console.error('Failed to persist console sync state', error);
       })
       .finally(() => {
-        if (pendingPersistedStates.get(statePath) === nextPersist) {
+        if (pendingPersistedStates.get(statePath) === persistToWrite) {
           pendingPersistedStates.delete(statePath);
         }
         persistInFlight = false;
@@ -952,7 +977,7 @@ export const createConsoleSyncService = (
         tabs,
         history: [],
       };
-      persist();
+      persist(`${dataDirectory}\u0000${pjcode}`);
       return state.lists;
     }
     const diff = diffListTabs(state.lists.tabs, tabs);
@@ -975,7 +1000,7 @@ export const createConsoleSyncService = (
       tabs,
       history: trimmed ? history.slice(-CHANGE_HISTORY_LIMIT) : history,
     };
-    persist();
+    persist(`${dataDirectory}\u0000${pjcode}`);
     return state.lists;
   };
 
@@ -1042,7 +1067,7 @@ export const createConsoleSyncService = (
       );
       if (refreshed !== state.details) {
         state.details = refreshed;
-        persist();
+        persist(`${dataDirectory}\u0000${pjcode}`);
       }
       const details = state.details;
       if (state.detailStateNeedsReset && since !== null) {

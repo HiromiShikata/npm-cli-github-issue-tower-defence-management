@@ -18,6 +18,9 @@ jest.mock('fs', () => {
 
 type SyncResponse = { revision: number };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 const writeJson = (
   dataDirectory: string,
   relativePath: string,
@@ -228,6 +231,34 @@ describe('console sync delivery asynchronous persistence', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(writeFileSpy).not.toHaveBeenCalled();
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  });
+
+  it('does not re-serialize an unchanged project during a later project change', async () => {
+    const { dataDirectory, stateDirectory } = createTestDirectories();
+    createDetails(dataDirectory, 'project-a');
+    createDetails(dataDirectory, 'project-b');
+    const service = createConsoleSyncService(100, stateDirectory);
+    service.readDetails(dataDirectory, 'project-a', null, 0, 100);
+    service.readDetails(dataDirectory, 'project-b', null, 0, 100);
+    await waitForPersistedState(path.join(stateDirectory, 'state.json'));
+
+    const stringifySpy = jest.spyOn(JSON, 'stringify');
+    writeJson(dataDirectory, 'project-a/prs/detail/item.json', {
+      projectItemId: 'item',
+      body: 'after',
+    });
+    service.readDetails(dataDirectory, 'project-a', null, 0, 100);
+
+    expect(
+      stringifySpy.mock.calls.some(([value]) => {
+        if (!isRecord(value) || !isRecord(value.projects)) {
+          return false;
+        }
+        return 'project-b' in value.projects;
+      }),
+    ).toBe(false);
+    stringifySpy.mockRestore();
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 });
