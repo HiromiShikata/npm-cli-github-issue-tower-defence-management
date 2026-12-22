@@ -6,6 +6,7 @@ export type InboundOutcome =
   | 'calendarInvitationConflictTaskCreated'
   | 'calendarInvitationCheckUnavailable'
   | 'calendarReplyNoAction'
+  | 'calendarReplyLayoutUnverified'
   | 'calendarReplyCommentRecorded'
   | 'calendarReplyCommentUnrecorded'
   | 'recordedWithoutDestination'

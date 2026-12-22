@@ -79,6 +79,7 @@ export type InboundOutcomeBody =
   | { outcome: 'calendarInvitationConflictRecorded'; issueUrl: string }
   | { outcome: 'calendarInvitationConflictTaskCreated' }
   | { outcome: 'calendarReplyNoAction' }
+  | { outcome: 'calendarReplyLayoutUnverified' }
   | { outcome: 'calendarReplyCommentRecorded'; issueUrl: string }
   | { outcome: 'calendarReplyCommentUnrecorded'; responderComment: string }
   | { outcome: 'recordedWithoutDestination' }
@@ -380,12 +381,16 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       const isCalendarNotification =
-        isCalendarNotificationInboundMessage(message) &&
-        !(
-          isCalendarReplySubject(message.subject) &&
-          englishReplyNeedsReview(message.body)
-        );
+        isCalendarNotificationInboundMessage(message);
       if (isCalendarNotification && isCalendarReplySubject(message.subject)) {
+        if (englishReplyNeedsReview(message.body)) {
+          await state.markProcessed([messageKey]);
+          outcomes.push({
+            messageKey,
+            outcome: 'calendarReplyLayoutUnverified',
+          });
+          continue;
+        }
         const responderComment = responderCommentOf(message.body);
         if (responderComment === null) {
           await state.markProcessed([messageKey]);
