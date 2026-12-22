@@ -198,7 +198,7 @@ export const useConsoleConnectivity = (options: {
       window.removeEventListener('online', checkOnOnline);
       window.removeEventListener('offline', onWindowOffline);
     };
-  }, [markOnline, reportNetworkFailure, reportOffline]);
+  }, [markOnline, reportNetworkFailure]);
 
   useEffect(() => {
     const checkOnResume = (): void => {
