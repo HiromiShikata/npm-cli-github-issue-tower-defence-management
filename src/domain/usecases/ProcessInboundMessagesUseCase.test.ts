@@ -2208,7 +2208,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('triages an unknown line after a blank line of a plain English acceptance', async () => {
+  it('marks a plain English acceptance with an unverified layout as processed', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
     });
@@ -2235,19 +2235,25 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.triage).toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-reply-blank-before-details',
-        outcome: 'unjudged',
-        reason: 'triage returned no judgement for this message',
+        outcome: 'calendarReplyLayoutUnverified',
       },
     ]);
+    expect(fakes.markProcessed).toHaveBeenCalledWith([
+      'gmail:calendar-reply-blank-before-details',
+    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect([...fakes.processed]).toEqual([]);
+    expect(fakes.search).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-blank-before-details',
+    ]);
   });
 
-  it('triages an English reply with unrecognised text after a blank line', async () => {
+  it('marks an English reply with unverified layout as processed', async () => {
     const fakes = fakesWith();
     const result = await run(fakes, [
       message('calendar-reply-blank-before-comment', {
@@ -2264,14 +2270,20 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.triage).toHaveBeenCalled();
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect([...fakes.processed]).toEqual([]);
+    expect(fakes.markProcessed).toHaveBeenCalledWith([
+      'gmail:calendar-reply-blank-before-comment',
+    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.search).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:calendar-reply-blank-before-comment',
+    ]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-reply-blank-before-comment',
-        outcome: 'unjudged',
-        reason: 'triage returned no judgement for this message',
+        outcome: 'calendarReplyLayoutUnverified',
       },
     ]);
   });
