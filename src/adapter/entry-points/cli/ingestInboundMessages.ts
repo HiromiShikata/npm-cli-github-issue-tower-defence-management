@@ -42,7 +42,9 @@ export const ingestExitCodeOf = (
             outcome.outcome === 'searchRateLimited',
         )
       ? 3
-      : 0;
+      : outcomes.some((outcome) => outcome.outcome === 'unjudged')
+        ? 1
+        : 0;
 
 export const ingestInboundMessages = async (
   options: IngestInboundMessagesOptions,
