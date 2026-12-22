@@ -253,6 +253,13 @@ describe('platformIdentifierTermsOf', () => {
       expected: ['11111111', '22222222', '33333333'],
     },
     {
+      name: 'keeps numeric terms when a labeled alphanumeric identifier is present',
+      overrides: {
+        body: '案件 S10001 取引番号 22222222 予約番号 33333333 https://platform.example/44444444',
+      },
+      expected: ['S10001', '22222222', '33333333', '44444444'],
+    },
+    {
       name: 'returns no terms when the notice has no identifier',
       overrides: { body: 'Plain notice text' },
       expected: [],

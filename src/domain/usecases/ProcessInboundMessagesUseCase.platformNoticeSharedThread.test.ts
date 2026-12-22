@@ -220,4 +220,62 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
       }),
     );
   });
+
+  it('does not pass a different-deal task from several thread matches to triage', async () => {
+    const differentDealTask = task(
+      '106',
+      'Open thread task for S20002',
+      noticeBody('S20002', 'B300002'),
+    );
+    const sameDealTask = task(
+      '107',
+      'Open thread task for S10001',
+      noticeBody('S10001', 'B300001'),
+    );
+    const unlabeledTask = task('108', 'Open thread task without a deal ID');
+
+    const { triage } = await runWith({
+      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      conversationTasks: [differentDealTask, sameDealTask, unlabeledTask],
+      triageCandidateIssueUrl: sameDealTask.issueUrl,
+    });
+
+    const prompt = triage.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).not.toContain(differentDealTask.issueUrl);
+    expect(prompt).toContain(sameDealTask.issueUrl);
+    expect(prompt).toContain(unlabeledTask.issueUrl);
+  });
+
+  it('does not pass a different-deal task from the early thread-match return to triage', async () => {
+    const differentDealTask = task(
+      '109',
+      'Open thread task for S20002',
+      noticeBody('S20002', 'B300002'),
+    );
+    const sameDealTask = task(
+      '110',
+      'Open thread task for S10001',
+      noticeBody('S10001', 'B300001'),
+    );
+    const unlabeledTask = task('111', 'Open thread task without a deal ID');
+    const otherTasks = Array.from({ length: 7 }, (_, index) =>
+      task(String(112 + index), `Open thread task ${index + 1}`),
+    );
+
+    const { triage } = await runWith({
+      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      conversationTasks: [
+        differentDealTask,
+        sameDealTask,
+        unlabeledTask,
+        ...otherTasks,
+      ],
+      triageCandidateIssueUrl: sameDealTask.issueUrl,
+    });
+
+    const prompt = triage.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).not.toContain(differentDealTask.issueUrl);
+    expect(prompt).toContain(sameDealTask.issueUrl);
+    expect(prompt).toContain(unlabeledTask.issueUrl);
+  });
 });
