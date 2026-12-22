@@ -78,16 +78,11 @@ export type ClientDiagnosticsRecorder = {
   buffered: () => ClientDiagnosticEvent[];
 };
 
+/** A rejection is permanent only when its numeric status is 400 or 413. */
 const isPermanentRejection = (cause: unknown): boolean => {
   if (cause === null || typeof cause !== 'object') return false;
   const status = (cause as { status?: unknown }).status;
-  return (
-    typeof status === 'number' &&
-    status >= 400 &&
-    status <= 499 &&
-    status !== 408 &&
-    status !== 429
-  );
+  return typeof status === 'number' && (status === 400 || status === 413);
 };
 
 const parseStoredEvents = (raw: string | null): ClientDiagnosticEvent[] => {
