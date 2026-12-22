@@ -1384,7 +1384,7 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
-  type EditNode = { createdAt: string; diff: string };
+  type EditNode = { createdAt: string; diff: string | null };
   type EditPage = {
     nodes: EditNode[];
     hasNextPage: boolean;
@@ -1558,6 +1558,44 @@ describe('GhCliInboundTaskRepository', () => {
       ],
       expectedIssueUrls: [],
     },
+    {
+      name: 'null diff nodes are ignored when the oldest recorded diff has the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'all null diff nodes use the current body',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: null,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
   ];
 
   it.each(snapshotCases)(
@@ -1590,6 +1628,70 @@ describe('GhCliInboundTaskRepository', () => {
       expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
     },
   );
+
+  it('uses the current body when userContentEdits is null', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idInBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return {
+          stdout: JSON.stringify({
+            data: { repository: { issue: { userContentEdits: null } } },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/110',
+        title: 'Body recorder',
+        body: idInBody,
+      },
+    ]);
+  });
+
+  it('rejects when the body edit GraphQL response has a null issue', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idInBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return {
+          stdout: JSON.stringify({
+            data: { repository: { issue: null } },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow(
+      'gh issue body edit lookup returned no userContentEdits page',
+    );
+  });
 
   it('rejects when the body edit history runs beyond ten pages of 100', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
