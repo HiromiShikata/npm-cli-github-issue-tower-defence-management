@@ -34,10 +34,7 @@ const waitForServiceWorkerControl = (page: Page) =>
     { timeout: 10_000 },
   );
 
-const readDetailCacheUrls = (
-  page: Page,
-  endpoint: string,
-): Promise<string[]> =>
+const readDetailCacheUrls = (page: Page, endpoint: string): Promise<string[]> =>
   page.evaluate(async (endpoint) => {
     const cache = await caches.open('console-api-v1');
     const keys = await cache.keys();
@@ -73,9 +70,9 @@ const openStoriesTasksForStory = async (
     has: page.getByRole('button', { name: storyName, exact: true }),
   });
   await storyRow.getByRole('button', { name: 'Show tasks' }).click();
-  await expect(storyRow.getByRole('button', { name: 'Hide tasks' })).toHaveCount(
-    1,
-  );
+  await expect(
+    storyRow.getByRole('button', { name: 'Hide tasks' }),
+  ).toHaveCount(1);
 };
 
 test('stores and opens every never-opened actionable task detail offline', async ({
@@ -89,26 +86,30 @@ test('stores and opens every never-opened actionable task detail offline', async
   const allowedItemUrls = new Set<string>();
   const holdRequest = (): Promise<never> => new Promise(() => undefined);
   try {
-    await page.context().route(
-      /\/api\/(?:itembody|comments|issuetitle|relatedprs|prfiles|prcommits|pullrequeststatus)(?:\?|$)/,
-      async (route) => {
-        const itemUrl = new URL(route.request().url()).searchParams.get('url');
-        if (itemUrl === null) {
-          await route.continue();
-          return;
-        }
-        if (
-          !allowedItemUrls.has(itemUrl) &&
-          allowedItemUrls.size >= OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
-        ) {
-          await holdRequest();
-          return;
-        }
-        allowedItemUrls.add(itemUrl);
-        const response = await route.fetch();
-        await route.fulfill({ response });
-      },
-    );
+    await page
+      .context()
+      .route(
+        /\/api\/(?:itembody|comments|issuetitle|relatedprs|prfiles|prcommits|pullrequeststatus)(?:\?|$)/,
+        async (route) => {
+          const itemUrl = new URL(route.request().url()).searchParams.get(
+            'url',
+          );
+          if (itemUrl === null) {
+            await route.continue();
+            return;
+          }
+          if (
+            !allowedItemUrls.has(itemUrl) &&
+            allowedItemUrls.size >= OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
+          ) {
+            await holdRequest();
+            return;
+          }
+          allowedItemUrls.add(itemUrl);
+          const response = await route.fetch();
+          await route.fulfill({ response });
+        },
+      );
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
     await expect
