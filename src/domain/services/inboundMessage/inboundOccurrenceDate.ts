@@ -35,9 +35,5 @@ export const isCandidateForInboundOccurrenceDate = (
 ): boolean => {
   const messageDate = occurrenceDateInSubjectOf(message.subject);
   const candidateDate = occurrenceDateInTitleOf(candidate.title);
-  return (
-    messageDate === null ||
-    candidateDate === null ||
-    messageDate === candidateDate
-  );
+  return messageDate === null || messageDate === candidateDate;
 };
