@@ -253,6 +253,20 @@ describe('platformIdentifierTermsOf', () => {
       expected: ['11111111', '22222222', '33333333'],
     },
     {
+      name: 'deduplicates a labeled number and its URL before limiting numeric terms',
+      overrides: {
+        body: '取引番号 11111111 https://platform.example/11111111 予約番号 22222222 https://platform.example/33333333',
+      },
+      expected: ['11111111', '22222222', '33333333'],
+    },
+    {
+      name: 'keeps an alphanumeric identifier outside the numeric term limit',
+      overrides: {
+        body: '案件 S10001 取引番号 11111111 https://platform.example/11111111 予約番号 22222222 https://platform.example/33333333',
+      },
+      expected: ['S10001', '11111111', '22222222', '33333333'],
+    },
+    {
       name: 'keeps numeric terms when a labeled alphanumeric identifier is present',
       overrides: {
         body: '案件 S10001 取引番号 22222222 予約番号 33333333 https://platform.example/44444444',
