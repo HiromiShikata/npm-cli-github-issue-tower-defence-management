@@ -1,3 +1,10 @@
+## [2.273.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.3...v2.273.4) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** fix intermittent consoleImageCacheRetention e2e failure on main ([#4218](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4218)) ([d6a39d0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d6a39d0502599556406bf4a2b514194f9e617681))
+* **console:** record submit content and resend failures in client diagnostics ([#4217](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4217)) ([37cf8f3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/37cf8f39e1035cf1987feedc1c96991ae566cfda))
+
 ## [2.273.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.2...v2.273.3) (2026-12-22)
 
 ### Bug Fixes
