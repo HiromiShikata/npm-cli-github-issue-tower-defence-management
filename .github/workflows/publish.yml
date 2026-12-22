@@ -1,13 +1,19 @@
 name: Publish
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - Test
+    types:
+      - completed
     branches:
       - main
 
 jobs:
   verify-test-workflow-conclusion:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 7
     permissions:
       actions: read
       contents: read
@@ -23,13 +29,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TEST_WORKFLOW_FILE: test.yml
-          VERIFIED_COMMIT_SHA: ${{ github.sha }}
+          VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
           REQUIRED_CONCLUSION: success
           POLL_INTERVAL_SECONDS: 15
-          POLL_TIMEOUT_SECONDS: 1800
+          POLL_TIMEOUT_SECONDS: 60
 
   publish:
     needs: verify-test-workflow-conclusion
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     concurrency:
@@ -85,7 +92,7 @@ jobs:
         run: ./scripts/defaultBranchTipVerify.sh
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          VERIFIED_COMMIT_SHA: ${{ github.sha }}
+          VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
 
       - run: npx semantic-release
         if: steps.default-branch-tip.outputs.releasable == 'true'
