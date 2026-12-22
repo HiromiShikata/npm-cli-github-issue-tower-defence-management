@@ -7,9 +7,20 @@ import { createConsoleSyncService } from './consoleSyncDelivery';
 type DetailResponse = {
   revision: number;
   mode: 'delta' | 'full' | 'reset';
-  details: Array<{ projectItemId: string }>;
+  details: Array<{
+    projectItemId: string;
+    revision: number;
+    detail: Record<string, unknown>;
+  }>;
   removedDetails: string[];
   nextOffset: number | null;
+};
+
+type ListsResponse = {
+  revision: number;
+  mode: 'delta' | 'full' | 'reset';
+  tabs: Record<string, unknown>;
+  removedTabs: string[];
 };
 
 const writeDetail = (
@@ -62,6 +73,32 @@ const readDetailsBody = (
   if (!isDetailResponse(result.body))
     throw new Error('unexpected detail response');
   return result.body;
+};
+
+const readListsBody = (
+  service: ReturnType<typeof createConsoleSyncService>,
+  dataDirectory: string,
+  projectCode: string,
+  since: number | null,
+): ListsResponse => {
+  const result = service.readLists(dataDirectory, projectCode, since);
+  if (result.kind !== 'ok') throw new Error(result.message);
+  return result.body as ListsResponse;
+};
+
+const writeList = (
+  dataDirectory: string,
+  projectCode: string,
+  title: string,
+): void => {
+  const filePath = path.join(dataDirectory, projectCode, 'prs', 'list.json');
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify({ items: [{ projectItemId: 'list-item', title }] }),
+  );
+  const future = new Date(Date.now() + 2_000);
+  fs.utimesSync(filePath, future, future);
 };
 
 describe('console detail sync delivery across restart', () => {
@@ -128,6 +165,117 @@ describe('console detail sync delivery across restart', () => {
     expect(
       delta.details.map(({ projectItemId }) => projectItemId),
     ).not.toContain('unchanged-item');
+  });
+
+  it('round-trips changed list and detail state through the persisted state file after restart', async () => {
+    writeList(dataDirectory, projectCode, 'before');
+    const stateDirectory = path.join(dataDirectory, 'state');
+    const firstService = createConsoleSyncService(100, stateDirectory);
+    readListsBody(firstService, dataDirectory, projectCode, null);
+    readDetailsBody(firstService, dataDirectory, projectCode, null);
+
+    writeList(dataDirectory, projectCode, 'after');
+    writeDetail(dataDirectory, projectCode, 'changed-item', 'after');
+    const changedLists = readListsBody(
+      firstService,
+      dataDirectory,
+      projectCode,
+      null,
+    );
+    const changedDetails = readDetailsBody(
+      firstService,
+      dataDirectory,
+      projectCode,
+      null,
+    );
+    const statePath = path.join(stateDirectory, 'state.json');
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      if (fs.existsSync(statePath)) {
+        try {
+          const persisted = JSON.parse(fs.readFileSync(statePath, 'utf8')) as {
+            revision?: unknown;
+          };
+          if (persisted.revision === changedDetails.revision) break;
+        } catch {
+          continue;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    const restartedService = createConsoleSyncService(1, stateDirectory);
+    const restartedLists = readListsBody(
+      restartedService,
+      dataDirectory,
+      projectCode,
+      null,
+    );
+    const restartedDetails = readDetailsBody(
+      restartedService,
+      dataDirectory,
+      projectCode,
+      null,
+    );
+
+    expect(restartedLists.tabs).toEqual(changedLists.tabs);
+    expect(
+      restartedDetails.details.map(({ projectItemId, detail }) => ({
+        projectItemId,
+        detail,
+      })),
+    ).toEqual(
+      changedDetails.details.map(({ projectItemId, detail }) => ({
+        projectItemId,
+        detail,
+      })),
+    );
+  });
+
+  it('keeps another project served data unchanged when one project detail changes', () => {
+    const otherProjectCode = 'other-project';
+    createDetails(dataDirectory, otherProjectCode);
+    const service = createConsoleSyncService(100);
+    const firstProject = readDetailsBody(
+      service,
+      dataDirectory,
+      projectCode,
+      null,
+    );
+    const otherProject = readDetailsBody(
+      service,
+      dataDirectory,
+      otherProjectCode,
+      null,
+    );
+
+    writeDetail(dataDirectory, projectCode, 'changed-item', 'project one');
+    const changedProject = readDetailsBody(
+      service,
+      dataDirectory,
+      projectCode,
+      firstProject.revision,
+    );
+    const unchangedOtherProject = readDetailsBody(
+      service,
+      dataDirectory,
+      otherProjectCode,
+      otherProject.revision,
+    );
+
+    expect(changedProject.details).toEqual([
+      {
+        projectItemId: 'changed-item',
+        revision: changedProject.revision,
+        detail: { projectItemId: 'changed-item', body: 'project one' },
+      },
+    ]);
+    expect(unchangedOtherProject).toEqual({
+      revision: otherProject.revision,
+      mode: 'delta',
+      details: [],
+      removedDetails: [],
+      nextOffset: null,
+    });
   });
 
   it('returns an empty delta after a restart without a source change', () => {
