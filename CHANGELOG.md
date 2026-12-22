@@ -1,3 +1,9 @@
+## [2.273.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.4...v2.273.5) (2026-12-22)
+
+### Bug Fixes
+
+* skip null-diff entries in inbound issue body edit history ([#4214](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4214)) ([c392526](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c39252628316a0e66758fb387884e72b329f80d5))
+
 ## [2.273.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.3...v2.273.4) (2026-12-22)
 
 ### Bug Fixes
