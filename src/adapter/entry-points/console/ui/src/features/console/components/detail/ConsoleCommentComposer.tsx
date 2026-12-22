@@ -567,7 +567,6 @@ export const ConsoleCommentComposer = ({
         file.name,
       );
     }
-    updateDraft(draftWithPlaceholders);
     setUploadStatus({
       kind: 'uploading',
       fileName: files.map((file) => file.name).join(', '),
@@ -582,6 +581,7 @@ export const ConsoleCommentComposer = ({
         : files.length === 1
           ? onUploadFile(files[0])
           : onUploadFile(files);
+      updateDraft(draftWithPlaceholders);
       const rawResult = await Promise.race([
         uploadPromise,
         new Promise<string>((_, reject) =>
