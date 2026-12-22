@@ -590,36 +590,6 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
-  it('does not return an agent-written prose comment match without inbound comment inclusion', async () => {
-    const runCommand = repositorySearchRunner(
-      [
-        {
-          html_url: 'https://github.com/example/tasks/issues/1',
-          title: 'Sample task',
-          state: 'open',
-          body: 'Task body without the phone number',
-        },
-      ],
-      {
-        '1': [
-          {
-            body: 'From: :robot: developer (model)\n\n- 相手の番号は 09000000001 です',
-            created_at: '2026-12-20T00:01:00Z',
-          },
-        ],
-      },
-    );
-
-    await expect(
-      new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
-        assigneeLogin,
-      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
-        includeComments: true,
-      }),
-    ).resolves.toEqual([]);
-  });
-
   it('does not return an inbound-written comment match without inbound comment inclusion', async () => {
     const runCommand = repositorySearchRunner(
       [
@@ -3429,48 +3399,6 @@ describe('GhCliInboundTaskRepository', () => {
         summary: 'No identifier in body',
       },
     ]);
-  });
-
-  it('ignores an identifier after a label that is a substring of an ordinary word in an agent comment', async () => {
-    const runCommand = jest.fn(async (_program: string, args: string[]) => {
-      if (args.includes('search/issues'))
-        return {
-          stdout: JSON.stringify({
-            total_count: 1,
-            items: [
-              {
-                html_url:
-                  'https://github.com/example-owner/example-repo/issues/9006',
-                title: 'Counterparty A',
-                body: 'No identifier in body',
-              },
-            ],
-          }),
-          stderr: '',
-          exitCode: 0,
-        };
-      if (args.some((arg) => arg.endsWith('/comments')))
-        return {
-          stdout: JSON.stringify([
-            {
-              body: 'From: :robot: agent\nPayment paid 1234567 received',
-              created_at: '2026-12-21T00:00:00Z',
-            },
-          ]),
-          stderr: '',
-          exitCode: 0,
-        };
-      return { stdout: '[]', stderr: '', exitCode: 0 };
-    });
-
-    await expect(
-      new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
-        assigneeLogin,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
-    ).resolves.toEqual([]);
   });
 
   it('matches a Japanese label preceded by a Japanese particle in a non-agent comment', async () => {

@@ -140,36 +140,6 @@ const hasConversationCommentRecord = (
   );
 };
 
-const hasLabeledIdentifierComment = (
-  text: string,
-  identifier: string,
-): boolean => {
-  const escapedIdentifier = escapeRegExp(identifier);
-  const labels =
-    '(?:Conversation id|トークルーム|取引|注文|案件|予約|申込|受付|会話|talk[\\s_-]*room|transaction|order|reservation|booking|ID|番号|#)';
-  if (/^\s*From: :robot:/.test(text)) {
-    const hasLabeledLine = new RegExp(
-      `^\\s*(?:[-*]\\s*)?(?<![A-Za-z0-9])${labels}(?:[\\s_-]*(?:ID|番号))?(?:[\\s_-]*No\\.?)?\\s*(?:[:：]|No\\.|(?=(?<!\\d)${escapedIdentifier}(?!\\d)))\\s*(?:(?<!\\d)${escapedIdentifier}(?!\\d)|https?://[^\\s/?#]+(?:\\/[^\\s?#/]*)*\\/${escapedIdentifier}(?=\\/|\\?|#|$))`,
-      'im',
-    );
-    const hasLabeledTableCell = new RegExp(
-      `^\\s*\\|\\s*${labels}(?:[\\s_-]*(?:ID|番号))?(?:[\\s_-]*No\\.?)?\\s*\\|\\s*\\x60?${escapedIdentifier}\\x60?\\s*\\|?\\s*$`,
-      'im',
-    );
-    return hasLabeledLine.test(text) || hasLabeledTableCell.test(text);
-  }
-  return new RegExp(escapedIdentifier, 'i').test(text);
-};
-
-const commentMentionsTerm = (
-  commentBody: string,
-  term: string,
-  includeInboundWrittenComments: boolean,
-): boolean =>
-  includeInboundWrittenComments
-    ? commentBody.toLowerCase().includes(term.toLowerCase())
-    : hasLabeledIdentifierComment(commentBody, term);
-
 const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
@@ -638,6 +608,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchInTitle: boolean,
     includeInboundWrittenComments = false,
   ): Promise<SearchItem[]> {
+    const normalizedTerms = terms.map((term) => term.toLowerCase());
     const filteredItems: SearchItem[] = [];
     for (const item of items) {
       if (terms.some((term) => itemMentionsTerm(item, term, searchInTitle))) {
@@ -650,12 +621,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           (comment) =>
             (includeInboundWrittenComments ||
               !isInboundTaskCommentBody(comment.body)) &&
-            terms.some((term) =>
-              commentMentionsTerm(
-                comment.body,
-                term,
-                includeInboundWrittenComments,
-              ),
+            normalizedTerms.some((normalizedTerm) =>
+              comment.body.toLowerCase().includes(normalizedTerm),
             ),
         )
       ) {
