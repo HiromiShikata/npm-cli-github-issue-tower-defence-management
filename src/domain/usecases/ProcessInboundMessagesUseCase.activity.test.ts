@@ -231,7 +231,7 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
       const fakes = fakesWith({
         triage: jest.fn(async () => ({
           rawText:
-            '{"judgements":[{"messageId":"m1","category":"ignore","candidateIssueUrl":null]}',
+            '{"judgements":[{"messageId":"m1","category":"ignore","candidateIssueUrl":null}]}',
           inputTokens: 1,
           outputTokens: 1,
         })),

@@ -114,12 +114,12 @@ describe('activityCandidatesOf', () => {
 
   it('shows at most six distinct hostnames with a matching hostname first', () => {
     const records = [
-      'a.example.com',
-      'b.example.com',
-      'c.example.com',
-      'd.example.com',
-      'e.example.com',
-      'f.example.com',
+      'a.other.example.net',
+      'b.other.example.net',
+      'c.other.example.net',
+      'd.other.example.net',
+      'e.other.example.net',
+      'f.other.example.net',
       'host.example.com',
     ].map((host, index) =>
       record(
@@ -131,11 +131,11 @@ describe('activityCandidatesOf', () => {
     const result = candidates(records)[0];
     expect(result.hostnames).toEqual([
       'host.example.com',
-      'a.example.com',
-      'b.example.com',
-      'c.example.com',
-      'd.example.com',
-      'e.example.com',
+      'a.other.example.net',
+      'b.other.example.net',
+      'c.other.example.net',
+      'd.other.example.net',
+      'e.other.example.net',
     ]);
     expect(result.hostnameTotal).toBe(7);
   });
