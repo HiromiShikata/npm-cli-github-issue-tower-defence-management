@@ -35,13 +35,15 @@ export const takeDiagnosticsBatch = (
 const fitBufferToStorageLimit = (
   events: ClientDiagnosticEvent[],
 ): ClientDiagnosticEvent[] => {
-  let firstRetainedIndex = 0;
-  while (
-    firstRetainedIndex < events.length &&
-    utf8ByteLength(JSON.stringify(events.slice(firstRetainedIndex))) >
-      CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT
-  ) {
-    firstRetainedIndex += 1;
+  const eventByteSizes = events.map((event) =>
+    utf8ByteLength(JSON.stringify(event)),
+  );
+  let retainedBytes = 2;
+  let firstRetainedIndex = events.length;
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    retainedBytes += eventByteSizes[index] + (index < events.length - 1 ? 1 : 0);
+    if (retainedBytes > CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT) break;
+    firstRetainedIndex = index;
   }
   return events.slice(firstRetainedIndex);
 };
