@@ -103,9 +103,9 @@ describe('ConsoleOfflineSubmitBar held actions while online', () => {
     expect(
       screen.getByRole('button', { name: 'Held · 2 queued ▾' }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(
-      ['Queued action one✕', 'Queued action two✕'],
-    );
+    expect(
+      screen.getAllByRole('listitem').map((row) => row.textContent),
+    ).toEqual(['Queued action one✕', 'Queued action two✕']);
     expect(
       screen.getByRole('button', { name: 'Discard Queued action one' }),
     ).toBeInTheDocument();
@@ -121,9 +121,7 @@ describe('ConsoleOfflineSubmitBar held actions while online', () => {
 
   it('shows the held count for one online queued action', () => {
     render(
-      <ConsoleOfflineSubmitBar
-        {...baseProps({ queued: [queuedItems[0]] })}
-      />,
+      <ConsoleOfflineSubmitBar {...baseProps({ queued: [queuedItems[0]] })} />,
     );
 
     expect(
