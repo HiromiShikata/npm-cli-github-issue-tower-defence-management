@@ -6,7 +6,6 @@ import {
 } from './inboundActivityHostname';
 
 export const ACTIVITY_WINDOW_BEFORE_MINUTES = 30;
-export const ACTIVITY_WINDOW_AFTER_MINUTES = 1;
 export const ACTIVITY_HOSTNAMES_SHOWN_MAX = 6;
 export type InboundActivityCandidate = {
   issueUrl: string;
@@ -25,7 +24,7 @@ export const activityCandidatesOf = (input: {
 }): InboundActivityCandidate[] => {
   const received = Date.parse(input.receivedAtIso);
   const since = received - ACTIVITY_WINDOW_BEFORE_MINUTES * 60000;
-  const until = received + ACTIVITY_WINDOW_AFTER_MINUTES * 60000;
+  const until = received;
   const senderDomain = senderRegistrableDomainOf(input.senderAddress);
   const ownDomains = new Set(
     input.ownDomains.map((domain) => registrableDomainOf(domain)),

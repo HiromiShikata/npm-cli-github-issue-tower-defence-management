@@ -248,7 +248,7 @@ export class ProcessInboundMessagesUseCase {
           sinceIso: new Date(
             Math.min(...receivedAt) - 30 * 60000,
           ).toISOString(),
-          untilIso: new Date(Math.max(...receivedAt) + 60000).toISOString(),
+          untilIso: new Date(Math.max(...receivedAt)).toISOString(),
         });
       for (const problem of readResult.problems)
         this.dependencies.errorSink?.(new Error(problem));
