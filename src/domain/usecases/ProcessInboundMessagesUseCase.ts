@@ -743,6 +743,7 @@ export class ProcessInboundMessagesUseCase {
             model: input.triageModel,
             prompt: buildInboundTriagePrompt({
               criteriaText: input.criteriaText,
+              items: unjudgedItems,
               strict: true,
             }),
           });
