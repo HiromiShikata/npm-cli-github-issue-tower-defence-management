@@ -27,7 +27,7 @@ jobs:
           VERIFIED_COMMIT_SHA: ${{ github.sha }}
           REQUIRED_CONCLUSION: success
           POLL_INTERVAL_SECONDS: 15
-          POLL_TIMEOUT_SECONDS: 360
+          POLL_TIMEOUT_SECONDS: 390
 
   publish:
     needs: verify-test-workflow-conclusion

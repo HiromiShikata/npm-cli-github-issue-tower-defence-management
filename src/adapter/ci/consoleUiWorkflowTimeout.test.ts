@@ -63,3 +63,31 @@ describe('console-ui workflow timeout', () => {
     expect(playwrightInstallStep).toBeDefined();
   });
 });
+
+describe('workflow job timeouts', () => {
+  const workflowFileNames = fs
+    .readdirSync(workflowDirectory)
+    .filter((fileName) => fileName.endsWith('.yml'));
+
+  it.each(workflowFileNames)(
+    'declares a job-level timeout-minutes of 1 to 7 on every job of %s',
+    (fileName) => {
+      const jobs = readWorkflow(fileName).jobs;
+      if (!isRecord(jobs)) {
+        throw new Error(`${fileName} does not declare a jobs mapping`);
+      }
+      for (const [jobId, job] of Object.entries(jobs)) {
+        if (!isRecord(job)) {
+          throw new Error(`${fileName} job ${jobId} is not a mapping`);
+        }
+        const timeoutMinutes = job['timeout-minutes'];
+        expect({ jobId, timeoutMinutes: typeof timeoutMinutes }).toEqual({
+          jobId,
+          timeoutMinutes: 'number',
+        });
+        expect(Number(timeoutMinutes)).toBeGreaterThanOrEqual(1);
+        expect(Number(timeoutMinutes)).toBeLessThanOrEqual(7);
+      }
+    },
+  );
+});
