@@ -2851,7 +2851,7 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
-  it('counts a thread id sentence in an agent report comment', async () => {
+  it('does not count a thread id sentence in an agent report comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
@@ -2879,7 +2879,7 @@ describe('GhCliInboundTaskRepository', () => {
         },
         '1234567',
       ),
-    ).resolves.toBe(true);
+    ).resolves.toBe(false);
   });
 
   it.each([
