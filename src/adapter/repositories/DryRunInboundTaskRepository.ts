@@ -50,11 +50,11 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   searchOpenTasksMentioningSentMessages(
     taskRepository: string,
     sentMessages: SentMessage[],
-    conversationId?: string,
+    options?: { rootConversationId?: string; conversationId?: string },
   ): Promise<CandidateTask[]> {
     if (this.reader.searchOpenTasksMentioningSentMessages === undefined)
       return Promise.resolve([]);
-    if (conversationId === undefined)
+    if (options === undefined)
       return this.reader.searchOpenTasksMentioningSentMessages(
         taskRepository,
         sentMessages,
@@ -62,7 +62,7 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     return this.reader.searchOpenTasksMentioningSentMessages(
       taskRepository,
       sentMessages,
-      conversationId,
+      options,
     );
   }
   taskRecordsConversation(

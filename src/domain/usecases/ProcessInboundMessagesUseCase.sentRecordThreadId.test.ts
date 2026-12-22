@@ -106,7 +106,7 @@ it('passes the Gmail conversation id to sent-record search and comments every re
       { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
       { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
     ],
-    inboundReply.conversationId,
+    { conversationId: inboundReply.conversationId },
   );
   expect(commentOnTask).toHaveBeenCalledWith(
     sentRecordTasks[0].issueUrl,

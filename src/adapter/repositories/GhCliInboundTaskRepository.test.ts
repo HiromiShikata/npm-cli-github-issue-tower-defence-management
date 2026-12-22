@@ -1280,11 +1280,9 @@ describe('GhCliInboundTaskRepository', () => {
       new GhCliInboundTaskRepository(
         { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
-      ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
-        sentMessages,
-        threadId,
-      ),
+      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages, {
+        conversationId: threadId,
+      }),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,

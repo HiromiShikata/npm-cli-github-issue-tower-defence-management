@@ -975,7 +975,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
       project.taskRepository,
       sentIds,
-      'thread-m1',
+      { conversationId: 'thread-m1' },
     );
     expect(
       fakes.comment.mock.calls.map((call: unknown[]) => String(call[0])),
@@ -1370,7 +1370,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
       project.taskRepository,
       [{ sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' }],
-      conversationId,
+      { conversationId },
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
@@ -1453,7 +1453,7 @@ describe('ProcessInboundMessagesUseCase', () => {
           sentAtIso: '2026-12-20T00:00:00Z',
         },
       ],
-      'a1b2c3d4e5f60010',
+      { conversationId: 'a1b2c3d4e5f60010' },
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       recorderA.issueUrl,
@@ -1641,7 +1641,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(sentMessageSearch).toHaveBeenCalledWith(
       project.taskRepository,
       [{ sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' }],
-      'thread-m1',
+      { conversationId: 'thread-m1' },
     );
   });
 

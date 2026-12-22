@@ -360,7 +360,7 @@ describe('serveInboundMessageIngest', () => {
           sentAtIso: '2026-12-18T15:46:46Z',
         },
       ],
-      't1',
+      { conversationId: 't1' },
     );
   });
 
