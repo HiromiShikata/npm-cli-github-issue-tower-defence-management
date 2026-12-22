@@ -604,19 +604,11 @@ export class ProcessInboundMessagesUseCase {
       if (message.channel !== 'chat') return tasks;
       if (conversationKey === null) return [];
       const taskRepository = this.dependencies.taskRepository;
-      if (
-        message.channel === 'chat' &&
-        taskRepository.taskRecordsConversation === undefined
-      )
-        return [];
+      if (taskRepository.taskRecordsConversation === undefined) return [];
       const matchingTasks: CandidateTask[] = [];
-      for (const task of tasks) {
-        if (
-          taskRepository.taskRecordsConversation !== undefined &&
-          (await taskRepository.taskRecordsConversation(task, conversationKey))
-        )
+      for (const task of tasks)
+        if (await taskRepository.taskRecordsConversation(task, conversationKey))
           matchingTasks.push(task);
-      }
       return matchingTasks;
     };
     const recordingConversationTasks =

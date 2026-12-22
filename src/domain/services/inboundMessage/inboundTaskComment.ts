@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 
 const INBOUND_TASK_BODY_MAX_CHARACTERS = 65536;
+const INBOUND_TASK_BODY_MAX_BYTES = 120000;
 
 export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
   'Sender',
@@ -20,31 +21,52 @@ const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[2]}: ${message.channel}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[3]}: ${message.conversationId}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[4]}: ${message.subject}`,
-    '',
   ].join('\n');
 
-const inboundTaskBodyWithinLimitOf = (header: string, body: string): string => {
-  const untruncated = `${header}\n${body}`;
-  if (untruncated.length <= INBOUND_TASK_BODY_MAX_CHARACTERS)
+const inboundTaskBodyWithinLimitOf = (prefix: string, body: string): string => {
+  const prefixCharacterCount = prefix.length;
+  const prefixByteCount = new TextEncoder().encode(prefix).length;
+  const untruncated = `${prefix}${body}`;
+  if (
+    untruncated.length <= INBOUND_TASK_BODY_MAX_CHARACTERS &&
+    new TextEncoder().encode(untruncated).length <= INBOUND_TASK_BODY_MAX_BYTES
+  )
     return untruncated;
   const markerOf = (omittedCharacters: number): string =>
     `[truncated: ${omittedCharacters} characters omitted]`;
-  const keptCharacters = Math.max(
-    0,
-    INBOUND_TASK_BODY_MAX_CHARACTERS -
-      header.length -
-      2 -
-      markerOf(body.length).length,
-  );
-  const omittedCharacters = body.length - keptCharacters;
-  return `${header}\n${body.slice(0, keptCharacters)}\n${markerOf(
-    omittedCharacters,
-  )}`;
+  const keptBodyCharacters: string[] = [];
+  let keptBodyCharacterCount = 0;
+  let keptBodyByteCount = 0;
+  for (const character of body) {
+    const characterByteCount = new TextEncoder().encode(character).length;
+    const candidateBodyCharacterCount =
+      keptBodyCharacterCount + character.length;
+    const marker = markerOf(body.length - candidateBodyCharacterCount);
+    const candidateResultCharacterCount =
+      prefixCharacterCount + candidateBodyCharacterCount + 1 + marker.length;
+    const candidateByteCount =
+      prefixByteCount +
+      keptBodyByteCount +
+      characterByteCount +
+      1 +
+      new TextEncoder().encode(marker).length;
+    if (
+      candidateResultCharacterCount <= INBOUND_TASK_BODY_MAX_CHARACTERS &&
+      candidateByteCount <= INBOUND_TASK_BODY_MAX_BYTES
+    ) {
+      keptBodyCharacters.push(character);
+      keptBodyCharacterCount = candidateBodyCharacterCount;
+      keptBodyByteCount += characterByteCount;
+    } else break;
+  }
+  const keptBody = keptBodyCharacters.join('');
+  const marker = markerOf(body.length - keptBodyCharacterCount);
+  return `${prefix}${keptBody}\n${marker}`;
 };
 
 export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
   inboundTaskBodyWithinLimitOf(
-    inboundTaskCommentHeaderOf(message),
+    `${inboundTaskCommentHeaderOf(message)}\n\n`,
     message.body,
   );
 
@@ -69,8 +91,9 @@ export const inboundNewTaskTitleOf = (message: InboundMessage): string => {
 };
 
 export const inboundNewTaskBodyOf = (message: InboundMessage): string =>
-  [
-    'Created from an inbound message by the inbound message ingest.',
-    '',
-    inboundTaskCommentBodyOf(message),
-  ].join('\n');
+  inboundTaskBodyWithinLimitOf(
+    `Created from an inbound message by the inbound message ingest.\n\n${inboundTaskCommentHeaderOf(
+      message,
+    )}\n\n`,
+    message.body,
+  );
