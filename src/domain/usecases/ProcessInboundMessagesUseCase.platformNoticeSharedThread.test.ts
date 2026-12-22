@@ -196,6 +196,31 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     );
   });
 
+  it('keeps a thread match when a reply quotes only a member number', async () => {
+    const threadTask = task(
+      '105',
+      'Open thread task',
+      noticeBody('S32081', 'B320801'),
+    );
+
+    const { comment, result } = await runWith({
+      inbound: tranbiMessage('返信本文 会員番号 12345678'),
+      conversationTasks: [threadTask],
+      triageCandidateIssueUrl: threadTask.issueUrl,
+    });
+
+    expect(comment).toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).toContainEqual(
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: threadTask.issueUrl,
+      }),
+    );
+  });
+
   it('keeps a thread match when neither side has a labeled identifier', async () => {
     const threadTask = task(
       '105',
