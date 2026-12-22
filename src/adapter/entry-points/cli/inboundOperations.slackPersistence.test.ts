@@ -990,3 +990,68 @@ describe('persistInboundRecords', () => {
     );
   });
 });
+
+describe('persistInboundRecords across the units of one run', () => {
+  const messageOf = (messageId: string): InboundMessage => ({
+    messageId,
+    channel: 'slack',
+    conversationId: messageId,
+    senderAddress: 'slack:U1EXAMPLE',
+    sentAtIso: '2026-12-13T15:30:00.000Z',
+    subject: messageId,
+    body: messageId,
+    labelIds: [],
+    isSentByMailbox: false,
+    senderDisplayName: null,
+  });
+  const routedOf = (
+    message: InboundMessage,
+    ownerReplyIssueUrl: string,
+    createdOwnerReplyTask: boolean,
+  ): InboundMessageOutcome => ({
+    messageKey: inboundMessageKeyOf(message),
+    outcome: 'ownerReplyTaskRouted',
+    issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+    ownerReplyIssueUrl,
+    createdOwnerReplyTask,
+  });
+
+  it('queues no wake for an owner reply task that an earlier unit of the run created, and still queues one for an existing task', async () => {
+    const paths = await createTestPaths();
+    const recordedAtIso = '2026-12-13T16:00:00.000Z';
+    const createdUrl = 'https://github.com/example-org/example-tasks/issues/20';
+    const existingUrl =
+      'https://github.com/example-org/example-tasks/issues/21';
+    const first = messageOf('first');
+    const second = messageOf('second');
+    const third = messageOf('third');
+    const units: {
+      messages: InboundMessage[];
+      outcomes: InboundMessageOutcome[];
+    }[] = [
+      { messages: [first], outcomes: [routedOf(first, createdUrl, true)] },
+      { messages: [second], outcomes: [routedOf(second, createdUrl, false)] },
+      { messages: [third], outcomes: [routedOf(third, existingUrl, false)] },
+    ];
+    for (const unit of units)
+      await persistInboundRecords({
+        stateDirectoryPath: paths.stateDirectoryPath,
+        messages: unit.messages,
+        outcomes: unit.outcomes,
+        nowIso: recordedAtIso,
+      });
+
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).toEqual({
+      pending: [
+        {
+          issueUrl: existingUrl,
+          recordedAtIso,
+          reason: 'ownerReplyTaskRouted',
+          messageSource: { channel: 'slack', messageId: 'third' },
+        },
+      ],
+    });
+  });
+});
