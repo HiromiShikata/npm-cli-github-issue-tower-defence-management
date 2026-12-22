@@ -10,6 +10,7 @@ const FIXTURE_BODY = 'Offline detail fixture body.';
 const FIXTURE_COMMENT = 'Offline detail fixture comment.';
 const OPEN_ITEM_COUNT = Object.values(CONSOLE_E2E_TAB_ITEMS).flat().length + 1;
 const DONE_FILLER_COUNT = 12;
+const STORED_DONE_FILLER_COUNT = 2;
 const TAB_CASES = [
   { key: 'workflow-blocker', label: 'Workflow Blocker' },
   { key: 'prs', label: 'Awaiting Owner' },
@@ -52,9 +53,11 @@ const openAndAssertDetail = async (page: Page, row: Locator): Promise<void> => {
     .getByRole('button', { name: 'Description' });
   await description.click();
   await expect(description).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('.console-detail-body')).toContainText(
-    FIXTURE_BODY,
-  );
+  await expect(
+    page.locator(
+      '.console-detail-body:visible > .console-panel:first-child .console-markdown',
+    ),
+  ).toHaveText(FIXTURE_BODY);
   await expect(page.locator('.console-comment-body-expanded')).toHaveText(
     FIXTURE_COMMENT,
   );
@@ -76,10 +79,17 @@ test('stores and opens every never-opened actionable task detail offline', async
   });
   let bodyRequestsCompleted = 0;
   let commentRequestsCompleted = 0;
+  let documentReady = false;
   const holdRequest = (): Promise<never> => new Promise(() => undefined);
   try {
+    page.on('domcontentloaded', () => {
+      documentReady = true;
+    });
     await page.route('**/api/itembody*', async (route) => {
-      if (bodyRequestsCompleted >= OPEN_ITEM_COUNT) {
+      if (
+        documentReady &&
+        bodyRequestsCompleted >= OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
+      ) {
         await holdRequest();
       }
       const response = await route.fetch();
@@ -87,7 +97,11 @@ test('stores and opens every never-opened actionable task detail offline', async
       await route.fulfill({ response });
     });
     await page.route('**/api/comments*', async (route) => {
-      if (commentRequestsCompleted >= OPEN_ITEM_COUNT) {
+      if (
+        documentReady &&
+        commentRequestsCompleted >=
+        OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
+      ) {
         await holdRequest();
       }
       const response = await route.fetch();
@@ -98,7 +112,10 @@ test('stores and opens every never-opened actionable task detail offline', async
     await waitForServiceWorkerControl(page);
     await expect
       .poll(() => readDetailCacheCounts(page), { timeout: 30_000 })
-      .toEqual([OPEN_ITEM_COUNT, OPEN_ITEM_COUNT]);
+      .toEqual([
+        OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT,
+        OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT,
+      ]);
     await page.context().setOffline(true);
 
     for (const tabCase of TAB_CASES) {
@@ -116,6 +133,17 @@ test('stores and opens every never-opened actionable task detail offline', async
     }
 
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await page.getByRole('switch', { name: 'Hide archived' }).click();
+    await openStoriesTasks(page);
+    for (let index = 1; index <= STORED_DONE_FILLER_COUNT; index += 1) {
+      await openAndAssertDetail(
+        page,
+        page.locator('.console-item-row', {
+          hasText: `Closed detail filler ${index}`,
+        }),
+      );
+      await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    }
     await openStoriesTasks(page);
     await openAndAssertDetail(
       page,
