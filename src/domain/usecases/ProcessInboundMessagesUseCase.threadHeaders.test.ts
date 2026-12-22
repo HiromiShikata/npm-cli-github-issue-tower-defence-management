@@ -49,6 +49,7 @@ const run = (
     category: 'action' | 'record';
     candidateIssueUrl: string | null;
   },
+  sentRecordTasks: CandidateTask[] = [],
 ) => {
   const comment = jest.fn(async (_url: string, _body: string) => undefined);
   const issueStatusRepository: InboundIssueStatusRepository = {
@@ -61,6 +62,7 @@ const run = (
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => [task]),
+    searchOpenTasksMentioningSentMessages: jest.fn(async () => sentRecordTasks),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: comment,
     createTask: jest.fn(async () => ({
@@ -69,6 +71,9 @@ const run = (
     })),
   };
   const useCase = new ProcessInboundMessagesUseCase({
+    sentMessagesOfThread: jest.fn(async () => [
+      { sentMessageId: 'sent-1', sentAtIso: '2026-12-21T00:00:00Z' },
+    ]),
     triageRepository: {
       runTriage: async () => ({
         rawText: JSON.stringify({
@@ -189,5 +194,61 @@ describe('ProcessInboundMessagesUseCase thread routing by thread-reply headers',
       expect.anything(),
     );
     expect(outcomes[0]).not.toEqual(expect.objectContaining(threadWoken));
+  });
+});
+
+describe('ProcessInboundMessagesUseCase no-reply-header routing, other candidate paths', () => {
+  it('does not attach a no-header message with a subject tracker key to a thread task that lacks the key', async () => {
+    const { comment } = await run(
+      threadTask,
+      messageWith({
+        subject: '[ABC-1] Notice',
+        body: 'Synthetic body',
+        threadHeaders: 'noReplyHeader',
+      }),
+      { category: 'action', candidateIssueUrl: threadTask.issueUrl },
+    );
+    expect(comment).not.toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.anything(),
+    );
+  });
+
+  it('does not attach a no-header delivery-failure notice to a thread task by thread alone', async () => {
+    const { comment } = await run(
+      threadTask,
+      messageWith({
+        senderAddress: 'mailer-daemon@example.com',
+        subject: 'Delivery Status Notification (Failure)',
+        body: 'Synthetic body',
+        threadHeaders: 'noReplyHeader',
+      }),
+      { category: 'action', candidateIssueUrl: threadTask.issueUrl },
+    );
+    expect(comment).not.toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.anything(),
+    );
+  });
+
+  it('does not attach a no-header message through a same-thread sent record that lacks its identifiers', async () => {
+    const sentTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/2',
+      title: 'sent task',
+      body: 'Talk room ID: 99999999',
+    };
+    const { comment } = await run(
+      threadTask,
+      messageWith({
+        body: 'Synthetic body',
+        threadHeaders: 'noReplyHeader',
+      }),
+      { category: 'record', candidateIssueUrl: null },
+      [sentTask],
+    );
+    expect(comment).not.toHaveBeenCalledWith(
+      sentTask.issueUrl,
+      expect.anything(),
+    );
   });
 });

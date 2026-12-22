@@ -467,7 +467,7 @@ export class ProcessInboundMessagesUseCase {
       lacksThreadReplyHeaderInboundMessage(message);
     const identifiers = platformIdentifierTermsOf(message);
     const excludesUntrustedThreadMatches =
-      lacksThreadReplyHeader && !isDeliveryFailure && trackerKey === null;
+      lacksThreadReplyHeader && trackerKey === null;
     const occurrenceDateCandidatesOf = (
       tasks: CandidateTask[],
     ): CandidateTask[] =>
@@ -487,6 +487,12 @@ export class ProcessInboundMessagesUseCase {
         trackerKey,
         await this.sentRecordTasksOf(message, project),
       ),
+    ).filter(
+      (task) =>
+        !excludesUntrustedThreadMatches ||
+        identifiers.some(
+          (identifier) => task.body?.includes(identifier) === true,
+        ),
     );
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || trackerKey === null
