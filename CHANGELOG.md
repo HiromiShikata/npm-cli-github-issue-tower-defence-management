@@ -1,3 +1,9 @@
+## [2.272.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.12...v2.272.13) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** ignore ingest-written comments as routing evidence ([#4206](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4206)) ([d0b1cee](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d0b1cee2dfca2b3f149d509672501795afa5b546))
+
 ## [2.272.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.11...v2.272.12) (2026-12-22)
 
 ### Bug Fixes
