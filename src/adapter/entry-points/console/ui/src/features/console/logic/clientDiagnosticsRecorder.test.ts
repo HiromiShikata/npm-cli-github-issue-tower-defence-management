@@ -31,19 +31,21 @@ const setup = (
     initial?: Record<string, string>;
     send?: (events: ClientDiagnosticEvent[]) => Promise<void>;
     storage?: ClientDiagnosticsKeyValueStorage;
+    onEventRejected?: (event: ClientDiagnosticEvent, cause: unknown) => void;
   } = {},
 ) => {
   const memory = memoryStorage(options.initial);
   const sent: string[][] = [];
   const storageErrors: string[] = [];
   const sendErrors: unknown[] = [];
+  const rejected: Array<{ event: ClientDiagnosticEvent; cause: unknown }> = [];
   let idCounter = 0;
   const send =
     options.send ??
     (async (events: ClientDiagnosticEvent[]) => {
       sent.push(events.map((item) => item.id));
     });
-  const recorder = createClientDiagnosticsRecorder({
+  const recorderOptions = {
     storage: options.storage ?? memory.storage,
     send,
     createId: () => `id-${++idCounter}`,
@@ -53,8 +55,13 @@ const setup = (
     onSendError: (cause) => {
       sendErrors.push(cause);
     },
-  });
-  return { recorder, memory, sent, storageErrors, sendErrors };
+    onEventRejected: (event: ClientDiagnosticEvent, cause: unknown) => {
+      rejected.push({ event, cause });
+      options.onEventRejected?.(event, cause);
+    },
+  } as Parameters<typeof createClientDiagnosticsRecorder>[0];
+  const recorder = createClientDiagnosticsRecorder(recorderOptions);
+  return { recorder, memory, sent, storageErrors, sendErrors, rejected };
 };
 
 const storedIds = (values: Map<string, string>): string[] =>
@@ -210,31 +217,103 @@ describe('clientDiagnosticsRecorder', () => {
 });
 
 describe('client diagnostics recorder delivery rules', () => {
-  test('a batch rejected on every attempt keeps its head event, holds later events, and evicts the head at the buffer limit', async () => {
+  test('drops a permanently rejected head event and delivers later events', async () => {
     const attempts: string[][] = [];
-    const { recorder } = setup({
+    const rejection = Object.assign(new Error('HTTP 400'), { status: 400 });
+    const { recorder, rejected } = setup({
       send: async (events) => {
         attempts.push(events.map((item) => item.id));
-        throw new Error('HTTP 400');
+        if (events.some((item) => item.id === 'head')) throw rejection;
       },
     });
     recorder.record(event('head'));
-    for (let index = 0; index < CLIENT_DIAGNOSTICS_BUFFER_LIMIT; index += 1) {
-      recorder.record(event(`later-${index}`));
-    }
+    recorder.record(event('later'));
     await recorder.flush();
-    expect(
-      attempts
-        .filter((batch) => batch.includes('head'))
-        .every((batch) => batch[0] === 'head'),
-    ).toBe(true);
-    expect(attempts.at(-1)?.[0]).toBe('later-0');
-    expect(recorder.buffered().map((item) => item.id)).toEqual(
-      Array.from(
-        { length: CLIENT_DIAGNOSTICS_BUFFER_LIMIT },
-        (_, index) => `later-${index}`,
-      ),
-    );
+    expect(attempts).toContainEqual(['later']);
+    expect(rejected).toEqual([{ event: event('head'), cause: rejection }]);
+    expect(recorder.buffered()).toEqual([]);
+  });
+
+  test('bisects a rejected batch and reports only the rejected event', async () => {
+    const rejection = Object.assign(new Error('HTTP 400'), { status: 400 });
+    const { recorder, sent, rejected } = setup({
+      send: async (events) => {
+        if (events.some((item) => item.id === 'bad')) throw rejection;
+        sent.push(events.map((item) => item.id));
+      },
+    });
+    for (let index = 0; index < 50; index += 1) {
+      recorder.record(event(index === 25 ? 'bad' : `event-${index}`));
+    }
+
+    await recorder.flush();
+
+    expect(sent.flat()).toHaveLength(49);
+    expect(sent.flat()).not.toContain('bad');
+    expect(rejected).toEqual([{ event: event('bad'), cause: rejection }]);
+    expect(recorder.buffered()).toEqual([]);
+  });
+
+  test.each([
+    ['plain Error', new Error('offline')],
+    ['HTTP 408', Object.assign(new Error('HTTP 408'), { status: 408 })],
+    ['HTTP 429', Object.assign(new Error('HTTP 429'), { status: 429 })],
+    ['HTTP 500', Object.assign(new Error('HTTP 500'), { status: 500 })],
+    ['HTTP 503', Object.assign(new Error('HTTP 503'), { status: 503 })],
+  ])('keeps every event for a transient %s failure', async (_name, failure) => {
+    const { recorder, memory, sendErrors, rejected } = setup({
+      send: () => Promise.reject(failure),
+    });
+    recorder.record(event('a'));
+    recorder.record(event('b'));
+
+    await recorder.flush();
+
+    expect(sendErrors).toContain(failure);
+    expect(rejected).toEqual([]);
+    expect(storedIds(memory.values)).toEqual(['a', 'b']);
+  });
+
+  test.each([
+    ['HTTP 401', Object.assign(new Error('HTTP 401'), { status: 401 })],
+    ['HTTP 403', Object.assign(new Error('HTTP 403'), { status: 403 })],
+  ])(
+    'keeps the whole buffered batch for a transient %s failure',
+    async (_name, failure) => {
+      const attempts: string[][] = [];
+      const { recorder, memory, sendErrors, rejected } = setup({
+        send: async (events) => {
+          attempts.push(events.map((item) => item.id));
+          throw failure;
+        },
+      });
+      recorder.record(event('a'));
+      recorder.record(event('b'));
+
+      await recorder.flush();
+
+      expect(attempts.length).toBeGreaterThan(0);
+      expect(attempts.every((batch) => batch.join() === 'a,b')).toBe(true);
+      expect(sendErrors.length).toBeGreaterThan(0);
+      expect(sendErrors.every((cause) => cause === failure)).toBe(true);
+      expect(rejected).toEqual([]);
+      expect(recorder.buffered().map((item) => item.id)).toEqual(['a', 'b']);
+      expect(storedIds(memory.values)).toEqual(['a', 'b']);
+    },
+  );
+
+  test('drops a single event rejected with HTTP 413', async () => {
+    const rejection = Object.assign(new Error('HTTP 413'), { status: 413 });
+    const { recorder, memory, rejected } = setup({
+      send: () => Promise.reject(rejection),
+    });
+    recorder.record(event('too-large'));
+
+    await recorder.flush();
+
+    expect(rejected).toEqual([{ event: event('too-large'), cause: rejection }]);
+    expect(recorder.buffered()).toEqual([]);
+    expect(storedIds(memory.values)).toEqual([]);
   });
 
   test('recording an event sends it without an explicit flush', async () => {

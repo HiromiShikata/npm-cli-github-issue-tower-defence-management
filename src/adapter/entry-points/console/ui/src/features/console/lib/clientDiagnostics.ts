@@ -36,11 +36,24 @@ export const sendClientDiagnostics = (
         resolve();
         return;
       }
-      reject(
-        new Error(
-          `Client diagnostics were rejected with HTTP ${request.status}`,
-        ),
-      );
+      let message = `Client diagnostics were rejected with HTTP ${request.status}`;
+      const responseError = (() => {
+        try {
+          const parsed: unknown = JSON.parse(request.responseText);
+          return parsed !== null &&
+            typeof parsed === 'object' &&
+            typeof (parsed as { error?: unknown }).error === 'string'
+            ? (parsed as { error: string }).error
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+      if (responseError !== undefined)
+        message += `: ${responseError.slice(0, 300)}`;
+      const error = new Error(message) as Error & { status: number };
+      error.status = request.status;
+      reject(error);
     };
     request.onerror = () => {
       reject(
@@ -81,6 +94,12 @@ const recorder = createClientDiagnosticsRecorder({
   onSendError: (cause) => {
     console.warn(
       'Client diagnostics send failed; the events stay buffered for the next attempt:',
+      cause,
+    );
+  },
+  onEventRejected: (event, cause) => {
+    console.warn(
+      `Client diagnostics event ${event.type} was rejected by the server and dropped:`,
       cause,
     );
   },

@@ -42,6 +42,12 @@ export const CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH = {
   pageLoadId: 64,
   bundleVersion: 64,
 } as const;
+export const CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX = {
+  issueNumber: 10_000_000,
+  pendingCount: 100_000,
+  failedCount: 100_000,
+  legacyCount: 100_000,
+} as const;
 export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'at',
   'pageLoadId',

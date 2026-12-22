@@ -57,7 +57,8 @@ describe('createClientDiagnosticEvent limits', () => {
   });
 });
 
-type FakeRequestOutcome = { status: number } | 'network-error' | 'timeout';
+type FakeRequestOutcome =
+  { status: number; responseText?: string } | 'network-error' | 'timeout';
 
 const installFakeXhr = (outcome: FakeRequestOutcome) => {
   const sent: {
@@ -70,6 +71,7 @@ const installFakeXhr = (outcome: FakeRequestOutcome) => {
   };
   class FakeXmlHttpRequest {
     status = 0;
+    responseText = '';
     onload: (() => void) | null = null;
     onerror: (() => void) | null = null;
     ontimeout: (() => void) | null = null;
@@ -93,6 +95,7 @@ const installFakeXhr = (outcome: FakeRequestOutcome) => {
           return;
         }
         this.status = outcome.status;
+        this.responseText = outcome.responseText ?? '';
         this.onload?.();
       });
     }
@@ -204,6 +207,33 @@ describe('sendClientDiagnostics', () => {
       }
     },
   );
+
+  test('rejects with the HTTP status and server error text from a JSON response', async () => {
+    const fake = installFakeXhr({
+      status: 400,
+      responseText: JSON.stringify({
+        error: 'events[0].bundleVersion is too long',
+      }),
+    });
+    try {
+      const failure = await sendClientDiagnostics([
+        {
+          id: 'x',
+          type: 'mount_snapshot',
+          at: 't',
+          pageLoadId: 'p',
+          bundleVersion: 'v',
+        },
+      ]).catch((cause: unknown) => cause);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).toMatchObject({ status: 400 });
+      expect((failure as Error).message).toContain(
+        'events[0].bundleVersion is too long',
+      );
+    } finally {
+      fake.restore();
+    }
+  });
 
   test('rejects on a timeout so the events are kept', async () => {
     const fake = installFakeXhr('timeout');

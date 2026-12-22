@@ -1,4 +1,6 @@
 import {
+  CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX,
+  CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES,
   CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
@@ -68,6 +70,14 @@ const limitField = (key: string, value: unknown): unknown => {
     );
     return limited.length > 0 ? limited : undefined;
   }
+  if (key in CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+    const maxValue =
+      CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX[
+        key as keyof typeof CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX
+      ];
+    return Math.min(maxValue, Math.max(0, Math.trunc(value)));
+  }
   return value;
 };
 
@@ -98,6 +108,9 @@ export const createClientDiagnosticEvent = (
     type: draft.type,
     at: context.now().toISOString(),
     pageLoadId: context.pageLoadId,
-    bundleVersion: context.bundleVersion,
+    bundleVersion: context.bundleVersion.slice(
+      0,
+      CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.bundleVersion,
+    ),
   };
 };

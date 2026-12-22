@@ -301,4 +301,30 @@ describe('the client writer and the server reader share one contract', () => {
       expect(parseClientDiagnosticBatch({ events: [wire] }).ok).toBe(true);
     },
   );
+
+  test('clamps envelope and count fields so the server accepts the written event', () => {
+    const written = createClientDiagnosticEvent(
+      {
+        type: 'mount_snapshot',
+        issueNumber: 20_000_000,
+        pendingCount: 200_000,
+        failedCount: 200_000,
+        legacyCount: 200_000,
+      },
+      {
+        ...context,
+        bundleVersion: 'b'.repeat(100),
+      },
+    );
+    const wire = Object.fromEntries(
+      Object.entries(written).filter(([key]) => key !== 'id'),
+    );
+
+    expect(parseClientDiagnosticBatch({ events: [wire] }).ok).toBe(true);
+    expect(written.bundleVersion).toHaveLength(64);
+    expect(written.issueNumber).toBe(10_000_000);
+    expect(written.pendingCount).toBe(100_000);
+    expect(written.failedCount).toBe(100_000);
+    expect(written.legacyCount).toBe(100_000);
+  });
 });

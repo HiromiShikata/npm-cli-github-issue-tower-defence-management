@@ -69,12 +69,20 @@ export type ClientDiagnosticsRecorderOptions = {
   createId: () => string;
   onStorageError: (operation: 'load' | 'save', cause: unknown) => void;
   onSendError: (cause: unknown) => void;
+  onEventRejected?: (event: ClientDiagnosticEvent, cause: unknown) => void;
 };
 
 export type ClientDiagnosticsRecorder = {
   record: (event: ClientDiagnosticEvent) => void;
   flush: () => Promise<void>;
   buffered: () => ClientDiagnosticEvent[];
+};
+
+/** A rejection is permanent only when its numeric status is 400 or 413. */
+const isPermanentRejection = (cause: unknown): boolean => {
+  if (cause === null || typeof cause !== 'object') return false;
+  const status = (cause as { status?: unknown }).status;
+  return typeof status === 'number' && (status === 400 || status === 413);
 };
 
 const parseStoredEvents = (raw: string | null): ClientDiagnosticEvent[] => {
@@ -117,15 +125,38 @@ export const createClientDiagnosticsRecorder = (
   const sendBatches = async (): Promise<void> => {
     while (buffer.length > 0) {
       const batch = takeDiagnosticsBatch(buffer);
-      try {
-        await options.send(batch);
-      } catch (cause: unknown) {
-        options.onSendError(cause);
-        return;
-      }
-      const sent = new Set(batch.map((event) => event.id));
-      buffer = buffer.filter((event) => !sent.has(event.id));
+      const deliverBatch = async (
+        events: ClientDiagnosticEvent[],
+      ): Promise<{ settledIds: Set<string>; stop: boolean }> => {
+        try {
+          await options.send(events);
+          return {
+            settledIds: new Set(events.map((event) => event.id)),
+            stop: false,
+          };
+        } catch (cause: unknown) {
+          if (!isPermanentRejection(cause)) {
+            options.onSendError(cause);
+            return { settledIds: new Set(), stop: true };
+          }
+          if (events.length === 1) {
+            options.onEventRejected?.(events[0], cause);
+            return { settledIds: new Set([events[0].id]), stop: false };
+          }
+          const midpoint = Math.ceil(events.length / 2);
+          const left = await deliverBatch(events.slice(0, midpoint));
+          if (left.stop) return left;
+          const right = await deliverBatch(events.slice(midpoint));
+          return {
+            settledIds: new Set([...left.settledIds, ...right.settledIds]),
+            stop: right.stop,
+          };
+        }
+      };
+      const outcome = await deliverBatch(batch);
+      buffer = buffer.filter((event) => !outcome.settledIds.has(event.id));
       persist();
+      if (outcome.stop) return;
     }
   };
 
