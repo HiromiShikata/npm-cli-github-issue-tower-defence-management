@@ -1,3 +1,10 @@
+## [2.273.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.8...v2.273.9) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** preserve typed comment text when a stale draft arrives ([#4230](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4230)) ([b80db3d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b80db3d5535b54f9577a38e792ceba5a361a01c9))
+* **inbound:** exclude undated tasks for notices dated in their subject ([#4220](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4220)) ([042f981](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/042f9816d5761b2028fbe05f1dd0ba9b8f5402e5))
+
 ## [2.273.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.7...v2.273.8) (2026-12-22)
 
 ### Bug Fixes
