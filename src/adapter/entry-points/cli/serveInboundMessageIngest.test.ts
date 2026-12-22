@@ -352,16 +352,9 @@ describe('serveInboundMessageIngest', () => {
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(sentMessagesInThread).toHaveBeenCalledWith('t1');
-    expect(searchSentMessages).toHaveBeenCalledWith(
-      expect.any(String),
-      [
-        {
-          sentMessageId: '0123456789abcdef',
-          sentAtIso: '2026-12-18T15:46:46Z',
-        },
-      ],
-      { conversationId: 't1' },
-    );
+    expect(searchSentMessages).toHaveBeenCalledWith(expect.any(String), [
+      { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-18T15:46:46Z' },
+    ]);
   });
 
   it('reloads the criteria file between processing batches', async () => {

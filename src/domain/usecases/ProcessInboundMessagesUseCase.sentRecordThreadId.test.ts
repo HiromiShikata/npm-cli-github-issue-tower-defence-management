@@ -45,9 +45,17 @@ const sentRecordTasks: CandidateTask[] = [
   },
 ];
 
-it('passes the Gmail conversation id to sent-record search and comments every returned task', async () => {
+const conversationOnlySentRecordTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/3',
+  title: 'Task C',
+};
+
+it('searches sent records by message and conversation and comments every returned task once', async () => {
   const searchOpenTasksMentioningSentMessages = jest.fn(
     async () => sentRecordTasks,
+  );
+  const searchOpenTasksMentioningConversationNearSentMessages = jest.fn(
+    async () => [sentRecordTasks[1], conversationOnlySentRecordTask],
   );
   const commentOnTask = jest.fn(async () => undefined);
   const triage = jest.fn<
@@ -58,8 +66,8 @@ it('passes the Gmail conversation id to sent-record search and comments every re
       judgements: [
         {
           messageId: inboundReply.messageId,
-          category: 'action',
-          candidateIssueUrl: sentRecordTasks[0].issueUrl,
+          category: 'record',
+          candidateIssueUrl: null,
         },
       ],
     }),
@@ -70,6 +78,7 @@ it('passes the Gmail conversation id to sent-record search and comments every re
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages,
+    searchOpenTasksMentioningConversationNearSentMessages,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
     createTask: jest.fn(async () => sentRecordTasks[0]),
@@ -106,7 +115,16 @@ it('passes the Gmail conversation id to sent-record search and comments every re
       { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
       { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
     ],
-    { conversationId: inboundReply.conversationId },
+  );
+  expect(
+    searchOpenTasksMentioningConversationNearSentMessages,
+  ).toHaveBeenCalledWith(
+    project.taskRepository,
+    inboundReply.conversationId,
+    [
+      { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
+      { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
+    ],
   );
   expect(commentOnTask).toHaveBeenCalledWith(
     sentRecordTasks[0].issueUrl,
@@ -116,4 +134,16 @@ it('passes the Gmail conversation id to sent-record search and comments every re
     sentRecordTasks[1].issueUrl,
     expect.any(String),
   );
+  expect(commentOnTask).toHaveBeenCalledWith(
+    conversationOnlySentRecordTask.issueUrl,
+    expect.any(String),
+  );
+  expect(commentOnTask).toHaveBeenCalledTimes(3);
+  expect(
+    commentOnTask.mock.calls.map(([issueUrl]) => issueUrl),
+  ).toEqual([
+    sentRecordTasks[0].issueUrl,
+    sentRecordTasks[1].issueUrl,
+    conversationOnlySentRecordTask.issueUrl,
+  ]);
 });

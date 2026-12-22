@@ -1248,7 +1248,7 @@ describe('GhCliInboundTaskRepository', () => {
     const commentsByIssueNumber = {
       '1': [
         {
-          body: `Human sent-record note for ${sentMessages[0].sentMessageId}`,
+          body: `Human sent-record note for ${threadId}`,
           created_at: '2026-12-20T00:30:00Z',
         },
       ],
@@ -1280,9 +1280,11 @@ describe('GhCliInboundTaskRepository', () => {
       new GhCliInboundTaskRepository(
         { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages, {
-        conversationId: threadId,
-      }),
+      ).searchOpenTasksMentioningConversationNearSentMessages(
+        'example/tasks',
+        threadId,
+        sentMessages,
+      ),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -1296,6 +1298,28 @@ describe('GhCliInboundTaskRepository', () => {
       },
     ]);
     expect(runCommand.mock.calls[0][1].join(' ')).toContain(`"${threadId}"`);
+
+    const blankConversationRunCommand = jest.fn(
+      async (_program: string, _args: string[]) => ({
+        stdout: '[]',
+        stderr: '',
+        exitCode: 0,
+      }),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        {
+          runCommand: blankConversationRunCommand,
+          spawnInteractive: () => undefined,
+        },
+        assigneeLogin,
+      ).searchOpenTasksMentioningConversationNearSentMessages(
+        'example/tasks',
+        '   ',
+        sentMessages,
+      ),
+    ).resolves.toEqual([]);
+    expect(blankConversationRunCommand).not.toHaveBeenCalled();
   });
 
   it('returns the full body for a sent-record task containing a tracker key', async () => {
