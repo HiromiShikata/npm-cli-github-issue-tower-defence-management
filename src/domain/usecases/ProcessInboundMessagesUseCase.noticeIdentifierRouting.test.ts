@@ -40,6 +40,7 @@ type RunOptions = {
   inbound?: InboundMessage;
   mentioningTasks?: CandidateTask[];
   conversationTasks?: CandidateTask[];
+  taskRecordsConversation?: InboundTaskRepository['taskRecordsConversation'];
   triageTask: CandidateTask;
 };
 
@@ -47,6 +48,7 @@ const runWith = async ({
   inbound = message,
   mentioningTasks = [],
   conversationTasks = [],
+  taskRecordsConversation,
   triageTask,
 }: RunOptions) => {
   const search = jest.fn(async () => mentioningTasks);
@@ -70,6 +72,7 @@ const runWith = async ({
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
     searchOpenTasksRecordingConversation: recordingSearch,
+    taskRecordsConversation,
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: comment,
@@ -154,6 +157,52 @@ describe('ProcessInboundMessagesUseCase notice identifier routing', () => {
 
     expect(comment).not.toHaveBeenCalledWith(
       differentOccurrenceTask.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it.each([
+    {
+      title: '2025-12-22 Open task A',
+      subject: "Notes: 'Weekly sync' 22 Dec 2026",
+    },
+  ])(
+    'does not record a notice when the occurrence year differs from the task title: $title',
+    async ({ title, subject }) => {
+      const differentYearTask = task('107', title);
+      const { comment } = await runWith({
+        inbound: { ...message, subject },
+        mentioningTasks: [differentYearTask],
+        triageTask: differentYearTask,
+      });
+
+      expect(comment).not.toHaveBeenCalledWith(
+        differentYearTask.issueUrl,
+        expect.any(String),
+      );
+    },
+  );
+
+  it('does not route an identifier match recorded in another chat space', async () => {
+    const conversationTask = task('109', 'Open task A');
+    const identifierTask = task('108', 'Open task A');
+    const identifier = '1234567890123456';
+
+    const { comment } = await runWith({
+      inbound: {
+        ...message,
+        channel: 'chat',
+        conversationId: 'spaces/X/threads/T1',
+        body: `application number: ${identifier}`,
+      },
+      conversationTasks: [conversationTask],
+      mentioningTasks: [identifierTask],
+      taskRecordsConversation: jest.fn(async () => false),
+      triageTask: conversationTask,
+    });
+
+    expect(comment).not.toHaveBeenCalledWith(
+      identifierTask.issueUrl,
       expect.any(String),
     );
   });
