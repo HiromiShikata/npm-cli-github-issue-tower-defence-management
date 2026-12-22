@@ -32,20 +32,26 @@ export const activityCandidatesOf = (input: {
   );
   const byIssue = new Map<
     string,
-    { records: InboundActivityRecord[]; hostnames: string[] }
+    {
+      records: InboundActivityRecord[];
+      hostnames: string[];
+      title: string;
+    }
   >();
   for (const record of input.records) {
     const at = Date.parse(record.at);
+    const title = input.titleByOpenIssueUrl.get(record.issueUrl);
     if (
       at < since ||
       at > until ||
-      !input.titleByOpenIssueUrl.has(record.issueUrl) ||
+      title === undefined ||
       !isRealHostname(record.host)
     )
       continue;
     const current = byIssue.get(record.issueUrl) ?? {
       records: [],
       hostnames: [],
+      title,
     };
     current.records.push(record);
     const hostname = record.host.toLowerCase().replace(/\.$/, '');
@@ -70,7 +76,7 @@ export const activityCandidatesOf = (input: {
     const hostnames = [...matchedHostnames, ...otherHostnames];
     return {
       issueUrl,
-      title: input.titleByOpenIssueUrl.get(issueUrl) as string,
+      title: value.title,
       hostnames: hostnames.slice(0, ACTIVITY_HOSTNAMES_SHOWN_MAX),
       hostnameTotal: value.hostnames.length,
       connectedToSenderDomain: connected,
@@ -86,5 +92,11 @@ export const activityCandidatesOf = (input: {
         b.latestAt - a.latestAt ||
         a.issueUrl.localeCompare(b.issueUrl),
     )
-    .map(({ latestAt, ...candidate }) => candidate);
+    .map((candidate) => ({
+      issueUrl: candidate.issueUrl,
+      title: candidate.title,
+      hostnames: candidate.hostnames,
+      hostnameTotal: candidate.hostnameTotal,
+      connectedToSenderDomain: candidate.connectedToSenderDomain,
+    }));
 };
