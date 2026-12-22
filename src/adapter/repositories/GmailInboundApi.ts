@@ -26,45 +26,44 @@ export class GmailInboundApi implements InboundGmailApi {
         const h = r.data;
         historyId = h.historyId ?? historyId;
         for (const history of h.history ?? []) {
-          const historyMessageIds = (history.messages ?? [])
-            .filter((x) => {
-              if (x.labelIds?.includes('DRAFT') && x.id)
-                draftMessageIds.add(x.id);
-              return true;
-            })
-            .map((x) => x.id)
-            .filter(
-              (messageId): messageId is string => typeof messageId === 'string',
-            );
+          const historyMessages = history.messages ?? [];
           const historyLabelChangeRecords = [
             ...(history.labelsAdded ?? []),
             ...(history.labelsRemoved ?? []),
           ];
+          const historyMessagesAdded = history.messagesAdded ?? [];
+          for (const message of historyMessages)
+            if (message.labelIds?.includes('DRAFT') && message.id)
+              draftMessageIds.add(message.id);
           for (const record of historyLabelChangeRecords)
             if (
               record.message?.labelIds?.includes('DRAFT') &&
               typeof record.message.id === 'string'
             )
               draftMessageIds.add(record.message.id);
-          const historyLabelChangeMessageIds = historyLabelChangeRecords
-            .map((x) => x.message?.id)
-            .filter(
-              (messageId): messageId is string => typeof messageId === 'string',
-            );
-          for (const record of history.messagesAdded ?? [])
+          for (const record of historyMessagesAdded)
             if (
               record.message?.labelIds?.includes('DRAFT') &&
               typeof record.message.id === 'string'
             )
               draftMessageIds.add(record.message.id);
+          const historyMessageIds = historyMessages
+            .map((message) => message.id)
+            .filter(
+              (messageId): messageId is string => typeof messageId === 'string',
+            );
+          const historyLabelChangeMessageIds = historyLabelChangeRecords
+            .map((record) => record.message?.id)
+            .filter(
+              (messageId): messageId is string => typeof messageId === 'string',
+            );
           for (const messageId of historyMessageIds)
             otherMessageIds.add(messageId);
           for (const messageId of historyLabelChangeMessageIds)
             labelChangeMessageIds.add(messageId);
-          for (const messageId of (history.messagesAdded ?? []).map(
-            (x) => x.message?.id,
-          ))
-            if (typeof messageId === 'string') messageIds.add(messageId);
+          for (const record of historyMessagesAdded)
+            if (typeof record.message?.id === 'string')
+              messageIds.add(record.message.id);
         }
         pageToken = h.nextPageToken ?? undefined;
       } while (pageToken !== undefined);
