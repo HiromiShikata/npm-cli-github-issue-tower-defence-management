@@ -260,7 +260,7 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
       readActivity: jest.fn(async () => ({
         records: [
           activity(1, '2026-12-13T00:00:00Z', 'app.customer.co.jp'),
-          activity(3, '2026-12-13T00:01:00Z', 'build.example.net'),
+          activity(3, '2026-12-12T23:59:00Z', 'build.example.net'),
         ],
         problems: [],
       })),

@@ -133,10 +133,10 @@ describe('activityCandidatesOf', () => {
   it('orders connected candidates first, then latest activity, then URL', () => {
     expect(
       candidates([
-        record('2026-12-13T00:00:10Z', issue(1), 'unrelated.example.net'),
-        record('2026-12-13T00:00:05Z', issue(2), 'host.example.com'),
-        record('2026-12-13T00:00:20Z', issue(2), 'host.example.com'),
-        record('2026-12-13T00:00:20Z', issue(3), 'other.example.net'),
+        record('2026-12-12T23:59:10Z', issue(1), 'unrelated.example.net'),
+        record('2026-12-12T23:59:05Z', issue(2), 'host.example.com'),
+        record('2026-12-12T23:59:20Z', issue(2), 'host.example.com'),
+        record('2026-12-12T23:59:20Z', issue(3), 'other.example.net'),
       ]).map((candidate) => candidate.issueUrl),
     ).toEqual([issue(2), issue(3), issue(1)]);
   });
@@ -152,7 +152,7 @@ describe('activityCandidatesOf', () => {
       'host.example.com',
     ].map((host, index) =>
       record(
-        `2026-12-13T00:00:${String(index).padStart(2, '0')}Z`,
+        `2026-12-12T23:59:${String(index).padStart(2, '0')}Z`,
         issue(1),
         host,
       ),
