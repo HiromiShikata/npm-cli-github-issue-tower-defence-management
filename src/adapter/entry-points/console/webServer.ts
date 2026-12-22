@@ -364,10 +364,12 @@ export const describePresentedConsoleToken = (input: {
 export type ConsoleRequestAuthorization =
   | { outcome: 'rejected' }
   | { outcome: 'current' }
+  | { outcome: 'dashboardOnly' }
   | { outcome: 'previous'; via: ConsoleTokenSource };
 
 export const authorizeConsoleRequest = (input: {
   accessToken: string;
+  dashboardOnlyAccessToken?: string | null;
   previousAccessToken: PreviousConsoleAccessToken | null;
   secure: boolean;
   now: Date;
@@ -382,6 +384,14 @@ export const authorizeConsoleRequest = (input: {
   }
   if (isTokenValid(input.accessToken, providedToken)) {
     return { outcome: 'current' };
+  }
+  if (
+    input.secure &&
+    typeof input.dashboardOnlyAccessToken === 'string' &&
+    input.dashboardOnlyAccessToken.length > 0 &&
+    isTokenValid(input.dashboardOnlyAccessToken, providedToken)
+  ) {
+    return { outcome: 'dashboardOnly' };
   }
   if (
     input.previousAccessToken !== null &&
@@ -584,6 +594,7 @@ export type LiveSessionCloser = {
 
 export type WebServerOptions = {
   accessToken: string;
+  dashboardOnlyAccessToken?: string | null;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   uiDistDir: string;
@@ -723,6 +734,33 @@ const sendUnauthorized = (response: http.ServerResponse): void => {
     'Cache-Control': 'no-store',
   });
   response.end('Unauthorized');
+};
+
+const isDashboardOnlyTokenRejected = (input: {
+  requestPath: string;
+  secure: boolean;
+  accessToken: string;
+  dashboardOnlyAccessToken: string | null;
+  queryToken: string | null;
+  headerToken: string | string[] | undefined;
+  cookieToken: string | null;
+}): boolean => {
+  if (
+    input.dashboardOnlyAccessToken === null ||
+    input.dashboardOnlyAccessToken.length === 0 ||
+    (input.requestPath === DASHBOARD_REQUEST_PATH && input.secure)
+  ) {
+    return false;
+  }
+  const presentedToken = extractProvidedToken(
+    input.queryToken,
+    input.headerToken,
+    input.cookieToken,
+  );
+  return (
+    !isTokenValid(input.accessToken, presentedToken) &&
+    isTokenValid(input.dashboardOnlyAccessToken, presentedToken)
+  );
 };
 
 const sendBadRequest = (response: http.ServerResponse): void => {
@@ -2315,6 +2353,24 @@ export const handleWebRequest = async (
   }
   const requestPath = requestUrl.pathname;
 
+  const queryToken = requestUrl.searchParams.get('k');
+  const headerToken = request.headers[CONSOLE_TOKEN_HEADER];
+  const cookieToken = extractCookieToken(request.headers.cookie, secure);
+  if (
+    isDashboardOnlyTokenRejected({
+      requestPath,
+      secure,
+      accessToken: options.accessToken,
+      dashboardOnlyAccessToken: options.dashboardOnlyAccessToken ?? null,
+      queryToken,
+      headerToken,
+      cookieToken,
+    })
+  ) {
+    sendUnauthorized(response);
+    return;
+  }
+
   if (hasDotSegment(requestPath)) {
     sendNotFound(response);
     return;
@@ -2328,6 +2384,10 @@ export const handleWebRequest = async (
     }
     const authorization = authorizeConsoleRequest({
       accessToken: options.accessToken,
+      dashboardOnlyAccessToken:
+        requestPath === DASHBOARD_REQUEST_PATH
+          ? (options.dashboardOnlyAccessToken ?? null)
+          : null,
       previousAccessToken: options.previousAccessToken ?? null,
       secure,
       now: new Date(),
@@ -2346,6 +2406,21 @@ export const handleWebRequest = async (
       );
       sendUnauthorized(response);
       return;
+    }
+    if (authorization.outcome === 'dashboardOnly') {
+      console.info(
+        `dashboard-only console access token accepted: sha256=${createHash(
+          'sha256',
+        )
+          .update(
+            extractProvidedToken(queryToken, headerToken, cookieToken) ?? '',
+          )
+          .digest('hex')
+          .slice(
+            0,
+            8,
+          )} userAgent=${request.headers['user-agent'] ?? 'unknown'}`,
+      );
     }
     handoffCurrentAccessToken(
       options,
@@ -2377,6 +2452,7 @@ export const handleWebRequest = async (
   ) {
     const authorization = authorizeConsoleRequest({
       accessToken: options.accessToken,
+      dashboardOnlyAccessToken: null,
       previousAccessToken: options.previousAccessToken ?? null,
       secure,
       now: new Date(),
@@ -2420,6 +2496,7 @@ export const handleWebRequest = async (
   if (requiresToken(requestPath)) {
     const authorization = authorizeConsoleRequest({
       accessToken: options.accessToken,
+      dashboardOnlyAccessToken: null,
       previousAccessToken: options.previousAccessToken ?? null,
       secure,
       now: new Date(),
@@ -2465,6 +2542,7 @@ export const handleWebRequest = async (
     if (redirectQueryToken && queryToken !== null && queryToken.length > 0) {
       const authorization = authorizeConsoleRequest({
         accessToken: options.accessToken,
+        dashboardOnlyAccessToken: null,
         previousAccessToken: options.previousAccessToken ?? null,
         secure,
         now: new Date(),
