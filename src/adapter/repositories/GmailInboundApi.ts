@@ -16,6 +16,7 @@ export class GmailInboundApi implements InboundGmailApi {
       const messageIds = new Set<string>();
       const otherMessageIds = new Set<string>();
       const labelChangeMessageIds = new Set<string>();
+      const draftMessageIds = new Set<string>();
       do {
         const r = await this.client.users.history.list({
           userId: 'me',
@@ -25,17 +26,37 @@ export class GmailInboundApi implements InboundGmailApi {
         const h = r.data;
         historyId = h.historyId ?? historyId;
         for (const history of h.history ?? []) {
-          const historyMessageIds = [
-            ...(history.messages ?? []).map((x) => x.id),
-          ].filter(
-            (messageId): messageId is string => typeof messageId === 'string',
-          );
-          const historyLabelChangeMessageIds = [
-            ...(history.labelsAdded ?? []).map((x) => x.message?.id),
-            ...(history.labelsRemoved ?? []).map((x) => x.message?.id),
-          ].filter(
-            (messageId): messageId is string => typeof messageId === 'string',
-          );
+          const historyMessageIds = (history.messages ?? [])
+            .filter((x) => {
+              if (x.labelIds?.includes('DRAFT') && x.id)
+                draftMessageIds.add(x.id);
+              return true;
+            })
+            .map((x) => x.id)
+            .filter(
+              (messageId): messageId is string => typeof messageId === 'string',
+            );
+          const historyLabelChangeRecords = [
+            ...(history.labelsAdded ?? []),
+            ...(history.labelsRemoved ?? []),
+          ];
+          for (const record of historyLabelChangeRecords)
+            if (
+              record.message?.labelIds?.includes('DRAFT') &&
+              typeof record.message.id === 'string'
+            )
+              draftMessageIds.add(record.message.id);
+          const historyLabelChangeMessageIds = historyLabelChangeRecords
+            .map((x) => x.message?.id)
+            .filter(
+              (messageId): messageId is string => typeof messageId === 'string',
+            );
+          for (const record of history.messagesAdded ?? [])
+            if (
+              record.message?.labelIds?.includes('DRAFT') &&
+              typeof record.message.id === 'string'
+            )
+              draftMessageIds.add(record.message.id);
           for (const messageId of historyMessageIds)
             otherMessageIds.add(messageId);
           for (const messageId of historyLabelChangeMessageIds)
@@ -49,6 +70,10 @@ export class GmailInboundApi implements InboundGmailApi {
       } while (pageToken !== undefined);
       for (const messageId of labelChangeMessageIds)
         otherMessageIds.add(messageId);
+      for (const messageId of draftMessageIds) {
+        messageIds.delete(messageId);
+        otherMessageIds.delete(messageId);
+      }
       for (const messageId of messageIds) otherMessageIds.delete(messageId);
       return {
         kind: 'ok',
@@ -70,7 +95,7 @@ export class GmailInboundApi implements InboundGmailApi {
     do {
       const r = await this.client.users.messages.list({
         userId: 'me',
-        q: `after:${Math.floor(Date.parse(after) / 1000)}`,
+        q: `after:${Math.floor(Date.parse(after) / 1000)} -in:drafts`,
         pageToken,
       });
       ids.push(
@@ -221,18 +246,29 @@ type GmailClient = {
           nextPageToken?: string | null;
           history?:
             | {
-                messages?: { id?: string | null }[] | null;
+                messages?:
+                  | { id?: string | null; labelIds?: string[] | null }[]
+                  | null;
                 messagesAdded?:
-                  { message?: { id?: string | null } | null }[] | null;
+                  {
+                    message?:
+                      | { id?: string | null; labelIds?: string[] | null }
+                      | null;
+                  }[]
+                  | null;
                 labelsAdded?:
                   | {
-                      message?: { id?: string | null } | null;
+                      message?:
+                        | { id?: string | null; labelIds?: string[] | null }
+                        | null;
                       labelIds?: string[] | null;
                     }[]
                   | null;
                 labelsRemoved?:
                   | {
-                      message?: { id?: string | null } | null;
+                      message?:
+                        | { id?: string | null; labelIds?: string[] | null }
+                        | null;
                       labelIds?: string[] | null;
                     }[]
                   | null;

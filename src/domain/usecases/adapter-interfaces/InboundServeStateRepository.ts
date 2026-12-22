@@ -13,6 +13,7 @@ export type InboundServeState = {
   gmailListFloorIso?: string | null;
   gmailHistoryCursorObtainedAtIso?: string | null;
   consumedCodeHolds?: { messageId: string; dueAtIso: string }[];
+  gmailGoneMessageIds?: string[];
 };
 export interface InboundServeStateRepository {
   load(): InboundServeState;

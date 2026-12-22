@@ -199,6 +199,7 @@ export class ServeInboundMessagesUseCase {
     const messages: InboundMessage[] = [];
     for (const id of ids) {
       if (excludedMessageIds.has(id)) continue;
+      if ((s.gmailGoneMessageIds ?? []).includes(id)) continue;
       const raw = await withInboundOperation('Gmail message get', id, () =>
         this.d.gmailApi.getMessage(id),
       );
@@ -206,6 +207,12 @@ export class ServeInboundMessagesUseCase {
         this.d.logWriter.write(
           `skipped Gmail message ${id}: no longer in the mailbox`,
         );
+        if (!this.d.dryRun)
+          this.namedState.update((current) => ({
+            gmailGoneMessageIds: [
+              ...new Set([...(current.gmailGoneMessageIds ?? []), id]),
+            ],
+          }));
       } else {
         const message = gmailMessageToInboundMessage(raw);
         const isOtherMessage = otherMessageIds.has(id);
