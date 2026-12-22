@@ -172,10 +172,7 @@ describe('ProcessInboundMessagesUseCase notice identifier routing', () => {
   });
 
   it('keeps a same-date recurring meeting task as a candidate for triage', async () => {
-    const sameOccurrenceTask = task(
-      '106',
-      '2022-12-22 weekly sync Open task',
-    );
+    const sameOccurrenceTask = task('106', '2022-12-22 weekly sync Open task');
     const { comment } = await runWith({
       inbound: {
         ...message,
