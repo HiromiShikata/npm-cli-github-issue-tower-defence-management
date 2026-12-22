@@ -1,0 +1,282 @@
+import 'fake-indexeddb/auto';
+
+import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
+import type {
+  ConsoleOfflinePayload,
+  ConsoleOfflineQueuedAction,
+} from './useConsoleActionQueue';
+
+type DiagnosticEvent = Record<string, unknown>;
+
+const loadDelivery = async () => import('./consoleActionDelivery');
+
+const events = (): DiagnosticEvent[] => {
+  const raw = localStorage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY);
+  return raw === null ? [] : (JSON.parse(raw) as DiagnosticEvent[]);
+};
+
+const action = (
+  id: string,
+  apiPath: string,
+  requestBody: Record<string, unknown>,
+): ConsoleOfflineQueuedAction => ({
+  id,
+  actionId: id,
+  message: id,
+  color: 'blue',
+  enqueuedAt: 1,
+  itemUrl: 'https://github.com/o/r/issues/1',
+  projectItemId: `item-${id}`,
+  itemNumber: 1,
+  itemTitle: null,
+  repo: 'r',
+  nameWithOwner: 'o/r',
+  isPr: false,
+  apiPath,
+  requestBody,
+});
+
+const heldPayload = (
+  id: string,
+  apiPath: string,
+  requestBody: Record<string, unknown>,
+): ConsoleOfflinePayload => ({
+  id,
+  itemUrl: 'https://github.com/o/r/issues/1',
+  projectItemId: `item-${id}`,
+  itemNumber: 1,
+  itemTitle: null,
+  repo: 'r',
+  nameWithOwner: 'o/r',
+  isPr: false,
+  apiPath,
+  requestBody,
+});
+
+beforeEach(() => {
+  jest.resetModules();
+  localStorage.clear();
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    value: true,
+  });
+});
+
+describe('submit diagnostics replay content', () => {
+  test.each([
+    {
+      name: 'comment text',
+      action: action('comment-1', '/api/comment', {
+        comment: 'full comment text',
+        statusName: 'In progress',
+        title: 'ignored title',
+        attachmentReferenceIds: ['att-comment'],
+      }),
+    },
+    {
+      name: 'status change',
+      action: action('status-1', '/api/status', {
+        comment: 'status note',
+        statusName: 'Done',
+        title: 'status title',
+        attachmentReferenceIds: ['att-status-1', 'att-status-2'],
+      }),
+    },
+    {
+      name: 'task title and attachment references',
+      action: action('task-1', '/api/task', {
+        title: 'new task title',
+        statusName: 'Todo',
+        comment: 'task details',
+        attachmentReferenceIds: ['file-ref-1', 'file-ref-2'],
+      }),
+    },
+  ])(
+    'records the full request body when $name is persisted',
+    async ({ action: queued }) => {
+      const { awaitPersistedConsoleAction, persistConsoleAction } =
+        await loadDelivery();
+      persistConsoleAction(queued, 'queued_action');
+      await awaitPersistedConsoleAction(queued.id);
+
+      expect(events()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'submit_persisted',
+            actionId: queued.id,
+            apiPath: queued.apiPath,
+            requestBody: queued.requestBody,
+          }),
+        ]),
+      );
+    },
+  );
+
+  test('records each offline payload with its api path and full request body', async () => {
+    const { diagnoseOfflinePayloadsHeld } = await loadDelivery();
+    const payloads = [
+      heldPayload('held-comment', '/api/comment', { comment: 'held' }),
+      heldPayload('held-status', '/api/status', { statusName: 'Done' }),
+      heldPayload('held-task', '/api/task', {
+        title: 'held task',
+        attachmentReferenceIds: ['ref-1'],
+      }),
+    ];
+
+    diagnoseOfflinePayloadsHeld(payloads);
+
+    expect(
+      events()
+        .filter((event) => event.type === 'submit_held_offline')
+        .map((event) => ({
+          actionId: event.actionId,
+          apiPath: event.apiPath,
+          requestBody: event.requestBody,
+        })),
+    ).toEqual(
+      payloads.map((payload) => ({
+        actionId: payload.id,
+        apiPath: payload.apiPath,
+        requestBody: payload.requestBody,
+      })),
+    );
+  });
+
+  test.each([
+    {
+      name: 'server rejection',
+      response: { ok: false, status: 422, json: async () => ({ error: 'no' }) },
+      reason: 'rejected',
+      errorName: new ConsoleOperationRejectedError('no', null, 422).name,
+      errorMessage: expect.any(String),
+    },
+    {
+      name: 'network failure',
+      response: new TypeError('network down'),
+      reason: 'network',
+      errorName: 'ConsoleNetworkError',
+      errorMessage: 'network down',
+    },
+  ])(
+    'records exactly one resend failure for a $name',
+    async ({ response, reason, errorName, errorMessage }) => {
+      const {
+        awaitPersistedConsoleAction,
+        flushPersistedConsoleActions,
+        persistConsoleAction,
+      } = await loadDelivery();
+      const queued = action(`resend-${reason}`, '/api/comment', {
+        comment: 'retry me',
+      });
+      persistConsoleAction(queued, 'queued_action');
+      await awaitPersistedConsoleAction(queued.id);
+      global.fetch = jest.fn(async () => {
+        if (response instanceof Error) throw response;
+        return response;
+      }) as unknown as typeof fetch;
+
+      await flushPersistedConsoleActions();
+
+      const failed = events().filter(
+        (event) =>
+          event.type === 'submit_resend_failed' && event.actionId === queued.id,
+      );
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({
+        actionId: queued.id,
+        apiPath: queued.apiPath,
+        reason,
+        errorName,
+        errorMessage,
+        at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      });
+    },
+  );
+
+  test('does not record a resend failure after delivery', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
+    const queued = action('delivered-1', '/api/comment', { comment: 'sent' });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    })) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+
+    expect(
+      events().filter((event) => event.type === 'submit_resend_failed'),
+    ).toEqual([]);
+  });
+
+  test('records a network failure when delivery stops on a network-class error', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
+    const queued = action('gate-stopped-1', '/api/comment', {
+      comment: 'held',
+    });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('offline during resend');
+    }) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+
+    expect(events()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'submit_resend_failed',
+          actionId: queued.id,
+          apiPath: queued.apiPath,
+          reason: 'network',
+          errorName: 'ConsoleNetworkError',
+          errorMessage: 'offline during resend',
+        }),
+      ]),
+    );
+  });
+
+  test('diagnostics send rejection does not change delivery', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
+    class RejectedDiagnosticsRequest {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      ontimeout: (() => void) | null = null;
+      open(): void {}
+      setRequestHeader(): void {}
+      send(): void {
+        queueMicrotask(() => this.onerror?.());
+      }
+    }
+    global.XMLHttpRequest =
+      RejectedDiagnosticsRequest as unknown as typeof XMLHttpRequest;
+    const queued = action('diagnostics-rejected-1', '/api/comment', {
+      comment: 'still deliver',
+    });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    })) as unknown as typeof fetch;
+
+    await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+});

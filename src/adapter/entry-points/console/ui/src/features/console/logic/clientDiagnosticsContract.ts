@@ -5,6 +5,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'submit_removed',
   'submit_marked_failed',
   'submit_auto_retried',
+  'submit_resend_failed',
   'mount_snapshot',
   'queue_load_failed',
   'connectivity_changed',
@@ -34,7 +35,8 @@ export const CLIENT_DIAGNOSTIC_MAX_ACTION_IDS = 20;
 export const CLIENT_DIAGNOSTICS_REQUEST_PATH = '/api/clientdiagnostics';
 export const CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST = 50;
 export const CLIENT_DIAGNOSTIC_BATCH_BYTE_BUDGET = 48 * 1024;
-export const CLIENT_DIAGNOSTIC_MAX_BODY_BYTES = 64 * 1024;
+export const CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES = 768 * 1024;
+export const CLIENT_DIAGNOSTIC_MAX_BODY_BYTES = 1024 * 1024;
 export const CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH = {
   at: 40,
   pageLoadId: 64,
@@ -46,6 +48,7 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'bundleVersion',
   'actionId',
   'apiPath',
+  'requestBody',
   'projectItemId',
   'issueNumber',
   'pendingCount',

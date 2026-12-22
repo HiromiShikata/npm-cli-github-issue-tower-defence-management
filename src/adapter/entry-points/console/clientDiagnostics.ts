@@ -5,6 +5,7 @@ import {
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
   CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
+  CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES,
   CLIENT_DIAGNOSTIC_SOURCES,
   CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTICS_REQUEST_PATH,
@@ -18,6 +19,7 @@ export {
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
   CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
+  CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES,
   CLIENT_DIAGNOSTIC_SOURCES,
   CLIENT_DIAGNOSTICS_REQUEST_PATH,
   type ClientDiagnosticSource,
@@ -33,7 +35,8 @@ export type ClientDiagnosticEvent = {
   type: ClientDiagnosticEventType;
 } & Record<string, unknown>;
 
-type FieldKind = 'string' | 'count' | 'source' | 'stringList' | 'boolean';
+type FieldKind =
+  'string' | 'count' | 'source' | 'stringList' | 'boolean' | 'object';
 const FIELD_SPECS: Record<
   ClientDiagnosticFieldName,
   { kind: FieldKind; maxLength: number; required?: boolean }
@@ -61,6 +64,7 @@ const FIELD_SPECS: Record<
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.apiPath,
   },
+  requestBody: { kind: 'object', maxLength: 0 },
   projectItemId: {
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.projectItemId,
@@ -160,6 +164,10 @@ const validateEvent = (
     } else if (spec.kind === 'source') {
       if (!isSource(value)) {
         return { ok: false, error: `${where}.${key} is not an allowed source` };
+      }
+    } else if (spec.kind === 'object') {
+      if (!isRecord(value)) {
+        return { ok: false, error: `${where}.${key} must be an object` };
       }
     } else {
       if (
