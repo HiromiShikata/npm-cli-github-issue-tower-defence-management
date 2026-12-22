@@ -25,9 +25,9 @@ const firstPhoneNumberOf = (message: InboundMessage): string | null => {
 const PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE = 3;
 
 const LABELED_PLATFORM_IDENTIFIER_PATTERN =
-  /(?<![A-Za-z])(?:トークルーム|取引|注文|案件|予約|申込|受付|会話|talk[\s_-]*room|transaction|order|reservation|booking|ID|番号|#)(?:[\s_-]*No\.?)?[\s:：#_-]*(?<!\d)(\d{6,12})(?!\d)/gi;
+  /(?<![A-Za-z])(?:トークルーム|取引|注文|案件|予約|申込|受付|会話|application(?:[\s_-]*number)?|talk[\s_-]*room|transaction|order|reservation|booking|ID|番号|#)(?:[\s_-]*No\.?)?[\s:：#_-]*(?<!\d)(\d{6,16})(?!\d)/gi;
 const PLATFORM_URL_PATTERN = /https?:\/\/[^\s<>"')\]\u0080-\uFFFF]+/g;
-const PLATFORM_URL_NUMERIC_SEGMENT_PATTERN = /^\d{6,12}$/;
+const PLATFORM_URL_NUMERIC_SEGMENT_PATTERN = /^\d{6,16}$/;
 const PHONE_NUMBER_LIKE_PATTERN = /^0\d{9,10}$/;
 
 const labeledPlatformIdentifiersOf = (text: string): string[] =>

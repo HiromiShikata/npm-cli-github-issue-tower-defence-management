@@ -37,6 +37,7 @@ import {
   platformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
+import { isCandidateForInboundOccurrenceDate } from '../services/inboundMessage/inboundOccurrenceDate';
 import {
   inboundDigestIssueBody,
   inboundDigestIssueTitleOf,
@@ -427,27 +428,18 @@ export class ProcessInboundMessagesUseCase {
   }> {
     const terms = candidateSearchTermsOf(message);
     const trackerKey = trackerKeyOf(message);
-    const threadMatched =
-      terms.conversationId === null
-        ? []
-        : eligibleCandidatesOf(
-            trackerKey,
-            await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
-              project.taskRepository,
-              terms.conversationId,
-            ),
-          );
-    const sentRecordTasks = eligibleCandidatesOf(
-      trackerKey,
-      await this.sentRecordTasksOf(message, project),
+    const occurrenceDateCandidatesOf = (
+      tasks: CandidateTask[],
+    ): CandidateTask[] =>
+      tasks.filter((task) =>
+        isCandidateForInboundOccurrenceDate(message, task),
+      );
+    const sentRecordTasks = occurrenceDateCandidatesOf(
+      eligibleCandidatesOf(
+        trackerKey,
+        await this.sentRecordTasksOf(message, project),
+      ),
     );
-    const match = findSingleThreadMatchedTask(message, threadMatched);
-    if (match.kind === 'singleThreadMatch')
-      return {
-        item: { message, candidates: [match.task] },
-        singleThreadMatchUrl: match.task.issueUrl,
-        sentRecordTasks,
-      };
     const trackerKeyMatches =
       trackerKey === null
         ? []
@@ -465,20 +457,6 @@ export class ProcessInboundMessagesUseCase {
           { includeComments: true },
         ),
       );
-    const senderAddressMatches =
-      terms.senderAddress === null
-        ? []
-        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
-            terms.senderAddress,
-          );
-    const extraTermMatches =
-      terms.extraTerm === null
-        ? []
-        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
-            terms.extraTerm,
-          );
     const conversationKey =
       message.channel === 'chat'
         ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
@@ -496,26 +474,85 @@ export class ProcessInboundMessagesUseCase {
           matchingTasks.push(task);
       return matchingTasks;
     };
-    const candidates = mergeCandidateTasks(threadMatched, sentRecordTasks);
+    const threadMatched =
+      terms.conversationId === null
+        ? []
+        : await conversationScopedCandidatesOf(
+            eligibleCandidatesOf(
+              trackerKey,
+              await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+                project.taskRepository,
+                terms.conversationId,
+              ),
+            ),
+          );
+    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
+    const identifierMatchedTasks = mergeCandidateTasks(
+      ...(await Promise.all(
+        identifierMatches.map(async (tasks) =>
+          eligibleCandidatesOf(
+            trackerKey,
+            await conversationScopedCandidatesOf(
+              occurrenceDateCandidatesOf(tasks),
+            ),
+          ),
+        ),
+      )),
+    );
+    const identifierMatch =
+      identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
+    const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
+    if (match.kind === 'singleThreadMatch' && identifierMatch === null)
+      return {
+        item: { message, candidates: [match.task] },
+        singleThreadMatchUrl: match.task.issueUrl,
+        sentRecordTasks,
+      };
+    const senderAddressMatches =
+      terms.senderAddress === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.senderAddress,
+          );
+    const extraTermMatches =
+      terms.extraTerm === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.extraTerm,
+          );
+    const candidates = mergeCandidateTasks(
+      filteredThreadMatched,
+      sentRecordTasks,
+    );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const identifierSearchGroups: CandidateTask[][] = [];
     for (const identifierGroup of identifierMatches)
       identifierSearchGroups.push(
         eligibleCandidatesOf(
           trackerKey,
-          await conversationScopedCandidatesOf(identifierGroup),
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(identifierGroup),
+          ),
         ),
       );
     const searchGroups: readonly (readonly CandidateTask[])[] = [
-      eligibleCandidatesOf(trackerKey, trackerKeyMatches),
+      occurrenceDateCandidatesOf(
+        eligibleCandidatesOf(trackerKey, trackerKeyMatches),
+      ),
       ...identifierSearchGroups,
       eligibleCandidatesOf(
         trackerKey,
-        await conversationScopedCandidatesOf(senderAddressMatches),
+        await conversationScopedCandidatesOf(
+          occurrenceDateCandidatesOf(senderAddressMatches),
+        ),
       ),
       eligibleCandidatesOf(
         trackerKey,
-        await conversationScopedCandidatesOf(extraTermMatches),
+        await conversationScopedCandidatesOf(
+          occurrenceDateCandidatesOf(extraTermMatches),
+        ),
       ),
     ];
     const groupIndexes = searchGroups.map(() => 0);
@@ -543,7 +580,9 @@ export class ProcessInboundMessagesUseCase {
         message,
         candidates,
       },
-      singleThreadMatchUrl: null,
+      singleThreadMatchUrl:
+        identifierMatch?.issueUrl ??
+        (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null),
       sentRecordTasks,
     };
   }
