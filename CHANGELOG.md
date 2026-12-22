@@ -1,3 +1,14 @@
+# [2.273.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.14...v2.273.0) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** clear next action fields on record and cut search calls per message ([#4200](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4200)) ([3d99544](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3d99544e3afa12071242cc2135dfe56828a6ff07))
+* **inbound:** route delivery-failure notices only by thread or sent record ([#4212](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4212)) ([875e63b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/875e63b0cc41f03b47aefba3a777ad855ea90b6b))
+
+### Features
+
+* **console:** accept dashboard-only access token for tdpm.txt ([#4210](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4210)) ([2972e6d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2972e6dbdfe1652f2f5d74d3a0e93eae45e3183b))
+
 ## [2.272.14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.13...v2.272.14) (2026-12-22)
 
 ### Bug Fixes
