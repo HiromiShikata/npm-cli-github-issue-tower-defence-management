@@ -147,3 +147,8 @@ reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_
 id = "GHSA-5qxq-cgm8-6j7r"
 ignoreUntil = 2027-01-06
 reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.2 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.0, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-fc4x-77cm-c82f"
+ignoreUntil = 2027-01-06
+reason = "promzard 4.0.0 remains only as the copy bundled inside npm 12.2.3 at node_modules/npm/node_modules/promzard in package-lock.json. It is required by the bundled init-package-json 9.0.0 with the range ^4.0.0, and the newest init-package-json 9.0.1 still declares the same range. npm overrides cannot replace packages bundled with npm. The advisory lists no patched version, and promzard 4.0.0 is the newest promzard release. The copy is a development dependency because node_modules/npm has dev true."
