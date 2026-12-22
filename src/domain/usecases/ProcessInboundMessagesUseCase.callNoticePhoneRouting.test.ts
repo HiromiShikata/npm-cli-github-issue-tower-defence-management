@@ -53,6 +53,7 @@ const callNotice: InboundMessage = {
 type RunOptions = {
   inbound?: InboundMessage;
   mentioningTasks?: CandidateTask[];
+  sentMessageTasks?: CandidateTask[];
   conversationTasks?: CandidateTask[];
   digestTask?: CandidateTask | null;
   judgement?: {
@@ -64,6 +65,7 @@ type RunOptions = {
 const run = async ({
   inbound = callNotice,
   mentioningTasks = [],
+  sentMessageTasks = [],
   conversationTasks = [],
   digestTask = null,
   judgement = { category: 'record', candidateIssueUrl: null },
@@ -100,7 +102,7 @@ const run = async ({
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
     searchOpenTasksRecordingConversation: jest.fn(async () => conversationTasks),
-    searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
+    searchOpenTasksMentioningSentMessages: jest.fn(async () => sentMessageTasks),
     findTaskByExactTitleUpdatedSince,
     commentOnTask,
     createTask,
@@ -177,6 +179,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
         subject: 'Example Co quote 09000000001',
       },
       mentioningTasks: [task],
+      sentMessageTasks: [otherTask],
       judgement: { category: 'action', candidateIssueUrl: otherTask.issueUrl },
     });
 
@@ -220,6 +223,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
   it('keeps the triage destination for a call notice action', async () => {
     const fakes = await run({
       mentioningTasks: [task],
+      sentMessageTasks: [otherTask],
       judgement: { category: 'action', candidateIssueUrl: otherTask.issueUrl },
     });
 
