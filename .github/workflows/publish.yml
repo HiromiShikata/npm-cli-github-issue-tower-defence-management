@@ -8,6 +8,7 @@ on:
 jobs:
   verify-test-workflow-conclusion:
     runs-on: ubuntu-latest
+    timeout-minutes: 7
     permissions:
       actions: read
       contents: read
@@ -26,7 +27,7 @@ jobs:
           VERIFIED_COMMIT_SHA: ${{ github.sha }}
           REQUIRED_CONCLUSION: success
           POLL_INTERVAL_SECONDS: 15
-          POLL_TIMEOUT_SECONDS: 1800
+          POLL_TIMEOUT_SECONDS: 360
 
   publish:
     needs: verify-test-workflow-conclusion
