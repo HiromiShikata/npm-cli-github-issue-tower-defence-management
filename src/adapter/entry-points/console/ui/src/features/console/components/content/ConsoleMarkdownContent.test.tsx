@@ -1,4 +1,5 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { ConsoleMarkdownContent } from './ConsoleMarkdownContent';
 
 const multiLineCodeBody = [
@@ -468,5 +469,27 @@ describe('ConsoleMarkdownContent', () => {
           ?.getAttribute('src'),
       ).toBe('data:text/html,mock');
     });
+  });
+});
+
+describe('ConsoleMarkdownContent deferRendering', () => {
+  const headingBody = '# Deferred heading';
+
+  it('leaves the first commit without the body when deferRendering is set', () => {
+    expect(
+      renderToStaticMarkup(
+        <ConsoleMarkdownContent body={headingBody} deferRendering />,
+      ),
+    ).toBe('<div class="console-markdown-view"></div>');
+  });
+
+  it('renders the body after the first commit when deferRendering is set', async () => {
+    const { findByRole } = render(
+      <ConsoleMarkdownContent body={headingBody} deferRendering />,
+    );
+
+    expect(
+      await findByRole('heading', { name: 'Deferred heading' }),
+    ).toBeInTheDocument();
   });
 });

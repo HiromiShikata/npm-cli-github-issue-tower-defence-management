@@ -31,6 +31,7 @@ export type ConsoleCheckboxToggleHandler = (
 
 export type ConsoleMarkdownViewProps = {
   body: string;
+  deferRendering?: boolean;
   mermaidFrameSource?: string;
   mermaidFrameDocument?: string | null;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
@@ -317,6 +318,7 @@ const ConsoleMarkdownHtmlBlock = ({
 
 export const ConsoleMarkdownContent = ({
   body,
+  deferRendering = false,
   mermaidFrameSource = MERMAID_FRAME_SOURCE,
   mermaidFrameDocument,
   buildImageProxyUrl,
@@ -326,11 +328,25 @@ export const ConsoleMarkdownContent = ({
   itemUrl,
   attachmentKinds,
 }: ConsoleMarkdownViewProps) => {
-  const segments = useMemo(() => splitMarkdownSegments(body), [body]);
+  const [isDeferredRenderDue, setIsDeferredRenderDue] =
+    useState(!deferRendering);
+  useEffect(() => {
+    if (!isDeferredRenderDue) {
+      setIsDeferredRenderDue(true);
+    }
+  }, [isDeferredRenderDue]);
+  const segments = useMemo(
+    () => (isDeferredRenderDue ? splitMarkdownSegments(body) : []),
+    [body, isDeferredRenderDue],
+  );
   const checkboxIndexOffsets = useMemo(
     () => checkboxIndexOffsetsBySegment(segments),
     [segments],
   );
+
+  if (!isDeferredRenderDue) {
+    return <div className="console-markdown-view" />;
+  }
 
   if (body.trim() === '') {
     return <p className="console-markdown-empty">No description provided.</p>;

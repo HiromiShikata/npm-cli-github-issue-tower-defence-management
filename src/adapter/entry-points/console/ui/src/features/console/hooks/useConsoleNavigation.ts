@@ -77,6 +77,18 @@ export const useConsoleNavigation = (
   }, [counts]);
 
   const [state, setState] = useState(readState);
+  const scrolledItemKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (state.selectedItemKey === null) {
+      return;
+    }
+    if (scrolledItemKeyRef.current === state.selectedItemKey) {
+      scrolledItemKeyRef.current = null;
+      return;
+    }
+    window.scrollTo({ top: 0 });
+  }, [state.selectedItemKey]);
   const pjcodeRef = useRef<string | null>(null);
   pjcodeRef.current = pjcode;
 
@@ -161,12 +173,15 @@ export const useConsoleNavigation = (
 
   const openItem = useCallback((itemKey: string): void => {
     if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0 });
       window.location.hash = `#item/${encodeURIComponent(itemKey)}`;
     }
+    scrolledItemKeyRef.current = itemKey;
     setState((current) => ({ ...current, selectedItemKey: itemKey }));
   }, []);
 
   const closeItem = useCallback((): void => {
+    scrolledItemKeyRef.current = null;
     if (typeof window !== 'undefined' && window.location.hash !== '') {
       const url = `${window.location.pathname}${window.location.search}`;
       window.history.pushState({}, '', url);
