@@ -635,6 +635,7 @@ export const createImagePrefetcher = (options: {
   buildProxyUrl: (src: string, itemUrl: string) => string;
   dedupeKeyOf?: (src: string, itemUrl: string) => string;
   hasStoredCopy?: (proxyUrl: string) => Promise<boolean>;
+  awaitServiceWorkerControl?: () => Promise<void>;
   concurrency: number;
   maxAttempts?: number;
   timeoutMs?: number;
@@ -754,7 +755,7 @@ export const createImagePrefetcher = (options: {
       const proxyUrl = options.buildProxyUrl(item.src, item.itemUrl);
       const requestImage = (): Promise<void> =>
         options.fetchImage(proxyUrl, runningItem.controller.signal);
-      const requested =
+      const requestStoredOrImage = (): Promise<void> =>
         options.hasStoredCopy === undefined
           ? requestImage()
           : options.hasStoredCopy(proxyUrl).then((stored) => {
@@ -764,6 +765,10 @@ export const createImagePrefetcher = (options: {
               }
               if (!runningItem.controller.signal.aborted) return requestImage();
             });
+      const requested =
+        options.awaitServiceWorkerControl === undefined
+          ? requestStoredOrImage()
+          : options.awaitServiceWorkerControl().then(requestStoredOrImage);
       void requested.then(
         () => {
           if (timeoutId !== undefined) clearTimeout(timeoutId);
@@ -1137,6 +1142,17 @@ export const hasStoredImageCopy = async (
   }
 };
 
+export const awaitServiceWorkerControl = (): Promise<void> => {
+  const serviceWorker = navigator.serviceWorker;
+  if (serviceWorker === undefined) return Promise.resolve();
+  if (serviceWorker.controller !== null) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    serviceWorker.addEventListener('controllerchange', () => resolve(), {
+      once: true,
+    });
+  });
+};
+
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   concurrency: 3,
   maxAttempts: 3,
@@ -1145,6 +1161,10 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   buildProxyUrl: buildImageProxyUrl,
   dedupeKeyOf: buildImageProxyUrl,
   hasStoredCopy: 'caches' in globalThis ? hasStoredImageCopy : undefined,
+  awaitServiceWorkerControl:
+    typeof navigator !== 'undefined' && navigator.serviceWorker !== undefined
+      ? awaitServiceWorkerControl
+      : undefined,
   protectImages: sendConsoleImageProtectionToServiceWorker,
   protectAddedImages: sendConsoleImageProtectionAdditionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
