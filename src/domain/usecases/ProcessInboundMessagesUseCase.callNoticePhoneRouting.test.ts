@@ -160,6 +160,30 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
   });
 
+  it('routes a carrier SMS call notice subject containing 着信 and a phone number', async () => {
+    const fakes = await run({
+      inbound: {
+        ...callNotice,
+        messageId: 'carrier-call-notice-1',
+        subject: '着信通知 09000000001',
+        body: '09000000001 から着信がありました',
+      },
+      mentioningTasks: [task],
+    });
+
+    expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
+      project.taskRepository,
+      phoneNumber,
+      { includeComments: true },
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
+    expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
+  });
+
   it('records a call notice with no matching task on the open digest', async () => {
     const fakes = await run({ digestTask: digest });
 
