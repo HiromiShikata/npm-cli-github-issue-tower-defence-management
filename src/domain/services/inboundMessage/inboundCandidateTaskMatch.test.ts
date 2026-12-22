@@ -5,6 +5,7 @@ import type {
 import {
   eligibleCandidatesOf,
   findSingleThreadMatchedTask,
+  isThreadMatchWithDifferentPlatformIdentifiers,
   mergeCandidateTasks,
 } from './inboundCandidateTaskMatch';
 
@@ -55,6 +56,78 @@ describe('findSingleThreadMatchedTask', () => {
     expect(
       findSingleThreadMatchedTask({ ...message, conversationId: '' }, [taskA]),
     ).toEqual({ kind: 'noSingleThreadMatch' });
+  });
+});
+
+describe('isThreadMatchWithDifferentPlatformIdentifiers', () => {
+  it.each([
+    {
+      name: 'does not exclude a member number quoted by the message',
+      taskBody: '案件 S32081',
+      messageBody: '会員番号 12345678',
+      expected: false,
+    },
+    {
+      name: 'does not exclude an account number quoted by the message',
+      taskBody: '案件 S32081',
+      messageBody: '口座番号 1234567',
+      expected: false,
+    },
+    {
+      name: 'does not exclude when both labeled identifiers are numeric',
+      taskBody: '注文番号 123456789',
+      messageBody: '注文番号 987654321',
+      expected: false,
+    },
+    {
+      name: 'excludes different platform deal identifiers',
+      taskBody: '案件 S32081',
+      messageBody: '案件 S30554',
+      expected: true,
+    },
+    {
+      name: 'does not exclude the same platform deal identifier',
+      taskBody: '案件 S32081',
+      messageBody: '案件 S32081',
+      expected: false,
+    },
+    {
+      name: 'excludes codes with the same label and leading letter kind',
+      taskBody: '案件ID：S20002',
+      messageBody: '案件ID：S10001',
+      expected: true,
+    },
+    {
+      name: 'keeps a code with the same label and leading letter kind',
+      taskBody: '案件ID：S10001',
+      messageBody: '案件ID：S10001',
+      expected: false,
+    },
+    {
+      name: 'keeps codes with different labels even when both are alphanumeric',
+      taskBody: '取引 S10001',
+      messageBody: '注文 AB123456',
+      expected: false,
+    },
+    {
+      name: 'keeps a message without a labeled alphanumeric code',
+      taskBody: '案件ID：S10001',
+      messageBody: '返信本文です',
+      expected: false,
+    },
+    {
+      name: 'keeps a task without a labeled alphanumeric code',
+      taskBody: '交渉ルームのタスク',
+      messageBody: '案件ID：S10001',
+      expected: false,
+    },
+  ])('$name', ({ taskBody, messageBody, expected }) => {
+    expect(
+      isThreadMatchWithDifferentPlatformIdentifiers(
+        { ...message, body: messageBody },
+        { ...taskA, body: taskBody },
+      ),
+    ).toBe(expected);
   });
 });
 

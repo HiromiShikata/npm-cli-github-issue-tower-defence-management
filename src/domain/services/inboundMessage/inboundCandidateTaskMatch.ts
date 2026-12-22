@@ -2,6 +2,7 @@ import type {
   CandidateTask,
   InboundMessage,
 } from '../../entities/inboundMessage/InboundMessage';
+import { labeledPlatformIdentifierPairsOf } from './inboundCandidateSearchTerms';
 
 export type ThreadMatchResult =
   | { kind: 'singleThreadMatch'; task: CandidateTask }
@@ -77,6 +78,41 @@ export const findSingleThreadMatchedTask = (
   threadMatchedTasks.length === 1 && message.conversationId !== ''
     ? { kind: 'singleThreadMatch', task: threadMatchedTasks[0] }
     : { kind: 'noSingleThreadMatch' };
+
+export const isThreadMatchWithDifferentPlatformIdentifiers = (
+  message: InboundMessage,
+  task: CandidateTask,
+): boolean => {
+  const identifiersOf = (text: string): Map<string, Set<string>> => {
+    const identifiers = new Map<string, Set<string>>();
+    for (const { label, code } of labeledPlatformIdentifierPairsOf(text)) {
+      if (!/[A-Za-z]/.test(code)) continue;
+      const leadingLetters = code.match(/^[A-Za-z]+/)?.[0].toUpperCase();
+      if (leadingLetters === undefined) continue;
+      const kind = `${label.toUpperCase()}${leadingLetters}`;
+      const codes = identifiers.get(kind) ?? new Set<string>();
+      codes.add(code.toUpperCase());
+      identifiers.set(kind, codes);
+    }
+    return identifiers;
+  };
+  const messageIdentifiers = identifiersOf(
+    `${message.subject}\n${message.body}`,
+  );
+  const taskIdentifiers = identifiersOf(`${task.title}\n${task.body ?? ''}`);
+  const sharedKinds = [...messageIdentifiers.keys()].filter((kind) =>
+    taskIdentifiers.has(kind),
+  );
+  return (
+    sharedKinds.length > 0 &&
+    sharedKinds.every(
+      (kind) =>
+        ![...(messageIdentifiers.get(kind) ?? [])].some((identifier) =>
+          taskIdentifiers.get(kind)?.has(identifier),
+        ),
+    )
+  );
+};
 
 export const mergeCandidateTasks = (
   ...taskLists: readonly (readonly CandidateTask[])[]

@@ -7,6 +7,7 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import {
   eligibleCandidatesOf,
   findSingleThreadMatchedTask,
+  isThreadMatchWithDifferentPlatformIdentifiers,
   mergeCandidateTasks,
 } from '../services/inboundMessage/inboundCandidateTaskMatch';
 import {
@@ -217,6 +218,7 @@ export class ProcessInboundMessagesUseCase {
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
+    const threadMatchIsActualByMessageKey = new Map<string, boolean>();
     const phoneTaskUrlsByMessageKey = new Map<string, string[]>();
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
@@ -379,6 +381,10 @@ export class ProcessInboundMessagesUseCase {
         const item = await this.candidatesOf(message, input.project);
         if (item.singleThreadMatchUrl !== null)
           threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
+        threadMatchIsActualByMessageKey.set(
+          messageKey,
+          item.singleThreadMatchIsActual,
+        );
         if (item.phoneMatchUrls.length > 0)
           phoneTaskUrlsByMessageKey.set(messageKey, item.phoneMatchUrls);
         sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
@@ -412,6 +418,7 @@ export class ProcessInboundMessagesUseCase {
         triageUsages,
         createdBySameMatter,
         threadTaskByMessageKey,
+        threadMatchIsActualByMessageKey,
         phoneTaskUrlsByMessageKey,
         sentRecordTasksByMessageKey,
         ownerReplyTaskUrlByThread,
@@ -447,6 +454,7 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<{
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
+    singleThreadMatchIsActual: boolean;
     phoneMatchUrls: string[];
     sentRecordTasks: CandidateTask[];
   }> {
@@ -604,8 +612,11 @@ export class ProcessInboundMessagesUseCase {
               ),
             ),
           );
+    const threadMatched = recordingThreadTasks.filter(
+      (task) => !isThreadMatchWithDifferentPlatformIdentifiers(message, task),
+    );
     const filteredRecordingThreadTasks =
-      conversationOccurrenceDateCandidatesOf(recordingThreadTasks);
+      conversationOccurrenceDateCandidatesOf(threadMatched);
     if (
       filteredRecordingThreadTasks.length >=
       INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
@@ -619,10 +630,10 @@ export class ProcessInboundMessagesUseCase {
           ),
         },
         singleThreadMatchUrl: null,
+        singleThreadMatchIsActual: false,
         phoneMatchUrls: [],
         sentRecordTasks,
       };
-    const threadMatched = recordingThreadTasks;
     const filteredThreadMatched =
       conversationOccurrenceDateCandidatesOf(threadMatched);
     const initialCandidates = mergeCandidateTasks(
@@ -639,6 +650,7 @@ export class ProcessInboundMessagesUseCase {
           ),
         },
         singleThreadMatchUrl: null,
+        singleThreadMatchIsActual: false,
         phoneMatchUrls: [],
         sentRecordTasks,
       };
@@ -664,6 +676,7 @@ export class ProcessInboundMessagesUseCase {
       return {
         item: { message, candidates: [match.task] },
         singleThreadMatchUrl: match.task.issueUrl,
+        singleThreadMatchIsActual: true,
         phoneMatchUrls: [],
         sentRecordTasks,
       };
@@ -732,8 +745,13 @@ export class ProcessInboundMessagesUseCase {
         candidates,
       },
       singleThreadMatchUrl:
-        identifierMatch?.issueUrl ??
-        (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null),
+        identifierMatch !== null &&
+        !isThreadMatchWithDifferentPlatformIdentifiers(message, identifierMatch)
+          ? identifierMatch.issueUrl
+          : match.kind === 'singleThreadMatch'
+            ? match.task.issueUrl
+            : null,
+      singleThreadMatchIsActual: match.kind === 'singleThreadMatch',
       phoneMatchUrls: isCallNotice
         ? extraTermMatchedTasks.map((task) => task.issueUrl)
         : [],
@@ -752,6 +770,7 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
+    threadMatchIsActualByMessageKey: Map<string, boolean>,
     phoneTaskUrlsByMessageKey: Map<string, string[]>,
     sentRecordTasksByMessageKey: Map<string, CandidateTask[]>,
     ownerReplyTaskUrlByThread: Map<string, string>,
@@ -896,6 +915,7 @@ export class ProcessInboundMessagesUseCase {
           input.project,
           createdBySameMatter,
           threadTaskByMessageKey.get(messageKey) ?? null,
+          threadMatchIsActualByMessageKey.get(messageKey) ?? false,
           phoneTaskUrlsByMessageKey.get(messageKey) ?? [],
           ownerReplyTaskUrlByThread,
           reserveNewTask,
@@ -1184,6 +1204,7 @@ export class ProcessInboundMessagesUseCase {
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskUrl: string | null,
+    threadMatchIsActual: boolean,
     phoneTaskUrls: string[],
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
@@ -1231,7 +1252,11 @@ export class ProcessInboundMessagesUseCase {
         if (routed !== null) return routed;
       }
     }
-    if (threadTaskUrl !== null && judgement.category === 'action') {
+    if (
+      threadTaskUrl !== null &&
+      threadMatchIsActual &&
+      judgement.category === 'action'
+    ) {
       await tasks.commentOnTask(
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
@@ -1270,7 +1295,7 @@ export class ProcessInboundMessagesUseCase {
       const issueUrl = judgement.destination.issueUrl;
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
       await this.clearNextActionAfterRecord(issueUrl);
-      if (threadTaskUrl !== null)
+      if (threadMatchIsActual)
         return { outcome: 'threadMatchedWoken', issueUrl, createdTask: false };
       return judgement.category === 'record'
         ? { outcome: 'recorded', issueUrl }
@@ -1288,7 +1313,7 @@ export class ProcessInboundMessagesUseCase {
         inboundTaskCommentBodyOf(message),
       );
       await this.clearNextActionAfterRecord(alreadyCreated.issueUrl);
-      if (threadTaskUrl !== null)
+      if (threadMatchIsActual)
         return {
           outcome: 'threadMatchedWoken',
           issueUrl: alreadyCreated.issueUrl,
@@ -1346,7 +1371,7 @@ export class ProcessInboundMessagesUseCase {
       throw error;
     }
     if (matterKey !== null) createdBySameMatter.set(matterKey, created);
-    return threadTaskUrl !== null
+    return threadMatchIsActual
       ? {
           outcome: 'threadMatchedWoken',
           issueUrl: created.issueUrl,

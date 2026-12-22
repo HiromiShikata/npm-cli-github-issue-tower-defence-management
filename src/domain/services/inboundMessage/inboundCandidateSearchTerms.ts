@@ -28,18 +28,34 @@ export const isCallNoticeInboundMessage = (message: InboundMessage): boolean =>
   firstPhoneNumberOf(message) !== null &&
   /(?:着信|留守電)/.test(message.subject);
 
-const PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE = 3;
+const NUMERIC_PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE = 3;
 
 const LABELED_PLATFORM_IDENTIFIER_PATTERN =
-  /(?<![A-Za-z])(?:トークルーム|取引|注文|案件|予約|申込|受付|会話|application(?:[\s_-]*number)?|talk[\s_-]*room|transaction|order|reservation|booking|ID|番号|#)(?:[\s_-]*No\.?)?[\s:：#_-]*(?<!\d)(\d{6,16})(?!\d)/gi;
+  /(?<![A-Za-z])(トークルーム|取引|注文|案件|予約|申込|受付|会話|application(?:[\s_-]*number)?|talk[\s_-]*room|transaction|order|reservation|booking|ID|番号|#)(?:[\s_-]*No\.?)?[\s:：#_-]*(?<!\d)((?:[A-Za-z]{1,3}\d{5,16}|\d{6,16}))(?!\d)/gi;
 const PLATFORM_URL_PATTERN = /https?:\/\/[^\s<>"')\]\u0080-\uFFFF]+/g;
 const PLATFORM_URL_NUMERIC_SEGMENT_PATTERN = /^\d{6,16}$/;
 const PHONE_NUMBER_LIKE_PATTERN = /^0\d{9,10}$/;
 
-const labeledPlatformIdentifiersOf = (text: string): string[] =>
-  [...text.matchAll(LABELED_PLATFORM_IDENTIFIER_PATTERN)].map(
-    (match) => match[1],
-  );
+export const labeledPlatformIdentifiersOf = (text: string): string[] => [
+  ...new Set(
+    [...text.matchAll(LABELED_PLATFORM_IDENTIFIER_PATTERN)].map(
+      (match) => match[2],
+    ),
+  ),
+];
+
+export type LabeledPlatformIdentifierPair = {
+  label: string;
+  code: string;
+};
+
+export const labeledPlatformIdentifierPairsOf = (
+  text: string,
+): LabeledPlatformIdentifierPair[] =>
+  [...text.matchAll(LABELED_PLATFORM_IDENTIFIER_PATTERN)].map((match) => ({
+    label: match[1],
+    code: match[2],
+  }));
 
 const urlPlatformIdentifiersOf = (text: string): string[] =>
   (text.match(PLATFORM_URL_PATTERN) ?? []).flatMap((url) =>
@@ -50,14 +66,23 @@ const urlPlatformIdentifiersOf = (text: string): string[] =>
   );
 
 const platformIdentifierTermsInTextOf = (text: string): string[] => {
-  const identifiers = [
-    ...labeledPlatformIdentifiersOf(text),
-    ...urlPlatformIdentifiersOf(text),
-  ].filter((identifier) => !PHONE_NUMBER_LIKE_PATTERN.test(identifier));
-  return [...new Set(identifiers)].slice(
-    0,
-    PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE,
+  const labeledIdentifiers = labeledPlatformIdentifiersOf(text).filter(
+    (identifier) => !PHONE_NUMBER_LIKE_PATTERN.test(identifier),
   );
+  const numericIdentifiers = [
+    ...new Set(
+      [
+        ...labeledIdentifiers.filter((identifier) => /^\d+$/.test(identifier)),
+        ...urlPlatformIdentifiersOf(text),
+      ].filter((identifier) => !PHONE_NUMBER_LIKE_PATTERN.test(identifier)),
+    ),
+  ].slice(0, NUMERIC_PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE);
+  return [
+    ...new Set(
+      labeledIdentifiers.filter((identifier) => /[A-Za-z]/.test(identifier)),
+    ),
+    ...new Set(numericIdentifiers),
+  ];
 };
 
 export const platformIdentifierTermsOf = (message: InboundMessage): string[] =>

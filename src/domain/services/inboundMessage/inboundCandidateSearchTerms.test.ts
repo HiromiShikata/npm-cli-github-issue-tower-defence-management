@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   candidateSearchTermsOf,
+  labeledPlatformIdentifiersOf,
   platformIdentifierTermsOf,
   trackerKeyOf,
 } from './inboundCandidateSearchTerms';
@@ -252,11 +253,65 @@ describe('platformIdentifierTermsOf', () => {
       expected: ['11111111', '22222222', '33333333'],
     },
     {
+      name: 'deduplicates a labeled number and its URL before limiting numeric terms',
+      overrides: {
+        body: '取引番号 11111111 https://platform.example/11111111 予約番号 22222222 https://platform.example/33333333',
+      },
+      expected: ['11111111', '22222222', '33333333'],
+    },
+    {
+      name: 'keeps an alphanumeric identifier outside the numeric term limit',
+      overrides: {
+        body: '案件 S10001 取引番号 11111111 https://platform.example/11111111 予約番号 22222222 https://platform.example/33333333',
+      },
+      expected: ['S10001', '11111111', '22222222', '33333333'],
+    },
+    {
+      name: 'keeps numeric terms when a labeled alphanumeric identifier is present',
+      overrides: {
+        body: '案件 S10001 取引番号 22222222 予約番号 33333333 https://platform.example/44444444',
+      },
+      expected: ['S10001', '22222222', '33333333', '44444444'],
+    },
+    {
       name: 'returns no terms when the notice has no identifier',
       overrides: { body: 'Plain notice text' },
       expected: [],
     },
   ])('$name', ({ overrides, expected }) => {
     expect(platformIdentifierTermsOf(messageWith(overrides))).toEqual(expected);
+  });
+});
+
+describe('labeled platform identifiers', () => {
+  it.each([
+    {
+      text: '案件ID：S10001 ／ 交渉ルームID：B300001',
+      expected: ['S10001', 'B300001'],
+    },
+    {
+      text: 'application number: 1234567890123456',
+      expected: ['1234567890123456'],
+    },
+    {
+      text: 'TRANBI 新着メッセージがあります',
+      expected: [],
+    },
+    {
+      text: '案件ID：S10001 交渉ルームID：B300001 案件：S10001',
+      expected: ['S10001', 'B300001'],
+    },
+  ])('extracts identifiers from $text', ({ text, expected }) => {
+    expect(labeledPlatformIdentifiersOf(text)).toEqual(expected);
+  });
+
+  it('includes alphanumeric labeled identifiers in platform identifier terms', () => {
+    const terms = platformIdentifierTermsOf(
+      messageWith({
+        body: 'TRANBI 案件ID：S10001 ／ 交渉ルームID：B300001',
+      }),
+    );
+
+    expect(terms).toContain('S10001');
   });
 });
