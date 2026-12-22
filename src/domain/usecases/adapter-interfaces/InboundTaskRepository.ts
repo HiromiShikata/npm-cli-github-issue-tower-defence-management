@@ -12,6 +12,11 @@ export interface InboundTaskRepository {
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksMentioningAny?(
+    taskRepository: string,
+    searchTexts: string[],
+    options?: InboundTaskSearchOptions,
+  ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingConversation(
     taskRepository: string,
     conversationId: string,
