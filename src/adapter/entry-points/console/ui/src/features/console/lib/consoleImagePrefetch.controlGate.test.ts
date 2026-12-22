@@ -96,7 +96,9 @@ describe('createImagePrefetcher shared request priority gate', () => {
     ];
 
     expect(independentReleases.every((release) => release !== null)).toBe(true);
-    independentReleases.forEach((release) => release?.());
+    for (const release of independentReleases) {
+      release?.();
+    }
   });
 
   it('does not fetch images while service worker control is pending', async () => {
@@ -161,7 +163,9 @@ describe('createImagePrefetcher shared request priority gate', () => {
       pendingResolutions.shift()?.();
       await flushQueue();
     }
-    pendingResolutions.splice(0).forEach((resolve) => resolve());
+    for (const resolve of pendingResolutions.splice(0)) {
+      resolve();
+    }
     await flushQueue();
 
     expect(calls).toHaveLength(imageUrls.length);
