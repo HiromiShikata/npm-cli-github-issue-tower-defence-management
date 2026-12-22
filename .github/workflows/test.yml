@@ -51,7 +51,7 @@ jobs:
         run: npm run build:console-ui && node scripts/copyConsoleUiDist.mjs
 
       - name: Run tests
-        run: npm run test -- --shard=${{ matrix.shard }}/2 --maxWorkers=4
+        run: npm run test -- --shard=${{ matrix.shard }}/2
         env:
           GH_TOKEN: ${{ secrets.TEST_GH_TOKEN }}
           GOOGLE_SERVICE_ACCOUNT_KEY: ${{ secrets.TEST_GOOGLE_SERVICE_ACCOUNT_KEY }}

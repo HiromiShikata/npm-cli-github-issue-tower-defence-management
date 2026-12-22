@@ -6,6 +6,7 @@ const repositoryRoot = path.resolve(__dirname, '..', '..', '..');
 const workflowDirectory = path.join(repositoryRoot, '.github', 'workflows');
 const consoleUiWorkflowFileName = 'console-ui.yml';
 const consoleUiJobId = 'console-ui';
+const consoleUiE2eJobId = 'console-ui-e2e';
 const playwrightInstallStepName =
   'Install Playwright browsers (console UI E2E)';
 
@@ -49,7 +50,10 @@ describe('console-ui workflow timeout', () => {
   });
 
   it('names the Playwright browser installation step so it is identifiable in run logs', () => {
-    const steps = consoleUiJob().steps;
+    const steps = workflowJob(
+      readWorkflow(consoleUiWorkflowFileName),
+      consoleUiE2eJobId,
+    ).steps;
     if (!Array.isArray(steps)) {
       throw new Error('steps is not an array');
     }
