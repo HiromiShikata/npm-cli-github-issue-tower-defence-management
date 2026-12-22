@@ -59,6 +59,7 @@ type Fakes = {
   recordingSearch: jest.Mock;
   sentMessageSearch: jest.Mock;
   sentMessagesOfThread: jest.Mock;
+  taskRecordsConversation: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock;
   findTaskByExactTitleUpdatedSince: jest.Mock;
@@ -78,6 +79,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
     recordingSearch: jest.fn(async () => []),
     sentMessageSearch: jest.fn(async () => []),
     sentMessagesOfThread: jest.fn(async () => []),
+    taskRecordsConversation: jest.fn(async () => true),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
       issueUrl: 'https://github.com/o/r/issues/9',
@@ -98,7 +100,7 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
     searchOpenTasksMentioningSentMessages: fakes.sentMessageSearch,
-    taskRecordsConversation: async () => true,
+    taskRecordsConversation: fakes.taskRecordsConversation,
     findTaskByExactTitleUpdatedSince: fakes.findTaskByExactTitleUpdatedSince,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
@@ -216,6 +218,48 @@ describe('ProcessInboundMessagesUseCase', () => {
       taskC.issueUrl,
       taskD.issueUrl,
     ]);
+  });
+
+  it('keeps a chat counterparty-term match only when it records the space conversation', async () => {
+    const searchTerm = 'Example Service';
+    const subject = '[Example Service] Filing completed';
+    const matchedTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/40',
+      title: 'Matched task',
+    };
+    const results = [
+      { recordsConversation: false, expectedCandidate: false },
+      { recordsConversation: true, expectedCandidate: true },
+    ];
+
+    for (const { recordsConversation, expectedCandidate } of results) {
+      const fakes = fakesWith({
+        search: jest.fn(async (_repository: string, term: string) =>
+          term === searchTerm ? [matchedTask] : [],
+        ),
+        taskRecordsConversation: jest.fn(async () => recordsConversation),
+      });
+
+      await run(fakes, [
+        message('m1', {
+          channel: 'chat',
+          conversationId: 'spaces/space-1/threads/thread-m1',
+          subject,
+        }),
+      ]);
+
+      expect(fakes.taskRecordsConversation).toHaveBeenCalledWith(
+        matchedTask,
+        'spaces/space-1',
+      );
+      const candidateUrls = triagePromptAt(fakes.triage, 0)
+        .split('\n')
+        .filter((line) => line.startsWith('  - https://'))
+        .map((line) => line.trim().split(' ')[1]);
+      expect(candidateUrls.includes(matchedTask.issueUrl)).toBe(
+        expectedCandidate,
+      );
+    }
   });
 
   it('searches the counterparty term, keeps its candidates, and does not list a sender-only match', async () => {
@@ -2293,22 +2337,43 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.search).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([]);
   });
-  it('does not use the inbound conversation id as a sent-record id', async () => {
-    const sentMessageSearch = jest.fn(async () => [taskB]);
+  it('matches a root sent message id when no separate thread id was recorded', async () => {
     const fakes = fakesWith({
-      sentMessageSearch,
+      sentMessageSearch: jest.fn(async () => [taskA]),
       sentMessagesOfThread: jest.fn(async () => [
         { sentMessageId: 'thread-001', sentAtIso: '2026-12-13T00:00:00Z' },
       ]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
     });
 
-    await run(fakes, [message('m1', { conversationId: 'thread-001' })]);
+    const result = await run(fakes, [
+      message('m1', { conversationId: 'thread-001' }),
+    ]);
 
-    expect(sentMessageSearch).not.toHaveBeenCalled();
-    expect(fakes.comment).not.toHaveBeenCalledWith(
-      taskB.issueUrl,
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
       expect.any(String),
     );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+        createdTask: false,
+      },
+    ]);
   });
 });
 

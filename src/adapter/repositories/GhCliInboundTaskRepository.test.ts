@@ -1001,6 +1001,12 @@ describe('GhCliInboundTaskRepository', () => {
       'Conversation id: thread-1X\nquoted Conversation id: thread-1';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (
+        args.some((arg) =>
+          /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
+        )
+      )
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      if (
         args.some(
           (arg) =>
             arg.startsWith('repos/') && arg.includes('/issues?state=open'),
@@ -1062,7 +1068,7 @@ describe('GhCliInboundTaskRepository', () => {
       '-f',
       'per_page=100',
     ]);
-    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(runCommand).toHaveBeenCalledTimes(4);
   });
 
   it('returns the task with the earliest mention of a sent message id', async () => {
@@ -2562,25 +2568,63 @@ describe('GhCliInboundTaskRepository', () => {
   });
 
   it('does not match an issue whose only record line is in a comment', async () => {
-    const { runner, runCommand } = runnerReturning(
-      JSON.stringify({
-        total_count: 1,
-        items: [
-          {
-            html_url: 'https://github.com/o/r/issues/4',
-            title: 'Comment record',
-            body: 'No conversation record in this body',
-          },
-        ],
-      }),
-    );
+    const searchItems = [
+      {
+        html_url: 'https://github.com/o/r/issues/4',
+        title: 'Comment record',
+        body: 'No conversation record in this body',
+      },
+    ];
+    const runCommand = repositorySearchRunner(searchItems, {
+      '4': [
+        {
+          body: 'Conversation id: thread-1',
+          created_at: '2026-12-21T00:00:00Z',
+        },
+      ],
+    });
     await expect(
       new GhCliInboundTaskRepository(
-        runner,
+        { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
       ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
     ).resolves.toEqual([]);
-    expect(runCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it('matches a Gmail thread record in an agent sent comment', async () => {
+    const searchItems = [
+      {
+        html_url: 'https://github.com/o/r/issues/6',
+        title: 'Comment thread record',
+        body: 'No conversation record in this body',
+      },
+    ];
+    const runCommand = repositorySearchRunner(searchItems, {
+      '6': [
+        {
+          body: [
+            'From: :robot: general (test-model)',
+            '',
+            '| 送信 | sent-001 |',
+            '| スレッド | thread-1 |',
+          ].join('\n'),
+          created_at: '2026-12-21T00:00:00Z',
+        },
+      ],
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+    ).resolves.toEqual([
+      {
+        issueUrl: searchItems[0].html_url,
+        title: searchItems[0].title,
+        body: searchItems[0].body,
+      },
+    ]);
   });
 
   it('searches the issue body only', async () => {
