@@ -77,7 +77,9 @@ describe('persisted console action delivery with navigator.onLine false', () => 
   it('keeps a persisted submit queued when the fetch fails', async () => {
     const action = makeAction('online-flag-failure');
     persistConsoleAction(action);
-    const fetchMock = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
+    const fetchMock = jest
+      .fn()
+      .mockRejectedValue(new TypeError('fetch failed'));
     global.fetch = fetchMock as unknown as typeof fetch;
 
     await expect(flushPersistedConsoleActions()).resolves.toBe('offline');

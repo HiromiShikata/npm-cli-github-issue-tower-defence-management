@@ -1,7 +1,4 @@
-import {
-  COMMENT_OPERATION_PATH,
-  postConsoleComment,
-} from './consoleApi';
+import { COMMENT_OPERATION_PATH, postConsoleComment } from './consoleApi';
 
 const request = {
   pjcode: 'acme',
