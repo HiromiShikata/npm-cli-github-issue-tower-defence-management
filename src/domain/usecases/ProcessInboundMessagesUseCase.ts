@@ -35,6 +35,7 @@ import {
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   candidateSearchTermsOf,
+  isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
@@ -212,6 +213,7 @@ export class ProcessInboundMessagesUseCase {
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
+    const phoneTaskUrlsByMessageKey = new Map<string, string[]>();
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
@@ -373,6 +375,8 @@ export class ProcessInboundMessagesUseCase {
         const item = await this.candidatesOf(message, input.project);
         if (item.singleThreadMatchUrl !== null)
           threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
+        if (item.phoneMatchUrls.length > 0)
+          phoneTaskUrlsByMessageKey.set(messageKey, item.phoneMatchUrls);
         sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
         aiItems.push(item.item);
       } catch (error) {
@@ -404,6 +408,7 @@ export class ProcessInboundMessagesUseCase {
         triageUsages,
         createdBySameMatter,
         threadTaskByMessageKey,
+        phoneTaskUrlsByMessageKey,
         sentRecordTasksByMessageKey,
         ownerReplyTaskUrlByThread,
         input.reserveNewTask,
@@ -438,9 +443,11 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<{
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
+    phoneMatchUrls: string[];
     sentRecordTasks: CandidateTask[];
   }> {
     const terms = candidateSearchTermsOf(message);
+    const isCallNotice = isCallNoticeInboundMessage(message);
     const trackerKey = trackerKeyOf(message);
     const isDeliveryFailure = isDeliveryFailureInboundMessage(message);
     const occurrenceDateCandidatesOf = (
@@ -501,13 +508,29 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.counterpartyTerm,
           );
-    const extraTermMatches = async (): Promise<CandidateTask[]> =>
-      isDeliveryFailure || terms.extraTerm === null
-        ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioning(
+    let extraTermMatchesCache: CandidateTask[] | null = null;
+    const extraTermMatches = async (): Promise<CandidateTask[]> => {
+      if (extraTermMatchesCache !== null) return extraTermMatchesCache;
+      if (isDeliveryFailure || terms.extraTerm === null)
+        extraTermMatchesCache = [];
+      else if (isCallNotice)
+        extraTermMatchesCache =
+          await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.extraTerm,
+            {
+              includeComments: true,
+              includeInboundWrittenComments: true,
+            },
+          );
+      else
+        extraTermMatchesCache =
+          await this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.extraTerm,
           );
+      return extraTermMatchesCache;
+    };
     const conversationKey =
       message.channel === 'chat'
         ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
@@ -552,6 +575,7 @@ export class ProcessInboundMessagesUseCase {
           ),
         },
         singleThreadMatchUrl: null,
+        phoneMatchUrls: [],
         sentRecordTasks,
       };
     const threadMatched = recordingThreadTasks;
@@ -570,6 +594,7 @@ export class ProcessInboundMessagesUseCase {
           ),
         },
         singleThreadMatchUrl: null,
+        phoneMatchUrls: [],
         sentRecordTasks,
       };
     const identifierMatchedTasks = mergeCandidateTasks(
@@ -579,11 +604,24 @@ export class ProcessInboundMessagesUseCase {
     );
     const identifierMatch =
       identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
+    const extraTermMatchedTasks =
+      message.channel === 'chat'
+        ? []
+        : mergeCandidateTasks(
+            await conversationScopedCandidatesOf(
+              occurrenceDateCandidatesOf(await extraTermMatches()),
+            ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
+          );
     const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
-    if (match.kind === 'singleThreadMatch' && identifierMatch === null)
+    if (
+      match.kind === 'singleThreadMatch' &&
+      identifierMatch === null &&
+      (!isCallNotice || extraTermMatchedTasks.length === 0)
+    )
       return {
         item: { message, candidates: [match.task] },
         singleThreadMatchUrl: match.task.issueUrl,
+        phoneMatchUrls: [],
         sentRecordTasks,
       };
     const candidates = mergeCandidateTasks(
@@ -658,6 +696,9 @@ export class ProcessInboundMessagesUseCase {
       singleThreadMatchUrl:
         identifierMatch?.issueUrl ??
         (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null),
+      phoneMatchUrls: isCallNotice
+        ? extraTermMatchedTasks.map((task) => task.issueUrl)
+        : [],
       sentRecordTasks,
     };
   }
@@ -673,6 +714,7 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
+    phoneTaskUrlsByMessageKey: Map<string, string[]>,
     sentRecordTasksByMessageKey: Map<string, CandidateTask[]>,
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
@@ -816,6 +858,7 @@ export class ProcessInboundMessagesUseCase {
           input.project,
           createdBySameMatter,
           threadTaskByMessageKey.get(messageKey) ?? null,
+          phoneTaskUrlsByMessageKey.get(messageKey) ?? [],
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
@@ -1103,11 +1146,22 @@ export class ProcessInboundMessagesUseCase {
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskUrl: string | null,
+    phoneTaskUrls: string[],
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
   ): Promise<InboundOutcomeBody> {
     const tasks = this.dependencies.taskRepository;
+    const phoneRecordTaskUrls =
+      isCallNoticeInboundMessage(message) &&
+      judgement.category === 'record' &&
+      judgement.destination.kind === 'withoutDestination'
+        ? phoneTaskUrls
+        : [];
+    for (const issueUrl of phoneRecordTaskUrls) {
+      await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
+      await this.clearNextActionAfterRecord(issueUrl);
+    }
     if (judgement.category === 'ignore') {
       if (threadTaskUrl === null) return { outcome: 'ignored' };
       await tasks.commentOnTask(
@@ -1156,6 +1210,12 @@ export class ProcessInboundMessagesUseCase {
       (judgement.category === 'record' ||
         judgement.destination.kind === 'withoutDestination')
     ) {
+      if (phoneRecordTaskUrls.includes(threadTaskUrl))
+        return {
+          outcome: 'threadMatchedNotWoken',
+          issueUrl: threadTaskUrl,
+          category: 'record',
+        };
       await tasks.commentOnTask(
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
@@ -1166,6 +1226,8 @@ export class ProcessInboundMessagesUseCase {
         category: 'record',
       };
     }
+    if (phoneRecordTaskUrls.length > 0)
+      return { outcome: 'recorded', issueUrl: phoneRecordTaskUrls[0] };
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));

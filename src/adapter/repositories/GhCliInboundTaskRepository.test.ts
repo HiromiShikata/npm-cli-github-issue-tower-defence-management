@@ -366,6 +366,74 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
+  it('returns a task when an inbound-written comment contains the caller phone number and inbound comments are included', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          state: 'open',
+          body: 'Task body without the phone number',
+        },
+      ],
+      {
+        '1': [
+          {
+            body: ingestWrittenComment('09000000001'),
+            created_at: '2026-12-20T00:01:00Z',
+          },
+        ],
+      },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
+        includeComments: true,
+        includeInboundWrittenComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/1',
+        title: 'Sample task',
+        body: 'Task body without the phone number',
+        summary: 'Task body without the phone number',
+      },
+    ]);
+  });
+
+  it('does not return an inbound-written comment match without inbound comment inclusion', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          state: 'open',
+          body: 'Task body without the phone number',
+        },
+      ],
+      {
+        '1': [
+          {
+            body: ingestWrittenComment('09000000001'),
+            created_at: '2026-12-20T00:01:00Z',
+          },
+        ],
+      },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([]);
+  });
+
   it('searches titles and bodies when title inclusion is requested', async () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({ total_count: 0, items: [] }),
@@ -539,13 +607,35 @@ describe('GhCliInboundTaskRepository', () => {
     ).toBe('2026-12-19T14:50:00.000Z');
   });
 
-  it('returns the exact-title closed issue while excluding pull requests and near titles', async () => {
-    const { runner, runCommand } = runnerReturning(
+  it('returns null when the exact-title issue is closed', async () => {
+    const { runner } = runnerReturning(
       JSON.stringify([
         {
           html_url: 'https://github.com/o/r/issues/11',
           title: '連絡の記録（宛先なし） 2026-12-13',
           state: 'closed',
+        },
+      ]),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).findTaskByExactTitleUpdatedSince({
+        taskRepository: 'o/r',
+        title: '連絡の記録（宛先なし） 2026-12-13',
+        updatedSinceIso: '2026-12-13T00:00:00Z',
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it('returns the exact-title open issue while excluding pull requests and near titles', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify([
+        {
+          html_url: 'https://github.com/o/r/issues/11',
+          title: '連絡の記録（宛先なし） 2026-12-13',
+          state: 'open',
         },
         {
           html_url: 'https://github.com/o/r/pull/12',
