@@ -2431,7 +2431,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
 
     await new GhCliInboundTaskRepository(
       runner,
-      assigneeLogin,
+      'hs-test-login',
     ).searchOpenTasksMentioningAny('o/r', ['123456', '234567', '345678'], {
       includeComments: true,
     });
@@ -2454,7 +2454,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     await expect(
       new GhCliInboundTaskRepository(
         runner,
-        assigneeLogin,
+        'hs-test-login',
       ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
         includeComments: true,
       }),
