@@ -7,6 +7,7 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import {
   eligibleCandidatesOf,
   findSingleThreadMatchedTask,
+  isThreadMatchWithDifferentPlatformIdentifiers,
   mergeCandidateTasks,
 } from '../services/inboundMessage/inboundCandidateTaskMatch';
 import {
@@ -656,10 +657,14 @@ export class ProcessInboundMessagesUseCase {
             ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
           );
     const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
+    const threadMatchIsBlockedByDifferentPlatformIdentifiers =
+      match.kind === 'singleThreadMatch' &&
+      isThreadMatchWithDifferentPlatformIdentifiers(message, match.task);
     if (
       match.kind === 'singleThreadMatch' &&
       identifierMatch === null &&
-      (!isCallNotice || extraTermMatchedTasks.length === 0)
+      (!isCallNotice || extraTermMatchedTasks.length === 0) &&
+      !threadMatchIsBlockedByDifferentPlatformIdentifiers
     )
       return {
         item: { message, candidates: [match.task] },
@@ -668,7 +673,9 @@ export class ProcessInboundMessagesUseCase {
         sentRecordTasks,
       };
     const candidates = mergeCandidateTasks(
-      filteredThreadMatched,
+      threadMatchIsBlockedByDifferentPlatformIdentifiers
+        ? []
+        : filteredThreadMatched,
       sentRecordTasks,
     );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
@@ -731,9 +738,10 @@ export class ProcessInboundMessagesUseCase {
         message,
         candidates,
       },
-      singleThreadMatchUrl:
-        identifierMatch?.issueUrl ??
-        (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null),
+      singleThreadMatchUrl: threadMatchIsBlockedByDifferentPlatformIdentifiers
+        ? null
+        : (identifierMatch?.issueUrl ??
+          (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null)),
       phoneMatchUrls: isCallNotice
         ? extraTermMatchedTasks.map((task) => task.issueUrl)
         : [],

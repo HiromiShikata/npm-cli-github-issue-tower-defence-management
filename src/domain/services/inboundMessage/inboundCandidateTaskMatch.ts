@@ -2,6 +2,7 @@ import type {
   CandidateTask,
   InboundMessage,
 } from '../../entities/inboundMessage/InboundMessage';
+import { labeledPlatformIdentifiersOf } from './inboundCandidateSearchTerms';
 
 export type ThreadMatchResult =
   | { kind: 'singleThreadMatch'; task: CandidateTask }
@@ -77,6 +78,23 @@ export const findSingleThreadMatchedTask = (
   threadMatchedTasks.length === 1 && message.conversationId !== ''
     ? { kind: 'singleThreadMatch', task: threadMatchedTasks[0] }
     : { kind: 'noSingleThreadMatch' };
+
+export const isThreadMatchWithDifferentPlatformIdentifiers = (
+  message: InboundMessage,
+  task: CandidateTask,
+): boolean => {
+  const messageIdentifiers = new Set(
+    labeledPlatformIdentifiersOf(`${message.subject}\n${message.body}`),
+  );
+  const taskIdentifiers = labeledPlatformIdentifiersOf(
+    `${task.title}\n${task.body ?? ''}`,
+  );
+  return (
+    messageIdentifiers.size > 0 &&
+    taskIdentifiers.length > 0 &&
+    !taskIdentifiers.some((identifier) => messageIdentifiers.has(identifier))
+  );
+};
 
 export const mergeCandidateTasks = (
   ...taskLists: readonly (readonly CandidateTask[])[]
