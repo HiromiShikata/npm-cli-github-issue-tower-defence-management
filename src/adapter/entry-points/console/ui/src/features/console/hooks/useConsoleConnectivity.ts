@@ -3,6 +3,7 @@ import { recordClientDiagnostic } from '../lib/clientDiagnostics';
 import {
   CONSOLE_LOCAL_COPY_SERVED_EVENT,
   CONSOLE_SERVER_REACHABLE_EVENT,
+  type ServerReachableDetail,
 } from '../lib/consoleApi';
 import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
 
@@ -56,6 +57,7 @@ export const useConsoleConnectivity = (options: {
   const checkRef = useRef<() => Promise<void>>(async () => undefined);
   const resumeCheckSequenceRef = useRef(0);
   const localCopyProbePendingRef = useRef(false);
+  const lastOfflineObservedAtRef = useRef(-Infinity);
 
   const clearTimer = useCallback((): void => {
     if (timerRef.current !== null) {
@@ -95,6 +97,7 @@ export const useConsoleConnectivity = (options: {
 
   const reportOffline = useCallback(
     (cause?: unknown): void => {
+      lastOfflineObservedAtRef.current = performance.now();
       if (!isOnlineRef.current) return;
       isOnlineRef.current = false;
       setIsOnline(false);
@@ -152,6 +155,7 @@ export const useConsoleConnectivity = (options: {
         }
         failedChecksRef.current += 1;
         isOnlineRef.current = false;
+        lastOfflineObservedAtRef.current = performance.now();
         setIsOnline(false);
         scheduleCheck(connectivityCheckDelayMs(failedChecksRef.current - 1));
         return;
@@ -164,8 +168,17 @@ export const useConsoleConnectivity = (options: {
   });
 
   useEffect(() => {
-    const onServerReachable = (): void => {
+    const onServerReachable = (event: Event): void => {
       if (isOnlineRef.current) return;
+      const requestStartedAt = (
+        event as CustomEvent<ServerReachableDetail>
+      ).detail?.requestStartedAt;
+      if (
+        typeof requestStartedAt === 'number' &&
+        requestStartedAt < lastOfflineObservedAtRef.current
+      ) {
+        return;
+      }
       markOnline();
       onOnlineRef.current();
     };
@@ -180,6 +193,7 @@ export const useConsoleConnectivity = (options: {
       if (!isOnlineRef.current) void checkRef.current();
     };
     const onWindowOffline = (): void => {
+      lastOfflineObservedAtRef.current = performance.now();
       void checkRef.current();
     };
     window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, onServerReachable);

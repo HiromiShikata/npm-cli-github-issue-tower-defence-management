@@ -334,9 +334,17 @@ const storeLocalCopyJson = async (
 
 export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';
 
-export const announceServerReachable = (): void => {
+export type ServerReachableDetail = {
+  requestStartedAt: number | undefined;
+};
+
+export const announceServerReachable = (requestStartedAt?: number): void => {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(CONSOLE_SERVER_REACHABLE_EVENT));
+    window.dispatchEvent(
+      new CustomEvent<ServerReachableDetail>(CONSOLE_SERVER_REACHABLE_EVENT, {
+        detail: { requestStartedAt },
+      }),
+    );
   }
 };
 
@@ -376,6 +384,7 @@ export const readJsonWithLocalCopy = async (
   onSource?: (isLocalCopy: boolean) => void,
 ): Promise<unknown> => {
   let payload: unknown;
+  const requestStartedAt = performance.now();
   try {
     payload = await readFromNetwork();
   } catch (cause: unknown) {
@@ -391,7 +400,7 @@ export const readJsonWithLocalCopy = async (
   }
   onSource?.(false);
   void storeLocalCopyJson(url, payload);
-  announceServerReachable();
+  announceServerReachable(requestStartedAt);
   return payload;
 };
 

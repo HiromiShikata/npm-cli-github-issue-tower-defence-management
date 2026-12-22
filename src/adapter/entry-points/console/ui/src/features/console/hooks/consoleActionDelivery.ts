@@ -523,7 +523,9 @@ const askServerWhetherTaskCreated = async (
   action: ConsoleOfflineQueuedAction,
 ): Promise<boolean> => {
   let response: Response;
+  let requestStartedAt: number;
   try {
+    requestStartedAt = performance.now();
     response = await fetch(CREATE_TASK_STATUS_PATH, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -539,7 +541,7 @@ const askServerWhetherTaskCreated = async (
       cause instanceof Error ? cause.message : String(cause),
     );
   }
-  announceServerReachable();
+  announceServerReachable(requestStartedAt);
   const payload = await readResponsePayload(response);
   if (response.ok && typeof payload === 'object' && payload !== null) {
     if ('ok' in payload && (payload as { ok: unknown }).ok === false) {
@@ -636,7 +638,9 @@ const askServerActionState = async (
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SUBMIT_REQUEST_TIMEOUT_MS);
   let response: Response;
+  let requestStartedAt: number;
   try {
+    requestStartedAt = performance.now();
     response = await fetch(CONSOLE_ACTION_STATUS_PATH, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -650,7 +654,7 @@ const askServerActionState = async (
   } finally {
     clearTimeout(timer);
   }
-  announceServerReachable();
+  announceServerReachable(requestStartedAt);
   const payload = await readResponsePayload(response);
   if (
     !response.ok ||
@@ -674,7 +678,9 @@ const deliverConsoleActionRequest = async (
   signal: AbortSignal,
 ): Promise<unknown> => {
   let response: Response;
+  let requestStartedAt: number;
   try {
+    requestStartedAt = performance.now();
     response = await fetch(action.apiPath, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -693,7 +699,7 @@ const deliverConsoleActionRequest = async (
       cause instanceof Error ? cause.message : String(cause),
     );
   }
-  announceServerReachable();
+  announceServerReachable(requestStartedAt);
   const payload: unknown = await readResponsePayload(response);
   if (!response.ok) {
     const reason =
