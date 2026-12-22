@@ -515,6 +515,13 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.senderAddress,
           );
+    const counterpartyMatches =
+      terms.counterpartyTerm === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.counterpartyTerm,
+          );
     const extraTermMatches =
       terms.extraTerm === null
         ? []
@@ -546,6 +553,12 @@ export class ProcessInboundMessagesUseCase {
         trackerKey,
         await conversationScopedCandidatesOf(
           occurrenceDateCandidatesOf(senderAddressMatches),
+        ),
+      ),
+      eligibleCandidatesOf(
+        trackerKey,
+        await conversationScopedCandidatesOf(
+          occurrenceDateCandidatesOf(counterpartyMatches),
         ),
       ),
       eligibleCandidatesOf(

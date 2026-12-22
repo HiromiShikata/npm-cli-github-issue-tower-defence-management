@@ -219,6 +219,80 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('searches the counterparty term and keeps candidates from the other groups', async () => {
+    const senderAddress = message('m1').senderAddress;
+    const counterpartyTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/30',
+      title: 'Example Service follow-up',
+      body: 'Goal: Example Service filing follow-up',
+    };
+    const senderTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/31',
+      title: 'Sender follow-up',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async (_repository: string, term: string) => {
+        if (term === 'Example Service') return [counterpartyTask];
+        if (term === senderAddress) return [senderTask];
+        return [];
+      }),
+    });
+
+    await run(fakes, [
+      message('m1', { subject: '[Example Service] Filing completed' }),
+    ]);
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'Example Service',
+    );
+    const triagePrompt = triagePromptAt(fakes.triage, 0);
+    expect(triagePrompt).toContain(counterpartyTask.issueUrl);
+    expect(triagePrompt).toContain(senderTask.issueUrl);
+  });
+
+  it('does not search a counterparty term when the subject has no usable prefix', async () => {
+    const senderAddress = message('m1').senderAddress;
+    const fakes = fakesWith({
+      search: jest.fn(async () => []),
+    });
+
+    await run(fakes, [message('m1', { subject: 'Filing completed' })]);
+
+    expect(fakes.search).toHaveBeenCalledTimes(1);
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      senderAddress,
+    );
+  });
+
+  it.each([
+    { name: 'sender address', counterpartySearchFails: false },
+    { name: 'counterparty term', counterpartySearchFails: true },
+  ])(
+    'reports a $name search failure like the existing search failure path',
+    async ({ counterpartySearchFails }) => {
+      const senderAddress = message('m1').senderAddress;
+      const failingTerm = counterpartySearchFails
+        ? 'Example Service'
+        : senderAddress;
+      const subject = '[Example Service] Filing completed';
+      const fakes = fakesWith({
+        search: jest.fn(async (_repository: string, term: string) => {
+          if (term === failingTerm) throw new Error('search failed');
+          return [];
+        }),
+      });
+
+      const result = await run(fakes, [message('m1', { subject })]);
+
+      expect(result.outcomes).toEqual([
+        { messageKey: 'gmail:m1', outcome: 'failed', reason: 'search failed' },
+      ]);
+      expect(fakes.markProcessed).not.toHaveBeenCalled();
+    },
+  );
+
   it('lists the tasks that hold a sent record of the thread before the sender matches', async () => {
     const sentRecordTask: CandidateTask = {
       issueUrl: 'https://github.com/o/r/issues/21',

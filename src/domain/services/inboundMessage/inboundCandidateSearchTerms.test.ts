@@ -30,6 +30,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: '09012345678',
       },
     },
@@ -39,6 +40,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: '09012345678',
       },
     },
@@ -48,6 +50,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },
@@ -62,6 +65,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: 'Taro Sample',
       },
     },
@@ -75,6 +79,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },
@@ -87,6 +92,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },
@@ -96,11 +102,67 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: null,
         senderAddress: null,
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },
   ])('$name', ({ overrides, expected }) => {
     expect(candidateSearchTermsOf(messageWith(overrides))).toEqual(expected);
+  });
+});
+
+describe('candidateSearchTermsOf counterparty term', () => {
+  it.each([
+    {
+      name: 'extracts the first square-bracketed subject prefix',
+      subject: '[Example Service] Filing completed',
+      expected: 'Example Service',
+    },
+    {
+      name: 'extracts the first full-width bracketed subject prefix',
+      subject: '【Example Service】 Filing completed',
+      expected: 'Example Service',
+    },
+    {
+      name: 'extracts the first bracketed prefix when both bracket styles appear',
+      subject: '【Example Service】 [Another Service] Filing completed',
+      expected: 'Example Service',
+    },
+    {
+      name: 'trims the bracketed subject prefix',
+      subject: '[  Example Service  ] Filing completed',
+      expected: 'Example Service',
+    },
+    {
+      name: 'ignores a subject without a bracketed prefix',
+      subject: 'Filing completed',
+      expected: null,
+    },
+    {
+      name: 'ignores a bracketed prefix that is not at the start',
+      subject: 'Filing [Example Service] completed',
+      expected: null,
+    },
+    {
+      name: 'ignores a short bracketed prefix',
+      subject: '[ ABC ] Filing completed',
+      expected: null,
+    },
+    {
+      name: 'ignores a tracker key prefix',
+      subject: '[ABC-123] Filing completed',
+      expected: null,
+    },
+    {
+      name: 'ignores an empty bracketed prefix',
+      subject: '[] Filing completed',
+      expected: null,
+    },
+    { name: 'ignores an empty subject', subject: '', expected: null },
+  ])('$name', ({ subject, expected }) => {
+    expect(candidateSearchTermsOf(messageWith({ subject }))).toEqual(
+      expect.objectContaining({ counterpartyTerm: expected }),
+    );
   });
 });
 

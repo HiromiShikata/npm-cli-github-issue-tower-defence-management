@@ -3,6 +3,7 @@ import type { InboundMessage } from '../../entities/inboundMessage/InboundMessag
 export type InboundCandidateSearchTerms = {
   conversationId: string | null;
   senderAddress: string | null;
+  counterpartyTerm: string | null;
   extraTerm: string | null;
 };
 
@@ -65,11 +66,20 @@ const senderDisplayNameOf = (message: InboundMessage): string | null => {
     : senderDisplayName;
 };
 
+const counterpartyTermOf = (message: InboundMessage): string | null => {
+  const prefix = message.subject.match(/^(?:【([^】]*)】|\[([^\]]*)\])/);
+  const term = (prefix?.[1] ?? prefix?.[2] ?? '').trim();
+  if (term === '' || term.length < 4 || /^[A-Z][A-Z0-9_]*-[0-9]+$/.test(term))
+    return null;
+  return term;
+};
+
 export const candidateSearchTermsOf = (
   message: InboundMessage,
 ): InboundCandidateSearchTerms => ({
   conversationId: message.conversationId === '' ? null : message.conversationId,
   senderAddress: message.senderAddress === '' ? null : message.senderAddress,
+  counterpartyTerm: counterpartyTermOf(message),
   extraTerm:
     message.channel === 'chat'
       ? senderDisplayNameOf(message)
