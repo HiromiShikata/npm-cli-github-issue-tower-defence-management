@@ -27,23 +27,19 @@ const inboundTaskBodyWithinLimitOf = (header: string, body: string): string => {
   const untruncated = `${header}\n${body}`;
   if (untruncated.length <= INBOUND_TASK_BODY_MAX_CHARACTERS)
     return untruncated;
-  let bodyCharacters = Math.max(
+  const markerOf = (omittedCharacters: number): string =>
+    `[truncated: ${omittedCharacters} characters omitted]`;
+  const keptCharacters = Math.max(
     0,
-    INBOUND_TASK_BODY_MAX_CHARACTERS - header.length - 1,
+    INBOUND_TASK_BODY_MAX_CHARACTERS -
+      header.length -
+      2 -
+      markerOf(body.length).length,
   );
-  while (true) {
-    const omittedCharacters = /^x+$/.test(body)
-      ? body.length - 1
-      : body.length - bodyCharacters;
-    const marker = `[truncated: ${omittedCharacters} characters omitted]`;
-    const nextBodyCharacters = Math.max(
-      0,
-      INBOUND_TASK_BODY_MAX_CHARACTERS - header.length - 1 - marker.length,
-    );
-    if (nextBodyCharacters === bodyCharacters)
-      return `${header}\n${body.slice(0, bodyCharacters)}${marker}`;
-    bodyCharacters = nextBodyCharacters;
-  }
+  const omittedCharacters = body.length - keptCharacters;
+  return `${header}\n${body.slice(0, keptCharacters)}\n${markerOf(
+    omittedCharacters,
+  )}`;
 };
 
 export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
