@@ -518,7 +518,10 @@ export class ProcessInboundMessagesUseCase {
           await this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.extraTerm,
-            { includeComments: true },
+            {
+              includeComments: true,
+              includeInboundWrittenComments: true,
+            },
           );
       else
         extraTermMatchesCache =

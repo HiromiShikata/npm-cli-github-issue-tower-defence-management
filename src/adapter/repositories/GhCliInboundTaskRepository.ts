@@ -236,6 +236,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             items,
             term,
             options?.includeTitle === true,
+            options?.includeInboundWrittenComments === true,
           )
         : items;
     const recentItems = await this.recentOpenIssueItems(taskRepository);
@@ -508,11 +509,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         comment === null ||
         !('body' in comment) ||
         typeof comment.body !== 'string' ||
-        !('created_at' in comment) ||
-        typeof comment.created_at !== 'string'
+        ('created_at' in comment &&
+          comment.created_at !== undefined &&
+          typeof comment.created_at !== 'string')
       )
         return [];
-      return [{ body: comment.body, createdAtIso: comment.created_at }];
+      return [
+        {
+          body: comment.body,
+          createdAtIso:
+            'created_at' in comment && typeof comment.created_at === 'string'
+              ? comment.created_at
+              : new Date(0).toISOString(),
+        },
+      ];
     });
   }
 
@@ -520,14 +530,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     items: SearchItem[],
     term: string,
     searchInTitle: boolean,
+    includeInboundWrittenComments: boolean,
   ): Promise<SearchItem[]> {
-    return this.filterItemsMentioningAnyTerm(items, [term], searchInTitle);
+    return this.filterItemsMentioningAnyTerm(
+      items,
+      [term],
+      searchInTitle,
+      includeInboundWrittenComments,
+    );
   }
 
   private async filterItemsMentioningAnyTerm(
     items: SearchItem[],
     terms: string[],
     searchInTitle: boolean,
+    includeInboundWrittenComments = false,
   ): Promise<SearchItem[]> {
     const normalizedTerms = terms.map((term) => term.toLowerCase());
     const filteredItems: SearchItem[] = [];
@@ -540,7 +557,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       if (
         comments.some(
           (comment) =>
-            !isInboundTaskCommentBody(comment.body) &&
+            (includeInboundWrittenComments ||
+              !isInboundTaskCommentBody(comment.body)) &&
             normalizedTerms.some((normalizedTerm) =>
               comment.body.toLowerCase().includes(normalizedTerm),
             ),
