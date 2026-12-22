@@ -152,7 +152,7 @@ describe('submit diagnostics replay content', () => {
       name: 'network failure',
       response: new TypeError('network down'),
       reason: 'network',
-      errorName: 'TypeError',
+      errorName: 'ConsoleNetworkError',
       errorMessage: 'network down',
     },
   ])(
@@ -235,7 +235,7 @@ describe('submit diagnostics replay content', () => {
           actionId: queued.id,
           apiPath: queued.apiPath,
           reason: 'network',
-          errorName: 'TypeError',
+          errorName: 'ConsoleNetworkError',
           errorMessage: 'offline during resend',
         }),
       ]),
