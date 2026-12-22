@@ -28,6 +28,14 @@ const digest: CandidateTask = {
   issueUrl: 'https://github.com/example-owner/example-tasks/issues/43',
   title: '連絡の記録（宛先なし） 2026-12-22',
 };
+const otherTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/44',
+  title: 'Example Co follow-up',
+};
+const threadTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/45',
+  title: 'Example Co thread task',
+};
 
 const callNotice: InboundMessage = {
   messageId: 'call-notice-1',
@@ -43,13 +51,22 @@ const callNotice: InboundMessage = {
 };
 
 type RunOptions = {
+  inbound?: InboundMessage;
   mentioningTasks?: CandidateTask[];
+  conversationTasks?: CandidateTask[];
   digestTask?: CandidateTask | null;
+  judgement?: {
+    category: 'action' | 'ignore' | 'record';
+    candidateIssueUrl?: string | null;
+  };
 };
 
 const run = async ({
+  inbound = callNotice,
   mentioningTasks = [],
+  conversationTasks = [],
   digestTask = null,
+  judgement = { category: 'record', candidateIssueUrl: null },
 }: RunOptions = {}) => {
   const searchOpenTasksMentioning = jest.fn(
     async (
@@ -57,7 +74,8 @@ const run = async ({
       searchText: string,
       options?: { includeComments?: boolean },
     ) =>
-      searchText === phoneNumber && options?.includeComments === true
+      searchText === phoneNumber &&
+      (options?.includeComments === true || options === undefined)
         ? mentioningTasks
         : [],
   );
@@ -70,9 +88,8 @@ const run = async ({
       rawText: JSON.stringify({
         judgements: [
           {
-            messageId: callNotice.messageId,
-            category: 'record',
-            candidateIssueUrl: null,
+            messageId: inbound.messageId,
+            ...judgement,
           },
         ],
       }),
@@ -82,7 +99,7 @@ const run = async ({
   };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
-    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(async () => conversationTasks),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince,
     commentOnTask,
@@ -105,7 +122,7 @@ const run = async ({
     project,
     triageModel: 'triage-model',
     criteriaText: 'criteria',
-    messages: [callNotice],
+    messages: [inbound],
     reserveNewTask: () => true,
   });
 
@@ -150,5 +167,140 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
       outcome: 'recordedToDigest',
       issueUrl: digest.issueUrl,
     });
+  });
+
+  it('uses the triage destination for a non-call email containing a phone number', async () => {
+    const fakes = await run({
+      inbound: {
+        ...callNotice,
+        messageId: 'quote-1',
+        subject: 'Example Co quote 09000000001',
+      },
+      mentioningTasks: [task],
+      judgement: { category: 'action', candidateIssueUrl: otherTask.issueUrl },
+    });
+
+    expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
+      project.taskRepository,
+      phoneNumber,
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      otherTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(otherTask.issueUrl);
+  });
+
+  it('does not record a non-call email on the phone-matched task when triage ignores it', async () => {
+    const fakes = await run({
+      inbound: {
+        ...callNotice,
+        messageId: 'quote-2',
+        subject: 'Example Co quote 09000000001',
+      },
+      mentioningTasks: [task],
+      judgement: { category: 'ignore' },
+    });
+
+    expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
+      project.taskRepository,
+      phoneNumber,
+    );
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextActionIfSet).not.toHaveBeenCalled();
+  });
+
+  it('keeps the triage destination for a call notice action', async () => {
+    const fakes = await run({
+      mentioningTasks: [task],
+      judgement: { category: 'action', candidateIssueUrl: otherTask.issueUrl },
+    });
+
+    expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
+      project.taskRepository,
+      phoneNumber,
+      { includeComments: true },
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      otherTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('records a call notice on every phone-matched task without using the digest', async () => {
+    const secondTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/46',
+      title: 'Example Co second lead request',
+    };
+    const fakes = await run({
+      mentioningTasks: [task, secondTask],
+      digestTask: digest,
+      judgement: { category: 'record', candidateIssueUrl: null },
+    });
+
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      secondTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(secondTask.issueUrl);
+    expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('records a call notice on every phone-matched task despite another conversation match', async () => {
+    const secondTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/47',
+      title: 'Example Co second lead request',
+    };
+    const fakes = await run({
+      mentioningTasks: [task, secondTask],
+      conversationTasks: [threadTask],
+      digestTask: digest,
+      judgement: { category: 'record', candidateIssueUrl: null },
+    });
+
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      secondTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(secondTask.issueUrl);
+    expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('records a call notice once on the phone-matched task named by triage', async () => {
+    const fakes = await run({
+      mentioningTasks: [task],
+      judgement: { category: 'record', candidateIssueUrl: task.issueUrl },
+    });
+
+    expect(fakes.commentOnTask.mock.calls).toEqual([
+      [task.issueUrl, expect.any(String)],
+    ]);
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledTimes(1);
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
+    expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 });
