@@ -439,6 +439,70 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     }
   });
 
+  it('persists the candidate list returned by the Slack ingest use case', async () => {
+    const fixture = createFixture({
+      mode: 'bot',
+      cursors: { C_TEST_1: tsAt(600) },
+    });
+    const message = {
+      ts: tsAt(60),
+      user: OTHER_USER_ID,
+      text: 'CANDIDATE_PERSISTENCE_TEST_TEXT',
+    };
+    const messageKey = `slack:C_TEST_1/${message.ts}`;
+    const candidateUrls = [
+      'https://github.com/example/tasks/issues/2',
+      'https://github.com/example/tasks/issues/1',
+    ];
+    slackAnswers = {
+      'users.conversations': () => ({
+        ok: true,
+        channels: [{ id: 'C_TEST_1' }],
+      }),
+      'conversations.history': () => ({ ok: true, messages: [message] }),
+    };
+    const executeSpy = jest
+      .spyOn(ProcessInboundMessagesUseCase.prototype, 'execute')
+      .mockResolvedValue({
+        outcomes: [
+          {
+            messageKey,
+            outcome: 'taskCreated',
+            issueUrl: 'https://github.com/example/tasks/issues/3',
+          },
+        ],
+        triageUsages: [],
+        candidatesByMessageKey: new Map([
+          [
+            messageKey,
+            candidateUrls.map((issueUrl) => ({
+              issueUrl,
+              title: `candidate ${issueUrl}`,
+            })),
+          ],
+        ]),
+      });
+    try {
+      await runIngestCli(fixture);
+    } finally {
+      executeSpy.mockRestore();
+    }
+
+    const triageLog = ((text: string): unknown => JSON.parse(text))(
+      fs.readFileSync(
+        path.join(fixture.stateDirectoryPath, 'triage-log.json'),
+        'utf8',
+      ),
+    );
+    expect(triageLog).toEqual({
+      records: [
+        expect.objectContaining({
+          candidates: candidateUrls.map((issueUrl) => ({ issueUrl })),
+        }),
+      ],
+    });
+  });
+
   it('dry run reads existing reservations from the configured serve state file', async () => {
     const fixture = createFixture({
       mode: 'bot',

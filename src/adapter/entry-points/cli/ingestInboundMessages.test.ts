@@ -9,6 +9,7 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ingestInboundMessages } from './ingestInboundMessages';
+import { persistInboundIngestRecords } from './inboundOperations';
 
 describe('ingestInboundMessages', () => {
   let directory: string;
@@ -370,6 +371,80 @@ describe('ingestInboundMessages', () => {
     expect(isProcessed).toHaveBeenCalledWith('gmail:m1');
     expect(markProcessed).toHaveBeenCalledWith(['gmail:m1']);
     expect(fs.existsSync(path.join(directory, 'state.json'))).toBe(false);
+  });
+
+  it('persists the candidate list when retry records are written', async () => {
+    const message = {
+      messageId: 'm1',
+      channel: 'gmail',
+      conversationId: 't1',
+      senderAddress: 'sender@example.com',
+      sentAtIso: '2026-12-13T00:00:00Z',
+      subject: 'subject',
+      body: 'body',
+      labelIds: [],
+      isSentByMailbox: false,
+    };
+    const { configFilePath, messagesFilePath } = writeFixtures([message]);
+    fs.writeFileSync(
+      configFilePath,
+      fs
+        .readFileSync(configFilePath, 'utf8')
+        .replace(
+          'inboundMessageIngest:\n',
+          `inboundMessageIngest:\n  stateDirectoryPath: ${directory}\n  opusCheck:\n    model: claude-opus-5-5\n    rulesFilePath: ${path.join(directory, 'rules.md')}\n  slack: null\n`,
+        ),
+    );
+    fs.writeFileSync(
+      configFilePath,
+      fs
+        .readFileSync(configFilePath, 'utf8')
+        .replace(
+          '      taskRepository: example-owner/example-tasks\n',
+          '      taskRepository: example-owner/example-tasks\n      projectUrl: https://github.com/example-owner/example-tasks\n',
+        ),
+    );
+    fs.writeFileSync(path.join(directory, 'rules.md'), 'rules');
+    const messageKey = 'gmail:m1';
+    const candidateUrls = [
+      'https://github.com/example-owner/example-tasks/issues/2',
+      'https://github.com/example-owner/example-tasks/issues/1',
+    ];
+    const options = {
+      configFilePath,
+      projectCode: 'example',
+      messagesFilePath,
+      outcomes: [
+        {
+          messageKey,
+          outcome: 'taskCreated' as const,
+          issueUrl: 'https://github.com/example-owner/example-tasks/issues/3',
+        },
+      ],
+      nowIso: '2026-12-14T00:00:00Z',
+      candidatesByMessageKey: new Map([
+        [
+          messageKey,
+          candidateUrls.map((issueUrl) => ({
+            issueUrl,
+            title: `candidate ${issueUrl}`,
+          })),
+        ],
+      ]),
+    };
+
+    await persistInboundIngestRecords(options);
+
+    const triageLog = ((text: string): unknown => JSON.parse(text))(
+      fs.readFileSync(path.join(directory, 'triage-log.json'), 'utf8'),
+    );
+    expect(triageLog).toEqual({
+      records: [
+        expect.objectContaining({
+          candidates: candidateUrls.map((issueUrl) => ({ issueUrl })),
+        }),
+      ],
+    });
   });
 
   it('rejects a criteria file too long to pass as one argument', async () => {
