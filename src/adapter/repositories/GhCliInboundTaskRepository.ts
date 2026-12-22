@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
 import { INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE } from '../../domain/services/inboundMessage/inboundTriage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
@@ -13,7 +17,10 @@ import {
   type SentMessageMention,
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
-import { isInboundTaskCommentBody } from '../../domain/services/inboundMessage/inboundTaskComment';
+import {
+  inboundTaskBodyPartsOf,
+  isInboundTaskCommentBody,
+} from '../../domain/services/inboundMessage/inboundTaskComment';
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
@@ -42,6 +49,19 @@ export const RECENT_OPEN_ISSUE_WINDOW_MS = 10 * 60 * 1000;
 
 const issueUrlPattern =
   /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
+
+const temporaryBodyFileOf = (body: string): string => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'tdpm-inbound-body-'),
+  );
+  const filePath = path.join(directory, 'body');
+  fs.writeFileSync(filePath, body, 'utf8');
+  return filePath;
+};
+
+const removeTemporaryBodyFile = (filePath: string): void => {
+  fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
+};
 
 const issueRepositoryAndNumberOf = (
   issueUrl: string,
@@ -1034,18 +1054,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
 
   async commentOnTask(issueUrl: string, body: string): Promise<void> {
     const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
-    const result = await this.commandRunner.runCommand('gh', [
-      'api',
-      '-X',
-      'POST',
-      `repos/${repository}/issues/${number}/comments`,
-      '-f',
-      `body=${body}`,
-    ]);
-    if (result.exitCode !== 0) {
-      if (isSearchRateLimitStderr(result.stderr))
-        throw await this.rateLimitErrorOf('gh comment', result, 'core');
-      throw new Error(failureMessageOf('gh comment', result));
+    for (const bodyPart of inboundTaskBodyPartsOf(body)) {
+      const bodyFilePath = temporaryBodyFileOf(bodyPart);
+      try {
+        const result = await this.commandRunner.runCommand('gh', [
+          'api',
+          '-X',
+          'POST',
+          `repos/${repository}/issues/${number}/comments`,
+          '-F',
+          `body=@${bodyFilePath}`,
+        ]);
+        if (result.exitCode !== 0) {
+          if (isSearchRateLimitStderr(result.stderr))
+            throw await this.rateLimitErrorOf('gh comment', result, 'core');
+          throw new Error(failureMessageOf('gh comment', result));
+        }
+      } finally {
+        removeTemporaryBodyFile(bodyFilePath);
+      }
     }
   }
 
@@ -1056,19 +1083,26 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     labelNames: string[];
   }): Promise<CandidateTask> {
     const labelArgs = input.labelNames.flatMap((label) => ['--label', label]);
-    const result = await this.commandRunner.runCommand('gh', [
-      'issue',
-      'create',
-      '-R',
-      input.taskRepository,
-      '--title',
-      input.title,
-      '--body',
-      input.body,
-      '--assignee',
-      this.assigneeLogin,
-      ...labelArgs,
-    ]);
+    const bodyParts = inboundTaskBodyPartsOf(input.body);
+    const bodyFilePath = temporaryBodyFileOf(bodyParts[0]);
+    let result: Awaited<ReturnType<LocalCommandRunner['runCommand']>>;
+    try {
+      result = await this.commandRunner.runCommand('gh', [
+        'issue',
+        'create',
+        '-R',
+        input.taskRepository,
+        '--title',
+        input.title,
+        '--body-file',
+        bodyFilePath,
+        '--assignee',
+        this.assigneeLogin,
+        ...labelArgs,
+      ]);
+    } finally {
+      removeTemporaryBodyFile(bodyFilePath);
+    }
     if (result.exitCode !== 0) {
       if (isSearchRateLimitStderr(result.stderr))
         throw await this.rateLimitErrorOf('gh issue create', result, 'core');
@@ -1076,6 +1110,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     }
     const issueUrl = result.stdout.trim().split('\n').pop() ?? '';
     issueRepositoryAndNumberOf(issueUrl);
+    for (const bodyPart of bodyParts.slice(1))
+      await this.commentOnTask(issueUrl, bodyPart);
     return { issueUrl, title: input.title };
   }
 }

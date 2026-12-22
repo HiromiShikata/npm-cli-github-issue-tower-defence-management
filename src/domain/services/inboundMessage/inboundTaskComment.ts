@@ -1,8 +1,5 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 
-const INBOUND_TASK_BODY_MAX_CHARACTERS = 65536;
-const INBOUND_TASK_BODY_MAX_BYTES = 120000;
-
 export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
   'Sender',
   'Sent at (UTC)',
@@ -23,81 +20,57 @@ const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[4]}: ${message.subject}`,
   ].join('\n');
 
-const inboundTaskBodyWithinLimitOf = (prefix: string, body: string): string => {
-  const textEncoder = new TextEncoder();
-  const utf8ByteCountOf = (value: string): number =>
-    textEncoder.encode(value).length;
-  const prefixCharacterCount = prefix.length;
-  const prefixByteCount = utf8ByteCountOf(prefix);
-  const untruncated = `${prefix}${body}`;
-  if (
-    untruncated.length <= INBOUND_TASK_BODY_MAX_CHARACTERS &&
-    utf8ByteCountOf(untruncated) <= INBOUND_TASK_BODY_MAX_BYTES
-  )
-    return untruncated;
-  const marker = `[truncated: ${body.length} characters omitted]`;
-  const markerCharacterCount = marker.length;
-  const markerByteCount = utf8ByteCountOf(marker);
-  const remainingCharacterCount =
-    INBOUND_TASK_BODY_MAX_CHARACTERS -
-    prefixCharacterCount -
-    markerCharacterCount -
-    2;
-  const remainingByteCount =
-    INBOUND_TASK_BODY_MAX_BYTES - prefixByteCount - markerByteCount - 2;
-  const beginningCharacterLimit = Math.floor(remainingCharacterCount / 2);
-  const endCharacterLimit = remainingCharacterCount - beginningCharacterLimit;
-  const beginningByteLimit = Math.floor(remainingByteCount / 2);
-  const endByteLimit = remainingByteCount - beginningByteLimit;
-  const keptBeginningCharacters: string[] = [];
-  let keptBeginningCharacterCount = 0;
-  let keptBeginningByteCount = 0;
-  for (const character of body) {
-    const characterByteCount = utf8ByteCountOf(character);
+export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
+  `${inboundTaskCommentHeaderOf(message)}\n\n${message.body}`;
+
+const inboundTaskHeaderOf = (body: string): string | null => {
+  const lines = body.split('\n');
+  for (let lineIndex = 0; lineIndex <= lines.length - 5; lineIndex += 1) {
     if (
-      keptBeginningCharacterCount + character.length >
-        beginningCharacterLimit ||
-      keptBeginningByteCount + characterByteCount > beginningByteLimit
+      INBOUND_TASK_COMMENT_HEADER_LABELS.every((label, headerIndex) =>
+        lines[lineIndex + headerIndex].startsWith(`${label}: `),
+      )
     )
-      break;
-    keptBeginningCharacters.push(character);
-    keptBeginningCharacterCount += character.length;
-    keptBeginningByteCount += characterByteCount;
+      return `${lines.slice(lineIndex, lineIndex + 5).join('\n')}${
+        lines[lineIndex + 5] === '' ? '\n\n' : '\n'
+      }`;
   }
-  const keptEndCharacters: string[] = [];
-  let keptEndCharacterCount = 0;
-  let keptEndByteCount = 0;
-  for (const character of Array.from(body).reverse()) {
-    const characterByteCount = utf8ByteCountOf(character);
-    if (
-      keptEndCharacterCount + character.length > endCharacterLimit ||
-      keptEndByteCount + characterByteCount > endByteLimit
-    )
-      break;
-    keptEndCharacters.push(character);
-    keptEndCharacterCount += character.length;
-    keptEndByteCount += characterByteCount;
-  }
-  let keptBeginning = keptBeginningCharacters.join('');
-  let keptEnd = keptEndCharacters.reverse().join('');
-  if (keptBeginning.length > keptEnd.length * 1.5)
-    keptBeginning = Array.from(keptBeginning)
-      .slice(0, Math.floor(keptEnd.length * 1.5))
-      .join('');
-  else if (keptEnd.length > keptBeginning.length * 1.5)
-    keptEnd = Array.from(keptEnd)
-      .slice(-Math.floor(keptBeginning.length * 1.5))
-      .join('');
-  const omittedCharacterCount =
-    body.length - keptBeginning.length - keptEnd.length;
-  return `${prefix}${keptBeginning}\n[truncated: ${omittedCharacterCount} characters omitted]\n${keptEnd}`;
+  return null;
 };
 
-export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
-  inboundTaskBodyWithinLimitOf(
-    `${inboundTaskCommentHeaderOf(message)}\n\n`,
-    message.body,
-  );
+const inboundTaskPartEndOf = (
+  body: string,
+  start: number,
+  limit: number,
+): number => {
+  const end = Math.min(start + limit, body.length);
+  return end > start &&
+    end < body.length &&
+    body.charCodeAt(end - 1) >= 0xd800 &&
+    body.charCodeAt(end - 1) <= 0xdbff &&
+    body.charCodeAt(end) >= 0xdc00 &&
+    body.charCodeAt(end) <= 0xdfff
+    ? end - 1
+    : end;
+};
+
+export const inboundTaskBodyPartsOf = (body: string): string[] => {
+  if (body.length <= 65536) return [body];
+  const header = inboundTaskHeaderOf(body);
+  const parts: string[] = [];
+  let bodyStart = 0;
+  while (bodyStart < body.length) {
+    const partPrefix = parts.length > 0 ? (header ?? '') : '';
+    const partEnd = inboundTaskPartEndOf(
+      body,
+      bodyStart,
+      65536 - partPrefix.length,
+    );
+    parts.push(`${partPrefix}${body.slice(bodyStart, partEnd)}`);
+    bodyStart = partEnd;
+  }
+  return parts;
+};
 
 export const isInboundTaskCommentBody = (body: string): boolean => {
   const lines = body.split('\n');
@@ -120,9 +93,6 @@ export const inboundNewTaskTitleOf = (message: InboundMessage): string => {
 };
 
 export const inboundNewTaskBodyOf = (message: InboundMessage): string =>
-  inboundTaskBodyWithinLimitOf(
-    `Created from an inbound message by the inbound message ingest.\n\n${inboundTaskCommentHeaderOf(
-      message,
-    )}\n\n`,
-    message.body,
-  );
+  `Created from an inbound message by the inbound message ingest.\n\n${inboundTaskCommentBodyOf(
+    message,
+  )}`;
