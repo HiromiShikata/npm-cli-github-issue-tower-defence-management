@@ -4,16 +4,15 @@ import {
   readJsonWithLocalCopy,
 } from './consoleApi';
 
-const URL_KEY = '/api/comments?url=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fissues%2F1';
+const URL_KEY =
+  '/api/comments?url=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fissues%2F1';
 
 const installFakeCaches = (): void => {
   const entries = new Map<string, unknown>();
   const cache = {
     match: async (url: string) => {
       const payload = entries.get(url);
-      return payload === undefined
-        ? undefined
-        : { json: async () => payload };
+      return payload === undefined ? undefined : { json: async () => payload };
     },
   };
   entries.set(URL_KEY, { comments: ['stored'] });
@@ -51,9 +50,9 @@ describe('readJsonWithLocalCopy server reachable event', () => {
     });
 
     expect(eventListener).toHaveBeenCalledTimes(1);
-    expect(
-      (eventListener.mock.calls[0][0] as CustomEvent).detail,
-    ).toEqual({ requestStartedAt: 100 });
+    expect((eventListener.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      requestStartedAt: 100,
+    });
   });
 
   it('does not announce server reachability when serving a stored copy', async () => {

@@ -1,8 +1,6 @@
 import 'fake-indexeddb/auto';
 
-import {
-  CONSOLE_SERVER_REACHABLE_EVENT,
-} from '../lib/consoleApi';
+import { CONSOLE_SERVER_REACHABLE_EVENT } from '../lib/consoleApi';
 import { deliverConsoleAction } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
@@ -56,8 +54,8 @@ describe('deliverConsoleAction server reachable event', () => {
     await deliverConsoleAction(makeAction('reachable-time'));
 
     expect(eventListener).toHaveBeenCalledTimes(1);
-    expect(
-      (eventListener.mock.calls[0][0] as CustomEvent).detail,
-    ).toEqual({ requestStartedAt: 200 });
+    expect((eventListener.mock.calls[0][0] as CustomEvent).detail).toEqual({
+      requestStartedAt: 200,
+    });
   });
 });
