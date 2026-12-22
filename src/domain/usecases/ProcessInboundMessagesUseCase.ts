@@ -609,7 +609,7 @@ export class ProcessInboundMessagesUseCase {
       };
     const identifierMatchedTasks = mergeCandidateTasks(
       await conversationScopedCandidatesOf(
-        occurrenceDateCandidatesOf(await identifierMatches()),
+        conversationOccurrenceDateCandidatesOf(await identifierMatches()),
       ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
     );
     const identifierMatch =
@@ -641,14 +641,14 @@ export class ProcessInboundMessagesUseCase {
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const searchGroups: readonly (() => Promise<CandidateTask[]>)[] = [
       async () =>
-        occurrenceDateCandidatesOf(
+        conversationOccurrenceDateCandidatesOf(
           eligibleCandidatesOf(trackerKey, await trackerKeyMatches()),
         ),
       async () =>
         eligibleCandidatesOf(
           trackerKey,
           await conversationScopedCandidatesOf(
-            occurrenceDateCandidatesOf(await identifierMatches()),
+            conversationOccurrenceDateCandidatesOf(await identifierMatches()),
           ),
         ),
       async () =>
