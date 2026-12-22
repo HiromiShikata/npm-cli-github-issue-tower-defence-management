@@ -6,7 +6,7 @@ import {
 } from '../services/inboundMessage/inboundMessageSkip';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
 import { parseGmailPushNotification } from '../services/inboundMessage/inboundGmailPush';
-import { gmailMessageToInboundMessage } from '../services/inboundMessage/inboundGmailMessage';
+import { gmailMessageToInboundMessageWithThreadHeaders } from '../services/inboundMessage/inboundGmailMessage';
 import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
 import {
   isDmarcAggregateReportSubject,
@@ -214,7 +214,7 @@ export class ServeInboundMessagesUseCase {
             ],
           }));
       } else {
-        const message = gmailMessageToInboundMessage(raw);
+        const message = gmailMessageToInboundMessageWithThreadHeaders(raw);
         const isOtherMessage = otherMessageIds.has(id);
         const isWithinOtherMessageThreshold =
           !isOtherMessage ||
@@ -408,7 +408,10 @@ export class ServeInboundMessagesUseCase {
                 (currentRetry) => currentRetry.messageId !== retry.messageId,
               ),
             }));
-        } else pendingMessages.push(gmailMessageToInboundMessage(raw));
+        } else
+          pendingMessages.push(
+            gmailMessageToInboundMessageWithThreadHeaders(raw),
+          );
       }
       if (pendingMessages.length > 0) {
         const deliveryUnitIndex = units
@@ -842,7 +845,8 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (raw !== null) messages.push(gmailMessageToInboundMessage(raw));
+      if (raw !== null)
+        messages.push(gmailMessageToInboundMessageWithThreadHeaders(raw));
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(

@@ -1,5 +1,7 @@
 export type InboundChannelKind = 'gmail' | 'chat' | 'slack';
 
+export type InboundThreadHeaders = 'replyHeader' | 'noReplyHeader';
+
 export type InboundMessage = {
   messageId: string;
   channel: InboundChannelKind;
@@ -11,6 +13,7 @@ export type InboundMessage = {
   body: string;
   labelIds: string[];
   isSentByMailbox: boolean;
+  threadHeaders?: InboundThreadHeaders;
   directMessageSpaceName?: string;
   chatSpaceName?: string;
 };

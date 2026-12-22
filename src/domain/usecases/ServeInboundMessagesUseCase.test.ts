@@ -256,6 +256,7 @@ const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
   labelIds: [],
   isSentByMailbox: false,
   senderDisplayName: null,
+  threadHeaders: 'noReplyHeader',
   ...overrides,
 });
 
