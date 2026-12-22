@@ -1,3 +1,10 @@
+## [2.273.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.5...v2.273.6) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** keep every previous access token until its own expiry ([#4216](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4216)) ([efb3dca](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/efb3dca0e46af31a709c5a974ae39225a5b6a3d7))
+* **console:** keep later client diagnostics flowing past a rejected event ([#4224](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4224)) ([9551825](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9551825abceeba92ab89840048e79bd797d8d298))
+
 ## [2.273.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.4...v2.273.5) (2026-12-22)
 
 ### Bug Fixes
