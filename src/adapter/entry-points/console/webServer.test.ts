@@ -698,10 +698,7 @@ describe('previous console access token web server behavior', () => {
       true,
     );
 
-    expect(response.writeHead).not.toHaveBeenCalledWith(
-      401,
-      expect.anything(),
-    );
+    expect(response.writeHead).not.toHaveBeenCalledWith(401, expect.anything());
     expect(response.setHeader).not.toHaveBeenCalledWith(
       'Set-Cookie',
       buildTokenCookie(currentToken, true),

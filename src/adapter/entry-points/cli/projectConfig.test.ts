@@ -272,7 +272,9 @@ describe('loadConfigFile previousConsoleAccessTokens', () => {
   it('yields undefined when previousConsoleAccessTokens is absent', () => {
     const filePath = writeConfig("projectName: 'demo'\n");
 
-    expect(loadConfigFile(filePath).previousConsoleAccessTokens).toBeUndefined();
+    expect(
+      loadConfigFile(filePath).previousConsoleAccessTokens,
+    ).toBeUndefined();
   });
 
   it.each([
@@ -292,7 +294,9 @@ describe('loadConfigFile previousConsoleAccessTokens', () => {
   ])('$name is rejected like other invalid config values', ({ value }) => {
     const filePath = writeConfig(`projectName: 'demo'\n${value}\n`);
 
-    expect(loadConfigFile(filePath).previousConsoleAccessTokens).toBeUndefined();
+    expect(
+      loadConfigFile(filePath).previousConsoleAccessTokens,
+    ).toBeUndefined();
   });
 });
 
