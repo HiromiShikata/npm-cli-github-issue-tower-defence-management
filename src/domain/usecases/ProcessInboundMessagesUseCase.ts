@@ -605,8 +605,11 @@ export class ProcessInboundMessagesUseCase {
               ),
             ),
           );
+    const threadMatched = recordingThreadTasks.filter(
+      (task) => !isThreadMatchWithDifferentPlatformIdentifiers(message, task),
+    );
     const filteredRecordingThreadTasks =
-      conversationOccurrenceDateCandidatesOf(recordingThreadTasks);
+      conversationOccurrenceDateCandidatesOf(threadMatched);
     if (
       filteredRecordingThreadTasks.length >=
       INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
@@ -623,9 +626,10 @@ export class ProcessInboundMessagesUseCase {
         phoneMatchUrls: [],
         sentRecordTasks,
       };
-    const threadMatched = recordingThreadTasks;
     const filteredThreadMatched =
       conversationOccurrenceDateCandidatesOf(threadMatched);
+    const singleThreadMatchWasBlocked =
+      recordingThreadTasks.length === 1 && threadMatched.length === 0;
     const initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
@@ -657,14 +661,10 @@ export class ProcessInboundMessagesUseCase {
             ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
           );
     const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
-    const threadMatchIsBlockedByDifferentPlatformIdentifiers =
-      match.kind === 'singleThreadMatch' &&
-      isThreadMatchWithDifferentPlatformIdentifiers(message, match.task);
     if (
       match.kind === 'singleThreadMatch' &&
       identifierMatch === null &&
-      (!isCallNotice || extraTermMatchedTasks.length === 0) &&
-      !threadMatchIsBlockedByDifferentPlatformIdentifiers
+      (!isCallNotice || extraTermMatchedTasks.length === 0)
     )
       return {
         item: { message, candidates: [match.task] },
@@ -673,9 +673,7 @@ export class ProcessInboundMessagesUseCase {
         sentRecordTasks,
       };
     const candidates = mergeCandidateTasks(
-      threadMatchIsBlockedByDifferentPlatformIdentifiers
-        ? []
-        : filteredThreadMatched,
+      filteredThreadMatched,
       sentRecordTasks,
     );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
@@ -738,7 +736,7 @@ export class ProcessInboundMessagesUseCase {
         message,
         candidates,
       },
-      singleThreadMatchUrl: threadMatchIsBlockedByDifferentPlatformIdentifiers
+      singleThreadMatchUrl: singleThreadMatchWasBlocked
         ? null
         : (identifierMatch?.issueUrl ??
           (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null)),
