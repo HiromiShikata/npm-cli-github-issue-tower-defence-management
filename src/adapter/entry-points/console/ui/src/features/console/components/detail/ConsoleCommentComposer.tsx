@@ -172,13 +172,29 @@ export const ConsoleCommentComposer = ({
   const uploadRetryTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
     new Set(),
   );
+  const onDraftChangeRef = useRef(onDraftChange);
+  const draftUpdatePendingRef = useRef<string | null>(null);
+  onDraftChangeRef.current = onDraftChange;
+  const updateDraft = useCallback(
+    (nextDraft: string, reportToParent = true): void => {
+      if (!isMountedRef.current) {
+        return;
+      }
+      draftRef.current = nextDraft;
+      draftUpdatePendingRef.current = reportToParent ? nextDraft : null;
+      setDraft(nextDraft);
+      if (reportToParent) {
+        onDraftChangeRef.current?.(nextDraft);
+      }
+    },
+    [],
+  );
   const clearUploadRetryTimers = useCallback((): void => {
     for (const timer of uploadRetryTimersRef.current) {
       clearTimeout(timer);
     }
     uploadRetryTimersRef.current.clear();
   }, []);
-  draftRef.current = draft;
   useEffect(() => {
     if (
       clearDraftRevision !== undefined &&
@@ -188,15 +204,17 @@ export const ConsoleCommentComposer = ({
       draftGenerationRef.current += 1;
       clearUploadRetryTimers();
       uploadedMarkdownStashRef.current.clear();
-      draftRef.current = '';
-      setDraft('');
+      updateDraft('', true);
     }
-  }, [clearDraftRevision, clearUploadRetryTimers]);
+  }, [clearDraftRevision, clearUploadRetryTimers, updateDraft]);
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
     };
+  }, []);
+  useEffect(() => {
+    onDraftChangeRef.current?.(draftRef.current);
   }, []);
   useEffect(() => {
     if (
@@ -211,15 +229,17 @@ export const ConsoleCommentComposer = ({
       }
       return;
     }
+    if (draftUpdatePendingRef.current !== null) {
+      if (initialDraftValue === draftUpdatePendingRef.current) {
+        draftUpdatePendingRef.current = null;
+      }
+      return;
+    }
     if (initialDraftValue !== draftRef.current) {
       const nextDraft = initialDraftValue;
-      draftRef.current = nextDraft;
-      setDraft(nextDraft);
+      updateDraft(nextDraft, false);
     }
-  }, [initialDraftValue]);
-  useEffect(() => {
-    onDraftChange?.(draft);
-  }, [draft, onDraftChange]);
+  }, [initialDraftValue, updateDraft]);
   const [status, setStatus] = useState<ComposerStatus>({ kind: 'idle' });
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>({
     kind: 'idle',
@@ -233,9 +253,7 @@ export const ConsoleCommentComposer = ({
     null,
   );
   const onRetryHeldUploadRef = useRef(onRetryHeldUpload);
-  const onDraftChangeRef = useRef(onDraftChange);
   onRetryHeldUploadRef.current = onRetryHeldUpload;
-  onDraftChangeRef.current = onDraftChange;
 
   const armHeldUploadRetries = useCallback((): void => {
     const retryGeneration = draftGenerationRef.current;
@@ -310,9 +328,7 @@ export const ConsoleCommentComposer = ({
                   currentMarkdown,
                   result.markdown,
                 );
-                draftRef.current = nextDraft;
-                setDraft(nextDraft);
-                onDraftChangeRef.current?.(nextDraft);
+                updateDraft(nextDraft);
                 return;
               }
               if (result.permanent === true) {
@@ -383,7 +399,7 @@ export const ConsoleCommentComposer = ({
         uploadRetryAttemptsRef.current.get(heldId) ?? 0,
       );
     }
-  }, []);
+  }, [updateDraft]);
 
   useEffect(() => {
     if (onRetryHeldUploadRef.current === undefined) {
@@ -432,8 +448,7 @@ export const ConsoleCommentComposer = ({
     setUploadStatus({ kind: 'idle' });
     const hasUnresolvedUpload = body.includes('![uploading ');
     if (hasUnresolvedUpload) {
-      draftRef.current = '';
-      setDraft('');
+      updateDraft('');
     }
     setStatus({ kind: 'posting' });
     pendingSubmittedBodyRef.current = body;
@@ -450,8 +465,7 @@ export const ConsoleCommentComposer = ({
       if (!hasUnresolvedUpload) {
         const draftUnchanged = draftRef.current.trim() === body;
         if (draftUnchanged) {
-          draftRef.current = '';
-          setDraft('');
+          updateDraft('');
         } else {
           preserveLocalDraftRef.current = true;
         }
@@ -498,8 +512,7 @@ export const ConsoleCommentComposer = ({
               restoredText.includes(uploadingPlaceholderFor(fileName)),
           ),
         );
-        draftRef.current = restoredDraft;
-        setDraft(restoredDraft);
+        updateDraft(restoredDraft);
       }
       armHeldUploadRetries();
       setStatus({
@@ -557,8 +570,6 @@ export const ConsoleCommentComposer = ({
         file.name,
       );
     }
-    draftRef.current = draftWithPlaceholders;
-    setDraft(draftWithPlaceholders);
     setUploadStatus({
       kind: 'uploading',
       fileName: files.map((file) => file.name).join(', '),
@@ -573,6 +584,7 @@ export const ConsoleCommentComposer = ({
         : files.length === 1
           ? onUploadFile(files[0])
           : onUploadFile(files);
+      updateDraft(draftWithPlaceholders);
       const rawResult = await Promise.race([
         uploadPromise,
         new Promise<string>((_, reject) =>
@@ -665,11 +677,7 @@ export const ConsoleCommentComposer = ({
             result.status === 'held'
               ? nextDraft.replace(/^\n+/, '')
               : nextDraft;
-          draftRef.current = normalizedNextDraft;
-          setDraft(normalizedNextDraft);
-          if (isMountedRef.current) {
-            onDraftChange?.(normalizedNextDraft);
-          }
+          updateDraft(normalizedNextDraft);
           if (
             result.status === 'held' &&
             typeof result.retryNotBeforeEpochMs === 'number'
@@ -708,11 +716,7 @@ export const ConsoleCommentComposer = ({
                 occurrence,
               );
               const normalizedNextDraft = nextDraft.replace(/^\n+/, '');
-              draftRef.current = normalizedNextDraft;
-              setDraft(normalizedNextDraft);
-              if (isMountedRef.current) {
-                onDraftChange?.(normalizedNextDraft);
-              }
+              updateDraft(normalizedNextDraft);
             }
             return;
           }
@@ -726,11 +730,7 @@ export const ConsoleCommentComposer = ({
             file.name,
             occurrence,
           );
-          draftRef.current = nextDraft;
-          setDraft(nextDraft);
-          if (isMountedRef.current) {
-            onDraftChange?.(nextDraft);
-          }
+          updateDraft(nextDraft);
         }
       });
       if (rateLimitedUploads.length > 0) {
@@ -826,7 +826,7 @@ export const ConsoleCommentComposer = ({
           occurrence,
         );
       });
-      setDraft(draftRef.current);
+      updateDraft(draftRef.current);
       setUploadStatus({
         kind: 'error',
         message:
@@ -898,7 +898,7 @@ export const ConsoleCommentComposer = ({
             rows={3}
             placeholder="Leave a comment…"
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => updateDraft(event.target.value)}
             onKeyDown={(event) => {
               const textarea = event.currentTarget;
               const outcome = resolveListContinuationOnKeyDown(
@@ -920,7 +920,7 @@ export const ConsoleCommentComposer = ({
                 start: outcome.cursorPosition,
                 end: outcome.cursorPosition,
               };
-              setDraft(outcome.value);
+              updateDraft(outcome.value);
             }}
             onDragOver={(event) => {
               if (onUploadFile === undefined) {
