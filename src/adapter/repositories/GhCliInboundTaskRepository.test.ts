@@ -190,36 +190,33 @@ describe('GhCliInboundTaskRepository', () => {
       comment: 'Human note without a conversation record',
       expected: true,
     },
-  ])(
-    '$name as a conversation record',
-    async ({ body, comment, expected }) => {
-      const runCommand = jest.fn(async (_program: string, args: string[]) => {
-        if (args.some((arg) => arg.endsWith('/comments')))
-          return {
-            stdout: JSON.stringify([
-              { body: comment, created_at: '2026-12-20T00:01:00Z' },
-            ]),
-            stderr: '',
-            exitCode: 0,
-          };
-        throw new Error(`unexpected command: ${args.join(' ')}`);
-      });
+  ])('$name as a conversation record', async ({ body, comment, expected }) => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            { body: comment, created_at: '2026-12-20T00:01:00Z' },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
 
-      await expect(
-        new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
-          assigneeLogin,
-        ).taskRecordsConversation(
-          {
-            issueUrl: 'https://github.com/example/tasks/issues/1',
-            title: 'Sample task',
-            body,
-          },
-          'spaces/AAA/threads/T1',
-        ),
-      ).resolves.toBe(expected);
-    },
-  );
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).taskRecordsConversation(
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body,
+        },
+        'spaces/AAA/threads/T1',
+      ),
+    ).resolves.toBe(expected);
+  });
 
   it('does not record a conversation when neither body nor comments has its exact record line', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
