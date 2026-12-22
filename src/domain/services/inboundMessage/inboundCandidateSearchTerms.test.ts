@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   candidateSearchTermsOf,
+  labeledPlatformIdentifiersOf,
   platformIdentifierTermsOf,
   trackerKeyOf,
 } from './inboundCandidateSearchTerms';
@@ -258,5 +259,38 @@ describe('platformIdentifierTermsOf', () => {
     },
   ])('$name', ({ overrides, expected }) => {
     expect(platformIdentifierTermsOf(messageWith(overrides))).toEqual(expected);
+  });
+});
+
+describe('labeled platform identifiers', () => {
+  it.each([
+    {
+      text: '案件ID：S10001 ／ 交渉ルームID：B300001',
+      expected: ['S10001', 'B300001'],
+    },
+    {
+      text: 'application number: 1234567890123456',
+      expected: ['1234567890123456'],
+    },
+    {
+      text: 'TRANBI 新着メッセージがあります',
+      expected: [],
+    },
+    {
+      text: '案件ID：S10001 交渉ルームID：B300001 案件：S10001',
+      expected: ['S10001', 'B300001'],
+    },
+  ])('extracts identifiers from $text', ({ text, expected }) => {
+    expect(labeledPlatformIdentifiersOf(text)).toEqual(expected);
+  });
+
+  it('includes alphanumeric labeled identifiers in platform identifier terms', () => {
+    const terms = platformIdentifierTermsOf(
+      messageWith({
+        body: 'TRANBI 案件ID：S10001 ／ 交渉ルームID：B300001',
+      }),
+    );
+
+    expect(terms).toContain('S10001');
   });
 });
