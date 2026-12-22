@@ -1,3 +1,10 @@
+## [2.273.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.11...v2.273.12) (2026-12-22)
+
+### Bug Fixes
+
+* **deps:** override parse5 to 8.1.1 for jsdom and ignore bundled promzard advisory ([#4237](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4237)) ([99d1392](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/99d1392ef8a9fbbb225dcf691991e2adf669a9a7))
+* **inbound:** match threads and identifiers only from record sources ([#4198](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4198)) ([c7aad4b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c7aad4bb04196c2852cd05fb643732774148b638))
+
 ## [2.273.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.10...v2.273.11) (2026-12-22)
 
 ### Bug Fixes
