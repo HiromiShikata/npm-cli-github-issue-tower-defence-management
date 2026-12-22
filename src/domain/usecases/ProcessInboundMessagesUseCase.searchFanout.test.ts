@@ -134,11 +134,11 @@ describe('ProcessInboundMessagesUseCase search fan-out', () => {
     expect(fakes.anySearch).not.toHaveBeenCalled();
     expect(result.triageUsages).toEqual([{ inputTokens: 1, outputTokens: 1 }]);
     const triageCall = fakes.triage.mock.calls[0];
-    if (triageCall === undefined || triageCall[0].items === undefined)
-      throw new Error('triage was not called with items');
-    const firstItem = triageCall[0].items[0];
-    if (firstItem === undefined) throw new Error('triage items were empty');
-    expect(firstItem.candidates).toEqual(earlierCandidates);
+    if (triageCall === undefined) throw new Error('triage was not called');
+    for (const candidate of earlierCandidates)
+      expect(triageCall[0].prompt).toContain(
+        `${candidate.issueUrl} ${candidate.title}`,
+      );
   });
 
   it('stops candidate searches after the first rate limit in one execute call', async () => {

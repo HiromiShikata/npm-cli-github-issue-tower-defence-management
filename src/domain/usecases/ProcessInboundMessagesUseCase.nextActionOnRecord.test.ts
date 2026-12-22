@@ -115,10 +115,41 @@ const run = (fakes: Fakes, configureNextAction = true) =>
     reserveNewTask: () => true,
   });
 
-const triageFor = (messageId: string, judgement: object) =>
+type TestTriageJudgement =
+  | { category: 'ignore' }
+  | {
+      category: 'action';
+      destination:
+        { kind: 'newTask' } | { kind: 'existingTask'; issueUrl: string };
+    }
+  | {
+      category: 'record';
+      destination:
+        | { kind: 'withoutDestination' }
+        | { kind: 'existingTask'; issueUrl: string };
+    };
+
+const triageFor = (messageId: string, judgement: TestTriageJudgement) =>
   jest.fn(async () => ({
     rawText: JSON.stringify({
-      judgements: [{ messageId, ...judgement }],
+      judgements: [
+        {
+          messageId,
+          ...(judgement.category === 'action' &&
+          judgement.destination.kind === 'newTask'
+            ? { category: judgement.category, candidateIssueUrl: 'new' }
+            : judgement.category === 'record' &&
+                judgement.destination.kind === 'withoutDestination'
+              ? { category: judgement.category, candidateIssueUrl: null }
+              : 'destination' in judgement &&
+                  judgement.destination.kind === 'existingTask'
+                ? {
+                    category: judgement.category,
+                    candidateIssueUrl: judgement.destination.issueUrl,
+                  }
+                : { category: judgement.category }),
+        },
+      ],
     }),
     inputTokens: 1,
     outputTokens: 1,
@@ -165,6 +196,7 @@ describe('ProcessInboundMessagesUseCase next action clearing', () => {
     'clears next action after a %s destination comment',
     async (_outcome, category) => {
       const fakes = fakesWith({
+        search: jest.fn(async () => [task]),
         triage: triageFor('m1', {
           category,
           destination: { kind: 'existingTask', issueUrl: task.issueUrl },

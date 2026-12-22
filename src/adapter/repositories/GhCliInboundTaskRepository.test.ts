@@ -2446,6 +2446,33 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     );
   });
 
+  it('returns a hit that matches the term only in its comments', async () => {
+    const candidate = {
+      html_url: 'https://github.com/example-owner/example-repo/issues/7',
+      title: 'Unrelated title',
+      body: 'Unrelated body',
+    };
+    const { runner } = runnerReturning(
+      JSON.stringify({ total_count: 1, items: [candidate] }),
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        'hs-test-login',
+      ).searchOpenTasksMentioningAny('o/r', ['comment-only-term'], {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: candidate.html_url,
+        title: candidate.title,
+        body: candidate.body,
+        summary: candidate.body,
+      },
+    ]);
+  });
+
   it('maps an API rate limit stderr to InboundSearchRateLimitError', async () => {
     const { runner } = runnerReturning('', 1, 'API rate limit exceeded');
 
