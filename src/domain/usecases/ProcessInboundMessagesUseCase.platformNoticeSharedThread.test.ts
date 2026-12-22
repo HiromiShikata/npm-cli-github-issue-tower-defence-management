@@ -18,7 +18,11 @@ const project: InboundIngestProjectConfig = {
   maxNewTasksPer10Minutes: 5,
 };
 
-const task = (issueNumber: string, title: string, body?: string): CandidateTask => ({
+const task = (
+  issueNumber: string,
+  title: string,
+  body?: string,
+): CandidateTask => ({
   issueUrl: `https://github.com/example-owner/example-tasks/issues/${issueNumber}`,
   title,
   body,
@@ -105,7 +109,11 @@ const noticeBody = (dealId: string, roomId: string): string =>
 
 describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () => {
   it('routes a different deal to the identifier task instead of the thread task', async () => {
-    const threadTask = task('101', 'Open thread task', noticeBody('S20002', 'B300002'));
+    const threadTask = task(
+      '101',
+      'Open thread task',
+      noticeBody('S20002', 'B300002'),
+    );
     const identifierTask = task('102', 'Open task for S10001');
 
     const { comment, result } = await runWith({
@@ -118,8 +126,14 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
           : threadTask.issueUrl,
     });
 
-    expect(comment).toHaveBeenCalledWith(identifierTask.issueUrl, expect.any(String));
-    expect(comment).not.toHaveBeenCalledWith(threadTask.issueUrl, expect.any(String));
+    expect(comment).toHaveBeenCalledWith(
+      identifierTask.issueUrl,
+      expect.any(String),
+    );
+    expect(comment).not.toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.any(String),
+    );
     expect(result.outcomes).toContainEqual(
       expect.objectContaining({
         outcome: 'actionOnExistingTask',
@@ -135,7 +149,11 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
   });
 
   it('creates a new task instead of commenting on a different-deal thread task', async () => {
-    const threadTask = task('103', 'Open thread task', noticeBody('S20002', 'B300002'));
+    const threadTask = task(
+      '103',
+      'Open thread task',
+      noticeBody('S20002', 'B300002'),
+    );
 
     const { comment, createTask, result } = await runWith({
       inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
@@ -144,14 +162,21 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     });
 
     expect(createTask).toHaveBeenCalledTimes(1);
-    expect(comment).not.toHaveBeenCalledWith(threadTask.issueUrl, expect.any(String));
+    expect(comment).not.toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.any(String),
+    );
     expect(result.outcomes).toContainEqual(
       expect.objectContaining({ outcome: 'taskCreated' }),
     );
   });
 
   it('keeps a same-deal thread match', async () => {
-    const threadTask = task('104', 'Open thread task', noticeBody('S10001', 'B300001'));
+    const threadTask = task(
+      '104',
+      'Open thread task',
+      noticeBody('S10001', 'B300001'),
+    );
 
     const { comment, result } = await runWith({
       inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
@@ -159,7 +184,10 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
       triageCandidateIssueUrl: threadTask.issueUrl,
     });
 
-    expect(comment).toHaveBeenCalledWith(threadTask.issueUrl, expect.any(String));
+    expect(comment).toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.any(String),
+    );
     expect(result.outcomes).toContainEqual(
       expect.objectContaining({
         outcome: 'threadMatchedWoken',
@@ -169,7 +197,11 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
   });
 
   it('keeps a thread match when neither side has a labeled identifier', async () => {
-    const threadTask = task('105', 'Open thread task', 'Earlier message without an identifier');
+    const threadTask = task(
+      '105',
+      'Open thread task',
+      'Earlier message without an identifier',
+    );
 
     const { comment, result } = await runWith({
       inbound: tranbiMessage('TRANBI 新着メッセージがあります'),
@@ -177,7 +209,10 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
       triageCandidateIssueUrl: threadTask.issueUrl,
     });
 
-    expect(comment).toHaveBeenCalledWith(threadTask.issueUrl, expect.any(String));
+    expect(comment).toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.any(String),
+    );
     expect(result.outcomes).toContainEqual(
       expect.objectContaining({
         outcome: 'threadMatchedWoken',
