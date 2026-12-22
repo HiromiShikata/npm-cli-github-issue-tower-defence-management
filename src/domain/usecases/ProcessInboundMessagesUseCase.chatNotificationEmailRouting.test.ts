@@ -129,13 +129,18 @@ const runIngest = async (options: {
     inputTokens: 1,
     outputTokens: 1,
   }));
-  const commentOnTask = jest.fn(async () => undefined);
+  const commentOnTask = jest.fn<Promise<void>, [string, string]>(
+    async () => undefined,
+  );
   const createTask = jest.fn(async () => createdTask);
   const searchOpenTasksMentioning = jest.fn(
-    options.searchMentioning ?? (async () => options.mentioningTasks ?? []),
+    options.searchMentioning ??
+      (async (_repository: string, text: string) =>
+        text === CHAT_SPACE_NAME ? (options.mentioningTasks ?? []) : []),
   );
   const searchOpenTasksRecordingConversation = jest.fn(
-    async () => options.recordingTasks ?? [],
+    async (_repository: string, spaceName: string) =>
+      spaceName === CHAT_SPACE_NAME ? (options.recordingTasks ?? []) : [],
   );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
@@ -206,20 +211,18 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
     );
   });
 
-  it('pins an agent comment that mentions a Chat space only in prose to no-match behavior', async () => {
-    const message: InboundMessage = {
-      ...chatNotification(),
-      senderAddress: ':robot: test-agent',
-      body: `Agent note mentions ${CHAT_SPACE_NAME} in prose.`,
-      chatSpaceName: undefined,
-    };
+  it('does not pin an agent comment that mentions a Chat space only in prose', async () => {
+    const message = chatNotification();
 
     const { result, commentOnTask, createTask } = await runIngest({
-      message,
+      message: { ...message, chatSpaceName: CHAT_SPACE_NAME },
       searchMentioning: async (_repository, text) =>
         text === CHAT_SPACE_NAME
-          ? [task(2, `This task records ${CHAT_SPACE_NAME}.`)]
+          ? [task(2, 'The agent comment mentions the Chat space in prose.')]
           : [],
+      recordingTasks: [],
+      taskRecordsConversation: async () => false,
+      candidateIssueUrl: 'new',
     });
 
     expect(commentOnTask).not.toHaveBeenCalled();
@@ -249,8 +252,11 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
       );
       expect(commentOnTask).toHaveBeenCalledWith(
         existingTask.issueUrl,
-        expect.any(String),
+        expect.stringContaining(
+          'NEWEST MESSAGE: please record this receipt and follow up',
+        ),
       );
+      expect(commentOnTask.mock.calls[0]?.[1]).toContain('Conversation id:');
       expect(createTask).not.toHaveBeenCalled();
       expect(result.outcomes[0]).toEqual(
         expect.objectContaining({
@@ -280,8 +286,11 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
     );
     expect(commentOnTask).toHaveBeenCalledWith(
       existingTask.issueUrl,
-      expect.any(String),
+      expect.stringContaining(
+        'NEWEST MESSAGE: please record this receipt and follow up',
+      ),
     );
+    expect(commentOnTask.mock.calls[0]?.[1]).toContain('Conversation id:');
     expect(createTask).not.toHaveBeenCalled();
     expect(result.outcomes[0]).toEqual(
       expect.objectContaining({ outcome: 'threadMatchedWoken' }),
@@ -289,9 +298,13 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
   });
 
   it('does not match a task whose token continues as spaces/XY', async () => {
-    const nonMatchingTask = task(5, 'A different task records spaces/XY.');
+    const nonMatchingTask = task(
+      5,
+      `A different task records ${CHAT_SPACE_NAME}B.`,
+    );
     const { result, commentOnTask, createTask } = await runIngest({
       mentioningTasks: [nonMatchingTask],
+      candidateIssueUrl: 'new',
     });
 
     expect(commentOnTask).not.toHaveBeenCalled();
@@ -304,12 +317,21 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
   it('offers two body-recording tasks as candidates', async () => {
     const firstTask = task(6, `First task records ${CHAT_SPACE_NAME}.`);
     const secondTask = task(7, `Second task records ${CHAT_SPACE_NAME}.`);
-    const { runTriage } = await runIngest({
+    const { runTriage, commentOnTask, createTask } = await runIngest({
       mentioningTasks: [firstTask, secondTask],
+      candidateIssueUrl: secondTask.issueUrl,
     });
 
     const prompt = runTriage.mock.calls[0]?.[0].prompt ?? '';
     expect(prompt).toContain(firstTask.issueUrl);
     expect(prompt).toContain(secondTask.issueUrl);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      secondTask.issueUrl,
+      expect.stringContaining(
+        'NEWEST MESSAGE: please record this receipt and follow up',
+      ),
+    );
+    expect(commentOnTask.mock.calls[0]?.[1]).toContain('Conversation id:');
+    expect(createTask).not.toHaveBeenCalled();
   });
 });
