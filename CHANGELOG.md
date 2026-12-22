@@ -1,3 +1,9 @@
+## [2.273.14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.13...v2.273.14) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** route Google Chat notification emails to the task recording the chat space and keep the whole body ([#4240](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4240)) ([c854cbc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c854cbc6aa59dedb162a26e4a3917221beaed5c0))
+
 ## [2.273.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.12...v2.273.13) (2026-12-22)
 
 ### Bug Fixes
