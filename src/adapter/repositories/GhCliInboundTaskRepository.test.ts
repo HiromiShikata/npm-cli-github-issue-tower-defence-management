@@ -4152,6 +4152,88 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
   });
 });
 
+describe('GhCliInboundTaskRepository root sent-message records', () => {
+  const assigneeLogin = 'hs-test-login';
+  const task = (body: string) => ({
+    html_url: 'https://github.com/example/tasks/issues/1',
+    title: 'Waiting task',
+    state: 'open',
+    body,
+    created_at: '2026-12-20T00:02:00Z',
+  });
+
+  const searchRunner = (body: string) =>
+    repositorySearchRunner([task(body)], { '1': [] });
+
+  it.each([
+    {
+      name: 'returns a task with a plain sent record',
+      body: '| 送信 | T |',
+    },
+    {
+      name: 'returns a task with a backticked sent record',
+      body: '| 送信 | `T` |',
+    },
+  ])('$name for the root conversation id', async ({ body }) => {
+    const runCommand = searchRunner(body);
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages(
+        'example/tasks',
+        [{ sentMessageId: 'T', sentAtIso: '2026-12-19T00:00:00Z' }],
+        { rootConversationId: 'T' },
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/1',
+        title: 'Waiting task',
+        body,
+      },
+    ]);
+  });
+
+  it('does not return a task when the root id appears only in prose', async () => {
+    const body = '止まっている受信 T を確認してください';
+    const runCommand = searchRunner(body);
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages(
+        'example/tasks',
+        [{ sentMessageId: 'T', sentAtIso: '2026-12-19T00:00:00Z' }],
+        { rootConversationId: 'T' },
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it('returns a task when a non-root sent id appears in its body', async () => {
+    const body = '| 送信 | S |';
+    const runCommand = searchRunner(body);
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages(
+        'example/tasks',
+        [{ sentMessageId: 'S', sentAtIso: '2026-12-19T00:00:00Z' }],
+        { rootConversationId: 'T' },
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/1',
+        title: 'Waiting task',
+        body,
+      },
+    ]);
+  });
+});
+
 describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
   it('issues one OR search with all quoted terms in body and comments', async () => {
     const { runner, runCommand } = runnerReturning(
