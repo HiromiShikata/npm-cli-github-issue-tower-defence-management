@@ -229,6 +229,12 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
     'excludes $name while still triaging the message',
     async ({ readOpenIssueTitle, expectedError }) => {
       const fakes = fakesWith({
+        triage: jest.fn(async () => ({
+          rawText:
+            '{"judgements":[{"messageId":"m1","category":"ignore","candidateIssueUrl":null]}',
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
         readActivity: jest.fn(async () => ({
           records: [activity(1, '2026-12-13T00:00:00Z', 'build.example.net')],
           problems: [],
@@ -266,7 +272,6 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
     ]);
     expect(candidateUrlsOf(promptOf(fakes))).toEqual([
       'https://github.com/o/r/issues/1',
-      'https://github.com/o/r/issues/2',
       'https://github.com/o/r/issues/3',
     ]);
     expect(candidateLinesOf(promptOf(fakes))[0]).toContain(

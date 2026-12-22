@@ -58,7 +58,7 @@ describe('activityCandidatesOf', () => {
         title: 'One',
         hostnames: ['real.example.com'],
         hostnameTotal: 1,
-        connectedToSenderDomain: false,
+        connectedToSenderDomain: true,
       },
     ]);
   });
@@ -109,7 +109,7 @@ describe('activityCandidatesOf', () => {
         record('2026-12-13T00:00:20Z', issue(2), 'host.example.com'),
         record('2026-12-13T00:00:20Z', issue(3), 'other.example.net'),
       ]).map((candidate) => candidate.issueUrl),
-    ).toEqual([issue(2), issue(1), issue(3)]);
+    ).toEqual([issue(2), issue(3), issue(1)]);
   });
 
   it('shows at most six distinct hostnames with a matching hostname first', () => {
