@@ -1,3 +1,9 @@
+## [2.272.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.9...v2.272.10) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** match open tasks by platform identifiers in their bodies and comments ([#4196](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4196)) ([72d1067](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/72d1067a395b5806c0905cc5c93996874d0d85ab))
+
 ## [2.272.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.8...v2.272.9) (2026-12-22)
 
 ### Bug Fixes
