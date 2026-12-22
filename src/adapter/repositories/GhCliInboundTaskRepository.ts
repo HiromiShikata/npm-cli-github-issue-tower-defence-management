@@ -74,6 +74,7 @@ const ISSUE_BODY_EDITS_QUERY =
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
 type IssueBodyEdit = { createdAtIso: string; diff: string };
+type IssueBodyEditNode = { createdAtIso: string; diff: string | null };
 type IssueBodyEditsPage = {
   totalCount: number;
   hasNextPage: boolean;
@@ -81,10 +82,14 @@ type IssueBodyEditsPage = {
   nodes: IssueBodyEdit[];
 };
 
-const issueBodyEditOfNode = (node: unknown): IssueBodyEdit | null => {
+const issueBodyEditNodeOf = (node: unknown): IssueBodyEditNode | null => {
   if (typeof node !== 'object' || node === null) return null;
   if (!('createdAt' in node) || typeof node.createdAt !== 'string') return null;
-  if (!('diff' in node) || typeof node.diff !== 'string') return null;
+  if (
+    !('diff' in node) ||
+    (typeof node.diff !== 'string' && node.diff !== null)
+  )
+    return null;
   return { createdAtIso: node.createdAt, diff: node.diff };
 };
 
@@ -117,9 +122,10 @@ const issueBodyEditsPageOfResponse = (
   )
     return null;
   const edits = issue.userContentEdits;
+  if (edits === null)
+    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
   if (
     typeof edits !== 'object' ||
-    edits === null ||
     !('totalCount' in edits) ||
     typeof edits.totalCount !== 'number'
   )
@@ -141,9 +147,10 @@ const issueBodyEditsPageOfResponse = (
     return null;
   const nodes: IssueBodyEdit[] = [];
   for (const node of edits.nodes) {
-    const edit = issueBodyEditOfNode(node);
-    if (edit === null) return null;
-    nodes.push(edit);
+    const editNode = issueBodyEditNodeOf(node);
+    if (editNode === null) return null;
+    if (editNode.diff !== null)
+      nodes.push({ createdAtIso: editNode.createdAtIso, diff: editNode.diff });
   }
   return {
     totalCount: edits.totalCount,
@@ -380,7 +387,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
     const [owner, repo] = repository.split('/');
     let oldest: IssueBodyEdit | null = null;
-    let firstPageTotalCount: number | null = null;
     let cursor: string | null = null;
     for (let page = 1; ; page += 1) {
       if (page > ISSUE_BODY_EDITS_MAX_PAGES)
@@ -408,17 +414,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw new Error(
           'gh issue body edit lookup returned no userContentEdits page',
         );
-      firstPageTotalCount ??= editsPage.totalCount;
       for (const edit of editsPage.nodes)
         if (oldest === null || edit.createdAtIso < oldest.createdAtIso)
           oldest = edit;
       if (!editsPage.hasNextPage || editsPage.endCursor === null) break;
       cursor = editsPage.endCursor;
     }
-    if (oldest === null && firstPageTotalCount !== 0)
-      throw new Error(
-        `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
-      );
     const creationTimeBody = oldest === null ? currentBody : oldest.diff;
     cache.set(htmlUrl, creationTimeBody);
     return creationTimeBody;
