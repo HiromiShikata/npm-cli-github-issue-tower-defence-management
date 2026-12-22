@@ -14,6 +14,7 @@ export type InboundServeState = {
   gmailHistoryCursorObtainedAtIso?: string | null;
   consumedCodeHolds?: { messageId: string; dueAtIso: string }[];
   gmailGoneMessageIds?: string[];
+  gmailPendingRetries?: { messageId: string; firstFailedAtIso: string }[];
 };
 export interface InboundServeStateRepository {
   load(): InboundServeState;
