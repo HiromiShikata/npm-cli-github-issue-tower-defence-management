@@ -24,44 +24,73 @@ const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
   ].join('\n');
 
 const inboundTaskBodyWithinLimitOf = (prefix: string, body: string): string => {
+  const textEncoder = new TextEncoder();
+  const utf8ByteCountOf = (value: string): number =>
+    textEncoder.encode(value).length;
   const prefixCharacterCount = prefix.length;
-  const prefixByteCount = new TextEncoder().encode(prefix).length;
+  const prefixByteCount = utf8ByteCountOf(prefix);
   const untruncated = `${prefix}${body}`;
   if (
     untruncated.length <= INBOUND_TASK_BODY_MAX_CHARACTERS &&
-    new TextEncoder().encode(untruncated).length <= INBOUND_TASK_BODY_MAX_BYTES
+    utf8ByteCountOf(untruncated) <= INBOUND_TASK_BODY_MAX_BYTES
   )
     return untruncated;
-  const markerOf = (omittedCharacters: number): string =>
-    `[truncated: ${omittedCharacters} characters omitted]`;
-  const keptBodyCharacters: string[] = [];
-  let keptBodyCharacterCount = 0;
-  let keptBodyByteCount = 0;
+  const marker = `[truncated: ${body.length} characters omitted]`;
+  const markerCharacterCount = marker.length;
+  const markerByteCount = utf8ByteCountOf(marker);
+  const remainingCharacterCount =
+    INBOUND_TASK_BODY_MAX_CHARACTERS -
+    prefixCharacterCount -
+    markerCharacterCount -
+    2;
+  const remainingByteCount =
+    INBOUND_TASK_BODY_MAX_BYTES - prefixByteCount - markerByteCount - 2;
+  const beginningCharacterLimit = Math.floor(remainingCharacterCount / 2);
+  const endCharacterLimit = remainingCharacterCount - beginningCharacterLimit;
+  const beginningByteLimit = Math.floor(remainingByteCount / 2);
+  const endByteLimit = remainingByteCount - beginningByteLimit;
+  const keptBeginningCharacters: string[] = [];
+  let keptBeginningCharacterCount = 0;
+  let keptBeginningByteCount = 0;
   for (const character of body) {
-    const characterByteCount = new TextEncoder().encode(character).length;
-    const candidateBodyCharacterCount =
-      keptBodyCharacterCount + character.length;
-    const marker = markerOf(body.length - candidateBodyCharacterCount);
-    const candidateResultCharacterCount =
-      prefixCharacterCount + candidateBodyCharacterCount + 1 + marker.length;
-    const candidateByteCount =
-      prefixByteCount +
-      keptBodyByteCount +
-      characterByteCount +
-      1 +
-      new TextEncoder().encode(marker).length;
+    const characterByteCount = utf8ByteCountOf(character);
     if (
-      candidateResultCharacterCount <= INBOUND_TASK_BODY_MAX_CHARACTERS &&
-      candidateByteCount <= INBOUND_TASK_BODY_MAX_BYTES
-    ) {
-      keptBodyCharacters.push(character);
-      keptBodyCharacterCount = candidateBodyCharacterCount;
-      keptBodyByteCount += characterByteCount;
-    } else break;
+      keptBeginningCharacterCount + character.length >
+        beginningCharacterLimit ||
+      keptBeginningByteCount + characterByteCount > beginningByteLimit
+    )
+      break;
+    keptBeginningCharacters.push(character);
+    keptBeginningCharacterCount += character.length;
+    keptBeginningByteCount += characterByteCount;
   }
-  const keptBody = keptBodyCharacters.join('');
-  const marker = markerOf(body.length - keptBodyCharacterCount);
-  return `${prefix}${keptBody}\n${marker}`;
+  const keptEndCharacters: string[] = [];
+  let keptEndCharacterCount = 0;
+  let keptEndByteCount = 0;
+  for (const character of Array.from(body).reverse()) {
+    const characterByteCount = utf8ByteCountOf(character);
+    if (
+      keptEndCharacterCount + character.length > endCharacterLimit ||
+      keptEndByteCount + characterByteCount > endByteLimit
+    )
+      break;
+    keptEndCharacters.push(character);
+    keptEndCharacterCount += character.length;
+    keptEndByteCount += characterByteCount;
+  }
+  let keptBeginning = keptBeginningCharacters.join('');
+  let keptEnd = keptEndCharacters.reverse().join('');
+  if (keptBeginning.length > keptEnd.length * 1.5)
+    keptBeginning = Array.from(keptBeginning)
+      .slice(0, Math.floor(keptEnd.length * 1.5))
+      .join('');
+  else if (keptEnd.length > keptBeginning.length * 1.5)
+    keptEnd = Array.from(keptEnd)
+      .slice(-Math.floor(keptBeginning.length * 1.5))
+      .join('');
+  const omittedCharacterCount =
+    body.length - keptBeginning.length - keptEnd.length;
+  return `${prefix}${keptBeginning}\n[truncated: ${omittedCharacterCount} characters omitted]\n${keptEnd}`;
 };
 
 export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
