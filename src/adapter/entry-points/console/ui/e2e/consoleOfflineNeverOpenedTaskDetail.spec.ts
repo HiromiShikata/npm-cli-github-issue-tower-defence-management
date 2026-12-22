@@ -3,6 +3,7 @@ import {
   CONSOLE_E2E_STORIES_ONLY_ITEM,
   CONSOLE_E2E_TAB_ITEMS,
   type ConsoleE2eHarness,
+  getConsoleE2eOfflineNeverOpenedTaskUrls,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
@@ -11,6 +12,8 @@ const FIXTURE_COMMENT = 'Offline detail fixture comment.';
 const OPEN_ITEM_COUNT = Object.values(CONSOLE_E2E_TAB_ITEMS).flat().length + 1;
 const DONE_FILLER_COUNT = 12;
 const STORED_DONE_FILLER_COUNT = 2;
+const ICEBOX_FILLER_COUNT = 2;
+const DONE_FILLER_COUNT_FOR_FULL_CUT = 3;
 const TAB_CASES = [
   { key: 'workflow-blocker', label: 'Workflow Blocker' },
   { key: 'prs', label: 'Awaiting Owner' },
@@ -31,19 +34,18 @@ const waitForServiceWorkerControl = (page: Page) =>
     { timeout: 10_000 },
   );
 
-const readDetailCacheCounts = (page: Page): Promise<[number, number]> =>
-  page.evaluate(async () => {
+const readDetailCacheUrls = (
+  page: Page,
+  endpoint: string,
+): Promise<string[]> =>
+  page.evaluate(async (endpoint) => {
     const cache = await caches.open('console-api-v1');
     const keys = await cache.keys();
-    return [
-      keys.filter((request) =>
-        new URL(request.url).pathname.endsWith('/api/itembody'),
-      ).length,
-      keys.filter((request) =>
-        new URL(request.url).pathname.endsWith('/api/comments'),
-      ).length,
-    ];
-  });
+    return keys
+      .filter((request) => new URL(request.url).pathname.endsWith(endpoint))
+      .map((request) => new URL(request.url).searchParams.get('url'))
+      .filter((url): url is string => url !== null);
+  }, endpoint);
 
 const openAndAssertDetail = async (page: Page, row: Locator): Promise<void> => {
   await row.click();
@@ -63,10 +65,17 @@ const openAndAssertDetail = async (page: Page, row: Locator): Promise<void> => {
   );
 };
 
-const openStoriesTasks = async (page: Page): Promise<void> => {
-  const showTasksButtons = page.getByRole('button', { name: 'Show tasks' });
-  await showTasksButtons.first().click();
-  await expect(page.getByRole('button', { name: 'Hide tasks' })).toHaveCount(1);
+const openStoriesTasksForStory = async (
+  page: Page,
+  storyName: string,
+): Promise<void> => {
+  const storyRow = page.getByRole('listitem').filter({
+    has: page.getByRole('button', { name: storyName, exact: true }),
+  });
+  await storyRow.getByRole('button', { name: 'Show tasks' }).click();
+  await expect(storyRow.getByRole('button', { name: 'Hide tasks' })).toHaveCount(
+    1,
+  );
 };
 
 test('stores and opens every never-opened actionable task detail offline', async ({
@@ -77,44 +86,47 @@ test('stores and opens every never-opened actionable task detail offline', async
     commentBody: FIXTURE_COMMENT,
     offlineNeverOpenedTaskDetail: { doneFillerCount: DONE_FILLER_COUNT },
   });
-  let bodyRequestsCompleted = 0;
-  let commentRequestsCompleted = 0;
-  let documentReady = false;
+  const allowedItemUrls = new Set<string>();
   const holdRequest = (): Promise<never> => new Promise(() => undefined);
   try {
-    page.on('domcontentloaded', () => {
-      documentReady = true;
-    });
-    await page.route('**/api/itembody*', async (route) => {
-      if (
-        documentReady &&
-        bodyRequestsCompleted >= OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
-      ) {
-        await holdRequest();
-      }
-      const response = await route.fetch();
-      bodyRequestsCompleted += 1;
-      await route.fulfill({ response });
-    });
-    await page.route('**/api/comments*', async (route) => {
-      if (
-        documentReady &&
-        commentRequestsCompleted >= OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
-      ) {
-        await holdRequest();
-      }
-      const response = await route.fetch();
-      commentRequestsCompleted += 1;
-      await route.fulfill({ response });
-    });
+    await page.context().route(
+      /\/api\/(?:itembody|comments|issuetitle|relatedprs|prfiles|prcommits|pullrequeststatus)(?:\?|$)/,
+      async (route) => {
+        const itemUrl = new URL(route.request().url()).searchParams.get('url');
+        if (itemUrl === null) {
+          await route.continue();
+          return;
+        }
+        if (
+          !allowedItemUrls.has(itemUrl) &&
+          allowedItemUrls.size >= OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT
+        ) {
+          await holdRequest();
+          return;
+        }
+        allowedItemUrls.add(itemUrl);
+        const response = await route.fetch();
+        await route.fulfill({ response });
+      },
+    );
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
     await expect
-      .poll(() => readDetailCacheCounts(page), { timeout: 30_000 })
-      .toEqual([
-        OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT,
-        OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT,
-      ]);
+      .poll(
+        async () => {
+          const bodyUrls = await readDetailCacheUrls(page, '/api/itembody');
+          const commentUrls = await readDetailCacheUrls(page, '/api/comments');
+          return (
+            allowedItemUrls.size ===
+              OPEN_ITEM_COUNT + STORED_DONE_FILLER_COUNT &&
+            [...allowedItemUrls].every(
+              (url) => bodyUrls.includes(url) && commentUrls.includes(url),
+            )
+          );
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
     await page.context().setOffline(true);
 
     for (const tabCase of TAB_CASES) {
@@ -134,7 +146,7 @@ test('stores and opens every never-opened actionable task detail offline', async
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     await page.getByRole('switch', { name: 'Hide archived' }).click();
     await page.getByRole('checkbox', { name: 'Done' }).check();
-    await openStoriesTasks(page);
+    await openStoriesTasksForStory(page, 'TDPM Console port');
     for (let index = 1; index <= STORED_DONE_FILLER_COUNT; index += 1) {
       await openAndAssertDetail(
         page,
@@ -144,7 +156,7 @@ test('stores and opens every never-opened actionable task detail offline', async
         }),
       );
       await page.locator('.console-tab', { hasText: 'Stories' }).click();
-      await openStoriesTasks(page);
+      await openStoriesTasksForStory(page, 'TDPM Console port');
     }
     await openAndAssertDetail(
       page,
@@ -180,6 +192,85 @@ test('stores and opens every never-opened actionable task detail offline', async
     await expect(page.locator('.console-comment-body-expanded')).toHaveText(
       FIXTURE_COMMENT,
     );
+  } finally {
+    await page.context().setOffline(false);
+    await harness.stop();
+  }
+});
+
+test('opens Done and Icebox task details offline after storing every task', async ({
+  page,
+}) => {
+  const harness: ConsoleE2eHarness = await startConsoleE2eHarness({
+    itemBody: FIXTURE_BODY,
+    commentBody: FIXTURE_COMMENT,
+    offlineNeverOpenedTaskDetail: {
+      doneFillerCount: DONE_FILLER_COUNT_FOR_FULL_CUT,
+      iceboxFillerCount: ICEBOX_FILLER_COUNT,
+    },
+  });
+  try {
+    await page.goto(harness.appUrl);
+    await waitForServiceWorkerControl(page);
+    const taskUrls = getConsoleE2eOfflineNeverOpenedTaskUrls({
+      doneFillerCount: DONE_FILLER_COUNT_FOR_FULL_CUT,
+      iceboxFillerCount: ICEBOX_FILLER_COUNT,
+    });
+    await expect
+      .poll(
+        async () => {
+          const bodyUrls = await readDetailCacheUrls(page, '/api/itembody');
+          const commentUrls = await readDetailCacheUrls(page, '/api/comments');
+          return taskUrls.every(
+            (url) => bodyUrls.includes(url) && commentUrls.includes(url),
+          );
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    await page.context().setOffline(true);
+
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await openStoriesTasksForStory(page, 'TDPM Console port');
+    await openAndAssertDetail(
+      page,
+      page.locator('.console-story-task-title', {
+        hasText: CONSOLE_E2E_STORIES_ONLY_ITEM.title,
+      }),
+    );
+
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await page.getByRole('switch', { name: 'Hide archived' }).click();
+    await page.getByRole('checkbox', { name: 'Done' }).check();
+    await openStoriesTasksForStory(page, 'TDPM Console port');
+    for (let index = 1; index <= DONE_FILLER_COUNT_FOR_FULL_CUT; index += 1) {
+      await openAndAssertDetail(
+        page,
+        page.getByRole('button', {
+          name: `Closed detail filler ${index}`,
+          exact: true,
+        }),
+      );
+      await page.locator('.console-tab', { hasText: 'Stories' }).click();
+      await openStoriesTasksForStory(page, 'TDPM Console port');
+    }
+
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await page.getByRole('button', { name: 'Hide tasks' }).click();
+    await page.getByRole('checkbox', { name: 'Done' }).uncheck();
+    await page.getByRole('checkbox', { name: 'Icebox' }).check();
+    await openStoriesTasksForStory(page, 'TDPM Console port');
+    for (let index = 1; index <= ICEBOX_FILLER_COUNT; index += 1) {
+      await openAndAssertDetail(
+        page,
+        page.getByRole('button', {
+          name: `Icebox detail filler ${index}`,
+          exact: true,
+        }),
+      );
+      await page.locator('.console-tab', { hasText: 'Stories' }).click();
+      await openStoriesTasksForStory(page, 'TDPM Console port');
+    }
   } finally {
     await page.context().setOffline(false);
     await harness.stop();

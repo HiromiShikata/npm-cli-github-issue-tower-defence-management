@@ -457,11 +457,13 @@ export const CONSOLE_E2E_STORIES_ONLY_ITEM: ConsoleFixtureListItem = {
 
 const buildOfflineNeverOpenedStoriesSnapshot = (
   doneFillerCount: number,
+  iceboxFillerCount: number,
 ): Record<string, unknown> => ({
   ...CONSOLE_E2E_STORIES_SNAPSHOT,
   statusOptions: [
     ...STATUS_OPTIONS,
     { id: 'done0001', name: 'Done', color: 'GRAY' },
+    { id: 'icebox01', name: 'Icebox', color: 'GRAY' },
   ],
   stories: CONSOLE_E2E_STORIES_SNAPSHOT.stories.map((story) =>
     story.storyName === 'TDPM Console port'
@@ -478,6 +480,16 @@ const buildOfflineNeverOpenedStoriesSnapshot = (
               ),
               status: 'Done',
               isClosed: true,
+            })),
+            ...Array.from({ length: iceboxFillerCount }, (_, index) => ({
+              ...issueItem(
+                9500 + index,
+                `Icebox detail filler ${index + 1}`,
+                `ICEBOX${String(index).padStart(4, '0')}`,
+                story.storyName,
+                '2026-06-18T04:10:00.000Z',
+              ),
+              status: 'Icebox',
             })),
             CONSOLE_E2E_STORIES_ONLY_ITEM,
           ],
@@ -499,7 +511,25 @@ const ONE_PIXEL_PNG = Buffer.from(
 
 export type ConsoleE2eOfflineNeverOpenedTaskDetailOptions = {
   doneFillerCount: number;
+  iceboxFillerCount?: number;
 };
+
+export const getConsoleE2eOfflineNeverOpenedTaskUrls = ({
+  doneFillerCount,
+  iceboxFillerCount = 0,
+}: ConsoleE2eOfflineNeverOpenedTaskDetailOptions): string[] => [
+  CONSOLE_E2E_STORIES_ONLY_ITEM.url,
+  ...Array.from(
+    { length: doneFillerCount },
+    (_, index) =>
+      `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${9400 + index}`,
+  ),
+  ...Array.from(
+    { length: iceboxFillerCount },
+    (_, index) =>
+      `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${9500 + index}`,
+  ),
+];
 
 const writeFixtureData = (
   consoleDataOutputDir: string,
@@ -528,6 +558,7 @@ const writeFixtureData = (
         ? CONSOLE_E2E_STORIES_SNAPSHOT
         : buildOfflineNeverOpenedStoriesSnapshot(
             offlineNeverOpenedTaskDetail.doneFillerCount,
+            offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0,
           ),
     ),
   );
@@ -687,6 +718,19 @@ const buildE2eIssues = (
             ),
             status: 'Done',
             isClosed: true,
+          }),
+        ),
+        ...Array.from(
+          { length: offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0 },
+          (_, index) => ({
+            ...issueItem(
+              9500 + index,
+              `Icebox detail filler ${index + 1}`,
+              `ICEBOX${String(index).padStart(4, '0')}`,
+              'regular / workflow improvement',
+              '2026-06-18T04:10:00.000Z',
+            ),
+            status: 'Icebox',
           }),
         ),
       ].map((item) =>
