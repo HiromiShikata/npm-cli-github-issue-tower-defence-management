@@ -151,79 +151,6 @@ const chatSpaceLookupFailureReasonOf = (
   return `Chat space lookup failed for ${spaceName} with status ${status}`;
 };
 
-const isRecordValue = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const parseTriageResult = (
-  rawText: string,
-  items: readonly InboundTriageBatchItem[],
-): { judgements: InboundTriageJudgement[]; unjudgedMessageIds: string[] } => {
-  const parsed = parseInboundTriageOutput(rawText, items);
-  if (parsed.judgements.length > 0 || parsed.unjudgedMessageIds.length === 0)
-    return parsed;
-  try {
-    const raw: unknown = JSON.parse(rawText);
-    if (!isRecordValue(raw) || !Array.isArray(raw.judgements)) return parsed;
-    const judgements: InboundTriageJudgement[] = [];
-    for (const value of raw.judgements) {
-      if (!isRecordValue(value) || typeof value.messageId !== 'string')
-        continue;
-      const category = value.category;
-      if (category === 'ignore')
-        judgements.push({ messageId: value.messageId, category: 'ignore' });
-      const destination = isRecordValue(value.destination)
-        ? value.destination
-        : null;
-      if (category === 'action' && destination?.kind === 'newTask')
-        judgements.push({
-          messageId: value.messageId,
-          category: 'action',
-          destination: { kind: 'newTask' },
-        });
-      if (
-        (category === 'action' || category === 'record') &&
-        destination?.kind === 'existingTask' &&
-        typeof destination.issueUrl === 'string'
-      )
-        if (category === 'action')
-          judgements.push({
-            messageId: value.messageId,
-            category: 'action',
-            destination: {
-              kind: 'existingTask',
-              issueUrl: destination.issueUrl,
-            },
-          });
-        else
-          judgements.push({
-            messageId: value.messageId,
-            category: 'record',
-            destination: {
-              kind: 'existingTask',
-              issueUrl: destination.issueUrl,
-            },
-          });
-      if (category === 'record' && destination?.kind === 'withoutDestination')
-        judgements.push({
-          messageId: value.messageId,
-          category: 'record',
-          destination: { kind: 'withoutDestination' },
-        });
-    }
-    const judgedIds = new Set(
-      judgements.map((judgement) => judgement.messageId),
-    );
-    return {
-      judgements,
-      unjudgedMessageIds: items
-        .map((item) => item.message.messageId)
-        .filter((messageId) => !judgedIds.has(messageId)),
-    };
-  } catch {
-    return parsed;
-  }
-};
-
 const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   if (body.outcome === 'ownerReplyTaskRouted')
     return [body.issueUrl, body.ownerReplyIssueUrl];
@@ -593,9 +520,12 @@ export class ProcessInboundMessagesUseCase {
       terms.conversationId === null
         ? []
         : await conversationScopedCandidatesOf(
-            await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
-              project.taskRepository,
-              terms.conversationId,
+            eligibleCandidatesOf(
+              trackerKey,
+              await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+                project.taskRepository,
+                terms.conversationId,
+              ),
             ),
           );
     const filteredRecordingThreadTasks =
@@ -615,10 +545,7 @@ export class ProcessInboundMessagesUseCase {
         singleThreadMatchUrl: null,
         sentRecordTasks,
       };
-    const threadMatched = eligibleCandidatesOf(
-      trackerKey,
-      filteredRecordingThreadTasks,
-    );
+    const threadMatched = recordingThreadTasks;
     const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
     const initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
@@ -746,13 +673,12 @@ export class ProcessInboundMessagesUseCase {
           criteriaText: input.criteriaText,
           items: aiItems,
         }),
-        items: aiItems,
       });
       triageUsages.push({
         inputTokens: run.inputTokens,
         outputTokens: run.outputTokens,
       });
-      ({ judgements, unjudgedMessageIds } = parseTriageResult(
+      ({ judgements, unjudgedMessageIds } = parseInboundTriageOutput(
         run.rawText,
         aiItems,
       ));
@@ -789,13 +715,7 @@ export class ProcessInboundMessagesUseCase {
         )
           unjudgedItems.push(item);
       }
-      if (
-        unjudgedItems.length === 0 ||
-        unjudgedItems.every(
-          (item) =>
-            item.candidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
-        )
-      ) {
+      if (unjudgedItems.length === 0) {
         for (const item of aiItems) {
           if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
           await this.settleWithoutJudgement(
@@ -823,10 +743,8 @@ export class ProcessInboundMessagesUseCase {
             model: input.triageModel,
             prompt: buildInboundTriagePrompt({
               criteriaText: input.criteriaText,
-              items: unjudgedItems,
               strict: true,
             }),
-            items: unjudgedItems,
           });
           triageUsages.push({
             inputTokens: retryRun.inputTokens,

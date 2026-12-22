@@ -239,15 +239,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       query,
       GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
     );
-    const lowerTerms = terms.map((term) => term.toLowerCase());
-    const matches = (item: SearchItem): boolean =>
-      lowerTerms.some(
-        (term) =>
-          (item.body !== null && item.body.toLowerCase().includes(term)) ||
-          (options?.includeTitle === true &&
-            item.title.toLowerCase().includes(term)),
-      );
-    return this.mergeCandidateTasks([], items.filter(matches)).slice(
+    return this.mergeCandidateTasks([], items).slice(
       0,
       GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
     );
