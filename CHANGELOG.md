@@ -1,3 +1,9 @@
+## [2.272.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.8...v2.272.9) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** skip wake-pending for the owner reply task the ingest created ([#4195](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4195)) ([4e9e5e2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4e9e5e266019ce881cd727055f081d726e4e59d6))
+
 ## [2.272.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.7...v2.272.8) (2026-12-21)
 
 ### Bug Fixes
