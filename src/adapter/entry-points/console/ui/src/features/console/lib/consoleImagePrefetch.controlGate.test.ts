@@ -2,6 +2,7 @@ import {
   awaitServiceWorkerControl,
   createImagePrefetcher,
 } from './consoleImagePrefetch';
+import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 describe('createImagePrefetcher service worker control gate', () => {
   it.each([
@@ -56,6 +57,149 @@ describe('createImagePrefetcher service worker control gate', () => {
 
     expect(fetchImage).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('createImagePrefetcher shared request priority gate', () => {
+  const imageUrls = [
+    'https://github.com/user-attachments/assets/one',
+    'https://github.com/user-attachments/assets/two',
+    'https://github.com/user-attachments/assets/three',
+    'https://github.com/user-attachments/assets/four',
+    'https://github.com/user-attachments/assets/five',
+    'https://github.com/user-attachments/assets/six',
+  ];
+  const markdownSources = (urls: string[]): string[] =>
+    urls.map((url) => `![image](${url})`);
+  const flushQueue = async (): Promise<void> => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  };
+
+  it('leaves speculative gate slots available while service worker control is pending', async () => {
+    const controlGate = new Promise<void>(() => {});
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const prefetcher = createImagePrefetcher({
+      gate,
+      concurrency: imageUrls.length,
+      buildProxyUrl: (src: string) => src,
+      fetchImage: jest.fn<Promise<void>, [string, AbortSignal]>(),
+      awaitServiceWorkerControl: () => controlGate,
+    });
+
+    prefetcher.enqueue('item-one', markdownSources(imageUrls.slice(0, 2)));
+    prefetcher.enqueue('item-two', markdownSources(imageUrls.slice(2, 4)));
+    prefetcher.enqueue('item-three', markdownSources(imageUrls.slice(4)));
+    await flushQueue();
+
+    const independentReleases = [
+      gate.tryStartBackground(),
+      gate.tryStartBackground(),
+    ];
+
+    expect(independentReleases.every((release) => release !== null)).toBe(true);
+    independentReleases.forEach((release) => release?.());
+  });
+
+  it('does not fetch images while service worker control is pending', async () => {
+    const controlGate = new Promise<void>(() => {});
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const fetchImage = jest
+      .fn<Promise<void>, [string, AbortSignal]>()
+      .mockResolvedValue(undefined);
+    const prefetcher = createImagePrefetcher({
+      gate,
+      concurrency: imageUrls.length,
+      buildProxyUrl: (src: string) => src,
+      fetchImage,
+      awaitServiceWorkerControl: () => controlGate,
+    });
+
+    prefetcher.enqueue('item-one', markdownSources(imageUrls.slice(0, 2)));
+    prefetcher.enqueue('item-two', markdownSources(imageUrls.slice(2, 4)));
+    prefetcher.enqueue('item-three', markdownSources(imageUrls.slice(4)));
+    await flushQueue();
+
+    expect(fetchImage).not.toHaveBeenCalled();
+  });
+
+  it('fetches every image after service worker control with the gate limit', async () => {
+    let releaseControl!: () => void;
+    const controlGate = new Promise<void>((resolve) => {
+      releaseControl = resolve;
+    });
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const calls: string[] = [];
+    const pendingResolutions: Array<() => void> = [];
+    let inFlight = 0;
+    let maximumInFlight = 0;
+    const fetchImage = jest
+      .fn<Promise<void>, [string, AbortSignal]>()
+      .mockImplementation(async (url: string) => {
+        calls.push(url);
+        inFlight += 1;
+        maximumInFlight = Math.max(maximumInFlight, inFlight);
+        await new Promise<void>((resolve) => pendingResolutions.push(resolve));
+        inFlight -= 1;
+      });
+    const prefetcher = createImagePrefetcher({
+      gate,
+      concurrency: imageUrls.length,
+      buildProxyUrl: (src: string) => src,
+      fetchImage,
+      awaitServiceWorkerControl: () => controlGate,
+    });
+
+    prefetcher.enqueue('item-one', markdownSources(imageUrls.slice(0, 2)));
+    prefetcher.enqueue('item-two', markdownSources(imageUrls.slice(2, 4)));
+    prefetcher.enqueue('item-three', markdownSources(imageUrls.slice(4)));
+    await flushQueue();
+    expect(fetchImage).not.toHaveBeenCalled();
+
+    releaseControl();
+    await flushQueue();
+
+    while (calls.length < imageUrls.length) {
+      pendingResolutions.shift()?.();
+      await flushQueue();
+    }
+    pendingResolutions.splice(0).forEach((resolve) => resolve());
+    await flushQueue();
+
+    expect(calls).toHaveLength(imageUrls.length);
+    expect(new Set(calls)).toEqual(new Set(imageUrls));
+    expect(fetchImage).toHaveBeenCalledTimes(imageUrls.length);
+    expect(maximumInFlight).toBeLessThanOrEqual(2);
+  });
+
+  it.each([
+    {
+      name: 'omitted control option',
+      awaitServiceWorkerControl: undefined,
+    },
+    {
+      name: 'already resolved control option',
+      awaitServiceWorkerControl: () => Promise.resolve(),
+    },
+  ])(
+    '$name fetches images without waiting for control',
+    async ({ awaitServiceWorkerControl }) => {
+      const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+      const fetchImage = jest
+        .fn<Promise<void>, [string, AbortSignal]>()
+        .mockResolvedValue(undefined);
+      const prefetcher = createImagePrefetcher({
+        gate,
+        concurrency: 1,
+        buildProxyUrl: (src: string) => src,
+        fetchImage,
+        awaitServiceWorkerControl,
+      });
+
+      prefetcher.enqueue('item', markdownSources([imageUrls[0]]));
+      await flushQueue();
+
+      expect(fetchImage).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 type FakeServiceWorker = {
