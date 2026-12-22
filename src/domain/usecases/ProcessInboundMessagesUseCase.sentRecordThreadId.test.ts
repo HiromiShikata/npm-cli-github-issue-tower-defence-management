@@ -36,25 +36,25 @@ const inboundReply: InboundMessage = {
 
 const sentRecordTasks: CandidateTask[] = [
   {
-    issueUrl: 'https://github.com/example-owner/example-tasks/issues/1',
+    issueUrl: 'https://github.com/example/tasks/issues/1',
     title: 'Task A',
   },
   {
-    issueUrl: 'https://github.com/example-owner/example-tasks/issues/2',
+    issueUrl: 'https://github.com/example/tasks/issues/2',
     title: 'Task B',
   },
 ];
 
 const conversationOnlySentRecordTask: CandidateTask = {
-  issueUrl: 'https://github.com/example-owner/example-tasks/issues/3',
+  issueUrl: 'https://github.com/example/tasks/issues/3',
   title: 'Task C',
 };
 
-it('searches sent records by message and conversation and comments every returned task once', async () => {
+it('records a reply on every task that sent or recorded the conversation 2.5 hours later', async () => {
   const searchOpenTasksMentioningSentMessages = jest.fn(
     async () => sentRecordTasks,
   );
-  const searchOpenTasksMentioningConversationNearSentMessages = jest.fn(
+  const searchOpenTasksMentioningConversationAfterSentMessages = jest.fn(
     async () => [sentRecordTasks[1], conversationOnlySentRecordTask],
   );
   const commentOnTask = jest.fn(
@@ -80,7 +80,7 @@ it('searches sent records by message and conversation and comments every returne
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages,
-    searchOpenTasksMentioningConversationNearSentMessages,
+    searchOpenTasksMentioningConversationAfterSentMessages,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
     createTask: jest.fn(async () => sentRecordTasks[0]),
@@ -119,7 +119,7 @@ it('searches sent records by message and conversation and comments every returne
     ],
   );
   expect(
-    searchOpenTasksMentioningConversationNearSentMessages,
+    searchOpenTasksMentioningConversationAfterSentMessages,
   ).toHaveBeenCalledWith(project.taskRepository, inboundReply.conversationId, [
     { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
     { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },

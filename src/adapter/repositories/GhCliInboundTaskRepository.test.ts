@@ -1209,7 +1209,7 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
-  it('returns every open task recording a thread near its own sent message and excludes stale or inbound-only mentions', async () => {
+  it('returns every open task recording a thread after its earliest sent message and excludes earlier or ingest-only mentions', async () => {
     const threadId = 'thread0000000001';
     const sentMessages = [
       { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
@@ -1227,15 +1227,15 @@ describe('GhCliInboundTaskRepository', () => {
         html_url: 'https://github.com/example/tasks/issues/2',
         title: 'Task B',
         state: 'open',
-        body: 'Task body without a sent message id',
-        created_at: '2026-12-20T01:01:00Z',
+        body: `Task body records ${threadId}`,
+        created_at: '2026-12-23T00:00:00Z',
       },
       {
         html_url: 'https://github.com/example/tasks/issues/3',
         title: 'Task C',
         state: 'open',
         body: 'Task body without a sent message id',
-        created_at: '2026-12-20T00:02:00Z',
+        created_at: '2026-12-19T23:59:00Z',
       },
       {
         html_url: 'https://github.com/example/tasks/issues/4',
@@ -1249,25 +1249,20 @@ describe('GhCliInboundTaskRepository', () => {
       '1': [
         {
           body: `Human sent-record note for ${threadId}`,
-          created_at: '2026-12-20T00:30:00Z',
+          created_at: '2026-12-20T03:00:00Z',
         },
       ],
-      '2': [
-        {
-          body: `Human sent-record note for ${threadId}`,
-          created_at: '2026-12-20T01:30:00Z',
-        },
-      ],
+      '2': [],
       '3': [
         {
           body: `Human sent-record note for ${threadId}`,
-          created_at: '2026-12-20T03:01:00Z',
+          created_at: '2026-12-19T23:59:00Z',
         },
       ],
       '4': [
         {
           body: ingestWrittenComment(threadId),
-          created_at: '2026-12-20T00:30:00Z',
+          created_at: '2026-12-23T00:00:00Z',
         },
       ],
     };
@@ -1280,7 +1275,7 @@ describe('GhCliInboundTaskRepository', () => {
       new GhCliInboundTaskRepository(
         { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
-      ).searchOpenTasksMentioningConversationNearSentMessages(
+      ).searchOpenTasksMentioningConversationAfterSentMessages(
         'example/tasks',
         threadId,
         sentMessages,
@@ -1313,7 +1308,7 @@ describe('GhCliInboundTaskRepository', () => {
           spawnInteractive: () => undefined,
         },
         assigneeLogin,
-      ).searchOpenTasksMentioningConversationNearSentMessages(
+      ).searchOpenTasksMentioningConversationAfterSentMessages(
         'example/tasks',
         '   ',
         sentMessages,
