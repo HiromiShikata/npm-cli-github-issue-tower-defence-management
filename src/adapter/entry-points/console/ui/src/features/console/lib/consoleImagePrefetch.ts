@@ -707,7 +707,8 @@ export const createImagePrefetcher = (options: {
     settled: boolean;
   }>();
   const maxAttempts = options.maxAttempts ?? 1;
-  let serviceWorkerControlReady = options.awaitServiceWorkerControl === undefined;
+  let serviceWorkerControlReady =
+    options.awaitServiceWorkerControl === undefined;
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
