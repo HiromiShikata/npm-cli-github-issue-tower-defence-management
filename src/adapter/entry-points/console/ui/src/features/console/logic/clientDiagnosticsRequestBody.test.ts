@@ -3,11 +3,13 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import { CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES } from './clientDiagnosticsContract';
-import { 
-  CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT,CLIENT_DIAGNOSTICS_STORAGE_KEY, 
+import {
+  CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT,
+  CLIENT_DIAGNOSTICS_STORAGE_KEY,
   type ClientDiagnosticEvent,
   type ClientDiagnosticsKeyValueStorage,
-  createClientDiagnosticsRecorder,} from './clientDiagnosticsRecorder';
+  createClientDiagnosticsRecorder,
+} from './clientDiagnosticsRecorder';
 
 type DiagnosticEvent = Record<string, unknown>;
 
