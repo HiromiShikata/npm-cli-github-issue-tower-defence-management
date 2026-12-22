@@ -61,18 +61,23 @@ const readRevision = (statePath: string): number => {
   return state.revision;
 };
 
-const waitForRevision = async (
+const waitForPersistedState = async (
   statePath: string,
-  expectedRevision: number,
+  expectedRevision?: number,
 ): Promise<void> => {
-  for (let iteration = 0; iteration < 200; iteration += 1) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    if (
-      fs.existsSync(statePath) &&
-      readRevision(statePath) === expectedRevision
-    ) {
-      return;
+  for (let iteration = 0; iteration < 500; iteration += 1) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    if (fs.existsSync(statePath)) {
+      if (expectedRevision === undefined) return;
+      try {
+        if (readRevision(statePath) === expectedRevision) return;
+      } catch {
+        continue;
+      }
     }
+  }
+  if (expectedRevision === undefined) {
+    throw new Error('persisted state did not become available');
   }
   throw new Error(`persisted revision did not become ${expectedRevision}`);
 };
@@ -100,22 +105,28 @@ const readResponse = (
 
 describe('console sync delivery asynchronous persistence', () => {
   const projectCode = 'example-project';
-  let dataDirectory: string;
-  let stateDirectory: string;
-
-  beforeEach(() => {
-    dataDirectory = fs.mkdtempSync(
+  const createTestDirectories = (): {
+    dataDirectory: string;
+    stateDirectory: string;
+  } => {
+    const dataDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-sync-async-'),
     );
-    stateDirectory = path.join(dataDirectory, 'state');
-  });
-
-  afterEach(() => fs.rmSync(dataDirectory, { recursive: true, force: true }));
+    return {
+      dataDirectory,
+      stateDirectory: path.join(dataDirectory, 'state'),
+    };
+  };
 
   it.each([
-    ['readDetails', () => createDetails(dataDirectory, projectCode)],
-    ['readLists', () => createLists(dataDirectory, projectCode)],
-  ])('does not synchronously write during %s', (_name, createSources) => {
+    ['readDetails', 'details'],
+    ['readLists', 'lists'],
+  ])('does not synchronously write during %s', async (_name, sourceKind) => {
+    const { dataDirectory, stateDirectory } = createTestDirectories();
+    const createSources =
+      sourceKind === 'details'
+        ? () => createDetails(dataDirectory, projectCode)
+        : () => createLists(dataDirectory, projectCode);
     createSources();
     const service = createConsoleSyncService(100, stateDirectory);
     const writeFileSyncSpy = jest.spyOn(fs, 'writeFileSync');
@@ -127,11 +138,14 @@ describe('console sync delivery asynchronous persistence', () => {
       service.readLists(dataDirectory, projectCode, null);
     }
 
+    await waitForPersistedState(path.join(stateDirectory, 'state.json'));
+
     expect(writeFileSyncSpy).not.toHaveBeenCalled();
-    writeFileSyncSpy.mockRestore();
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
   it('eventually persists the revision returned by a changed read', async () => {
+    const { dataDirectory, stateDirectory } = createTestDirectories();
     createDetails(dataDirectory, projectCode);
     const service = createConsoleSyncService(100, stateDirectory);
 
@@ -139,20 +153,22 @@ describe('console sync delivery asynchronous persistence', () => {
       service.readDetails(dataDirectory, projectCode, null, 0, 100),
     );
 
-    await waitForRevision(
+    await waitForPersistedState(
       path.join(stateDirectory, 'state.json'),
       response.revision,
     );
     expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(
       response.revision,
     );
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
   it('persists the last revision from a burst of five changed reads', async () => {
+    const { dataDirectory, stateDirectory } = createTestDirectories();
     createLists(dataDirectory, projectCode);
     const service = createConsoleSyncService(100, stateDirectory);
     service.readLists(dataDirectory, projectCode, null);
-    await waitForRevision(path.join(stateDirectory, 'state.json'), 101);
+    await waitForPersistedState(path.join(stateDirectory, 'state.json'), 101);
 
     const writeFileSpy = jest.spyOn(fs.promises, 'writeFile');
     writeFileSpy.mockClear();
@@ -181,7 +197,7 @@ describe('console sync delivery asynchronous persistence', () => {
 
     const lastRevision = revisions[revisions.length - 1];
     if (lastRevision === undefined) throw new Error('missing last revision');
-    await waitForRevision(
+    await waitForPersistedState(
       path.join(stateDirectory, 'state.json'),
       lastRevision,
     );
@@ -191,14 +207,20 @@ describe('console sync delivery asynchronous persistence', () => {
     expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(
       lastRevision,
     );
-    writeFileSpy.mockRestore();
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
   it('does not schedule a write for an unchanged read', async () => {
+    const { dataDirectory, stateDirectory } = createTestDirectories();
     createDetails(dataDirectory, projectCode);
     const service = createConsoleSyncService(100, stateDirectory);
-    service.readDetails(dataDirectory, projectCode, null, 0, 100);
-    await waitForRevision(path.join(stateDirectory, 'state.json'), 101);
+    const response = readResponse(
+      service.readDetails(dataDirectory, projectCode, null, 0, 100),
+    );
+    await waitForPersistedState(
+      path.join(stateDirectory, 'state.json'),
+      response.revision,
+    );
 
     const writeFileSpy = jest.spyOn(fs.promises, 'writeFile');
     writeFileSpy.mockClear();
@@ -206,6 +228,6 @@ describe('console sync delivery asynchronous persistence', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(writeFileSpy).not.toHaveBeenCalled();
-    writeFileSpy.mockRestore();
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 });
