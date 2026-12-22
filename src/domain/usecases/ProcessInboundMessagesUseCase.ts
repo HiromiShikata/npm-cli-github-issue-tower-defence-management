@@ -47,6 +47,7 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
+import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
 import {
   InboundChatSpaceLookupError,
@@ -108,6 +109,7 @@ export type ProcessInboundMessagesDependencies = {
   processedStateRepository: InboundProcessedStateRepository;
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
+  nextActionRepository?: InboundNextActionRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
   chatSpaceRepository?: InboundChatSpaceRepository;
   errorSink?: (error: unknown) => void;
@@ -213,6 +215,7 @@ export class ProcessInboundMessagesUseCase {
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
     const deferredProcessedMessageKeys = new Set<string>();
+    let searchRateLimitError: InboundSearchRateLimitError | null = null;
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -356,6 +359,15 @@ export class ProcessInboundMessagesUseCase {
         });
         continue;
       }
+      if (searchRateLimitError !== null) {
+        outcomes.push({
+          messageKey,
+          outcome: 'searchRateLimited',
+          reason: searchRateLimitError.message,
+          resetAtEpochSeconds: searchRateLimitError.resetAtEpochSeconds,
+        });
+        continue;
+      }
       try {
         const item = await this.candidatesOf(message, input.project);
         if (item.singleThreadMatchUrl !== null)
@@ -364,6 +376,7 @@ export class ProcessInboundMessagesUseCase {
         aiItems.push(item.item);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
+          searchRateLimitError = error;
           outcomes.push({
             messageKey,
             outcome: 'searchRateLimited',
@@ -440,23 +453,59 @@ export class ProcessInboundMessagesUseCase {
         await this.sentRecordTasksOf(message, project),
       ),
     );
-    const trackerKeyMatches =
+    const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
       trackerKey === null
         ? []
-        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+        : this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             trackerKey,
             { includeTitle: true },
           );
-    const identifierMatches: CandidateTask[][] = [];
-    for (const identifier of platformIdentifierTermsOf(message))
-      identifierMatches.push(
-        await this.dependencies.taskRepository.searchOpenTasksMentioning(
-          project.taskRepository,
-          identifier,
-          { includeComments: true },
-        ),
-      );
+    const identifiers = platformIdentifierTermsOf(message);
+    let identifierMatchesCache: CandidateTask[] | null = null;
+    const identifierMatches = async (): Promise<CandidateTask[]> =>
+      (identifierMatchesCache ??=
+        identifiers.length === 0
+          ? []
+          : this.dependencies.taskRepository.searchOpenTasksMentioningAny ===
+              undefined
+            ? (
+                await Promise.all(
+                  identifiers.map((identifier) =>
+                    this.dependencies.taskRepository.searchOpenTasksMentioning(
+                      project.taskRepository,
+                      identifier,
+                      { includeComments: true },
+                    ),
+                  ),
+                )
+              ).flat()
+            : await this.dependencies.taskRepository.searchOpenTasksMentioningAny(
+                project.taskRepository,
+                identifiers,
+                { includeComments: true },
+              ));
+    const senderAddressMatches = async (): Promise<CandidateTask[]> =>
+      terms.senderAddress === null
+        ? []
+        : this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.senderAddress,
+          );
+    const counterpartyMatches = async (): Promise<CandidateTask[]> =>
+      terms.counterpartyTerm === null
+        ? []
+        : this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.counterpartyTerm,
+          );
+    const extraTermMatches = async (): Promise<CandidateTask[]> =>
+      terms.extraTerm === null
+        ? []
+        : this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project.taskRepository,
+            terms.extraTerm,
+          );
     const conversationKey =
       message.channel === 'chat'
         ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
@@ -474,7 +523,7 @@ export class ProcessInboundMessagesUseCase {
           matchingTasks.push(task);
       return matchingTasks;
     };
-    const threadMatched =
+    const recordingThreadTasks =
       terms.conversationId === null
         ? []
         : await conversationScopedCandidatesOf(
@@ -486,18 +535,45 @@ export class ProcessInboundMessagesUseCase {
               ),
             ),
           );
-    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
-    const identifierMatchedTasks = mergeCandidateTasks(
-      ...(await Promise.all(
-        identifierMatches.map(async (tasks) =>
-          eligibleCandidatesOf(
-            trackerKey,
-            await conversationScopedCandidatesOf(
-              occurrenceDateCandidatesOf(tasks),
-            ),
+    const filteredRecordingThreadTasks =
+      occurrenceDateCandidatesOf(recordingThreadTasks);
+    if (
+      filteredRecordingThreadTasks.length >=
+      INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
+    )
+      return {
+        item: {
+          message,
+          candidates: filteredRecordingThreadTasks.slice(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
           ),
-        ),
-      )),
+        },
+        singleThreadMatchUrl: null,
+        sentRecordTasks,
+      };
+    const threadMatched = recordingThreadTasks;
+    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
+    const initialCandidates = mergeCandidateTasks(
+      filteredThreadMatched,
+      sentRecordTasks,
+    );
+    if (initialCandidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
+      return {
+        item: {
+          message,
+          candidates: initialCandidates.slice(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+          ),
+        },
+        singleThreadMatchUrl: null,
+        sentRecordTasks,
+      };
+    const identifierMatchedTasks = mergeCandidateTasks(
+      await conversationScopedCandidatesOf(
+        occurrenceDateCandidatesOf(await identifierMatches()),
+      ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
     );
     const identifierMatch =
       identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
@@ -508,70 +584,54 @@ export class ProcessInboundMessagesUseCase {
         singleThreadMatchUrl: match.task.issueUrl,
         sentRecordTasks,
       };
-    const senderAddressMatches =
-      terms.senderAddress === null
-        ? []
-        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
-            terms.senderAddress,
-          );
-    const counterpartyMatches =
-      terms.counterpartyTerm === null
-        ? []
-        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
-            terms.counterpartyTerm,
-          );
-    const extraTermMatches =
-      terms.extraTerm === null
-        ? []
-        : await this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
-            terms.extraTerm,
-          );
     const candidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
     );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
-    const identifierSearchGroups: CandidateTask[][] = [];
-    for (const identifierGroup of identifierMatches)
-      identifierSearchGroups.push(
+    const searchGroups: readonly (() => Promise<CandidateTask[]>)[] = [
+      async () =>
+        occurrenceDateCandidatesOf(
+          eligibleCandidatesOf(trackerKey, await trackerKeyMatches()),
+        ),
+      async () =>
         eligibleCandidatesOf(
           trackerKey,
           await conversationScopedCandidatesOf(
-            occurrenceDateCandidatesOf(identifierGroup),
+            occurrenceDateCandidatesOf(await identifierMatches()),
           ),
         ),
-      );
-    const searchGroups: readonly (readonly CandidateTask[])[] = [
-      occurrenceDateCandidatesOf(
-        eligibleCandidatesOf(trackerKey, trackerKeyMatches),
-      ),
-      ...identifierSearchGroups,
-      eligibleCandidatesOf(
-        trackerKey,
-        await conversationScopedCandidatesOf(
-          occurrenceDateCandidatesOf(senderAddressMatches),
+      async () =>
+        eligibleCandidatesOf(
+          trackerKey,
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(await senderAddressMatches()),
+          ),
         ),
-      ),
-      eligibleCandidatesOf(
-        trackerKey,
-        await conversationScopedCandidatesOf(
-          occurrenceDateCandidatesOf(counterpartyMatches),
+      async () =>
+        eligibleCandidatesOf(
+          trackerKey,
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(await counterpartyMatches()),
+          ),
         ),
-      ),
-      eligibleCandidatesOf(
-        trackerKey,
-        await conversationScopedCandidatesOf(
-          occurrenceDateCandidatesOf(extraTermMatches),
+      async () =>
+        eligibleCandidatesOf(
+          trackerKey,
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(await extraTermMatches()),
+          ),
         ),
-      ),
     ];
     const groupIndexes = searchGroups.map(() => 0);
+    const loadedGroups: (CandidateTask[] | null)[] = searchGroups.map(
+      () => null,
+    );
     while (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {
       let added = false;
-      for (const [groupIndex, group] of searchGroups.entries()) {
+      for (const [groupIndex, loadGroup] of searchGroups.entries()) {
+        loadedGroups[groupIndex] ??= await loadGroup();
+        const group = loadedGroups[groupIndex] ?? [];
         while (
           groupIndexes[groupIndex] < group.length &&
           takenIssueUrls.has(group[groupIndexes[groupIndex]].issueUrl)
@@ -895,6 +955,7 @@ export class ProcessInboundMessagesUseCase {
           task.issueUrl,
           inboundTaskCommentBodyOf(message),
         );
+        await this.clearNextActionAfterRecord(task.issueUrl);
         succeededIssueUrls.push(task.issueUrl);
         outcomes.push({
           messageKey,
@@ -1019,10 +1080,13 @@ export class ProcessInboundMessagesUseCase {
     }
     ownerReplyTaskUrlByThread.set(memoKey, replyTaskUrl);
     await tasks.commentOnTask(replyTaskUrl, inboundTaskCommentBodyOf(message));
+    if (!createdOwnerReplyTask)
+      await this.clearNextActionAfterRecord(replyTaskUrl);
     await tasks.commentOnTask(
       ownerHeldIssueUrl,
       inboundTaskCommentBodyOf(message),
     );
+    await this.clearNextActionAfterRecord(ownerHeldIssueUrl);
     return {
       outcome: 'ownerReplyTaskRouted',
       issueUrl: ownerHeldIssueUrl,
@@ -1048,6 +1112,7 @@ export class ProcessInboundMessagesUseCase {
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
       );
+      await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
         outcome: 'threadMatchedNotWoken',
         issueUrl: threadTaskUrl,
@@ -1077,6 +1142,7 @@ export class ProcessInboundMessagesUseCase {
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
       );
+      await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
         outcome: 'threadMatchedWoken',
         issueUrl: threadTaskUrl,
@@ -1101,6 +1167,7 @@ export class ProcessInboundMessagesUseCase {
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
       await tasks.commentOnTask(issueUrl, inboundTaskCommentBodyOf(message));
+      await this.clearNextActionAfterRecord(issueUrl);
       if (threadTaskUrl !== null)
         return { outcome: 'threadMatchedWoken', issueUrl, createdTask: false };
       return judgement.category === 'record'
@@ -1118,6 +1185,7 @@ export class ProcessInboundMessagesUseCase {
         alreadyCreated.issueUrl,
         inboundTaskCommentBodyOf(message),
       );
+      await this.clearNextActionAfterRecord(alreadyCreated.issueUrl);
       if (threadTaskUrl !== null)
         return {
           outcome: 'threadMatchedWoken',
@@ -1183,5 +1251,15 @@ export class ProcessInboundMessagesUseCase {
           createdTask: true,
         }
       : { outcome: 'taskCreated', issueUrl: created.issueUrl };
+  }
+
+  private async clearNextActionAfterRecord(issueUrl: string): Promise<void> {
+    const repository = this.dependencies.nextActionRepository;
+    if (repository === undefined) return;
+    try {
+      await repository.clearNextActionIfSet(issueUrl);
+    } catch (error) {
+      this.dependencies.errorSink?.(error);
+    }
   }
 }

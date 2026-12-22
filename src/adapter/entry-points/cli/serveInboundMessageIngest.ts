@@ -49,11 +49,13 @@ import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories
 import {
   createServeIngestRecorder,
   issueStatusRepositoryOf,
+  nextActionRepositoryOf,
   projectOf,
   readInboundOperationsConfig,
   threadAnswerRepositoryOf,
 } from './inboundOperations';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
+import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
@@ -84,6 +86,7 @@ type ServeAdapters = {
   pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   sleep?: (milliseconds: number) => Promise<void>;
   issueStatusRepository?: InboundIssueStatusRepository;
+  nextActionRepository?: InboundNextActionRepository;
   threadAnswerRepository?: InboundThreadAnswerRepository;
   ownerReplyTask?: { bodyNote: string };
   ownerSenderIds?: string[];
@@ -100,6 +103,7 @@ const dryTaskRepository = (
   logWriter: InboundLogWriter,
 ): InboundTaskRepository => ({
   searchOpenTasksMentioning: async () => [],
+  searchOpenTasksMentioningAny: async () => [],
   searchOpenTasksRecordingConversation: async () => [],
   searchOpenTasksMentioningSentMessages: async () => [],
   findTaskByExactTitleUpdatedSince: async () => null,
@@ -249,6 +253,9 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     issueStatusRepository: issueStatusRepositoryOf(
       projectOf(operationsConfig, projectCode).operations.projectUrl,
     ),
+    nextActionRepository: nextActionRepositoryOf(
+      projectOf(operationsConfig, projectCode).operations.projectUrl,
+    ),
     threadAnswerRepository: threadAnswerRepositoryOf(
       operationsConfig.operations.stateDirectoryPath,
     ),
@@ -328,6 +335,9 @@ export const serveInboundMessageIngest = async (
     ...(adapters.issueStatusRepository === undefined
       ? {}
       : { issueStatusRepository: adapters.issueStatusRepository }),
+    ...(adapters.nextActionRepository === undefined
+      ? {}
+      : { nextActionRepository: adapters.nextActionRepository }),
     ...(adapters.chatSpaceRepository === undefined
       ? {}
       : { chatSpaceRepository: adapters.chatSpaceRepository }),

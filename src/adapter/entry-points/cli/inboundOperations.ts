@@ -76,6 +76,7 @@ import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
 import { googleServiceAccountClient } from './googleServiceAccountClient';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import { GraphqlProjectInboundIssueStatusRepository } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
+import { GraphqlProjectInboundNextActionRepository } from '../../repositories/GraphqlProjectInboundNextActionRepository';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
@@ -122,6 +123,12 @@ export const threadAnswerRepositoryOf = (stateDirectoryPath: string) =>
 
 export const issueStatusRepositoryOf = (projectUrl: string) =>
   new GraphqlProjectInboundIssueStatusRepository({
+    projectUrl,
+    githubRepositories: inboundGithubRepositories,
+  });
+
+export const nextActionRepositoryOf = (projectUrl: string) =>
+  new GraphqlProjectInboundNextActionRepository({
     projectUrl,
     githubRepositories: inboundGithubRepositories,
   });
@@ -592,6 +599,9 @@ export const runIngestSlackInboundMessages = async (
       ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)
       : deferredProcessedStateRepository,
     issueStatusRepository: issueStatusRepositoryOf(
+      projectOf(config, options.projectCode).operations.projectUrl,
+    ),
+    nextActionRepository: nextActionRepositoryOf(
       projectOf(config, options.projectCode).operations.projectUrl,
     ),
     ...(options.dryRun

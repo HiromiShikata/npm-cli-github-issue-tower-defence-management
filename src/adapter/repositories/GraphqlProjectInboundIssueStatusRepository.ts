@@ -7,12 +7,16 @@ export type GraphqlProjectStatusOption = { id: string; name: string };
 
 export type GraphqlProjectSource = {
   status: { statuses: GraphqlProjectStatusOption[] };
+  nextActionDate?: { fieldId: string } | null;
+  nextActionHour?: { fieldId: string } | null;
 };
 
 export type GraphqlProjectIssueSource = {
   url: string;
   status: string | null;
   isClosed: boolean;
+  nextActionDate?: Date | null;
+  nextActionHour?: number | null;
 };
 
 export type GraphqlProjectRepositories = {
@@ -28,6 +32,11 @@ export type GraphqlProjectRepositories = {
       project: GraphqlProjectSource,
       issue: GraphqlProjectIssueSource,
       statusId: string,
+    ): Promise<void>;
+    clearProjectField?(
+      project: GraphqlProjectSource,
+      fieldId: string,
+      issue: GraphqlProjectIssueSource,
     ): Promise<void>;
   };
 };

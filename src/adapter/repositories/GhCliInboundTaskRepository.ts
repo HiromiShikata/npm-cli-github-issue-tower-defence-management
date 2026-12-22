@@ -172,6 +172,18 @@ const summaryOf = (body: string | null): string => {
     .slice(0, 200);
 };
 
+const itemMentionsTerm = (
+  item: SearchItem,
+  term: string,
+  searchInTitle: boolean,
+): boolean => {
+  const normalizedTerm = term.toLowerCase();
+  return (
+    (item.body !== null && item.body.toLowerCase().includes(normalizedTerm)) ||
+    (searchInTitle && item.title.toLowerCase().includes(normalizedTerm))
+  );
+};
+
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
   constructor(
     private readonly commandRunner: LocalCommandRunner,
@@ -208,12 +220,41 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           )
         : items;
     const recentItems = await this.recentOpenIssueItems(taskRepository);
-    const recentMatches = recentItems.filter(
-      (item) =>
-        (item.body !== null &&
-          item.body.toLowerCase().includes(term.toLowerCase())) ||
-        (options?.includeTitle === true &&
-          item.title.toLowerCase().includes(term.toLowerCase())),
+    const recentMatches = recentItems.filter((item) =>
+      itemMentionsTerm(item, term, options?.includeTitle === true),
+    );
+    return this.mergeCandidateTasks(recentMatches, filteredItems).slice(
+      0,
+      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+    );
+  }
+
+  async searchOpenTasksMentioningAny(
+    taskRepository: string,
+    searchTexts: string[],
+    options?: InboundTaskSearchOptions,
+  ): Promise<CandidateTask[]> {
+    const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
+    if (terms.length === 0) return [];
+    const searchFields = [
+      ...(options?.includeTitle === true ? ['title', 'body'] : ['body']),
+      ...(options?.includeComments === true ? ['comments'] : []),
+    ];
+    const query = `repo:${taskRepository} is:issue is:open (${terms
+      .map((term) => `"${term}"`)
+      .join(' OR ')}) in:${searchFields.join(',')}`;
+    const items = await this.searchIssueItems(
+      query,
+      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+    );
+    const searchInTitle = options?.includeTitle === true;
+    const filteredItems =
+      options?.includeComments === true
+        ? await this.filterItemsMentioningAnyTerm(items, terms, searchInTitle)
+        : items;
+    const recentItems = await this.recentOpenIssueItems(taskRepository);
+    const recentMatches = recentItems.filter((item) =>
+      terms.some((term) => itemMentionsTerm(item, term, searchInTitle)),
     );
     return this.mergeCandidateTasks(recentMatches, filteredItems).slice(
       0,
@@ -422,14 +463,18 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     term: string,
     searchInTitle: boolean,
   ): Promise<SearchItem[]> {
-    const normalizedTerm = term.toLowerCase();
+    return this.filterItemsMentioningAnyTerm(items, [term], searchInTitle);
+  }
+
+  private async filterItemsMentioningAnyTerm(
+    items: SearchItem[],
+    terms: string[],
+    searchInTitle: boolean,
+  ): Promise<SearchItem[]> {
+    const normalizedTerms = terms.map((term) => term.toLowerCase());
     const filteredItems: SearchItem[] = [];
     for (const item of items) {
-      if (
-        (item.body !== null &&
-          item.body.toLowerCase().includes(normalizedTerm)) ||
-        (searchInTitle && item.title.toLowerCase().includes(normalizedTerm))
-      ) {
+      if (terms.some((term) => itemMentionsTerm(item, term, searchInTitle))) {
         filteredItems.push(item);
         continue;
       }
@@ -438,7 +483,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         comments.some(
           (comment) =>
             !isInboundTaskCommentBody(comment.body) &&
-            comment.body.toLowerCase().includes(normalizedTerm),
+            normalizedTerms.some((normalizedTerm) =>
+              comment.body.toLowerCase().includes(normalizedTerm),
+            ),
         )
       ) {
         filteredItems.push(item);
