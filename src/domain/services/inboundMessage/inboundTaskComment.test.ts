@@ -36,63 +36,86 @@ describe('inboundTaskCommentBodyOf', () => {
   });
 
   it('truncates an oversized body with an omission marker', () => {
-    const oversizedMessage = { ...message, body: 'x'.repeat(70000) };
+    const body = 'BODY-START ' + 'x'.repeat(70000) + ' BODY-END';
+    const oversizedMessage = { ...message, body };
     const result = inboundTaskCommentBodyOf(oversizedMessage);
-    const headerEnd = result.indexOf('\n\n');
-    const bodyPart = result.slice(headerEnd + 2);
-    const markerMatch = bodyPart.match(
-      /\n\[truncated: (\d+) characters omitted\]$/,
+    const prefixEnd = result.indexOf('\n\n') + 2;
+    const markerLine = result.match(/\[truncated: (\d+) characters omitted\]/g);
+    const markerIndex = result.indexOf(markerLine?.[0] ?? '');
+    const keptBeginning = result.slice(prefixEnd, markerIndex - 1);
+    const keptEnd = result.slice(
+      markerIndex + (markerLine?.[0].length ?? 0) + 1,
     );
-    const keptBody = bodyPart.slice(0, markerMatch?.index ?? 0);
-    const keptXCount = (keptBody.match(/x/g) ?? []).length;
-    const omission = Number(markerMatch?.[1] ?? NaN);
+    const omission = Number(markerLine?.[0].match(/\d+/)?.[0]);
 
     expect(result.length).toBeLessThanOrEqual(65536);
-    expect(markerMatch).not.toBeNull();
-    expect(omission).toBeGreaterThan(0);
-    expect(omission).toBe(70000 - keptXCount);
-    expect(keptXCount).toBeGreaterThan(60000);
+    expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(120000);
+    expect(markerLine).toHaveLength(1);
+    expect(result.slice(prefixEnd)).toMatch(/^BODY-START /);
+    expect(result.endsWith(' BODY-END')).toBe(true);
+    expect(omission).toBe(
+      body.length - (keptBeginning.length + keptEnd.length),
+    );
+    expect(keptBeginning.length).toBeGreaterThanOrEqual(
+      (keptBeginning.length + keptEnd.length) * 0.4,
+    );
+    expect(keptEnd.length).toBeGreaterThanOrEqual(
+      (keptBeginning.length + keptEnd.length) * 0.4,
+    );
   });
 
   it.each([
     {
       name: 'truncates Japanese text to the character and byte limits',
-      body: 'あ'.repeat(50000),
-      keptCharacter: 'あ',
-      expectedOmittedUnits: 50000,
+      body: 'BODY-START ' + 'あ'.repeat(50000) + ' BODY-END',
+      startToken: 'BODY-START ',
+      endToken: ' BODY-END',
     },
     {
       name: 'truncates emoji without splitting surrogate pairs',
-      body: '😀'.repeat(40000),
-      keptCharacter: '😀',
-      expectedOmittedUnits: 80000,
+      body: 'BODY-START ' + '😀'.repeat(40000) + ' BODY-END',
+      startToken: 'BODY-START ',
+      endToken: ' BODY-END',
     },
-  ])('$name', ({ body, keptCharacter, expectedOmittedUnits }) => {
+  ])('$name', ({ body, startToken, endToken }) => {
     const result = inboundTaskCommentBodyOf({ ...message, body });
-    const markerMatch = result.match(
-      /\n\[truncated: (\d+) characters omitted\]$/,
+    const prefixEnd = result.indexOf('\n\n') + 2;
+    const markerLine = result.match(/\[truncated: (\d+) characters omitted\]/g);
+    const markerIndex = result.indexOf(markerLine?.[0] ?? '');
+    const keptBeginning = result.slice(prefixEnd, markerIndex - 1);
+    const keptEnd = result.slice(
+      markerIndex + (markerLine?.[0].length ?? 0) + 1,
     );
-    const bodyPart = result.slice(result.indexOf('\n\n') + 2);
-    const keptBody = bodyPart.slice(0, markerMatch?.index ?? 0);
-    const keptCount =
-      keptCharacter === '😀'
-        ? (keptBody.match(/😀/g) ?? []).length
-        : (keptBody.match(/あ/g) ?? []).length;
+    const omission = Number(markerLine?.[0].match(/\d+/)?.[0]);
 
     expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(120000);
     expect(result.length).toBeLessThanOrEqual(65536);
-    expect(markerMatch).not.toBeNull();
-    expect(Number(markerMatch?.[1])).toBe(
-      expectedOmittedUnits -
-        (keptCharacter === '😀' ? keptCount * 2 : keptCount),
+    expect(markerLine).toHaveLength(1);
+    expect(result.slice(prefixEnd)).toMatch(new RegExp(`^${startToken}`));
+    expect(result.endsWith(endToken)).toBe(true);
+    expect(omission).toBe(
+      body.length - (keptBeginning.length + keptEnd.length),
     );
-    if (keptCharacter === 'あ') {
-      expect(keptCount).toBeGreaterThan(39000);
-    } else {
-      expect(result).not.toMatch(
-        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
-      );
-    }
+    expect(keptBeginning.length).toBeGreaterThanOrEqual(
+      (keptBeginning.length + keptEnd.length) * 0.4,
+    );
+    expect(keptEnd.length).toBeGreaterThanOrEqual(
+      (keptBeginning.length + keptEnd.length) * 0.4,
+    );
+    expect(result).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+  });
+
+  it('keeps the newest Chat-notification lines in an oversized body', () => {
+    const ending =
+      '\nNEWEST MESSAGE: please record this receipt\nReplies to this email are not supported.';
+    const body = 'x'.repeat(80000 - ending.length) + ending;
+
+    const result = inboundTaskCommentBodyOf({ ...message, body });
+
+    expect(result).toContain('NEWEST MESSAGE: please record this receipt');
+    expect(result).toContain('Replies to this email are not supported.');
   });
 });
 
@@ -146,13 +169,37 @@ describe('inboundNewTaskTitleOf', () => {
   });
 
   it('truncates Japanese text within both new-task body limits', () => {
+    const body = 'BODY-START ' + 'あ'.repeat(50000) + ' BODY-END';
     const result = inboundNewTaskBodyOf({
       ...message,
-      body: 'あ'.repeat(50000),
+      body,
     });
+    const firstBlankLineEnd = result.indexOf('\n\n') + 2;
+    const prefixEnd = result.indexOf('\n\n', firstBlankLineEnd) + 2;
+    const markerLine = result.match(/\[truncated: (\d+) characters omitted\]/g);
+    const markerIndex = result.indexOf(markerLine?.[0] ?? '');
+    const keptBeginning = result.slice(prefixEnd, markerIndex - 1);
+    const keptEnd = result.slice(
+      markerIndex + (markerLine?.[0].length ?? 0) + 1,
+    );
+    const omission = Number(markerLine?.[0].match(/\d+/)?.[0]);
 
     expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(120000);
     expect(result.length).toBeLessThanOrEqual(65536);
-    expect(result).toMatch(/\n\[truncated: (\d+) characters omitted\]$/);
+    expect(markerLine).toHaveLength(1);
+    expect(result.slice(prefixEnd)).toMatch(/^BODY-START /);
+    expect(result.endsWith(' BODY-END')).toBe(true);
+    expect(omission).toBe(
+      body.length - (keptBeginning.length + keptEnd.length),
+    );
+    expect(keptBeginning.length).toBeGreaterThanOrEqual(
+      (keptBeginning.length + keptEnd.length) * 0.4,
+    );
+    expect(keptEnd.length).toBeGreaterThanOrEqual(
+      (keptBeginning.length + keptEnd.length) * 0.4,
+    );
+    expect(result).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
   });
 });
