@@ -90,6 +90,10 @@ export const OfflineWithQueuedExpanded: Story = {
   },
 };
 
+export const OnlineHeldQueued: Story = {
+  args: { isOnline: true, queued },
+};
+
 export const BackOnlineSending: Story = {
   args: { isOnline: true, queued, flush: { sent: 1, total: 3 } },
 };

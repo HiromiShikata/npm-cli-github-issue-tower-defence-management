@@ -25,7 +25,7 @@ export type ConsoleOfflineSubmitBarProps = {
 };
 
 export type ConsoleOfflineSubmitBarState =
-  'hidden' | 'offline' | 'flushing' | 'failed';
+  'hidden' | 'offline' | 'flushing' | 'failed' | 'held';
 
 export const formatConsoleOfflineSubmitLabel = (input: {
   itemNumber: number;
@@ -47,6 +47,7 @@ export const resolveConsoleOfflineSubmitBarState = (
   if (props.flush !== null && props.flush.sent < props.flush.total) {
     return 'flushing';
   }
+  if (props.queued.length > 0) return 'held';
   return 'hidden';
 };
 
@@ -69,6 +70,24 @@ export const ConsoleOfflineSubmitBar = (
   const toggle = (): void => {
     setIsExpanded((previous) => !previous);
   };
+
+  const queuedList = (
+    <ol className="console-offline-bar-list">
+      {props.queued.map((item) => (
+        <li key={item.id} className="console-offline-bar-row">
+          <span className="console-offline-bar-row-label">{item.label}</span>
+          <button
+            type="button"
+            className="console-offline-bar-row-action"
+            aria-label={`Discard ${item.label}`}
+            onClick={() => props.onDiscard(item.id)}
+          >
+            ✕
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
 
   if (state === 'flushing' && props.flush !== null) {
     const current = Math.min(props.flush.sent + 1, props.flush.total);
@@ -138,6 +157,22 @@ export const ConsoleOfflineSubmitBar = (
     );
   }
 
+  if (state === 'held') {
+    return (
+      <div className="console-offline-bar" data-state="held">
+        <button
+          type="button"
+          className="console-offline-bar-summary"
+          aria-expanded={isExpanded}
+          onClick={toggle}
+        >
+          Held · {props.queued.length} queued {isExpanded ? '▾' : '▸'}
+        </button>
+        {isExpanded && queuedList}
+      </div>
+    );
+  }
+
   const clock = `data ${formatLocalClock(props.dataGeneratedAt)} · next check ${formatLocalClock(props.nextCheckAt)}`;
   if (props.queued.length === 0) {
     return (
@@ -157,25 +192,7 @@ export const ConsoleOfflineSubmitBar = (
         ⚡ Offline · {clock} · {props.queued.length} queued{' '}
         {isExpanded ? '▾' : '▸'}
       </button>
-      {isExpanded && (
-        <ol className="console-offline-bar-list">
-          {props.queued.map((item) => (
-            <li key={item.id} className="console-offline-bar-row">
-              <span className="console-offline-bar-row-label">
-                {item.label}
-              </span>
-              <button
-                type="button"
-                className="console-offline-bar-row-action"
-                aria-label={`Discard ${item.label}`}
-                onClick={() => props.onDiscard(item.id)}
-              >
-                ✕
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
+      {isExpanded && queuedList}
     </div>
   );
 };
