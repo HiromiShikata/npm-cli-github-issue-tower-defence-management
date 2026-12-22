@@ -37,15 +37,21 @@ describe('inboundTaskCommentBodyOf', () => {
 
   it('truncates an oversized body with an omission marker', () => {
     const oversizedMessage = { ...message, body: 'x'.repeat(70000) };
-    const body = inboundTaskCommentBodyOf(oversizedMessage);
-    const omission = Number(
-      body.match(/\[truncated: (\d+) characters omitted\]$/)?.[1],
+    const result = inboundTaskCommentBodyOf(oversizedMessage);
+    const headerEnd = result.indexOf('\n\n');
+    const bodyPart = result.slice(headerEnd + 2);
+    const markerMatch = bodyPart.match(
+      /\n\[truncated: (\d+) characters omitted\]$/,
     );
+    const keptBody = bodyPart.slice(0, markerMatch?.index ?? 0);
+    const keptXCount = (keptBody.match(/x/g) ?? []).length;
+    const omission = Number(markerMatch?.[1] ?? NaN);
 
-    expect(body.length).toBeLessThanOrEqual(65536);
-    expect(body).toMatch(/\[truncated: \d+ characters omitted\]$/);
+    expect(result.length).toBeLessThanOrEqual(65536);
+    expect(markerMatch).not.toBeNull();
     expect(omission).toBeGreaterThan(0);
-    expect(omission).toBe(70000 - (body.match(/x+/)?.[0].length ?? 0));
+    expect(omission).toBe(70000 - keptXCount);
+    expect(keptXCount).toBeGreaterThan(60000);
   });
 });
 
