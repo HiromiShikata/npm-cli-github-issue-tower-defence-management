@@ -37,7 +37,10 @@ export type ConfigFile = {
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   previousConsoleAccessToken?: string;
   previousConsoleAccessTokenExpiresAt?: string;
-  previousConsoleAccessTokens?: Array<{ token: string; expiresAt: string }>;
+  previousConsoleAccessTokens?: Array<{
+    token: string | undefined;
+    expiresAt: string | undefined;
+  }>;
   consoleProjects?: Record<string, string>;
   consoleGithubTokens?: Record<string, string>;
   consoleGithubAppPrivateKeyPaths?: Record<string, string[]>;
@@ -132,21 +135,29 @@ const getStringArrayValue = (
 
 const getPreviousConsoleAccessTokensValue = (
   obj: Record<string, unknown>,
-): Array<{ token: string; expiresAt: string }> | undefined => {
-  const value = obj.previousConsoleAccessTokens;
-  if (!Array.isArray(value)) {
+):
+  | Array<{ token: string | undefined; expiresAt: string | undefined }>
+  | undefined => {
+  if (
+    !Object.prototype.hasOwnProperty.call(obj, 'previousConsoleAccessTokens')
+  ) {
     return undefined;
   }
-  const entries: Array<{ token: string; expiresAt: string }> = [];
+  const value = obj.previousConsoleAccessTokens;
+  if (!Array.isArray(value)) {
+    return [{ token: undefined, expiresAt: undefined }];
+  }
+  const entries: Array<{
+    token: string | undefined;
+    expiresAt: string | undefined;
+  }> = [];
   for (const entry of value) {
     if (!isRecord(entry)) {
-      return undefined;
+      entries.push({ token: undefined, expiresAt: undefined });
+      continue;
     }
     const token = getStringValue(entry, 'token');
     const expiresAt = getStringValue(entry, 'expiresAt');
-    if (token === undefined || expiresAt === undefined) {
-      return undefined;
-    }
     entries.push({ token, expiresAt });
   }
   return entries;
