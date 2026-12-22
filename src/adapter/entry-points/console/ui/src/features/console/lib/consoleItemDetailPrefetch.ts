@@ -275,7 +275,8 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   const enqueueEssentials = (target: ItemDetailPrefetchTarget): void => {
-    const targetPriority = target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
+    const targetPriority =
+      target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
     let insertionIndex = queues.essentials.length;
     for (let index = queues.essentials.length - 1; index >= 0; index -= 1) {
       const queuedPriority =

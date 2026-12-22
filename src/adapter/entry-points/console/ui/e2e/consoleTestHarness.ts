@@ -933,9 +933,7 @@ const createStubIssueRepository = (
     const issue = buildE2eIssues(
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
-    ).find(
-      ({ itemId }) => itemId === projectItemId,
-    );
+    ).find(({ itemId }) => itemId === projectItemId);
     return issue
       ? {
           itemId: projectItemId,
@@ -1398,10 +1396,7 @@ export const startConsoleE2eHarness = async (options?: {
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
-  writeFixtureData(
-    consoleDataOutputDir,
-    options?.offlineNeverOpenedTaskDetail,
-  );
+  writeFixtureData(consoleDataOutputDir, options?.offlineNeverOpenedTaskDetail);
   const openedItemPriorityLoad = options?.openedItemPriorityLoad;
   if (openedItemPriorityLoad !== undefined) {
     const priorityItems = Array.from(

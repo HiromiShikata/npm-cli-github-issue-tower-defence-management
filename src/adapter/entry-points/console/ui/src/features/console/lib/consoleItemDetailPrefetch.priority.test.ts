@@ -35,11 +35,27 @@ const createClient = (bodyCalls: string[], waitForFirstBody: Promise<void>) => {
 const listPayload = {
   items: [
     { url: 'https://example.invalid/issues/1', status: 'Done', isClosed: true },
-    { url: 'https://example.invalid/issues/2', status: 'Icebox', isClosed: false },
-    { url: 'https://example.invalid/issues/3', status: 'Todo', isClosed: false },
+    {
+      url: 'https://example.invalid/issues/2',
+      status: 'Icebox',
+      isClosed: false,
+    },
+    {
+      url: 'https://example.invalid/issues/3',
+      status: 'Todo',
+      isClosed: false,
+    },
     { url: 'https://example.invalid/issues/4', status: 'Done', isClosed: true },
-    { url: 'https://example.invalid/issues/5', status: 'Todo', isClosed: false },
-    { url: 'https://example.invalid/issues/6', status: 'Icebox', isClosed: false },
+    {
+      url: 'https://example.invalid/issues/5',
+      status: 'Todo',
+      isClosed: false,
+    },
+    {
+      url: 'https://example.invalid/issues/6',
+      status: 'Icebox',
+      isClosed: false,
+    },
   ],
 };
 
@@ -104,8 +120,6 @@ describe('priority-aware item detail prefetch', () => {
     releaseFirstBody();
     for (let index = 0; index < 50; index += 1) await tick();
 
-    expect(bodyCalls).toEqual([
-      ...expectedOrder,
-    ]);
+    expect(bodyCalls).toEqual([...expectedOrder]);
   });
 });

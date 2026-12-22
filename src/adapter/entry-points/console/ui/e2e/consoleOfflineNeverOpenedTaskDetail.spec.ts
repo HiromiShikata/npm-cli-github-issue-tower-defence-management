@@ -44,10 +44,7 @@ const readDetailCacheCounts = (page: Page): Promise<[number, number]> =>
     ];
   });
 
-const openAndAssertDetail = async (
-  page: Page,
-  row: Locator,
-): Promise<void> => {
+const openAndAssertDetail = async (page: Page, row: Locator): Promise<void> => {
   await row.click();
   await expect(page.locator('.console-comment')).toHaveCount(1);
   const description = page
@@ -55,7 +52,9 @@ const openAndAssertDetail = async (
     .getByRole('button', { name: 'Description' });
   await description.click();
   await expect(description).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('.console-detail-body')).toContainText(FIXTURE_BODY);
+  await expect(page.locator('.console-detail-body')).toContainText(
+    FIXTURE_BODY,
+  );
   await expect(page.locator('.console-comment-body-expanded')).toHaveText(
     FIXTURE_COMMENT,
   );
@@ -112,9 +111,7 @@ test('stores and opens every never-opened actionable task detail offline', async
           page,
           page.locator('.console-item-row', { hasText: item.title }),
         );
-        await page
-          .locator('.console-tab', { hasText: tabCase.label })
-          .click();
+        await page.locator('.console-tab', { hasText: tabCase.label }).click();
       }
     }
 
@@ -135,7 +132,9 @@ test('stores and opens every never-opened actionable task detail offline', async
       .locator('.console-detail-body:visible > .console-panel:first-child')
       .getByRole('button', { name: 'Description' });
     await directDescription.click();
-    await expect(page.locator('.console-detail-body')).toContainText(FIXTURE_BODY);
+    await expect(page.locator('.console-detail-body')).toContainText(
+      FIXTURE_BODY,
+    );
     await expect(page.locator('.console-comment-body-expanded')).toHaveText(
       FIXTURE_COMMENT,
     );
@@ -146,7 +145,9 @@ test('stores and opens every never-opened actionable task detail offline', async
       .locator('.console-detail-body:visible > .console-panel:first-child')
       .getByRole('button', { name: 'Description' });
     await reloadedDescription.click();
-    await expect(page.locator('.console-detail-body')).toContainText(FIXTURE_BODY);
+    await expect(page.locator('.console-detail-body')).toContainText(
+      FIXTURE_BODY,
+    );
     await expect(page.locator('.console-comment-body-expanded')).toHaveText(
       FIXTURE_COMMENT,
     );
