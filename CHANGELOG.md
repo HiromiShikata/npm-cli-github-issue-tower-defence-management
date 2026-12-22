@@ -1,3 +1,9 @@
+## [2.272.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.10...v2.272.11) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** route notices by their own identifiers and occurrence date ([#4197](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4197)) ([005f6de](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/005f6dea5d7a7e8c910ee3f365f0dadae7f9f699))
+
 ## [2.272.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.9...v2.272.10) (2026-12-22)
 
 ### Bug Fixes
