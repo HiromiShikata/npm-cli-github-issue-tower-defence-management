@@ -376,7 +376,14 @@ describe('GhCliInboundTaskRepository', () => {
           body: 'Task body without the phone number',
         },
       ],
-      { '1': [{ body: ingestWrittenComment('09000000001') }] },
+      {
+        '1': [
+          {
+            body: ingestWrittenComment('09000000001'),
+            created_at: '2026-12-20T00:01:00Z',
+          },
+        ],
+      },
     );
 
     await expect(
@@ -407,7 +414,14 @@ describe('GhCliInboundTaskRepository', () => {
           body: 'Task body without the phone number',
         },
       ],
-      { '1': [{ body: ingestWrittenComment('09000000001') }] },
+      {
+        '1': [
+          {
+            body: ingestWrittenComment('09000000001'),
+            created_at: '2026-12-20T00:01:00Z',
+          },
+        ],
+      },
     );
 
     await expect(

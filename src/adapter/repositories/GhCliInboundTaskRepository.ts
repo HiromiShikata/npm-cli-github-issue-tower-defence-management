@@ -509,20 +509,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         comment === null ||
         !('body' in comment) ||
         typeof comment.body !== 'string' ||
-        ('created_at' in comment &&
-          comment.created_at !== undefined &&
-          typeof comment.created_at !== 'string')
+        !('created_at' in comment) ||
+        typeof comment.created_at !== 'string'
       )
         return [];
-      return [
-        {
-          body: comment.body,
-          createdAtIso:
-            'created_at' in comment && typeof comment.created_at === 'string'
-              ? comment.created_at
-              : new Date(0).toISOString(),
-        },
-      ];
+      return [{ body: comment.body, createdAtIso: comment.created_at }];
     });
   }
 
