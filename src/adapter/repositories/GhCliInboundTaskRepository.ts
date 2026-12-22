@@ -325,6 +325,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
     const mentionDecidingBodiesByUrl = new Map<string, string[]>();
+    const creationBodyUnknownUrls = new Set<string>();
+    const unmatchedSentMessageWarnings = new Set<string>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -349,18 +351,28 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             item.htmlUrl,
             body,
             mentionDecidingBodiesByUrl,
+            creationBodyUnknownUrls,
           );
-          for (const { sentMessageId } of batch)
-            if (
-              mentionDecidingBodies.some((bodyText) =>
-                mentionsSentMessageId(bodyText, sentMessageId),
-              )
-            )
+          for (const { sentMessageId } of batch) {
+            const isMentioned = mentionDecidingBodies.some((bodyText) =>
+              mentionsSentMessageId(bodyText, sentMessageId),
+            );
+            if (isMentioned)
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
                 mentionedAtIso: item.createdAtIso,
               });
+            else if (creationBodyUnknownUrls.has(item.htmlUrl)) {
+              const warningKey = `${item.htmlUrl}\u0000${sentMessageId}`;
+              if (!unmatchedSentMessageWarnings.has(warningKey)) {
+                console.warn(
+                  `GhCliInboundTaskRepository: sent-message ID ${sentMessageId} is not mentioned in any known body revision or the current body of ${item.htmlUrl}, and the oldest body edit has no recorded diff, so whether the creation-time body mentioned it is unknown`,
+                );
+                unmatchedSentMessageWarnings.add(warningKey);
+              }
+            }
+          }
         }
         let comments = commentsByUrl.get(item.htmlUrl);
         if (comments === undefined) {
@@ -397,6 +409,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     htmlUrl: string,
     currentBody: string,
     cache: Map<string, string[]>,
+    creationBodyUnknownUrls: Set<string>,
   ): Promise<string[]> {
     const cached = cache.get(htmlUrl);
     if (cached !== undefined) return cached;
@@ -459,6 +472,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           : oldest === null
             ? [currentBody]
             : [oldest.diff];
+    if (firstPageTotalCount !== 0 && oldest?.diff === null)
+      creationBodyUnknownUrls.add(htmlUrl);
     if (firstPageTotalCount !== 0 && oldest?.diff === null)
       console.warn(
         `GhCliInboundTaskRepository: the oldest body edit of ${htmlUrl} has no recorded diff (${edits.filter((edit) => edit.diff === null).length} of ${edits.length} edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
