@@ -2422,3 +2422,42 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
     ).rejects.toThrow('more than 1000 results');
   });
 });
+
+describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
+  it('issues one OR search with all quoted terms in body and comments', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+
+    await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).searchOpenTasksMentioningAny('o/r', ['123456', '234567', '345678'], {
+      includeComments: true,
+    });
+
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    const args = runCommand.mock.calls[0][1] as string[];
+    expect(args).toContain(
+      'q=repo:o/r is:issue is:open ("123456" OR "234567" OR "345678") in:body,comments',
+    );
+  });
+
+  it('maps an API rate limit stderr to InboundSearchRateLimitError', async () => {
+    const { runner } = runnerReturning('', 1);
+    (runner.runCommand as jest.Mock).mockImplementation(async () => ({
+      stdout: '',
+      stderr: 'API rate limit exceeded',
+      exitCode: 1,
+    }));
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
+        includeComments: true,
+      }),
+    ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
+  });
+});
