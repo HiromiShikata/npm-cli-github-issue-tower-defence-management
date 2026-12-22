@@ -465,7 +465,7 @@ export class ProcessInboundMessagesUseCase {
       tasks.filter((task) =>
         isConversationCandidateForInboundOccurrenceDate(message, task),
       );
-    const sentRecordTasks = occurrenceDateCandidatesOf(
+    const sentRecordTasks = conversationOccurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
         await this.sentRecordTasksOf(message, project),
