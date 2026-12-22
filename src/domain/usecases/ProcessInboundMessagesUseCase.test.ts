@@ -2208,7 +2208,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('does not record event details after a blank line of a plain English acceptance as the responder comment', async () => {
+  it('triages an unknown line after a blank line of a plain English acceptance', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [taskA]),
     });
@@ -2235,15 +2235,44 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
+    expect(fakes.triage).toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:calendar-reply-blank-before-details',
-        outcome: 'calendarReplyNoAction',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
       },
     ]);
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect([...fakes.processed]).toEqual([
-      'gmail:calendar-reply-blank-before-details',
+    expect([...fakes.processed]).toEqual([]);
+  });
+
+  it('triages an English reply with unrecognised text after a blank line', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-reply-blank-before-comment', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          'Accepted: Weekly sync @ Wed Dec 23, 2026 10am - 11am (GMT+09:00)',
+        body: [
+          'someone@example.com has accepted this invitation.',
+          '',
+          'Please bring the draft.',
+          '',
+          'View all guest info',
+        ].join('\n'),
+      }),
+    ]);
+
+    expect(fakes.triage).toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-reply-blank-before-comment',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
+      },
     ]);
   });
 
@@ -2813,6 +2842,36 @@ describe('ProcessInboundMessagesUseCase', () => {
         messageKey: 'gmail:invitation-1',
         outcome: 'calendarInvitationNoConflict',
       },
+    ]);
+  });
+
+  it('excludes the owner mirror event for a Japanese-subject invitation', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: '[HOLD] mirror@example.com Example weekly sync',
+          startIso: '2026-12-23T01:00:00Z',
+          endIso: '2026-12-23T02:00:00Z',
+        },
+      ]),
+    });
+    const result = await run(fakes, [
+      message('invitation-japanese-owner-mirror', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          '招待 - 更新: Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-japanese-owner-mirror',
+        outcome: 'calendarInvitationNoConflict',
+      },
+    ]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:invitation-japanese-owner-mirror',
     ]);
   });
 

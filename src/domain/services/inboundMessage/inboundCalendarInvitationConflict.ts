@@ -98,6 +98,8 @@ const labelledEventDetailLine = new RegExp(
 );
 const calendarReplyDateTimeLine =
   /^\d{4}\/\d{1,2}\/\d{1,2}\s+\((?:月|火|水|木|金|土|日)(?:曜日)?\)(?:\s+⋅)?(?:\s+\d{1,2}:\d{2}\s*(?:～|~|-)\s*\d{1,2}:\d{2}(?:\s+(?:\([A-Za-z]+(?:[+-]\d{1,2})?\)|[A-Za-z]+(?:[+-]\d{1,2})?))?)?$/;
+const englishCalendarReplyDateTimeLine =
+  /^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b.*\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b.*$/i;
 const japaneseBookingPageAnswerPrompt = 'ご相談になりたいことをお書きください';
 const japaneseBookingPageBookerDetailsPrefix = '予約者:';
 const japaneseBookingPageAssigneeMarker = 'の担当の';
@@ -195,6 +197,31 @@ export const responderCommentOf = (body: string): string | null => {
   });
   const comment = commentLines.join('\n').trim();
   return comment.length > 0 ? comment : null;
+};
+
+export const englishReplyNeedsReview = (body: string): boolean => {
+  const bodyLines = body.split(/\r?\n/);
+  const englishReplyStatusIndex = bodyLines.findIndex((line) =>
+    englishReplyStatusLine.test(line.trim()),
+  );
+  if (englishReplyStatusIndex < 0) return false;
+  if (responderCommentOf(body) !== null) return false;
+  const blankLineIndex = bodyLines.findIndex(
+    (line, index) =>
+      index > englishReplyStatusIndex && line.trim().length === 0,
+  );
+  if (blankLineIndex < 0) return false;
+  return bodyLines.slice(blankLineIndex + 1).some((line) => {
+    const trimmedLine = line.trim();
+    return (
+      trimmedLine.length > 0 &&
+      !wholeLineUrl.test(trimmedLine) &&
+      !wholeLineEmailAddress.test(trimmedLine) &&
+      !labelledEventDetailLine.test(trimmedLine) &&
+      !englishCalendarReplyDateTimeLine.test(trimmedLine) &&
+      !standardCalendarReplyLines.some((pattern) => pattern.test(trimmedLine))
+    );
+  });
 };
 
 export const invitationTitleOf = (subject: string): string => {
@@ -339,10 +366,14 @@ export const overlappingEventsOf = (input: {
   invitationRange: InvitationTimeRange;
   events: OwnerCalendarEvent[];
 }): OwnerCalendarEvent[] =>
-  input.events.filter(
-    (event) =>
-      event.title !== input.invitationTitle &&
-      event.title !== `[HOLD] ${input.invitationTitle}` &&
+  input.events.filter((event) => {
+    // The owner's calendar mirror of the same meeting overlaps its own invitation.
+    const mirrorTitle = event.title
+      .replace(/^\[HOLD\] /, '')
+      .replace(/^[^\s]+@[^\s]+ /, '');
+    return (
+      mirrorTitle !== input.invitationTitle &&
       Date.parse(event.startIso) < Date.parse(input.invitationRange.endIso) &&
-      Date.parse(event.endIso) > Date.parse(input.invitationRange.startIso),
-  );
+      Date.parse(event.endIso) > Date.parse(input.invitationRange.startIso)
+    );
+  });

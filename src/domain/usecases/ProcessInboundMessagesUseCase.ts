@@ -19,6 +19,7 @@ import { isCalendarNotificationInboundMessage } from '../services/inboundMessage
 import {
   invitationTimeRangeOf,
   invitationTitleOf,
+  englishReplyNeedsReview,
   isCalendarReplySubject,
   isCalendarInvitationSubject,
   overlappingEventsOf,
@@ -379,7 +380,11 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       const isCalendarNotification =
-        isCalendarNotificationInboundMessage(message);
+        isCalendarNotificationInboundMessage(message) &&
+        !(
+          isCalendarReplySubject(message.subject) &&
+          englishReplyNeedsReview(message.body)
+        );
       if (isCalendarNotification && isCalendarReplySubject(message.subject)) {
         const responderComment = responderCommentOf(message.body);
         if (responderComment === null) {

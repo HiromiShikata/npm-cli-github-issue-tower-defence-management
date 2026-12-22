@@ -6,6 +6,7 @@ import {
   overlappingEventsOf,
   replyMeetingTitleOf,
   responderCommentOf,
+  englishReplyNeedsReview,
   type OwnerCalendarEvent,
 } from './inboundCalendarInvitationConflict';
 
@@ -50,6 +51,15 @@ describe('replyMeetingTitleOf', () => {
 
 describe('responderCommentOf', () => {
   it.each([
+    [
+      [
+        'someone@example.com has accepted this invitation.',
+        'Please bring the draft.',
+        '',
+        'View all guest info',
+      ].join('\n'),
+      'Please bring the draft.',
+    ],
     [
       'Invitation from Google Calendar\nYou have accepted this invitation\nJoin with Google Meet',
       null,
@@ -127,6 +137,72 @@ describe('responderCommentOf', () => {
     ],
   ])('returns %s as %s', (body, expected) => {
     expect(responderCommentOf(body)).toBe(expected);
+  });
+
+  it('does not return an English comment after a blank line', () => {
+    const body = [
+      'someone@example.com has accepted this invitation.',
+      '',
+      'Please bring the draft.',
+      '',
+      'View all guest info',
+    ].join('\n');
+
+    expect(responderCommentOf(body)).toBeNull();
+  });
+});
+
+describe('englishReplyNeedsReview', () => {
+  it.each([
+    {
+      name: 'finds unknown text after a blank line before the footer',
+      body: [
+        'someone@example.com has accepted this invitation.',
+        '',
+        'Please bring the draft.',
+        '',
+        'View all guest info',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'finds an unknown event title after a blank line',
+      body: [
+        'someone@example.com has accepted this invitation.',
+        '',
+        'Weekly sync',
+        'Wed Dec 23, 2026 10am - 11am',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'ignores known URL email and standard lines after a blank line',
+      body: [
+        'someone@example.com has accepted this invitation.',
+        '',
+        'https://calendar.example.com/invite',
+        'guest@example.com',
+        'View all guest info',
+      ].join('\n'),
+      expected: false,
+    },
+    {
+      name: 'returns false without an English status line',
+      body: 'ゲストさんがこの招待を承諾しました。\n\nWeekly sync',
+      expected: false,
+    },
+    {
+      name: 'returns false for a direct English comment without a blank line',
+      body: [
+        'someone@example.com has accepted this invitation.',
+        'Please bring the draft.',
+        '',
+        'View all guest info',
+      ].join('\n'),
+      expected: false,
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(englishReplyNeedsReview(body)).toBe(expected);
   });
 });
 
@@ -501,6 +577,21 @@ describe('overlappingEventsOf', () => {
     {
       name: 'another hold entry',
       title: '[HOLD] Other',
+      expected: true,
+    },
+    {
+      name: 'the own mirrored hold entry',
+      title: '[HOLD] mirror@example.com Weekly sync',
+      expected: false,
+    },
+    {
+      name: 'the own mirrored entry without a hold prefix',
+      title: 'mirror@example.com Weekly sync',
+      expected: false,
+    },
+    {
+      name: 'a hold entry with extra title text',
+      title: '[HOLD] Weekly sync extra',
       expected: true,
     },
   ])(
