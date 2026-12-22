@@ -204,7 +204,7 @@ export const ConsoleCommentComposer = ({
       draftGenerationRef.current += 1;
       clearUploadRetryTimers();
       uploadedMarkdownStashRef.current.clear();
-      updateDraft('', false);
+      updateDraft('', true);
     }
   }, [clearDraftRevision, clearUploadRetryTimers, updateDraft]);
   useEffect(() => {
