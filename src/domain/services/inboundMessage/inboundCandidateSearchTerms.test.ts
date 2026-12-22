@@ -135,6 +135,11 @@ describe('platformIdentifierTermsOf', () => {
       expected: ['98765432'],
     },
     {
+      name: 'takes an identifier written after a label followed by No',
+      overrides: { subject: '(トークルームNo:12345678)', body: 'new message' },
+      expected: ['12345678'],
+    },
+    {
       name: 'takes the numeric last segment of a platform URL',
       overrides: {
         body: 'See https://platform.example/talk_rooms/23456789?tab=1',
