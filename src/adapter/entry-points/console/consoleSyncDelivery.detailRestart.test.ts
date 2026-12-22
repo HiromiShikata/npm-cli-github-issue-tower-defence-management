@@ -37,6 +37,20 @@ const createDetails = (dataDirectory: string, projectCode: string): void => {
   writeDetail(dataDirectory, projectCode, 'removed-item', 'to be removed');
 };
 
+const isDetailResponse = (value: unknown): value is DetailResponse =>
+  typeof value === 'object' &&
+  value !== null &&
+  'revision' in value &&
+  typeof value.revision === 'number' &&
+  'mode' in value &&
+  (value.mode === 'delta' || value.mode === 'full' || value.mode === 'reset') &&
+  'details' in value &&
+  Array.isArray(value.details) &&
+  'removedDetails' in value &&
+  Array.isArray(value.removedDetails) &&
+  'nextOffset' in value &&
+  (value.nextOffset === null || typeof value.nextOffset === 'number');
+
 const readDetailsBody = (
   service: ReturnType<typeof createConsoleSyncService>,
   dataDirectory: string,
@@ -45,7 +59,9 @@ const readDetailsBody = (
 ): DetailResponse => {
   const result = service.readDetails(dataDirectory, projectCode, since, 0, 100);
   if (result.kind !== 'ok') throw new Error(result.message);
-  return result.body as DetailResponse;
+  if (!isDetailResponse(result.body))
+    throw new Error('unexpected detail response');
+  return result.body;
 };
 
 describe('console detail sync delivery across restart', () => {
