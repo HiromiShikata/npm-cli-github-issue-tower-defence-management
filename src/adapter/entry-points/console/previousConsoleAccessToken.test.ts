@@ -165,6 +165,23 @@ describe('resolvePreviousConsoleAccessTokens', () => {
       warningCount: 1,
     },
     {
+      name: 'entry with neither token nor expiry',
+      input: { entries: [{ token: undefined, expiresAt: undefined }] },
+      expectedPrevious: [],
+      warningCount: 1,
+    },
+    {
+      name: 'entry with neither token nor expiry alongside a valid entry',
+      input: {
+        entries: [
+          { token: undefined, expiresAt: undefined },
+          { token: firstPreviousToken, expiresAt: validExpiry },
+        ],
+      },
+      expectedPrevious: [firstPreviousToken],
+      warningCount: 1,
+    },
+    {
       name: 'entry with a non-UTC ISO expiry',
       input: {
         entries: [
