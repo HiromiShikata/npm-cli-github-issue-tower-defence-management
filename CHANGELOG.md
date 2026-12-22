@@ -1,3 +1,10 @@
+## [2.273.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.7...v2.273.8) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** ignore server-reachable responses that predate the offline observation ([#4228](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4228)) ([e29502b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e29502b40073142eeaa2165d65153dbb84ff21f5))
+* **inbound:** record call notices on the open task whose comment holds the caller number ([#4221](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4221)) ([09c454a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/09c454a327c5334302e25cfcea3a318928c1e3cb))
+
 ## [2.273.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.6...v2.273.7) (2026-12-22)
 
 ### Bug Fixes
