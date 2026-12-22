@@ -589,6 +589,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       )
         throw new Error('gh issue lookup item has an unexpected shape');
       if ('pull_request' in item) continue;
+      if (!('state' in item) || item.state !== 'open') continue;
       if (item.title === input.title)
         return { issueUrl: item.html_url, title: item.title };
     }

@@ -212,6 +212,7 @@ export class ProcessInboundMessagesUseCase {
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
+    const phoneTaskByMessageKey = new Map<string, string>();
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const aiItems: InboundTriageBatchItem[] = [];
@@ -373,6 +374,8 @@ export class ProcessInboundMessagesUseCase {
         const item = await this.candidatesOf(message, input.project);
         if (item.singleThreadMatchUrl !== null)
           threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
+        if (item.singlePhoneMatchUrl !== null)
+          phoneTaskByMessageKey.set(messageKey, item.singlePhoneMatchUrl);
         sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
         aiItems.push(item.item);
       } catch (error) {
@@ -404,6 +407,7 @@ export class ProcessInboundMessagesUseCase {
         triageUsages,
         createdBySameMatter,
         threadTaskByMessageKey,
+        phoneTaskByMessageKey,
         sentRecordTasksByMessageKey,
         ownerReplyTaskUrlByThread,
         input.reserveNewTask,
@@ -438,6 +442,7 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<{
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
+    singlePhoneMatchUrl: string | null;
     sentRecordTasks: CandidateTask[];
   }> {
     const terms = candidateSearchTermsOf(message);
@@ -501,13 +506,21 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.counterpartyTerm,
           );
-    const extraTermMatches = async (): Promise<CandidateTask[]> =>
-      isDeliveryFailure || terms.extraTerm === null
-        ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
-            terms.extraTerm,
-          );
+    let extraTermMatchesCache: CandidateTask[] | null = null;
+    const extraTermMatches = async (): Promise<CandidateTask[]> => {
+      if (extraTermMatchesCache !== null) return extraTermMatchesCache;
+      extraTermMatchesCache =
+        isDeliveryFailure || terms.extraTerm === null
+          ? []
+          : await this.dependencies.taskRepository.searchOpenTasksMentioning(
+              project.taskRepository,
+              terms.extraTerm,
+              message.channel === 'chat'
+                ? undefined
+                : { includeComments: true },
+            );
+      return extraTermMatchesCache;
+    };
     const conversationKey =
       message.channel === 'chat'
         ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
@@ -552,6 +565,7 @@ export class ProcessInboundMessagesUseCase {
           ),
         },
         singleThreadMatchUrl: null,
+        singlePhoneMatchUrl: null,
         sentRecordTasks,
       };
     const threadMatched = recordingThreadTasks;
@@ -570,6 +584,7 @@ export class ProcessInboundMessagesUseCase {
           ),
         },
         singleThreadMatchUrl: null,
+        singlePhoneMatchUrl: null,
         sentRecordTasks,
       };
     const identifierMatchedTasks = mergeCandidateTasks(
@@ -579,11 +594,26 @@ export class ProcessInboundMessagesUseCase {
     );
     const identifierMatch =
       identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
+    const extraTermMatchedTasks =
+      message.channel === 'chat'
+        ? []
+        : mergeCandidateTasks(
+            await conversationScopedCandidatesOf(
+              occurrenceDateCandidatesOf(await extraTermMatches()),
+            ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
+          );
+    const extraTermMatch =
+      extraTermMatchedTasks.length === 1 ? extraTermMatchedTasks[0] : null;
     const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
-    if (match.kind === 'singleThreadMatch' && identifierMatch === null)
+    if (
+      match.kind === 'singleThreadMatch' &&
+      identifierMatch === null &&
+      extraTermMatch === null
+    )
       return {
         item: { message, candidates: [match.task] },
         singleThreadMatchUrl: match.task.issueUrl,
+        singlePhoneMatchUrl: null,
         sentRecordTasks,
       };
     const candidates = mergeCandidateTasks(
@@ -657,7 +687,10 @@ export class ProcessInboundMessagesUseCase {
       },
       singleThreadMatchUrl:
         identifierMatch?.issueUrl ??
+        extraTermMatch?.issueUrl ??
         (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null),
+      singlePhoneMatchUrl:
+        identifierMatch === null ? (extraTermMatch?.issueUrl ?? null) : null,
       sentRecordTasks,
     };
   }
@@ -673,6 +706,7 @@ export class ProcessInboundMessagesUseCase {
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
+    phoneTaskByMessageKey: Map<string, string>,
     sentRecordTasksByMessageKey: Map<string, CandidateTask[]>,
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
@@ -816,6 +850,7 @@ export class ProcessInboundMessagesUseCase {
           input.project,
           createdBySameMatter,
           threadTaskByMessageKey.get(messageKey) ?? null,
+          phoneTaskByMessageKey.get(messageKey) ?? null,
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
@@ -1103,6 +1138,7 @@ export class ProcessInboundMessagesUseCase {
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskUrl: string | null,
+    phoneTaskUrl: string | null,
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
@@ -1160,6 +1196,8 @@ export class ProcessInboundMessagesUseCase {
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
       );
+      if (phoneTaskUrl === threadTaskUrl)
+        await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
         outcome: 'threadMatchedNotWoken',
         issueUrl: threadTaskUrl,

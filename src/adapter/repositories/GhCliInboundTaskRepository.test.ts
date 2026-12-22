@@ -550,7 +550,10 @@ describe('GhCliInboundTaskRepository', () => {
       ]),
     );
     await expect(
-      new GhCliInboundTaskRepository(runner, assigneeLogin).findTaskByExactTitleUpdatedSince({
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).findTaskByExactTitleUpdatedSince({
         taskRepository: 'o/r',
         title: '連絡の記録（宛先なし） 2026-12-13',
         updatedSinceIso: '2026-12-13T00:00:00Z',
@@ -579,7 +582,10 @@ describe('GhCliInboundTaskRepository', () => {
       ]),
     );
     await expect(
-      new GhCliInboundTaskRepository(runner, assigneeLogin).findTaskByExactTitleUpdatedSince({
+      new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).findTaskByExactTitleUpdatedSince({
         taskRepository: 'o/r',
         title: '連絡の記録（宛先なし） 2026-12-13',
         updatedSinceIso: '2026-12-13T00:00:00Z',
