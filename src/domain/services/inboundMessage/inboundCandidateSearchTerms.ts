@@ -26,7 +26,7 @@ const firstPhoneNumberOf = (message: InboundMessage): string | null => {
 export const isCallNoticeInboundMessage = (message: InboundMessage): boolean =>
   message.channel !== 'chat' &&
   firstPhoneNumberOf(message) !== null &&
-  /から(?:着信|留守電メッセージ)/.test(message.subject);
+  /(?:着信|留守電)/.test(message.subject);
 
 const PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE = 3;
 
