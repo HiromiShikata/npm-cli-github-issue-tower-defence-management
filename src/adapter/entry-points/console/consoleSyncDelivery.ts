@@ -7,7 +7,6 @@ export const CONSOLE_SYNC_PAGE_BYTE_BUDGET = 200 * 1024;
 export const CONSOLE_SYNC_DEFAULT_PAGE_LIMIT = 100;
 export const CONSOLE_SYNC_MAX_PAGE_LIMIT = 500;
 const CHANGE_HISTORY_LIMIT = 200;
-const FILE_CACHE_STABILITY_WINDOW_MS = 2000;
 
 export type ConsoleSyncResult =
   | { kind: 'ok'; body: unknown; oversized: boolean }
@@ -61,9 +60,21 @@ type PersistedListState = {
   history: ListChangeRecord[];
 };
 
+type PersistedDetailState = {
+  revision: number;
+  baseRevision: number;
+  details: Array<[string, { revision: number; json: string }]>;
+  history: DetailChangeRecord[];
+};
+
+type PersistedProjectState = {
+  lists?: PersistedListState;
+  details?: PersistedDetailState;
+};
+
 type PersistedState = {
   revision: number;
-  projects: Record<string, PersistedListState>;
+  projects: Record<string, PersistedProjectState>;
 };
 
 type ListStreamState = {
@@ -86,16 +97,14 @@ type DetailStreamState = {
 
 type CachedJsonFile = { value: unknown; json: string };
 
-type FileCache = Map<
-  string,
-  { mtimeMs: number; size: number; readAtMs: number; file: CachedJsonFile }
->;
+type FileCache = Map<string, { file: CachedJsonFile }>;
 
 type ProjectSyncState = {
   listFiles: FileCache;
   detailFiles: FileCache;
   lists: ListStreamState | null;
   details: DetailStreamState | null;
+  detailStateNeedsReset: boolean;
 };
 
 export type ConsoleSyncService = {
@@ -116,21 +125,95 @@ export type ConsoleSyncService = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const isPersistedState = (value: unknown): value is PersistedState =>
+const isNotFoundError = (value: unknown): boolean =>
+  isRecord(value) && value.code === 'ENOENT';
+
+const isPersistedDetailState = (
+  value: unknown,
+): value is PersistedDetailState =>
   isRecord(value) &&
   typeof value.revision === 'number' &&
-  isRecord(value.projects);
+  typeof value.baseRevision === 'number' &&
+  Array.isArray(value.details) &&
+  value.details.every(
+    (entry) =>
+      Array.isArray(entry) &&
+      entry.length === 2 &&
+      typeof entry[0] === 'string' &&
+      isRecord(entry[1]) &&
+      typeof entry[1].revision === 'number' &&
+      typeof entry[1].json === 'string' &&
+      (() => {
+        try {
+          return isRecord(JSON.parse(entry[1].json));
+        } catch {
+          return false;
+        }
+      })(),
+  ) &&
+  Array.isArray(value.history) &&
+  value.history.length <= CHANGE_HISTORY_LIMIT &&
+  value.history.every(
+    (record) =>
+      isRecord(record) &&
+      typeof record.revision === 'number' &&
+      Array.isArray(record.removedIds) &&
+      record.removedIds.every((id) => typeof id === 'string'),
+  );
+
+const isPersistedListState = (value: unknown): value is PersistedListState =>
+  isRecord(value) &&
+  typeof value.revision === 'number' &&
+  typeof value.baseRevision === 'number' &&
+  Array.isArray(value.tabs) &&
+  value.tabs.every(
+    (tab) =>
+      isRecord(tab) &&
+      typeof tab.tab === 'string' &&
+      isRecord(tab.document) &&
+      typeof tab.hasItems === 'boolean' &&
+      Array.isArray(tab.order) &&
+      tab.order.every((id) => typeof id === 'string') &&
+      Array.isArray(tab.rows) &&
+      tab.rows.every(
+        (row) =>
+          Array.isArray(row) && row.length === 2 && typeof row[0] === 'string',
+      ),
+  ) &&
+  Array.isArray(value.history) &&
+  value.history.length <= CHANGE_HISTORY_LIMIT &&
+  value.history.every(
+    (record) =>
+      isRecord(record) &&
+      typeof record.revision === 'number' &&
+      isRecord(record.tabs) &&
+      Array.isArray(record.removedTabs) &&
+      record.removedTabs.every((tab) => typeof tab === 'string'),
+  );
+
+const isPersistedState = (value: unknown): value is PersistedState => {
+  if (
+    !isRecord(value) ||
+    typeof value.revision !== 'number' ||
+    !isRecord(value.projects)
+  )
+    return false;
+  return Object.values(value.projects).every(
+    (project) =>
+      (isPersistedListState(project) ||
+        (isRecord(project) &&
+          (project.lists === undefined ||
+            isPersistedListState(project.lists)) &&
+          (project.details === undefined ||
+            isPersistedDetailState(project.details)))) &&
+      (isPersistedListState(project) ||
+        (isRecord(project) &&
+          (project.lists !== undefined || project.details !== undefined))),
+  );
+};
 
 const readJsonCached = (cache: FileCache, filePath: string): CachedJsonFile => {
-  const stat = fs.statSync(filePath);
   const hit = cache.get(filePath);
-  if (
-    hit !== undefined &&
-    hit.mtimeMs === stat.mtimeMs &&
-    hit.size === stat.size &&
-    hit.readAtMs - hit.mtimeMs >= FILE_CACHE_STABILITY_WINDOW_MS
-  )
-    return hit.file;
   const json = fs.readFileSync(filePath, 'utf8');
   let file: CachedJsonFile;
   if (hit !== undefined && hit.file.json === json) {
@@ -139,12 +222,7 @@ const readJsonCached = (cache: FileCache, filePath: string): CachedJsonFile => {
     const parsed: unknown = JSON.parse(json);
     file = { value: parsed, json };
   }
-  cache.set(filePath, {
-    mtimeMs: stat.mtimeMs,
-    size: stat.size,
-    readAtMs: Date.now(),
-    file,
-  });
+  cache.set(filePath, { file });
   return file;
 };
 
@@ -562,7 +640,7 @@ const serializeListState = (state: ListStreamState): PersistedListState => ({
     order: value.order,
     rows: [...value.rows],
   })),
-  history: state.history,
+  history: state.history.slice(-CHANGE_HISTORY_LIMIT),
 });
 
 const deserializeListState = (value: PersistedListState): ListStreamState => ({
@@ -587,6 +665,36 @@ const deserializeListState = (value: PersistedListState): ListStreamState => ({
     }),
   ),
   history: value.history,
+});
+
+const serializeDetailState = (
+  state: DetailStreamState,
+): PersistedDetailState => ({
+  revision: state.revision,
+  baseRevision: state.baseRevision,
+  details: [...state.details].map(([id, entry]) => [
+    id,
+    { revision: entry.revision, json: entry.json },
+  ]),
+  history: state.history.slice(-CHANGE_HISTORY_LIMIT),
+});
+
+const deserializeDetailState = (
+  value: PersistedDetailState,
+): DetailStreamState => ({
+  revision: value.revision,
+  baseRevision: value.baseRevision,
+  details: new Map(
+    value.details.map(([id, entry]) => [
+      id,
+      {
+        revision: entry.revision,
+        json: entry.json,
+        detail: JSON.parse(entry.json),
+      },
+    ]),
+  ),
+  history: value.history.slice(-CHANGE_HISTORY_LIMIT),
 });
 
 const detailSortKey = (entries: Array<[string, DetailEntry]>) =>
@@ -699,12 +807,23 @@ export const createConsoleSyncService = (
   const statePath =
     stateDirectory === null ? null : path.join(stateDirectory, 'state.json');
   let persisted: PersistedState | null = null;
+  let persistedStateWasInvalid = false;
   if (statePath !== null) {
     try {
       const parsed: unknown = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-      persisted = isPersistedState(parsed) ? parsed : null;
-    } catch {
-      persisted = null;
+      if (isPersistedState(parsed)) {
+        persisted = parsed;
+      } else {
+        persistedStateWasInvalid = true;
+      }
+    } catch (error) {
+      if (!isNotFoundError(error)) {
+        if (error instanceof SyntaxError) {
+          persistedStateWasInvalid = true;
+        } else {
+          throw error;
+        }
+      }
     }
   }
   let lastRevision = Math.max(
@@ -723,9 +842,21 @@ export const createConsoleSyncService = (
       revision: lastRevision,
       projects: Object.fromEntries(
         [...projects].flatMap(([key, project]) =>
-          project.lists === null
+          project.lists === null && project.details === null
             ? []
-            : [[key, serializeListState(project.lists)]],
+            : [
+                [
+                  key,
+                  {
+                    ...(project.lists === null
+                      ? {}
+                      : { lists: serializeListState(project.lists) }),
+                    ...(project.details === null
+                      ? {}
+                      : { details: serializeDetailState(project.details) }),
+                  },
+                ],
+              ],
         ),
       ),
     };
@@ -746,9 +877,21 @@ export const createConsoleSyncService = (
       detailFiles: new Map(),
       lists: null,
       details: null,
+      detailStateNeedsReset: persistedStateWasInvalid,
     };
     const saved = persisted?.projects[key];
-    if (saved !== undefined) created.lists = deserializeListState(saved);
+    if (saved !== undefined) {
+      if (isPersistedListState(saved)) {
+        created.lists = deserializeListState(saved);
+      } else {
+        if (saved.lists !== undefined) {
+          created.lists = deserializeListState(saved.lists);
+        }
+        if (saved.details !== undefined) {
+          created.details = deserializeDetailState(saved.details);
+        }
+      }
+    }
     projects.set(key, created);
     return created;
   };
@@ -850,8 +993,31 @@ export const createConsoleSyncService = (
       }
       const state = stateFor(dataDirectory, pjcode);
       const entries = readDetailEntries(state, dataDirectory, pjcode);
-      state.details = refreshDetailState(state.details, nextRevision, entries);
+      const refreshed = refreshDetailState(
+        state.details,
+        nextRevision,
+        entries,
+      );
+      if (refreshed !== state.details) {
+        state.details = refreshed;
+        persist();
+      }
       const details = state.details;
+      if (state.detailStateNeedsReset && since !== null) {
+        state.detailStateNeedsReset = false;
+        return {
+          kind: 'ok',
+          body: {
+            revision: details.revision,
+            mode: 'reset',
+            details: [],
+            removedDetails: [],
+            nextOffset: null,
+          },
+          oversized: false,
+        };
+      }
+      if (state.detailStateNeedsReset) state.detailStateNeedsReset = false;
       if (
         since !== null &&
         (since < details.baseRevision || since > details.revision)
