@@ -91,6 +91,36 @@ describe('isThreadMatchWithDifferentPlatformIdentifiers', () => {
       messageBody: '案件 S32081',
       expected: false,
     },
+    {
+      name: 'excludes codes with the same label and leading letter kind',
+      taskBody: '案件ID：S20002',
+      messageBody: '案件ID：S10001',
+      expected: true,
+    },
+    {
+      name: 'keeps a code with the same label and leading letter kind',
+      taskBody: '案件ID：S10001',
+      messageBody: '案件ID：S10001',
+      expected: false,
+    },
+    {
+      name: 'keeps codes with different labels even when both are alphanumeric',
+      taskBody: '取引 S10001',
+      messageBody: '注文 AB123456',
+      expected: false,
+    },
+    {
+      name: 'keeps a message without a labeled alphanumeric code',
+      taskBody: '案件ID：S10001',
+      messageBody: '返信本文です',
+      expected: false,
+    },
+    {
+      name: 'keeps a task without a labeled alphanumeric code',
+      taskBody: '交渉ルームのタスク',
+      messageBody: '案件ID：S10001',
+      expected: false,
+    },
   ])('$name', ({ taskBody, messageBody, expected }) => {
     expect(
       isThreadMatchWithDifferentPlatformIdentifiers(

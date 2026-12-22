@@ -46,6 +46,7 @@ type RunOptions = {
   mentioningTasks?: CandidateTask[];
   conversationTasks?: CandidateTask[];
   triageCandidateIssueUrl: string | ((prompt: string) => string);
+  triageCategory?: 'action' | 'ignore';
 };
 
 const runWith = async ({
@@ -53,6 +54,7 @@ const runWith = async ({
   mentioningTasks = [],
   conversationTasks = [],
   triageCandidateIssueUrl,
+  triageCategory = 'action',
 }: RunOptions) => {
   const search = jest.fn(async () => mentioningTasks);
   const recordingSearch = jest.fn(async () => conversationTasks);
@@ -64,7 +66,7 @@ const runWith = async ({
         judgements: [
           {
             messageId: inbound.messageId,
-            category: 'action',
+            category: triageCategory,
             candidateIssueUrl:
               typeof triageCandidateIssueUrl === 'function'
                 ? triageCandidateIssueUrl(_request.prompt)
@@ -105,7 +107,7 @@ const runWith = async ({
 };
 
 const noticeBody = (dealId: string, roomId: string): string =>
-  `TRANBI ... ▼ 新着メッセージのある交渉ルーム 買収 案件ID：${dealId} ／ 交渉ルームID：${roomId} 【title text】 最新の受信：2026/12/22 18:05 https://www.tranbi.com/mypage/message/?channelId=300011&utm_content=room_card`;
+  `TRANBI 国内最大級の事業承継・M&Aプラットフォーム TRANBI【トランビ】 あなたの交渉に、交渉相手より新着メッセージが届いています。 ご確認のうえ、ご返信いただきますようお願いいたします。 ▼ 新着メッセージのある交渉ルーム 買収 案件ID：${dealId} ／ 交渉ルームID：${roomId} 【listing title】 最新の受信：2026/12/22 18:05 https://www.tranbi.com/mypage/message/?channelId=300011&utm_content=room_card&utm_source=mail&utm_medium=email&utm_campaign=message-unread この交渉ルームを開く ＞ https://www.tranbi.com/mypage/message/?utm_content=room_list&utm_source=mail&utm_medium=email`;
 
 describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () => {
   it('routes a different deal to the identifier task instead of the thread task', async () => {
@@ -171,6 +173,35 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     );
   });
 
+  it('comments on the identifier task when a blocked thread task is ignored', async () => {
+    const threadTask = task(
+      '112',
+      'Open thread task for S20002',
+      noticeBody('S20002', 'B300002'),
+    );
+    const identifierTask = task('113', 'Open task for S10001');
+
+    const { comment, result } = await runWith({
+      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      conversationTasks: [threadTask],
+      mentioningTasks: [identifierTask],
+      triageCandidateIssueUrl: identifierTask.issueUrl,
+      triageCategory: 'ignore',
+    });
+
+    expect(comment).toHaveBeenCalledWith(
+      identifierTask.issueUrl,
+      expect.any(String),
+    );
+    expect(comment).not.toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).toContainEqual(
+      expect.objectContaining({ outcome: 'threadMatchedNotWoken' }),
+    );
+  });
+
   it('keeps a same-deal thread match', async () => {
     const threadTask = task(
       '104',
@@ -205,6 +236,30 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
 
     const { comment, result } = await runWith({
       inbound: tranbiMessage('返信本文 会員番号 12345678'),
+      conversationTasks: [threadTask],
+      triageCandidateIssueUrl: threadTask.issueUrl,
+    });
+
+    expect(comment).toHaveBeenCalledWith(
+      threadTask.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).toContainEqual(
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: threadTask.issueUrl,
+      }),
+    );
+  });
+
+  it('keeps a thread match for a non-platform reply quoting a different labeled code', async () => {
+    const threadTask = task('114', 'Open thread task for 取引 S10001');
+
+    const { comment, result } = await runWith({
+      inbound: {
+        ...tranbiMessage('返信本文に 注文 AB123456 を引用しています'),
+        senderAddress: 'person@example.com',
+      },
       conversationTasks: [threadTask],
       triageCandidateIssueUrl: threadTask.issueUrl,
     });
