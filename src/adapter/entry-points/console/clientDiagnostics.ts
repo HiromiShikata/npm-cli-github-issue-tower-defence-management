@@ -1,6 +1,7 @@
 import type * as http from 'node:http';
 import {
   CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
+  CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX,
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
@@ -15,6 +16,7 @@ import {
 } from './ui/src/features/console/logic/clientDiagnosticsContract';
 
 export {
+  CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX,
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
@@ -69,10 +71,22 @@ const FIELD_SPECS: Record<
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.projectItemId,
   },
-  issueNumber: { kind: 'count', maxLength: 10_000_000 },
-  pendingCount: { kind: 'count', maxLength: 100_000 },
-  failedCount: { kind: 'count', maxLength: 100_000 },
-  legacyCount: { kind: 'count', maxLength: 100_000 },
+  issueNumber: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.issueNumber,
+  },
+  pendingCount: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.pendingCount,
+  },
+  failedCount: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.failedCount,
+  },
+  legacyCount: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.legacyCount,
+  },
   presentInQueue: { kind: 'boolean', maxLength: 0 },
   source: { kind: 'source', maxLength: 0 },
   reason: {
