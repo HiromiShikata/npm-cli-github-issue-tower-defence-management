@@ -7,6 +7,7 @@ import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundI
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { inboundWakePendingOf } from '../services/inboundMessage/inboundRecordsOf';
 import { inboundTaskCommentBodyOf } from '../services/inboundMessage/inboundTaskComment';
 import {
   ProcessInboundMessagesUseCase,
@@ -261,4 +262,26 @@ describe('ProcessInboundMessagesUseCase owner reply task for messages of one thr
         expect(built.processed.has(`gmail:${each.messageId}`)).toBe(true);
     },
   );
+
+  it('queues no wake when a later message of the same run reuses the owner reply task the run created', async () => {
+    const messages = [
+      message('m1', 'thread-a', '2026-12-18T01:00:00Z'),
+      message('m2', 'thread-a', '2026-12-18T01:01:00Z'),
+    ];
+    const built = buildUseCase({ messages, searchReturnsCreatedTasks: false });
+    const result = await built.useCase.execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages,
+      reserveNewTask: () => true,
+    });
+    expect(
+      inboundWakePendingOf({
+        outcomes: result.outcomes,
+        messages,
+        recordedAtIso: '2026-12-18T01:02:00Z',
+      }),
+    ).toEqual([]);
+  });
 });
