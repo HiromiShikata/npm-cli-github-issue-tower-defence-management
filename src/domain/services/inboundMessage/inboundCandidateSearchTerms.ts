@@ -68,7 +68,14 @@ const senderDisplayNameOf = (message: InboundMessage): string | null => {
 
 const counterpartyTermOf = (message: InboundMessage): string | null => {
   const prefix = message.subject.match(/^(?:【([^】]*)】|\[([^\]]*)\])/);
-  const term = (prefix?.[1] ?? prefix?.[2] ?? '').trim();
+  const parenthesizedOrganisation = message.subject.match(
+    /様(?:（([^）]*)）|\(([^)]*)\))/,
+  );
+  const rawTerm =
+    prefix === null
+      ? (parenthesizedOrganisation?.[1] ?? parenthesizedOrganisation?.[2] ?? '')
+      : (prefix[1] ?? prefix[2] ?? '');
+  const term = rawTerm.trim();
   if (term === '' || term.length < 4 || /^[A-Z][A-Z0-9_]*-[0-9]+$/.test(term))
     return null;
   return term;
