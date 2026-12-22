@@ -272,32 +272,73 @@ describe('loadConfigFile previousConsoleAccessTokens', () => {
   it('yields undefined when previousConsoleAccessTokens is absent', () => {
     const filePath = writeConfig("projectName: 'demo'\n");
 
-    expect(
-      loadConfigFile(filePath).previousConsoleAccessTokens,
-    ).toBeUndefined();
+    expect(loadConfigFile(filePath).previousConsoleAccessTokens).toBeUndefined();
   });
 
   it.each([
     {
+      name: 'an entry without a token',
+      value: [
+        'previousConsoleAccessTokens:',
+        '  - token: valid-token',
+        "    expiresAt: '2026-12-01T00:00:00.000Z'",
+        '  - expiresAt: 2026-12-02T00:00:00.000Z',
+      ].join('\n'),
+      expected: [
+        {
+          token: 'valid-token',
+          expiresAt: '2026-12-01T00:00:00.000Z',
+        },
+        { token: undefined, expiresAt: '2026-12-02T00:00:00.000Z' },
+      ],
+    },
+    {
+      name: 'an entry without an expiry',
+      value: [
+        'previousConsoleAccessTokens:',
+        '  - token: valid-token',
+        "    expiresAt: '2026-12-01T00:00:00.000Z'",
+        '  - token: malformed-token',
+      ].join('\n'),
+      expected: [
+        {
+          token: 'valid-token',
+          expiresAt: '2026-12-01T00:00:00.000Z',
+        },
+        { token: 'malformed-token', expiresAt: undefined },
+      ],
+    },
+    {
+      name: 'a non-object entry',
+      value: [
+        'previousConsoleAccessTokens:',
+        '  - token: valid-token',
+        "    expiresAt: '2026-12-01T00:00:00.000Z'",
+        '  - malformed-entry',
+      ].join('\n'),
+      expected: [
+        {
+          token: 'valid-token',
+          expiresAt: '2026-12-01T00:00:00.000Z',
+        },
+        { token: undefined, expiresAt: undefined },
+      ],
+    },
+    {
       name: 'a non-array value',
       value: 'previousConsoleAccessTokens: not-an-array',
+      expected: [{ token: undefined, expiresAt: undefined }],
     },
-    {
-      name: 'an entry without a string token',
-      value:
-        'previousConsoleAccessTokens:\n  - expiresAt: 2026-12-01T00:00:00.000Z',
-    },
-    {
-      name: 'an entry without a string expiry',
-      value: 'previousConsoleAccessTokens:\n  - token: previous-token',
-    },
-  ])('$name is rejected like other invalid config values', ({ value }) => {
-    const filePath = writeConfig(`projectName: 'demo'\n${value}\n`);
+  ])(
+    '$name keeps valid entries and exposes the malformed entry fields',
+    ({ value, expected }) => {
+      const filePath = writeConfig(`projectName: 'demo'\n${value}\n`);
 
-    expect(
-      loadConfigFile(filePath).previousConsoleAccessTokens,
-    ).toBeUndefined();
-  });
+      expect(loadConfigFile(filePath).previousConsoleAccessTokens).toEqual(
+        expected,
+      );
+    },
+  );
 });
 
 describe('loadConfigFile consoleTimeTrackingSelection', () => {
