@@ -7,6 +7,7 @@ import {
 
 export const ACTIVITY_WINDOW_BEFORE_MINUTES = 30;
 export const ACTIVITY_HOSTNAMES_SHOWN_MAX = 6;
+export const ACTIVITY_ONLY_CANDIDATES_MAX_PER_MESSAGE = 10;
 export type InboundActivityCandidate = {
   issueUrl: string;
   title: string;

@@ -1074,7 +1074,7 @@ Config file schema (YAML, placeholder values only):
 
 ```yaml
 inboundMessageIngest:
-  activityCommand: /path/to/activity-command # optional; the producer command output contract is the already-documented JSON-lines format, with at, issueUrl, and host on each line; the window is the 30 minutes before the message's receipt, inclusive of the receipt time.
+  activityCommand: /path/to/activity-command # optional; the producer command output contract is the already-documented JSON-lines format, with at, issueUrl, and host on each line; the window is the 30 minutes before the message's receipt, inclusive of the receipt time. At most 10 activity-only candidates are listed per message, in addition to the other candidates.
   activityOwnDomains: [example.com] # optional registrable domains excluded from sender matches
   stateFilePath: /var/lib/example/inbound-state.json # processed message keys
   triage:

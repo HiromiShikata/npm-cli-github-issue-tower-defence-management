@@ -84,7 +84,7 @@ export const buildInboundTriagePrompt = (input: {
     candidateLimitSentence,
     ...(hasActivity
       ? [
-          "A candidate with activity is a task an agent worked on in the 30 minutes before the message arrived, with the hostnames it connected to. Connected to the sender's domain marks a candidate whose hostnames include the sender's domain; such candidates are listed first. Active-task candidates are listed in addition to the other candidates.",
+          "A candidate with activity is a task an agent worked on in the 30 minutes before the message arrived, with the hostnames it connected to. Connected to the sender's domain marks a candidate whose hostnames include the sender's domain; such candidates are listed first. At most 10 active-task candidates are listed, in addition to the other candidates.",
         ]
       : []),
     'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',

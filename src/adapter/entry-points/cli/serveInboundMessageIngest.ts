@@ -3,7 +3,10 @@ import path from 'path';
 import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
-import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
@@ -84,6 +87,7 @@ type ServeAdapters = {
     outcomes: InboundMessageOutcome[];
     messages: InboundMessage[];
     nowIso: string;
+    candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
   }) => Promise<void>;
   pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   sleep?: (milliseconds: number) => Promise<void>;

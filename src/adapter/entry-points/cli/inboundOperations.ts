@@ -7,7 +7,10 @@ import type { IssueRepository } from '../../../domain/usecases/adapter-interface
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
-import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
@@ -376,6 +379,7 @@ export const persistInboundRecords = async (input: {
   messages: InboundMessage[];
   outcomes: InboundMessageOutcome[];
   nowIso: string;
+  candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
 }): Promise<void> => {
   await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
     await new NodeFileInboundTriageLogRepository(
@@ -385,6 +389,7 @@ export const persistInboundRecords = async (input: {
         outcomes: input.outcomes,
         messages: input.messages,
         recordedAtIso: input.nowIso,
+        candidatesByMessageKey: input.candidatesByMessageKey,
       }),
     );
     await new NodeFileInboundWakeStateRepository(

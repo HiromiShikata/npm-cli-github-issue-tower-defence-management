@@ -1,5 +1,8 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
-import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
 import {
   inboundMessageSkipReason,
   isSkippedInboundMessage,
@@ -89,6 +92,7 @@ export class ServeInboundMessagesUseCase {
         outcomes: InboundMessageOutcome[];
         messages: InboundMessage[];
         nowIso: string;
+        candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
       }) => Promise<void>;
       pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
       triageAvailability?: () => boolean;
@@ -620,6 +624,13 @@ export class ServeInboundMessagesUseCase {
           outcomes: result.outcomes,
           messages: processable,
           nowIso: this.d.clock.nowIso(),
+          ...(result.candidatesByMessageKey === undefined
+            ? {}
+            : {
+                candidatesByMessageKey: Object.fromEntries(
+                  result.candidatesByMessageKey,
+                ),
+              }),
         };
         try {
           await this.persistIngestRecord(ingestRecord);
@@ -817,9 +828,20 @@ export class ServeInboundMessagesUseCase {
     outcomes: InboundMessageOutcome[];
     messages: InboundMessage[];
     nowIso: string;
+    candidatesByMessageKey?: Record<string, readonly CandidateTask[]>;
   }): Promise<void> {
+    const { candidatesByMessageKey, ...record } = input;
     return withInboundOperation('Ingest record persistence', null, () =>
-      this.d.recordIngestResult(input),
+      this.d.recordIngestResult({
+        ...record,
+        ...(candidatesByMessageKey === undefined
+          ? {}
+          : {
+              candidatesByMessageKey: new Map(
+                Object.entries(candidatesByMessageKey),
+              ),
+            }),
+      }),
     );
   }
   private async recheckConsumedCodeHolds(
