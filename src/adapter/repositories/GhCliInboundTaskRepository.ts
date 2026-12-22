@@ -73,18 +73,23 @@ const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
-type IssueBodyEdit = { createdAtIso: string; diff: string };
+type IssueBodyEdit = { createdAtIso: string; diff: string | null };
 type IssueBodyEditsPage = {
   totalCount: number;
   hasNextPage: boolean;
   endCursor: string | null;
+  rawNodeCount: number;
   nodes: IssueBodyEdit[];
 };
 
-const issueBodyEditOfNode = (node: unknown): IssueBodyEdit | null => {
+const issueBodyEditNodeOf = (node: unknown): IssueBodyEdit | null => {
   if (typeof node !== 'object' || node === null) return null;
   if (!('createdAt' in node) || typeof node.createdAt !== 'string') return null;
-  if (!('diff' in node) || typeof node.diff !== 'string') return null;
+  if (
+    !('diff' in node) ||
+    (typeof node.diff !== 'string' && node.diff !== null)
+  )
+    return null;
   return { createdAtIso: node.createdAt, diff: node.diff };
 };
 
@@ -117,15 +122,28 @@ const issueBodyEditsPageOfResponse = (
   )
     return null;
   const edits = issue.userContentEdits;
+  if (edits === null)
+    return {
+      totalCount: 0,
+      hasNextPage: false,
+      endCursor: null,
+      rawNodeCount: 0,
+      nodes: [],
+    };
   if (
     typeof edits !== 'object' ||
-    edits === null ||
     !('totalCount' in edits) ||
     typeof edits.totalCount !== 'number'
   )
     return null;
   if (edits.totalCount === 0)
-    return { totalCount: 0, hasNextPage: false, endCursor: null, nodes: [] };
+    return {
+      totalCount: 0,
+      hasNextPage: false,
+      endCursor: null,
+      rawNodeCount: 0,
+      nodes: [],
+    };
   if (
     !('pageInfo' in edits) ||
     typeof edits.pageInfo !== 'object' ||
@@ -141,7 +159,7 @@ const issueBodyEditsPageOfResponse = (
     return null;
   const nodes: IssueBodyEdit[] = [];
   for (const node of edits.nodes) {
-    const edit = issueBodyEditOfNode(node);
+    const edit = issueBodyEditNodeOf(node);
     if (edit === null) return null;
     nodes.push(edit);
   }
@@ -149,6 +167,7 @@ const issueBodyEditsPageOfResponse = (
     totalCount: edits.totalCount,
     hasNextPage: edits.pageInfo.hasNextPage,
     endCursor: edits.pageInfo.endCursor,
+    rawNodeCount: edits.nodes.length,
     nodes,
   };
 };
@@ -305,7 +324,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
-    const creationTimeBodiesByUrl = new Map<string, string>();
+    const mentionDecidingBodiesByUrl = new Map<string, string[]>();
+    const creationBodyUnknownUrls = new Set<string>();
+    const unmatchedSentMessageWarnings = new Set<string>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -326,18 +347,32 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         itemsByUrl.set(item.htmlUrl, item);
         const body = item.body;
         if (body !== null) {
-          const creationTimeBody = await this.creationTimeBodyOf(
+          const mentionDecidingBodies = await this.mentionDecidingBodiesOf(
             item.htmlUrl,
             body,
-            creationTimeBodiesByUrl,
+            mentionDecidingBodiesByUrl,
+            creationBodyUnknownUrls,
           );
-          for (const { sentMessageId } of batch)
-            if (mentionsSentMessageId(creationTimeBody, sentMessageId))
+          for (const { sentMessageId } of batch) {
+            const isMentioned = mentionDecidingBodies.some((bodyText) =>
+              mentionsSentMessageId(bodyText, sentMessageId),
+            );
+            if (isMentioned)
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
                 mentionedAtIso: item.createdAtIso,
               });
+            else if (creationBodyUnknownUrls.has(item.htmlUrl)) {
+              const warningKey = `${item.htmlUrl}\u0000${sentMessageId}`;
+              if (!unmatchedSentMessageWarnings.has(warningKey)) {
+                console.warn(
+                  `GhCliInboundTaskRepository: sent-message ID ${sentMessageId} is not mentioned in any known body revision or the current body of ${item.htmlUrl}, and the oldest body edit has no recorded diff, so whether the creation-time body mentioned it is unknown`,
+                );
+                unmatchedSentMessageWarnings.add(warningKey);
+              }
+            }
+          }
         }
         let comments = commentsByUrl.get(item.htmlUrl);
         if (comments === undefined) {
@@ -370,17 +405,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       });
   }
 
-  private async creationTimeBodyOf(
+  private async mentionDecidingBodiesOf(
     htmlUrl: string,
     currentBody: string,
-    cache: Map<string, string>,
-  ): Promise<string> {
+    cache: Map<string, string[]>,
+    creationBodyUnknownUrls: Set<string>,
+  ): Promise<string[]> {
     const cached = cache.get(htmlUrl);
     if (cached !== undefined) return cached;
     const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
     const [owner, repo] = repository.split('/');
     let oldest: IssueBodyEdit | null = null;
-    let firstPageTotalCount: number | null = null;
+    const edits: IssueBodyEdit[] = [];
+    let rawNodeCount = 0;
+    let firstPageTotalCount = 0;
     let cursor: string | null = null;
     for (let page = 1; ; page += 1) {
       if (page > ISSUE_BODY_EDITS_MAX_PAGES)
@@ -408,20 +446,40 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw new Error(
           'gh issue body edit lookup returned no userContentEdits page',
         );
-      firstPageTotalCount ??= editsPage.totalCount;
+      if (page === 1) firstPageTotalCount = editsPage.totalCount;
+      rawNodeCount += editsPage.rawNodeCount;
+      edits.push(...editsPage.nodes);
       for (const edit of editsPage.nodes)
         if (oldest === null || edit.createdAtIso < oldest.createdAtIso)
           oldest = edit;
       if (!editsPage.hasNextPage || editsPage.endCursor === null) break;
       cursor = editsPage.endCursor;
     }
-    if (oldest === null && firstPageTotalCount !== 0)
+    if (firstPageTotalCount !== 0 && rawNodeCount === 0)
       throw new Error(
         `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
       );
-    const creationTimeBody = oldest === null ? currentBody : oldest.diff;
-    cache.set(htmlUrl, creationTimeBody);
-    return creationTimeBody;
+    const mentionDecidingBodies =
+      firstPageTotalCount === 0
+        ? [currentBody]
+        : oldest?.diff === null
+          ? [
+              ...edits.flatMap((edit) =>
+                edit.diff === null ? [] : [edit.diff],
+              ),
+              currentBody,
+            ]
+          : oldest === null
+            ? [currentBody]
+            : [oldest.diff];
+    if (firstPageTotalCount !== 0 && oldest?.diff === null)
+      creationBodyUnknownUrls.add(htmlUrl);
+    if (firstPageTotalCount !== 0 && oldest?.diff === null)
+      console.warn(
+        `GhCliInboundTaskRepository: the oldest body edit of ${htmlUrl} has no recorded diff (${edits.filter((edit) => edit.diff === null).length} of ${edits.length} edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+      );
+    cache.set(htmlUrl, mentionDecidingBodies);
+    return mentionDecidingBodies;
   }
 
   private async issueCommentsOf(htmlUrl: string): Promise<SearchComment[]> {

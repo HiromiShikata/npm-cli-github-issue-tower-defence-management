@@ -1384,7 +1384,7 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
-  type EditNode = { createdAt: string; diff: string };
+  type EditNode = { createdAt: string; diff: string | null };
   type EditPage = {
     nodes: EditNode[];
     hasNextPage: boolean;
@@ -1558,6 +1558,143 @@ describe('GhCliInboundTaskRepository', () => {
       ],
       expectedIssueUrls: [],
     },
+    {
+      name: 'oldest diff is null: a later known revision mentions the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'oldest diff is null: the current body mentions the id',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'oldest diff is null: no known revision or current body mentions the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'oldest known diff lacks the id despite later revision and current body mentions',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'paging: the oldest diff on the second page is null and the first page mentions the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        {
+          nodes: [
+            {
+              createdAt: '2026-12-20T00:20:00Z',
+              diff: idInBody,
+            },
+          ],
+          hasNextPage: true,
+          endCursor: 'cursor-after-newest',
+        },
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'null diff nodes are ignored when the oldest recorded diff has the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'all null diff nodes use the current body',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: null,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
   ];
 
   it.each(snapshotCases)(
@@ -1590,6 +1727,335 @@ describe('GhCliInboundTaskRepository', () => {
       expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
     },
   );
+
+  const issueUrl = 'https://github.com/example/tasks/issues/110';
+  const warningCases: {
+    name: string;
+    currentBody: string;
+    pages: EditPage[];
+    expectedIssueUrls: string[];
+    expectedWarning: string | null;
+  }[] = [
+    {
+      name: 'single page oldest null diff counts every fetched null diff',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: null,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [issueUrl],
+      expectedWarning: `GhCliInboundTaskRepository: the oldest body edit of ${issueUrl} has no recorded diff (2 of 3 edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+    },
+    {
+      name: 'second page oldest null diff counts null diffs across all pages',
+      currentBody: idAbsentFromBody,
+      pages: [
+        {
+          nodes: [
+            {
+              createdAt: '2026-12-20T00:20:00Z',
+              diff: idInBody,
+            },
+            {
+              createdAt: '2026-12-20T00:10:00Z',
+              diff: null,
+            },
+          ],
+          hasNextPage: true,
+          endCursor: 'cursor-after-newest',
+        },
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-19T23:50:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [issueUrl],
+      expectedWarning: `GhCliInboundTaskRepository: the oldest body edit of ${issueUrl} has no recorded diff (2 of 4 edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+    },
+    {
+      name: 'oldest text diff does not warn',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [issueUrl],
+      expectedWarning: null,
+    },
+    {
+      name: 'no edits does not warn',
+      currentBody: idInBody,
+      pages: [finalEditPage([])],
+      expectedIssueUrls: [issueUrl],
+      expectedWarning: null,
+    },
+  ];
+
+  it.each(warningCases)(
+    'warns only when the oldest edit diff is null: $name',
+    async ({ currentBody, pages, expectedIssueUrls, expectedWarning }) => {
+      const consoleWarnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => {});
+      try {
+        let graphqlCallCount = 0;
+        const runCommand = jest.fn(async (_program: string, args: string[]) => {
+          if (args.includes('search/issues'))
+            return bodyRecorderSearchResponse(currentBody);
+          if (args[0] === 'api' && args.includes('graphql')) {
+            const page = pages[Math.min(graphqlCallCount, pages.length - 1)];
+            graphqlCallCount += 1;
+            const totalCount = pages.reduce(
+              (sum, editPage) => sum + editPage.nodes.length,
+              0,
+            );
+            return editsGraphqlResponse(totalCount, page);
+          }
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        });
+        const tasks = await new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ]);
+
+        expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
+        if (expectedWarning === null)
+          expect(consoleWarnSpy).not.toHaveBeenCalled();
+        else {
+          expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+          expect(consoleWarnSpy).toHaveBeenCalledWith(expectedWarning);
+        }
+      } finally {
+        consoleWarnSpy.mockRestore();
+      }
+    },
+  );
+
+  const unmatchedIdWarningCases: {
+    name: string;
+    currentBody: string;
+    pages: EditPage[];
+    expectedIssueUrls: string[];
+    expectedWarnings: string[];
+  }[] = [
+    {
+      name: 'oldest null diff and no later mention warns with the sent-message ID',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+      expectedWarnings: [
+        `GhCliInboundTaskRepository: the oldest body edit of ${issueUrl} has no recorded diff (1 of 2 edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+        `GhCliInboundTaskRepository: sent-message ID ${snapshotSentId} is not mentioned in any known body revision or the current body of ${issueUrl}, and the oldest body edit has no recorded diff, so whether the creation-time body mentioned it is unknown`,
+      ],
+    },
+    {
+      name: 'oldest null diff and a later mention does not warn with the sent-message ID',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [issueUrl],
+      expectedWarnings: [
+        `GhCliInboundTaskRepository: the oldest body edit of ${issueUrl} has no recorded diff (1 of 2 edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+      ],
+    },
+    {
+      name: 'oldest text diff lacking the ID does not warn with the sent-message ID',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+      expectedWarnings: [],
+    },
+    {
+      name: 'no edits and no ID in the current body does not warn with the sent-message ID',
+      currentBody: idAbsentFromBody,
+      pages: [finalEditPage([])],
+      expectedIssueUrls: [],
+      expectedWarnings: [],
+    },
+  ];
+
+  it.each(unmatchedIdWarningCases)(
+    'warns when the sent-message ID is unmatched with an unknown creation-time body: $name',
+    async ({ currentBody, pages, expectedIssueUrls, expectedWarnings }) => {
+      const consoleWarnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => {});
+      try {
+        let graphqlCallCount = 0;
+        const runCommand = jest.fn(async (_program: string, args: string[]) => {
+          if (args.includes('search/issues'))
+            return bodyRecorderSearchResponse(currentBody);
+          if (args[0] === 'api' && args.includes('graphql')) {
+            const page = pages[Math.min(graphqlCallCount, pages.length - 1)];
+            graphqlCallCount += 1;
+            const totalCount = pages.reduce(
+              (sum, editPage) => sum + editPage.nodes.length,
+              0,
+            );
+            return editsGraphqlResponse(totalCount, page);
+          }
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        });
+        const tasks = await new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ]);
+
+        expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
+        expect(consoleWarnSpy.mock.calls).toEqual(
+          expectedWarnings.map((warning) => [warning]),
+        );
+      } finally {
+        consoleWarnSpy.mockRestore();
+      }
+    },
+  );
+
+  it('uses the current body when userContentEdits is null', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idInBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return {
+          stdout: JSON.stringify({
+            data: { repository: { issue: { userContentEdits: null } } },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/110',
+        title: 'Body recorder',
+        body: idInBody,
+      },
+    ]);
+  });
+
+  it('rejects when a non-zero edit totalCount returns no edit nodes', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idInBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return editsGraphqlResponse(1, finalEditPage([]));
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow('returned no edit nodes for a non-zero totalCount');
+  });
+
+  it('rejects when the body edit GraphQL response has a null issue', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return bodyRecorderSearchResponse(idInBody);
+      if (args[0] === 'api' && args.includes('graphql'))
+        return {
+          stdout: JSON.stringify({
+            data: { repository: { issue: null } },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        {
+          sentMessageId: snapshotSentId,
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ]),
+    ).rejects.toThrow(
+      'gh issue body edit lookup returned no userContentEdits page',
+    );
+  });
 
   it('rejects when the body edit history runs beyond ten pages of 100', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
