@@ -19,6 +19,13 @@ const GOOGLE_CALENDAR_BOOKING_NOTICE_SUBJECT_PREFIXES = [
   '予約をキャンセルしました: ',
 ] as const;
 const THREAD_REPLY_HEADER_NAMES = ['in-reply-to', 'references'];
+const GOOGLE_CHAT_NOTIFICATION_SENDER = 'chat-noreply@google.com';
+
+const chatSpaceNameOfHtml = (html: string): string | undefined => {
+  const match =
+    /https:\/\/chat\.google\.com\/(?:dm|room)\/([A-Za-z0-9_-]+)/i.exec(html);
+  return match === null ? undefined : `spaces/${match[1]}`;
+};
 
 export const gmailMessageToInboundMessageWithThreadHeaders = (
   m: GmailMessageResource,
@@ -59,6 +66,16 @@ export const gmailMessageToInboundMessage = (
         .trim();
     return '';
   };
+  const htmlOf = (p: GmailMessageResource['payload'] | undefined): string => {
+    if (!p) return '';
+    if (p.mimeType === 'text/html' && p.body?.data)
+      return dec(p.body.data).slice(0, INBOUND_GMAIL_BODY_MAX_CHARACTERS);
+    for (const q of p.parts ?? []) {
+      const html = htmlOf(q);
+      if (html) return html;
+    }
+    return '';
+  };
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
   const senderAddress = from.trim();
@@ -84,6 +101,10 @@ export const gmailMessageToInboundMessage = (
     displayNameMatch?.[1]?.replace(/\\(.)/g, '$1') ??
     displayNameMatch?.[2]?.trim() ??
     '';
+  const chatSpaceName =
+    senderAddress.toLowerCase() === GOOGLE_CHAT_NOTIFICATION_SENDER
+      ? chatSpaceNameOfHtml(htmlOf(m.payload))
+      : undefined;
   return {
     messageId: m.id,
     channel: 'gmail',
@@ -95,5 +116,6 @@ export const gmailMessageToInboundMessage = (
     body: walk(m.payload),
     labelIds: labels,
     isSentByMailbox,
+    ...(chatSpaceName === undefined ? {} : { chatSpaceName }),
   };
 };

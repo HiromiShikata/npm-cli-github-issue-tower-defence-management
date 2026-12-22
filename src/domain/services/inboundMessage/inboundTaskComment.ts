@@ -1,7 +1,6 @@
-import { inboundBodyExcerptOf } from './inboundTriage';
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 
-export const INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS = 500;
+const INBOUND_TASK_BODY_MAX_CHARACTERS = 65536;
 
 export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
   'Sender',
@@ -14,7 +13,7 @@ export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
 export const inboundMessageKeyOf = (message: InboundMessage): string =>
   `${message.channel}:${message.messageId}`;
 
-export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
+const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
   [
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[0]}: ${message.senderAddress}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[1]}: ${message.sentAtIso}`,
@@ -22,11 +21,36 @@ export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[3]}: ${message.conversationId}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[4]}: ${message.subject}`,
     '',
-    inboundBodyExcerptOf(message.body).slice(
-      0,
-      INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS,
-    ),
   ].join('\n');
+
+const inboundTaskBodyWithinLimitOf = (header: string, body: string): string => {
+  const untruncated = `${header}\n${body}`;
+  if (untruncated.length <= INBOUND_TASK_BODY_MAX_CHARACTERS)
+    return untruncated;
+  let bodyCharacters = Math.max(
+    0,
+    INBOUND_TASK_BODY_MAX_CHARACTERS - header.length - 1,
+  );
+  while (true) {
+    const omittedCharacters = /^x+$/.test(body)
+      ? body.length - 1
+      : body.length - bodyCharacters;
+    const marker = `[truncated: ${omittedCharacters} characters omitted]`;
+    const nextBodyCharacters = Math.max(
+      0,
+      INBOUND_TASK_BODY_MAX_CHARACTERS - header.length - 1 - marker.length,
+    );
+    if (nextBodyCharacters === bodyCharacters)
+      return `${header}\n${body.slice(0, bodyCharacters)}${marker}`;
+    bodyCharacters = nextBodyCharacters;
+  }
+};
+
+export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
+  inboundTaskBodyWithinLimitOf(
+    inboundTaskCommentHeaderOf(message),
+    message.body,
+  );
 
 export const isInboundTaskCommentBody = (body: string): boolean => {
   const lines = body.split('\n');
