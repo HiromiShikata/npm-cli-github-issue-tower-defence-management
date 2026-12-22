@@ -1,9 +1,12 @@
 import 'fake-indexeddb/auto';
-import { IDBFactory } from 'fake-indexeddb';
 import { renderHook, waitFor } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
 import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredLists } from '../lib/consoleListSync';
-import { forgetInFlightConsoleListRequests, useConsoleTabData } from './useConsoleTabData';
+import {
+  forgetInFlightConsoleListRequests,
+  useConsoleTabData,
+} from './useConsoleTabData';
 
 const storedLists = (revision: number): ConsoleStoredLists => ({
   pjcode: 'acme',
@@ -13,7 +16,9 @@ const storedLists = (revision: number): ConsoleStoredLists => ({
       document: { statusOptions: [] },
       hasItems: true,
       order: ['item-1'],
-      rows: { 'item-1': { projectItemId: 'item-1', itemId: 'item-1', title: 'Same' } },
+      rows: {
+        'item-1': { projectItemId: 'item-1', itemId: 'item-1', title: 'Same' },
+      },
     },
   },
 });

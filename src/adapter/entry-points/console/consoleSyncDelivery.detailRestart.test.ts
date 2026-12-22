@@ -85,7 +85,8 @@ describe('console detail sync delivery across restart', () => {
           .readdirSync(stateDirectory)
           .some((entry) => entry.endsWith('.tmp'));
         const statePath = path.join(stateDirectory, 'state.json');
-        if (fs.existsSync(statePath)) JSON.parse(fs.readFileSync(statePath, 'utf8'));
+        if (fs.existsSync(statePath))
+          JSON.parse(fs.readFileSync(statePath, 'utf8'));
       } catch {
         stateIsReadable = false;
       }

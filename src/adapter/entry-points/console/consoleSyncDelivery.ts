@@ -708,7 +708,9 @@ const parsePersistedDetailJson = (json: string, detailId: string): object => {
     return parsed;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Malformed persisted detail ${detailId}: ${reason}`);
+    throw new Error(`Malformed persisted detail ${detailId}: ${reason}`, {
+      cause: error,
+    });
   }
 };
 

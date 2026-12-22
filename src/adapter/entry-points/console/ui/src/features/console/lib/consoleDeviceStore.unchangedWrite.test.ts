@@ -1,5 +1,8 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { readStoredConsoleLists, writeStoredConsoleLists } from './consoleDeviceStore';
+import {
+  readStoredConsoleLists,
+  writeStoredConsoleLists,
+} from './consoleDeviceStore';
 import type { ConsoleStoredLists } from './consoleListSync';
 
 const storedLists = (revision: number): ConsoleStoredLists => ({
