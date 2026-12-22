@@ -54,17 +54,18 @@ const responseFor = (): TestServerResponse => mock<TestServerResponse>();
 const optionsFor = (
   dashboardOnlyAccessToken: string | null | undefined,
   dashboardDir: string | null = null,
-) => ({
-  accessToken: currentToken,
-  dashboardOnlyAccessToken,
-  uiDistDir: os.tmpdir(),
-  consoleDataOutputDir: null,
-  inTmuxDataDir: null,
-  dashboardDir,
-  dashboardDataDir: null,
-  dashboardProjectNames: [],
-  previousAccessToken,
-});
+) =>
+  ({
+    accessToken: currentToken,
+    dashboardOnlyAccessToken,
+    uiDistDir: os.tmpdir(),
+    consoleDataOutputDir: null,
+    inTmuxDataDir: null,
+    dashboardDir,
+    dashboardDataDir: null,
+    dashboardProjectNames: [],
+    previousAccessToken,
+  }) as Parameters<typeof handleWebRequest>[0];
 
 const tokenRequestFor = (
   source: 'query' | 'header' | 'cookie',
@@ -84,7 +85,7 @@ const tokenRequestFor = (
 
 describe('authorizeConsoleRequest dashboard-only token', () => {
   const inputFor = (
-    overrides: Partial<Parameters<typeof authorizeConsoleRequest>[0]> = {},
+    overrides: Record<string, unknown> = {},
   ) => ({
     accessToken: currentToken,
     dashboardOnlyAccessToken: dashboardOnlyToken,
@@ -95,7 +96,7 @@ describe('authorizeConsoleRequest dashboard-only token', () => {
     headerToken: undefined,
     cookieToken: null,
     ...overrides,
-  });
+  }) as Parameters<typeof authorizeConsoleRequest>[0];
 
   it.each([
     { source: 'query' as const, queryToken: dashboardOnlyToken },
@@ -191,7 +192,7 @@ describe('dashboard-only token web server behavior', () => {
 
       expect(response.writeHead).toHaveBeenCalledWith(
         200,
-        expect.objectContaining({ 'Content-Type': 'text/html' }),
+        expect.objectContaining({ 'Content-Type': 'text/html; charset=utf-8' }),
       );
       expect(response.write).toHaveBeenCalledWith('dashboard fragment');
       expect(response.setHeader).not.toHaveBeenCalledWith(
@@ -241,13 +242,11 @@ describe('dashboard-only token web server behavior', () => {
   });
 
   it.each([
-    '/',
     '/api/review',
     '/data/situation.json',
     '/in-tmux-by-human/call-to-user/NA/session.yaml',
     '/in-tmux-by-human/attachment.json',
     '/api/not-found',
-    '/tdpm.txt/extra',
   ])(
     'rejects the dashboard-only token on %s like an unknown token',
     async (pathname) => {
@@ -287,6 +286,29 @@ describe('dashboard-only token web server behavior', () => {
         expect.anything(),
       );
       expect(dashboardResponse.setHeader).not.toHaveBeenCalledWith(
+        'X-Tdpm-Console-Current-Access-Token',
+        expect.anything(),
+      );
+    },
+  );
+
+  it.each(['/', '/tdpm.txt/extra'])(
+    'rejects the dashboard-only token on %s without applying unknown-token behavior',
+    async (pathname) => {
+      const response = responseFor();
+      await handleWebRequest(
+        optionsFor(dashboardOnlyToken, dashboardDir),
+        requestFor(`${pathname}?k=${dashboardOnlyToken}`),
+        response,
+        true,
+      );
+
+      expect(response.writeHead).toHaveBeenCalledWith(401, expect.anything());
+      expect(response.setHeader).not.toHaveBeenCalledWith(
+        'Set-Cookie',
+        expect.anything(),
+      );
+      expect(response.setHeader).not.toHaveBeenCalledWith(
         'X-Tdpm-Console-Current-Access-Token',
         expect.anything(),
       );
