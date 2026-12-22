@@ -3891,14 +3891,16 @@ describe('ServeInboundMessagesUseCase', () => {
           (error: Error) => error.message,
         ),
       );
-    expect(passResults.at(-1)).toBe('resolved');
-    expect(
-      passResults
-        .filter((result) => result !== 'resolved')
-        .every((result) => result.includes('creation failed')),
-    ).toBe(true);
+    expect(passResults).toEqual([
+      'triage failed for message gmail:m1: creation failed',
+      'triage failed for message gmail:m1: creation failed',
+      'triage failed for message gmail:m1: creation failed',
+      'resolved',
+      'resolved',
+      'resolved',
+    ]);
 
-    expect(createTask.mock.calls.length).toBeGreaterThanOrEqual(6);
+    expect(createTask).toHaveBeenCalledTimes(10);
     expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
   });
 

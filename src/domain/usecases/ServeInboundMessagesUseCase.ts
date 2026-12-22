@@ -362,6 +362,7 @@ export class ServeInboundMessagesUseCase {
     let listed = false;
     let gmailBaseline: string | null = null;
     let gmailHistoryCursorObtainedAtIso: string | null = null;
+    const pendingFetchFailures: { messageId: string; reason: string }[] = [];
     if (source === 'gmail') {
       const consumedCodeHolds = s.consumedCodeHolds ?? [];
       const pendingRetries = s.gmailPendingRetries ?? [];
@@ -382,11 +383,21 @@ export class ServeInboundMessagesUseCase {
       units = [...cycle.units, ...rechecked.units];
       const pendingMessages: InboundMessage[] = [];
       for (const retry of pendingRetries) {
-        const raw = await withInboundOperation(
-          'Gmail message get',
-          retry.messageId,
-          () => this.d.gmailApi.getMessage(retry.messageId),
-        );
+        let raw: GmailMessageResource | null;
+        try {
+          raw = await withInboundOperation(
+            'Gmail message get',
+            retry.messageId,
+            () => this.d.gmailApi.getMessage(retry.messageId),
+          );
+        } catch (error: unknown) {
+          const reason = error instanceof Error ? error.message : String(error);
+          this.d.logWriter.write(
+            `Gmail message get failed for pending message ${retry.messageId}: ${redactInboundReason(reason)}`,
+          );
+          pendingFetchFailures.push({ messageId: retry.messageId, reason });
+          continue;
+        }
         if (raw === null) {
           this.d.logWriter.write(
             `skipped Gmail message ${retry.messageId}: no longer in the mailbox`,
@@ -785,6 +796,11 @@ export class ServeInboundMessagesUseCase {
     if (firstTriageFailure !== null && !this.d.dryRun)
       throw new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
+      );
+    const [firstPendingFetchFailure] = pendingFetchFailures;
+    if (firstPendingFetchFailure !== undefined && !this.d.dryRun)
+      throw new Error(
+        `Gmail message get failed for pending message ${pendingFetchFailures.map((failure) => failure.messageId).join(', ')}: ${redactInboundReason(firstPendingFetchFailure.reason)}`,
       );
   }
   private isOwnerAnswer(message: InboundMessage): boolean {

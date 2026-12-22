@@ -378,4 +378,39 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
       expect(test.state.gmailPendingRetries ?? []).toEqual([]);
     },
   );
+  it('keeps a pending message whose fetch fails, processes new mail, and reports the fetch failure', async () => {
+    const test = setup({
+      gmailApi: {
+        ...setup().gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m2'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest.fn().mockImplementation(async (id: string) => {
+          if (id === 'm1') throw new Error('network down');
+          return gmailResource(id);
+        }),
+      },
+    });
+    test.state.gmailPendingRetries = [
+      { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ];
+    await expect(
+      new ServeInboundMessagesUseCase(test.deps).handleGmailDeliveries([
+        delivery(),
+      ]),
+    ).rejects.toThrow('pending message m1');
+    expect(test.processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [expect.objectContaining({ messageId: 'm2' })],
+      }),
+    );
+    expect(test.state.gmailHistoryId).toBe('h1');
+    expect(test.state.gmailPendingRetries).toEqual([
+      { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ]);
+    expect(test.logs.join('\n')).toContain('network down');
+  });
 });
