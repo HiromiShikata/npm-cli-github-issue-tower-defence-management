@@ -108,4 +108,33 @@ describe('ConsoleCommentComposer stale initial draft', () => {
 
     expect(textarea).toHaveValue('replacement');
   });
+
+  it('reports an empty draft to the parent when the draft is cleared by a new clear revision', () => {
+    const onSubmit = jest.fn(submitComment);
+    const onDraftChange = jest.fn();
+    const { getByPlaceholderText, rerender } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        initialDraft="original"
+        onSubmit={onSubmit}
+        onDraftChange={onDraftChange}
+        clearDraftRevision={1}
+      />,
+    );
+    const textarea = getByPlaceholderText('Leave a comment…');
+
+    fireEvent.change(textarea, { target: { value: 'more' } });
+    rerender(
+      <ConsoleCommentComposer
+        initiallyOpen
+        initialDraft="original"
+        onSubmit={onSubmit}
+        onDraftChange={onDraftChange}
+        clearDraftRevision={2}
+      />,
+    );
+
+    expect(textarea).toHaveValue('');
+    expect(onDraftChange).toHaveBeenLastCalledWith('');
+  });
 });
