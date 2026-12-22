@@ -1,6 +1,22 @@
 import type { InboundIssueRepository } from '../../domain/usecases/adapter-interfaces/InboundIssueRepository';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 
+type GhCliIssueViewOutput = {
+  title: string;
+  state: string;
+};
+
+const isGhCliIssueViewOutput = (
+  value: unknown,
+): value is GhCliIssueViewOutput =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  'title' in value &&
+  typeof value.title === 'string' &&
+  'state' in value &&
+  typeof value.state === 'string';
+
 export class GhCliInboundIssueRepository implements InboundIssueRepository {
   private readonly titles = new Map<string, Promise<string | null>>();
   constructor(private readonly commandRunner: LocalCommandRunner) {}
@@ -27,16 +43,8 @@ export class GhCliInboundIssueRepository implements InboundIssueRepository {
     } catch {
       throw new Error('gh issue view output must be JSON');
     }
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      Array.isArray(parsed) ||
-      typeof (parsed as Record<string, unknown>).title !== 'string' ||
-      typeof (parsed as Record<string, unknown>).state !== 'string'
-    )
+    if (!isGhCliIssueViewOutput(parsed))
       throw new Error('gh issue view output is invalid');
-    return (parsed as { title: string; state: string }).state === 'OPEN'
-      ? (parsed as { title: string }).title
-      : null;
+    return parsed.state === 'OPEN' ? parsed.title : null;
   }
 }
