@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarProps,
@@ -56,5 +56,78 @@ describe('ConsoleOfflineSubmitBar held action state pinning', () => {
     });
 
     expect(resolveConsoleOfflineSubmitBarState(props)).toBe('flushing');
+  });
+});
+
+describe('ConsoleOfflineSubmitBar held actions while online', () => {
+  it.each([
+    { queuedCount: 1, expected: 'held' },
+    { queuedCount: 2, expected: 'held' },
+    { queuedCount: 3, expected: 'held' },
+  ])(
+    'resolves online with $queuedCount queued actions to $expected',
+    ({ queuedCount, expected }) => {
+      const queued = Array.from({ length: queuedCount }, (_, index) => ({
+        id: `queued-${index + 1}`,
+        label: `Queued action ${index + 1}`,
+        reason: null,
+      }));
+
+      expect(
+        resolveConsoleOfflineSubmitBarState({
+          isOnline: true,
+          queued,
+          failed: [],
+          flush: null,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it('shows and expands the online held queue with discard actions', () => {
+    const onDiscard = jest.fn();
+    const { container } = render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({ queued: queuedItems, onDiscard })}
+      />,
+    );
+
+    expect(container.querySelector('[data-state="held"]')).not.toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Held · 2 queued ▸' }),
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Offline/);
+    expect(container.textContent).not.toMatch(/data /);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Held · 2 queued ▸' }));
+    expect(
+      screen.getByRole('button', { name: 'Held · 2 queued ▾' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((row) => row.textContent)).toEqual(
+      ['Queued action one✕', 'Queued action two✕'],
+    );
+    expect(
+      screen.getByRole('button', { name: 'Discard Queued action one' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Discard Queued action two' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Discard Queued action two' }),
+    );
+    expect(onDiscard).toHaveBeenCalledWith('queued-2');
+  });
+
+  it('shows the held count for one online queued action', () => {
+    render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({ queued: [queuedItems[0]] })}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Held · 1 queued ▸' }),
+    ).toBeInTheDocument();
   });
 });
