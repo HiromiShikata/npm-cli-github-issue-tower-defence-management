@@ -37,6 +37,7 @@ import {
   platformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
+import { isCandidateForInboundOccurrenceDate } from '../services/inboundMessage/inboundOccurrenceDate';
 import {
   inboundDigestIssueBody,
   inboundDigestIssueTitleOf,
@@ -437,17 +438,14 @@ export class ProcessInboundMessagesUseCase {
               terms.conversationId,
             ),
           );
-    const sentRecordTasks = eligibleCandidatesOf(
-      trackerKey,
-      await this.sentRecordTasksOf(message, project),
+    const occurrenceDateCandidatesOf = (
+      tasks: CandidateTask[],
+    ): CandidateTask[] =>
+      tasks.filter((task) => isCandidateForInboundOccurrenceDate(message, task));
+    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
+    const sentRecordTasks = occurrenceDateCandidatesOf(
+      eligibleCandidatesOf(trackerKey, await this.sentRecordTasksOf(message, project)),
     );
-    const match = findSingleThreadMatchedTask(message, threadMatched);
-    if (match.kind === 'singleThreadMatch')
-      return {
-        item: { message, candidates: [match.task] },
-        singleThreadMatchUrl: match.task.issueUrl,
-        sentRecordTasks,
-      };
     const trackerKeyMatches =
       trackerKey === null
         ? []
@@ -465,6 +463,20 @@ export class ProcessInboundMessagesUseCase {
           { includeComments: true },
         ),
       );
+    const identifierMatchedTasks = mergeCandidateTasks(
+      ...identifierMatches.map((tasks) =>
+        occurrenceDateCandidatesOf(eligibleCandidatesOf(trackerKey, tasks)),
+      ),
+    );
+    const identifierMatch =
+      identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
+    const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
+    if (match.kind === 'singleThreadMatch' && identifierMatch === null)
+      return {
+        item: { message, candidates: [match.task] },
+        singleThreadMatchUrl: match.task.issueUrl,
+        sentRecordTasks,
+      };
     const senderAddressMatches =
       terms.senderAddress === null
         ? []
@@ -496,26 +508,37 @@ export class ProcessInboundMessagesUseCase {
           matchingTasks.push(task);
       return matchingTasks;
     };
-    const candidates = mergeCandidateTasks(threadMatched, sentRecordTasks);
+    const candidates = mergeCandidateTasks(
+      filteredThreadMatched,
+      sentRecordTasks,
+    );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const identifierSearchGroups: CandidateTask[][] = [];
     for (const identifierGroup of identifierMatches)
       identifierSearchGroups.push(
         eligibleCandidatesOf(
           trackerKey,
-          await conversationScopedCandidatesOf(identifierGroup),
+          await conversationScopedCandidatesOf(
+            occurrenceDateCandidatesOf(identifierGroup),
+          ),
         ),
       );
     const searchGroups: readonly (readonly CandidateTask[])[] = [
-      eligibleCandidatesOf(trackerKey, trackerKeyMatches),
+      occurrenceDateCandidatesOf(
+        eligibleCandidatesOf(trackerKey, trackerKeyMatches),
+      ),
       ...identifierSearchGroups,
       eligibleCandidatesOf(
         trackerKey,
-        await conversationScopedCandidatesOf(senderAddressMatches),
+        await conversationScopedCandidatesOf(
+          occurrenceDateCandidatesOf(senderAddressMatches),
+        ),
       ),
       eligibleCandidatesOf(
         trackerKey,
-        await conversationScopedCandidatesOf(extraTermMatches),
+        await conversationScopedCandidatesOf(
+          occurrenceDateCandidatesOf(extraTermMatches),
+        ),
       ),
     ];
     const groupIndexes = searchGroups.map(() => 0);
@@ -543,7 +566,9 @@ export class ProcessInboundMessagesUseCase {
         message,
         candidates,
       },
-      singleThreadMatchUrl: null,
+      singleThreadMatchUrl:
+        identifierMatch?.issueUrl ??
+        (match.kind === 'singleThreadMatch' ? match.task.issueUrl : null),
       sentRecordTasks,
     };
   }
