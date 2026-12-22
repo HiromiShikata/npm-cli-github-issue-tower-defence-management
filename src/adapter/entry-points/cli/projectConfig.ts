@@ -33,6 +33,7 @@ export type ConfigFile = {
   consoleDataOutputDir?: string;
   workerHostsPath?: string;
   consoleAccessToken?: string;
+  dashboardOnlyConsoleAccessToken?: string;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   previousConsoleAccessToken?: string;
   previousConsoleAccessTokenExpiresAt?: string;
@@ -310,6 +311,10 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       consoleDataOutputDir: getStringValue(parsed, 'consoleDataOutputDir'),
       workerHostsPath: getStringValue(parsed, 'workerHostsPath'),
       consoleAccessToken: getStringValue(parsed, 'consoleAccessToken'),
+      dashboardOnlyConsoleAccessToken: getStringValue(
+        parsed,
+        'dashboardOnlyConsoleAccessToken',
+      ),
       consoleTimeTrackingSelection:
         getConsoleTimeTrackingSelectionValue(parsed),
       previousConsoleAccessToken: getStringValue(
