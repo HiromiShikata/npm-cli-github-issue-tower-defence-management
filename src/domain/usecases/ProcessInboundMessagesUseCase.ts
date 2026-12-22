@@ -428,23 +428,12 @@ export class ProcessInboundMessagesUseCase {
   }> {
     const terms = candidateSearchTermsOf(message);
     const trackerKey = trackerKeyOf(message);
-    const threadMatched =
-      terms.conversationId === null
-        ? []
-        : eligibleCandidatesOf(
-            trackerKey,
-            await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
-              project.taskRepository,
-              terms.conversationId,
-            ),
-          );
     const occurrenceDateCandidatesOf = (
       tasks: CandidateTask[],
     ): CandidateTask[] =>
       tasks.filter((task) =>
         isCandidateForInboundOccurrenceDate(message, task),
       );
-    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
     const sentRecordTasks = occurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
@@ -485,6 +474,19 @@ export class ProcessInboundMessagesUseCase {
           matchingTasks.push(task);
       return matchingTasks;
     };
+    const threadMatched =
+      terms.conversationId === null
+        ? []
+        : await conversationScopedCandidatesOf(
+            eligibleCandidatesOf(
+              trackerKey,
+              await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+                project.taskRepository,
+                terms.conversationId,
+              ),
+            ),
+          );
+    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
     const identifierMatchedTasks = mergeCandidateTasks(
       ...(await Promise.all(
         identifierMatches.map(async (tasks) =>
