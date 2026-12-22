@@ -27,13 +27,13 @@ const escapeRegExp = (text: string): string =>
 
 type SearchComment = { body: string; createdAtIso: string };
 
-const isSentMessageWindowMention = (
+const isMentionedAtOrAfterSentMessage = (
   sentMessage: SentMessage,
   mentionedAtIso: string,
 ): boolean => {
   const sentAt = Date.parse(sentMessage.sentAtIso);
   const mentionedAt = Date.parse(mentionedAtIso);
-  return mentionedAt >= sentAt && mentionedAt <= sentAt + 60 * 60 * 1000;
+  return mentionedAt >= sentAt;
 };
 
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
@@ -438,7 +438,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
   }
 
-  async searchOpenTasksMentioningConversationNearSentMessages(
+  async searchOpenTasksMentioningConversationAfterSentMessages(
     taskRepository: string,
     conversationId: string,
     sentMessages: SentMessage[],
@@ -464,6 +464,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const mentionDecidingBodiesByUrl = new Map<string, string[]>();
     const creationBodyUnknownUrls = new Set<string>();
     const unmatchedSentMessageWarnings = new Set<string>();
+    const conversationMentionedIssueUrls = new Set<string>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -528,12 +529,16 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             )
           ) {
             for (const sentMessage of batch) {
-              if (isSentMessageWindowMention(sentMessage, item.createdAtIso))
+              if (
+                isMentionedAtOrAfterSentMessage(sentMessage, item.createdAtIso)
+              ) {
+                conversationMentionedIssueUrls.add(item.htmlUrl);
                 mentions.push({
                   sentMessageId: sentMessage.sentMessageId,
                   issueUrl: item.htmlUrl,
                   mentionedAtIso: item.createdAtIso,
                 });
+              }
             }
           }
         }
@@ -575,12 +580,19 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             mentionsSentMessageId(comment.body, conversationId)
           ) {
             for (const sentMessage of batch) {
-              if (isSentMessageWindowMention(sentMessage, comment.createdAtIso))
+              if (
+                isMentionedAtOrAfterSentMessage(
+                  sentMessage,
+                  comment.createdAtIso,
+                )
+              ) {
+                conversationMentionedIssueUrls.add(item.htmlUrl);
                 mentions.push({
                   sentMessageId: sentMessage.sentMessageId,
                   issueUrl: item.htmlUrl,
                   mentionedAtIso: comment.createdAtIso,
                 });
+              }
             }
           }
         }
@@ -588,7 +600,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     }
     const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
-      .filter((item) => owners.has(item.htmlUrl))
+      .filter(
+        (item) =>
+          owners.has(item.htmlUrl) ||
+          conversationMentionedIssueUrls.has(item.htmlUrl),
+      )
       .map((item) => {
         const task: CandidateTask = {
           issueUrl: item.htmlUrl,

@@ -1091,11 +1091,11 @@ export class ProcessInboundMessagesUseCase {
       );
     if (
       this.dependencies.taskRepository
-        .searchOpenTasksMentioningConversationNearSentMessages === undefined
+        .searchOpenTasksMentioningConversationAfterSentMessages === undefined
     )
       return sentRecordTasks;
     const conversationRecordTasks =
-      await this.dependencies.taskRepository.searchOpenTasksMentioningConversationNearSentMessages(
+      await this.dependencies.taskRepository.searchOpenTasksMentioningConversationAfterSentMessages(
         project.taskRepository,
         conversationId,
         nonRootSentMessages,

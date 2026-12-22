@@ -27,7 +27,7 @@ export interface InboundTaskRepository {
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]>;
-  searchOpenTasksMentioningConversationNearSentMessages?(
+  searchOpenTasksMentioningConversationAfterSentMessages?(
     taskRepository: string,
     conversationId: string,
     sentMessages: SentMessage[],
