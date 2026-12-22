@@ -72,6 +72,15 @@ const hasConversationSpaceRecordLine = (
   );
 };
 
+const hasSentTableRecordForMessageId = (
+  text: string,
+  sentMessageId: string,
+): boolean =>
+  new RegExp(
+    `^\\s*\\|\\s*送信\\s*\\|\\s*\\x60?${escapeRegExp(sentMessageId)}\\x60?\\s*\\|?\\s*$`,
+    'm',
+  ).test(text);
+
 const hasThreadIdSentence = (text: string, conversationKey: string): boolean =>
   new RegExp(
     `(?:^|[\\s。！？])スレッドの ID は ${escapeRegExp(conversationKey)}(?=$|[\\s。！？])`,
@@ -447,13 +456,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             creationBodyUnknownUrls,
           );
           for (const { sentMessageId } of batch) {
-            if (
-              sentMessageId === rootConversationId &&
-              rootConversationId !== undefined
-            )
-              continue;
-            const isMentioned = mentionDecidingBodies.some((bodyText) =>
-              mentionsSentMessageId(bodyText, sentMessageId),
+            const isMentioned = mentionDecidingBodies.some(
+              (bodyText) =>
+                mentionsSentMessageId(bodyText, sentMessageId) &&
+                (sentMessageId !== rootConversationId ||
+                  hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
+                  hasConversationRecordLine(bodyText, sentMessageId) ||
+                  hasConversationSpaceRecordLine(bodyText, sentMessageId)),
             );
             if (isMentioned)
               mentions.push({
@@ -491,10 +500,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                   rootConversationId,
                 ) ||
                 (/^\s*From: :robot:/.test(comment.body) &&
-                  new RegExp(
-                    `^\\s*\\|\\s*送信\\s*\\|\\s*\\x60?${escapeRegExp(rootConversationId)}\\x60?\\s*\\|?\\s*$`,
-                    'm',
-                  ).test(comment.body)))
+                  hasSentTableRecordForMessageId(
+                    comment.body,
+                    rootConversationId,
+                  )))
             )
               mentions.push({
                 sentMessageId,
