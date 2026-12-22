@@ -2915,6 +2915,87 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('creates a conflict task for a no-colon Japanese-subject invitation that overlaps an owner event', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Other meeting',
+          startIso: '2026-12-23T02:05:00Z',
+          endIso: '2026-12-23T02:20:00Z',
+        },
+      ]),
+    });
+    const result = await run(fakes, [
+      message('invitation-japanese-no-colon-conflict', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          '招待状 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      }),
+    ]);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Calendar conflict: Example weekly sync',
+      }),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-japanese-no-colon-conflict',
+        outcome: 'calendarInvitationConflictTaskCreated',
+      },
+    ]);
+  });
+
+  it('records no conflict for a no-colon Japanese-subject invitation without an overlap', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => [
+        {
+          title: 'Other meeting',
+          startIso: '2026-12-23T03:05:00Z',
+          endIso: '2026-12-23T03:20:00Z',
+        },
+      ]),
+    });
+    const result = await run(fakes, [
+      message('invitation-japanese-no-colon-no-conflict', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject:
+          '招待状 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      }),
+    ]);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-japanese-no-colon-no-conflict',
+        outcome: 'calendarInvitationNoConflict',
+      },
+    ]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual([
+      'gmail:invitation-japanese-no-colon-no-conflict',
+    ]);
+  });
+
+  it('leaves a no-colon canceled Japanese-subject invitation unprocessed because its time cannot be checked', async () => {
+    const fakes = fakesWith({
+      ownerCalendarRepository: jest.fn(async () => []),
+    });
+    const result = await run(fakes, [
+      message('invitation-japanese-no-colon-unavailable', {
+        senderAddress: 'notifier@calendar.google.com',
+        subject: 'キャンセルされた予定 Example weekly sync',
+      }),
+    ]);
+    expect([...fakes.processed]).toEqual([]);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:invitation-japanese-no-colon-unavailable',
+        outcome: 'calendarInvitationCheckUnavailable',
+      },
+    ]);
+  });
+
   it('leaves a recurring Japanese-subject invitation unprocessed because its time cannot be checked', async () => {
     const fakes = fakesWith({
       ownerCalendarRepository: jest.fn(async () => []),

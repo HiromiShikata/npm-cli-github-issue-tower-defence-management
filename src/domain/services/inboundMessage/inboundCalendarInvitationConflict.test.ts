@@ -436,7 +436,17 @@ describe('isCalendarInvitationSubject', () => {
       true,
     ],
     ['招待状: 定例 - 2026/12/17 (木) 11:00 ～ 11:30 (JST) (someone)', true],
+    [
+      '更新された招待 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      true,
+    ],
+    ['招待状 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)', true],
+    [
+      'キャンセルされた予定 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      true,
+    ],
     ['招待状にメモが追加されました', false],
+    ['招待状を確認してください', false],
     ['Weekly sync', false],
     ['Re: Invitation: Weekly sync', false],
   ])('returns %s for %s', (subject, expected) => {
@@ -469,6 +479,18 @@ describe('invitationTitleOf', () => {
     [
       '招待 - 更新: 定例 - 毎週 11:00～11:30 金曜日 (JST) (someone)',
       '定例 - 毎週 11:00～11:30 金曜日 (JST) (someone)',
+    ],
+    [
+      '更新された招待 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      'Example weekly sync',
+    ],
+    [
+      '招待状 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      'Example weekly sync',
+    ],
+    [
+      'キャンセルされた予定 Example weekly sync - 2026/12/23 (水) 10:00 ～ 11:00 (JST)',
+      'Example weekly sync',
     ],
   ])('extracts %s as %s', (subject, expected) => {
     expect(invitationTitleOf(subject)).toBe(expected);
