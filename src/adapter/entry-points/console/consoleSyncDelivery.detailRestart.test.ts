@@ -75,6 +75,19 @@ const readDetailsBody = (
   return result.body;
 };
 
+const isListsResponse = (value: unknown): value is ListsResponse =>
+  typeof value === 'object' &&
+  value !== null &&
+  'revision' in value &&
+  typeof value.revision === 'number' &&
+  'mode' in value &&
+  (value.mode === 'delta' || value.mode === 'full' || value.mode === 'reset') &&
+  'tabs' in value &&
+  typeof value.tabs === 'object' &&
+  value.tabs !== null &&
+  'removedTabs' in value &&
+  Array.isArray(value.removedTabs);
+
 const readListsBody = (
   service: ReturnType<typeof createConsoleSyncService>,
   dataDirectory: string,
@@ -83,7 +96,9 @@ const readListsBody = (
 ): ListsResponse => {
   const result = service.readLists(dataDirectory, projectCode, since);
   if (result.kind !== 'ok') throw new Error(result.message);
-  return result.body as ListsResponse;
+  if (!isListsResponse(result.body))
+    throw new Error('unexpected lists response');
+  return result.body;
 };
 
 const writeList = (
@@ -192,10 +207,16 @@ describe('console detail sync delivery across restart', () => {
     for (let attempt = 0; attempt < 500; attempt += 1) {
       if (fs.existsSync(statePath)) {
         try {
-          const persisted = JSON.parse(fs.readFileSync(statePath, 'utf8')) as {
-            revision?: unknown;
-          };
-          if (persisted.revision === changedDetails.revision) break;
+          const persisted: unknown = JSON.parse(
+            fs.readFileSync(statePath, 'utf8'),
+          );
+          if (
+            typeof persisted === 'object' &&
+            persisted !== null &&
+            'revision' in persisted &&
+            persisted.revision === changedDetails.revision
+          )
+            break;
         } catch {
           continue;
         }
