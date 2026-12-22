@@ -101,8 +101,12 @@ const run = async ({
   };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
-    searchOpenTasksRecordingConversation: jest.fn(async () => conversationTasks),
-    searchOpenTasksMentioningSentMessages: jest.fn(async () => sentMessageTasks),
+    searchOpenTasksRecordingConversation: jest.fn(
+      async () => conversationTasks,
+    ),
+    searchOpenTasksMentioningSentMessages: jest.fn(
+      async () => sentMessageTasks,
+    ),
     findTaskByExactTitleUpdatedSince,
     commentOnTask,
     createTask,
@@ -262,7 +266,9 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
       expect.any(String),
     );
     expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
-    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(secondTask.issueUrl);
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(
+      secondTask.issueUrl,
+    );
     expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
@@ -288,7 +294,9 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
       expect.any(String),
     );
     expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
-    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(secondTask.issueUrl);
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(
+      secondTask.issueUrl,
+    );
     expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
   });

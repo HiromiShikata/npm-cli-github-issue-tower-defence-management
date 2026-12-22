@@ -609,8 +609,6 @@ export class ProcessInboundMessagesUseCase {
               occurrenceDateCandidatesOf(await extraTermMatches()),
             ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
           );
-    const extraTermMatch =
-      extraTermMatchedTasks.length === 1 ? extraTermMatchedTasks[0] : null;
     const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
     if (
       match.kind === 'singleThreadMatch' &&
