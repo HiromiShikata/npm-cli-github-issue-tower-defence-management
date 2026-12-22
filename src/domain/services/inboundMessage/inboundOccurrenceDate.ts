@@ -37,6 +37,20 @@ export const isCandidateForInboundOccurrenceDate = (
   const candidateDate = occurrenceDateInTitleOf(candidate.title);
   return (
     messageDate === null ||
+    (candidateDate === null
+      ? !message.subject.startsWith('Notes:')
+      : messageDate === candidateDate)
+  );
+};
+
+export const isConversationCandidateForInboundOccurrenceDate = (
+  message: InboundMessage,
+  candidate: CandidateTask,
+): boolean => {
+  const messageDate = occurrenceDateInSubjectOf(message.subject);
+  const candidateDate = occurrenceDateInTitleOf(candidate.title);
+  return (
+    messageDate === null ||
     candidateDate === null ||
     messageDate === candidateDate
   );

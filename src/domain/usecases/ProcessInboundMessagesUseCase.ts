@@ -37,9 +37,13 @@ import {
   candidateSearchTermsOf,
   isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
+  subjectPlatformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
-import { isCandidateForInboundOccurrenceDate } from '../services/inboundMessage/inboundOccurrenceDate';
+import {
+  isCandidateForInboundOccurrenceDate,
+  isConversationCandidateForInboundOccurrenceDate,
+} from '../services/inboundMessage/inboundOccurrenceDate';
 import {
   inboundDigestIssueBody,
   inboundDigestIssueTitleOf,
@@ -456,7 +460,15 @@ export class ProcessInboundMessagesUseCase {
       tasks.filter((task) =>
         isCandidateForInboundOccurrenceDate(message, task),
       );
-    const sentRecordTasks = occurrenceDateCandidatesOf(
+    const conversationOccurrenceDateCandidatesOf = (
+      tasks: CandidateTask[],
+    ): CandidateTask[] =>
+      tasks.filter((task) =>
+        isConversationCandidateForInboundOccurrenceDate(message, task),
+      );
+    const subjectPlatformIdentifierTerms =
+      subjectPlatformIdentifierTermsOf(message);
+    const sentRecordTasks = conversationOccurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
         await this.sentRecordTasksOf(message, project),
@@ -471,29 +483,61 @@ export class ProcessInboundMessagesUseCase {
             { includeTitle: true },
           );
     const identifiers = platformIdentifierTermsOf(message);
-    let identifierMatchesCache: CandidateTask[] | null = null;
-    const identifierMatches = async (): Promise<CandidateTask[]> =>
-      (identifierMatchesCache ??=
-        isDeliveryFailure || identifiers.length === 0
-          ? []
-          : this.dependencies.taskRepository.searchOpenTasksMentioningAny ===
-              undefined
-            ? (
-                await Promise.all(
-                  identifiers.map((identifier) =>
-                    this.dependencies.taskRepository.searchOpenTasksMentioning(
-                      project.taskRepository,
-                      identifier,
-                      { includeComments: true },
-                    ),
-                  ),
-                )
-              ).flat()
-            : await this.dependencies.taskRepository.searchOpenTasksMentioningAny(
-                project.taskRepository,
-                identifiers,
-                { includeComments: true },
-              ));
+    const bodyOnlyPlatformIdentifierTerms = identifiers.filter(
+      (identifier) => !subjectPlatformIdentifierTerms.includes(identifier),
+    );
+    let identifierMatchesCache: {
+      subject: CandidateTask[];
+      body: CandidateTask[];
+    } | null = null;
+    const identifierMatches = async (): Promise<{
+      subject: CandidateTask[];
+      body: CandidateTask[];
+    }> => {
+      if (identifierMatchesCache !== null) return identifierMatchesCache;
+      const searchIdentifiers = async (
+        termsToSearch: string[],
+      ): Promise<CandidateTask[]> => {
+        if (isDeliveryFailure || termsToSearch.length === 0) return [];
+        if (
+          this.dependencies.taskRepository.searchOpenTasksMentioningAny ===
+          undefined
+        )
+          return (
+            await Promise.all(
+              termsToSearch.map((identifier) =>
+                this.dependencies.taskRepository.searchOpenTasksMentioning(
+                  project.taskRepository,
+                  identifier,
+                  { includeComments: true },
+                ),
+              ),
+            )
+          ).flat();
+        return this.dependencies.taskRepository.searchOpenTasksMentioningAny(
+          project.taskRepository,
+          termsToSearch,
+          { includeComments: true },
+        );
+      };
+      identifierMatchesCache = {
+        subject: await searchIdentifiers(subjectPlatformIdentifierTerms),
+        body: await searchIdentifiers(bodyOnlyPlatformIdentifierTerms),
+      };
+      return identifierMatchesCache;
+    };
+    const identifierCandidates = async (): Promise<CandidateTask[]> => {
+      const matches = await identifierMatches();
+      return eligibleCandidatesOf(
+        trackerKey,
+        await conversationScopedCandidatesOf(
+          mergeCandidateTasks(
+            conversationOccurrenceDateCandidatesOf(matches.subject),
+            occurrenceDateCandidatesOf(matches.body),
+          ),
+        ),
+      );
+    };
     const senderAddressMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || terms.senderAddress === null
         ? []
@@ -561,7 +605,7 @@ export class ProcessInboundMessagesUseCase {
             ),
           );
     const filteredRecordingThreadTasks =
-      occurrenceDateCandidatesOf(recordingThreadTasks);
+      conversationOccurrenceDateCandidatesOf(recordingThreadTasks);
     if (
       filteredRecordingThreadTasks.length >=
       INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
@@ -579,7 +623,8 @@ export class ProcessInboundMessagesUseCase {
         sentRecordTasks,
       };
     const threadMatched = recordingThreadTasks;
-    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
+    const filteredThreadMatched =
+      conversationOccurrenceDateCandidatesOf(threadMatched);
     const initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
@@ -598,9 +643,7 @@ export class ProcessInboundMessagesUseCase {
         sentRecordTasks,
       };
     const identifierMatchedTasks = mergeCandidateTasks(
-      await conversationScopedCandidatesOf(
-        occurrenceDateCandidatesOf(await identifierMatches()),
-      ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
+      await identifierCandidates(),
     );
     const identifierMatch =
       identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
@@ -631,16 +674,11 @@ export class ProcessInboundMessagesUseCase {
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const searchGroups: readonly (() => Promise<CandidateTask[]>)[] = [
       async () =>
-        occurrenceDateCandidatesOf(
+        conversationOccurrenceDateCandidatesOf(
           eligibleCandidatesOf(trackerKey, await trackerKeyMatches()),
         ),
       async () =>
-        eligibleCandidatesOf(
-          trackerKey,
-          await conversationScopedCandidatesOf(
-            occurrenceDateCandidatesOf(await identifierMatches()),
-          ),
-        ),
+        eligibleCandidatesOf(trackerKey, await identifierCandidates()),
       async () =>
         eligibleCandidatesOf(
           trackerKey,

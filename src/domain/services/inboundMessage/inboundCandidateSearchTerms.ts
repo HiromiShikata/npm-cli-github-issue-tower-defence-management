@@ -49,10 +49,7 @@ const urlPlatformIdentifiersOf = (text: string): string[] =>
       .filter((segment) => PLATFORM_URL_NUMERIC_SEGMENT_PATTERN.test(segment)),
   );
 
-export const platformIdentifierTermsOf = (
-  message: InboundMessage,
-): string[] => {
-  const text = `${message.subject}\n${message.body}`;
+const platformIdentifierTermsInTextOf = (text: string): string[] => {
   const identifiers = [
     ...labeledPlatformIdentifiersOf(text),
     ...urlPlatformIdentifiersOf(text),
@@ -62,6 +59,13 @@ export const platformIdentifierTermsOf = (
     PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE,
   );
 };
+
+export const platformIdentifierTermsOf = (message: InboundMessage): string[] =>
+  platformIdentifierTermsInTextOf(`${message.subject}\n${message.body}`);
+
+export const subjectPlatformIdentifierTermsOf = (
+  message: InboundMessage,
+): string[] => platformIdentifierTermsInTextOf(message.subject);
 
 const senderDisplayNameOf = (message: InboundMessage): string | null => {
   const senderDisplayName = message.senderDisplayName?.trim() ?? '';
