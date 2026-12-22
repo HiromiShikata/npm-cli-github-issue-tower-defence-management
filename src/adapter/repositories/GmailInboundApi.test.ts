@@ -269,10 +269,9 @@ describe('GmailInboundApi', () => {
     };
     const api = new GmailInboundApi(client, {});
 
-    await expect(api.listMessageIdsSince('2026-12-13T00:00:00Z')).resolves.toEqual([
-      'm1',
-      'm2',
-    ]);
+    await expect(
+      api.listMessageIdsSince('2026-12-13T00:00:00Z'),
+    ).resolves.toEqual(['m1', 'm2']);
     expect(messagesList).toHaveBeenNthCalledWith(1, {
       userId: 'me',
       q: 'after:1797120000 -in:drafts',

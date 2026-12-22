@@ -3019,9 +3019,11 @@ describe('ServeInboundMessagesUseCase', () => {
           messageIds: ['gone', 'live'],
           otherMessageIds: [],
         }),
-        getMessage: jest.fn().mockImplementation(async (id: string) =>
-          id === 'gone' ? null : gmailResource({ id }),
-        ),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            id === 'gone' ? null : gmailResource({ id }),
+          ),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -3040,7 +3042,8 @@ describe('ServeInboundMessagesUseCase', () => {
     );
     expect(
       logs.filter(
-        (line) => line === 'skipped Gmail message gone: no longer in the mailbox',
+        (line) =>
+          line === 'skipped Gmail message gone: no longer in the mailbox',
       ),
     ).toHaveLength(1);
   });

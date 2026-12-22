@@ -246,28 +246,30 @@ type GmailClient = {
           history?:
             | {
                 messages?:
-                  | { id?: string | null; labelIds?: string[] | null }[]
-                  | null;
+                  { id?: string | null; labelIds?: string[] | null }[] | null;
                 messagesAdded?:
-                  {
-                    message?:
-                      | { id?: string | null; labelIds?: string[] | null }
-                      | null;
-                  }[]
+                  | {
+                      message?: {
+                        id?: string | null;
+                        labelIds?: string[] | null;
+                      } | null;
+                    }[]
                   | null;
                 labelsAdded?:
                   | {
-                      message?:
-                        | { id?: string | null; labelIds?: string[] | null }
-                        | null;
+                      message?: {
+                        id?: string | null;
+                        labelIds?: string[] | null;
+                      } | null;
                       labelIds?: string[] | null;
                     }[]
                   | null;
                 labelsRemoved?:
                   | {
-                      message?:
-                        | { id?: string | null; labelIds?: string[] | null }
-                        | null;
+                      message?: {
+                        id?: string | null;
+                        labelIds?: string[] | null;
+                      } | null;
                       labelIds?: string[] | null;
                     }[]
                   | null;
