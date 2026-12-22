@@ -116,4 +116,44 @@ describe('owner reply routing in the recorded outcome', () => {
       }).toEqual({ name: testCase.name, wakePending: testCase.expected });
     }
   });
+
+  it('queues a wake for a later delivery that records on the reply task an earlier delivery created', () => {
+    const earlierDelivery = inboundWakePendingOf({
+      outcomes: [
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'ownerReplyTaskRouted',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          ownerReplyIssueUrl: 'https://github.com/o/r/issues/9',
+          createdOwnerReplyTask: true,
+        },
+      ],
+      messages: [message],
+      recordedAtIso: '2026-12-18T01:05:00Z',
+    });
+    const laterDelivery = inboundWakePendingOf({
+      outcomes: [
+        {
+          messageKey: 'gmail:m2',
+          outcome: 'ownerReplyTaskRouted',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          ownerReplyIssueUrl: 'https://github.com/o/r/issues/9',
+          createdOwnerReplyTask: false,
+        },
+      ],
+      messages: [{ ...message, messageId: 'm2' }],
+      recordedAtIso: '2026-12-18T02:05:00Z',
+    });
+    expect({ earlierDelivery, laterDelivery }).toEqual({
+      earlierDelivery: [],
+      laterDelivery: [
+        {
+          issueUrl: 'https://github.com/o/r/issues/9',
+          reason: 'ownerReplyTaskRouted',
+          messageSource: { channel: 'gmail', messageId: 'm2' },
+          recordedAtIso: '2026-12-18T02:05:00Z',
+        },
+      ],
+    });
+  });
 });
