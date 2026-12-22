@@ -1,3 +1,9 @@
+## [2.273.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.12...v2.273.13) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** record a reply on every open task that records its conversation ([#4239](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4239)) ([b817510](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b8175106845172e6f7d0008f37ff6657b96f2480))
+
 ## [2.273.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.11...v2.273.12) (2026-12-22)
 
 ### Bug Fixes
