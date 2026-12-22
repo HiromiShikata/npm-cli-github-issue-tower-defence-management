@@ -53,6 +53,47 @@ describe('inboundTaskCommentBodyOf', () => {
     expect(omission).toBe(70000 - keptXCount);
     expect(keptXCount).toBeGreaterThan(60000);
   });
+
+  it.each([
+    {
+      name: 'truncates Japanese text to the character and byte limits',
+      body: 'あ'.repeat(50000),
+      keptCharacter: 'あ',
+      expectedOmittedUnits: 50000,
+    },
+    {
+      name: 'truncates emoji without splitting surrogate pairs',
+      body: '😀'.repeat(40000),
+      keptCharacter: '😀',
+      expectedOmittedUnits: 80000,
+    },
+  ])('$name', ({ body, keptCharacter, expectedOmittedUnits }) => {
+    const result = inboundTaskCommentBodyOf({ ...message, body });
+    const markerMatch = result.match(
+      /\n\[truncated: (\d+) characters omitted\]$/,
+    );
+    const bodyPart = result.slice(result.indexOf('\n\n') + 2);
+    const keptBody = bodyPart.slice(0, markerMatch?.index ?? 0);
+    const keptCount =
+      keptCharacter === '😀'
+        ? (keptBody.match(/😀/g) ?? []).length
+        : (keptBody.match(/あ/g) ?? []).length;
+
+    expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(120000);
+    expect(result.length).toBeLessThanOrEqual(65536);
+    expect(markerMatch).not.toBeNull();
+    expect(Number(markerMatch?.[1])).toBe(
+      expectedOmittedUnits -
+        (keptCharacter === '😀' ? keptCount * 2 : keptCount),
+    );
+    if (keptCharacter === 'あ') {
+      expect(keptCount).toBeGreaterThan(39000);
+    } else {
+      expect(result).not.toMatch(
+        /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+      );
+    }
+  });
 });
 
 describe('inboundNewTaskTitleOf', () => {
@@ -102,5 +143,16 @@ describe('inboundNewTaskTitleOf', () => {
 
   it('keeps the whole body in the new-task body', () => {
     expect(inboundNewTaskBodyOf(message)).toContain('b'.repeat(550));
+  });
+
+  it('truncates Japanese text within both new-task body limits', () => {
+    const result = inboundNewTaskBodyOf({
+      ...message,
+      body: 'あ'.repeat(50000),
+    });
+
+    expect(Buffer.byteLength(result, 'utf8')).toBeLessThanOrEqual(120000);
+    expect(result.length).toBeLessThanOrEqual(65536);
+    expect(result).toMatch(/\n\[truncated: (\d+) characters omitted\]$/);
   });
 });
