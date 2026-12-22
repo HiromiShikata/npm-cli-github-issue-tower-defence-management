@@ -497,7 +497,9 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     expect(triageLog).toEqual({
       records: [
         expect.objectContaining({
-          candidates: candidateUrls.map((issueUrl) => expect.objectContaining({ issueUrl })),
+          candidates: candidateUrls.map((issueUrl): unknown =>
+            expect.objectContaining({ issueUrl }),
+          ),
         }),
       ],
     });
