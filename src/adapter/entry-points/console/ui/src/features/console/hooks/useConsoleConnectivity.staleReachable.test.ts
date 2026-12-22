@@ -62,7 +62,6 @@ it.each([
     requestStartedAt = performance.now();
   }
 
-  // Fake timers bracket the request timestamp and offline observation: before is earlier, after is later.
   if (requestStartedAtTiming === 'before') {
     expect(requestStartedAt).toBeLessThan(offlineObservedAt);
   }
