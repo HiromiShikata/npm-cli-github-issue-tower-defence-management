@@ -1,3 +1,11 @@
+## [2.272.12](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.11...v2.272.12) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound-ingest:** exit 1 for unjudged inbound outcomes so they are retried ([#4204](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4204)) ([c94c411](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c94c41130fba83924c66fc76a1e9e086eb673cea))
+* **inbound:** search existing tasks by counterparty name in subject ([#4202](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4202)) ([210d241](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/210d24144a6405da66115063bf3f4cd950494b13))
+* **inbound:** skip Gmail drafts and remember gone messages ([#4201](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4201)) ([e2fee91](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e2fee917569abee34096114856a64a994ea4d73b))
+
 ## [2.272.11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.10...v2.272.11) (2026-12-22)
 
 ### Bug Fixes
