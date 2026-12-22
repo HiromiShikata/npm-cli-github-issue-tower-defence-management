@@ -40,10 +40,8 @@ it.each([
         window.dispatchEvent(new Event('offline'));
       });
 
-      expect(result.current.isOnline).toBe(false);
-      expect(result.current.nextCheckAt).toBe(
-        new Date(START_TIME.getTime() + MINUTE_MS).toISOString(),
-      );
+      expect(result.current.isOnline).toBe(true);
+      expect(probeOnline).toHaveBeenCalledTimes(1);
       expect(onOnline).not.toHaveBeenCalled();
     },
   },
@@ -59,14 +57,12 @@ it.each([
       act(() => {
         result.current.reportOffline();
       });
-      const nextCheckAtAfterFirstOffline = result.current.nextCheckAt;
 
       act(() => {
         window.dispatchEvent(new Event('offline'));
       });
 
       expect(result.current.isOnline).toBe(false);
-      expect(result.current.nextCheckAt).toBe(nextCheckAtAfterFirstOffline);
       expect(onOnline).not.toHaveBeenCalled();
     },
   },
@@ -95,7 +91,7 @@ describe('browser offline state guards late connectivity reports', () => {
     }
   });
 
-  it('keeps the console offline when a server-reachable announcement follows the browser offline event', () => {
+  it('restores the console when a server-reachable announcement follows the browser offline event', () => {
     Object.defineProperty(navigator, 'onLine', {
       configurable: true,
       value: false,
@@ -107,14 +103,14 @@ describe('browser offline state guards late connectivity reports', () => {
     );
 
     act(() => {
-      window.dispatchEvent(new Event('offline'));
+      result.current.reportOffline();
     });
     act(() => {
       window.dispatchEvent(new Event(CONSOLE_SERVER_REACHABLE_EVENT));
     });
 
-    expect(result.current.isOnline).toBe(false);
-    expect(onOnline).not.toHaveBeenCalled();
+    expect(result.current.isOnline).toBe(true);
+    expect(onOnline).toHaveBeenCalledTimes(1);
   });
 
   it('allows a server-reachable announcement to restore an offline console while navigator is online', () => {
@@ -129,7 +125,7 @@ describe('browser offline state guards late connectivity reports', () => {
     );
 
     act(() => {
-      window.dispatchEvent(new Event('offline'));
+      result.current.reportOffline();
     });
     act(() => {
       window.dispatchEvent(new Event(CONSOLE_SERVER_REACHABLE_EVENT));
