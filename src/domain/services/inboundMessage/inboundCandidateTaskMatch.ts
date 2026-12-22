@@ -84,11 +84,13 @@ export const isThreadMatchWithDifferentPlatformIdentifiers = (
   task: CandidateTask,
 ): boolean => {
   const messageIdentifiers = new Set(
-    labeledPlatformIdentifiersOf(`${message.subject}\n${message.body}`),
+    labeledPlatformIdentifiersOf(`${message.subject}\n${message.body}`).filter(
+      (identifier) => /[A-Za-z]/.test(identifier),
+    ),
   );
   const taskIdentifiers = labeledPlatformIdentifiersOf(
     `${task.title}\n${task.body ?? ''}`,
-  );
+  ).filter((identifier) => /[A-Za-z]/.test(identifier));
   return (
     messageIdentifiers.size > 0 &&
     taskIdentifiers.length > 0 &&
