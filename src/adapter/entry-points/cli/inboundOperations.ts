@@ -384,31 +384,15 @@ export const persistInboundRecords = async (input: {
   candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
 }): Promise<void> => {
   await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
-    const triageRecords = inboundTriageRecordsOf({
-      outcomes: input.outcomes,
-      messages: input.messages,
-      recordedAtIso: input.nowIso,
-      candidatesByMessageKey: input.candidatesByMessageKey,
-    });
     await new NodeFileInboundTriageLogRepository(
       path.join(input.stateDirectoryPath, 'triage-log.json'),
     ).append(
-      triageRecords.map((record) => ({
-        ...record,
-        ...(record.candidates === undefined
-          ? {}
-          : {
-              candidates: record.candidates.map((candidate) => {
-                const persistedCandidate = { ...candidate };
-                Object.defineProperties(persistedCandidate, {
-                  title: { enumerable: false },
-                  hostnames: { enumerable: false },
-                  connectedToSenderDomain: { enumerable: false },
-                });
-                return persistedCandidate;
-              }),
-            }),
-      })),
+      inboundTriageRecordsOf({
+        outcomes: input.outcomes,
+        messages: input.messages,
+        recordedAtIso: input.nowIso,
+        candidatesByMessageKey: input.candidatesByMessageKey,
+      }),
     );
     await new NodeFileInboundWakeStateRepository(
       path.join(input.stateDirectoryPath, 'wake-pending.json'),
