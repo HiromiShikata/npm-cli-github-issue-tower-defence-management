@@ -460,6 +460,7 @@ export const ConsoleItemDetail = ({
           ) : (
             <ConsoleMarkdownContent
               body={body}
+              deferRendering={commentsAreLoading}
               buildImageProxyUrl={buildImageProxyUrl}
               itemUrl={itemUrl}
               renderReferenceLink={renderReferenceLink}

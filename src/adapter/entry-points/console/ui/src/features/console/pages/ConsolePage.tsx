@@ -1573,13 +1573,6 @@ export const ConsolePage = () => {
   );
 
   useEffect(() => {
-    if (selectedItemKey === null) {
-      return;
-    }
-    window.scrollTo({ top: 0 });
-  }, [selectedItemKey]);
-
-  useEffect(() => {
     if (pjcode === null && timerMode && pjcodes.length > 0) {
       const firstPjcode = findNextPjcodeWithMinutes(
         pjcodes,
