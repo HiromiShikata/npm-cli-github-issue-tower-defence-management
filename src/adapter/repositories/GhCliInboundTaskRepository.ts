@@ -459,6 +459,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           : oldest === null
             ? [currentBody]
             : [oldest.diff];
+    if (firstPageTotalCount !== 0 && oldest?.diff === null)
+      console.warn(
+        `GhCliInboundTaskRepository: the oldest body edit of ${htmlUrl} has no recorded diff (${edits.filter((edit) => edit.diff === null).length} of ${edits.length} edits have no diff), so the creation-time body is unknown and the mention is decided from every known revision and the current body`,
+      );
     cache.set(htmlUrl, mentionDecidingBodies);
     return mentionDecidingBodies;
   }
