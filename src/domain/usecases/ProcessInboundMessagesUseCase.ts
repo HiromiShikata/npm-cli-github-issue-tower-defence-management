@@ -468,10 +468,34 @@ export class ProcessInboundMessagesUseCase {
           { includeComments: true },
         ),
       );
+    const conversationKey =
+      message.channel === 'chat'
+        ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
+        : null;
+    const conversationScopedCandidatesOf = async (
+      tasks: CandidateTask[],
+    ): Promise<CandidateTask[]> => {
+      if (message.channel !== 'chat') return tasks;
+      if (conversationKey === null) return [];
+      const taskRepository = this.dependencies.taskRepository;
+      if (taskRepository.taskRecordsConversation === undefined) return [];
+      const matchingTasks: CandidateTask[] = [];
+      for (const task of tasks)
+        if (await taskRepository.taskRecordsConversation(task, conversationKey))
+          matchingTasks.push(task);
+      return matchingTasks;
+    };
     const identifierMatchedTasks = mergeCandidateTasks(
-      ...identifierMatches.map((tasks) =>
-        occurrenceDateCandidatesOf(eligibleCandidatesOf(trackerKey, tasks)),
-      ),
+      ...(await Promise.all(
+        identifierMatches.map(async (tasks) =>
+          eligibleCandidatesOf(
+            trackerKey,
+            await conversationScopedCandidatesOf(
+              occurrenceDateCandidatesOf(tasks),
+            ),
+          ),
+        ),
+      )),
     );
     const identifierMatch =
       identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
@@ -496,23 +520,6 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.extraTerm,
           );
-    const conversationKey =
-      message.channel === 'chat'
-        ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
-        : null;
-    const conversationScopedCandidatesOf = async (
-      tasks: CandidateTask[],
-    ): Promise<CandidateTask[]> => {
-      if (message.channel !== 'chat') return tasks;
-      if (conversationKey === null) return [];
-      const taskRepository = this.dependencies.taskRepository;
-      if (taskRepository.taskRecordsConversation === undefined) return [];
-      const matchingTasks: CandidateTask[] = [];
-      for (const task of tasks)
-        if (await taskRepository.taskRecordsConversation(task, conversationKey))
-          matchingTasks.push(task);
-      return matchingTasks;
-    };
     const candidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,

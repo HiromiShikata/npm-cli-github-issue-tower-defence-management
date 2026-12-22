@@ -23,11 +23,11 @@ const occurrenceDateInSubjectOf = (subject: string): string | null => {
   if (match === null) return null;
   const monthNumber = MONTH_NUMBER_BY_NAME[match[2]];
   if (monthNumber === undefined) return null;
-  return `${monthNumber}-${match[1].padStart(2, '0')}`;
+  return `${match[3]}-${monthNumber}-${match[1].padStart(2, '0')}`;
 };
 
 const occurrenceDateInTitleOf = (title: string): string | null =>
-  /\b\d{4}-(\d{2}-\d{2})\b/.exec(title)?.[1] ?? null;
+  /\b(\d{4}-\d{2}-\d{2})\b/.exec(title)?.[1] ?? null;
 
 export const isCandidateForInboundOccurrenceDate = (
   message: InboundMessage,
