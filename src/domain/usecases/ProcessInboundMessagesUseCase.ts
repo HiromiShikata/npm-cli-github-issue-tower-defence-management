@@ -39,7 +39,10 @@ import {
   platformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
-import { isCandidateForInboundOccurrenceDate } from '../services/inboundMessage/inboundOccurrenceDate';
+import {
+  isCandidateForInboundOccurrenceDate,
+  isConversationCandidateForInboundOccurrenceDate,
+} from '../services/inboundMessage/inboundOccurrenceDate';
 import {
   inboundDigestIssueBody,
   inboundDigestIssueTitleOf,
@@ -456,6 +459,12 @@ export class ProcessInboundMessagesUseCase {
       tasks.filter((task) =>
         isCandidateForInboundOccurrenceDate(message, task),
       );
+    const conversationOccurrenceDateCandidatesOf = (
+      tasks: CandidateTask[],
+    ): CandidateTask[] =>
+      tasks.filter((task) =>
+        isConversationCandidateForInboundOccurrenceDate(message, task),
+      );
     const sentRecordTasks = occurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
@@ -561,7 +570,7 @@ export class ProcessInboundMessagesUseCase {
             ),
           );
     const filteredRecordingThreadTasks =
-      occurrenceDateCandidatesOf(recordingThreadTasks);
+      conversationOccurrenceDateCandidatesOf(recordingThreadTasks);
     if (
       filteredRecordingThreadTasks.length >=
       INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
@@ -579,7 +588,8 @@ export class ProcessInboundMessagesUseCase {
         sentRecordTasks,
       };
     const threadMatched = recordingThreadTasks;
-    const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
+    const filteredThreadMatched =
+      conversationOccurrenceDateCandidatesOf(threadMatched);
     const initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
