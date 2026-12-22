@@ -441,10 +441,15 @@ export class ProcessInboundMessagesUseCase {
     const occurrenceDateCandidatesOf = (
       tasks: CandidateTask[],
     ): CandidateTask[] =>
-      tasks.filter((task) => isCandidateForInboundOccurrenceDate(message, task));
+      tasks.filter((task) =>
+        isCandidateForInboundOccurrenceDate(message, task),
+      );
     const filteredThreadMatched = occurrenceDateCandidatesOf(threadMatched);
     const sentRecordTasks = occurrenceDateCandidatesOf(
-      eligibleCandidatesOf(trackerKey, await this.sentRecordTasksOf(message, project)),
+      eligibleCandidatesOf(
+        trackerKey,
+        await this.sentRecordTasksOf(message, project),
+      ),
     );
     const trackerKeyMatches =
       trackerKey === null
