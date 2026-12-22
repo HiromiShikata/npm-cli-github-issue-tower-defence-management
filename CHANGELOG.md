@@ -1,3 +1,9 @@
+## [2.272.14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.13...v2.272.14) (2026-12-22)
+
+### Bug Fixes
+
+* **console:** durable row-level list deltas, range video playback and responsive backfill ([#4185](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4185)) ([86da79b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/86da79b99b2f37faa58c81bfc2e3fa7f292ec1e5))
+
 ## [2.272.13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.272.12...v2.272.13) (2026-12-22)
 
 ### Bug Fixes
