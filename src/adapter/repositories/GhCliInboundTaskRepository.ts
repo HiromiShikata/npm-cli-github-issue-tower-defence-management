@@ -73,8 +73,7 @@ const ISSUE_BODY_EDITS_QUERY =
   'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){userContentEdits(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}}}}';
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
-type IssueBodyEdit = { createdAtIso: string; diff: string };
-type IssueBodyEditNode = { createdAtIso: string; diff: string | null };
+type IssueBodyEdit = { createdAtIso: string; diff: string | null };
 type IssueBodyEditsPage = {
   totalCount: number;
   hasNextPage: boolean;
@@ -83,7 +82,7 @@ type IssueBodyEditsPage = {
   nodes: IssueBodyEdit[];
 };
 
-const issueBodyEditNodeOf = (node: unknown): IssueBodyEditNode | null => {
+const issueBodyEditNodeOf = (node: unknown): IssueBodyEdit | null => {
   if (typeof node !== 'object' || node === null) return null;
   if (!('createdAt' in node) || typeof node.createdAt !== 'string') return null;
   if (
@@ -160,10 +159,9 @@ const issueBodyEditsPageOfResponse = (
     return null;
   const nodes: IssueBodyEdit[] = [];
   for (const node of edits.nodes) {
-    const editNode = issueBodyEditNodeOf(node);
-    if (editNode === null) return null;
-    if (editNode.diff !== null)
-      nodes.push({ createdAtIso: editNode.createdAtIso, diff: editNode.diff });
+    const edit = issueBodyEditNodeOf(node);
+    if (edit === null) return null;
+    nodes.push(edit);
   }
   return {
     totalCount: edits.totalCount,
@@ -326,7 +324,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (sentMessages.length === 0) return [];
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
-    const creationTimeBodiesByUrl = new Map<string, string>();
+    const mentionDecidingBodiesByUrl = new Map<string, string[]>();
     const mentions: SentMessageMention[] = [];
     for (
       let start = 0;
@@ -347,13 +345,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         itemsByUrl.set(item.htmlUrl, item);
         const body = item.body;
         if (body !== null) {
-          const creationTimeBody = await this.creationTimeBodyOf(
+          const mentionDecidingBodies = await this.mentionDecidingBodiesOf(
             item.htmlUrl,
             body,
-            creationTimeBodiesByUrl,
+            mentionDecidingBodiesByUrl,
           );
           for (const { sentMessageId } of batch)
-            if (mentionsSentMessageId(creationTimeBody, sentMessageId))
+            if (
+              mentionDecidingBodies.some((bodyText) =>
+                mentionsSentMessageId(bodyText, sentMessageId),
+              )
+            )
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
@@ -391,16 +393,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       });
   }
 
-  private async creationTimeBodyOf(
+  private async mentionDecidingBodiesOf(
     htmlUrl: string,
     currentBody: string,
-    cache: Map<string, string>,
-  ): Promise<string> {
+    cache: Map<string, string[]>,
+  ): Promise<string[]> {
     const cached = cache.get(htmlUrl);
     if (cached !== undefined) return cached;
     const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
     const [owner, repo] = repository.split('/');
     let oldest: IssueBodyEdit | null = null;
+    const edits: IssueBodyEdit[] = [];
     let rawNodeCount = 0;
     let firstPageTotalCount = 0;
     let cursor: string | null = null;
@@ -432,6 +435,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         );
       if (page === 1) firstPageTotalCount = editsPage.totalCount;
       rawNodeCount += editsPage.rawNodeCount;
+      edits.push(...editsPage.nodes);
       for (const edit of editsPage.nodes)
         if (oldest === null || edit.createdAtIso < oldest.createdAtIso)
           oldest = edit;
@@ -442,9 +446,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error(
         `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
       );
-    const creationTimeBody = oldest === null ? currentBody : oldest.diff;
-    cache.set(htmlUrl, creationTimeBody);
-    return creationTimeBody;
+    const mentionDecidingBodies =
+      firstPageTotalCount === 0
+        ? [currentBody]
+        : oldest?.diff === null
+          ? [
+              ...edits.flatMap((edit) =>
+                edit.diff === null ? [] : [edit.diff],
+              ),
+              currentBody,
+            ]
+          : oldest === null
+            ? [currentBody]
+            : [oldest.diff];
+    cache.set(htmlUrl, mentionDecidingBodies);
+    return mentionDecidingBodies;
   }
 
   private async issueCommentsOf(htmlUrl: string): Promise<SearchComment[]> {
