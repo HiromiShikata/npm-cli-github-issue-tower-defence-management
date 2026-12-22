@@ -69,9 +69,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
   markProcessed: jest.fn(async () => undefined),
   processed: new Set<string>(),
   triage: jest.fn(async () => ({
-    rawText: JSON.stringify({
-      judgements: [{ messageId: 'm1', category: 'ignore' }],
-    }),
+    rawText: JSON.stringify({ judgements: [] }),
     inputTokens: 1,
     outputTokens: 1,
   })),
@@ -117,10 +115,10 @@ const run = (fakes: Fakes, configureNextAction = true) =>
     reserveNewTask: () => true,
   });
 
-const triageFor = (judgement: object) =>
+const triageFor = (messageId: string, judgement: object) =>
   jest.fn(async () => ({
     rawText: JSON.stringify({
-      judgements: [{ messageId: 'm1', ...judgement }],
+      judgements: [{ messageId, ...judgement }],
     }),
     inputTokens: 1,
     outputTokens: 1,
@@ -130,6 +128,7 @@ const threadMatchFakes = (category: 'action' | 'ignore') =>
   fakesWith({
     recordingSearch: jest.fn(async () => [task]),
     triage: triageFor(
+      'm1',
       category === 'action'
         ? { category, destination: { kind: 'newTask' } }
         : { category },
@@ -166,7 +165,7 @@ describe('ProcessInboundMessagesUseCase next action clearing', () => {
     'clears next action after a %s destination comment',
     async (_outcome, category) => {
       const fakes = fakesWith({
-        triage: triageFor({
+        triage: triageFor('m1', {
           category,
           destination: { kind: 'existingTask', issueUrl: task.issueUrl },
         }),
@@ -195,7 +194,7 @@ describe('ProcessInboundMessagesUseCase next action clearing', () => {
   ] as const)(
     'does not clear next action for %s',
     async (_outcome, judgement) => {
-      const fakes = fakesWith({ triage: triageFor(judgement) });
+      const fakes = fakesWith({ triage: triageFor('m1', judgement) });
       const result = await run(fakes);
 
       expect(result.outcomes[0]?.outcome).toBe(_outcome);

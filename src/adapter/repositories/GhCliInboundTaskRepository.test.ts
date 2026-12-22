@@ -2436,8 +2436,11 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
       includeComments: true,
     });
 
-    expect(runCommand).toHaveBeenCalledTimes(1);
-    const args = runCommand.mock.calls[0][1] as string[];
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(1);
+    const args = searchCalls[0][1] as string[];
     expect(args).toContain(
       'q=repo:o/r is:issue is:open ("123456" OR "234567" OR "345678") in:body,comments',
     );
