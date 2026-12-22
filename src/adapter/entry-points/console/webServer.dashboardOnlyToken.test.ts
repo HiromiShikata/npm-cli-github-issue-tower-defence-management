@@ -194,7 +194,9 @@ describe('dashboard-only token web server behavior', () => {
         200,
         expect.objectContaining({ 'Content-Type': 'text/html; charset=utf-8' }),
       );
-      expect(response.write).toHaveBeenCalledWith('dashboard fragment');
+      expect(String(jest.mocked(response.end).mock.calls[0][0])).toBe(
+        'dashboard fragment',
+      );
       expect(response.setHeader).not.toHaveBeenCalledWith(
         'Set-Cookie',
         expect.anything(),
