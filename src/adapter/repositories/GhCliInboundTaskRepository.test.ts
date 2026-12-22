@@ -2446,29 +2446,82 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     );
   });
 
-  it('returns a hit that matches the term only in its comments', async () => {
-    const candidate = {
-      html_url: 'https://github.com/example-owner/example-repo/issues/7',
-      title: 'Unrelated title',
-      body: 'Unrelated body',
-    };
-    const { runner } = runnerReturning(
-      JSON.stringify({ total_count: 1, items: [candidate] }),
+  it.each([
+    {
+      name: 'excludes a hit whose only match is an ingest-written comment',
+      comment: ingestWrittenComment('234567'),
+      expected: [],
+    },
+    {
+      name: 'returns a hit whose only match is a human-written comment',
+      comment: 'Human note about identifier 234567',
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/7',
+          title: 'Unrelated title',
+          body: 'Unrelated body',
+          summary: 'Unrelated body',
+        },
+      ],
+    },
+  ])('$name', async ({ comment, expected }) => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/7',
+          title: 'Unrelated title',
+          state: 'open',
+          body: 'Unrelated body',
+        },
+      ],
+      { '7': [{ body: comment, created_at: '2026-12-20T00:01:00Z' }] },
     );
 
     await expect(
       new GhCliInboundTaskRepository(
-        runner,
+        { runCommand, spawnInteractive: () => undefined },
         'hs-test-login',
-      ).searchOpenTasksMentioningAny('o/r', ['comment-only-term'], {
+      ).searchOpenTasksMentioningAny('example/tasks', ['123456', '234567'], {
+        includeComments: true,
+      }),
+    ).resolves.toEqual(expected);
+  });
+
+  it('returns a recent open task that the search index has not returned yet', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+      stdout: args.includes('search/issues')
+        ? JSON.stringify({ total_count: 0, items: [] })
+        : JSON.stringify([
+            {
+              html_url: 'https://github.com/o/r/issues/12',
+              title: 'Recent task',
+              state: 'open',
+              body: 'Recent task records identifier 234567',
+            },
+            {
+              html_url: 'https://github.com/o/r/issues/13',
+              title: 'Other recent task',
+              state: 'open',
+              body: 'No identifier here',
+            },
+          ]),
+      stderr: '',
+      exitCode: 0,
+    }));
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+      ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
         includeComments: true,
       }),
     ).resolves.toEqual([
       {
-        issueUrl: candidate.html_url,
-        title: candidate.title,
-        body: candidate.body,
-        summary: candidate.body,
+        issueUrl: 'https://github.com/o/r/issues/12',
+        title: 'Recent task',
+        body: 'Recent task records identifier 234567',
+        summary: 'Recent task records identifier 234567',
       },
     ]);
   });
