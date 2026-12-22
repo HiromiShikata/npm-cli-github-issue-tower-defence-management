@@ -961,6 +961,13 @@ export class ProcessInboundMessagesUseCase {
     );
     for (const item of aiItems) {
       if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
+      const sentRecordResult = await this.postSentRecordComments(
+        item.message,
+        sentRecordTasksByMessageKey.get(inboundMessageKeyOf(item.message)) ??
+          [],
+        new Set(),
+      );
+      outcomes.push(...sentRecordResult.outcomes);
       await this.settleWithoutJudgement(
         item,
         {
@@ -1086,6 +1093,7 @@ export class ProcessInboundMessagesUseCase {
       return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
         project.taskRepository,
         nonRootSentMessages,
+        { conversationId },
       );
     return [];
   }

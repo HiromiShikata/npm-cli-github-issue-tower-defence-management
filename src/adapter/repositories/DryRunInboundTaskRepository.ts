@@ -50,12 +50,14 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   searchOpenTasksMentioningSentMessages(
     taskRepository: string,
     sentMessages: SentMessage[],
+    conversationId?: string,
   ): Promise<CandidateTask[]> {
     if (this.reader.searchOpenTasksMentioningSentMessages === undefined)
       return Promise.resolve([]);
     return this.reader.searchOpenTasksMentioningSentMessages(
       taskRepository,
       sentMessages,
+      conversationId,
     );
   }
   taskRecordsConversation(

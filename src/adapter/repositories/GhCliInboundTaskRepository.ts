@@ -27,6 +27,15 @@ const escapeRegExp = (text: string): string =>
 
 type SearchComment = { body: string; createdAtIso: string };
 
+const isSentMessageWindowMention = (
+  sentMessage: SentMessage,
+  mentionedAtIso: string,
+): boolean => {
+  const sentAt = Date.parse(sentMessage.sentAtIso);
+  const mentionedAt = Date.parse(mentionedAtIso);
+  return mentionedAt >= sentAt && mentionedAt <= sentAt + 60 * 60 * 1000;
+};
+
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
 export const RECENT_OPEN_ISSUE_WINDOW_MS = 10 * 60 * 1000;
@@ -420,10 +429,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   async searchOpenTasksMentioningSentMessages(
     taskRepository: string,
     sentMessages: SentMessage[],
-    options?: { rootConversationId?: string },
+    options?: { rootConversationId?: string; conversationId?: string },
   ): Promise<CandidateTask[]> {
     if (sentMessages.length === 0) return [];
     const rootConversationId = options?.rootConversationId;
+    const conversationId = options?.conversationId;
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
     const mentionDecidingBodiesByUrl = new Map<string, string[]>();
@@ -441,7 +451,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       );
       const items = await this.searchOpenTasksByAnyTerm(
         taskRepository,
-        batch.map(({ sentMessageId }) => sentMessageId),
+        [
+          ...batch.map(({ sentMessageId }) => sentMessageId),
+          ...(conversationId === undefined ? [] : [conversationId]),
+        ],
         100,
       );
       for (const item of items) {
@@ -480,6 +493,22 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
               }
             }
           }
+          if (
+            conversationId !== undefined &&
+            conversationId.trim() !== '' &&
+            mentionDecidingBodies.some((bodyText) =>
+              mentionsSentMessageId(bodyText, conversationId),
+            )
+          ) {
+            for (const sentMessage of batch) {
+              if (isSentMessageWindowMention(sentMessage, item.createdAtIso))
+                mentions.push({
+                  sentMessageId: sentMessage.sentMessageId,
+                  issueUrl: item.htmlUrl,
+                  mentionedAtIso: item.createdAtIso,
+                });
+            }
+          }
         }
         let comments = commentsByUrl.get(item.htmlUrl);
         if (comments === undefined) {
@@ -510,6 +539,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                 issueUrl: item.htmlUrl,
                 mentionedAtIso: comment.createdAtIso,
               });
+          }
+          if (
+            conversationId !== undefined &&
+            conversationId.trim() !== '' &&
+            mentionsSentMessageId(comment.body, conversationId)
+          ) {
+            for (const sentMessage of batch) {
+              if (isSentMessageWindowMention(sentMessage, comment.createdAtIso))
+                mentions.push({
+                  sentMessageId: sentMessage.sentMessageId,
+                  issueUrl: item.htmlUrl,
+                  mentionedAtIso: comment.createdAtIso,
+                });
+            }
           }
         }
       }
