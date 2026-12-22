@@ -126,8 +126,7 @@ const hasConversationCommentRecord = (
       ((hasThreadTableRecord.test(text) || hasThreadLineRecord.test(text)) &&
         (hasSentTableRecord.test(text) || hasSentLineRecord.test(text))) ||
       (!hasRelayedInboundMessageHeader &&
-        (hasConversationSpaceRecordLine(unquotedReportText, conversationKey) ||
-          hasThreadIdSentence(unquotedReportText, conversationKey)))
+        hasConversationSpaceRecordLine(unquotedReportText, conversationKey))
     );
   }
   if (/^\s*Sender:/.test(text)) {
