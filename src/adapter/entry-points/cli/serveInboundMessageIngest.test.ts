@@ -16,6 +16,7 @@ import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
 } from './serveInboundMessageIngest';
+import { createServeIngestRecorder } from './inboundOperations';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-'));
 const originalTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -35,6 +36,8 @@ const writeConfig = (
 ): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
+  const rules = path.join(directory, 'rules.md');
+  fs.writeFileSync(rules, 'rules');
   const file = path.join(directory, 'config.yaml');
   fs.writeFileSync(
     file,
@@ -44,6 +47,9 @@ const writeConfig = (
         : { claudeCodeOauthTokenListJsonPath: tokenListJsonPath }),
       inboundMessageIngest: {
         stateFilePath: path.join(directory, 'processed.json'),
+        stateDirectoryPath: directory,
+        opusCheck: { model: 'model', rulesFilePath: rules },
+        slack: null,
         ...(activity === undefined
           ? {}
           : {
@@ -54,6 +60,7 @@ const writeConfig = (
         projects: [
           {
             projectCode: 'example',
+            projectUrl: 'https://github.com/example/tasks',
             taskRepository: 'example/tasks',
             criteriaFilePath: criteria,
             skipLabelIds: [],
@@ -126,6 +133,7 @@ type PendingRecord = {
   messages: InboundMessage[];
   nowIso: string;
 };
+type TriageRunInput = { model: string; prompt: string };
 
 const fakes = (
   pull: (name: string) => Promise<InboundPushDelivery[]>,
@@ -142,17 +150,27 @@ const fakes = (
     taskRepository: string,
     sentMessages: SentMessage[],
   ) => Promise<CandidateTask[]> = async () => [],
+  recordIngestResultOverride?: (input: {
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+    nowIso: string;
+  }) => Promise<void>,
 ) => {
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
   const labels: string[] = [];
-  const triageRun = jest.fn().mockResolvedValue({
-    rawText: JSON.stringify({
-      judgements: [{ messageId: 'm1', category: 'ignore' }],
-    }),
-    inputTokens: 3,
-    outputTokens: 1,
-  });
+  const triageRun = jest
+    .fn<
+      Promise<{ rawText: string; inputTokens: number; outputTokens: number }>,
+      [TriageRunInput]
+    >()
+    .mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [{ messageId: 'm1', category: 'ignore' }],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
   const renewWatch = jest
     .fn()
     .mockResolvedValue({ expiresAtIso: '2099-01-01T00:00:00Z' });
@@ -171,7 +189,8 @@ const fakes = (
   };
   const sleepCalls: number[] = [];
   const processedKeys = new Set<string>();
-  const recordIngestResult = jest.fn().mockResolvedValue(undefined);
+  const recordIngestResult =
+    recordIngestResultOverride ?? jest.fn().mockResolvedValue(undefined);
   const pendingRecords: PendingRecord[] = [];
   const pendingIngestRecordRepository = {
     load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
@@ -419,6 +438,82 @@ describe('serveInboundMessageIngest', () => {
     expect(searchSentMessages).toHaveBeenCalledWith(expect.any(String), [
       { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-18T15:46:46Z' },
     ]);
+  });
+
+  it('persists active-task candidates in the triage log', async () => {
+    const configFilePath = writeConfig(undefined, {
+      command: 'activity-log',
+      domains: ['example.com'],
+    });
+    const activityIssueUrl = 'https://github.com/example/tasks/issues/7';
+    runner.runCommand.mockImplementation(async (command) => {
+      if (command === 'sh')
+        return {
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            at: '2026-12-13T00:00:00Z',
+            issueUrl: activityIssueUrl,
+            host: 'build.example.net',
+          })}\n`,
+          stderr: '',
+        };
+      if (command === 'gh')
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ title: 'Activity task', state: 'OPEN' }),
+          stderr: '',
+        };
+      throw new Error(`unexpected command: ${command}`);
+    });
+    let gmailPulls = 0;
+    const f = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        gmailPulls += 1;
+        if (gmailPulls === 1) return [notification('h1')];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      () => undefined,
+      async () => [],
+      async () => [],
+      async () => [],
+      async () => [],
+      createServeIngestRecorder(configFilePath),
+    );
+
+    try {
+      await expect(
+        serveInboundMessageIngest(
+          { configFilePath, projectCode: 'example', dryRun: false },
+          runner,
+          f.factory,
+        ),
+      ).rejects.toThrow('consecutive authentication failures');
+    } finally {
+      runner.runCommand.mockReset();
+    }
+
+    const promptCandidateUrls = f.triageRun.mock.calls[0][0].prompt
+      .split('\n')
+      .filter((line: string) => line.startsWith('  - https://'))
+      .map((line: string) => line.trim().split(' ')[1]);
+    expect(promptCandidateUrls).toEqual([activityIssueUrl]);
+    expect(
+      JSON.parse(
+        fs.readFileSync(path.join(directory, 'triage-log.json'), 'utf8'),
+      ),
+    ).toEqual({
+      records: [
+        expect.objectContaining({
+          candidates: [
+            expect.objectContaining({ issueUrl: promptCandidateUrls[0] }),
+          ],
+        }),
+      ],
+    });
   });
 
   it('reloads the criteria file between processing batches', async () => {

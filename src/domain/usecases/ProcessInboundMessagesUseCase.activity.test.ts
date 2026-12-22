@@ -370,4 +370,48 @@ describe('ProcessInboundMessagesUseCase activity dependencies', () => {
       'https://github.com/o/r/issues/1 Activity task | activity: build.example.net',
     );
   });
+
+  it('caps activity-only candidates at ten, keeping connected ones first', async () => {
+    const records = [
+      activity(1, '2026-12-13T00:01:00Z', 'build.example.net'),
+      activity(2, '2026-12-13T00:02:00Z', 'app.customer.co.jp'),
+      activity(3, '2026-12-13T00:03:00Z', 'api.customer.co.jp'),
+      activity(4, '2026-12-13T00:04:00Z', 'build.example.net'),
+      activity(5, '2026-12-13T00:05:00Z', 'build.example.net'),
+      activity(6, '2026-12-13T00:06:00Z', 'build.example.net'),
+      activity(7, '2026-12-13T00:07:00Z', 'build.example.net'),
+      activity(8, '2026-12-13T00:08:00Z', 'build.example.net'),
+      activity(9, '2026-12-13T00:09:00Z', 'build.example.net'),
+      activity(10, '2026-12-13T00:10:00Z', 'build.example.net'),
+      activity(11, '2026-12-13T00:11:00Z', 'build.example.net'),
+    ];
+    const fakes = fakesWith({
+      readActivity: jest.fn(async () => ({ records, problems: [] })),
+      readOpenIssueTitle: jest.fn(async () => 'Activity task'),
+    });
+
+    await run(
+      fakes,
+      [
+        message('m1', '2026-12-13T00:11:00Z', {
+          senderAddress: 'sender@customer.co.jp',
+        }),
+      ],
+      ['customer.co.jp'],
+    );
+
+    expect(candidateLinesOf(promptOf(fakes))).toHaveLength(10);
+    expect(candidateUrlsOf(promptOf(fakes))).toEqual([
+      'https://github.com/o/r/issues/3',
+      'https://github.com/o/r/issues/2',
+      'https://github.com/o/r/issues/11',
+      'https://github.com/o/r/issues/10',
+      'https://github.com/o/r/issues/9',
+      'https://github.com/o/r/issues/8',
+      'https://github.com/o/r/issues/7',
+      'https://github.com/o/r/issues/6',
+      'https://github.com/o/r/issues/5',
+      'https://github.com/o/r/issues/4',
+    ]);
+  });
 });
