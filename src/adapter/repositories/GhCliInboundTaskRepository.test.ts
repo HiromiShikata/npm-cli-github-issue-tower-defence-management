@@ -34,6 +34,46 @@ const noBodyEditsResponse = {
   exitCode: 0,
 };
 
+const ingestWrittenComment = (record: string) =>
+  [
+    'Sender: sender@example.com',
+    'Sent at (UTC): 2026-12-20T00:00:00Z',
+    'Channel: email',
+    'Conversation id: spaces/AAA/threads/T1',
+    'Subject: Sample subject',
+    '',
+    `Body excerpt: ${record}`,
+  ].join('\n');
+
+const repositorySearchRunner = (
+  searchItems: unknown[],
+  commentsByIssueNumber: Record<string, unknown[]> = {},
+) =>
+  jest.fn(async (_program: string, args: string[]) => {
+    if (args.includes('graphql')) return noBodyEditsResponse;
+    if (args.includes('search/issues'))
+      return {
+        stdout: JSON.stringify({
+          total_count: searchItems.length,
+          items: searchItems,
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    const commentsPath = args.find((arg) =>
+      /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
+    );
+    if (commentsPath !== undefined)
+      return {
+        stdout: JSON.stringify(
+          commentsByIssueNumber[commentsPath.split('/')[4]] ?? [],
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
+    return { stdout: '[]', stderr: '', exitCode: 0 };
+  });
+
 describe('searchTermOf', () => {
   it.each([
     { name: 'plain id is kept', input: 'thread-1', expected: 'thread-1' },
@@ -131,6 +171,56 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    {
+      name: 'does not record an ingest-written comment',
+      body: 'No conversation record in body',
+      comment: ingestWrittenComment('spaces/AAA/threads/T1'),
+      expected: false,
+    },
+    {
+      name: 'records a human-written comment',
+      body: 'No conversation record in body',
+      comment: 'Conversation id: spaces/AAA/threads/T1',
+      expected: true,
+    },
+    {
+      name: 'records a body line',
+      body: 'Conversation id: spaces/AAA/threads/T1',
+      comment: 'Human note without a conversation record',
+      expected: true,
+    },
+  ])(
+    '$name as a conversation record',
+    async ({ body, comment, expected }) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              { body: comment, created_at: '2026-12-20T00:01:00Z' },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${args.join(' ')}`);
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).taskRecordsConversation(
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/1',
+            title: 'Sample task',
+            body,
+          },
+          'spaces/AAA/threads/T1',
+        ),
+      ).resolves.toBe(expected);
+    },
+  );
+
   it('does not record a conversation when neither body nor comments has its exact record line', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.some((arg) => arg.endsWith('/comments')))
@@ -219,6 +309,65 @@ describe('GhCliInboundTaskRepository', () => {
       'q=repo:o/r is:issue is:open "12345678" in:body,comments',
     );
   });
+
+  it.each([
+    {
+      name: 'excludes an ingest-written comment identifier',
+      body: 'Task body without the identifier',
+      comment: ingestWrittenComment('12345678'),
+      expected: [],
+    },
+    {
+      name: 'returns an identifier in a human-written comment',
+      body: 'Task body without the identifier',
+      comment: 'Human note about identifier 12345678',
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Task body without the identifier',
+          summary: 'Task body without the identifier',
+        },
+      ],
+    },
+    {
+      name: 'returns an identifier in the task body',
+      body: 'Task body records identifier 12345678',
+      comment: 'Human note without the identifier',
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Task body records identifier 12345678',
+          summary: 'Task body records identifier 12345678',
+        },
+      ],
+    },
+  ])(
+    '$name when searching comments for an identifier',
+    async ({ body, comment, expected }) => {
+      const runCommand = repositorySearchRunner(
+        [
+          {
+            html_url: 'https://github.com/example/tasks/issues/1',
+            title: 'Sample task',
+            state: 'open',
+            body,
+          },
+        ],
+        { '1': [{ body: comment, created_at: '2026-12-20T00:01:00Z' }] },
+      );
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioning('example/tasks', '12345678', {
+          includeComments: true,
+        }),
+      ).resolves.toEqual(expected);
+    },
+  );
 
   it('searches titles and bodies when title inclusion is requested', async () => {
     const { runner, runCommand } = runnerReturning(
@@ -528,6 +677,47 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      name: 'returns a conversation record in the task body',
+      body: 'Conversation id: spaces/AAA/threads/T1',
+      comment: 'Human note without a conversation record',
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Conversation id: spaces/AAA/threads/T1',
+          summary: 'Conversation id: spaces/AAA/threads/T1',
+        },
+      ],
+    },
+  ])(
+    '$name when searching for a recorded conversation',
+    async ({ body, comment, expected }) => {
+      const runCommand = repositorySearchRunner(
+        [
+          {
+            html_url: 'https://github.com/example/tasks/issues/1',
+            title: 'Sample task',
+            state: 'open',
+            body,
+          },
+        ],
+        { '1': [{ body: comment, created_at: '2026-12-20T00:01:00Z' }] },
+      );
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksRecordingConversation(
+          'example/tasks',
+          'spaces/AAA/threads/T1',
+        ),
+      ).resolves.toEqual(expected);
+    },
+  );
+
   it('keeps only issues whose body has the exact conversation record line', async () => {
     const bodyWithRecord = [
       'From: :robot: general (test-model)',
@@ -680,6 +870,65 @@ describe('GhCliInboundTaskRepository', () => {
     );
     expect(runCommand.mock.calls[0][1].join(' ')).not.toContain(' in:');
   });
+
+  it.each([
+    {
+      name: 'excludes an ingest-written sent-message record',
+      body: 'Task body without the sent message id',
+      comment: ingestWrittenComment('a1b2c3d4e5f60001'),
+      expected: [],
+    },
+    {
+      name: 'returns a sent-message id in a human-written comment',
+      body: 'Task body without the sent message id',
+      comment: 'Human note about a1b2c3d4e5f60001',
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Task body without the sent message id',
+        },
+      ],
+    },
+    {
+      name: 'returns a sent-message id in the task body',
+      body: 'Task body records a1b2c3d4e5f60001',
+      comment: 'Human note without the sent message id',
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Task body records a1b2c3d4e5f60001',
+        },
+      ],
+    },
+  ])(
+    '$name when searching sent-message records',
+    async ({ body, comment, expected }) => {
+      const sentMessageId = 'a1b2c3d4e5f60001';
+      const runCommand = repositorySearchRunner(
+        [
+          {
+            html_url: 'https://github.com/example/tasks/issues/1',
+            title: 'Sample task',
+            state: 'open',
+            body,
+            created_at: '2026-12-20T00:02:00Z',
+          },
+        ],
+        { '1': [{ body: comment, created_at: '2026-12-20T00:03:00Z' }] },
+      );
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+          { sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' },
+        ]),
+      ).resolves.toEqual(expected);
+    },
+  );
 
   it('returns the full body for a sent-record task containing a tracker key', async () => {
     const sentMessageId = 'a1b2c3d4e5f60001';
