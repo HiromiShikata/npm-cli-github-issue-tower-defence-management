@@ -75,11 +75,9 @@ describe('ConsoleCommentComposer stale initial draft', () => {
     });
 
     await waitFor(() => {
-      expect(textarea).toHaveValue(
-        expect.stringContaining('more'),
-      );
-      expect(textarea).toHaveValue(
-        expect.stringContaining('held-attachment:h-1'),
+      expect((textarea as HTMLTextAreaElement).value).toContain('more');
+      expect((textarea as HTMLTextAreaElement).value).toContain(
+        'held-attachment:h-1',
       );
     });
     fireEvent.click(getByRole('button', { name: 'Comment' }));
