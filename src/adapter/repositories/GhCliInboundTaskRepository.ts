@@ -363,14 +363,31 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       100,
     );
     const recentItems = await this.recentOpenIssueItems(taskRepository);
-    return this.mergeCandidateTasks(
-      recentItems.filter((item) =>
-        hasConversationRecordLine(item.body, conversationId),
-      ),
-      items.filter((item) =>
-        hasConversationRecordLine(item.body, conversationId),
-      ),
-    );
+    const candidates = this.mergeCandidateTasks(recentItems, items);
+    const matchingCandidates: CandidateTask[] = [];
+    for (const candidate of candidates) {
+      const hasBodyRecord =
+        hasConversationRecordLine(candidate.body ?? null, conversationId) ||
+        hasConversationSpaceRecordLine(candidate.body ?? null, conversationId);
+      if (hasBodyRecord) matchingCandidates.push(candidate);
+      else {
+        const hasCommentRecord = (
+          await this.issueCommentsOf(candidate.issueUrl)
+        ).some(
+          (comment) =>
+            !isInboundTaskCommentBody(comment.body) &&
+            /^\s*From: :robot:/.test(comment.body) &&
+            hasConversationCommentRecord(comment.body, conversationId),
+        );
+        if (hasCommentRecord)
+          matchingCandidates.push({
+            issueUrl: candidate.issueUrl,
+            title: candidate.title,
+            ...(candidate.body === undefined ? {} : { body: candidate.body }),
+          });
+      }
+    }
+    return matchingCandidates;
   }
 
   async taskRecordsConversation(
@@ -378,7 +395,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     conversationKey: string,
   ): Promise<boolean> {
     if (conversationKey.trim() === '') return false;
-    if (hasConversationSpaceRecordLine(candidate.body ?? null, conversationKey))
+    if (
+      hasConversationRecordLine(candidate.body ?? null, conversationKey) ||
+      hasConversationSpaceRecordLine(candidate.body ?? null, conversationKey)
+    )
       return true;
     const comments = await this.issueCommentsOf(candidate.issueUrl);
     return comments.some(
@@ -391,8 +411,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   async searchOpenTasksMentioningSentMessages(
     taskRepository: string,
     sentMessages: SentMessage[],
+    options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]> {
     if (sentMessages.length === 0) return [];
+    const rootConversationId = options?.rootConversationId;
     const itemsByUrl = new Map<string, SearchItem>();
     const commentsByUrl = new Map<string, SearchComment[]>();
     const mentionDecidingBodiesByUrl = new Map<string, string[]>();
@@ -425,6 +447,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             creationBodyUnknownUrls,
           );
           for (const { sentMessageId } of batch) {
+            if (
+              sentMessageId === rootConversationId &&
+              rootConversationId !== undefined
+            )
+              continue;
             const isMentioned = mentionDecidingBodies.some((bodyText) =>
               mentionsSentMessageId(bodyText, sentMessageId),
             );
@@ -453,7 +480,22 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         for (const comment of comments) {
           if (isInboundTaskCommentBody(comment.body)) continue;
           for (const { sentMessageId } of batch) {
-            if (mentionsSentMessageId(comment.body, sentMessageId))
+            const isRootSentMessage =
+              sentMessageId === rootConversationId &&
+              rootConversationId !== undefined;
+            if (
+              mentionsSentMessageId(comment.body, sentMessageId) &&
+              (!isRootSentMessage ||
+                hasConversationCommentRecord(
+                  comment.body,
+                  rootConversationId,
+                ) ||
+                (/^\s*From: :robot:/.test(comment.body) &&
+                  new RegExp(
+                    `^\\s*\\|\\s*送信\\s*\\|\\s*\\x60?${escapeRegExp(rootConversationId)}\\x60?\\s*\\|?\\s*$`,
+                    'm',
+                  ).test(comment.body)))
+            )
               mentions.push({
                 sentMessageId,
                 issueUrl: item.htmlUrl,
