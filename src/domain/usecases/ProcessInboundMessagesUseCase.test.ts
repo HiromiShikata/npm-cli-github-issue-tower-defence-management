@@ -2920,8 +2920,8 @@ describe('ProcessInboundMessagesUseCase', () => {
       ownerCalendarRepository: jest.fn(async () => [
         {
           title: 'Other meeting',
-          startIso: '2026-12-23T02:05:00Z',
-          endIso: '2026-12-23T02:20:00Z',
+          startIso: '2026-12-23T01:05:00Z',
+          endIso: '2026-12-23T01:20:00Z',
         },
       ]),
     });
