@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
@@ -2796,19 +2798,30 @@ describe('GhCliInboundTaskRepository', () => {
   });
 
   it('posts a comment to the issue number in the URL', async () => {
-    const { runner, runCommand } = runnerReturning('{}');
+    const body = 'hello';
+    let bodyFilePath = '';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      expect(args).toEqual([
+        'api',
+        '-X',
+        'POST',
+        'repos/o/r/issues/7/comments',
+        '-F',
+        expect.stringMatching(/^body=@.+$/),
+      ]);
+      bodyFilePath = args[5].slice('body=@'.length);
+      expect(fs.readFileSync(bodyFilePath, 'utf8')).toBe(body);
+      return { stdout: '{}', stderr: '', exitCode: 0 };
+    });
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
     await new GhCliInboundTaskRepository(runner, assigneeLogin).commentOnTask(
       'https://github.com/o/r/issues/7',
-      'hello',
+      body,
     );
-    expect(runCommand).toHaveBeenCalledWith('gh', [
-      'api',
-      '-X',
-      'POST',
-      'repos/o/r/issues/7/comments',
-      '-f',
-      'body=hello',
-    ]);
+    expect(fs.existsSync(bodyFilePath)).toBe(false);
   });
 
   it('rejects a URL that is not an issue URL', async () => {
@@ -2822,39 +2835,159 @@ describe('GhCliInboundTaskRepository', () => {
   });
 
   it('creates an issue with each label and returns the URL printed by gh', async () => {
-    const { runner, runCommand } = runnerReturning(
-      'https://github.com/o/r/issues/9\n',
-    );
+    const body = 'B';
+    let bodyFilePath = '';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      expect(args).toEqual([
+        'issue',
+        'create',
+        '-R',
+        'o/r',
+        '--title',
+        'T',
+        '--body-file',
+        expect.stringMatching(/^.+$/),
+        '--assignee',
+        assigneeLogin,
+        '--label',
+        'a',
+        '--label',
+        'b',
+      ]);
+      bodyFilePath = args[7];
+      expect(fs.readFileSync(bodyFilePath, 'utf8')).toBe(body);
+      return {
+        stdout: 'https://github.com/o/r/issues/9\n',
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
     const created = await new GhCliInboundTaskRepository(
       runner,
       assigneeLogin,
     ).createTask({
       taskRepository: 'o/r',
       title: 'T',
-      body: 'B',
+      body,
       labelNames: ['a', 'b'],
     });
     expect(created).toEqual({
       issueUrl: 'https://github.com/o/r/issues/9',
       title: 'T',
     });
-    expect(runCommand.mock.calls[0][1]).toEqual([
-      'issue',
-      'create',
-      '-R',
-      'o/r',
-      '--title',
-      'T',
-      '--body',
-      'B',
-      '--assignee',
-      assigneeLogin,
-      '--label',
-      'a',
-      '--label',
-      'b',
-    ]);
+    expect(fs.existsSync(bodyFilePath)).toBe(false);
   });
+
+  it('posts headered oversized comment parts in order and removes each file', async () => {
+    const header = [
+      'Sender: sender@example.com',
+      'Sent at (UTC): 2026-12-13T00:00:00Z',
+      'Channel: chat',
+      'Conversation id: spaces/x/threads/y',
+      'Subject: Subject line',
+      '',
+    ].join('\n');
+    const body = header + 'x'.repeat(150000);
+    const bodyFilePaths: string[] = [];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      const bodyFilePath = args[5].slice('body=@'.length);
+      bodyFilePaths.push(bodyFilePath);
+      expect(fs.readFileSync(bodyFilePath, 'utf8')).toBe(
+        bodyFilePaths.length === 1
+          ? body.slice(0, 65536)
+          : header +
+              body.slice(
+                65536 + (bodyFilePaths.length - 2) * (65536 - header.length),
+                65536 + (bodyFilePaths.length - 1) * (65536 - header.length),
+              ),
+      );
+      return { stdout: '{}', stderr: '', exitCode: 0 };
+    });
+    await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ).commentOnTask('https://github.com/o/r/issues/7', body);
+    expect(runCommand).toHaveBeenCalledTimes(3);
+    expect(bodyFilePaths.every((path) => !fs.existsSync(path))).toBe(true);
+  });
+
+  it('creates an issue from the first part and comments the remaining part', async () => {
+    const body = 'x'.repeat(100000);
+    const bodyFilePaths: string[] = [];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      const bodyFilePath = args.includes('--body-file')
+        ? args[args.indexOf('--body-file') + 1]
+        : args[args.indexOf('-F') + 1].slice('body=@'.length);
+      bodyFilePaths.push(bodyFilePath);
+      expect(fs.readFileSync(bodyFilePath, 'utf8')).toBe(
+        bodyFilePaths.length === 1 ? body.slice(0, 65536) : body.slice(65536),
+      );
+      return {
+        stdout: args.includes('--body-file')
+          ? 'https://github.com/o/r/issues/9\n'
+          : '{}',
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+    const created = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ).createTask({
+      taskRepository: 'o/r',
+      title: 'T',
+      body,
+      labelNames: [],
+    });
+    expect(created).toEqual({
+      issueUrl: 'https://github.com/o/r/issues/9',
+      title: 'T',
+    });
+    expect(runCommand.mock.calls[1][1]).toContain(
+      'repos/o/r/issues/9/comments',
+    );
+    expect(bodyFilePaths.every((path) => !fs.existsSync(path))).toBe(true);
+  });
+
+  it.each([
+    { name: 'comment posting', operation: 'comment' },
+    { name: 'issue creation', operation: 'create' },
+  ])(
+    'removes the temporary file after a failing $name call',
+    async ({ operation }) => {
+      let bodyFilePath = '';
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        bodyFilePath = args.includes('--body-file')
+          ? args[args.indexOf('--body-file') + 1]
+          : args[args.indexOf('-F') + 1].slice('body=@'.length);
+        expect(fs.readFileSync(bodyFilePath, 'utf8')).toBe('body');
+        return { stdout: '', stderr: 'failed', exitCode: 1 };
+      });
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      );
+      if (operation === 'comment') {
+        await expect(
+          repository.commentOnTask('https://github.com/o/r/issues/7', 'body'),
+        ).rejects.toThrow();
+      } else {
+        await expect(
+          repository.createTask({
+            taskRepository: 'o/r',
+            title: 'T',
+            body: 'body',
+            labelNames: [],
+          }),
+        ).rejects.toThrow();
+      }
+      expect(fs.existsSync(bodyFilePath)).toBe(false);
+    },
+  );
   it('matches a bare conversation id line in an agent report comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.some((arg) => arg.endsWith('/comments')))
