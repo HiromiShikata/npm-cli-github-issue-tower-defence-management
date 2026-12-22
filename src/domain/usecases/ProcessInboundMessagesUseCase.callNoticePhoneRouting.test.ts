@@ -283,7 +283,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
       project.taskRepository,
       phoneNumber,
-      { includeComments: true },
+      { includeComments: true, includeInboundWrittenComments: true },
     );
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       otherTask.issueUrl,
