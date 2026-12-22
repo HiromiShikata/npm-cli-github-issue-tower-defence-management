@@ -30,6 +30,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: '09012345678',
       },
     },
@@ -39,6 +40,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: '09012345678',
       },
     },
@@ -48,6 +50,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },
@@ -62,6 +65,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: 'Taro Sample',
       },
     },
@@ -75,6 +79,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },
@@ -87,6 +92,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: 'thread-1',
         senderAddress: 'sender@example.com',
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },
@@ -96,6 +102,7 @@ describe('candidateSearchTermsOf', () => {
       expected: {
         conversationId: null,
         senderAddress: null,
+        counterpartyTerm: null,
         extraTerm: null,
       },
     },

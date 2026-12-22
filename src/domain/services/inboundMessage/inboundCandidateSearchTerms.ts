@@ -76,20 +76,12 @@ const counterpartyTermOf = (message: InboundMessage): string | null => {
 
 export const candidateSearchTermsOf = (
   message: InboundMessage,
-): InboundCandidateSearchTerms => {
-  const terms: InboundCandidateSearchTerms = {
-    conversationId:
-      message.conversationId === '' ? null : message.conversationId,
-    senderAddress: message.senderAddress === '' ? null : message.senderAddress,
-    counterpartyTerm: counterpartyTermOf(message),
-    extraTerm:
-      message.channel === 'chat'
-        ? senderDisplayNameOf(message)
-        : firstPhoneNumberOf(message),
-  };
-  Object.defineProperty(terms, 'counterpartyTerm', {
-    value: terms.counterpartyTerm,
-    enumerable: false,
-  });
-  return terms;
-};
+): InboundCandidateSearchTerms => ({
+  conversationId: message.conversationId === '' ? null : message.conversationId,
+  senderAddress: message.senderAddress === '' ? null : message.senderAddress,
+  counterpartyTerm: counterpartyTermOf(message),
+  extraTerm:
+    message.channel === 'chat'
+      ? senderDisplayNameOf(message)
+      : firstPhoneNumberOf(message),
+});
