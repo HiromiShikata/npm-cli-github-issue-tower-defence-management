@@ -44,6 +44,7 @@ const run = async ({
   candidate,
   matchingTerm,
   matchingOptions,
+  useBatchedSearch,
 }: {
   inbound: InboundMessage;
   candidate: CandidateTask;
@@ -52,6 +53,7 @@ const run = async ({
     includeComments?: boolean;
     includeTitle?: boolean;
   };
+  useBatchedSearch?: boolean;
 }) => {
   const comment = jest.fn(async () => undefined);
   const triage = jest.fn<
@@ -80,12 +82,29 @@ const run = async ({
       },
     ) =>
       term === matchingTerm &&
+      !useBatchedSearch &&
+      JSON.stringify(options) === JSON.stringify(matchingOptions)
+        ? [candidate]
+        : [],
+  );
+  const searchOpenTasksMentioningAny = jest.fn(
+    async (
+      _repository: string,
+      terms: string[],
+      options?: {
+        includeComments?: boolean;
+        includeTitle?: boolean;
+      },
+    ) =>
+      useBatchedSearch &&
+      terms.includes(matchingTerm) &&
       JSON.stringify(options) === JSON.stringify(matchingOptions)
         ? [candidate]
         : [],
   );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
+    ...(useBatchedSearch ? { searchOpenTasksMentioningAny } : {}),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
@@ -111,7 +130,7 @@ const run = async ({
     reserveNewTask: () => true,
   });
 
-  return { comment, triage };
+  return { comment, searchOpenTasksMentioningAny, triage };
 };
 
 describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () => {
@@ -146,6 +165,74 @@ describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () =
     expect(triage.mock.calls[0][0].prompt).not.toContain(candidate.issueUrl);
     expect(comment).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      name: 'batched search with the body identifier',
+      matchingTerm: '87654321',
+      useBatchedSearch: true,
+      expectedInPrompt: false,
+      expectedComment: false,
+      expectedBatchedSearch: true,
+    },
+    {
+      name: 'batched search with the subject identifier',
+      matchingTerm: '12345678',
+      useBatchedSearch: true,
+      expectedInPrompt: true,
+      expectedComment: true,
+      expectedBatchedSearch: true,
+    },
+    {
+      name: 'fallback search with the subject identifier',
+      matchingTerm: '12345678',
+      useBatchedSearch: false,
+      expectedInPrompt: true,
+      expectedComment: true,
+      expectedBatchedSearch: false,
+    },
+  ])(
+    'applies the dated notes rule to an undated task found by the $name',
+    async ({
+      matchingTerm,
+      useBatchedSearch,
+      expectedInPrompt,
+      expectedComment,
+      expectedBatchedSearch,
+    }) => {
+      const candidate = task('105', `Weekly sync follow-up ${matchingTerm}`);
+      const { comment, searchOpenTasksMentioningAny, triage } = await run({
+        inbound: gmailMessage(
+          "Notes: 'Weekly sync' Talk room ID: 12345678 22 Dec 2026",
+          'Talk room ID: 87654321\nPlease reply on the platform.',
+        ),
+        candidate,
+        matchingTerm,
+        matchingOptions: { includeComments: true },
+        useBatchedSearch,
+      });
+
+      const prompt = triage.mock.calls[0][0].prompt;
+      if (expectedInPrompt) {
+        expect(prompt).toContain(candidate.issueUrl);
+      } else {
+        expect(prompt).not.toContain(candidate.issueUrl);
+      }
+      if (expectedComment) {
+        expect(comment).toHaveBeenCalledWith(
+          candidate.issueUrl,
+          expect.any(String),
+        );
+      } else {
+        expect(comment).not.toHaveBeenCalled();
+      }
+      if (expectedBatchedSearch) {
+        expect(searchOpenTasksMentioningAny).toHaveBeenCalled();
+      } else {
+        expect(searchOpenTasksMentioningAny).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it.each([
     {
