@@ -4,6 +4,7 @@ import {
 } from './clientDiagnosticsContract';
 export const CLIENT_DIAGNOSTICS_STORAGE_KEY = 'console-client-diagnostics';
 export const CLIENT_DIAGNOSTICS_BUFFER_LIMIT = 200;
+export const CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT = 2 * 1024 * 1024;
 export const CLIENT_DIAGNOSTICS_BATCH_LIMIT =
   CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST;
 export const CLIENT_DIAGNOSTICS_BATCH_BYTE_BUDGET =
@@ -29,6 +30,20 @@ export const takeDiagnosticsBatch = (
     bytes += eventBytes;
   }
   return batch;
+};
+
+const fitBufferToStorageLimit = (
+  events: ClientDiagnosticEvent[],
+): ClientDiagnosticEvent[] => {
+  let firstRetainedIndex = 0;
+  while (
+    firstRetainedIndex < events.length &&
+    utf8ByteLength(JSON.stringify(events.slice(firstRetainedIndex))) >
+      CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT
+  ) {
+    firstRetainedIndex += 1;
+  }
+  return events.slice(firstRetainedIndex);
 };
 
 export type ClientDiagnosticEvent = {
@@ -75,7 +90,10 @@ export const createClientDiagnosticsRecorder = (
   try {
     buffer = parseStoredEvents(
       options.storage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY),
-    ).slice(-CLIENT_DIAGNOSTICS_BUFFER_LIMIT);
+    );
+    buffer = fitBufferToStorageLimit(
+      buffer.slice(-CLIENT_DIAGNOSTICS_BUFFER_LIMIT),
+    );
   } catch (cause: unknown) {
     options.onStorageError('load', cause);
   }
@@ -115,7 +133,9 @@ export const createClientDiagnosticsRecorder = (
 
   return {
     record: (event: ClientDiagnosticEvent): void => {
-      buffer = [...buffer, event].slice(-CLIENT_DIAGNOSTICS_BUFFER_LIMIT);
+      buffer = fitBufferToStorageLimit(
+        [...buffer, event].slice(-CLIENT_DIAGNOSTICS_BUFFER_LIMIT),
+      );
       persist();
       void flush();
     },

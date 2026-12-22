@@ -1,5 +1,6 @@
 import {
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
+  CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES,
   CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
   type ClientDiagnosticFieldName,
   type ClientDiagnosticSource,
@@ -10,6 +11,7 @@ import type { ClientDiagnosticEvent } from './clientDiagnosticsRecorder';
 export type ClientDiagnosticFields = {
   actionId?: string;
   apiPath?: string;
+  requestBody?: Record<string, unknown>;
   projectItemId?: string;
   issueNumber?: number;
   pendingCount?: number;
@@ -76,6 +78,17 @@ export const createClientDiagnosticEvent = (
   const fields: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(draft)) {
     if (value === undefined) continue;
+    if (key === 'requestBody') {
+      const requestBodyBytes = new TextEncoder().encode(
+        JSON.stringify(value),
+      ).length;
+      if (requestBodyBytes > CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES) {
+        fields.reason = 'request_body_too_large';
+        continue;
+      }
+      fields[key] = value;
+      continue;
+    }
     const limited = limitField(key, value);
     if (limited !== undefined) fields[key] = limited;
   }

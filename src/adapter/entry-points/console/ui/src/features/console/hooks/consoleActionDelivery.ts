@@ -65,6 +65,7 @@ export const actionDiagnosticFields = (
 ): ClientDiagnosticFields => ({
   actionId: action.id,
   apiPath: action.apiPath,
+  requestBody: action.requestBody,
   projectItemId: action.projectItemId,
   issueNumber: action.itemNumber,
 });
@@ -74,6 +75,7 @@ export const payloadDiagnosticFields = (
 ): ClientDiagnosticFields => ({
   actionId: payload.id,
   apiPath: payload.apiPath,
+  requestBody: payload.requestBody,
   projectItemId: payload.projectItemId,
   issueNumber: payload.itemNumber,
 });
@@ -966,7 +968,23 @@ export const flushPersistedConsoleActions = async (
   submitKeepalive = options.keepalive ?? false;
   return persistedSubmitQueue.flush({
     onDelivered: options.onDelivered,
-    onFailed: options.onFailed,
+    onFailed: (action, cause, kind) => {
+      try {
+        recordClientDiagnostic({
+          type: 'submit_resend_failed',
+          actionId: action.id,
+          apiPath: action.apiPath,
+          reason: kind,
+          ...(cause instanceof Error ? errorFieldsOf(cause) : {}),
+        });
+      } catch (diagnosticCause: unknown) {
+        console.error(
+          'Failed to record a submit resend failure diagnostic:',
+          diagnosticCause,
+        );
+      }
+      options.onFailed?.(action, cause, kind);
+    },
   });
 };
 
