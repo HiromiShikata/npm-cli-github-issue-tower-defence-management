@@ -117,9 +117,10 @@ describe('ProcessInboundMessagesUseCase search fan-out', () => {
   });
 
   it('does not issue later search groups after earlier candidates fill the cap', async () => {
-    const earlierCandidates = Array.from({ length: 10 }, (_, index) =>
-      task(index + 1),
-    );
+    const earlierCandidates = Array.from({ length: 10 }, (_, index) => ({
+      ...task(index + 1),
+      title: `[CASE-1] Task ${index + 1}`,
+    }));
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => earlierCandidates),
     });
