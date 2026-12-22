@@ -64,6 +64,21 @@ export type ItemDetailPrefetchTarget = {
   isPr: boolean;
   loadsRelatedPullRequests: boolean;
   signature: string;
+  priority?: number;
+};
+
+const ITEM_DETAIL_PREFETCH_PRIORITY_OPEN = 0;
+const ITEM_DETAIL_PREFETCH_PRIORITY_ICEBOX = 1;
+const ITEM_DETAIL_PREFETCH_PRIORITY_DONE = 2;
+
+const itemDetailPrefetchPriority = (item: Record<string, unknown>): number => {
+  if (item.isClosed === true || item.status === 'Done') {
+    return ITEM_DETAIL_PREFETCH_PRIORITY_DONE;
+  }
+  if (item.status === 'Icebox') {
+    return ITEM_DETAIL_PREFETCH_PRIORITY_ICEBOX;
+  }
+  return ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
 };
 
 export const itemDetailTargetsFromListPayload = (
@@ -106,6 +121,7 @@ export const itemDetailTargetsFromListPayload = (
         tab,
       }),
       signature: listItemChangeSignature(item),
+      priority: itemDetailPrefetchPriority(item),
     }));
 };
 
@@ -258,6 +274,21 @@ export const createItemDetailPrefetcher = (options: {
     completedSinceSave = 0;
   };
 
+  const enqueueEssentials = (target: ItemDetailPrefetchTarget): void => {
+    const targetPriority = target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
+    let insertionIndex = queues.essentials.length;
+    for (let index = queues.essentials.length - 1; index >= 0; index -= 1) {
+      const queuedPriority =
+        queues.essentials[index].priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
+      if (queuedPriority <= targetPriority) {
+        insertionIndex = index + 1;
+        break;
+      }
+      insertionIndex = index;
+    }
+    queues.essentials.splice(insertionIndex, 0, target);
+  };
+
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
     stage: ItemDetailPrefetchStage,
@@ -282,7 +313,7 @@ export const createItemDetailPrefetcher = (options: {
       const followUp = relatedPullRequestFollowUps.get(target.url);
       if (followUp !== undefined) {
         relatedPullRequestFollowUps.delete(target.url);
-        queues.essentials.push(followUp);
+        enqueueEssentials(followUp);
         return;
       }
       queuedUrls.delete(target.url);
@@ -480,7 +511,7 @@ export const createItemDetailPrefetcher = (options: {
               processedSignatures.set(target.url, target.signature);
             }
           } else {
-            queues.essentials.push(target);
+            enqueueEssentials(target);
           }
         }
         await yieldIfSliceExhausted();
