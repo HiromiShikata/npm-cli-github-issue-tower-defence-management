@@ -131,6 +131,22 @@ describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () =
     expect(comment).not.toHaveBeenCalled();
   });
 
+  it('excludes an undated task found only by the body identifier when dated notes have another subject identifier', async () => {
+    const candidate = task('104', 'Weekly sync follow-up 87654321');
+    const { comment, triage } = await run({
+      inbound: gmailMessage(
+        "Notes: 'Weekly sync' Talk room ID: 12345678 22 Dec 2026",
+        'Talk room ID: 87654321\nPlease reply on the platform.',
+      ),
+      candidate,
+      matchingTerm: '87654321',
+      matchingOptions: { includeComments: true },
+    });
+
+    expect(triage.mock.calls[0][0].prompt).not.toContain(candidate.issueUrl);
+    expect(comment).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       name: 'platform identifier in the subject',
