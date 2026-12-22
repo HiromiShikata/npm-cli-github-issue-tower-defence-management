@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import YAML from 'yaml';
+import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { program } from './index';
 
 type CommandResult = { stdout: string; stderr: string; exitCode: number };
@@ -74,6 +75,7 @@ const createFixture = (input: {
   mode: SlackConfigMode;
   cursors?: Record<string, string>;
   userTokenCookie?: string;
+  activity?: { command: string; domains: string[] };
 }): Fixture => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-ingest-test-'));
   createdRoots.push(root);
@@ -121,6 +123,12 @@ const createFixture = (input: {
       inboundMessageIngest: {
         stateFilePath: path.join(stateDirectoryPath, 'processed.json'),
         stateDirectoryPath,
+        ...(input.activity === undefined
+          ? {}
+          : {
+              activityCommand: input.activity.command,
+              activityOwnDomains: input.activity.domains,
+            }),
         triage: { model: 'claude-haiku-5-5' },
         opusCheck: { model: 'claude-opus-5-5', rulesFilePath },
         slack,
@@ -314,6 +322,43 @@ afterEach(() => {
 });
 
 describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
+  it('wires activity dependencies only when configured', async () => {
+    const rows = [
+      { activity: undefined },
+      { activity: { command: 'activity-log', domains: ['example.com'] } },
+    ];
+    for (const row of rows) {
+      const fixture = createFixture({ mode: 'bot', activity: row.activity });
+      slackAnswers = {
+        'users.conversations': () => ({ ok: true, channels: [] }),
+      };
+      let dependencies: unknown;
+      const executeSpy = jest
+        .spyOn(ProcessInboundMessagesUseCase.prototype, 'execute')
+        .mockImplementation(function (this: ProcessInboundMessagesUseCase) {
+          dependencies = Reflect.get(this, 'dependencies');
+          return Promise.resolve({ outcomes: [], triageUsages: [] });
+        });
+      try {
+        await runIngestCli(fixture);
+      } finally {
+        executeSpy.mockRestore();
+      }
+      if (row.activity === undefined) {
+        expect(dependencies).not.toHaveProperty('activityRepository');
+        expect(dependencies).not.toHaveProperty('issueRepository');
+        expect(dependencies).not.toHaveProperty('activityOwnDomains');
+      } else {
+        expect(dependencies).toHaveProperty('activityRepository');
+        expect(dependencies).toHaveProperty('issueRepository');
+        expect(dependencies).toHaveProperty(
+          'activityOwnDomains',
+          row.activity.domains,
+        );
+      }
+    }
+  });
+
   it('pins the bot flow: users.conversations with channelTypes, history with the bot token, bot own message skipped', async () => {
     const fixture = createFixture({
       mode: 'bot',

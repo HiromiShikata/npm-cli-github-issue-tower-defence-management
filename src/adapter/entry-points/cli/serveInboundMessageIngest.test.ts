@@ -11,6 +11,7 @@ import type {
 import { InboundSearchRateLimitError } from '../../../domain/services/inboundMessage/inboundSearchRateLimit';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { SentMessage } from '../../../domain/services/inboundMessage/inboundSentMessageOwner';
+import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
@@ -28,7 +29,10 @@ afterAll(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-const writeConfig = (tokenListJsonPath?: string): string => {
+const writeConfig = (
+  tokenListJsonPath?: string,
+  activity?: { command: string; domains: string[] },
+): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
   const file = path.join(directory, 'config.yaml');
@@ -40,6 +44,12 @@ const writeConfig = (tokenListJsonPath?: string): string => {
         : { claudeCodeOauthTokenListJsonPath: tokenListJsonPath }),
       inboundMessageIngest: {
         stateFilePath: path.join(directory, 'processed.json'),
+        ...(activity === undefined
+          ? {}
+          : {
+              activityCommand: activity.command,
+              activityOwnDomains: activity.domains,
+            }),
         triage: { model: 'model' },
         projects: [
           {
@@ -268,6 +278,60 @@ const fakes = (
 const runner = { runCommand: jest.fn(), spawnInteractive: jest.fn() };
 
 describe('serveInboundMessageIngest', () => {
+  it('wires activity dependencies only when configured', async () => {
+    const rows = [
+      { activity: undefined },
+      { activity: { command: 'activity-log', domains: ['example.com'] } },
+    ];
+    for (const row of rows) {
+      let gmailPulls = 0;
+      const f = fakes(async (name) => {
+        if (name.endsWith('/gmail')) {
+          gmailPulls += 1;
+          if (gmailPulls === 1) return [notification('h1')];
+          throw Object.assign(new Error('invalid_grant: token revoked'), {
+            code: 400,
+          });
+        }
+        return [];
+      });
+      let dependencies: unknown;
+      const executeSpy = jest
+        .spyOn(ProcessInboundMessagesUseCase.prototype, 'execute')
+        .mockImplementation(function (this: ProcessInboundMessagesUseCase) {
+          dependencies = Reflect.get(this, 'dependencies');
+          return Promise.resolve({ outcomes: [], triageUsages: [] });
+        });
+      try {
+        await expect(
+          serveInboundMessageIngest(
+            {
+              configFilePath: writeConfig(undefined, row.activity),
+              projectCode: 'example',
+              dryRun: false,
+            },
+            runner,
+            f.factory,
+          ),
+        ).rejects.toThrow(/consecutive authentication failures/);
+      } finally {
+        executeSpy.mockRestore();
+      }
+      if (row.activity === undefined) {
+        expect(dependencies).not.toHaveProperty('activityRepository');
+        expect(dependencies).not.toHaveProperty('issueRepository');
+        expect(dependencies).not.toHaveProperty('activityOwnDomains');
+      } else {
+        expect(dependencies).toHaveProperty('activityRepository');
+        expect(dependencies).toHaveProperty('issueRepository');
+        expect(dependencies).toHaveProperty(
+          'activityOwnDomains',
+          row.activity.domains,
+        );
+      }
+    }
+  });
+
   it('rejects configuration without inboundMessageIngest.serve before starting loops', async () => {
     await expect(
       serveInboundMessageIngest(

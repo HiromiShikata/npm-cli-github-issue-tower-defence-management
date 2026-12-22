@@ -7,6 +7,7 @@ import type {
   InboundServeState,
   InboundServeStateRepository,
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ingestInboundMessages } from './ingestInboundMessages';
 
 describe('ingestInboundMessages', () => {
@@ -24,6 +25,7 @@ describe('ingestInboundMessages', () => {
   const writeFixtures = (
     messages: unknown,
     maxNewTasksPer10Minutes?: number,
+    activity?: { command: string; domains: string[] },
   ) => {
     const criteriaFilePath = path.join(directory, 'criteria.md');
     fs.writeFileSync(criteriaFilePath, 'CRITERIA');
@@ -34,6 +36,12 @@ describe('ingestInboundMessages', () => {
         'manager: HiromiShikata',
         'inboundMessageIngest:',
         `  stateFilePath: ${path.join(directory, 'state.json')}`,
+        ...(activity === undefined
+          ? []
+          : [
+              `  activityCommand: ${activity.command}`,
+              `  activityOwnDomains: [${activity.domains.join(', ')}]`,
+            ]),
         '  triage:',
         '    model: claude-haiku-5-5',
         '  projects:',
@@ -55,19 +63,64 @@ describe('ingestInboundMessages', () => {
   const writeTokenFixtures = (
     messages: unknown,
     maxNewTasksPer10Minutes?: number,
+    activity?: { command: string; domains: string[] },
   ) => {
     const tokenListJsonPath = path.join(directory, 'config-tokens.json');
     fs.writeFileSync(
       tokenListJsonPath,
       JSON.stringify([{ name: 'config', token: 'token-config' }]),
     );
-    const fixtures = writeFixtures(messages, maxNewTasksPer10Minutes);
+    const fixtures = writeFixtures(messages, maxNewTasksPer10Minutes, activity);
     fs.writeFileSync(
       fixtures.configFilePath,
       `claudeCodeOauthTokenListJsonPath: ${tokenListJsonPath}\n${fs.readFileSync(fixtures.configFilePath, 'utf8')}`,
     );
     return fixtures;
   };
+
+  it('wires activity dependencies only when configured', async () => {
+    const rows = [
+      { name: 'without activity configuration', activity: undefined },
+      {
+        name: 'with activity configuration',
+        activity: { command: 'activity-log', domains: ['example.com'] },
+      },
+    ];
+    for (const row of rows) {
+      const { configFilePath, messagesFilePath } = writeTokenFixtures(
+        [],
+        undefined,
+        row.activity,
+      );
+      let dependencies: unknown;
+      const executeSpy = jest
+        .spyOn(ProcessInboundMessagesUseCase.prototype, 'execute')
+        .mockImplementation(function (this: ProcessInboundMessagesUseCase) {
+          dependencies = Reflect.get(this, 'dependencies');
+          return Promise.resolve({ outcomes: [], triageUsages: [] });
+        });
+      try {
+        await ingestInboundMessages(
+          { configFilePath, projectCode: 'example', messagesFilePath },
+          { runCommand: jest.fn(), spawnInteractive: () => undefined },
+        );
+      } finally {
+        executeSpy.mockRestore();
+      }
+      if (row.activity === undefined) {
+        expect(dependencies).not.toHaveProperty('activityRepository');
+        expect(dependencies).not.toHaveProperty('issueRepository');
+        expect(dependencies).not.toHaveProperty('activityOwnDomains');
+      } else {
+        expect(dependencies).toHaveProperty('activityRepository');
+        expect(dependencies).toHaveProperty('issueRepository');
+        expect(dependencies).toHaveProperty(
+          'activityOwnDomains',
+          row.activity.domains,
+        );
+      }
+    }
+  });
 
   const addServeSection = (
     configFilePath: string,
