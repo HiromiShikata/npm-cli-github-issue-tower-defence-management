@@ -205,6 +205,21 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
 
+  it('searches bodies and comments when comment inclusion is requested', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+
+    await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).searchOpenTasksMentioning('o/r', '12345678', { includeComments: true });
+
+    expect(runCommand.mock.calls[0][1]).toContain(
+      'q=repo:o/r is:issue is:open "12345678" in:body,comments',
+    );
+  });
+
   it('searches titles and bodies when title inclusion is requested', async () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({ total_count: 0, items: [] }),

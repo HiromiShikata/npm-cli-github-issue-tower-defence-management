@@ -196,6 +196,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       true,
       true,
       options?.includeTitle === true,
+      options?.includeComments === true,
     );
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     const recentMatches = recentItems.filter(
@@ -454,13 +455,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchInBody = true,
     searchOpenOnly = true,
     searchInTitle = false,
+    searchInComments = false,
   ): Promise<SearchItem[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
+    const searchFields = [
+      ...(searchInTitle ? ['title', 'body'] : searchInBody ? ['body'] : []),
+      ...(searchInComments ? ['comments'] : []),
+    ];
+    const searchFieldQualifier =
+      searchFields.length === 0 ? '' : ` in:${searchFields.join(',')}`;
     return this.searchIssueItems(
       `repo:${taskRepository} is:issue${
         searchOpenOnly ? ' is:open' : ''
-      } "${term}"${searchInTitle ? ' in:title,body' : searchInBody ? ' in:body' : ''}`,
+      } "${term}"${searchFieldQualifier}`,
       perPage,
     );
   }

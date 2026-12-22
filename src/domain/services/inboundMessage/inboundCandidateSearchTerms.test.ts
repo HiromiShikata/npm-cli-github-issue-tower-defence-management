@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   candidateSearchTermsOf,
+  platformIdentifierTermsOf,
   trackerKeyOf,
 } from './inboundCandidateSearchTerms';
 
@@ -118,5 +119,64 @@ describe('trackerKeyOf', () => {
     ['the first of multiple keys', '[A-1] then [B-2]', 'A-1'],
   ])('%s', (_name, subject, expected) => {
     expect(trackerKeyOf(messageWith({ subject }))).toBe(expected);
+  });
+});
+
+describe('platformIdentifierTermsOf', () => {
+  it.each([
+    {
+      name: 'takes a labeled identifier from the body',
+      overrides: { body: 'Talk room ID: 12345678\nPlease reply.' },
+      expected: ['12345678'],
+    },
+    {
+      name: 'takes an identifier written after a Japanese label',
+      overrides: { body: '取引番号 98765432 の連絡です' },
+      expected: ['98765432'],
+    },
+    {
+      name: 'takes an identifier written after a label followed by No',
+      overrides: { subject: '(トークルームNo:12345678)', body: 'new message' },
+      expected: ['12345678'],
+    },
+    {
+      name: 'takes the numeric last segment of a platform URL',
+      overrides: {
+        body: 'See https://platform.example/talk_rooms/23456789?tab=1',
+      },
+      expected: ['23456789'],
+    },
+    {
+      name: 'takes an identifier from the subject as well as the body',
+      overrides: { subject: 'Order 34567890 update', body: 'no digits' },
+      expected: ['34567890'],
+    },
+    {
+      name: 'ignores phone numbers, amounts and dates without a label',
+      overrides: {
+        subject: 'Call 090-1234-5678',
+        body: 'Amount 150000 yen on 2026-12-22, phone 0312345678',
+      },
+      expected: [],
+    },
+    {
+      name: 'ignores a phone number even after an identifier-like label',
+      overrides: { body: '電話番号 0312345678' },
+      expected: [],
+    },
+    {
+      name: 'removes duplicates and keeps at most three terms',
+      overrides: {
+        body: 'ID 11111111 ID 11111111 ID 22222222 ID 33333333 ID 44444444',
+      },
+      expected: ['11111111', '22222222', '33333333'],
+    },
+    {
+      name: 'returns no terms when the notice has no identifier',
+      overrides: { body: 'Plain notice text' },
+      expected: [],
+    },
+  ])('$name', ({ overrides, expected }) => {
+    expect(platformIdentifierTermsOf(messageWith(overrides))).toEqual(expected);
   });
 });
