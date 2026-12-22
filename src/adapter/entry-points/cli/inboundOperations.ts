@@ -7,7 +7,10 @@ import type { IssueRepository } from '../../../domain/usecases/adapter-interface
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
-import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
@@ -86,6 +89,8 @@ import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCach
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
+import { CommandInboundActivityRepository } from '../../repositories/CommandInboundActivityRepository';
+import { GhCliInboundIssueRepository } from '../../repositories/GhCliInboundIssueRepository';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
@@ -356,6 +361,7 @@ export const persistInboundIngestRecords = async (options: {
   messagesFilePath: string;
   outcomes: InboundMessageOutcome[];
   nowIso: string;
+  candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
 }): Promise<void> => {
   const config = readInboundOperationsConfig(options.configFilePath);
   projectOf(config, options.projectCode);
@@ -367,6 +373,7 @@ export const persistInboundIngestRecords = async (options: {
     messages,
     outcomes: options.outcomes,
     nowIso: options.nowIso,
+    candidatesByMessageKey: options.candidatesByMessageKey,
   });
 };
 export const persistInboundRecords = async (input: {
@@ -374,6 +381,7 @@ export const persistInboundRecords = async (input: {
   messages: InboundMessage[];
   outcomes: InboundMessageOutcome[];
   nowIso: string;
+  candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
 }): Promise<void> => {
   await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
     await new NodeFileInboundTriageLogRepository(
@@ -383,6 +391,7 @@ export const persistInboundRecords = async (input: {
         outcomes: input.outcomes,
         messages: input.messages,
         recordedAtIso: input.nowIso,
+        candidatesByMessageKey: input.candidatesByMessageKey,
       }),
     );
     await new NodeFileInboundWakeStateRepository(
@@ -614,6 +623,16 @@ export const runIngestSlackInboundMessages = async (
     ...(config.ownerReplyTaskBodyNote === null
       ? {}
       : { ownerReplyTask: { bodyNote: config.ownerReplyTaskBodyNote } }),
+    ...(config.ingest.activityCommand === undefined
+      ? {}
+      : {
+          activityRepository: new CommandInboundActivityRepository(
+            deps.commandRunner,
+            config.ingest.activityCommand,
+          ),
+          issueRepository: new GhCliInboundIssueRepository(deps.commandRunner),
+          activityOwnDomains: config.ingest.activityOwnDomains ?? [],
+        }),
   }).execute({
     project: ingest,
     triageModel: config.ingest.triageModel,
@@ -634,6 +653,7 @@ export const runIngestSlackInboundMessages = async (
         entry.message === null ? [] : [entry.message],
       ),
       nowIso: options.nowIso,
+      candidatesByMessageKey: result.candidatesByMessageKey,
     });
     const outcomeKindByKey = new Map(
       result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),

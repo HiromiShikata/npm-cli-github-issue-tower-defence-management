@@ -1,4 +1,7 @@
-import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../entities/inboundMessage/InboundMessage';
 import type {
   InboundTriageRecord,
   InboundWakePending,
@@ -10,6 +13,7 @@ export const inboundTriageRecordsOf = (input: {
   outcomes: InboundMessageOutcome[];
   messages: InboundMessage[];
   recordedAtIso: string;
+  candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
 }): InboundTriageRecord[] => {
   const messages = new Map(
     input.messages.map((message) => [inboundMessageKeyOf(message), message]),
@@ -22,12 +26,23 @@ export const inboundTriageRecordsOf = (input: {
       ...message,
       body: message.body.slice(0, INBOUND_RECORD_BODY_MAX_CHARS),
     };
+    const candidates = input.candidatesByMessageKey
+      ?.get(outcome.messageKey)
+      ?.map((candidate) => ({
+        issueUrl: candidate.issueUrl,
+        title: candidate.title.slice(0, 120),
+        hostnames: candidate.activity?.hostnames ?? [],
+        connectedToSenderDomain:
+          candidate.activity?.connectedToSenderDomain ?? false,
+      }));
+    const candidateFields = candidates === undefined ? {} : { candidates };
     if (outcome.outcome === 'ignored')
       records.push({
         recordedAtIso: input.recordedAtIso,
         category: 'ignore',
         issueUrl: null,
         message: cappedMessage,
+        ...candidateFields,
       });
     else if (outcome.outcome === 'recorded')
       records.push({
@@ -35,6 +50,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'record',
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
+        ...candidateFields,
       });
     else if (
       outcome.outcome === 'recordedWithoutDestination' ||
@@ -45,6 +61,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'record',
         issueUrl: null,
         message: cappedMessage,
+        ...candidateFields,
       });
     else if (outcome.outcome === 'threadMatchedNotWoken')
       records.push({
@@ -52,6 +69,7 @@ export const inboundTriageRecordsOf = (input: {
         category: outcome.category,
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
+        ...candidateFields,
       });
     else if (
       outcome.outcome === 'actionOnExistingTask' ||
@@ -63,6 +81,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'action',
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
+        ...candidateFields,
       });
     else if (outcome.outcome === 'ownerReplyTaskRouted')
       records.push({
@@ -70,6 +89,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'action',
         issueUrl: outcome.ownerReplyIssueUrl,
         message: cappedMessage,
+        ...candidateFields,
       });
   }
   return records;

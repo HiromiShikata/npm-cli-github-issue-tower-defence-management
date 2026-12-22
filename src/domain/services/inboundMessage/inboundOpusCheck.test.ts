@@ -273,3 +273,56 @@ describe('Opus check null issue URL', () => {
     );
   });
 });
+
+describe('candidate rendering in Opus check prompts', () => {
+  it('records the absence of candidates for an older record', () => {
+    expect(
+      buildInboundOpusCheckPrompt({
+        rulesText: 'R',
+        criteriaText: 'C',
+        records: [record('m1')],
+      }),
+    ).toContain(
+      'linked issue: https://github.com/example-org/example-tasks/issues/1\ncandidates: not recorded',
+    );
+  });
+
+  it('renders no candidates and candidate details', () => {
+    const noCandidates = { ...record('m1'), candidates: [] };
+    const withCandidates = {
+      ...record('m2'),
+      candidates: [
+        {
+          issueUrl: 'https://github.com/o/r/issues/1',
+          title: 'Task',
+          hostnames: [],
+          connectedToSenderDomain: false,
+        },
+        {
+          issueUrl: 'https://github.com/o/r/issues/2',
+          title: 'Other',
+          hostnames: ['a.example.com', 'b.example.com'],
+          connectedToSenderDomain: true,
+        },
+      ],
+    };
+    expect(
+      buildInboundOpusCheckPrompt({
+        rulesText: 'R',
+        criteriaText: 'C',
+        records: [noCandidates, withCandidates],
+      }),
+    ).toContain(
+      'linked issue: https://github.com/example-org/example-tasks/issues/1\ncandidates: none',
+    );
+    expect(
+      buildInboundOpusCheckPrompt({
+        rulesText: 'R',
+        criteriaText: 'C',
+        records: [withCandidates],
+      }),
+    ).toContain(
+      "  - https://github.com/o/r/issues/1 Task | hostnames: none\n  - https://github.com/o/r/issues/2 Other | hostnames: a.example.com, b.example.com | connected to the sender's domain",
+    );
+  });
+});

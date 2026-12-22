@@ -9,6 +9,7 @@ export type InboundMessage = {
   senderAddress: string;
   senderDisplayName: string | null;
   sentAtIso: string;
+  receivedAtIso?: string;
   subject: string;
   body: string;
   labelIds: string[];
@@ -23,6 +24,11 @@ export type CandidateTask = {
   title: string;
   body?: string;
   summary?: string;
+  activity?: {
+    hostnames: string[];
+    hostnameTotal: number;
+    connectedToSenderDomain: boolean;
+  };
 };
 
 export type InboundDestination =

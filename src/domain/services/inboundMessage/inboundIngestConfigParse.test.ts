@@ -140,3 +140,34 @@ describe('parseInboundIngestConfig', () => {
     expect(() => parseInboundIngestConfig(raw)).toThrow(message);
   });
 });
+
+describe('activity configuration', () => {
+  it('parses activity command and own domains', () => {
+    expect(
+      parseInboundIngestConfig({
+        ...validRaw,
+        activityCommand: 'activity-tool',
+        activityOwnDomains: ['example.com'],
+      }),
+    ).toMatchObject({
+      activityCommand: 'activity-tool',
+      activityOwnDomains: ['example.com'],
+    });
+  });
+
+  it('rejects invalid activity configuration values', () => {
+    const cases: unknown[] = ['', '  ', 1, null];
+    for (const activityCommand of cases)
+      expect(() =>
+        parseInboundIngestConfig({ ...validRaw, activityCommand }),
+      ).toThrow(
+        'inboundMessageIngest.activityCommand must be a non-empty string when set',
+      );
+    for (const activityOwnDomains of [null, {}, [''], ['example.com', 1]])
+      expect(() =>
+        parseInboundIngestConfig({ ...validRaw, activityOwnDomains }),
+      ).toThrow(
+        'inboundMessageIngest.activityOwnDomains must be an array of non-empty strings when set',
+      );
+  });
+});

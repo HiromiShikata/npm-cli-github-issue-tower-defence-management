@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import YAML from 'yaml';
+import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { program } from './index';
 
 type CommandResult = { stdout: string; stderr: string; exitCode: number };
@@ -74,6 +75,7 @@ const createFixture = (input: {
   mode: SlackConfigMode;
   cursors?: Record<string, string>;
   userTokenCookie?: string;
+  activity?: { command: string; domains: string[] };
 }): Fixture => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-ingest-test-'));
   createdRoots.push(root);
@@ -121,6 +123,12 @@ const createFixture = (input: {
       inboundMessageIngest: {
         stateFilePath: path.join(stateDirectoryPath, 'processed.json'),
         stateDirectoryPath,
+        ...(input.activity === undefined
+          ? {}
+          : {
+              activityCommand: input.activity.command,
+              activityOwnDomains: input.activity.domains,
+            }),
         triage: { model: 'claude-haiku-5-5' },
         opusCheck: { model: 'claude-opus-5-5', rulesFilePath },
         slack,
@@ -314,6 +322,43 @@ afterEach(() => {
 });
 
 describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
+  it('wires activity dependencies only when configured', async () => {
+    const rows = [
+      { activity: undefined },
+      { activity: { command: 'activity-log', domains: ['example.com'] } },
+    ];
+    for (const row of rows) {
+      const fixture = createFixture({ mode: 'bot', activity: row.activity });
+      slackAnswers = {
+        'users.conversations': () => ({ ok: true, channels: [] }),
+      };
+      let dependencies: unknown;
+      const executeSpy = jest
+        .spyOn(ProcessInboundMessagesUseCase.prototype, 'execute')
+        .mockImplementation(function (this: ProcessInboundMessagesUseCase) {
+          dependencies = Reflect.get(this, 'dependencies');
+          return Promise.resolve({ outcomes: [], triageUsages: [] });
+        });
+      try {
+        await runIngestCli(fixture);
+      } finally {
+        executeSpy.mockRestore();
+      }
+      if (row.activity === undefined) {
+        expect(dependencies).not.toHaveProperty('activityRepository');
+        expect(dependencies).not.toHaveProperty('issueRepository');
+        expect(dependencies).not.toHaveProperty('activityOwnDomains');
+      } else {
+        expect(dependencies).toHaveProperty('activityRepository');
+        expect(dependencies).toHaveProperty('issueRepository');
+        expect(dependencies).toHaveProperty(
+          'activityOwnDomains',
+          row.activity.domains,
+        );
+      }
+    }
+  });
+
   it('pins the bot flow: users.conversations with channelTypes, history with the bot token, bot own message skipped', async () => {
     const fixture = createFixture({
       mode: 'bot',
@@ -392,6 +437,72 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
         hasCursorFile: row.expectCursorFile,
       });
     }
+  });
+
+  it('persists the candidate list returned by the Slack ingest use case', async () => {
+    const fixture = createFixture({
+      mode: 'bot',
+      cursors: { C_TEST_1: tsAt(600) },
+    });
+    const message = {
+      ts: tsAt(60),
+      user: OTHER_USER_ID,
+      text: 'CANDIDATE_PERSISTENCE_TEST_TEXT',
+    };
+    const messageKey = `slack:C_TEST_1/${message.ts}`;
+    const candidateUrls = [
+      'https://github.com/example/tasks/issues/2',
+      'https://github.com/example/tasks/issues/1',
+    ];
+    slackAnswers = {
+      'users.conversations': () => ({
+        ok: true,
+        channels: [{ id: 'C_TEST_1' }],
+      }),
+      'conversations.history': () => ({ ok: true, messages: [message] }),
+    };
+    const executeSpy = jest
+      .spyOn(ProcessInboundMessagesUseCase.prototype, 'execute')
+      .mockResolvedValue({
+        outcomes: [
+          {
+            messageKey,
+            outcome: 'taskCreated',
+            issueUrl: 'https://github.com/example/tasks/issues/3',
+          },
+        ],
+        triageUsages: [],
+        candidatesByMessageKey: new Map([
+          [
+            messageKey,
+            candidateUrls.map((issueUrl) => ({
+              issueUrl,
+              title: `candidate ${issueUrl}`,
+            })),
+          ],
+        ]),
+      });
+    try {
+      await runIngestCli(fixture);
+    } finally {
+      executeSpy.mockRestore();
+    }
+
+    const triageLog = ((text: string): unknown => JSON.parse(text))(
+      fs.readFileSync(
+        path.join(fixture.stateDirectoryPath, 'triage-log.json'),
+        'utf8',
+      ),
+    );
+    expect(triageLog).toEqual({
+      records: [
+        expect.objectContaining({
+          candidates: candidateUrls.map((issueUrl): unknown =>
+            expect.objectContaining({ issueUrl }),
+          ),
+        }),
+      ],
+    });
   });
 
   it('dry run reads existing reservations from the configured serve state file', async () => {

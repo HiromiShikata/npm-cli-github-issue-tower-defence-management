@@ -20,6 +20,8 @@ import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { CommandInboundActivityRepository } from '../../repositories/CommandInboundActivityRepository';
+import { GhCliInboundIssueRepository } from '../../repositories/GhCliInboundIssueRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
@@ -139,6 +141,20 @@ export const ingestInboundMessages = async (
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
+    ...(config.activityCommand === undefined
+      ? {}
+      : {
+          activityRepository: new CommandInboundActivityRepository(
+            commandRunner,
+            config.activityCommand,
+          ),
+          issueRepository: new GhCliInboundIssueRepository(commandRunner),
+          activityOwnDomains: config.activityOwnDomains ?? [],
+          errorSink: (error: unknown) =>
+            process.stderr.write(
+              `${error instanceof Error ? error.message : String(error)}\n`,
+            ),
+        }),
   });
   let reservationState =
     stateRepository?.load().recentNewTaskCreatedAtIso ?? [];

@@ -3,7 +3,10 @@ import path from 'path';
 import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
-import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
@@ -38,6 +41,8 @@ import { loadConfigFile } from './projectConfig';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { GhCliInboundStallIssueRepository } from '../../repositories/GhCliInboundStallIssueRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { CommandInboundActivityRepository } from '../../repositories/CommandInboundActivityRepository';
+import { GhCliInboundIssueRepository } from '../../repositories/GhCliInboundIssueRepository';
 import { GmailInboundApi } from '../../repositories/GmailInboundApi';
 import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatInboundSubscriptionApi';
 import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
@@ -82,6 +87,7 @@ type ServeAdapters = {
     outcomes: InboundMessageOutcome[];
     messages: InboundMessage[];
     nowIso: string;
+    candidatesByMessageKey?: ReadonlyMap<string, readonly CandidateTask[]>;
   }) => Promise<void>;
   pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   sleep?: (milliseconds: number) => Promise<void>;
@@ -352,6 +358,16 @@ export const serveInboundMessageIngest = async (
       const message = error instanceof Error ? error.message : String(error);
       adapters.logWriter.write(`inbound ingest failed: ${message}`);
     },
+    ...(ingest.activityCommand === undefined
+      ? {}
+      : {
+          activityRepository: new CommandInboundActivityRepository(
+            runner,
+            ingest.activityCommand,
+          ),
+          issueRepository: new GhCliInboundIssueRepository(runner),
+          activityOwnDomains: ingest.activityOwnDomains ?? [],
+        }),
   });
   const processMessages = {
     execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>

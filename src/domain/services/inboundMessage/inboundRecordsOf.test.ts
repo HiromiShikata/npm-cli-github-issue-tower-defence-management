@@ -186,3 +186,42 @@ describe('inbound records', () => {
     ).toEqual([]);
   });
 });
+
+describe('activity candidates in triage records', () => {
+  it('records final candidates with truncated titles and shown hostnames', () => {
+    const messageValue = message('candidate-message');
+    const candidates = [
+      {
+        issueUrl: 'https://github.com/o/r/issues/1',
+        title: 'x'.repeat(121),
+        activity: {
+          hostnames: ['a.example.com', 'b.example.com'],
+          hostnameTotal: 7,
+          connectedToSenderDomain: true,
+        },
+      },
+    ];
+    const records = inboundTriageRecordsOf({
+      outcomes: [
+        {
+          messageKey: inboundMessageKeyOf(messageValue),
+          outcome: 'recorded',
+          issueUrl: candidates[0].issueUrl,
+        },
+      ],
+      messages: [messageValue],
+      recordedAtIso: '2026-12-13T01:00:00.000Z',
+      candidatesByMessageKey: new Map([
+        [inboundMessageKeyOf(messageValue), candidates],
+      ]),
+    });
+    expect(records[0].candidates).toEqual([
+      {
+        issueUrl: candidates[0].issueUrl,
+        title: 'x'.repeat(120),
+        hostnames: ['a.example.com', 'b.example.com'],
+        connectedToSenderDomain: true,
+      },
+    ]);
+  });
+});

@@ -7,7 +7,9 @@ import type {
   InboundServeState,
   InboundServeStateRepository,
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ingestInboundMessages } from './ingestInboundMessages';
+import { persistInboundIngestRecords } from './inboundOperations';
 
 describe('ingestInboundMessages', () => {
   let directory: string;
@@ -24,6 +26,7 @@ describe('ingestInboundMessages', () => {
   const writeFixtures = (
     messages: unknown,
     maxNewTasksPer10Minutes?: number,
+    activity?: { command: string; domains: string[] },
   ) => {
     const criteriaFilePath = path.join(directory, 'criteria.md');
     fs.writeFileSync(criteriaFilePath, 'CRITERIA');
@@ -34,6 +37,12 @@ describe('ingestInboundMessages', () => {
         'manager: HiromiShikata',
         'inboundMessageIngest:',
         `  stateFilePath: ${path.join(directory, 'state.json')}`,
+        ...(activity === undefined
+          ? []
+          : [
+              `  activityCommand: ${activity.command}`,
+              `  activityOwnDomains: [${activity.domains.join(', ')}]`,
+            ]),
         '  triage:',
         '    model: claude-haiku-5-5',
         '  projects:',
@@ -55,19 +64,64 @@ describe('ingestInboundMessages', () => {
   const writeTokenFixtures = (
     messages: unknown,
     maxNewTasksPer10Minutes?: number,
+    activity?: { command: string; domains: string[] },
   ) => {
     const tokenListJsonPath = path.join(directory, 'config-tokens.json');
     fs.writeFileSync(
       tokenListJsonPath,
       JSON.stringify([{ name: 'config', token: 'token-config' }]),
     );
-    const fixtures = writeFixtures(messages, maxNewTasksPer10Minutes);
+    const fixtures = writeFixtures(messages, maxNewTasksPer10Minutes, activity);
     fs.writeFileSync(
       fixtures.configFilePath,
       `claudeCodeOauthTokenListJsonPath: ${tokenListJsonPath}\n${fs.readFileSync(fixtures.configFilePath, 'utf8')}`,
     );
     return fixtures;
   };
+
+  it('wires activity dependencies only when configured', async () => {
+    const rows = [
+      { name: 'without activity configuration', activity: undefined },
+      {
+        name: 'with activity configuration',
+        activity: { command: 'activity-log', domains: ['example.com'] },
+      },
+    ];
+    for (const row of rows) {
+      const { configFilePath, messagesFilePath } = writeTokenFixtures(
+        [],
+        undefined,
+        row.activity,
+      );
+      let dependencies: unknown;
+      const executeSpy = jest
+        .spyOn(ProcessInboundMessagesUseCase.prototype, 'execute')
+        .mockImplementation(function (this: ProcessInboundMessagesUseCase) {
+          dependencies = Reflect.get(this, 'dependencies');
+          return Promise.resolve({ outcomes: [], triageUsages: [] });
+        });
+      try {
+        await ingestInboundMessages(
+          { configFilePath, projectCode: 'example', messagesFilePath },
+          { runCommand: jest.fn(), spawnInteractive: () => undefined },
+        );
+      } finally {
+        executeSpy.mockRestore();
+      }
+      if (row.activity === undefined) {
+        expect(dependencies).not.toHaveProperty('activityRepository');
+        expect(dependencies).not.toHaveProperty('issueRepository');
+        expect(dependencies).not.toHaveProperty('activityOwnDomains');
+      } else {
+        expect(dependencies).toHaveProperty('activityRepository');
+        expect(dependencies).toHaveProperty('issueRepository');
+        expect(dependencies).toHaveProperty(
+          'activityOwnDomains',
+          row.activity.domains,
+        );
+      }
+    }
+  });
 
   const addServeSection = (
     configFilePath: string,
@@ -317,6 +371,82 @@ describe('ingestInboundMessages', () => {
     expect(isProcessed).toHaveBeenCalledWith('gmail:m1');
     expect(markProcessed).toHaveBeenCalledWith(['gmail:m1']);
     expect(fs.existsSync(path.join(directory, 'state.json'))).toBe(false);
+  });
+
+  it('persists the candidate list when retry records are written', async () => {
+    const message = {
+      messageId: 'm1',
+      channel: 'gmail',
+      conversationId: 't1',
+      senderAddress: 'sender@example.com',
+      sentAtIso: '2026-12-13T00:00:00Z',
+      subject: 'subject',
+      body: 'body',
+      labelIds: [],
+      isSentByMailbox: false,
+    };
+    const { configFilePath, messagesFilePath } = writeFixtures([message]);
+    fs.writeFileSync(
+      configFilePath,
+      fs
+        .readFileSync(configFilePath, 'utf8')
+        .replace(
+          'inboundMessageIngest:\n',
+          `inboundMessageIngest:\n  stateDirectoryPath: ${directory}\n  opusCheck:\n    model: claude-opus-5-5\n    rulesFilePath: ${path.join(directory, 'rules.md')}\n  slack: null\n`,
+        ),
+    );
+    fs.writeFileSync(
+      configFilePath,
+      fs
+        .readFileSync(configFilePath, 'utf8')
+        .replace(
+          '      taskRepository: example-owner/example-tasks\n',
+          '      taskRepository: example-owner/example-tasks\n      projectUrl: https://github.com/example-owner/example-tasks\n',
+        ),
+    );
+    fs.writeFileSync(path.join(directory, 'rules.md'), 'rules');
+    const messageKey = 'gmail:m1';
+    const candidateUrls = [
+      'https://github.com/example-owner/example-tasks/issues/2',
+      'https://github.com/example-owner/example-tasks/issues/1',
+    ];
+    const options = {
+      configFilePath,
+      projectCode: 'example',
+      messagesFilePath,
+      outcomes: [
+        {
+          messageKey,
+          outcome: 'taskCreated' as const,
+          issueUrl: 'https://github.com/example-owner/example-tasks/issues/3',
+        },
+      ],
+      nowIso: '2026-12-14T00:00:00Z',
+      candidatesByMessageKey: new Map([
+        [
+          messageKey,
+          candidateUrls.map((issueUrl) => ({
+            issueUrl,
+            title: `candidate ${issueUrl}`,
+          })),
+        ],
+      ]),
+    };
+
+    await persistInboundIngestRecords(options);
+
+    const triageLog = ((text: string): unknown => JSON.parse(text))(
+      fs.readFileSync(path.join(directory, 'triage-log.json'), 'utf8'),
+    );
+    expect(triageLog).toEqual({
+      records: [
+        expect.objectContaining({
+          candidates: candidateUrls.map((issueUrl): unknown =>
+            expect.objectContaining({ issueUrl }),
+          ),
+        }),
+      ],
+    });
   });
 
   it('rejects a criteria file too long to pass as one argument', async () => {

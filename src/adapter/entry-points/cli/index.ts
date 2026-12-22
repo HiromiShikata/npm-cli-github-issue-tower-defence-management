@@ -2604,6 +2604,7 @@ program
       messagesFilePath: options.messagesFilePath,
       outcomes: result.outcomes,
       nowIso: new Date().toISOString(),
+      candidatesByMessageKey: result.candidatesByMessageKey,
     });
     await deferredProcessedStateRepository.flush();
     process.exitCode = ingestExitCodeOf(result.outcomes);

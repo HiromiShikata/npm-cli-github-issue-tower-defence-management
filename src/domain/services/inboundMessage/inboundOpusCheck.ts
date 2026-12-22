@@ -42,6 +42,16 @@ export const buildInboundOpusCheckPrompt = (input: {
         `body: ${record.message.body}`,
         `Haiku category: ${record.category}`,
         `linked issue: ${record.issueUrl ?? 'none'}`,
+        record.candidates === undefined
+          ? 'candidates: not recorded'
+          : record.candidates.length === 0
+            ? 'candidates: none'
+            : record.candidates
+                .map(
+                  (candidate) =>
+                    `  - ${candidate.issueUrl} ${candidate.title} | hostnames: ${candidate.hostnames.length === 0 ? 'none' : candidate.hostnames.join(', ')}${candidate.connectedToSenderDomain ? " | connected to the sender's domain" : ''}`,
+                )
+                .join('\n'),
       ].join('\n'),
     ),
     'Output only JSON, no prose, no code fence, as a JSON array shaped as:',
