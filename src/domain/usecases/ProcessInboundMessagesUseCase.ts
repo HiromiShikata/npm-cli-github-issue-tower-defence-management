@@ -16,6 +16,7 @@ import {
 } from '../services/inboundMessage/inboundMessageSkip';
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
+import { isDeliveryFailureInboundMessage } from '../services/inboundMessage/inboundDeliveryFailure';
 import {
   inboundMessageKeyOf,
   inboundNewTaskBodyOf,
@@ -441,6 +442,7 @@ export class ProcessInboundMessagesUseCase {
   }> {
     const terms = candidateSearchTermsOf(message);
     const trackerKey = trackerKeyOf(message);
+    const isDeliveryFailure = isDeliveryFailureInboundMessage(message);
     const occurrenceDateCandidatesOf = (
       tasks: CandidateTask[],
     ): CandidateTask[] =>
@@ -454,7 +456,7 @@ export class ProcessInboundMessagesUseCase {
       ),
     );
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
-      trackerKey === null
+      isDeliveryFailure || trackerKey === null
         ? []
         : this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
@@ -465,7 +467,7 @@ export class ProcessInboundMessagesUseCase {
     let identifierMatchesCache: CandidateTask[] | null = null;
     const identifierMatches = async (): Promise<CandidateTask[]> =>
       (identifierMatchesCache ??=
-        identifiers.length === 0
+        isDeliveryFailure || identifiers.length === 0
           ? []
           : this.dependencies.taskRepository.searchOpenTasksMentioningAny ===
               undefined
@@ -486,21 +488,21 @@ export class ProcessInboundMessagesUseCase {
                 { includeComments: true },
               ));
     const senderAddressMatches = async (): Promise<CandidateTask[]> =>
-      terms.senderAddress === null
+      isDeliveryFailure || terms.senderAddress === null
         ? []
         : this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.senderAddress,
           );
     const counterpartyMatches = async (): Promise<CandidateTask[]> =>
-      terms.counterpartyTerm === null
+      isDeliveryFailure || terms.counterpartyTerm === null
         ? []
         : this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.counterpartyTerm,
           );
     const extraTermMatches = async (): Promise<CandidateTask[]> =>
-      terms.extraTerm === null
+      isDeliveryFailure || terms.extraTerm === null
         ? []
         : this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,

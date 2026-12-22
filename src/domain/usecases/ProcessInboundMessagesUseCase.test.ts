@@ -1855,6 +1855,168 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect([...fakes.processed].sort()).toEqual(['gmail:m1', 'gmail:m2']);
   });
 
+  it('AC1 excludes free-text candidates for a Gmail delivery-failure notice', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async () => [taskB]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'bounce-1',
+              category: 'action',
+              candidateIssueUrl: taskB.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await run(fakes, [
+      message('bounce-1', {
+        senderAddress: 'mailer-daemon@googlemail.com',
+        subject: 'Delivery Status Notification (Failure)',
+        body: '550 5.1.1 The email account does not exist',
+      }),
+    ]);
+
+    expect(triagePromptAt(fakes.triage, 0)).not.toContain(taskB.issueUrl);
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      taskB.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          outcome: 'actionOnExistingTask',
+          issueUrl: taskB.issueUrl,
+        }),
+      ]),
+    );
+  });
+
+  it('AC2 routes a Gmail delivery-failure notice to its recorded conversation task', async () => {
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => [taskA]),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'bounce-2',
+              category: 'action',
+              candidateIssueUrl: taskA.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await run(fakes, [
+      message('bounce-2', {
+        senderAddress: 'mailer-daemon@googlemail.com',
+        subject: 'Delivery Status Notification (Failure)',
+      }),
+    ]);
+
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:bounce-2',
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+        createdTask: false,
+      },
+    ]);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      taskB.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('AC3 ignores a triage task URL that is not a candidate for an unmatched bounce', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'bounce-3',
+              category: 'action',
+              candidateIssueUrl: taskB.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await run(fakes, [
+      message('bounce-3', {
+        senderAddress: 'postmaster@example.com',
+        subject: 'Delivery Status Notification (Failure)',
+      }),
+    ]);
+
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      taskB.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          outcome: 'actionOnExistingTask',
+          issueUrl: taskB.issueUrl,
+        }),
+      ]),
+    );
+  });
+
+  it('AC4 keeps sender-address candidates for a normal Gmail sender', async () => {
+    const fakes = fakesWith({
+      search: jest.fn(async (_repository: string, term: string) =>
+        term === 'sender@example.com' ? [taskB] : [],
+      ),
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'normal-1',
+              category: 'action',
+              candidateIssueUrl: taskB.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await run(fakes, [message('normal-1')]);
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'sender@example.com',
+    );
+    expect(triagePromptAt(fakes.triage, 0)).toContain(taskB.issueUrl);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      taskB.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:normal-1',
+        outcome: 'actionOnExistingTask',
+        issueUrl: taskB.issueUrl,
+      },
+    ]);
+  });
+
   it('retries only unjudged messages and acts on the retry judgement', async () => {
     const fakes = fakesWith({
       triage: jest.fn(async ({ prompt }: { prompt: string }) => {
