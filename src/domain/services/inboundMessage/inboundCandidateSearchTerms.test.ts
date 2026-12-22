@@ -114,6 +114,18 @@ describe('candidateSearchTermsOf', () => {
 describe('candidateSearchTermsOf counterparty term', () => {
   it.each([
     {
+      name: 'extracts the organisation in full-width parentheses after honorific',
+      subject:
+        '山田太郎様（株式会社サンプル商事）から「秘密保持契約書」の確認依頼が届いています',
+      expected: '株式会社サンプル商事',
+    },
+    {
+      name: 'extracts the organisation in ASCII parentheses after honorific',
+      subject:
+        '山田太郎様(株式会社サンプル商事)から「秘密保持契約書」の確認依頼が届いています',
+      expected: '株式会社サンプル商事',
+    },
+    {
       name: 'extracts the first square-bracketed subject prefix',
       subject: '[Example Service] Filing completed',
       expected: 'Example Service',
@@ -126,6 +138,12 @@ describe('candidateSearchTermsOf counterparty term', () => {
     {
       name: 'extracts the first bracketed prefix when both bracket styles appear',
       subject: '【Example Service】 [Another Service] Filing completed',
+      expected: 'Example Service',
+    },
+    {
+      name: 'keeps the leading bracketed prefix before a parenthesized organisation',
+      subject:
+        '[Example Service] 山田太郎様（株式会社サンプル商事）から確認依頼が届いています',
       expected: 'Example Service',
     },
     {

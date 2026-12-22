@@ -251,6 +251,40 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(triagePrompt).toContain(senderTask.issueUrl);
   });
 
+  it('searches the organisation in parentheses after the honorific and keeps the waiting task as a candidate', async () => {
+    const senderAddress = message('m1').senderAddress;
+    const waitingTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/32',
+      title: '株式会社サンプル商事 山田様と秘密保持契約を結ぶ',
+    };
+    const senderTask: CandidateTask = {
+      issueUrl: 'https://github.com/o/r/issues/33',
+      title: 'Sender follow-up',
+    };
+    const fakes = fakesWith({
+      search: jest.fn(async (_repository: string, term: string) => {
+        if (term === '株式会社サンプル商事') return [waitingTask];
+        if (term === senderAddress) return [senderTask];
+        return [];
+      }),
+    });
+
+    await run(fakes, [
+      message('m1', {
+        subject:
+          '山田太郎様（株式会社サンプル商事）から「秘密保持契約書」の確認依頼が届いています',
+      }),
+    ]);
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      '株式会社サンプル商事',
+    );
+    const triagePrompt = triagePromptAt(fakes.triage, 0);
+    expect(triagePrompt).toContain(waitingTask.issueUrl);
+    expect(triagePrompt).toContain(senderTask.issueUrl);
+  });
+
   it('does not search a counterparty term when the subject has no usable prefix', async () => {
     const senderAddress = message('m1').senderAddress;
     const fakes = fakesWith({
