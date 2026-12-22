@@ -1,3 +1,10 @@
+## [2.273.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.9...v2.273.10) (2026-12-22)
+
+### Bug Fixes
+
+* **inbound:** do not thread-match platform notices naming a different deal ([#4229](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4229)) ([c7642ca](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c7642ca21629b464ac5a53989790dc8a3c104bc0))
+* **inbound:** stop routing messages to existing tasks by sender address alone ([#4231](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4231)) ([6d7fc05](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6d7fc05cbad9f2c098ad7b9a0034fb27e5477c76))
+
 ## [2.273.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.8...v2.273.9) (2026-12-22)
 
 ### Bug Fixes
