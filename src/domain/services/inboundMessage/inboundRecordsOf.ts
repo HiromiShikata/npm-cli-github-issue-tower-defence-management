@@ -78,7 +78,6 @@ export const inboundWakePendingOf = (input: {
   outcomes: InboundMessageOutcome[];
   messages?: InboundMessage[];
   recordedAtIso: string;
-  ownerReplyTasksCreatedByIngest?: readonly string[];
 }): InboundWakePending[] => {
   const messages = new Map(
     (input.messages ?? []).map((message) => [
@@ -86,15 +85,14 @@ export const inboundWakePendingOf = (input: {
       message,
     ]),
   );
-  const ownerReplyTasksCreated = new Set([
-    ...(input.ownerReplyTasksCreatedByIngest ?? []),
-    ...input.outcomes.flatMap((outcome) =>
+  const ownerReplyTasksCreatedInRun = new Set(
+    input.outcomes.flatMap((outcome) =>
       outcome.outcome === 'ownerReplyTaskRouted' &&
       outcome.createdOwnerReplyTask
         ? [outcome.ownerReplyIssueUrl]
         : [],
     ),
-  ]);
+  );
   return input.outcomes.flatMap((outcome): InboundWakePending[] => {
     const message = messages.get(outcome.messageKey);
     const messageSource = message
@@ -114,7 +112,7 @@ export const inboundWakePendingOf = (input: {
       ];
     if (
       outcome.outcome === 'ownerReplyTaskRouted' &&
-      !ownerReplyTasksCreated.has(outcome.ownerReplyIssueUrl)
+      !ownerReplyTasksCreatedInRun.has(outcome.ownerReplyIssueUrl)
     )
       return [
         {

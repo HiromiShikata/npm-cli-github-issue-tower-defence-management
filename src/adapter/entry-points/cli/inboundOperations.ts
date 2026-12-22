@@ -40,7 +40,6 @@ import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskR
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
 import { NodeFileInboundWakeStateRepository } from '../../repositories/NodeFileInboundWakeStateRepository';
-import { NodeFileOwnerReplyTaskCreatedRepository } from '../../repositories/NodeFileOwnerReplyTaskCreatedRepository';
 import { NodeFileInboundOpusCheckStateRepository } from '../../repositories/NodeFileInboundOpusCheckStateRepository';
 import { NodeFileInboundSlackCursorRepository } from '../../repositories/NodeFileInboundSlackCursorRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
@@ -379,18 +378,6 @@ export const persistInboundRecords = async (input: {
         recordedAtIso: input.nowIso,
       }),
     );
-    const ownerReplyTaskCreatedRepository =
-      new NodeFileOwnerReplyTaskCreatedRepository(
-        path.join(input.stateDirectoryPath, 'owner-reply-tasks-created.json'),
-      );
-    await ownerReplyTaskCreatedRepository.appendIssueUrls(
-      input.outcomes.flatMap((outcome) =>
-        outcome.outcome === 'ownerReplyTaskRouted' &&
-        outcome.createdOwnerReplyTask
-          ? [outcome.ownerReplyIssueUrl]
-          : [],
-      ),
-    );
     await new NodeFileInboundWakeStateRepository(
       path.join(input.stateDirectoryPath, 'wake-pending.json'),
     ).appendPending(
@@ -398,8 +385,6 @@ export const persistInboundRecords = async (input: {
         outcomes: input.outcomes,
         messages: input.messages,
         recordedAtIso: input.nowIso,
-        ownerReplyTasksCreatedByIngest:
-          await ownerReplyTaskCreatedRepository.readIssueUrls(),
       }),
     );
   });
