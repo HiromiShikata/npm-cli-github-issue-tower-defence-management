@@ -173,7 +173,7 @@ const triagePromptAt = (triage: jest.Mock, callIndex: number): string => {
 };
 
 describe('ProcessInboundMessagesUseCase', () => {
-  it('searches the conversation, the sender address and the extra term, and merges the matches under the cap', async () => {
+  it('searches the conversation and the extra term, and merges the matches under the cap without a sender-address match', async () => {
     const taskC: CandidateTask = {
       issueUrl: 'https://github.com/o/r/issues/3',
       title: 'C',
@@ -189,7 +189,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       search: jest.fn(async (_repo: string, text: string) => {
         searchedTerms.push(text);
         const results: Record<string, CandidateTask[]> = {
-          'sender@example.com': [taskB, taskA],
+          'sender@example.com': [taskB],
           'Taro Sample': [taskD],
         };
         return results[text] ?? [];
@@ -206,7 +206,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       project.taskRepository,
       'spaces/space-1/threads/thread-m1',
     );
-    expect(searchedTerms).toEqual(['sender@example.com', 'Taro Sample']);
+    expect(searchedTerms).toEqual(['Taro Sample']);
     const candidateUrls = triagePromptAt(fakes.triage, 0)
       .split('\n')
       .filter((line) => line.startsWith('  - https://'))
@@ -214,12 +214,11 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(candidateUrls).toEqual([
       taskA.issueUrl,
       taskC.issueUrl,
-      taskB.issueUrl,
       taskD.issueUrl,
     ]);
   });
 
-  it('searches the counterparty term and keeps candidates from the other groups', async () => {
+  it('searches the counterparty term, keeps its candidates, and does not list a sender-only match', async () => {
     const senderAddress = message('m1').senderAddress;
     const counterpartyTask: CandidateTask = {
       issueUrl: 'https://github.com/o/r/issues/30',
@@ -248,10 +247,10 @@ describe('ProcessInboundMessagesUseCase', () => {
     );
     const triagePrompt = triagePromptAt(fakes.triage, 0);
     expect(triagePrompt).toContain(counterpartyTask.issueUrl);
-    expect(triagePrompt).toContain(senderTask.issueUrl);
+    expect(triagePrompt).not.toContain(senderTask.issueUrl);
   });
 
-  it('searches the organisation in parentheses after the honorific and keeps the waiting task as a candidate', async () => {
+  it('searches the organisation in parentheses after the honorific, keeps the waiting task, and does not list a sender-only match', async () => {
     const senderAddress = message('m1').senderAddress;
     const waitingTask: CandidateTask = {
       issueUrl: 'https://github.com/o/r/issues/32',
@@ -282,52 +281,37 @@ describe('ProcessInboundMessagesUseCase', () => {
     );
     const triagePrompt = triagePromptAt(fakes.triage, 0);
     expect(triagePrompt).toContain(waitingTask.issueUrl);
-    expect(triagePrompt).toContain(senderTask.issueUrl);
+    expect(triagePrompt).not.toContain(senderTask.issueUrl);
   });
 
-  it('does not search a counterparty term when the subject has no usable prefix', async () => {
-    const senderAddress = message('m1').senderAddress;
+  it('does not search a counterparty term or the sender address when the subject has no usable prefix', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => []),
     });
 
     await run(fakes, [message('m1', { subject: 'Filing completed' })]);
 
-    expect(fakes.search).toHaveBeenCalledTimes(1);
-    expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
-      senderAddress,
-    );
+    expect(fakes.search).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { name: 'sender address', counterpartySearchFails: false },
-    { name: 'counterparty term', counterpartySearchFails: true },
-  ])(
-    'reports a $name search failure like the existing search failure path',
-    async ({ counterpartySearchFails }) => {
-      const senderAddress = message('m1').senderAddress;
-      const failingTerm = counterpartySearchFails
-        ? 'Example Service'
-        : senderAddress;
-      const subject = '[Example Service] Filing completed';
-      const fakes = fakesWith({
-        search: jest.fn(async (_repository: string, term: string) => {
-          if (term === failingTerm) throw new Error('search failed');
-          return [];
-        }),
-      });
+  it('reports a counterparty term search failure like the existing search failure path', async () => {
+    const subject = '[Example Service] Filing completed';
+    const fakes = fakesWith({
+      search: jest.fn(async (_repository: string, term: string) => {
+        if (term === 'Example Service') throw new Error('search failed');
+        return [];
+      }),
+    });
 
-      const result = await run(fakes, [message('m1', { subject })]);
+    const result = await run(fakes, [message('m1', { subject })]);
 
-      expect(result.outcomes).toEqual([
-        { messageKey: 'gmail:m1', outcome: 'failed', reason: 'search failed' },
-      ]);
-      expect(fakes.markProcessed).not.toHaveBeenCalled();
-    },
-  );
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'failed', reason: 'search failed' },
+    ]);
+    expect(fakes.markProcessed).not.toHaveBeenCalled();
+  });
 
-  it('lists the tasks that hold a sent record of the thread before the sender matches', async () => {
+  it('lists the tasks that hold a sent record of the thread and does not list a sender-only match', async () => {
     const sentRecordTask: CandidateTask = {
       issueUrl: 'https://github.com/o/r/issues/21',
       title: 'Sent record',
@@ -346,10 +330,10 @@ describe('ProcessInboundMessagesUseCase', () => {
       .split('\n')
       .filter((line) => line.startsWith('  - https://'))
       .map((line) => line.trim().split(' ')[1]);
-    expect(candidateUrls).toEqual([sentRecordTask.issueUrl, taskB.issueUrl]);
+    expect(candidateUrls).toEqual([sentRecordTask.issueUrl]);
   });
 
-  it('keeps the sender and extra-term candidates within the candidate limit', async () => {
+  it('lists no candidate for a sender-address match even when the candidate limit has room', async () => {
     const senderTasks: CandidateTask[] = Array.from(
       { length: 12 },
       (_, index) => ({
@@ -366,7 +350,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const candidateLines = triagePromptAt(fakes.triage, 0)
       .split('\n')
       .filter((line) => line.startsWith('  - https://'));
-    expect(candidateLines).toHaveLength(10);
+    expect(candidateLines).toHaveLength(0);
   });
 
   it('records a message without a destination on the daily digest issue', async () => {
@@ -1725,7 +1709,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const searchedTexts = fakes.search.mock.calls.map(([, text]) =>
       String(text),
     );
-    expect(searchedTexts).toContain('sender@example.com');
+    expect(searchedTexts).not.toContain('sender@example.com');
     expect([...fakes.processed]).toEqual(['gmail:calendar-1']);
     expect(result.outcomes).toEqual([
       {
@@ -1852,7 +1836,7 @@ describe('ProcessInboundMessagesUseCase', () => {
   it('sends unmatched messages to one triage call and acts on the judgement', async () => {
     const fakes = fakesWith({
       search: jest.fn(async (_repo: string, text: string) =>
-        text === 'sender@example.com' ? [taskB] : [],
+        text === '09012345678' ? [taskB] : [],
       ),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -1869,7 +1853,10 @@ describe('ProcessInboundMessagesUseCase', () => {
         outputTokens: 20,
       })),
     });
-    const result = await run(fakes, [message('m1'), message('m2')]);
+    const result = await run(fakes, [
+      message('m1', { subject: 'SMS 090-1234-5678' }),
+      message('m2'),
+    ]);
     expect(fakes.triage).toHaveBeenCalledTimes(1);
     expect(result.triageUsages).toEqual([
       { inputTokens: 100, outputTokens: 20 },
@@ -2011,7 +1998,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     );
   });
 
-  it('AC4 keeps sender-address candidates for a normal Gmail sender', async () => {
+  it('AC4 does not list a sender-address-only candidate for a normal Gmail sender', async () => {
     const fakes = fakesWith({
       search: jest.fn(async (_repository: string, term: string) =>
         term === 'sender@example.com' ? [taskB] : [],
@@ -2022,7 +2009,7 @@ describe('ProcessInboundMessagesUseCase', () => {
             {
               messageId: 'normal-1',
               category: 'action',
-              candidateIssueUrl: taskB.issueUrl,
+              candidateIssueUrl: 'new',
             },
           ],
         }),
@@ -2033,20 +2020,17 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     const result = await run(fakes, [message('normal-1')]);
 
-    expect(fakes.search).toHaveBeenCalledWith(
+    expect(fakes.search).not.toHaveBeenCalledWith(
       project.taskRepository,
       'sender@example.com',
     );
-    expect(triagePromptAt(fakes.triage, 0)).toContain(taskB.issueUrl);
-    expect(fakes.comment).toHaveBeenCalledWith(
-      taskB.issueUrl,
-      expect.any(String),
-    );
+    expect(triagePromptAt(fakes.triage, 0)).not.toContain(taskB.issueUrl);
+    expect(fakes.comment).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:normal-1',
-        outcome: 'actionOnExistingTask',
-        issueUrl: taskB.issueUrl,
+        outcome: 'taskCreated',
+        issueUrl: 'https://github.com/o/r/issues/9',
       },
     ]);
   });
@@ -2346,7 +2330,7 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
     const prompts: string[] = [];
     const fakes = fakesWith({
       search: jest.fn(async (_repo: string, text: string) =>
-        text === 'sender@example.com' ? senderTasks : [],
+        text === '09012345678' ? senderTasks : [],
       ),
       triage: jest.fn(async (input: { prompt: string }) => {
         prompts.push(input.prompt);
@@ -2357,7 +2341,7 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
         };
       }),
     });
-    await run(fakes, [message('m1')]);
+    await run(fakes, [message('m1', { subject: 'SMS 090-1234-5678' })]);
     const candidateLines = prompts[0]
       .split('\n')
       .filter((line) => line.startsWith('  - https://'));
@@ -2423,7 +2407,9 @@ describe('ProcessInboundMessagesUseCase search rate limit', () => {
         );
       }),
     });
-    const result = await run(fakes, [message('m1')]);
+    const result = await run(fakes, [
+      message('m1', { subject: 'SMS 090-1234-5678' }),
+    ]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
@@ -2443,7 +2429,9 @@ describe('ProcessInboundMessagesUseCase search rate limit', () => {
         throw new Error('gh search failed with exit code 1: boom');
       }),
     });
-    const result = await run(fakes, [message('m1')]);
+    const result = await run(fakes, [
+      message('m1', { subject: 'SMS 090-1234-5678' }),
+    ]);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
@@ -2509,7 +2497,7 @@ describe('ProcessInboundMessagesUseCase action rate limit', () => {
 
   it('reports a plain comment failure as failed', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async () => [taskA]),
+      recordingSearch: jest.fn(async () => [taskA]),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [

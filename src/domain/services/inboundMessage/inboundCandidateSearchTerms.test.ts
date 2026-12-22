@@ -29,7 +29,6 @@ describe('candidateSearchTermsOf', () => {
       },
       expected: {
         conversationId: 'thread-1',
-        senderAddress: 'sender@example.com',
         counterpartyTerm: null,
         extraTerm: '09012345678',
       },
@@ -39,7 +38,6 @@ describe('candidateSearchTermsOf', () => {
       overrides: { subject: 'voicemail +81 90 1234 5678' },
       expected: {
         conversationId: 'thread-1',
-        senderAddress: 'sender@example.com',
         counterpartyTerm: null,
         extraTerm: '09012345678',
       },
@@ -49,7 +47,6 @@ describe('candidateSearchTermsOf', () => {
       overrides: { subject: 'login notice', body: 'phone 090-1234-5678' },
       expected: {
         conversationId: 'thread-1',
-        senderAddress: 'sender@example.com',
         counterpartyTerm: null,
         extraTerm: null,
       },
@@ -64,7 +61,6 @@ describe('candidateSearchTermsOf', () => {
       },
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
-        senderAddress: 'sender@example.com',
         counterpartyTerm: null,
         extraTerm: 'Taro Sample',
       },
@@ -78,7 +74,6 @@ describe('candidateSearchTermsOf', () => {
       },
       expected: {
         conversationId: 'spaces/space-1/threads/thread-1',
-        senderAddress: 'sender@example.com',
         counterpartyTerm: null,
         extraTerm: null,
       },
@@ -91,7 +86,6 @@ describe('candidateSearchTermsOf', () => {
       },
       expected: {
         conversationId: 'thread-1',
-        senderAddress: 'sender@example.com',
         counterpartyTerm: null,
         extraTerm: null,
       },
@@ -101,7 +95,6 @@ describe('candidateSearchTermsOf', () => {
       overrides: { conversationId: '', senderAddress: '', subject: '' },
       expected: {
         conversationId: null,
-        senderAddress: null,
         counterpartyTerm: null,
         extraTerm: null,
       },

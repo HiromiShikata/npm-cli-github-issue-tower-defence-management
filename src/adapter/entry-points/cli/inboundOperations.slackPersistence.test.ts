@@ -100,7 +100,7 @@ const createTestPaths = async (): Promise<TestPaths> => {
 
 const slackMessage: SlackRawMessage = {
   ts: '1797175800.000000',
-  text: 'Please review this existing matter',
+  text: 'Please review this existing matter, ID: 123456',
   user: 'U1EXAMPLE',
 };
 
@@ -142,10 +142,16 @@ const createCommandRunner = (
       ) {
         const query = args.find((argument) => argument.startsWith('q=')) ?? '';
         return {
-          stdout: query.includes('slack:U1EXAMPLE')
+          stdout: query.includes('123456')
             ? JSON.stringify({
                 total_count: 1,
-                items: [{ html_url: issueUrl, title: 'Existing task' }],
+                items: [
+                  {
+                    html_url: issueUrl,
+                    title: 'Existing task',
+                    body: 'Matter ID: 123456',
+                  },
+                ],
               })
             : JSON.stringify({ total_count: 0, items: [] }),
           stderr: '',
@@ -309,7 +315,8 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(result.outcomes).toEqual([
       {
         messageKey: 'slack:C1EXAMPLE/1797175800.000000',
-        outcome: 'actionOnExistingTask',
+        outcome: 'threadMatchedWoken',
+        createdTask: false,
         issueUrl,
       },
     ]);
@@ -379,7 +386,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
         {
           issueUrl,
           recordedAtIso: '2026-12-13T16:00:00.000Z',
-          reason: 'actionOnExistingTask',
+          reason: 'threadMatchedWoken',
           messageSource: {
             channel: 'slack',
             messageId: 'C1EXAMPLE/1797175800.000000',
@@ -521,7 +528,8 @@ test('reuses the existing channel cursor when a message fails', async () => {
   expect(secondRun.outcomes).toEqual([
     {
       messageKey: 'slack:C1EXAMPLE/1797175800.000000',
-      outcome: 'actionOnExistingTask',
+      outcome: 'threadMatchedWoken',
+      createdTask: false,
       issueUrl,
     },
   ]);

@@ -37,7 +37,7 @@ const message = (
   conversationId: `thread-${messageId}`,
   senderAddress: 'sender@example.com',
   sentAtIso: '2026-12-13T00:00:00Z',
-  subject: 'subject',
+  subject: 'SMS 090-1234-5678',
   body: 'body',
   labelIds: [],
   isSentByMailbox: false,
