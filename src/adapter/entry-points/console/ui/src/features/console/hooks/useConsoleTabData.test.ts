@@ -129,6 +129,67 @@ describe('useConsoleTabData device copy and delta sync', () => {
     expect(cmgRequests.length).toBeGreaterThan(0);
   });
 
+  it('settles again when switching from project A to B and back to unchanged project A', async () => {
+    await writeStoredConsoleLists({
+      ...deviceCopy(10, 'project A device title'),
+      pjcode: 'project-a',
+    });
+    await writeStoredConsoleLists({
+      ...deviceCopy(20, 'project B device title'),
+      pjcode: 'project-b',
+    });
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/details')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            revision: 1,
+            mode: 'delta',
+            details: [],
+            removedDetails: [],
+            nextOffset: null,
+          }),
+        };
+      }
+      const revision = url.includes('/projects/project-b/') ? 20 : 10;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          revision,
+          mode: 'delta',
+          tabs: {},
+          removedTabs: [],
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    const { result, rerender } = renderHook(
+      ({ pjcode }: { pjcode: string }) => useConsoleTabData(pjcode),
+      { initialProps: { pjcode: 'project-a' } },
+    );
+    await waitFor(() => expect(result.current.isAllTabsSettled).toBe(true));
+
+    rerender({ pjcode: 'project-b' });
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'project B device title',
+      ),
+    );
+    await waitFor(() => expect(result.current.isAllTabsSettled).toBe(true));
+
+    rerender({ pjcode: 'project-a' });
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'project A device title',
+      ),
+    );
+    await waitFor(() => expect(result.current.isAllTabsSettled).toBe(true));
+    const isForegroundLoading = !result.current.isAllTabsSettled;
+    expect(isForegroundLoading).toBe(false);
+  });
+
   it('keeps showing the device copy offline without an error', async () => {
     await writeStoredConsoleLists(deviceCopy(10, 'Cached title'));
     const offlineFetch = jest.fn(async () => {

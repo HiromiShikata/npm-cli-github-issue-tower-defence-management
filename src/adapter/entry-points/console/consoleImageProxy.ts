@@ -193,7 +193,7 @@ export const fetchProxiedImage = async (
     }
     return {
       ok: true,
-      contentType,
+      contentType: contentType ?? 'application/octet-stream',
       body: result.body,
     };
   };

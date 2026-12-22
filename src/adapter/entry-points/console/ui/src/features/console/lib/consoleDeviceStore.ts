@@ -59,7 +59,18 @@ export const writeStoredConsoleLists = (
   stored: ConsoleStoredLists,
 ): Promise<void> =>
   runTransaction('projectLists', 'readwrite', async (transaction) => {
-    transaction.objectStore('projectLists').put(stored);
+    const store = transaction.objectStore('projectLists');
+    const existing = await requestToPromise(store.get(stored.pjcode));
+    if (
+      existing !== undefined &&
+      typeof existing === 'object' &&
+      existing !== null &&
+      'revision' in existing &&
+      existing.revision === stored.revision
+    ) {
+      return;
+    }
+    store.put(stored);
   });
 
 export const readConsoleDetailRevision = (

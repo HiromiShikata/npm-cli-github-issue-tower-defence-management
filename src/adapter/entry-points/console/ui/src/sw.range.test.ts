@@ -41,12 +41,13 @@ describe('service worker range requests', () => {
     const mockFetch = jest.fn(
       async () => new TestResponse('partial network body', 206),
     );
+    const cachePut = jest.fn();
     const cacheStorage = {
       open: jest.fn(async () => ({
         match: jest.fn(async (key: string | { url: string }) =>
           cache.get(typeof key === 'string' ? key : key.url),
         ),
-        put: jest.fn(),
+        put: cachePut,
         keys: jest.fn(async () => []),
         delete: jest.fn(),
       })),
@@ -92,6 +93,7 @@ describe('service worker range requests', () => {
 
     expect(mockFetch).toHaveBeenCalledWith(event.request, expect.anything());
     expect(response.status).toBe(206);
+    expect(cachePut).not.toHaveBeenCalled();
   });
 
   it('rejects an offline Range request instead of returning a cached response', async () => {

@@ -14,9 +14,23 @@ export type ConsoleSyncResult =
 
 type ConsoleSyncTabDelta = {
   document?: Record<string, unknown>;
+  documentPatch?: ValuePatch;
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
+
+type ValuePatch =
+  | { kind: 'set'; value: unknown }
+  | { kind: 'object'; changes: Record<string, ValuePatch>; removed: string[] }
+  | {
+      kind: 'array';
+      key?: ArrayIdentityKey;
+      upserts: Array<{ id: string; patch: ValuePatch }>;
+      removed: string[];
+      order?: string[];
+    };
+
+type ArrayIdentityKey = 'projectItemId' | 'storyOptionId' | 'id';
 
 type ConsoleSyncTabState = {
   documentJson: string;
@@ -31,6 +45,36 @@ type ListChangeRecord = {
   revision: number;
   tabs: Record<string, ConsoleSyncTabDelta>;
   removedTabs: string[];
+};
+
+type PersistedListState = {
+  revision: number;
+  baseRevision: number;
+  tabs: Array<{
+    tab: string;
+    document: Record<string, unknown>;
+    hasItems: boolean;
+    order: string[];
+    rows: Array<[string, unknown]>;
+  }>;
+  history: ListChangeRecord[];
+};
+
+type PersistedDetailState = {
+  revision: number;
+  baseRevision: number;
+  details: Array<[string, { revision: number; json: string }]>;
+  history: DetailChangeRecord[];
+};
+
+type PersistedProjectState = {
+  lists?: PersistedListState;
+  details?: PersistedDetailState;
+};
+
+type PersistedState = {
+  revision: number;
+  projects: Record<string, PersistedProjectState>;
 };
 
 type ListStreamState = {
@@ -53,16 +97,14 @@ type DetailStreamState = {
 
 type CachedJsonFile = { value: unknown; json: string };
 
-type FileCache = Map<
-  string,
-  { mtimeMs: number; size: number; file: CachedJsonFile }
->;
+type FileCache = Map<string, { file: CachedJsonFile }>;
 
 type ProjectSyncState = {
   listFiles: FileCache;
   detailFiles: FileCache;
   lists: ListStreamState | null;
   details: DetailStreamState | null;
+  detailStateNeedsReset: boolean;
 };
 
 export type ConsoleSyncService = {
@@ -83,19 +125,106 @@ export type ConsoleSyncService = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const readJsonCached = (cache: FileCache, filePath: string): CachedJsonFile => {
-  const stat = fs.statSync(filePath);
-  const hit = cache.get(filePath);
+const isNotFoundError = (value: unknown): boolean =>
+  isRecord(value) && value.code === 'ENOENT';
+
+const isPersistedDetailState = (
+  value: unknown,
+): value is PersistedDetailState =>
+  isRecord(value) &&
+  typeof value.revision === 'number' &&
+  typeof value.baseRevision === 'number' &&
+  Array.isArray(value.details) &&
+  value.details.every(
+    (entry) =>
+      Array.isArray(entry) &&
+      entry.length === 2 &&
+      typeof entry[0] === 'string' &&
+      isRecord(entry[1]) &&
+      typeof entry[1].revision === 'number' &&
+      typeof entry[1].json === 'string' &&
+      (() => {
+        try {
+          return isRecord(JSON.parse(entry[1].json));
+        } catch {
+          return false;
+        }
+      })(),
+  ) &&
+  Array.isArray(value.history) &&
+  value.history.length <= CHANGE_HISTORY_LIMIT &&
+  value.history.every(
+    (record) =>
+      isRecord(record) &&
+      typeof record.revision === 'number' &&
+      Array.isArray(record.removedIds) &&
+      record.removedIds.every((id) => typeof id === 'string'),
+  );
+
+const isPersistedListState = (value: unknown): value is PersistedListState =>
+  isRecord(value) &&
+  typeof value.revision === 'number' &&
+  typeof value.baseRevision === 'number' &&
+  Array.isArray(value.tabs) &&
+  value.tabs.every(
+    (tab) =>
+      isRecord(tab) &&
+      typeof tab.tab === 'string' &&
+      isRecord(tab.document) &&
+      typeof tab.hasItems === 'boolean' &&
+      Array.isArray(tab.order) &&
+      tab.order.every((id) => typeof id === 'string') &&
+      Array.isArray(tab.rows) &&
+      tab.rows.every(
+        (row) =>
+          Array.isArray(row) && row.length === 2 && typeof row[0] === 'string',
+      ),
+  ) &&
+  Array.isArray(value.history) &&
+  value.history.length <= CHANGE_HISTORY_LIMIT &&
+  value.history.every(
+    (record) =>
+      isRecord(record) &&
+      typeof record.revision === 'number' &&
+      isRecord(record.tabs) &&
+      Array.isArray(record.removedTabs) &&
+      record.removedTabs.every((tab) => typeof tab === 'string'),
+  );
+
+const isPersistedState = (value: unknown): value is PersistedState => {
   if (
-    hit !== undefined &&
-    hit.mtimeMs === stat.mtimeMs &&
-    hit.size === stat.size
+    !isRecord(value) ||
+    typeof value.revision !== 'number' ||
+    !isRecord(value.projects)
   )
-    return hit.file;
+    return false;
+  return Object.values(value.projects).every(
+    (project) =>
+      (isPersistedListState(project) ||
+        (isRecord(project) &&
+          (project.lists === undefined ||
+            isPersistedListState(project.lists)) &&
+          (project.details === undefined ||
+            isPersistedDetailState(project.details)))) &&
+      (isPersistedListState(project) ||
+        (isRecord(project) &&
+          (project.lists !== undefined || project.details !== undefined))),
+  );
+};
+
+const pendingPersistedStates = new Map<string, PersistedState>();
+
+const readJsonCached = (cache: FileCache, filePath: string): CachedJsonFile => {
+  const hit = cache.get(filePath);
   const json = fs.readFileSync(filePath, 'utf8');
-  const parsed: unknown = JSON.parse(json);
-  const file: CachedJsonFile = { value: parsed, json };
-  cache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, file });
+  let file: CachedJsonFile;
+  if (hit !== undefined && hit.file.json === json) {
+    file = hit.file;
+  } else {
+    const parsed: unknown = JSON.parse(json);
+    file = { value: parsed, json };
+  }
+  cache.set(filePath, { file });
   return file;
 };
 
@@ -110,6 +239,214 @@ const rowIdentities = (rows: unknown[]): string[] => {
     seen.set(base, count + 1);
     return count === 0 ? base : `${base}#${count}`;
   });
+};
+
+const stableId = (value: unknown): string | null => {
+  if (!isRecord(value)) return null;
+  const id = value.storyOptionId ?? value.projectItemId ?? value.id;
+  return typeof id === 'string' ? id : null;
+};
+
+const arrayIdentityKey = (
+  previous: unknown,
+  next: unknown,
+): ArrayIdentityKey | null => {
+  if (!Array.isArray(previous) || !Array.isArray(next)) return null;
+  const candidates: ArrayIdentityKey[] = [
+    'projectItemId',
+    'storyOptionId',
+    'id',
+  ];
+  for (const key of candidates) {
+    const previousIds = previous.map((row) =>
+      isRecord(row) && typeof row[key] === 'string' ? row[key] : null,
+    );
+    const nextIds = next.map((row) =>
+      isRecord(row) && typeof row[key] === 'string' ? row[key] : null,
+    );
+    if (
+      previousIds.every((id): id is string => id !== null) &&
+      nextIds.every((id): id is string => id !== null) &&
+      new Set(previousIds).size === previousIds.length &&
+      new Set(nextIds).size === nextIds.length
+    ) {
+      return key;
+    }
+  }
+  return null;
+};
+
+const arrayId = (value: unknown, key: ArrayIdentityKey): string | null =>
+  isRecord(value) && typeof value[key] === 'string' ? value[key] : null;
+
+const arrayIds = (value: unknown[], key: ArrayIdentityKey): string[] =>
+  value.map((row) => {
+    const id = arrayId(row, key);
+    if (id === null) throw new Error('Array identity is missing');
+    return id;
+  });
+
+const valuesEqual = (left: unknown, right: unknown): boolean => {
+  if (left === right) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return (
+      left.length === right.length &&
+      left.every((value, index) => valuesEqual(value, right[index]))
+    );
+  }
+  if (isRecord(left) && isRecord(right)) {
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    return (
+      leftKeys.length === rightKeys.length &&
+      leftKeys.every((key) => valuesEqual(left[key], right[key]))
+    );
+  }
+  return false;
+};
+
+const diffValue = (
+  previous: unknown,
+  next: unknown,
+): ValuePatch | undefined => {
+  if (valuesEqual(previous, next)) return undefined;
+  if (isRecord(previous) && isRecord(next)) {
+    const changes: Record<string, ValuePatch> = {};
+    for (const [key, value] of Object.entries(next)) {
+      const patch = diffValue(previous[key], value);
+      if (patch !== undefined) changes[key] = patch;
+    }
+    return {
+      kind: 'object',
+      changes,
+      removed: Object.keys(previous).filter((key) => !(key in next)),
+    };
+  }
+  const key = arrayIdentityKey(previous, next);
+  if (key !== null && Array.isArray(previous) && Array.isArray(next)) {
+    const previousIds = arrayIds(previous, key);
+    const nextIds = arrayIds(next, key);
+    const previousById = new Map<string, unknown>();
+    for (const row of previous) {
+      const id = arrayId(row, key);
+      if (id !== null) previousById.set(id, row);
+    }
+    const upserts: Array<{ id: string; patch: ValuePatch }> = [];
+    for (const row of next) {
+      const id = arrayId(row, key);
+      if (id === null) continue;
+      const patch = diffValue(previousById.get(id), row);
+      if (patch !== undefined) upserts.push({ id, patch });
+    }
+    const removed = previousIds.filter((id) => !nextIds.includes(id));
+    const order =
+      JSON.stringify(previousIds) === JSON.stringify(nextIds)
+        ? undefined
+        : nextIds;
+    return {
+      kind: 'array',
+      key,
+      upserts,
+      removed,
+      ...(order ? { order } : {}),
+    };
+  }
+  return { kind: 'set', value: next };
+};
+
+const mergeValuePatches = (
+  first: ValuePatch,
+  second: ValuePatch,
+): ValuePatch => {
+  if (second.kind === 'set') return second;
+  if (first.kind === 'set') {
+    const applied = applyValuePatch(first.value, second);
+    return { kind: 'set', value: applied };
+  }
+  if (first.kind !== second.kind) return second;
+  if (first.kind === 'object' && second.kind === 'object') {
+    const changes: Record<string, ValuePatch> = { ...first.changes };
+    const removed = new Set(first.removed);
+    for (const key of second.removed) {
+      delete changes[key];
+      removed.add(key);
+    }
+    for (const [key, patch] of Object.entries(second.changes)) {
+      const previous = changes[key];
+      changes[key] =
+        previous === undefined ? patch : mergeValuePatches(previous, patch);
+      removed.delete(key);
+    }
+    return { kind: 'object', changes, removed: [...removed] };
+  }
+  if (first.kind === 'array' && second.kind === 'array') {
+    const upserts = new Map(
+      first.upserts.map((entry) => [entry.id, entry.patch]),
+    );
+    const removed = new Set(first.removed);
+    for (const id of second.removed) {
+      upserts.delete(id);
+      removed.add(id);
+    }
+    for (const entry of second.upserts) {
+      const previous = upserts.get(entry.id);
+      upserts.set(
+        entry.id,
+        previous === undefined
+          ? entry.patch
+          : mergeValuePatches(previous, entry.patch),
+      );
+      removed.delete(entry.id);
+    }
+    return {
+      kind: 'array',
+      ...(second.key !== undefined
+        ? { key: second.key }
+        : first.key !== undefined
+          ? { key: first.key }
+          : {}),
+      upserts: [...upserts].map(([id, patch]) => ({ id, patch })),
+      removed: [...removed],
+      ...(second.order !== undefined
+        ? { order: second.order }
+        : first.order !== undefined
+          ? { order: first.order }
+          : {}),
+    };
+  }
+  return second;
+};
+
+const applyValuePatch = (value: unknown, patch: ValuePatch): unknown => {
+  if (patch.kind === 'set') return patch.value;
+  if (patch.kind === 'object') {
+    const result = isRecord(value) ? { ...value } : {};
+    for (const key of patch.removed) delete result[key];
+    for (const [key, child] of Object.entries(patch.changes)) {
+      result[key] = applyValuePatch(result[key], child);
+    }
+    return result;
+  }
+  const source = Array.isArray(value) ? value : [];
+  const byId = new Map<string, unknown>();
+  for (const row of source) {
+    const id: string | null =
+      patch.key === undefined
+        ? stableId(row)
+        : isRecord(row) && typeof row[patch.key] === 'string'
+          ? String(row[patch.key])
+          : null;
+    if (id !== null) byId.set(id, row);
+  }
+  for (const id of patch.removed) byId.delete(id);
+  for (const entry of patch.upserts) {
+    byId.set(entry.id, applyValuePatch(byId.get(entry.id), entry.patch));
+  }
+  const order =
+    patch.order ?? [...byId.keys()].filter((id): id is string => id !== null);
+  return order
+    .map((id) => byId.get(id))
+    .filter((row): row is unknown => row !== undefined);
 };
 
 const readListTabs = (
@@ -170,9 +507,29 @@ const diffListTabs = (
   const tabs: Record<string, ConsoleSyncTabDelta> = {};
   for (const [tab, nextTab] of next) {
     const before = previous.get(tab);
+    const documentChanges: Record<string, unknown> = {};
+    let documentPatch: ValuePatch | undefined;
+    if (before === undefined) {
+      Object.assign(documentChanges, nextTab.document);
+    } else {
+      const changes: Record<string, ValuePatch> = {};
+      for (const [key, value] of Object.entries(nextTab.document)) {
+        const patch = diffValue(before.document[key], value);
+        if (patch === undefined) continue;
+        if (patch.kind === 'set') documentChanges[key] = value;
+        else changes[key] = patch;
+      }
+      const removed = Object.keys(before.document).filter(
+        (key) => !(key in nextTab.document),
+      );
+      if (Object.keys(changes).length > 0 || removed.length > 0) {
+        documentPatch = { kind: 'object', changes, removed };
+      }
+    }
     const documentChanged =
       before === undefined ||
-      before.documentJson !== nextTab.documentJson ||
+      Object.keys(documentChanges).length > 0 ||
+      documentPatch !== undefined ||
       before.hasItems !== nextTab.hasItems;
     const orderChanged =
       before === undefined ||
@@ -186,7 +543,10 @@ const diffListTabs = (
     }
     if (!documentChanged && !orderChanged && upserts.length === 0) continue;
     tabs[tab] = {
-      ...(documentChanged ? { document: nextTab.document } : {}),
+      ...(Object.keys(documentChanges).length > 0
+        ? { document: documentChanges }
+        : {}),
+      ...(documentPatch !== undefined ? { documentPatch } : {}),
       ...(nextTab.hasItems && (orderChanged || before?.hasItems !== true)
         ? { order: nextTab.order }
         : {}),
@@ -208,6 +568,7 @@ const mergeListHistory = (
     string,
     {
       document?: Record<string, unknown>;
+      documentPatch?: ValuePatch;
       order?: string[];
       upserts: Map<string, unknown>;
     }
@@ -220,8 +581,18 @@ const mergeListHistory = (
     }
     for (const [tab, change] of Object.entries(record.tabs)) {
       removedTabs.delete(tab);
-      const entry = merged.get(tab) ?? { upserts: new Map<string, unknown>() };
-      if (change.document !== undefined) entry.document = change.document;
+      const entry = merged.get(tab) ?? {
+        upserts: new Map<string, unknown>(),
+      };
+      if (change.document !== undefined) {
+        entry.document = { ...(entry.document ?? {}), ...change.document };
+      }
+      if (change.documentPatch !== undefined) {
+        entry.documentPatch =
+          entry.documentPatch === undefined
+            ? change.documentPatch
+            : mergeValuePatches(entry.documentPatch, change.documentPatch);
+      }
       if (change.order !== undefined) entry.order = change.order;
       for (const { id, row } of change.upserts) entry.upserts.set(id, row);
       merged.set(tab, entry);
@@ -234,6 +605,9 @@ const mergeListHistory = (
     const finalIds = new Set(finalOrder ?? []);
     tabs[tab] = {
       ...(entry.document !== undefined ? { document: entry.document } : {}),
+      ...(entry.documentPatch !== undefined
+        ? { documentPatch: entry.documentPatch }
+        : {}),
       ...(entry.order !== undefined ? { order: entry.order } : {}),
       upserts: [...entry.upserts]
         .filter(([id]) => finalIds.has(id))
@@ -256,6 +630,88 @@ const listFullBody = (state: ListStreamState): unknown => {
     };
   }
   return { revision: state.revision, mode: 'full', tabs, removedTabs: [] };
+};
+
+const serializeListState = (state: ListStreamState): PersistedListState => ({
+  revision: state.revision,
+  baseRevision: state.baseRevision,
+  tabs: [...state.tabs].map(([tab, value]) => ({
+    tab,
+    document: value.document,
+    hasItems: value.hasItems,
+    order: value.order,
+    rows: [...value.rows],
+  })),
+  history: state.history.slice(-CHANGE_HISTORY_LIMIT),
+});
+
+const deserializeListState = (value: PersistedListState): ListStreamState => ({
+  revision: value.revision,
+  baseRevision: value.baseRevision,
+  tabs: new Map(
+    value.tabs.map((tab) => {
+      const rows = new Map(tab.rows);
+      return [
+        tab.tab,
+        {
+          document: tab.document,
+          documentJson: JSON.stringify(tab.document),
+          hasItems: tab.hasItems,
+          order: tab.order,
+          rows,
+          rowJson: new Map(
+            [...rows].map(([id, row]) => [id, JSON.stringify(row)]),
+          ),
+        },
+      ];
+    }),
+  ),
+  history: value.history,
+});
+
+const serializeDetailState = (
+  state: DetailStreamState,
+): PersistedDetailState => ({
+  revision: state.revision,
+  baseRevision: state.baseRevision,
+  details: [...state.details].map(([id, entry]) => [
+    id,
+    { revision: entry.revision, json: entry.json },
+  ]),
+  history: state.history.slice(-CHANGE_HISTORY_LIMIT),
+});
+
+const deserializeDetailState = (
+  value: PersistedDetailState,
+): DetailStreamState => ({
+  revision: value.revision,
+  baseRevision: value.baseRevision,
+  details: new Map(
+    value.details.map(([id, entry]) => [
+      id,
+      {
+        revision: entry.revision,
+        json: entry.json,
+        detail: parsePersistedDetailJson(entry.json, id),
+      },
+    ]),
+  ),
+  history: value.history.slice(-CHANGE_HISTORY_LIMIT),
+});
+
+const parsePersistedDetailJson = (json: string, detailId: string): object => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!isRecord(parsed)) {
+      throw new Error('detail is not an object');
+    }
+    return parsed;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Malformed persisted detail ${detailId}: ${reason}`, {
+      cause: error,
+    });
+  }
 };
 
 const detailSortKey = (entries: Array<[string, DetailEntry]>) =>
@@ -363,13 +819,119 @@ const parseNonNegativeInteger = (value: number): boolean =>
 
 export const createConsoleSyncService = (
   seedRevision: number = Date.now(),
+  stateDirectory: string | null = null,
 ): ConsoleSyncService => {
-  let lastRevision = seedRevision;
+  const statePath =
+    stateDirectory === null ? null : path.join(stateDirectory, 'state.json');
+  let persisted: PersistedState | null = null;
+  let persistedStateWasInvalid = false;
+  if (statePath !== null) {
+    try {
+      const parsed: unknown = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      if (isPersistedState(parsed)) {
+        persisted = parsed;
+      } else {
+        persistedStateWasInvalid = true;
+      }
+    } catch (error) {
+      if (!isNotFoundError(error)) {
+        if (error instanceof SyntaxError) {
+          persistedStateWasInvalid = true;
+        } else {
+          throw error;
+        }
+      }
+      if (persisted === null && !persistedStateWasInvalid) {
+        persisted = pendingPersistedStates.get(statePath) ?? null;
+      }
+    }
+  }
+  let lastRevision = Math.max(
+    seedRevision,
+    persisted?.revision ?? seedRevision,
+  );
   const nextRevision = (): number => {
     lastRevision += 1;
     return lastRevision;
   };
   const projects = new Map<string, ProjectSyncState>();
+  let pendingPersist: PersistedState | null = null;
+  let persistInFlight = false;
+  let persistSequence = 0;
+  const persistedProjectStates = new Map(
+    Object.entries(persisted?.projects ?? {}),
+  );
+  const persistedProjectJson = new Map(
+    [...persistedProjectStates].map(([key, project]) => [
+      key,
+      JSON.stringify(project),
+    ]),
+  );
+  const dirtyProjectKeys = new Set<string>();
+  const persist = (changedProjectKey?: string): void => {
+    if (statePath === null) return;
+    if (stateDirectory === null) return;
+    if (changedProjectKey !== undefined)
+      dirtyProjectKeys.add(changedProjectKey);
+    for (const projectKey of dirtyProjectKeys) {
+      const project = projects.get(projectKey);
+      if (project === undefined) continue;
+      if (project.lists === null && project.details === null) {
+        persistedProjectStates.delete(projectKey);
+        persistedProjectJson.delete(projectKey);
+        continue;
+      }
+      const serializedProject = {
+        ...(project.lists === null
+          ? {}
+          : { lists: serializeListState(project.lists) }),
+        ...(project.details === null
+          ? {}
+          : { details: serializeDetailState(project.details) }),
+      };
+      persistedProjectStates.set(projectKey, serializedProject);
+      persistedProjectJson.set(projectKey, JSON.stringify(serializedProject));
+    }
+    dirtyProjectKeys.clear();
+    const serializedProjects = [...persistedProjectStates]
+      .map(([projectKey]) => {
+        const projectJson = persistedProjectJson.get(projectKey);
+        if (projectJson === undefined) {
+          throw new Error(
+            `Missing serialized console sync project ${projectKey}`,
+          );
+        }
+        return `${JSON.stringify(projectKey)}:${projectJson}`;
+      })
+      .join(',');
+    const serialized = `{"revision":${lastRevision},"projects":{${serializedProjects}}}`;
+    const nextPersist: PersistedState = {
+      revision: lastRevision,
+      projects: Object.fromEntries(persistedProjectStates),
+    };
+    pendingPersist = nextPersist;
+    pendingPersistedStates.set(statePath, nextPersist);
+    if (persistInFlight) return;
+    const persistToWrite = nextPersist;
+    const serializedToWrite = serialized;
+    pendingPersist = null;
+    persistInFlight = true;
+    const temporaryPath = `${statePath}.${process.pid}.${++persistSequence}.tmp`;
+    void fs.promises
+      .mkdir(stateDirectory, { recursive: true })
+      .then(() => fs.promises.writeFile(temporaryPath, serializedToWrite))
+      .then(() => fs.promises.rename(temporaryPath, statePath))
+      .catch((error: unknown) => {
+        console.error('Failed to persist console sync state', error);
+      })
+      .finally(() => {
+        if (pendingPersistedStates.get(statePath) === persistToWrite) {
+          pendingPersistedStates.delete(statePath);
+        }
+        persistInFlight = false;
+        if (pendingPersist !== null) persist();
+      });
+  };
   const stateFor = (
     dataDirectory: string,
     pjcode: string,
@@ -382,7 +944,21 @@ export const createConsoleSyncService = (
       detailFiles: new Map(),
       lists: null,
       details: null,
+      detailStateNeedsReset: persistedStateWasInvalid,
     };
+    const saved = persisted?.projects[key];
+    if (saved !== undefined) {
+      if (isPersistedListState(saved)) {
+        created.lists = deserializeListState(saved);
+      } else {
+        if (saved.lists !== undefined) {
+          created.lists = deserializeListState(saved.lists);
+        }
+        if (saved.details !== undefined) {
+          created.details = deserializeDetailState(saved.details);
+        }
+      }
+    }
     projects.set(key, created);
     return created;
   };
@@ -401,6 +977,7 @@ export const createConsoleSyncService = (
         tabs,
         history: [],
       };
+      persist(`${dataDirectory}\u0000${pjcode}`);
       return state.lists;
     }
     const diff = diffListTabs(state.lists.tabs, tabs);
@@ -423,6 +1000,7 @@ export const createConsoleSyncService = (
       tabs,
       history: trimmed ? history.slice(-CHANGE_HISTORY_LIMIT) : history,
     };
+    persist(`${dataDirectory}\u0000${pjcode}`);
     return state.lists;
   };
 
@@ -482,8 +1060,31 @@ export const createConsoleSyncService = (
       }
       const state = stateFor(dataDirectory, pjcode);
       const entries = readDetailEntries(state, dataDirectory, pjcode);
-      state.details = refreshDetailState(state.details, nextRevision, entries);
+      const refreshed = refreshDetailState(
+        state.details,
+        nextRevision,
+        entries,
+      );
+      if (refreshed !== state.details) {
+        state.details = refreshed;
+        persist(`${dataDirectory}\u0000${pjcode}`);
+      }
       const details = state.details;
+      if (state.detailStateNeedsReset && since !== null) {
+        state.detailStateNeedsReset = false;
+        return {
+          kind: 'ok',
+          body: {
+            revision: details.revision,
+            mode: 'reset',
+            details: [],
+            removedDetails: [],
+            nextOffset: null,
+          },
+          oversized: false,
+        };
+      }
+      if (state.detailStateNeedsReset) state.detailStateNeedsReset = false;
       if (
         since !== null &&
         (since < details.baseRevision || since > details.revision)

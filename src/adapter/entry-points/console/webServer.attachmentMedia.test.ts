@@ -7,7 +7,7 @@ import {
   type AttachmentProbe,
 } from './consoleAttachmentMedia';
 
-const itemUrl = 'https://github.com/acme/repo/issues/1';
+const itemUrl = 'https://github.com/example-owner/example-repo/issues/1';
 const sourceUrl = 'https://github.com/user-attachments/assets/video-1';
 const consoleTokenHeaders = { 'x-pv-token': 'access-token' };
 
@@ -118,6 +118,38 @@ describe('attachment media web routes', () => {
       }
     },
   );
+
+  it('returns a ranged video slice through /api/media', async () => {
+    const attachmentMediaFetcher = jest.fn(
+      async (_url: string, _headers: Record<string, string>) => ({
+        status: 206,
+        contentType: 'video/mp4',
+        headers: {
+          'content-length': '100',
+          'content-range': 'bytes 0-99/256',
+        },
+        body: Readable.from([Buffer.alloc(100, 5)]),
+      }),
+    );
+    const server = createWebServer(baseOptions({ attachmentMediaFetcher }));
+    await listen(server);
+    try {
+      const response = await request(
+        server,
+        `${ATTACHMENT_MEDIA_REQUEST_PATH}?url=${encodeURIComponent(sourceUrl)}&itemUrl=${encodeURIComponent(itemUrl)}`,
+        { ...consoleTokenHeaders, range: 'bytes=0-99' },
+      );
+      expect(response.status).toBe(206);
+      expect(response.headers['content-range']).toBe('bytes 0-99/256');
+      expect(response.body).toEqual(Buffer.alloc(100, 5));
+      expect(attachmentMediaFetcher).toHaveBeenCalledWith(sourceUrl, {
+        Authorization: 'token github-token',
+        Range: 'bytes=0-99',
+      });
+    } finally {
+      server.close();
+    }
+  });
 
   it('rejects non-video media and disallowed URLs', async () => {
     const server = createWebServer(

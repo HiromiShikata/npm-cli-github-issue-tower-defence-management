@@ -51,9 +51,6 @@ import type {
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
 
-const isSameJsonValue = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
-
 export type ConsoleTabSnapshot = {
   items: ConsoleListItem[];
   generatedAt: string;
@@ -421,6 +418,7 @@ export const useConsoleTabData = (
   const snapshotRegistry = useRef<
     Map<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
   >(new Map());
+  const publishedRevisions = useRef<Map<string, number>>(new Map());
   const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => ({
     pjcode,
     snapshots: emptySnapshots(),
@@ -472,11 +470,21 @@ export const useConsoleTabData = (
 
     const publish = (
       next: Record<ConsoleTabName, ConsoleTabSnapshot | null>,
+      revision: number,
     ): void => {
+      if (publishedRevisions.current.get(activeProjectCode) === revision) {
+        setSettledTabs(emptySettledTabs(true));
+        setIsLoading(false);
+        return;
+      }
+      publishedRevisions.current.set(activeProjectCode, revision);
       snapshotRegistry.current.set(activeProjectCode, next);
       setVisible((previous) => {
         const nextVisible = { pjcode: activeProjectCode, snapshots: next };
-        return isSameJsonValue(previous, nextVisible) ? previous : nextVisible;
+        return previous.pjcode === nextVisible.pjcode &&
+          previous.snapshots === nextVisible.snapshots
+          ? previous
+          : nextVisible;
       });
       setSettledTabs(emptySettledTabs(true));
       setIsLoading(false);
@@ -490,14 +498,17 @@ export const useConsoleTabData = (
         },
       );
       if (cancelled || stored === null) return;
-      publish(snapshotsFromStored(stored, true));
+      publish(snapshotsFromStored(stored, true), stored.revision);
     };
 
     const syncFromServer = async (): Promise<void> => {
       try {
         const applied = await refreshProjectListsOnce(activeProjectCode);
         if (cancelled) return;
-        publish(snapshotsFromStored(applied.stored, false));
+        publish(
+          snapshotsFromStored(applied.stored, false),
+          applied.stored.revision,
+        );
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
@@ -571,7 +582,10 @@ export const useConsoleTabData = (
           tabName,
           tabSnapshot,
         );
-        return isSameJsonValue(previous, nextState) ? previous : nextState;
+        return previous.pjcode === nextState.pjcode &&
+          previous.snapshots === nextState.snapshots
+          ? previous
+          : nextState;
       });
     },
     [pjcode],

@@ -1,3 +1,5 @@
+import { yieldToMainThread } from './yieldToMainThread';
+
 export type ConsoleStoredTab = {
   document: Record<string, unknown>;
   hasItems: boolean;
@@ -13,9 +15,27 @@ export type ConsoleStoredLists = {
 
 export type ConsoleListsTabChange = {
   document?: Record<string, unknown>;
+  documentPatch?: ConsoleValuePatch;
   order?: string[];
   upserts: Array<{ id: string; row: unknown }>;
 };
+
+export type ConsoleValuePatch =
+  | { kind: 'set'; value: unknown }
+  | {
+      kind: 'object';
+      changes: Record<string, ConsoleValuePatch>;
+      removed: string[];
+    }
+  | {
+      kind: 'array';
+      key?: ArrayIdentityKey;
+      upserts: Array<{ id: string; patch: ConsoleValuePatch }>;
+      removed: string[];
+      order?: string[];
+    };
+
+type ArrayIdentityKey = 'projectItemId' | 'storyOptionId' | 'id';
 
 export type ConsoleListsResponse = {
   revision: number;
@@ -34,6 +54,45 @@ const RESYNC = 'resync' as const;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+const stableId = (value: unknown): string | null => {
+  if (!isRecord(value)) return null;
+  const id = value.storyOptionId ?? value.projectItemId ?? value.id;
+  return typeof id === 'string' ? id : null;
+};
+
+const applyConsoleValuePatch = (
+  value: unknown,
+  patch: ConsoleValuePatch,
+): unknown => {
+  if (patch.kind === 'set') return patch.value;
+  if (patch.kind === 'object') {
+    const result = isRecord(value) ? { ...value } : {};
+    for (const key of patch.removed) delete result[key];
+    for (const [key, child] of Object.entries(patch.changes)) {
+      result[key] = applyConsoleValuePatch(result[key], child);
+    }
+    return result;
+  }
+  const byId = new Map<string, unknown>();
+  if (Array.isArray(value)) {
+    for (const row of value) {
+      const id: string | null =
+        patch.key === undefined
+          ? stableId(row)
+          : isRecord(row) && typeof row[patch.key] === 'string'
+            ? String(row[patch.key])
+            : null;
+      if (id !== null) byId.set(id, row);
+    }
+  }
+  for (const id of patch.removed) byId.delete(id);
+  for (const entry of patch.upserts) {
+    byId.set(entry.id, applyConsoleValuePatch(byId.get(entry.id), entry.patch));
+  }
+  const order = patch.order ?? [...byId.keys()];
+  return order.map((id) => byId.get(id)).filter((row) => row !== undefined);
+};
+
 /**
  * Applies a lists response to the stored state. A delta that cannot be applied
  * consistently returns `'resync'`, and the caller must fetch the full state.
@@ -50,8 +109,16 @@ export const applyConsoleListsResponse = (
   const changedTabs: string[] = [];
   for (const [tab, change] of Object.entries(response.tabs)) {
     const previous = base[tab];
-    const document = change.document ?? previous?.document;
-    if (document === undefined) return RESYNC;
+    if (previous === undefined && change.document === undefined) return RESYNC;
+    const document = {
+      ...(previous?.document ?? {}),
+      ...(change.document ?? {}),
+    };
+    const patchedDocument =
+      change.documentPatch === undefined
+        ? document
+        : applyConsoleValuePatch(document, change.documentPatch);
+    if (!isRecord(patchedDocument)) return RESYNC;
     const hasItems =
       change.order !== undefined || (previous?.hasItems ?? false);
     const rows: Record<string, unknown> = { ...(previous?.rows ?? {}) };
@@ -62,7 +129,7 @@ export const applyConsoleListsResponse = (
     if (hasItems) {
       for (const id of order) keptRows[id] = rows[id];
     }
-    base[tab] = { document, hasItems, order, rows: keptRows };
+    base[tab] = { document: patchedDocument, hasItems, order, rows: keptRows };
     changedTabs.push(tab);
   }
   return {
@@ -116,6 +183,15 @@ export const syncConsoleProjectLists = async (
     const body = await input.fetchLists(input.pjcode, since, input.signal);
     if (!isConsoleListsResponse(body)) {
       throw new Error('Invalid console list response');
+    }
+    if (body.mode === 'full') {
+      const rowCount = Object.values(body.tabs).reduce(
+        (count, tab) => count + tab.upserts.length,
+        0,
+      );
+      for (let offset = 50; offset < rowCount; offset += 50) {
+        await yieldToMainThread();
+      }
     }
     return applyConsoleListsResponse(input.pjcode, stored, body);
   };

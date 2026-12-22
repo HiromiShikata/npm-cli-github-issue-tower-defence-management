@@ -6,7 +6,7 @@ import {
 } from './attachmentMedia';
 
 const videoUrl = 'https://github.com/user-attachments/assets/video_1';
-const itemUrl = 'https://github.com/acme/repo/issues/1';
+const itemUrl = 'https://github.com/example-owner/example-repo/issues/1';
 
 describe('attachment media helpers', () => {
   it('matches only bare GitHub attachment URLs', () => {
