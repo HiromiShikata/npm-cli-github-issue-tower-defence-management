@@ -1559,6 +1559,105 @@ describe('GhCliInboundTaskRepository', () => {
       expectedIssueUrls: [],
     },
     {
+      name: 'oldest diff is null: a later known revision mentions the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'oldest diff is null: the current body mentions the id',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
+      name: 'oldest diff is null: no known revision or current body mentions the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'oldest known diff lacks the id despite later revision and current body mentions',
+      currentBody: idInBody,
+      pages: [
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:20:00Z',
+            diff: idInBody,
+          },
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+        ]),
+      ],
+      expectedIssueUrls: [],
+    },
+    {
+      name: 'paging: the oldest diff on the second page is null and the first page mentions the id',
+      currentBody: idAbsentFromBody,
+      pages: [
+        {
+          nodes: [
+            {
+              createdAt: '2026-12-20T00:20:00Z',
+              diff: idInBody,
+            },
+          ],
+          hasNextPage: true,
+          endCursor: 'cursor-after-newest',
+        },
+        finalEditPage([
+          {
+            createdAt: '2026-12-20T00:10:00Z',
+            diff: idAbsentFromBody,
+          },
+          {
+            createdAt: '2026-12-20T00:00:00Z',
+            diff: null,
+          },
+        ]),
+      ],
+      expectedIssueUrls: ['https://github.com/example/tasks/issues/110'],
+    },
+    {
       name: 'null diff nodes are ignored when the oldest recorded diff has the id',
       currentBody: idAbsentFromBody,
       pages: [
