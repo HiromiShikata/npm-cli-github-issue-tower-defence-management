@@ -459,6 +459,10 @@ const buildOfflineNeverOpenedStoriesSnapshot = (
   doneFillerCount: number,
 ): Record<string, unknown> => ({
   ...CONSOLE_E2E_STORIES_SNAPSHOT,
+  statusOptions: [
+    ...STATUS_OPTIONS,
+    { id: 'done0001', name: 'Done', color: 'GRAY' },
+  ],
   stories: CONSOLE_E2E_STORIES_SNAPSHOT.stories.map((story) =>
     story.storyName === 'TDPM Console port'
       ? {

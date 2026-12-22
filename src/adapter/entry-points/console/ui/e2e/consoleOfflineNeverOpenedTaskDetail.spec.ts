@@ -134,17 +134,19 @@ test('stores and opens every never-opened actionable task detail offline', async
 
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     await page.getByRole('switch', { name: 'Hide archived' }).click();
+    await page.getByRole('checkbox', { name: 'Done' }).check();
     await openStoriesTasks(page);
     for (let index = 1; index <= STORED_DONE_FILLER_COUNT; index += 1) {
       await openAndAssertDetail(
         page,
-        page.locator('.console-item-row', {
-          hasText: `Closed detail filler ${index}`,
+        page.getByRole('button', {
+          name: `Closed detail filler ${index}`,
+          exact: true,
         }),
       );
       await page.locator('.console-tab', { hasText: 'Stories' }).click();
+      await openStoriesTasks(page);
     }
-    await openStoriesTasks(page);
     await openAndAssertDetail(
       page,
       page.locator('.console-story-task-title', {
