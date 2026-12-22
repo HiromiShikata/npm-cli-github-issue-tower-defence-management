@@ -13,6 +13,7 @@ import {
   type SentMessageMention,
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import { isInboundTaskCommentBody } from '../../domain/services/inboundMessage/inboundTaskComment';
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
@@ -198,6 +199,14 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       options?.includeTitle === true,
       options?.includeComments === true,
     );
+    const filteredItems =
+      options?.includeComments === true
+        ? await this.filterItemsMentioningTerm(
+            items,
+            term,
+            options?.includeTitle === true,
+          )
+        : items;
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     const recentMatches = recentItems.filter(
       (item) =>
@@ -206,7 +215,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         (options?.includeTitle === true &&
           item.title.toLowerCase().includes(term.toLowerCase())),
     );
-    return this.mergeCandidateTasks(recentMatches, items).slice(
+    return this.mergeCandidateTasks(recentMatches, filteredItems).slice(
       0,
       GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
     );
@@ -241,8 +250,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (hasConversationSpaceRecordLine(candidate.body ?? null, conversationKey))
       return true;
     const comments = await this.issueCommentsOf(candidate.issueUrl);
-    return comments.some((comment) =>
-      hasConversationSpaceRecordLine(comment.body, conversationKey),
+    return comments.some(
+      (comment) =>
+        !isInboundTaskCommentBody(comment.body) &&
+        hasConversationSpaceRecordLine(comment.body, conversationKey),
     );
   }
 
@@ -293,6 +304,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           commentsByUrl.set(item.htmlUrl, comments);
         }
         for (const comment of comments) {
+          if (isInboundTaskCommentBody(comment.body)) continue;
           for (const { sentMessageId } of batch) {
             if (mentionsSentMessageId(comment.body, sentMessageId))
               mentions.push({
@@ -403,6 +415,36 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         return [];
       return [{ body: comment.body, createdAtIso: comment.created_at }];
     });
+  }
+
+  private async filterItemsMentioningTerm(
+    items: SearchItem[],
+    term: string,
+    searchInTitle: boolean,
+  ): Promise<SearchItem[]> {
+    const normalizedTerm = term.toLowerCase();
+    const filteredItems: SearchItem[] = [];
+    for (const item of items) {
+      if (
+        (item.body !== null &&
+          item.body.toLowerCase().includes(normalizedTerm)) ||
+        (searchInTitle && item.title.toLowerCase().includes(normalizedTerm))
+      ) {
+        filteredItems.push(item);
+        continue;
+      }
+      const comments = await this.issueCommentsOf(item.htmlUrl);
+      if (
+        comments.some(
+          (comment) =>
+            !isInboundTaskCommentBody(comment.body) &&
+            comment.body.toLowerCase().includes(normalizedTerm),
+        )
+      ) {
+        filteredItems.push(item);
+      }
+    }
+    return filteredItems;
   }
 
   async findTaskByExactTitleUpdatedSince(input: {
