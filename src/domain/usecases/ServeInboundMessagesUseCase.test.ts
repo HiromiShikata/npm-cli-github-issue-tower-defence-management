@@ -2858,7 +2858,7 @@ describe('ServeInboundMessagesUseCase', () => {
       ]),
     ).rejects.toThrow('triage failed');
     expect(acked).toEqual([]);
-    expect(state.state.gmailHistoryId).toBe('h0');
+    expect(state.state.gmailHistoryId).toBe('h1');
   });
 
   it('uses listMessageIdsSince after history expiration', async () => {
@@ -3883,13 +3883,24 @@ describe('ServeInboundMessagesUseCase', () => {
     const useCase = new ServeInboundMessagesUseCase(deps);
     const input = [delivery({ emailAddress: 'u', historyId: 'h1' })];
 
-    for (let attempt = 0; attempt < 5; attempt += 1)
-      await expect(useCase.handleGmailDeliveries(input)).rejects.toThrow(
-        'triage failed',
+    const passResults: string[] = [];
+    for (let attempt = 0; attempt < 6; attempt += 1)
+      passResults.push(
+        await useCase.handleGmailDeliveries(input).then(
+          () => 'resolved',
+          (error: Error) => error.message,
+        ),
       );
-    await expect(useCase.handleGmailDeliveries(input)).resolves.toBeUndefined();
+    expect(passResults).toEqual([
+      'triage failed for message gmail:m1: creation failed',
+      'triage failed for message gmail:m1: creation failed',
+      'triage failed for message gmail:m1: creation failed',
+      'resolved',
+      'resolved',
+      'resolved',
+    ]);
 
-    expect(createTask).toHaveBeenCalledTimes(6);
+    expect(createTask).toHaveBeenCalledTimes(10);
     expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
   });
 
@@ -3920,7 +3931,7 @@ describe('ServeInboundMessagesUseCase', () => {
         delivery({ emailAddress: 'u', historyId: '101' }),
       ]),
     ).rejects.toThrow('triage failed');
-    expect(state.state.gmailHistoryId).toBe('100');
+    expect(state.state.gmailHistoryId).toBe('h1');
   });
 
   it('dry-runs Gmail baseline and skip decisions without acknowledgements or state writes', async () => {
@@ -4189,7 +4200,7 @@ describe('ServeInboundMessagesUseCase', () => {
       }
       expect(deps.processMessages.execute).toHaveBeenCalledTimes(6);
       expect(acked).toEqual([]);
-      expect(state.state.gmailHistoryId).toBe('h0');
+      expect(state.state.gmailHistoryId).toBe('h1');
       expect(logs.join('\n')).toContain(`"outcome":"${outcome}"`);
       if (reason !== undefined)
         expect(logs.join('\n')).toContain(`"reason":"${reason}"`);

@@ -139,6 +139,7 @@ const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
     chatBaselineAtIso: null,
     recentNewTaskCreatedAtIso: [],
     gmailHistoryCursorObtainedAtIso: null,
+    gmailPendingRetries: [],
   };
   return { load: () => state, update: () => state };
 };

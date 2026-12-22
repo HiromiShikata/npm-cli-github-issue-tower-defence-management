@@ -362,20 +362,78 @@ export class ServeInboundMessagesUseCase {
     let listed = false;
     let gmailBaseline: string | null = null;
     let gmailHistoryCursorObtainedAtIso: string | null = null;
+    const pendingFetchFailures: { messageId: string; reason: string }[] = [];
     if (source === 'gmail') {
       const consumedCodeHolds = s.consumedCodeHolds ?? [];
+      const pendingRetries = s.gmailPendingRetries ?? [];
       const rechecked =
         source === 'gmail'
           ? await this.recheckConsumedCodeHolds(consumedCodeHolds)
           : { units: [], excludedMessageIds: new Set<string>() };
+      const excludedMessageIds = new Set([
+        ...rechecked.excludedMessageIds,
+        ...pendingRetries.map((retry) => retry.messageId),
+      ]);
       const cycle = await this.gmailCycle(
         s,
         deliveries,
         sweep,
-        rechecked.excludedMessageIds,
+        excludedMessageIds,
       );
-      units = cycle.units;
-      units.push(...rechecked.units);
+      units = [...cycle.units, ...rechecked.units];
+      const pendingMessages: InboundMessage[] = [];
+      for (const retry of pendingRetries) {
+        let raw: GmailMessageResource | null;
+        try {
+          raw = await withInboundOperation(
+            'Gmail message get',
+            retry.messageId,
+            () => this.d.gmailApi.getMessage(retry.messageId),
+          );
+        } catch (error: unknown) {
+          const reason = error instanceof Error ? error.message : String(error);
+          this.d.logWriter.write(
+            `Gmail message get failed for pending message ${retry.messageId}: ${redactInboundReason(reason)}`,
+          );
+          pendingFetchFailures.push({ messageId: retry.messageId, reason });
+          continue;
+        }
+        if (raw === null) {
+          this.d.logWriter.write(
+            `skipped Gmail message ${retry.messageId}: no longer in the mailbox`,
+          );
+          if (!this.d.dryRun)
+            this.namedState.update((current) => ({
+              gmailPendingRetries: (current.gmailPendingRetries ?? []).filter(
+                (currentRetry) => currentRetry.messageId !== retry.messageId,
+              ),
+            }));
+        } else pendingMessages.push(gmailMessageToInboundMessage(raw));
+      }
+      if (pendingMessages.length > 0) {
+        const deliveryUnitIndex = units
+          .map((unit) => unit.ackIds.length > 0)
+          .lastIndexOf(true);
+        const index =
+          deliveryUnitIndex === -1 ? units.length - 1 : deliveryUnitIndex;
+        units =
+          units.length === 0
+            ? [
+                {
+                  ackIds: [],
+                  publishTimeIso: this.d.clock.nowIso(),
+                  messages: pendingMessages,
+                },
+              ]
+            : units.map((unit, unitIndex) =>
+                unitIndex === index
+                  ? {
+                      ...unit,
+                      messages: [...pendingMessages, ...unit.messages],
+                    }
+                  : unit,
+              );
+      }
       cursor = cycle.cursor;
       listed = cycle.listed;
       gmailBaseline = cycle.baseline;
@@ -533,6 +591,13 @@ export class ServeInboundMessagesUseCase {
             consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
               (hold) => !messageIds.has(hold.messageId),
             ),
+            ...(source === 'gmail'
+              ? {
+                  gmailPendingRetries: (
+                    current.gmailPendingRetries ?? []
+                  ).filter((retry) => !messageIds.has(retry.messageId)),
+                }
+              : {}),
           }));
         }
         continue;
@@ -574,7 +639,6 @@ export class ServeInboundMessagesUseCase {
           searchRateLimited = true;
           this.noteSearchRateLimit(o.resetAtEpochSeconds);
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
-          all = false;
           unitOk = false;
           firstTriageFailure ??= {
             messageKey: attemptKey,
@@ -588,6 +652,39 @@ export class ServeInboundMessagesUseCase {
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
         );
         if (!msg) continue;
+        if (
+          !this.d.dryRun &&
+          source === 'gmail' &&
+          o.messageKey.startsWith('gmail:')
+        ) {
+          const messageId = o.messageKey.slice('gmail:'.length);
+          this.namedState.update((current) => {
+            const pending = current.gmailPendingRetries ?? [];
+            if (o.outcome === 'failed' || o.outcome === 'unjudged') {
+              if (pending.some((retry) => retry.messageId === messageId))
+                return {};
+              return {
+                gmailPendingRetries: [
+                  ...pending,
+                  {
+                    messageId,
+                    firstFailedAtIso: this.d.clock.nowIso(),
+                  },
+                ],
+              };
+            }
+            if (
+              o.outcome === 'rateLimited' ||
+              o.outcome === 'searchRateLimited'
+            )
+              return {};
+            return {
+              gmailPendingRetries: pending.filter(
+                (retry) => retry.messageId !== messageId,
+              ),
+            };
+          });
+        }
         const name =
           o.outcome !== 'rateLimited' &&
           o.outcome !== 'searchRateLimited' &&
@@ -699,6 +796,11 @@ export class ServeInboundMessagesUseCase {
     if (firstTriageFailure !== null && !this.d.dryRun)
       throw new Error(
         `triage failed for message ${firstTriageFailure.messageKey}: ${redactInboundReason(firstTriageFailure.reason)}`,
+      );
+    const [firstPendingFetchFailure] = pendingFetchFailures;
+    if (firstPendingFetchFailure !== undefined && !this.d.dryRun)
+      throw new Error(
+        `Gmail message get failed for pending message ${pendingFetchFailures.map((failure) => failure.messageId).join(', ')}: ${redactInboundReason(firstPendingFetchFailure.reason)}`,
       );
   }
   private isOwnerAnswer(message: InboundMessage): boolean {
@@ -1027,15 +1129,29 @@ export class ServeInboundMessagesUseCase {
     }
     const s = this.namedState.load();
     const nowIso = this.d.clock.nowIso();
-    const stalledSources = (['gmail', 'chat'] as const).filter((source) =>
+    const oldestPendingFailureIso = (s.gmailPendingRetries ?? [])
+      .map((retry) => retry.firstFailedAtIso)
+      .sort((left, right) => Date.parse(left) - Date.parse(right))[0];
+    const gmailStalled =
       isSourceStalled({
-        lastSuccessAtIso:
-          (source === 'gmail'
-            ? s.gmailLastSuccessAtIso
-            : s.chatLastSuccessAtIso) ?? s.serviceStartedAtIso,
+        lastSuccessAtIso: s.gmailLastSuccessAtIso ?? s.serviceStartedAtIso,
         nowIso,
         thresholdMinutes: this.d.config.stallThresholdMinutes,
-      }),
+      }) ||
+      (oldestPendingFailureIso !== undefined &&
+        isSourceStalled({
+          lastSuccessAtIso: oldestPendingFailureIso,
+          nowIso,
+          thresholdMinutes: this.d.config.stallThresholdMinutes,
+        }));
+    const stalledSources = (['gmail', 'chat'] as const).filter((source) =>
+      source === 'gmail'
+        ? gmailStalled
+        : isSourceStalled({
+            lastSuccessAtIso: s.chatLastSuccessAtIso ?? s.serviceStartedAtIso,
+            nowIso,
+            thresholdMinutes: this.d.config.stallThresholdMinutes,
+          }),
     );
     if (stalledSources.length === 0) return;
     const open = await this.namedStall.findOpenStallIssueUrl(
