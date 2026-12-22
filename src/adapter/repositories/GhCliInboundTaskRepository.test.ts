@@ -539,13 +539,32 @@ describe('GhCliInboundTaskRepository', () => {
     ).toBe('2026-12-19T14:50:00.000Z');
   });
 
-  it('returns the exact-title closed issue while excluding pull requests and near titles', async () => {
-    const { runner, runCommand } = runnerReturning(
+  it('returns null when the exact-title issue is closed', async () => {
+    const { runner } = runnerReturning(
       JSON.stringify([
         {
           html_url: 'https://github.com/o/r/issues/11',
           title: '連絡の記録（宛先なし） 2026-12-13',
           state: 'closed',
+        },
+      ]),
+    );
+    await expect(
+      new GhCliInboundTaskRepository(runner, assigneeLogin).findTaskByExactTitleUpdatedSince({
+        taskRepository: 'o/r',
+        title: '連絡の記録（宛先なし） 2026-12-13',
+        updatedSinceIso: '2026-12-13T00:00:00Z',
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it('returns the exact-title open issue while excluding pull requests and near titles', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify([
+        {
+          html_url: 'https://github.com/o/r/issues/11',
+          title: '連絡の記録（宛先なし） 2026-12-13',
+          state: 'open',
         },
         {
           html_url: 'https://github.com/o/r/pull/12',
@@ -560,10 +579,7 @@ describe('GhCliInboundTaskRepository', () => {
       ]),
     );
     await expect(
-      new GhCliInboundTaskRepository(
-        runner,
-        assigneeLogin,
-      ).findTaskByExactTitleUpdatedSince({
+      new GhCliInboundTaskRepository(runner, assigneeLogin).findTaskByExactTitleUpdatedSince({
         taskRepository: 'o/r',
         title: '連絡の記録（宛先なし） 2026-12-13',
         updatedSinceIso: '2026-12-13T00:00:00Z',
