@@ -1,4 +1,7 @@
-import { gmailMessageToInboundMessage } from './inboundGmailMessage';
+import {
+  gmailMessageToInboundMessage,
+  gmailMessageToInboundMessageWithThreadHeaders,
+} from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
 
 describe('gmailMessageToInboundMessage', () => {
@@ -477,5 +480,137 @@ describe('gmailMessageToInboundMessage', () => {
     const small = median([4000, 4000, 4000].map(elapsedFor));
     const large = median([16000, 16000, 16000].map(elapsedFor));
     expect(large / Math.max(small, 0.01)).toBeLessThan(10);
+  });
+
+  it.each([
+    [
+      'double-quoted DM link',
+      'href="https://chat.google.com/dm/AAAAexample1/msg1"',
+      'spaces/AAAAexample1',
+    ],
+    [
+      'single-quoted room link',
+      "href='https://chat.google.com/room/BBBBexample2/msg2'",
+      'spaces/BBBBexample2',
+    ],
+    [
+      'unquoted DM link',
+      'href=https://chat.google.com/dm/CCCCexample3/msg3?cls=12&amp;cet=2',
+      'spaces/CCCCexample3',
+    ],
+  ])('derives the Chat space from a %s', (_name, anchor, expectedSpaceName) => {
+    const result = gmailMessageToInboundMessage({
+      id: 'msg-chat-notification-1',
+      threadId: 'thread-chat-notification-1',
+      internalDate: '1734048000000',
+      labelIds: ['INBOX'],
+      payload: {
+        headers: [
+          {
+            name: 'From',
+            value: 'Taro Example (via Google Chat) <chat-noreply@google.com>',
+          },
+          { name: 'Subject', value: 'Chat notification' },
+        ],
+        mimeType: 'multipart/alternative',
+        parts: [
+          {
+            mimeType: 'text/plain',
+            body: {
+              data: Buffer.from('old message\r\nnew message').toString(
+                'base64url',
+              ),
+            },
+          },
+          {
+            mimeType: 'text/html',
+            body: {
+              data: Buffer.from(`<a ${anchor}>Chat link</a>`).toString(
+                'base64url',
+              ),
+            },
+          },
+        ],
+      },
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        channel: 'gmail',
+        conversationId: 'thread-chat-notification-1',
+        body: 'old message\r\nnew message',
+      }),
+    );
+    expect(result.chatSpaceName).toBe(expectedSpaceName);
+    expect(result.directMessageSpaceName).toBeUndefined();
+  });
+
+  it.each([
+    {
+      name: 'a normal sender',
+      from: 'Taro Example <taro@example.com>',
+      html: '<a href=https://chat.google.com/dm/AAAAexample1/msg1>Chat</a>',
+    },
+    {
+      name: 'a Chat sender without a Chat link',
+      from: 'Taro Example (via Google Chat) <chat-noreply@google.com>',
+      html: '<p>Chat notification without a link</p>',
+    },
+  ])('does not set chatSpaceName for %s', ({ from, html }) => {
+    const result = gmailMessageToInboundMessage({
+      id: 'msg-without-chat-space',
+      threadId: 'thread-without-chat-space',
+      internalDate: '1734048000000',
+      payload: {
+        headers: [{ name: 'From', value: from }],
+        mimeType: 'multipart/alternative',
+        parts: [
+          {
+            mimeType: 'text/plain',
+            body: { data: Buffer.from('plain body').toString('base64url') },
+          },
+          {
+            mimeType: 'text/html',
+            body: { data: Buffer.from(html).toString('base64url') },
+          },
+        ],
+      },
+    });
+
+    expect(result.chatSpaceName).toBeUndefined();
+    expect(result.conversationId).toBe('thread-without-chat-space');
+    expect(result.body).toBe('plain body');
+  });
+
+  it('keeps the thread header mapping for a Chat notification', () => {
+    const result = gmailMessageToInboundMessageWithThreadHeaders({
+      id: 'msg-chat-thread-header',
+      threadId: 'thread-chat-thread-header',
+      internalDate: '1734048000000',
+      payload: {
+        headers: [
+          { name: 'From', value: 'chat-noreply@google.com' },
+          { name: 'In-Reply-To', value: '<previous@example.com>' },
+        ],
+        mimeType: 'multipart/alternative',
+        parts: [
+          {
+            mimeType: 'text/plain',
+            body: { data: Buffer.from('plain body').toString('base64url') },
+          },
+          {
+            mimeType: 'text/html',
+            body: {
+              data: Buffer.from(
+                '<a href="https://chat.google.com/room/DDDDexample4/msg4">Chat</a>',
+              ).toString('base64url'),
+            },
+          },
+        ],
+      },
+    });
+
+    expect(result.threadHeaders).toBe('replyHeader');
+    expect(result.chatSpaceName).toBe('spaces/DDDDexample4');
   });
 });

@@ -1,7 +1,4 @@
-import { inboundBodyExcerptOf } from './inboundTriage';
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-
-export const INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS = 500;
 
 export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
   'Sender',
@@ -14,19 +11,66 @@ export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
 export const inboundMessageKeyOf = (message: InboundMessage): string =>
   `${message.channel}:${message.messageId}`;
 
-export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
+const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
   [
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[0]}: ${message.senderAddress}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[1]}: ${message.sentAtIso}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[2]}: ${message.channel}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[3]}: ${message.conversationId}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[4]}: ${message.subject}`,
-    '',
-    inboundBodyExcerptOf(message.body).slice(
-      0,
-      INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS,
-    ),
   ].join('\n');
+
+export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
+  `${inboundTaskCommentHeaderOf(message)}\n\n${message.body}`;
+
+const inboundTaskHeaderOf = (body: string): string | null => {
+  const lines = body.split('\n');
+  for (let lineIndex = 0; lineIndex <= lines.length - 5; lineIndex += 1) {
+    if (
+      INBOUND_TASK_COMMENT_HEADER_LABELS.every((label, headerIndex) =>
+        lines[lineIndex + headerIndex].startsWith(`${label}: `),
+      )
+    )
+      return `${lines.slice(lineIndex, lineIndex + 5).join('\n')}${
+        lines[lineIndex + 5] === '' ? '\n\n' : '\n'
+      }`;
+  }
+  return null;
+};
+
+const inboundTaskPartEndOf = (
+  body: string,
+  start: number,
+  limit: number,
+): number => {
+  const end = Math.min(start + limit, body.length);
+  return end > start &&
+    end < body.length &&
+    body.charCodeAt(end - 1) >= 0xd800 &&
+    body.charCodeAt(end - 1) <= 0xdbff &&
+    body.charCodeAt(end) >= 0xdc00 &&
+    body.charCodeAt(end) <= 0xdfff
+    ? end - 1
+    : end;
+};
+
+export const inboundTaskBodyPartsOf = (body: string): string[] => {
+  if (body.length <= 65536) return [body];
+  const header = inboundTaskHeaderOf(body);
+  const parts: string[] = [];
+  let bodyStart = 0;
+  while (bodyStart < body.length) {
+    const partPrefix = parts.length > 0 ? (header ?? '') : '';
+    const partEnd = inboundTaskPartEndOf(
+      body,
+      bodyStart,
+      65536 - partPrefix.length,
+    );
+    parts.push(`${partPrefix}${body.slice(bodyStart, partEnd)}`);
+    bodyStart = partEnd;
+  }
+  return parts;
+};
 
 export const isInboundTaskCommentBody = (body: string): boolean => {
   const lines = body.split('\n');
@@ -49,8 +93,6 @@ export const inboundNewTaskTitleOf = (message: InboundMessage): string => {
 };
 
 export const inboundNewTaskBodyOf = (message: InboundMessage): string =>
-  [
-    'Created from an inbound message by the inbound message ingest.',
-    '',
-    inboundTaskCommentBodyOf(message),
-  ].join('\n');
+  `Created from an inbound message by the inbound message ingest.\n\n${inboundTaskCommentBodyOf(
+    message,
+  )}`;

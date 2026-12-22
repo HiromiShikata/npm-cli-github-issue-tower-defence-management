@@ -62,6 +62,7 @@ import {
   type InboundChatSpaceRepository,
 } from './adapter-interfaces/InboundChatSpaceRepository';
 import { inboundThreadAnswerOf } from '../services/inboundMessage/inboundThreadAnswer';
+import { chatSpaceRecordedInTaskBody } from '../services/inboundMessage/inboundChatSpaceRecord';
 import {
   inboundIssueRepositoryOf,
   inboundOwnerReplyMarkerOf,
@@ -610,18 +611,56 @@ export class ProcessInboundMessagesUseCase {
           matchingTasks.push(task);
       return matchingTasks;
     };
-    const recordingThreadTasks =
+    const recordingConversationTasks =
       terms.conversationId === null
         ? []
-        : await conversationScopedCandidatesOf(
-            eligibleCandidatesOf(
-              trackerKey,
-              await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
-                project.taskRepository,
-                terms.conversationId,
-              ),
-            ),
+        : await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+            project.taskRepository,
+            terms.conversationId,
           );
+    const chatSpaceRecordingTasks = async (): Promise<CandidateTask[]> => {
+      if (message.channel !== 'gmail' || message.chatSpaceName === undefined)
+        return [];
+      const chatSpaceName = message.chatSpaceName;
+      const mentionedTasks =
+        await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          project.taskRepository,
+          chatSpaceName,
+        );
+      const matchingMentionedTasks: CandidateTask[] = [];
+      for (const task of mentionedTasks) {
+        const bodyMatches = chatSpaceRecordedInTaskBody(
+          task.body ?? '',
+          chatSpaceName,
+        );
+        const structuredRecord =
+          this.dependencies.taskRepository.taskRecordsConversation === undefined
+            ? false
+            : await this.dependencies.taskRepository.taskRecordsConversation(
+                task,
+                chatSpaceName,
+              );
+        if (bodyMatches || structuredRecord) matchingMentionedTasks.push(task);
+      }
+      return eligibleCandidatesOf(
+        trackerKey,
+        mergeCandidateTasks(
+          matchingMentionedTasks,
+          await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+            project.taskRepository,
+            chatSpaceName,
+          ),
+        ),
+      );
+    };
+    const recordingThreadTasks = mergeCandidateTasks(
+      message.channel === 'chat'
+        ? await conversationScopedCandidatesOf(
+            eligibleCandidatesOf(trackerKey, recordingConversationTasks),
+          )
+        : eligibleCandidatesOf(trackerKey, recordingConversationTasks),
+      await chatSpaceRecordingTasks(),
+    );
     const threadMatched = recordingThreadTasks.filter(
       (task) => !isThreadMatchWithDifferentPlatformIdentifiers(message, task),
     );

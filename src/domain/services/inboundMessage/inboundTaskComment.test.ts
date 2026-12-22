@@ -1,9 +1,10 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   inboundMessageKeyOf,
+  inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
+  inboundTaskBodyPartsOf,
   inboundTaskCommentBodyOf,
-  INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS,
 } from './inboundTaskComment';
 
 const message: InboundMessage = {
@@ -14,7 +15,7 @@ const message: InboundMessage = {
   senderDisplayName: null,
   sentAtIso: '2026-12-13T00:00:00Z',
   subject: 'Subject line',
-  body: 'b'.repeat(INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS + 50),
+  body: 'b'.repeat(550),
   labelIds: [],
   isSentByMailbox: false,
 };
@@ -26,17 +27,76 @@ describe('inboundMessageKeyOf', () => {
 });
 
 describe('inboundTaskCommentBodyOf', () => {
-  it('carries the sender, the time, the conversation id and a bounded excerpt', () => {
+  it('carries the sender, the time, the conversation id and the whole body', () => {
     const body = inboundTaskCommentBodyOf(message);
     expect(body).toContain('Sender: sender@example.com');
     expect(body).toContain('Sent at (UTC): 2026-12-13T00:00:00Z');
     expect(body).toContain('Conversation id: spaces/x/threads/y');
+    expect(body.endsWith('b'.repeat(550))).toBe(true);
+    expect(body).toContain('b'.repeat(550));
+  });
+
+  it.each(['x'.repeat(80000), 'あ'.repeat(50000)])(
+    'keeps a %d-character body whole without a truncation marker',
+    (body) => {
+      const result = inboundTaskCommentBodyOf({ ...message, body });
+
+      expect(result).toContain(body);
+      expect(result).not.toContain('[truncated');
+    },
+  );
+
+  it.each([
+    {
+      name: 'short body is one part',
+      body: 'short body',
+      expectedPartCount: 1,
+    },
+    {
+      name: 'headered body is split into three parts with repeated headers',
+      body: [
+        'Sender: sender@example.com',
+        'Sent at (UTC): 2026-12-13T00:00:00Z',
+        'Channel: chat',
+        'Conversation id: spaces/x/threads/y',
+        'Subject: Subject line',
+        '',
+        'x'.repeat(150000),
+      ].join('\n'),
+      expectedPartCount: 3,
+    },
+    {
+      name: 'emoji body splits without lone surrogates at boundaries',
+      body: '😀'.repeat(40000),
+      expectedPartCount: undefined,
+    },
+  ])('$name', ({ body, expectedPartCount }) => {
+    const parts: string[] = inboundTaskBodyPartsOf(body);
+    const header = body.startsWith('Sender: ')
+      ? body.slice(0, body.indexOf('\n\n') + 2)
+      : '';
+    const reassembled = parts
+      .map((part, index) =>
+        index > 0 && header !== '' ? part.slice(header.length) : part,
+      )
+      .join('');
+
+    if (expectedPartCount !== undefined)
+      expect(parts).toHaveLength(expectedPartCount);
+    expect(parts.every((part) => part.length <= 65536)).toBe(true);
+    expect(reassembled).toBe(body);
     expect(
-      body.endsWith('b'.repeat(INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS)),
+      parts.every(
+        (part) =>
+          !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(
+            part,
+          ),
+      ),
     ).toBe(true);
-    expect(body).not.toContain(
-      'b'.repeat(INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS + 1),
-    );
+    if (header !== '')
+      expect(parts.slice(1).every((part) => part.startsWith(header))).toBe(
+        true,
+      );
   });
 });
 
@@ -80,8 +140,22 @@ describe('inboundNewTaskTitleOf', () => {
   });
 
   it('keeps the conversation id line in the new-task body', () => {
-    expect(inboundTaskCommentBodyOf(message)).toContain(
+    expect(inboundNewTaskBodyOf(message)).toContain(
       'Conversation id: spaces/x/threads/y',
     );
   });
+
+  it('keeps the whole body in the new-task body', () => {
+    expect(inboundNewTaskBodyOf(message)).toContain('b'.repeat(550));
+  });
+
+  it.each(['x'.repeat(80000), 'あ'.repeat(50000)])(
+    'keeps a %d-character new-task body whole without a truncation marker',
+    (body) => {
+      const result = inboundNewTaskBodyOf({ ...message, body });
+
+      expect(result).toContain(body);
+      expect(result).not.toContain('[truncated');
+    },
+  );
 });
