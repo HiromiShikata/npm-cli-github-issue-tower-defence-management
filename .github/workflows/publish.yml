@@ -1,12 +1,17 @@
 name: Publish
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - Test
+    types:
+      - completed
     branches:
       - main
 
 jobs:
   verify-test-workflow-conclusion:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     permissions:
@@ -24,13 +29,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TEST_WORKFLOW_FILE: test.yml
-          VERIFIED_COMMIT_SHA: ${{ github.sha }}
+          VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
           REQUIRED_CONCLUSION: success
           POLL_INTERVAL_SECONDS: 15
-          POLL_TIMEOUT_SECONDS: 390
+          POLL_TIMEOUT_SECONDS: 60
 
   publish:
     needs: verify-test-workflow-conclusion
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     concurrency:
@@ -65,6 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -86,7 +93,7 @@ jobs:
         run: ./scripts/defaultBranchTipVerify.sh
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          VERIFIED_COMMIT_SHA: ${{ github.sha }}
+          VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
 
       - run: npx semantic-release
         if: steps.default-branch-tip.outputs.releasable == 'true'
