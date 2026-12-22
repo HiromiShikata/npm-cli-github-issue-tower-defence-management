@@ -18,6 +18,20 @@ const GOOGLE_CALENDAR_BOOKING_NOTICE_SUBJECT_PREFIXES = [
   '予約が完了しました: ',
   '予約をキャンセルしました: ',
 ] as const;
+const THREAD_REPLY_HEADER_NAMES = ['in-reply-to', 'references'];
+
+export const gmailMessageToInboundMessageWithThreadHeaders = (
+  m: GmailMessageResource,
+): InboundMessage => {
+  const hasReplyHeader = (m.payload?.headers ?? []).some((x) =>
+    THREAD_REPLY_HEADER_NAMES.includes(x.name.toLowerCase()),
+  );
+  return {
+    ...gmailMessageToInboundMessage(m),
+    threadHeaders: hasReplyHeader ? 'replyHeader' : 'noReplyHeader',
+  };
+};
+
 export const gmailMessageToInboundMessage = (
   m: GmailMessageResource,
 ): InboundMessage => {

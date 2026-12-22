@@ -18,6 +18,7 @@ import {
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import { isDeliveryFailureInboundMessage } from '../services/inboundMessage/inboundDeliveryFailure';
+import { lacksThreadReplyHeaderInboundMessage } from '../services/inboundMessage/inboundThreadReplyHeader';
 import {
   inboundMessageKeyOf,
   inboundNewTaskBodyOf,
@@ -462,6 +463,11 @@ export class ProcessInboundMessagesUseCase {
     const isCallNotice = isCallNoticeInboundMessage(message);
     const trackerKey = trackerKeyOf(message);
     const isDeliveryFailure = isDeliveryFailureInboundMessage(message);
+    const lacksThreadReplyHeader =
+      lacksThreadReplyHeaderInboundMessage(message);
+    const identifiers = platformIdentifierTermsOf(message);
+    const excludesUntrustedThreadMatches =
+      lacksThreadReplyHeader && trackerKey === null;
     const occurrenceDateCandidatesOf = (
       tasks: CandidateTask[],
     ): CandidateTask[] =>
@@ -481,6 +487,12 @@ export class ProcessInboundMessagesUseCase {
         trackerKey,
         await this.sentRecordTasksOf(message, project),
       ),
+    ).filter(
+      (task) =>
+        !excludesUntrustedThreadMatches ||
+        identifiers.some(
+          (identifier) => task.body?.includes(identifier) === true,
+        ),
     );
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || trackerKey === null
@@ -490,7 +502,6 @@ export class ProcessInboundMessagesUseCase {
             trackerKey,
             { includeTitle: true },
           );
-    const identifiers = platformIdentifierTermsOf(message);
     const bodyOnlyPlatformIdentifierTerms = identifiers.filter(
       (identifier) => !subjectPlatformIdentifierTerms.includes(identifier),
     );
@@ -611,8 +622,9 @@ export class ProcessInboundMessagesUseCase {
     const filteredRecordingThreadTasks =
       conversationOccurrenceDateCandidatesOf(threadMatched);
     if (
+      !excludesUntrustedThreadMatches &&
       filteredRecordingThreadTasks.length >=
-      INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
+        INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
     )
       return {
         item: {
@@ -627,9 +639,49 @@ export class ProcessInboundMessagesUseCase {
         phoneMatchUrls: [],
         sentRecordTasks,
       };
-    const filteredThreadMatched =
+    let filteredThreadMatched =
       conversationOccurrenceDateCandidatesOf(threadMatched);
-    const initialCandidates = mergeCandidateTasks(
+    let initialCandidates = mergeCandidateTasks(
+      filteredThreadMatched,
+      sentRecordTasks,
+    );
+    if (
+      !excludesUntrustedThreadMatches &&
+      initialCandidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
+    )
+      return {
+        item: {
+          message,
+          candidates: initialCandidates.slice(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+          ),
+        },
+        singleThreadMatchUrl: null,
+        singleThreadMatchIsActual: false,
+        phoneMatchUrls: [],
+        sentRecordTasks,
+      };
+    const identifierMatchedTasks = mergeCandidateTasks(
+      await identifierCandidates(),
+    );
+    if (lacksThreadReplyHeader && identifierMatchedTasks.length === 0)
+      identifierMatchedTasks.push(
+        ...threadMatched.filter((task) =>
+          identifiers.some((identifier) => task.body?.includes(identifier)),
+        ),
+      );
+    const identifierMatchedIssueUrls = new Set(
+      identifierMatchedTasks.map((task) => task.issueUrl),
+    );
+    const trustedThreadMatched = excludesUntrustedThreadMatches
+      ? threadMatched.filter((task) =>
+          identifierMatchedIssueUrls.has(task.issueUrl),
+        )
+      : threadMatched;
+    filteredThreadMatched =
+      conversationOccurrenceDateCandidatesOf(trustedThreadMatched);
+    initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
     );
@@ -647,9 +699,6 @@ export class ProcessInboundMessagesUseCase {
         phoneMatchUrls: [],
         sentRecordTasks,
       };
-    const identifierMatchedTasks = mergeCandidateTasks(
-      await identifierCandidates(),
-    );
     const identifierMatch =
       identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
     const extraTermMatchedTasks =
@@ -678,25 +727,43 @@ export class ProcessInboundMessagesUseCase {
       sentRecordTasks,
     );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
+    const excludeUntrustedThreadMatches = (tasks: CandidateTask[]) =>
+      tasks.filter(
+        (task) =>
+          !excludesUntrustedThreadMatches ||
+          !threadMatched.some(
+            (threadTask) =>
+              threadTask.issueUrl === task.issueUrl &&
+              !identifierMatchedIssueUrls.has(threadTask.issueUrl),
+          ),
+      );
     const searchGroups: readonly (() => Promise<CandidateTask[]>)[] = [
       async () =>
-        conversationOccurrenceDateCandidatesOf(
-          eligibleCandidatesOf(trackerKey, await trackerKeyMatches()),
-        ),
-      async () =>
-        eligibleCandidatesOf(trackerKey, await identifierCandidates()),
-      async () =>
-        eligibleCandidatesOf(
-          trackerKey,
-          await conversationScopedCandidatesOf(
-            occurrenceDateCandidatesOf(await counterpartyMatches()),
+        excludeUntrustedThreadMatches(
+          conversationOccurrenceDateCandidatesOf(
+            eligibleCandidatesOf(trackerKey, await trackerKeyMatches()),
           ),
         ),
       async () =>
-        eligibleCandidatesOf(
-          trackerKey,
-          await conversationScopedCandidatesOf(
-            occurrenceDateCandidatesOf(await extraTermMatches()),
+        excludeUntrustedThreadMatches(
+          eligibleCandidatesOf(trackerKey, await identifierCandidates()),
+        ),
+      async () =>
+        excludeUntrustedThreadMatches(
+          eligibleCandidatesOf(
+            trackerKey,
+            await conversationScopedCandidatesOf(
+              occurrenceDateCandidatesOf(await counterpartyMatches()),
+            ),
+          ),
+        ),
+      async () =>
+        excludeUntrustedThreadMatches(
+          eligibleCandidatesOf(
+            trackerKey,
+            await conversationScopedCandidatesOf(
+              occurrenceDateCandidatesOf(await extraTermMatches()),
+            ),
           ),
         ),
     ];
@@ -1287,10 +1354,19 @@ export class ProcessInboundMessagesUseCase {
         ? { outcome: 'recorded', issueUrl }
         : { outcome: 'actionOnExistingTask', issueUrl };
     }
-    const matterKey =
+    const matterKeyBase =
       message.conversationId.length > 0
         ? `${message.channel}\n${message.conversationId}\n${message.senderAddress}`
         : null;
+    const matterKey =
+      matterKeyBase === null
+        ? null
+        : lacksThreadReplyHeaderInboundMessage(message) &&
+            platformIdentifierTermsOf(message).length > 0
+          ? `${matterKeyBase}\n${[...platformIdentifierTermsOf(message)]
+              .sort()
+              .join('\n')}`
+          : matterKeyBase;
     const alreadyCreated =
       matterKey === null ? undefined : createdBySameMatter.get(matterKey);
     if (alreadyCreated !== undefined) {
