@@ -21,7 +21,6 @@ export const labelNameForOutcome = (
           outcome === 'recordedWithoutDestination' ||
           outcome === 'recordedToDigest' ||
           outcome === 'calendarInvitationNoConflict' ||
-          outcome === 'calendarReplyNoAction' ||
-          outcome === 'calendarReplyLayoutUnverified'
+          outcome === 'calendarReplyNoAction'
         ? names.noAction
         : null;
