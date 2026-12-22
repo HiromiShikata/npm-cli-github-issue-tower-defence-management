@@ -74,7 +74,10 @@ const run = async ({
     async (
       _repository: string,
       searchText: string,
-      options?: { includeComments?: boolean },
+      options?: {
+        includeComments?: boolean;
+        includeInboundWrittenComments?: boolean;
+      },
     ) =>
       searchText === phoneNumber &&
       (options?.includeComments === true || options === undefined)
@@ -149,7 +152,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
       project.taskRepository,
       phoneNumber,
-      { includeComments: true },
+      { includeComments: true, includeInboundWrittenComments: true },
     );
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       task.issueUrl,
@@ -174,7 +177,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
       project.taskRepository,
       phoneNumber,
-      { includeComments: true },
+      { includeComments: true, includeInboundWrittenComments: true },
     );
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       task.issueUrl,
@@ -182,6 +185,28 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     );
     expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
     expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
+  });
+
+  it('does not enable inbound-written comments for a platform identifier search', async () => {
+    const fakes = await run({
+      inbound: {
+        ...callNotice,
+        messageId: 'call-notice-with-platform-id-1',
+        subject: `(${phoneNumber})さんから着信 application number 123456`,
+      },
+      mentioningTasks: [task],
+    });
+
+    expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
+      project.taskRepository,
+      '123456',
+      { includeComments: true },
+    );
+    expect(fakes.searchOpenTasksMentioning).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      '123456',
+      { includeComments: true, includeInboundWrittenComments: true },
+    );
   });
 
   it('records a call notice with no matching task on the open digest', async () => {

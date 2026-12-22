@@ -366,6 +366,60 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
+  it('returns a task when an inbound-written comment contains the caller phone number and inbound comments are included', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          state: 'open',
+          body: 'Task body without the phone number',
+        },
+      ],
+      { '1': [{ body: ingestWrittenComment('09000000001') }] },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
+        includeComments: true,
+        includeInboundWrittenComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/1',
+        title: 'Sample task',
+        body: 'Task body without the phone number',
+        summary: 'Task body without the phone number',
+      },
+    ]);
+  });
+
+  it('does not return an inbound-written comment match without inbound comment inclusion', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          state: 'open',
+          body: 'Task body without the phone number',
+        },
+      ],
+      { '1': [{ body: ingestWrittenComment('09000000001') }] },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([]);
+  });
+
   it('searches titles and bodies when title inclusion is requested', async () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({ total_count: 0, items: [] }),
