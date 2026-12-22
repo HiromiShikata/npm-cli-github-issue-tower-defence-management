@@ -707,8 +707,11 @@ export const createImagePrefetcher = (options: {
     settled: boolean;
   }>();
   const maxAttempts = options.maxAttempts ?? 1;
+  let serviceWorkerControlReady =
+    options.awaitServiceWorkerControl === undefined;
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
+      if (!serviceWorkerControlReady) return;
       const release =
         gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
@@ -765,10 +768,7 @@ export const createImagePrefetcher = (options: {
               }
               if (!runningItem.controller.signal.aborted) return requestImage();
             });
-      const requested =
-        options.awaitServiceWorkerControl === undefined
-          ? requestStoredOrImage()
-          : options.awaitServiceWorkerControl().then(requestStoredOrImage);
+      const requested = requestStoredOrImage();
       void requested.then(
         () => {
           if (timeoutId !== undefined) clearTimeout(timeoutId);
@@ -787,6 +787,12 @@ export const createImagePrefetcher = (options: {
       );
     }
   };
+  if (options.awaitServiceWorkerControl !== undefined) {
+    options.awaitServiceWorkerControl().then(() => {
+      serviceWorkerControlReady = true;
+      pump();
+    });
+  }
   if (gate !== undefined) {
     gate.onForegroundStart(() => {
       Array.from(running).forEach((runningItem) => {
