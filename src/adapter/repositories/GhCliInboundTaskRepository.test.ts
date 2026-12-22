@@ -3146,7 +3146,7 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand).not.toHaveBeenCalled();
   });
 
-  it('excludes a task whose only identifier mention is in an agent report comment', async () => {
+  it('includes a task whose talk-room identifier is mentioned in agent prose', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (args.includes('search/issues'))
         return {
@@ -3185,7 +3185,14 @@ describe('GhCliInboundTaskRepository', () => {
       ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
         includeComments: true,
       }),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
+        title: 'Counterparty A',
+        body: 'No identifier in body',
+        summary: 'No identifier in body',
+      },
+    ]);
   });
 
   it('includes a task whose identifier is a labelled record in a non-agent comment', async () => {
@@ -3298,13 +3305,31 @@ describe('GhCliInboundTaskRepository', () => {
       expected: true,
     },
     {
-      name: 'rejects an identifier in free agent prose',
+      name: 'accepts a transaction identifier in free agent prose',
       commentBody:
-        'From: :robot: general (test-model)\nThe counterparty mentioned 1234567 in passing',
-      expected: false,
+        'From: :robot: general (test-model)\nThe transaction 1234567 was mentioned in passing',
+      expected: true,
+    },
+    {
+      name: 'accepts an order identifier in free agent prose',
+      commentBody:
+        'From: :robot: general (test-model)\nThe order 1234567 was mentioned in passing',
+      expected: true,
+    },
+    {
+      name: 'accepts a reservation identifier in free agent prose',
+      commentBody:
+        'From: :robot: general (test-model)\nThe reservation 1234567 was mentioned in passing',
+      expected: true,
+    },
+    {
+      name: 'accepts a talk-room identifier in free agent prose',
+      commentBody:
+        'From: :robot: general (test-model)\nThe talk room 1234567 was mentioned in passing',
+      expected: true,
     },
   ])(
-    'matches space-separated labelled identifiers in agent comments: $name',
+    'matches platform identifiers in agent comments: $name',
     async ({ commentBody, expected }) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
         if (args.includes('search/issues'))
