@@ -195,10 +195,12 @@ describe('ProcessInboundMessagesUseCase notice identifier routing', () => {
         conversationId: 'spaces/X/threads/T1',
         body: `application number: ${identifier}`,
       },
-      conversationTasks: [conversationTask],
+      conversationTasks: [conversationTask, identifierTask],
       mentioningTasks: [identifierTask],
-      taskRecordsConversation: jest.fn(async () => false),
-      triageTask: conversationTask,
+      taskRecordsConversation: jest.fn(
+        async (candidate) => candidate.issueUrl !== identifierTask.issueUrl,
+      ),
+      triageTask: identifierTask,
     });
 
     expect(comment).not.toHaveBeenCalledWith(
