@@ -29,7 +29,7 @@ export const consoleAgentOptionsFixture: ConsoleFieldOption[] = [
   { id: 'a3f73530', name: 'pr-reviewer', color: 'GRAY' },
   { id: 'eb8ccd60', name: 'gift', color: 'GRAY' },
   { id: '68f1f4d6', name: 'tdpm-workflow-improver', color: 'GRAY' },
-  { id: 'e8f370d9', name: '7sea', color: 'GRAY' },
+  { id: 'e8f370d9', name: 'sample-agent', color: 'GRAY' },
   { id: '30ecd1b3', name: 'system-design-reviewer', color: 'GRAY' },
 ];
 

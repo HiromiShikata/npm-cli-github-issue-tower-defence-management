@@ -88,14 +88,14 @@ describe('useConsoleTabData device copy and delta sync', () => {
 
   it('shows the device copy of the project switched to, and a sync of the previous project does not empty it', async () => {
     await writeStoredConsoleLists({
-      ...deviceCopy(10, 'cmg device title'),
-      pjcode: 'cmg',
+      ...deviceCopy(10, 'projecta device title'),
+      pjcode: 'projecta',
     });
     await writeStoredConsoleLists({
       ...deviceCopy(10, 'acme device title'),
       pjcode: 'acme',
     });
-    const cmgRequests: string[] = [];
+    const projectaRequests: string[] = [];
     global.fetch = jest.fn(async (url: string) => {
       if (url.includes('/projects/acme/lists')) {
         return {
@@ -104,7 +104,7 @@ describe('useConsoleTabData device copy and delta sync', () => {
           json: async () => fullPrsResponse(11, 'acme network title'),
         };
       }
-      cmgRequests.push(url);
+      projectaRequests.push(url);
       return new Promise<never>(() => undefined);
     }) as unknown as typeof fetch;
 
@@ -118,15 +118,15 @@ describe('useConsoleTabData device copy and delta sync', () => {
       ),
     );
 
-    rerender({ pjcode: 'cmg' });
+    rerender({ pjcode: 'projecta' });
 
     await waitFor(() =>
       expect(result.current.snapshots.prs?.items[0]?.title).toBe(
-        'cmg device title',
+        'projecta device title',
       ),
     );
     expect(result.current.isLoading).toBe(false);
-    expect(cmgRequests.length).toBeGreaterThan(0);
+    expect(projectaRequests.length).toBeGreaterThan(0);
   });
 
   it('settles again when switching from project A to B and back to unchanged project A', async () => {

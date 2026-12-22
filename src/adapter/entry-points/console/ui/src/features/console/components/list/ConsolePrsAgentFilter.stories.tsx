@@ -17,7 +17,7 @@ const meta: Meta<typeof ConsolePrsAgentFilter> = {
       'pr-reviewer': 6,
       gift: 2,
       'tdpm-workflow-improver': 2,
-      '7sea': 0,
+      'sample-agent': 0,
       'system-design-reviewer': 0,
     },
     selectedAgent: null,

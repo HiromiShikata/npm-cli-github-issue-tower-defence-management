@@ -287,7 +287,7 @@ describe('labeled platform identifiers', () => {
       expected: ['1234567890123456'],
     },
     {
-      text: 'TRANBI 新着メッセージがあります',
+      text: 'PlatformA 新着メッセージがあります',
       expected: [],
     },
     {
@@ -301,7 +301,7 @@ describe('labeled platform identifiers', () => {
   it('includes alphanumeric labeled identifiers in platform identifier terms', () => {
     const terms = platformIdentifierTermsOf(
       messageWith({
-        body: 'TRANBI 案件ID：S10001 ／ 交渉ルームID：B300001',
+        body: 'PlatformA 案件ID：S10001 ／ 交渉ルームID：B300001',
       }),
     );
 

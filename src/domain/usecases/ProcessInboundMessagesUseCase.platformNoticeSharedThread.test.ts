@@ -28,13 +28,13 @@ const task = (
   body,
 });
 
-const tranbiMessage = (body: string): InboundMessage => ({
+const platformAMessage = (body: string): InboundMessage => ({
   messageId: 'm1',
   channel: 'gmail',
   conversationId: 'conversation-1',
-  senderAddress: 'info@tranbi.com',
+  senderAddress: 'info@platforma.example.test',
   sentAtIso: '2026-12-22T18:05:00Z',
-  subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+  subject: '【PlatformA】1件の交渉ルームに新着メッセージがあります',
   body,
   labelIds: [],
   isSentByMailbox: false,
@@ -107,7 +107,7 @@ const runWith = async ({
 };
 
 const noticeBody = (dealId: string, roomId: string): string =>
-  `TRANBI 国内最大級の事業承継・M&Aプラットフォーム TRANBI【トランビ】 あなたの交渉に、交渉相手より新着メッセージが届いています。 ご確認のうえ、ご返信いただきますようお願いいたします。 ▼ 新着メッセージのある交渉ルーム 買収 案件ID：${dealId} ／ 交渉ルームID：${roomId} 【listing title】 最新の受信：2026/12/22 18:05 https://www.tranbi.com/mypage/message/?channelId=300011&utm_content=room_card&utm_source=mail&utm_medium=email&utm_campaign=message-unread この交渉ルームを開く ＞ https://www.tranbi.com/mypage/message/?utm_content=room_list&utm_source=mail&utm_medium=email`;
+  `PlatformA 国内最大級の取引プラットフォーム PlatformA【プラットフォームA】 あなたの交渉に、交渉相手より新着メッセージが届いています。 ご確認のうえ、ご返信いただきますようお願いいたします。 ▼ 新着メッセージのある交渉ルーム 取引 案件ID：${dealId} ／ 交渉ルームID：${roomId} 【listing title】 最新の受信：2026/12/22 18:05 https://www.platforma.example.test/mypage/message/?channelId=300011&utm_content=room_card&utm_source=mail&utm_medium=email&utm_campaign=message-unread この交渉ルームを開く ＞ https://www.platforma.example.test/mypage/message/?utm_content=room_list&utm_source=mail&utm_medium=email`;
 
 describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () => {
   it('routes a different deal to the identifier task instead of the thread task', async () => {
@@ -119,7 +119,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     const identifierTask = task('102', 'Open task for S10001');
 
     const { comment, result } = await runWith({
-      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      inbound: platformAMessage(noticeBody('S10001', 'B300001')),
       conversationTasks: [threadTask],
       mentioningTasks: [identifierTask],
       triageCandidateIssueUrl: (prompt) =>
@@ -158,7 +158,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     );
 
     const { comment, createTask, result } = await runWith({
-      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      inbound: platformAMessage(noticeBody('S10001', 'B300001')),
       conversationTasks: [threadTask],
       triageCandidateIssueUrl: 'new',
     });
@@ -182,7 +182,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     const identifierTask = task('113', 'Open task for S10001');
 
     const { comment, result } = await runWith({
-      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      inbound: platformAMessage(noticeBody('S10001', 'B300001')),
       conversationTasks: [threadTask],
       mentioningTasks: [identifierTask],
       triageCandidateIssueUrl: identifierTask.issueUrl,
@@ -210,7 +210,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     );
 
     const { comment, result } = await runWith({
-      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      inbound: platformAMessage(noticeBody('S10001', 'B300001')),
       conversationTasks: [threadTask],
       triageCandidateIssueUrl: threadTask.issueUrl,
     });
@@ -235,7 +235,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     );
 
     const { comment, result } = await runWith({
-      inbound: tranbiMessage('返信本文 会員番号 12345678'),
+      inbound: platformAMessage('返信本文 会員番号 12345678'),
       conversationTasks: [threadTask],
       triageCandidateIssueUrl: threadTask.issueUrl,
     });
@@ -257,7 +257,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
 
     const { comment, result } = await runWith({
       inbound: {
-        ...tranbiMessage('返信本文に 注文 AB123456 を引用しています'),
+        ...platformAMessage('返信本文に 注文 AB123456 を引用しています'),
         senderAddress: 'person@example.com',
       },
       conversationTasks: [threadTask],
@@ -284,7 +284,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     );
 
     const { comment, result } = await runWith({
-      inbound: tranbiMessage('TRANBI 新着メッセージがあります'),
+      inbound: platformAMessage('PlatformA 新着メッセージがあります'),
       conversationTasks: [threadTask],
       triageCandidateIssueUrl: threadTask.issueUrl,
     });
@@ -315,7 +315,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     const unlabeledTask = task('108', 'Open thread task without a deal ID');
 
     const { triage } = await runWith({
-      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      inbound: platformAMessage(noticeBody('S10001', 'B300001')),
       conversationTasks: [differentDealTask, sameDealTask, unlabeledTask],
       triageCandidateIssueUrl: sameDealTask.issueUrl,
     });
@@ -343,7 +343,7 @@ describe('ProcessInboundMessagesUseCase platform notices sharing a thread', () =
     );
 
     const { triage } = await runWith({
-      inbound: tranbiMessage(noticeBody('S10001', 'B300001')),
+      inbound: platformAMessage(noticeBody('S10001', 'B300001')),
       conversationTasks: [
         differentDealTask,
         sameDealTask,
