@@ -156,8 +156,10 @@ describe('ProcessInboundMessagesUseCase occurrence-date conversation candidates'
     const platformIdentifierTask = task('105', 'Talk room 12345678 follow-up');
     const triage = await run({
       inbound: {
-        ...gmailMessage("Notes: 'Weekly sync' 22 Dec 2026"),
-        body: 'Talk room ID: 12345678\nPlease reply on the platform.',
+        ...gmailMessage(
+          "Notes: 'Weekly sync' Talk room ID: 12345678 22 Dec 2026",
+        ),
+        body: 'Please reply on the platform.',
       },
       searchTasks: [platformIdentifierTask],
     });

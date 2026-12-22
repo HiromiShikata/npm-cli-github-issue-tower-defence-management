@@ -37,6 +37,7 @@ import {
   candidateSearchTermsOf,
   isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
+  subjectPlatformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
 import {
@@ -465,6 +466,12 @@ export class ProcessInboundMessagesUseCase {
       tasks.filter((task) =>
         isConversationCandidateForInboundOccurrenceDate(message, task),
       );
+    const subjectPlatformIdentifierTerms =
+      subjectPlatformIdentifierTermsOf(message);
+    const identifierMatchDateCandidatesOf =
+      subjectPlatformIdentifierTerms.length > 0
+        ? conversationOccurrenceDateCandidatesOf
+        : occurrenceDateCandidatesOf;
     const sentRecordTasks = conversationOccurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
@@ -609,7 +616,7 @@ export class ProcessInboundMessagesUseCase {
       };
     const identifierMatchedTasks = mergeCandidateTasks(
       await conversationScopedCandidatesOf(
-        conversationOccurrenceDateCandidatesOf(await identifierMatches()),
+        identifierMatchDateCandidatesOf(await identifierMatches()),
       ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
     );
     const identifierMatch =
@@ -648,7 +655,7 @@ export class ProcessInboundMessagesUseCase {
         eligibleCandidatesOf(
           trackerKey,
           await conversationScopedCandidatesOf(
-            conversationOccurrenceDateCandidatesOf(await identifierMatches()),
+            identifierMatchDateCandidatesOf(await identifierMatches()),
           ),
         ),
       async () =>
