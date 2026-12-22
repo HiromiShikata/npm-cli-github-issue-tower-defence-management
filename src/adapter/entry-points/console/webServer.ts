@@ -371,6 +371,7 @@ export const authorizeConsoleRequest = (input: {
   accessToken: string;
   dashboardOnlyAccessToken?: string | null;
   previousAccessToken: PreviousConsoleAccessToken | null;
+  previousAccessTokens?: PreviousConsoleAccessToken[];
   secure: boolean;
   now: Date;
   queryToken: string | null;
@@ -393,11 +394,17 @@ export const authorizeConsoleRequest = (input: {
   ) {
     return { outcome: 'dashboardOnly' };
   }
+  const previousAccessTokens = [
+    input.previousAccessToken,
+    ...(input.previousAccessTokens ?? []),
+  ].filter((token): token is PreviousConsoleAccessToken => token !== null);
   if (
-    input.previousAccessToken !== null &&
     input.secure &&
-    input.now.getTime() < input.previousAccessToken.expiresAt.getTime() &&
-    isTokenValid(input.previousAccessToken.token, providedToken)
+    previousAccessTokens.some(
+      (previousAccessToken) =>
+        input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
+        isTokenValid(previousAccessToken.token, providedToken),
+    )
   ) {
     return { outcome: 'previous', via: presentedToken.via };
   }
@@ -454,8 +461,13 @@ const redactConsoleRequestPath = (
   pathname: string,
   accessToken: string,
   previousAccessToken: PreviousConsoleAccessToken | null,
+  previousAccessTokens: PreviousConsoleAccessToken[] | undefined,
 ): string => {
-  const tokens = [accessToken, previousAccessToken?.token].filter(
+  const tokens = [
+    accessToken,
+    previousAccessToken?.token,
+    ...(previousAccessTokens ?? []).map(({ token }) => token),
+  ].filter(
     (token): token is string => typeof token === 'string' && token.length > 0,
   );
   return pathname
@@ -472,7 +484,10 @@ const redactConsoleRequestPath = (
 const logRejectedConsoleAccessToken = (
   request: http.IncomingMessage,
   requestUrl: URL,
-  options: Pick<WebServerOptions, 'accessToken' | 'previousAccessToken'>,
+  options: Pick<
+    WebServerOptions,
+    'accessToken' | 'previousAccessToken' | 'previousAccessTokens'
+  >,
   queryToken: string | null,
   headerToken: string | string[] | undefined,
   cookieToken: string | null,
@@ -487,6 +502,7 @@ const logRejectedConsoleAccessToken = (
     requestUrl.pathname,
     options.accessToken,
     options.previousAccessToken ?? null,
+    options.previousAccessTokens,
   );
   const key = `${presentedToken.tokenSha256Prefix ?? 'none'}:${pathname}:${remoteAddress ?? ''}`;
   if (!consoleRejectionLogLimiter(key)) return;
@@ -597,6 +613,7 @@ export type WebServerOptions = {
   dashboardOnlyAccessToken?: string | null;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
+  previousAccessTokens?: PreviousConsoleAccessToken[];
   uiDistDir: string;
   consoleDataOutputDir: string | null;
   consoleSyncService?: ConsoleSyncService;
@@ -2439,6 +2456,7 @@ export const handleWebRequest = async (
           ? (options.dashboardOnlyAccessToken ?? null)
           : null,
       previousAccessToken: options.previousAccessToken ?? null,
+      previousAccessTokens: options.previousAccessTokens,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -2504,6 +2522,7 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       dashboardOnlyAccessToken: null,
       previousAccessToken: options.previousAccessToken ?? null,
+      previousAccessTokens: options.previousAccessTokens,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -2548,6 +2567,7 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       dashboardOnlyAccessToken: null,
       previousAccessToken: options.previousAccessToken ?? null,
+      previousAccessTokens: options.previousAccessTokens,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -2594,6 +2614,7 @@ export const handleWebRequest = async (
         accessToken: options.accessToken,
         dashboardOnlyAccessToken: null,
         previousAccessToken: options.previousAccessToken ?? null,
+        previousAccessTokens: options.previousAccessTokens,
         secure,
         now: new Date(),
         queryToken,

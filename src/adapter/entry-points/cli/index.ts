@@ -150,7 +150,10 @@ import {
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
 import { runServeConsoleDevCommand } from '../console/devEnvironment/serveConsoleDevEnvironment';
-import { resolvePreviousConsoleAccessToken } from '../console/previousConsoleAccessToken';
+import {
+  resolvePreviousConsoleAccessToken,
+  resolvePreviousConsoleAccessTokens,
+} from '../console/previousConsoleAccessToken';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
 import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
@@ -1412,6 +1415,17 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   if (previousResolution.warning !== null) {
     console.warn(previousResolution.warning);
   }
+  const previousListResolution = resolvePreviousConsoleAccessTokens({
+    currentToken: accessToken,
+    previousToken: config.previousConsoleAccessToken,
+    previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
+    entries: config.previousConsoleAccessTokens,
+    now: new Date(),
+  });
+  for (const warning of previousListResolution.warnings) {
+    if (warning === previousResolution.warning) continue;
+    console.warn(warning);
+  }
 
   let port = DEFAULT_WEB_PORT;
   if (options.port !== undefined) {
@@ -1731,6 +1745,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     accessToken,
     dashboardOnlyAccessToken: config.dashboardOnlyConsoleAccessToken,
     previousAccessToken: previousResolution.previous,
+    previousAccessTokens: previousListResolution.previous,
     uiDistDir,
     consoleDataOutputDir,
     consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
