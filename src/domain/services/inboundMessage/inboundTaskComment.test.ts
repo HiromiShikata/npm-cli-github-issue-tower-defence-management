@@ -1,9 +1,9 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   inboundMessageKeyOf,
+  inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
   inboundTaskCommentBodyOf,
-  INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS,
 } from './inboundTaskComment';
 
 const message: InboundMessage = {
@@ -14,7 +14,7 @@ const message: InboundMessage = {
   senderDisplayName: null,
   sentAtIso: '2026-12-13T00:00:00Z',
   subject: 'Subject line',
-  body: 'b'.repeat(INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS + 50),
+  body: 'b'.repeat(550),
   labelIds: [],
   isSentByMailbox: false,
 };
@@ -26,17 +26,26 @@ describe('inboundMessageKeyOf', () => {
 });
 
 describe('inboundTaskCommentBodyOf', () => {
-  it('carries the sender, the time, the conversation id and a bounded excerpt', () => {
+  it('carries the sender, the time, the conversation id and the whole body', () => {
     const body = inboundTaskCommentBodyOf(message);
     expect(body).toContain('Sender: sender@example.com');
     expect(body).toContain('Sent at (UTC): 2026-12-13T00:00:00Z');
     expect(body).toContain('Conversation id: spaces/x/threads/y');
-    expect(
-      body.endsWith('b'.repeat(INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS)),
-    ).toBe(true);
-    expect(body).not.toContain(
-      'b'.repeat(INBOUND_COMMENT_EXCERPT_MAX_CHARACTERS + 1),
+    expect(body.endsWith('b'.repeat(550))).toBe(true);
+    expect(body).toContain('b'.repeat(550));
+  });
+
+  it('truncates an oversized body with an omission marker', () => {
+    const oversizedMessage = { ...message, body: 'x'.repeat(70000) };
+    const body = inboundTaskCommentBodyOf(oversizedMessage);
+    const omission = Number(
+      body.match(/\[truncated: (\d+) characters omitted\]$/)?.[1],
     );
+
+    expect(body.length).toBeLessThanOrEqual(65536);
+    expect(body).toMatch(/\[truncated: \d+ characters omitted\]$/);
+    expect(omission).toBeGreaterThan(0);
+    expect(omission).toBe(70000 - (body.match(/x+/)?.[0].length ?? 0));
   });
 });
 
@@ -80,8 +89,12 @@ describe('inboundNewTaskTitleOf', () => {
   });
 
   it('keeps the conversation id line in the new-task body', () => {
-    expect(inboundTaskCommentBodyOf(message)).toContain(
+    expect(inboundNewTaskBodyOf(message)).toContain(
       'Conversation id: spaces/x/threads/y',
     );
+  });
+
+  it('keeps the whole body in the new-task body', () => {
+    expect(inboundNewTaskBodyOf(message)).toContain('b'.repeat(550));
   });
 });
