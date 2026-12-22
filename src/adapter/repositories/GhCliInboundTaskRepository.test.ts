@@ -2589,6 +2589,7 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
       ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
     ).resolves.toEqual([]);
+    expect(runCommand).toHaveBeenCalledTimes(3);
   });
 
   it('matches a Gmail thread record in an agent sent comment', async () => {
