@@ -1,3 +1,4 @@
+import type { GraphqlProjectRepositories } from './GraphqlProjectInboundIssueStatusRepository';
 import { GraphqlProjectInboundNextActionRepository } from './GraphqlProjectInboundNextActionRepository';
 
 const projectUrl = 'https://github.com/orgs/example/projects/1';
@@ -10,24 +11,26 @@ const project = {
 const issue = {
   id: 'item-12',
   url: issueUrl,
-  nextActionDate: '2026-12-25',
+  status: null,
+  isClosed: false,
+  nextActionDate: new Date('2026-12-25'),
   nextActionHour: 9,
 };
 
 const adapterWith = (readIssues: jest.Mock, clearProjectField: jest.Mock) =>
   new GraphqlProjectInboundNextActionRepository({
     projectUrl,
-    githubRepositories: () =>
-      ({
-        projectRepository: {
-          findProjectIdByUrl: jest.fn(async () => 'project-1'),
-          getProject: jest.fn(async () => project),
-        },
-        issueRepository: {
-          getAllIssues: readIssues,
-          clearProjectField,
-        },
-      }) as never,
+    githubRepositories: (): GraphqlProjectRepositories => ({
+      projectRepository: {
+        findProjectIdByUrl: jest.fn(async () => 'project-1'),
+        getProject: jest.fn(async () => project),
+      },
+      issueRepository: {
+        getAllIssues: readIssues,
+        updateStatus: jest.fn(async () => undefined),
+        clearProjectField,
+      },
+    }),
   });
 
 describe('GraphqlProjectInboundNextActionRepository', () => {
@@ -76,7 +79,11 @@ describe('GraphqlProjectInboundNextActionRepository', () => {
       .mockResolvedValueOnce({ issues: [issue] })
       .mockResolvedValueOnce({
         issues: [
-          { ...issue, nextActionDate: '2026-12-25', nextActionHour: null },
+          {
+            ...issue,
+            nextActionDate: new Date('2026-12-25'),
+            nextActionHour: null,
+          },
         ],
       });
     const clearProjectField = jest.fn(async () => undefined);

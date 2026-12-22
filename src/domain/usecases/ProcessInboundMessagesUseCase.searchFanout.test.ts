@@ -43,7 +43,7 @@ type Fakes = {
   recordingSearch: jest.Mock;
   search: jest.Mock;
   anySearch: jest.Mock;
-  triage: jest.Mock;
+  triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
   processed: Set<string>;
   markProcessed: jest.Mock;
 };
@@ -51,7 +51,10 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => ({
   recordingSearch: jest.fn(async () => []),
   search: jest.fn(async () => []),
   anySearch: jest.fn(async () => []),
-  triage: jest.fn(async () => ({
+  triage: jest.fn<
+    ReturnType<InboundTriageRepository['runTriage']>,
+    Parameters<InboundTriageRepository['runTriage']>
+  >(async () => ({
     rawText: '{"judgements":[]}',
     inputTokens: 1,
     outputTokens: 1,
@@ -130,9 +133,12 @@ describe('ProcessInboundMessagesUseCase search fan-out', () => {
     expect(fakes.search).not.toHaveBeenCalled();
     expect(fakes.anySearch).not.toHaveBeenCalled();
     expect(result.triageUsages).toEqual([{ inputTokens: 1, outputTokens: 1 }]);
-    expect(fakes.triage.mock.calls[0][0].items[0].candidates).toEqual(
-      earlierCandidates,
-    );
+    const triageCall = fakes.triage.mock.calls[0];
+    if (triageCall === undefined || triageCall[0].items === undefined)
+      throw new Error('triage was not called with items');
+    const firstItem = triageCall[0].items[0];
+    if (firstItem === undefined) throw new Error('triage items were empty');
+    expect(firstItem.candidates).toEqual(earlierCandidates);
   });
 
   it('stops candidate searches after the first rate limit in one execute call', async () => {

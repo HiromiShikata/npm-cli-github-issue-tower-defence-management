@@ -6,7 +6,7 @@ import {
   searchTermOf,
 } from './GhCliInboundTaskRepository';
 
-const runnerReturning = (stdout: string, exitCode = 0) => {
+const runnerReturning = (stdout: string, exitCode = 0, stderr = '') => {
   const runCommand = jest.fn(async (_program: string, args: string[]) => ({
     stdout: args.includes('search/issues')
       ? stdout
@@ -16,7 +16,7 @@ const runnerReturning = (stdout: string, exitCode = 0) => {
           )
         ? '[]'
         : stdout,
-    stderr: '',
+    stderr,
     exitCode,
   }));
   const runner: LocalCommandRunner = {
@@ -2440,19 +2440,14 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
       args.includes('search/issues'),
     );
     expect(searchCalls).toHaveLength(1);
-    const args = searchCalls[0][1] as string[];
+    const args = searchCalls[0][1];
     expect(args).toContain(
       'q=repo:o/r is:issue is:open ("123456" OR "234567" OR "345678") in:body,comments',
     );
   });
 
   it('maps an API rate limit stderr to InboundSearchRateLimitError', async () => {
-    const { runner } = runnerReturning('', 1);
-    (runner.runCommand as jest.Mock).mockImplementation(async () => ({
-      stdout: '',
-      stderr: 'API rate limit exceeded',
-      exitCode: 1,
-    }));
+    const { runner } = runnerReturning('', 1, 'API rate limit exceeded');
 
     await expect(
       new GhCliInboundTaskRepository(
