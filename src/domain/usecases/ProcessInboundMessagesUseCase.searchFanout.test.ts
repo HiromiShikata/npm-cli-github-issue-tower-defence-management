@@ -123,6 +123,14 @@ describe('ProcessInboundMessagesUseCase search fan-out', () => {
     }));
     const fakes = fakesWith({
       recordingSearch: jest.fn(async () => earlierCandidates),
+      triage: jest.fn<
+        ReturnType<InboundTriageRepository['runTriage']>,
+        Parameters<InboundTriageRepository['runTriage']>
+      >(async () => ({
+        rawText: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
     });
     const result = await execute(fakes, [
       message('m1', {
