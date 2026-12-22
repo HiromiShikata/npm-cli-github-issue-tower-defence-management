@@ -54,7 +54,15 @@ it('passes the Gmail conversation id to sent-record search and comments every re
     Promise<InboundTriageRunResult>,
     [{ model: string; prompt: string }]
   >(async () => ({
-    rawText: JSON.stringify({ judgements: [] }),
+    rawText: JSON.stringify({
+      judgements: [
+        {
+          messageId: inboundReply.messageId,
+          category: 'action',
+          candidateIssueUrl: sentRecordTasks[0].issueUrl,
+        },
+      ],
+    }),
     inputTokens: 1,
     outputTokens: 1,
   }));

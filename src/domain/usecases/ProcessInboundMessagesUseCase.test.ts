@@ -975,6 +975,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
       project.taskRepository,
       sentIds,
+      'thread-m1',
     );
     expect(
       fakes.comment.mock.calls.map((call: unknown[]) => String(call[0])),
@@ -1369,6 +1370,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
       project.taskRepository,
       [{ sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' }],
+      conversationId,
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
@@ -1451,6 +1453,7 @@ describe('ProcessInboundMessagesUseCase', () => {
           sentAtIso: '2026-12-20T00:00:00Z',
         },
       ],
+      'a1b2c3d4e5f60010',
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       recorderA.issueUrl,
@@ -1635,9 +1638,11 @@ describe('ProcessInboundMessagesUseCase', () => {
     await run(fakes, [message('m1')]);
 
     expect(sentMessagesOfThread).toHaveBeenCalledWith('thread-m1');
-    expect(sentMessageSearch).toHaveBeenCalledWith(project.taskRepository, [
-      { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
-    ]);
+    expect(sentMessageSearch).toHaveBeenCalledWith(
+      project.taskRepository,
+      [{ sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' }],
+      'thread-m1',
+    );
   });
 
   it('keeps the body-line match behavior when no sent-record task is found', async () => {
