@@ -1,4 +1,3 @@
-import { expect as jestExpect } from '@jest/globals';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -54,18 +53,17 @@ const responseFor = (): TestServerResponse => mock<TestServerResponse>();
 const optionsFor = (
   dashboardOnlyAccessToken: string | null | undefined,
   dashboardDir: string | null = null,
-) =>
-  ({
-    accessToken: currentToken,
-    dashboardOnlyAccessToken,
-    uiDistDir: os.tmpdir(),
-    consoleDataOutputDir: null,
-    inTmuxDataDir: null,
-    dashboardDir,
-    dashboardDataDir: null,
-    dashboardProjectNames: [],
-    previousAccessToken,
-  }) as Parameters<typeof handleWebRequest>[0];
+): Parameters<typeof handleWebRequest>[0] => ({
+  accessToken: currentToken,
+  dashboardOnlyAccessToken,
+  uiDistDir: os.tmpdir(),
+  consoleDataOutputDir: null,
+  inTmuxDataDir: null,
+  dashboardDir,
+  dashboardDataDir: null,
+  dashboardProjectNames: [],
+  previousAccessToken,
+});
 
 const tokenRequestFor = (
   source: 'query' | 'header' | 'cookie',
@@ -85,8 +83,8 @@ const tokenRequestFor = (
 
 describe('authorizeConsoleRequest dashboard-only token', () => {
   const inputFor = (
-    overrides: Record<string, unknown> = {},
-  ) => ({
+    overrides: Partial<Parameters<typeof authorizeConsoleRequest>[0]> = {},
+  ): Parameters<typeof authorizeConsoleRequest>[0] => ({
     accessToken: currentToken,
     dashboardOnlyAccessToken: dashboardOnlyToken,
     previousAccessToken,
@@ -96,16 +94,20 @@ describe('authorizeConsoleRequest dashboard-only token', () => {
     headerToken: undefined,
     cookieToken: null,
     ...overrides,
-  }) as Parameters<typeof authorizeConsoleRequest>[0];
+  });
 
   it.each([
-    { source: 'query' as const, queryToken: dashboardOnlyToken },
-    { source: 'header' as const, headerToken: dashboardOnlyToken },
-    { source: 'cookie' as const, cookieToken: dashboardOnlyToken },
+    { source: 'query', queryToken: dashboardOnlyToken },
+    { source: 'header', headerToken: dashboardOnlyToken },
+    { source: 'cookie', cookieToken: dashboardOnlyToken },
   ])(
     'accepts the dashboard-only token from the $source',
-    ({ source, ...tokens }) => {
-      expect(authorizeConsoleRequest(inputFor(tokens))).toEqual({
+    ({ queryToken, headerToken, cookieToken }) => {
+      expect(
+        authorizeConsoleRequest(
+          inputFor({ queryToken, headerToken, cookieToken }),
+        ),
+      ).toEqual({
         outcome: 'dashboardOnly',
       });
     },
@@ -143,7 +145,7 @@ describe('authorizeConsoleRequest dashboard-only token', () => {
         queryToken: currentToken,
         dashboardOnlyAccessToken: currentToken,
       },
-      expected: { outcome: 'current' } as const,
+      expected: { outcome: 'current' },
     },
     {
       name: 'dashboard-only token wins over previous token',
@@ -154,7 +156,7 @@ describe('authorizeConsoleRequest dashboard-only token', () => {
           token: dashboardOnlyToken,
         },
       },
-      expected: { outcome: 'dashboardOnly' } as const,
+      expected: { outcome: 'dashboardOnly' },
     },
   ])('$name', ({ input, expected }) => {
     expect(authorizeConsoleRequest(inputFor(input))).toEqual(expected);
@@ -175,7 +177,13 @@ describe('dashboard-only token web server behavior', () => {
     fs.rmSync(dashboardDir, { recursive: true, force: true });
   });
 
-  it.each(['query', 'header', 'cookie'] as const)(
+  const tokenSources: Array<'query' | 'header' | 'cookie'> = [
+    'query',
+    'header',
+    'cookie',
+  ];
+
+  it.each(tokenSources)(
     'serves the dashboard over secure mode from the $0 token source',
     async (source) => {
       const tokenRequest = tokenRequestFor(source, dashboardOnlyToken);
