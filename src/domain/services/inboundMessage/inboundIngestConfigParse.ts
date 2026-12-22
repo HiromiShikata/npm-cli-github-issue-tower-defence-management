@@ -108,6 +108,25 @@ export const parseInboundIngestConfig = (raw: unknown): InboundIngestConfig => {
     throw new Error('inboundMessageIngest.projects must be a non-empty array');
   }
   const projectCodes = new Set<string>();
+  const activityCommand = raw.activityCommand;
+  if (
+    activityCommand !== undefined &&
+    (typeof activityCommand !== 'string' || activityCommand.trim() === '')
+  )
+    throw new Error(
+      'inboundMessageIngest.activityCommand must be a non-empty string when set',
+    );
+  const activityOwnDomains = raw.activityOwnDomains;
+  if (
+    activityOwnDomains !== undefined &&
+    (!Array.isArray(activityOwnDomains) ||
+      activityOwnDomains.some(
+        (item) => typeof item !== 'string' || item.trim() === '',
+      ))
+  )
+    throw new Error(
+      'inboundMessageIngest.activityOwnDomains must be an array of non-empty strings when set',
+    );
   const parsedProjects = projects.map((project, index) => {
     const parsed = projectOf(
       project,
@@ -119,9 +138,13 @@ export const parseInboundIngestConfig = (raw: unknown): InboundIngestConfig => {
     projectCodes.add(parsed.projectCode);
     return parsed;
   });
-  return {
+  const config: InboundIngestConfig = {
     stateFilePath: requiredString(raw, 'stateFilePath', 'inboundMessageIngest'),
     triageModel: requiredString(triage, 'model', 'inboundMessageIngest.triage'),
     projects: parsedProjects,
   };
+  if (activityCommand !== undefined) config.activityCommand = activityCommand;
+  if (activityOwnDomains !== undefined)
+    config.activityOwnDomains = activityOwnDomains;
+  return config;
 };

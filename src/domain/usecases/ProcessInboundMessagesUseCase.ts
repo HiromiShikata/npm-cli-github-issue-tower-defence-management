@@ -57,6 +57,12 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
+import type { InboundActivityRepository } from './adapter-interfaces/InboundActivityRepository';
+import type { InboundIssueRepository } from './adapter-interfaces/InboundIssueRepository';
+import {
+  activityCandidatesOf,
+  type InboundActivityCandidate,
+} from '../services/inboundMessage/inboundActivityCandidates';
 import {
   InboundChatSpaceLookupError,
   type InboundChatSpaceRepository,
@@ -123,6 +129,9 @@ export type ProcessInboundMessagesDependencies = {
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
+  activityRepository?: InboundActivityRepository;
+  issueRepository?: InboundIssueRepository;
+  activityOwnDomains?: readonly string[];
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -226,6 +235,52 @@ export class ProcessInboundMessagesUseCase {
     const aiItems: InboundTriageBatchItem[] = [];
     const deferredProcessedMessageKeys = new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
+    const activityByMessageKey = new Map<string, InboundActivityCandidate[]>();
+    if (
+      this.dependencies.activityRepository !== undefined &&
+      input.messages.length > 0
+    ) {
+      const receivedAt = input.messages.map((message) =>
+        Date.parse(message.receivedAtIso ?? message.sentAtIso),
+      );
+      const readResult =
+        await this.dependencies.activityRepository.readActivity({
+          sinceIso: new Date(
+            Math.min(...receivedAt) - 30 * 60000,
+          ).toISOString(),
+          untilIso: new Date(Math.max(...receivedAt) + 60000).toISOString(),
+        });
+      for (const problem of readResult.problems)
+        this.dependencies.errorSink?.(new Error(problem));
+      const issueRepository = this.dependencies.issueRepository;
+      if (issueRepository !== undefined) {
+        const titleByIssue = new Map<string, string>();
+        const urls = new Set(
+          readResult.records.map((record) => record.issueUrl),
+        );
+        await Promise.all(
+          [...urls].map(async (issueUrl) => {
+            try {
+              const title = await issueRepository.readOpenIssueTitle(issueUrl);
+              if (title !== null) titleByIssue.set(issueUrl, title);
+            } catch (error) {
+              this.dependencies.errorSink?.(error);
+            }
+          }),
+        );
+        for (const message of input.messages)
+          activityByMessageKey.set(
+            inboundMessageKeyOf(message),
+            activityCandidatesOf({
+              receivedAtIso: message.receivedAtIso ?? message.sentAtIso,
+              senderAddress: message.senderAddress,
+              ownDomains: this.dependencies.activityOwnDomains ?? [],
+              records: readResult.records,
+              titleByOpenIssueUrl: titleByIssue,
+            }),
+          );
+      }
+    }
     const state = this.dependencies.processedStateRepository;
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
@@ -379,7 +434,11 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       try {
-        const item = await this.candidatesOf(message, input.project);
+        const item = await this.candidatesOf(
+          message,
+          input.project,
+          activityByMessageKey.get(messageKey) ?? [],
+        );
         if (item.singleThreadMatchUrl !== null)
           threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
         threadMatchIsActualByMessageKey.set(
@@ -452,6 +511,7 @@ export class ProcessInboundMessagesUseCase {
   private async candidatesOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
+    activityCandidates: InboundActivityCandidate[],
   ): Promise<{
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
@@ -723,13 +783,41 @@ export class ProcessInboundMessagesUseCase {
             ).then((tasks) => eligibleCandidatesOf(trackerKey, tasks)),
           );
     const match = findSingleThreadMatchedTask(message, filteredThreadMatched);
+    const mergeActivity = (candidates: CandidateTask[]): CandidateTask[] => {
+      const activityByUrl = new Map(
+        activityCandidates.map((candidate) => [candidate.issueUrl, candidate]),
+      );
+      const merged = candidates.map((task) => {
+        const activity = activityByUrl.get(task.issueUrl);
+        return activity === undefined ? task : { ...task, activity };
+      });
+      const existingIssueUrls = new Set(
+        candidates.map((task) => task.issueUrl),
+      );
+      const newCandidates = activityCandidates
+        .filter((candidate) => !existingIssueUrls.has(candidate.issueUrl))
+        .map((candidate) => ({
+          issueUrl: candidate.issueUrl,
+          title: candidate.title,
+          activity: candidate,
+        }));
+      return [
+        ...merged.filter(
+          (task) => task.activity?.connectedToSenderDomain === true,
+        ),
+        ...merged.filter(
+          (task) => task.activity?.connectedToSenderDomain !== true,
+        ),
+        ...newCandidates,
+      ];
+    };
     if (
       match.kind === 'singleThreadMatch' &&
       identifierMatch === null &&
       (!isCallNotice || extraTermMatchedTasks.length === 0)
     )
       return {
-        item: { message, candidates: [match.task] },
+        item: { message, candidates: mergeActivity([match.task]) },
         singleThreadMatchUrl: match.task.issueUrl,
         singleThreadMatchIsActual: true,
         phoneMatchUrls: [],
@@ -808,7 +896,7 @@ export class ProcessInboundMessagesUseCase {
     return {
       item: {
         message,
-        candidates,
+        candidates: mergeActivity(candidates),
       },
       singleThreadMatchUrl:
         identifierMatch !== null &&

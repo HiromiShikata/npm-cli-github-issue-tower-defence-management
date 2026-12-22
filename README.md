@@ -25,6 +25,8 @@ The `inboundMessageIngest` configuration uses placeholder paths and values:
 ```yaml
 inboundMessageIngest:
   stateFilePath: /path/to/processed.json
+  activityCommand: /path/to/activity-command # optional command emitting activity JSON lines
+  activityOwnDomains: [example.com] # optional registrable domains excluded from sender matches
   stateDirectoryPath: /path/to/inbound-state
   triage:
     model: claude-haiku-5-5
@@ -1072,6 +1074,8 @@ Config file schema (YAML, placeholder values only):
 
 ```yaml
 inboundMessageIngest:
+  activityCommand: /path/to/activity-command # optional; called with --since and --until ISO timestamps and emits JSON lines with at, issueUrl, and host; the window is 30 minutes before through 1 minute after each message
+  activityOwnDomains: [example.com] # optional registrable domains excluded from sender matches
   stateFilePath: /var/lib/example/inbound-state.json # processed message keys
   triage:
     model: claude-haiku-5-5 # run with `claude -p --tools "" --no-session-persistence`

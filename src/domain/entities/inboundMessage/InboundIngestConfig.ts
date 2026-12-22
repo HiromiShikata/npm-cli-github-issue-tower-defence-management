@@ -17,4 +17,6 @@ export type InboundIngestConfig = {
   stateFilePath: string;
   triageModel: string;
   projects: InboundIngestProjectConfig[];
+  activityCommand?: string;
+  activityOwnDomains?: readonly string[];
 };

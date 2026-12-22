@@ -86,6 +86,8 @@ import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCach
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
+import { CommandInboundActivityRepository } from '../../repositories/CommandInboundActivityRepository';
+import { GhCliInboundIssueRepository } from '../../repositories/GhCliInboundIssueRepository';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
@@ -614,6 +616,16 @@ export const runIngestSlackInboundMessages = async (
     ...(config.ownerReplyTaskBodyNote === null
       ? {}
       : { ownerReplyTask: { bodyNote: config.ownerReplyTaskBodyNote } }),
+    ...(config.ingest.activityCommand === undefined
+      ? {}
+      : {
+          activityRepository: new CommandInboundActivityRepository(
+            deps.commandRunner,
+            config.ingest.activityCommand,
+          ),
+          issueRepository: new GhCliInboundIssueRepository(deps.commandRunner),
+          activityOwnDomains: config.ingest.activityOwnDomains ?? [],
+        }),
   }).execute({
     project: ingest,
     triageModel: config.ingest.triageModel,

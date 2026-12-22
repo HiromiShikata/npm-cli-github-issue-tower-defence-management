@@ -50,6 +50,9 @@ export const buildInboundTriagePrompt = (input: {
   items: readonly InboundTriageBatchItem[];
   strict?: boolean;
 }): string => {
+  const hasActivity = input.items.some((item) =>
+    item.candidates.some((task) => task.activity !== undefined),
+  );
   const itemLines = input.items.map((item) => {
     const candidateLines =
       item.candidates.length === 0
@@ -57,7 +60,7 @@ export const buildInboundTriagePrompt = (input: {
         : item.candidates
             .map(
               (task) =>
-                `  - ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}${task.summary === undefined || task.summary === '' ? '' : ` | ${task.summary}`}`,
+                `  - ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}${task.summary === undefined || task.summary === '' ? '' : ` | ${task.summary}`}${task.activity === undefined ? '' : ` | activity: ${task.activity.hostnames.join(', ')}${task.activity.hostnameTotal > task.activity.hostnames.length ? ` (+${task.activity.hostnameTotal - task.activity.hostnames.length} more)` : ''}${task.activity.connectedToSenderDomain ? "; connected to the sender's domain" : ''}`}`,
             )
             .join('\n');
     return [
@@ -72,12 +75,18 @@ export const buildInboundTriagePrompt = (input: {
       candidateLines,
     ].join('\n');
   });
+  const candidateLimitSentence = `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`;
   const promptLines = [
     'You classify inbound messages. Follow the criteria below.',
     'Output only a JSON object, with no prose and no code fence, shaped as:',
     '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>"}]}',
     'Give exactly one judgement per messageId listed.',
-    `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
+    candidateLimitSentence,
+    ...(hasActivity
+      ? [
+          "A candidate with activity is a task an agent worked on in the 30 minutes before the message arrived, with the hostnames it connected to. Connected to the sender's domain marks a candidate whose hostnames include the sender's domain; such candidates are listed first. Active-task candidates are listed in addition to the other candidates.",
+        ]
+      : []),
     'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',
     '',
     '## Criteria',
