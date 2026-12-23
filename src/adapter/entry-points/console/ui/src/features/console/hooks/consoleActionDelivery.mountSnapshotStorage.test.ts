@@ -7,7 +7,13 @@ type DiagnosticEvent = Record<string, unknown>;
 
 const diagnostics = (): DiagnosticEvent[] => {
   const raw = localStorage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY);
-  return raw === null ? [] : (JSON.parse(raw) as DiagnosticEvent[]);
+  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+  return Array.isArray(parsed)
+    ? parsed.filter(
+        (entry): entry is DiagnosticEvent =>
+          entry !== null && typeof entry === 'object' && !Array.isArray(entry),
+      )
+    : [];
 };
 
 describe('mount snapshot storage diagnostics', () => {

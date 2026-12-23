@@ -11,9 +11,14 @@ const request = (body: unknown) =>
   });
 
 const response = () => {
-  const result = {
+  const result: {
+    statusCode: number;
+    body: unknown;
+    writeHead(statusCode: number): void;
+    end(text: string): void;
+  } = {
     statusCode: 0,
-    body: undefined as unknown,
+    body: undefined,
     writeHead(statusCode: number) {
       result.statusCode = statusCode;
     },

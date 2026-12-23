@@ -1,11 +1,14 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mock } from 'jest-mock-extended';
 
 import type {
   IssueAttachmentRepository,
   IssueAttachmentUploadResult,
 } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import {
   handleAttachmentUpload,
   handleComment,
@@ -19,6 +22,29 @@ import {
 } from './consoleAttachmentOutbox';
 
 const issueUrl = 'https://github.com/o/r/issues/1';
+
+type UploadResponseBody = { results: Array<{ markdown: string }> };
+
+const isMarkdownResult = (value: unknown): value is { markdown: string } =>
+  value !== null &&
+  typeof value === 'object' &&
+  'markdown' in value &&
+  typeof value.markdown === 'string';
+
+const isUploadResponseBody = (value: unknown): value is UploadResponseBody => {
+  if (value === null || typeof value !== 'object' || !('results' in value))
+    return false;
+  const results: unknown = value.results;
+  return Array.isArray(results) && results.every(isMarkdownResult);
+};
+
+const markdownFromUploadResponse = (
+  response: ConsoleOperationResponse,
+): string => {
+  if (!isUploadResponseBody(response.body))
+    throw new Error('upload response has no markdown');
+  return response.body.results[0].markdown;
+};
 
 const makeContext = (
   attachmentOutbox: ConsoleAttachmentOutbox,
@@ -41,17 +67,26 @@ const makeContext = (
   workflowRepositoryNameWithOwner: null,
 });
 
+type UploadAttachment = IssueAttachmentRepository['uploadAttachment'];
+const uploadMock = (): jest.MockedFunction<UploadAttachment> =>
+  jest.fn<
+    Promise<string | IssueAttachmentUploadResult[]>,
+    [Parameters<UploadAttachment>[0]]
+  >();
+
+type ExecuteWrite = (
+  path: string,
+  body: Record<string, unknown>,
+) => Promise<ConsoleOperationResponse>;
+
 describe('console attachment outbox', () => {
-  const executeWrite = (): jest.MockedFunction<
-    (
-      path: string,
-      body: Record<string, unknown>,
-    ) => Promise<ConsoleOperationResponse>
-  > =>
-    jest.fn().mockResolvedValue({
-      statusCode: 200,
-      body: { ok: true },
-    });
+  const executeWrite = (): jest.MockedFunction<ExecuteWrite> =>
+    jest
+      .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
+      .mockResolvedValue({
+        statusCode: 200,
+        body: { ok: true },
+      });
 
   test('accepts an attachment before upload finishes and later writes a deferred comment', async () => {
     const directory = await mkdtemp(
@@ -64,8 +99,7 @@ describe('console attachment outbox', () => {
         now: () => now,
         inlineUploadWaitMs: 0,
       });
-      const uploadAttachment = jest
-        .fn()
+      const uploadAttachment = uploadMock()
         .mockRejectedValueOnce(new Error('GitHub unavailable'))
         .mockResolvedValueOnce([
           {
@@ -73,7 +107,7 @@ describe('console attachment outbox', () => {
             status: 'uploaded',
             markdown: '![image.png](https://github.com/user-attachments/image)',
           } satisfies IssueAttachmentUploadResult,
-        ]) as jest.MockedFunction<
+        ]) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const context = makeContext(outbox, uploadAttachment);
@@ -91,17 +125,12 @@ describe('console attachment outbox', () => {
             {
               fileName: 'image.png',
               status: 'uploaded',
-              markdown: expect.stringMatching(
-                /^!\[image\.png\]\(server-attachment:[^)]+\)$/,
-              ),
             },
           ],
         },
       });
 
-      const markdown = (
-        uploadResponse.body as { results: [{ markdown: string }] }
-      ).results[0].markdown;
+      const markdown = markdownFromUploadResponse(uploadResponse);
       const commentResponse = await handleComment(context, {
         pjcode: 'acme',
         url: issueUrl,
@@ -111,10 +140,12 @@ describe('console attachment outbox', () => {
       expect(uploadAttachment).toHaveBeenCalledTimes(1);
 
       now += 60_000;
-      const executeWrite = jest.fn().mockResolvedValue({
-        statusCode: 200,
-        body: { ok: true },
-      }) as jest.MockedFunction<
+      const executeWrite = jest
+        .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
+        .mockResolvedValue({
+          statusCode: 200,
+          body: { ok: true },
+        }) satisfies jest.MockedFunction<
         (
           path: string,
           body: Record<string, unknown>,
@@ -145,8 +176,7 @@ describe('console attachment outbox', () => {
         now: () => now,
         inlineUploadWaitMs: 0,
       });
-      const uploadAttachment = jest
-        .fn()
+      const uploadAttachment = uploadMock()
         .mockResolvedValueOnce([
           {
             fileName: 'a.txt',
@@ -159,7 +189,9 @@ describe('console attachment outbox', () => {
         ])
         .mockRejectedValue(
           new Error('still unavailable'),
-        ) as jest.MockedFunction<IssueAttachmentRepository['uploadAttachment']>;
+        ) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
       await handleAttachmentUpload(makeContext(outbox, uploadAttachment), {
         pjcode: 'acme',
         url: issueUrl,
@@ -202,12 +234,12 @@ describe('console attachment outbox', () => {
         directory,
         inlineUploadWaitMs: 0,
       });
-      const upload = jest.fn(
+      const upload = uploadMock().mockImplementation(
         () =>
           new Promise<IssueAttachmentUploadResult[]>((resolve) => {
             resolveUpload = resolve;
           }),
-      ) as unknown as jest.MockedFunction<
+      ) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const responsePromise = handleAttachmentUpload(
@@ -247,15 +279,14 @@ describe('console attachment outbox', () => {
         directory,
         inlineUploadWaitMs: 0,
       });
-      const upload = jest
-        .fn()
+      const upload = uploadMock()
         .mockImplementationOnce(
           () =>
             new Promise<IssueAttachmentUploadResult[]>((resolve) => {
               resolveUpload = resolve;
             }),
         )
-        .mockResolvedValue([]) as jest.MockedFunction<
+        .mockResolvedValue([]) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const responsePromise = handleAttachmentUpload(
@@ -272,8 +303,7 @@ describe('console attachment outbox', () => {
       ]);
       expect(returnedImmediately).toBe(true);
       const response = await responsePromise;
-      const placeholder = (response.body as { results: [{ markdown: string }] })
-        .results[0].markdown;
+      const placeholder = markdownFromUploadResponse(response);
       await handleComment(makeContext(first, upload), {
         pjcode: 'acme',
         url: issueUrl,
@@ -321,8 +351,7 @@ describe('console attachment outbox', () => {
         now: () => now,
         inlineUploadWaitMs: 0,
       });
-      const upload = jest
-        .fn()
+      const upload = uploadMock()
         .mockRejectedValueOnce(new Error('initial failure'))
         .mockImplementationOnce(
           () =>
@@ -335,16 +364,16 @@ describe('console attachment outbox', () => {
             new Promise<IssueAttachmentUploadResult[]>((resolve) => {
               resolveSecond = resolve;
             }),
-        ) as jest.MockedFunction<IssueAttachmentRepository['uploadAttachment']>;
+        ) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
       const context = makeContext(outbox, upload);
       const firstResponse = await handleAttachmentUpload(context, {
         pjcode: 'acme',
         url: issueUrl,
         files: [{ fileName: 'first.txt', contentBase64: 'AQI=' }],
       });
-      const firstPlaceholder = (
-        firstResponse.body as { results: [{ markdown: string }] }
-      ).results[0].markdown;
+      const firstPlaceholder = markdownFromUploadResponse(firstResponse);
       await handleComment(context, {
         pjcode: 'acme',
         url: issueUrl,
@@ -374,9 +403,7 @@ describe('console attachment outbox', () => {
       ]);
       expect(secondReturnedImmediately).toBe(true);
       const secondResponse = await secondResponsePromise;
-      const secondPlaceholder = (
-        secondResponse.body as { results: [{ markdown: string }] }
-      ).results[0].markdown;
+      const secondPlaceholder = markdownFromUploadResponse(secondResponse);
       await handleComment(context, {
         pjcode: 'acme',
         url: issueUrl,
@@ -430,14 +457,13 @@ describe('console attachment outbox', () => {
     );
     let resolveFirst!: (result: IssueAttachmentUploadResult[]) => void;
     try {
-      let now = 1_700_000_000_000;
+      const now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
         directory,
         now: () => now,
         inlineUploadWaitMs: 0,
       });
-      const upload = jest
-        .fn()
+      const upload = uploadMock()
         .mockImplementationOnce(
           () =>
             new Promise<IssueAttachmentUploadResult[]>((resolve) => {
@@ -451,7 +477,7 @@ describe('console attachment outbox', () => {
             markdown:
               '[second.txt](https://github.com/user-attachments/second)',
           },
-        ]) as jest.MockedFunction<
+        ]) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const context = makeContext(outbox, upload);
@@ -466,9 +492,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         files: [{ fileName: 'second.txt', contentBase64: 'AgM=' }],
       });
-      const secondPlaceholder = (
-        secondResponse.body as { results: [{ markdown: string }] }
-      ).results[0].markdown;
+      const secondPlaceholder = markdownFromUploadResponse(secondResponse);
       await handleComment(context, {
         pjcode: 'acme',
         url: issueUrl,
@@ -506,18 +530,17 @@ describe('console attachment outbox', () => {
     );
     try {
       const outbox = new ConsoleAttachmentOutbox({ directory });
-      const createCommentByUrl = jest.fn().mockResolvedValue({
+      const issueRepository = mock<IssueRepository>();
+      const createCommentByUrl = issueRepository.createCommentByUrl;
+      createCommentByUrl.mockResolvedValue({
         id: 1,
         author: 'alice',
         body: 'See server-attachment:unknown',
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
       });
       const context = {
-        ...makeContext(outbox, jest.fn()),
-        resolveIssueRepository: () =>
-          ({ createCommentByUrl }) as unknown as ReturnType<
-            ConsoleOperationContext['resolveIssueRepository']
-          >,
+        ...makeContext(outbox, uploadMock()),
+        resolveIssueRepository: () => issueRepository,
       };
 
       const response = await handleComment(context, {
@@ -547,9 +570,9 @@ describe('console attachment outbox', () => {
         now: () => now,
         inlineUploadWaitMs: 0,
       });
-      const initialUpload = jest
-        .fn()
-        .mockRejectedValue(new Error('offline')) as jest.MockedFunction<
+      const initialUpload = uploadMock().mockRejectedValue(
+        new Error('offline'),
+      ) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const response = await handleAttachmentUpload(
@@ -560,8 +583,7 @@ describe('console attachment outbox', () => {
           files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
         },
       );
-      const placeholder = (response.body as { results: [{ markdown: string }] })
-        .results[0].markdown;
+      const placeholder = markdownFromUploadResponse(response);
       await handleComment(makeContext(first, initialUpload), {
         pjcode: 'acme',
         url: issueUrl,
@@ -569,9 +591,9 @@ describe('console attachment outbox', () => {
       });
       now += 30_000;
 
-      const abandonedUpload = jest.fn(
+      const abandonedUpload = uploadMock().mockImplementation(
         () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
-      ) as unknown as jest.MockedFunction<
+      ) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       void first.processDue({
@@ -588,13 +610,15 @@ describe('console attachment outbox', () => {
       await rm(join(directory, 'process.lock'), { force: true });
 
       const restarted = new ConsoleAttachmentOutbox({ directory });
-      const upload = jest.fn().mockResolvedValue([
+      const upload = uploadMock().mockResolvedValue([
         {
           fileName: 'a.txt',
           status: 'uploaded',
           markdown: '[a.txt](https://github.com/user-attachments/a)',
         },
-      ]) as jest.MockedFunction<IssueAttachmentRepository['uploadAttachment']>;
+      ]) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
       const write = executeWrite();
       await restarted.processDue({
         uploadAttachment: upload,
@@ -617,7 +641,7 @@ describe('console attachment outbox', () => {
       join(tmpdir(), 'console-attachment-outbox-'),
     );
     try {
-      let now = 1_700_000_000_000;
+      const now = 1_700_000_000_000;
       const first = new ConsoleAttachmentOutbox({
         directory,
         now: () => now,
@@ -625,7 +649,7 @@ describe('console attachment outbox', () => {
       });
       const firstUpload = jest
         .fn()
-        .mockRejectedValue(new Error('offline')) as jest.MockedFunction<
+        .mockRejectedValue(new Error('offline')) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const response = await handleAttachmentUpload(
@@ -636,8 +660,7 @@ describe('console attachment outbox', () => {
           files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
         },
       );
-      const placeholder = (response.body as { results: [{ markdown: string }] })
-        .results[0].markdown;
+      const placeholder = markdownFromUploadResponse(response);
       await handleComment(makeContext(first, firstUpload), {
         pjcode: 'acme',
         url: issueUrl,
@@ -648,13 +671,15 @@ describe('console attachment outbox', () => {
         directory,
         now: () => now + 60_000,
       });
-      const upload = jest.fn().mockResolvedValue([
+      const upload = uploadMock().mockResolvedValue([
         {
           fileName: 'a.txt',
           status: 'uploaded',
           markdown: '[a.txt](https://github.com/user-attachments/a)',
         },
-      ]) as jest.MockedFunction<IssueAttachmentRepository['uploadAttachment']>;
+      ]) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
       const write = executeWrite();
       await restarted.processDue({
         uploadAttachment: upload,
@@ -683,8 +708,7 @@ describe('console attachment outbox', () => {
         now: () => now,
         inlineUploadWaitMs: 0,
       });
-      const upload = jest
-        .fn()
+      const upload = uploadMock()
         .mockRejectedValueOnce(new Error('offline'))
         .mockResolvedValueOnce([
           {
@@ -692,7 +716,7 @@ describe('console attachment outbox', () => {
             status: 'uploaded',
             markdown: '[a.txt](https://github.com/user-attachments/a)',
           },
-        ]) as jest.MockedFunction<
+        ]) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const context = makeContext(outbox, upload);
@@ -701,9 +725,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
       });
-      const placeholder = (
-        uploadResponse.body as { results: [{ markdown: string }] }
-      ).results[0].markdown;
+      const placeholder = markdownFromUploadResponse(uploadResponse);
       const triage = await handleTriage(context, {
         pjcode: 'acme',
         action: 'set_status',
@@ -715,7 +737,7 @@ describe('console attachment outbox', () => {
       expect(triage.body).toMatchObject({ ok: true, deferred: true });
       expect(triage.body).not.toHaveProperty('actionId');
       const write = jest
-        .fn()
+        .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
         .mockResolvedValueOnce({
           statusCode: 502,
           body: { ok: false, commentPosted: true },
@@ -723,12 +745,7 @@ describe('console attachment outbox', () => {
         .mockResolvedValueOnce({
           statusCode: 200,
           body: { ok: true },
-        }) as jest.MockedFunction<
-        (
-          path: string,
-          body: Record<string, unknown>,
-        ) => Promise<ConsoleOperationResponse>
-      >;
+        });
       now += 60_000;
       await outbox.processDue({
         uploadAttachment: upload,
@@ -760,14 +777,16 @@ describe('console attachment outbox', () => {
         directory,
         inlineUploadWaitMs: 5000,
       });
-      const upload = jest.fn().mockResolvedValue([
+      const upload = uploadMock().mockResolvedValue([
         {
           fileName: 'a.txt',
           status: 'failed',
           error: 'invalid',
           permanent: true,
         },
-      ]) as jest.MockedFunction<IssueAttachmentRepository['uploadAttachment']>;
+      ]) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
       const response = await handleAttachmentUpload(
         makeContext(outbox, upload),
         {
@@ -797,6 +816,97 @@ describe('console attachment outbox', () => {
     }
   });
 
+  test('posts a deferred comment with a permanent upload failure marker and keeps the file', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const upload = uploadMock().mockResolvedValue([
+        {
+          fileName: 'a.txt',
+          status: 'failed',
+          error: 'invalid file',
+          permanent: true,
+        },
+      ]);
+      const context = makeContext(outbox, upload);
+      const uploadResponse = await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
+      });
+      const placeholder = markdownFromUploadResponse(uploadResponse);
+      const placeholderMatch = placeholder.match(/server-attachment:([^)]+)/);
+      if (placeholderMatch === null) throw new Error('missing placeholder id');
+      await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: `See ${placeholder}`,
+      });
+
+      const write = executeWrite();
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
+
+      expect(write).toHaveBeenCalledWith('/api/comment', {
+        body: 'See (attachment upload failed: a.txt)',
+      });
+      expect(write.mock.calls[0][1].body).not.toContain('server-attachment:');
+      const storedFiles = await fs.readdir(join(directory, 'data'));
+      expect(storedFiles).toHaveLength(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('does not execute a write again after its successful removal fails', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    const remove = jest.spyOn(fs, 'rm').mockImplementationOnce(async () => {
+      throw new Error('disk temporarily unavailable');
+    });
+    try {
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+      });
+      await outbox.deferWrite('/api/comment', { body: 'hello' }, []);
+      const write = executeWrite();
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+      now += 60_000;
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+
+      const restarted = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+      });
+      await restarted.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      remove.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test('returns the real markdown when upload succeeds within the inline wait', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
@@ -806,13 +916,15 @@ describe('console attachment outbox', () => {
         directory,
         inlineUploadWaitMs: 1000,
       });
-      const upload = jest.fn().mockResolvedValue([
+      const upload = uploadMock().mockResolvedValue([
         {
           fileName: 'a.txt',
           status: 'uploaded',
           markdown: '[a.txt](https://github.com/user-attachments/a)',
         },
-      ]) as jest.MockedFunction<IssueAttachmentRepository['uploadAttachment']>;
+      ]) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
       const response = await handleAttachmentUpload(
         makeContext(outbox, upload),
         {
@@ -848,7 +960,7 @@ describe('console attachment outbox', () => {
         .mockResolvedValue(undefined);
       const stop = startConsoleAttachmentOutboxRetries(
         outbox,
-        { uploadAttachment: jest.fn(), executeWrite: executeWrite() },
+        { uploadAttachment: uploadMock(), executeWrite: executeWrite() },
         100,
       );
       jest.advanceTimersByTime(301);

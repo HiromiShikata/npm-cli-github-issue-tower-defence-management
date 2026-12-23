@@ -4,6 +4,9 @@ import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import {
   awaitPersistedConsoleAction,
   flushPersistedConsoleActions,
+  hydrateConsoleActionQueue,
+  removePersistedConsoleAction,
+  savePersistedConsoleActions,
   persistConsoleAction,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
@@ -26,15 +29,31 @@ const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
 });
 
 const response = (status: number, body: string): Response =>
-  ({
-    ok: status >= 200 && status < 300,
-    status,
-    text: async () => body,
-  }) as Response;
+  new Response(body, { status });
 
 describe('queued console submit delivery', () => {
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  test('does not delete a hydrated submit when a stale save list omits it', async () => {
+    const action = makeAction('hydrated-submit');
+    await durableSubmitQueueStore.removeAction(action.id);
+    await durableSubmitQueueStore.putAction(action);
+
+    await hydrateConsoleActionQueue();
+    savePersistedConsoleActions([]);
+    await awaitPersistedConsoleAction(action.id);
+
+    expect(
+      (await durableSubmitQueueStore.listActions()).map(
+        (queuedAction) => queuedAction.id,
+      ),
+    ).toContain(action.id);
+
+    removePersistedConsoleAction(action.id, 'delivered');
+    await awaitPersistedConsoleAction(action.id);
+    expect(await durableSubmitQueueStore.listActions()).toHaveLength(0);
   });
 
   test.each([
@@ -48,9 +67,12 @@ describe('queued console submit delivery', () => {
       await durableSubmitQueueStore.removeAction(action.id);
       persistConsoleAction(action, 'queued_action');
       await awaitPersistedConsoleAction(action.id);
-      global.fetch = jest
-        .fn()
-        .mockResolvedValue(serverResponse) as unknown as typeof fetch;
+      const fetchMock = jest.fn<
+        ReturnType<typeof fetch>,
+        Parameters<typeof fetch>
+      >();
+      fetchMock.mockResolvedValue(serverResponse);
+      global.fetch = fetchMock;
 
       await flushPersistedConsoleActions();
 
