@@ -1,5 +1,6 @@
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import type { ConsoleTabName } from '../logic/types';
+import { CONSOLE_SERVER_REACHABLE_EVENT } from './consoleApi';
 import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
@@ -19,6 +20,16 @@ const htmlImageSourcePattern =
   /(?:^|\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 const PROTECTED_IMAGES_REPORT_DEBOUNCE_MS = 1500;
 const PROTECTED_IMAGES_REPORT_MAX_WAIT_MS = 3000;
+const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
+const IMAGE_NETWORK_RETRY_MAX_MS = 8000;
+
+class ConsoleImageNetworkError extends Error {
+  constructor(cause: unknown) {
+    super('Console image request failed because the server is unreachable');
+    this.name = 'ConsoleImageNetworkError';
+    this.cause = cause;
+  }
+}
 
 const sameSet = (left: Set<string>, right: Set<string>): boolean => {
   if (left.size !== right.size) return false;
@@ -677,6 +688,9 @@ export const createImagePrefetcher = (options: {
   let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
   let protectedImagesReportTimer: ReturnType<typeof setTimeout> | undefined;
   let protectedImagesReportMaxTimer: ReturnType<typeof setTimeout> | undefined;
+  let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let networkRetryFailures = 0;
+  let networkPaused = false;
   const backgroundBoardItemUrls = new Map<string, string[]>();
   const isBackgroundItemUrl = (itemUrl: string): boolean =>
     Array.from(backgroundBoardItemUrls.values()).some((itemUrls) =>
@@ -709,11 +723,28 @@ export const createImagePrefetcher = (options: {
   const maxAttempts = options.maxAttempts ?? 1;
   let serviceWorkerControlReady =
     options.awaitServiceWorkerControl === undefined;
+  let retryFailedItems = (): void => undefined;
+  const scheduleNetworkRetry = (): void => {
+    if (networkRetryTimer !== undefined) return;
+    const delay = Math.min(
+      IMAGE_NETWORK_RETRY_MAX_MS,
+      IMAGE_NETWORK_RETRY_BASE_MS * 2 ** networkRetryFailures,
+    );
+    networkRetryFailures += 1;
+    networkRetryTimer = setTimeout(() => {
+      networkRetryTimer = undefined;
+      networkPaused = false;
+      pump();
+    }, delay);
+  };
   const pump = (): void => {
+    if (networkPaused) return;
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
       const release =
-        gate === undefined ? () => undefined : gate.tryStartBackground();
+        gate === undefined
+          ? () => undefined
+          : gate.tryStartBackground('speculative', 'image');
       if (release === null) return;
       const item = queue.shift();
       if (item === undefined) {
@@ -773,14 +804,26 @@ export const createImagePrefetcher = (options: {
         () => {
           if (timeoutId !== undefined) clearTimeout(timeoutId);
           if (runningItem.abortedByForeground || !finish()) return;
+          const key = keyOf(item.src, item.itemUrl);
+          failed.delete(key);
+          networkRetryFailures = 0;
+          retryFailedItems();
           pump();
         },
         (error: unknown) => {
           if (timeoutId !== undefined) clearTimeout(timeoutId);
           if (runningItem.abortedByForeground || !finish()) return;
           const key = keyOf(item.src, item.itemUrl);
-          seen.delete(keyOf(item.src, item.itemUrl));
-          failed.set(key, item);
+          if (error instanceof ConsoleImageNetworkError) {
+            item.attempts -= 1;
+            queue.unshift(item);
+            queuedBySrc.set(key, item);
+            networkPaused = true;
+            scheduleNetworkRetry();
+          } else {
+            seen.delete(key);
+            failed.set(key, item);
+          }
           console.warn(`Failed to prefetch console image ${item.src}:`, error);
           pump();
         },
@@ -826,6 +869,24 @@ export const createImagePrefetcher = (options: {
     const ranked = queue.map((item) => ({ item, rank: queueRankOf(item) }));
     ranked.sort((left, right) => left.rank - right.rank);
     queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
+  };
+  retryFailedItems = (): void => {
+    networkPaused = false;
+    if (networkRetryTimer !== undefined) {
+      clearTimeout(networkRetryTimer);
+      networkRetryTimer = undefined;
+    }
+    networkRetryFailures = 0;
+    for (const [key, item] of failed) {
+      if (queuedBySrc.has(key)) continue;
+      failed.delete(key);
+      item.attempts = 0;
+      seen.add(key);
+      queue.push(item);
+      queuedBySrc.set(key, item);
+    }
+    reorderQueue();
+    pump();
   };
   const proxyUrlsOf = (itemUrls: Iterable<string>): Set<string> => {
     const proxyUrls = new Set<string>();
@@ -1030,26 +1091,7 @@ export const createImagePrefetcher = (options: {
       pump();
     },
     prioritize,
-    retryFailed: () => {
-      for (const [key, item] of failed) {
-        if (
-          queuedBySrc.has(key) ||
-          Array.from(running).some(
-            ({ item: runningItem }) =>
-              keyOf(runningItem.src, runningItem.itemUrl) === key,
-          )
-        ) {
-          continue;
-        }
-        failed.delete(key);
-        item.attempts = 0;
-        seen.add(key);
-        queue.push(item);
-        queuedBySrc.set(key, item);
-      }
-      reorderQueue();
-      pump();
-    },
+    retryFailed: retryFailedItems,
     protectItems: (itemUrls, nextBoardGroups) => {
       boardGroups = nextBoardGroups;
       const nextProtectedItemUrls = new Set(itemUrls);
@@ -1160,7 +1202,7 @@ export const awaitServiceWorkerControl = (): Promise<void> => {
 };
 
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
-  concurrency: 3,
+  concurrency: 16,
   maxAttempts: 3,
   timeoutMs: 30000,
   gate: sharedConsoleRequestPriorityGate,
@@ -1174,10 +1216,15 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   protectImages: sendConsoleImageProtectionToServiceWorker,
   protectAddedImages: sendConsoleImageProtectionAdditionToServiceWorker,
   fetchImage: async (proxyUrl, signal) => {
-    const response = await fetch(proxyUrl, {
-      credentials: 'same-origin',
-      signal,
-    });
+    let response: Response;
+    try {
+      response = await fetch(proxyUrl, {
+        credentials: 'same-origin',
+        signal,
+      });
+    } catch (cause: unknown) {
+      throw new ConsoleImageNetworkError(cause);
+    }
     if (!response.ok)
       throw new Error(`image prefetch responded ${response.status}`);
     await response.blob();
@@ -1185,9 +1232,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
 });
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void Promise.resolve().then(() => {
-      sharedConsoleImagePrefetcher.retryFailed();
-    });
-  });
+  const retry = (): void => sharedConsoleImagePrefetcher.retryFailed();
+  window.addEventListener('online', retry);
+  window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, retry);
 }
