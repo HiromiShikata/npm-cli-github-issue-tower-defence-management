@@ -4227,7 +4227,7 @@ body {
   cursor: pointer;
 }
 
-.console-tab-offline-submit-slot {
+.console-tab-held-slot {
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 4px);
   right: 4px;
@@ -4237,7 +4237,7 @@ body {
   align-items: center;
 }
 
-.console-tab-offline-submit-slot .console-offline-bar {
+.console-tab-held-slot .console-offline-bar {
   margin: 0;
   padding: 0;
   border: 0;
@@ -4246,7 +4246,7 @@ body {
   line-height: 1.2;
 }
 
-.console-tab-offline-submit-slot .console-offline-bar-summary {
+.console-tab-held-slot .console-offline-bar-summary {
   display: block;
   width: auto;
   min-height: 37px;
@@ -4260,7 +4260,7 @@ body {
   box-sizing: border-box;
 }
 
-.console-tab-offline-submit-slot .console-offline-bar[data-state='failed'] {
+.console-tab-held-slot .console-offline-bar[data-state='failed'] {
   box-sizing: border-box;
   min-height: 37px;
   padding: 2px 8px;
@@ -4269,11 +4269,11 @@ body {
   background: #2d1212;
 }
 
-.console-tab-offline-submit-slot .console-offline-bar-failed-header {
+.console-tab-held-slot .console-offline-bar-failed-header {
   min-height: 31px;
 }
 
-.console-tab-offline-submit-slot
+.console-tab-held-slot
   .console-offline-bar-failed-header
   .console-offline-bar-summary {
   min-height: 31px;
@@ -4283,34 +4283,34 @@ body {
   background: none;
 }
 
-.console-tab-offline-submit-slot
+.console-tab-held-slot
   .console-offline-bar[data-state='failed']
   .console-offline-bar-summary-failed {
   color: #f85149;
 }
 
-.console-tab-offline-submit-slot
+.console-tab-held-slot
   .console-offline-bar-failed-header
   .console-offline-bar-row-action {
   min-height: 31px;
   white-space: nowrap;
 }
 
-.console-tab-offline-submit-slot div.console-offline-bar-summary {
+.console-tab-held-slot div.console-offline-bar-summary {
   padding: 0 8px;
   line-height: 35px;
 }
 
-.console-tab-offline-submit-slot .console-offline-bar-row {
+.console-tab-held-slot .console-offline-bar-row {
   flex-wrap: wrap;
 }
 
-.console-tab-offline-submit-slot .console-offline-bar-row-label {
+.console-tab-held-slot .console-offline-bar-row-label {
   flex: 1 1 100%;
   overflow-wrap: anywhere;
 }
 
-.console-tab-offline-submit-slot .console-offline-bar-row-reason {
+.console-tab-held-slot .console-offline-bar-row-reason {
   flex: 1 1 0;
   overflow-wrap: anywhere;
 }
@@ -4321,7 +4321,7 @@ body {
   }
 }
 
-.console-tab-offline-submit-slot .console-offline-bar-list {
+.console-tab-held-slot .console-offline-bar-list {
   position: absolute;
   top: 100%;
   right: 0;

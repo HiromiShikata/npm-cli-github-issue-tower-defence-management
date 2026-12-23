@@ -3255,7 +3255,7 @@ export const ConsolePage = () => {
         tabHref={navigation.tabHref}
         onSelectTab={selectTab}
         onSelectProject={selectProject}
-        offlineSubmitIndicator={
+        heldIndicator={
           offlineSubmitBarState === 'hidden' ? undefined : offlineSubmitBar
         }
         settingsButton={
