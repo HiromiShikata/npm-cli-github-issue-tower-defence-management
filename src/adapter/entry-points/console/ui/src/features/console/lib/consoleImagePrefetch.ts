@@ -23,6 +23,7 @@ const PROTECTED_IMAGES_REPORT_MAX_WAIT_MS = 3000;
 const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
 const IMAGE_NETWORK_RETRY_MAX_MS = 8000;
 const IMAGE_NETWORK_FAILURE_LIMIT = 10;
+const RECONNECT_RETRY_LIMIT = 3;
 
 class ConsoleImageNetworkError extends Error {
   constructor(cause: unknown) {
@@ -682,7 +683,7 @@ export const createImagePrefetcher = (options: {
   const storedCopyKeys = new Set<string>();
   const failed = new Map<string, (typeof queue)[number]>();
   const networkFailedKeys = new Set<string>();
-  const networkFailedRetryAttempted = new Set<string>();
+  const reachableRetryCounts = new Map<string, number>();
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   const keyOf = (src: string, itemUrl: string): string =>
     options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
@@ -797,7 +798,7 @@ export const createImagePrefetcher = (options: {
                 seen.delete(key);
                 failed.set(key, item);
                 networkFailedKeys.add(key);
-                if (!networkFailedRetryAttempted.has(key)) {
+                if ((reachableRetryCounts.get(key) ?? 0) === 0) {
                   networkFailedRetryPending = true;
                 }
               }
@@ -824,7 +825,7 @@ export const createImagePrefetcher = (options: {
           const key = keyOf(item.src, item.itemUrl);
           failed.delete(key);
           networkFailedKeys.delete(key);
-          networkFailedRetryAttempted.delete(key);
+          reachableRetryCounts.delete(key);
           item.networkFailures = 0;
           networkRetryFailures = 0;
           pump();
@@ -844,7 +845,9 @@ export const createImagePrefetcher = (options: {
               seen.delete(key);
               failed.set(key, item);
               networkFailedKeys.add(key);
-              if (!networkFailedRetryAttempted.has(key)) {
+              if (
+                (reachableRetryCounts.get(key) ?? 0) < RECONNECT_RETRY_LIMIT
+              ) {
                 networkFailedRetryPending = true;
               }
             }
@@ -852,7 +855,7 @@ export const createImagePrefetcher = (options: {
             seen.delete(key);
             failed.set(key, item);
             networkFailedKeys.delete(key);
-            networkFailedRetryAttempted.delete(key);
+            reachableRetryCounts.delete(key);
           }
           console.warn(`Failed to prefetch console image ${item.src}:`, error);
           pump();
@@ -913,7 +916,16 @@ export const createImagePrefetcher = (options: {
     for (const [key, item] of failed) {
       if (queuedBySrc.has(key)) continue;
       if (onlyNetworkFailures && !networkFailedKeys.has(key)) continue;
-      if (networkFailedKeys.has(key)) networkFailedRetryAttempted.add(key);
+      if (
+        onlyNetworkFailures &&
+        resetAttempts === false &&
+        (reachableRetryCounts.get(key) ?? 0) >= RECONNECT_RETRY_LIMIT
+      ) {
+        continue;
+      }
+      if (onlyNetworkFailures && resetAttempts === false) {
+        reachableRetryCounts.set(key, (reachableRetryCounts.get(key) ?? 0) + 1);
+      }
       failed.delete(key);
       networkFailedKeys.delete(key);
       item.attempts = resetAttempts ? 0 : maxAttempts;

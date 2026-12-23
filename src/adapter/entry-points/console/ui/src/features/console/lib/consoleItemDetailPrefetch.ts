@@ -152,6 +152,7 @@ const MAX_PREFETCH_ATTEMPTS = 3;
 const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
 const DETAIL_NETWORK_RETRY_MAX_MS = 8000;
 const DETAIL_NETWORK_FAILURE_LIMIT = 10;
+const RECONNECT_RETRY_LIMIT = 3;
 
 const fetchItemEssentials = async (
   client: ConsoleApiClient,
@@ -294,6 +295,15 @@ export const createItemDetailPrefetcher = (options: {
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryFailures = 0;
   const networkFailureCounts = new Map<string, number>();
+  const deferredNetworkTargets = new Map<
+    string,
+    {
+      target: ItemDetailPrefetchTarget;
+      stage: ItemDetailPrefetchStage;
+      cause: unknown;
+    }
+  >();
+  const reconnectRetryCounts = new Map<string, number>();
   const signatures = signatureStore.load();
   let completedSinceSave = 0;
 
@@ -311,6 +321,21 @@ export const createItemDetailPrefetcher = (options: {
       clearTimeout(networkRetryTimer);
       networkRetryTimer = undefined;
     }
+    for (const [url, deferred] of deferredNetworkTargets) {
+      const retryCount = reconnectRetryCounts.get(url) ?? 0;
+      if (retryCount >= RECONNECT_RETRY_LIMIT) {
+        deferredNetworkTargets.delete(url);
+        abandonTarget(deferred.target, deferred.cause);
+        continue;
+      }
+      reconnectRetryCounts.set(url, retryCount + 1);
+      deferredNetworkTargets.delete(url);
+      if (deferred.stage === 'essentials') {
+        enqueueEssentials(deferred.target);
+      } else {
+        queues[deferred.stage].push(deferred.target);
+      }
+    }
     pump();
   };
 
@@ -326,6 +351,21 @@ export const createItemDetailPrefetcher = (options: {
       if (!networkPaused) return;
       networkPaused = false;
       paused = false;
+      for (const [url, deferred] of deferredNetworkTargets) {
+        const retryCount = reconnectRetryCounts.get(url) ?? 0;
+        if (retryCount >= RECONNECT_RETRY_LIMIT) {
+          deferredNetworkTargets.delete(url);
+          abandonTarget(deferred.target, deferred.cause);
+          continue;
+        }
+        reconnectRetryCounts.set(url, retryCount + 1);
+        deferredNetworkTargets.delete(url);
+        if (deferred.stage === 'essentials') {
+          enqueueEssentials(deferred.target);
+        } else {
+          queues[deferred.stage].push(deferred.target);
+        }
+      }
       pump();
     }, delay);
   };
@@ -370,6 +410,8 @@ export const createItemDetailPrefetcher = (options: {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
         networkRetryFailures = 0;
         networkFailureCounts.delete(target.url);
+        reconnectRetryCounts.delete(target.url);
+        deferredNetworkTargets.delete(target.url);
         processedSignatures.set(target.url, target.signature);
         failedAttempts.delete(target.url);
         signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] =
@@ -383,6 +425,8 @@ export const createItemDetailPrefetcher = (options: {
       await fetchItemRemainder(client, target, onMarkdownFetched, signal);
       networkRetryFailures = 0;
       networkFailureCounts.delete(target.url);
+      reconnectRetryCounts.delete(target.url);
+      deferredNetworkTargets.delete(target.url);
       signatures[target.url] = target.signature;
       failedAttempts.delete(target.url);
       completedSinceSave += 1;
@@ -400,7 +444,13 @@ export const createItemDetailPrefetcher = (options: {
         networkFailureCounts.set(target.url, failures);
         if (failures >= DETAIL_NETWORK_FAILURE_LIMIT) {
           networkFailureCounts.delete(target.url);
-          abandonTarget(target, cause);
+          deferredNetworkTargets.set(target.url, { target, stage, cause });
+          networkPaused = true;
+          if (!paused) {
+            paused = true;
+            onNetworkFailure();
+          }
+          scheduleNetworkRetry();
           return;
         }
         queues[stage].push(target);
