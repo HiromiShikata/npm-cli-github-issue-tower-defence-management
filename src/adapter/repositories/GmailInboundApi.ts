@@ -108,6 +108,19 @@ export class GmailInboundApi implements InboundGmailApi {
     } while (pageToken !== undefined);
     return ids;
   }
+  async findThreadIdByRfcMessageId(
+    rfcMessageId: string,
+  ): Promise<string | null> {
+    if (typeof this.client.users.messages.list !== 'function')
+      throw new Error('Gmail client does not support message listing');
+    const response = await this.client.users.messages.list({
+      userId: 'me',
+      q: `rfc822msgid:${rfcMessageId} in:sent`,
+      maxResults: 1,
+    });
+    const threadId = response.data.messages?.[0]?.threadId;
+    return typeof threadId === 'string' && threadId !== '' ? threadId : null;
+  }
   async listSentMessagesInThread(threadId: string): Promise<SentMessage[]> {
     const response = await this.client.users.threads.get({
       userId: 'me',
@@ -279,9 +292,14 @@ type GmailClient = {
       }>;
     };
     messages: {
-      list?(input: { userId: string; q: string; pageToken?: string }): Promise<{
+      list?(input: {
+        userId: string;
+        q: string;
+        pageToken?: string;
+        maxResults?: number;
+      }): Promise<{
         data: {
-          messages?: { id?: string | null }[] | null;
+          messages?: { id?: string | null; threadId?: string | null }[] | null;
           nextPageToken?: string | null;
         };
       }>;

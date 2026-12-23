@@ -17,7 +17,10 @@ import {
 } from '../services/inboundMessage/inboundMessageSkip';
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
-import { isDeliveryFailureInboundMessage } from '../services/inboundMessage/inboundDeliveryFailure';
+import {
+  isDeliveryFailureInboundMessage,
+  originalMessageIdOfDeliveryFailure,
+} from '../services/inboundMessage/inboundDeliveryFailure';
 import { lacksThreadReplyHeaderInboundMessage } from '../services/inboundMessage/inboundThreadReplyHeader';
 import {
   inboundMessageKeyOf,
@@ -124,6 +127,7 @@ export type ProcessInboundMessagesDependencies = {
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
+  threadIdOfRfcMessageId?: (rfcMessageId: string) => Promise<string | null>;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -618,6 +622,25 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.conversationId,
           );
+    const originalThreadId = isDeliveryFailure
+      ? await (async (): Promise<string | null> => {
+          const originalMessageId = originalMessageIdOfDeliveryFailure(
+            message.body,
+          );
+          return originalMessageId === null
+            ? null
+            : this.dependencies.threadIdOfRfcMessageId === undefined
+              ? null
+              : this.dependencies.threadIdOfRfcMessageId(originalMessageId);
+        })()
+      : null;
+    const originalRecordingConversationTasks =
+      originalThreadId === null
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+            project.taskRepository,
+            originalThreadId,
+          );
     const chatSpaceRecordingTasks = async (): Promise<CandidateTask[]> => {
       if (message.channel !== 'gmail' || message.chatSpaceName === undefined)
         return [];
@@ -656,9 +679,21 @@ export class ProcessInboundMessagesUseCase {
     const recordingThreadTasks = mergeCandidateTasks(
       message.channel === 'chat'
         ? await conversationScopedCandidatesOf(
-            eligibleCandidatesOf(trackerKey, recordingConversationTasks),
+            eligibleCandidatesOf(
+              trackerKey,
+              mergeCandidateTasks(
+                recordingConversationTasks,
+                originalRecordingConversationTasks,
+              ),
+            ),
           )
-        : eligibleCandidatesOf(trackerKey, recordingConversationTasks),
+        : eligibleCandidatesOf(
+            trackerKey,
+            mergeCandidateTasks(
+              recordingConversationTasks,
+              originalRecordingConversationTasks,
+            ),
+          ),
       await chatSpaceRecordingTasks(),
     );
     const threadMatched = recordingThreadTasks.filter(
