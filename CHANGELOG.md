@@ -1,3 +1,9 @@
+## [2.274.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.7...v2.274.8) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** show every offline submit state in the header slot ([#4261](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4261)) ([a15f9a4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a15f9a4055e554315d3bb0d1dd724da72fb9bb5e))
+
 ## [2.274.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.6...v2.274.7) (2026-12-23)
 
 ### Bug Fixes
