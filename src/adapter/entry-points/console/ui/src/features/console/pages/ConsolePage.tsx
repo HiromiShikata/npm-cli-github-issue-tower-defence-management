@@ -3256,7 +3256,7 @@ export const ConsolePage = () => {
         onSelectTab={selectTab}
         onSelectProject={selectProject}
         heldIndicator={
-          offlineSubmitBarState === 'held' ? offlineSubmitBar : undefined
+          offlineSubmitBarState === 'hidden' ? undefined : offlineSubmitBar
         }
         settingsButton={
           <>
@@ -3395,7 +3395,6 @@ export const ConsolePage = () => {
             : null
         }
       />
-      {offlineSubmitBarState !== 'held' && offlineSubmitBar}
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
           storyEntries={fleetDialogOptions.storyEntries}
