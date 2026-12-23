@@ -120,4 +120,20 @@ describe('ProcessInboundMessagesUseCase chat body terms (defect 15)', () => {
     const searchedTerms = fakes.anySearch.mock.calls.flatMap((call) => call[1]);
     expect(searchedTerms).toEqual([]);
   });
+
+  it('searches a labeled key name and a labeled project name from the chat body', async () => {
+    const fakes = fakesWith();
+
+    await execute(fakes, [
+      {
+        ...dmMessage,
+        body: 'Metadata\nName\nsurveyprotokey\nTracking ID\nkey_5B9R8I8ssXtGOim4\nProject ID\nproj_0DNHK9jozbADxgy7E32y06Hc',
+      },
+    ]);
+
+    const searchedTerms = fakes.anySearch.mock.calls.flatMap((call) => call[1]);
+    expect(searchedTerms).toContain('surveyprotokey');
+    expect(searchedTerms).not.toContain('Project');
+    expect(searchedTerms).not.toContain('proj_0DNHK9jozbADxgy7E32y06Hc');
+  });
 });

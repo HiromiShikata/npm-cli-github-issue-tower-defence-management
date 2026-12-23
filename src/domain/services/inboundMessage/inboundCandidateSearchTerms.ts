@@ -114,18 +114,21 @@ const counterpartyTermOf = (message: InboundMessage): string | null => {
   return term;
 };
 
-const DISTINCTIVE_BODY_TERMS_MAX_PER_MESSAGE = 3;
+const DISTINCTIVE_BODY_TERMS_MAX_PER_MESSAGE = 5;
 const DISTINCTIVE_BODY_TERM_MIN_LENGTH = 6;
 const DISTINCTIVE_BODY_TERM_PATTERN =
   /(?<![A-Za-z0-9_-])[A-Z][a-z]+[A-Z][A-Za-z]*(?![A-Za-z0-9_-])/g;
+const LABELED_DISTINCTIVE_BODY_TERM_PATTERN =
+  /(?:^|\n)[ \t]*(?:Project|Product|Name|Service|プロジェクト|製品|サービス|キー名|キーの名前)[ \t]*[:：]?[ \t]*\n?[ \t]*([A-Za-z][A-Za-z0-9_-]{5,})(?![A-Za-z0-9_-])/g;
 
 export const distinctiveBodyTermsOf = (message: InboundMessage): string[] => {
   if (message.channel !== 'chat') return [];
-  const terms = `${message.subject}\n${message.body}`.match(
-    DISTINCTIVE_BODY_TERM_PATTERN,
-  );
-  if (terms === null) return [];
-  return [...new Set(terms)]
+  const text = `${message.subject}\n${message.body}`;
+  const labeledTerms = [
+    ...text.matchAll(LABELED_DISTINCTIVE_BODY_TERM_PATTERN),
+  ].map((match) => match[1]);
+  const camelCaseTerms = text.match(DISTINCTIVE_BODY_TERM_PATTERN) ?? [];
+  return [...new Set([...labeledTerms, ...camelCaseTerms])]
     .filter((term) => term.length >= DISTINCTIVE_BODY_TERM_MIN_LENGTH)
     .slice(0, DISTINCTIVE_BODY_TERMS_MAX_PER_MESSAGE);
 };
