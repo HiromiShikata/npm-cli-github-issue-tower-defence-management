@@ -1,3 +1,9 @@
+## [2.274.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.4...v2.274.5) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound:** wait on Gmail and Chat quota responses ([#4257](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4257)) ([a7a9286](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a7a928667dd60a5c143b36716d96f5308d4a0b02))
+
 ## [2.274.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.3...v2.274.4) (2026-12-23)
 
 ### Bug Fixes
