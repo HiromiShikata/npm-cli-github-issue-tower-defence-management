@@ -10,6 +10,7 @@ import {
   type ItemDetailSignatureStore,
   itemDetailTargetsFromListPayload,
 } from './consoleItemDetailPrefetch';
+import { serverErrorRetryDelayMs } from './consoleServerErrorRetry';
 
 class FakeResponse {
   readonly body: string;
@@ -133,25 +134,36 @@ describe('item detail prefetch when the remainder stage never completes', () => 
   });
 
   it('does not store the signature of an item whose body request failed', async () => {
+    jest.useFakeTimers();
     const first = openPage(device, { failBodyWith: 500 });
-    await first.prefetcher.enqueue(
-      itemDetailTargetsFromListPayload(
-        listPayload({ 1: '2026-12-18T00:00:00Z' }),
-        null,
-      ),
-    );
-    for (let index = 0; index < 100; index += 1) await tick();
-    first.prefetcher.flush();
+    try {
+      await first.prefetcher.enqueue(
+        itemDetailTargetsFromListPayload(
+          listPayload({ 1: '2026-12-18T00:00:00Z' }),
+          null,
+        ),
+      );
+      await jest.advanceTimersByTimeAsync(0);
+      const retryCount = 4;
+      for (let failureCount = 1; failureCount <= retryCount; failureCount += 1) {
+        await jest.advanceTimersByTimeAsync(
+          serverErrorRetryDelayMs(failureCount),
+        );
+      }
+      first.prefetcher.flush();
 
-    expect({
-      bodyAttempted: first.requested.filter((url) =>
-        url.startsWith('/api/itembody'),
-      ).length,
-      stored: Object.keys(device.signatureStore.load()),
-    }).toEqual({
-      bodyAttempted: 3,
-      stored: [],
-    });
+      expect({
+        bodyAttempted: first.requested.filter((url) =>
+          url.startsWith('/api/itembody'),
+        ).length,
+        stored: Object.keys(device.signatureStore.load()),
+      }).toEqual({
+        bodyAttempted: 1 + retryCount,
+        stored: [],
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('redelivers the stored body and comments of an unchanged item whose remaining resources never completed', async () => {

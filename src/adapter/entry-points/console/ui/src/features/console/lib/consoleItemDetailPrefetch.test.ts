@@ -12,6 +12,7 @@ import {
   itemDetailTargetsFromListPayload,
   listItemChangeSignature,
 } from './consoleItemDetailPrefetch';
+import { serverErrorRetryDelayMs } from './consoleServerErrorRetry';
 
 const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
@@ -563,20 +564,12 @@ describe('createItemDetailPrefetcher', () => {
     expect(prefetcher.pendingCount()).toBe(0);
   });
 
-  it.each([
-    ['a network failure', () => new ConsoleNetworkError('Failed to fetch')],
-    [
-      'an upstream unavailable response',
-      () => new ConsoleUpstreamUnavailableError('HTTP 503', 503),
-    ],
-  ])(
-    'pauses on %s, keeps the item queued, and reports it once',
-    async (_name, makeCause) => {
+  it('pauses on a network failure, keeps the item queued, and reports it once', async () => {
       let failing = true;
       const { client, calls } = createClient({
         failWith: (method, url) =>
           failing && url === 'u1' && method === 'fetchItemBody'
-            ? makeCause()
+            ? new ConsoleNetworkError('Failed to fetch')
             : undefined,
       });
       const onNetworkFailure = jest.fn();
@@ -612,8 +605,46 @@ describe('createItemDetailPrefetcher', () => {
         recorded: ['essentials:u1', 'essentials:u2', 'u1', 'u2'],
         pending: 0,
       });
-    },
-  );
+    });
+
+  it('retries a 503 target independently while other targets complete', async () => {
+    jest.useFakeTimers();
+    try {
+      let failing = true;
+      const { client, calls } = createClient({
+        failWith: (method, url) =>
+          failing && url === 'u1' && method === 'fetchItemBody'
+            ? new ConsoleUpstreamUnavailableError('HTTP 503', 503)
+            : undefined,
+      });
+      const onNetworkFailure = jest.fn();
+      const store = createSignatureStore();
+      const prefetcher = createItemDetailPrefetcher({
+        client,
+        signatureStore: store,
+        hasLocalCopy: async () => true,
+        concurrency: 1,
+        onNetworkFailure,
+      });
+
+      await prefetcher.enqueue([target('u1'), target('u2')]);
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(store.data.u2).toBe('sig-u2');
+      expect(store.data.u1).toBeUndefined();
+      expect(onNetworkFailure).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(1));
+      expect(calls.filter((call) => call.url === 'u1')).toHaveLength(2);
+      expect(onNetworkFailure).not.toHaveBeenCalled();
+
+      failing = false;
+      await jest.advanceTimersByTimeAsync(0);
+      expect(store.data.u1).toBe('sig-u1');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('keeps the previous signature for an item whose refresh failed for a non-network reason', async () => {
     const store = createSignatureStore({ u1: 'old' });

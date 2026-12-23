@@ -9,6 +9,7 @@ import {
   type ItemDetailPrefetchTarget,
   type ItemDetailSignatureStore,
 } from './consoleItemDetailPrefetch';
+import { serverErrorRetryDelayMs } from './consoleServerErrorRetry';
 
 const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
@@ -88,11 +89,19 @@ describe('item detail prefetch retries', () => {
         onNetworkFailure: jest.fn(),
       });
 
-      await prefetcher.enqueue([target]);
-      await flushAll();
+      jest.useFakeTimers();
+      try {
+        await prefetcher.enqueue([target]);
+        await jest.advanceTimersByTimeAsync(0);
+        if (failure instanceof ConsoleServerError) {
+          await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(1));
+        }
 
-      expect(bodyAttempts()).toBe(2);
-      expect(signatures()[target.url]).toBe(target.signature);
+        expect(bodyAttempts()).toBe(2);
+        expect(signatures()[target.url]).toBe(target.signature);
+      } finally {
+        jest.useRealTimers();
+      }
     },
   );
 
