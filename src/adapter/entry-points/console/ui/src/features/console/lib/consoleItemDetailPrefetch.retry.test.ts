@@ -95,6 +95,7 @@ describe('item detail prefetch retries', () => {
         await jest.advanceTimersByTimeAsync(0);
         if (failure instanceof ConsoleServerError) {
           await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(1));
+          await jest.runOnlyPendingTimersAsync();
         }
 
         expect(bodyAttempts()).toBe(2);

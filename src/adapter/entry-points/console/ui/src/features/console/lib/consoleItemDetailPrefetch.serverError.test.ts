@@ -94,6 +94,7 @@ describe('item detail prefetch server error retry', () => {
       await jest.advanceTimersByTimeAsync(
         serverErrorRetryDelayMs(failureCount),
       );
+      await jest.runOnlyPendingTimersAsync();
     }
     await flushPromises();
 
