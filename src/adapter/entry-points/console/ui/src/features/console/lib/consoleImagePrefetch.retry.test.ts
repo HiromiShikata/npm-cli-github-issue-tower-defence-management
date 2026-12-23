@@ -280,3 +280,60 @@ describe('shared console image prefetcher permanent failure of one image', () =>
     expect(requestCount(fetchMock, notFoundName)).toBe(countBeforeReads);
   });
 });
+
+describe('shared console image prefetcher reconnect retry announcements', () => {
+  const imageUrl = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const itemUrl = 'https://github.com/o/r/issues/1';
+  const timeoutName = 'timeout-after-reconnect';
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('does not requeue a hanging image on every successful read', async () => {
+    jest.resetModules();
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const { announceServerReachable } =
+      require('./consoleApi') as typeof import('./consoleApi');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = jest
+      .fn()
+      .mockImplementation(() => new Promise<never>(() => {}));
+    global.fetch = fetchMock;
+
+    sharedConsoleImagePrefetcher.enqueue(itemUrl, [
+      `![image](${imageUrl(timeoutName)})`,
+    ]);
+    await jest.advanceTimersByTimeAsync(90_000);
+    const countAfterTimeouts = fetchMock.mock.calls.filter(([requestedUrl]) =>
+      String(requestedUrl).includes(timeoutName),
+    ).length;
+
+    announceServerReachable(performance.now());
+    await jest.advanceTimersByTimeAsync(30_000);
+    const countAfterReconnect = fetchMock.mock.calls.filter(([requestedUrl]) =>
+      String(requestedUrl).includes(timeoutName),
+    ).length;
+
+    announceServerReachable(performance.now());
+    announceServerReachable(performance.now());
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(countAfterTimeouts).toBe(3);
+    expect(countAfterReconnect).toBe(4);
+    expect(
+      fetchMock.mock.calls.filter(([requestedUrl]) =>
+        String(requestedUrl).includes(timeoutName),
+      ).length,
+    ).toBe(countAfterReconnect);
+  });
+});
