@@ -273,8 +273,9 @@ const buildSnapshot = (
   items: ConsoleFixtureListItem[],
   agentOptions: ConsoleFixtureFieldOption[] = [],
   storyOrder: string[] = [],
+  pjcode = CONSOLE_E2E_PJCODE,
 ): ConsoleFixtureSnapshot => ({
-  pjcode: CONSOLE_E2E_PJCODE,
+  pjcode,
   generatedAt: '2026-06-18T01:22:09.000Z',
   statusOptions: STATUS_OPTIONS,
   agentOptions,
@@ -673,24 +674,21 @@ const writeFixtureData = (
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
   relatedPullRequestBodyImage = false,
+  pjcode = CONSOLE_E2E_PJCODE,
 ): void => {
   for (const [tab, items] of Object.entries(
     consoleE2eTabItems(relatedPullRequestBodyImage),
   )) {
-    const tabDir = path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, tab);
+    const tabDir = path.join(consoleDataOutputDir, pjcode, tab);
     fs.mkdirSync(tabDir, { recursive: true });
     const agentOptions = tab === 'queued' || tab === 'prs' ? AGENT_OPTIONS : [];
     const storyOrder = tab === 'queued' ? QUEUED_STORY_ORDER : [];
     fs.writeFileSync(
       path.join(tabDir, 'list.json'),
-      JSON.stringify(buildSnapshot(items, agentOptions, storyOrder)),
+      JSON.stringify(buildSnapshot(items, agentOptions, storyOrder, pjcode)),
     );
   }
-  const storiesTabDir = path.join(
-    consoleDataOutputDir,
-    CONSOLE_E2E_PJCODE,
-    'stories',
-  );
+  const storiesTabDir = path.join(consoleDataOutputDir, pjcode, 'stories');
   fs.mkdirSync(storiesTabDir, { recursive: true });
   fs.writeFileSync(
     path.join(storiesTabDir, 'list.json'),
@@ -698,7 +696,7 @@ const writeFixtureData = (
       productionScaleTaskDetail !== undefined
         ? buildProductionScaleStoriesSnapshot(productionScaleTaskDetail)
         : offlineNeverOpenedTaskDetail === undefined
-          ? CONSOLE_E2E_STORIES_SNAPSHOT
+          ? { ...CONSOLE_E2E_STORIES_SNAPSHOT, pjcode }
           : buildOfflineNeverOpenedStoriesSnapshot(
               offlineNeverOpenedTaskDetail.doneFillerCount,
               offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0,
@@ -1687,6 +1685,8 @@ export type ConsoleE2eHarness = {
 };
 
 export const startConsoleE2eHarness = async (options?: {
+  projectCode?: string;
+  dashboardProjectUrls?: Record<string, string> | null;
   itemBody?: string;
   commentBody?: string;
   fleetTaskCreateUrl?: string | null;
@@ -1727,6 +1727,7 @@ export const startConsoleE2eHarness = async (options?: {
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
   relatedPullRequestBodyImage?: boolean;
 }): Promise<ConsoleE2eHarness> => {
+  const fixtureProjectCode = options?.projectCode ?? CONSOLE_E2E_PJCODE;
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
   writeFixtureData(
@@ -1734,6 +1735,7 @@ export const startConsoleE2eHarness = async (options?: {
     options?.offlineNeverOpenedTaskDetail,
     options?.productionScaleTaskDetail,
     options?.relatedPullRequestBodyImage === true,
+    fixtureProjectCode,
   );
   const productionScale = options?.productionScaleTaskDetail;
   const openedItemPriorityLoad =
@@ -1769,8 +1771,10 @@ export const startConsoleE2eHarness = async (options?: {
       ),
     }));
     fs.writeFileSync(
-      path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
-      JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),
+      path.join(consoleDataOutputDir, fixtureProjectCode, 'prs', 'list.json'),
+      JSON.stringify(
+        buildSnapshot(priorityItems, AGENT_OPTIONS, [], fixtureProjectCode),
+      ),
     );
   }
   if (openedItemPriorityLoad?.backgroundTabItemCount !== undefined) {
@@ -1788,7 +1792,7 @@ export const startConsoleE2eHarness = async (options?: {
     fs.writeFileSync(
       path.join(
         consoleDataOutputDir,
-        CONSOLE_E2E_PJCODE,
+        fixtureProjectCode,
         'failed-preparation',
         'list.json',
       ),
@@ -1829,7 +1833,7 @@ export const startConsoleE2eHarness = async (options?: {
   fs.writeFileSync(
     path.join(
       consoleProjectConfigDirectory,
-      `${CONSOLE_E2E_PJCODE}.config.yaml`,
+      `${fixtureProjectCode}.config.yaml`,
     ),
     `manager: ${CONSOLE_E2E_MANAGER}\n`,
   );
@@ -1853,7 +1857,7 @@ export const startConsoleE2eHarness = async (options?: {
     }),
   );
   fs.writeFileSync(
-    path.join(dashboardProjectsDirectory, `${CONSOLE_E2E_PJCODE}.json`),
+    path.join(dashboardProjectsDirectory, `${fixtureProjectCode}.json`),
     JSON.stringify({
       todo: 0,
       qc: 0,
@@ -1876,11 +1880,11 @@ export const startConsoleE2eHarness = async (options?: {
   const resolveProject = async (
     pjcode: string,
   ): Promise<ConsoleProjectBinding | null> =>
-    pjcode === CONSOLE_E2E_PJCODE || pjcode === CONSOLE_E2E_SECOND_PJCODE
+    pjcode === fixtureProjectCode || pjcode === CONSOLE_E2E_SECOND_PJCODE
       ? { pjcode, project }
       : null;
   const isPjcodeConfigured = (pjcode: string): boolean =>
-    pjcode === CONSOLE_E2E_PJCODE || pjcode === CONSOLE_E2E_SECOND_PJCODE;
+    pjcode === fixtureProjectCode || pjcode === CONSOLE_E2E_SECOND_PJCODE;
 
   const reviewCommentCalls: ConsoleE2eReviewCommentCall[] = [];
   const requestChangesCalls: ConsoleE2eRequestChangesCall[] = [];
@@ -2102,7 +2106,8 @@ export const startConsoleE2eHarness = async (options?: {
     inTmuxDataDir: null,
     dashboardDir: null,
     dashboardDataDir,
-    dashboardProjectNames: [CONSOLE_E2E_PJCODE, CONSOLE_E2E_SECOND_PJCODE],
+    dashboardProjectNames: [fixtureProjectCode, CONSOLE_E2E_SECOND_PJCODE],
+    dashboardProjectUrls: options?.dashboardProjectUrls ?? null,
     fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
     port: 0,
   });
@@ -2115,8 +2120,8 @@ export const startConsoleE2eHarness = async (options?: {
     throw new Error('console E2E server is not listening on a TCP port');
   }
   const baseUrl = `http://127.0.0.1:${address.port}`;
-  const appUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
-  const appRootUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
+  const appUrl = `${baseUrl}/projects/${fixtureProjectCode}/prs?k=${CONSOLE_E2E_TOKEN}`;
+  const appRootUrl = `${baseUrl}/projects/${fixtureProjectCode}?k=${CONSOLE_E2E_TOKEN}`;
 
   return {
     baseUrl,
@@ -2170,19 +2175,19 @@ export const startConsoleE2eHarness = async (options?: {
       });
     },
     setProjectTimer: (durationSeconds: number): void => {
-      writeProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE, {
+      writeProjectTimer(consoleDataOutputDir, fixtureProjectCode, {
         startedAt: new Date().toISOString(),
         durationSeconds,
       });
     },
     expireProjectTimer: (): void => {
-      writeProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE, {
+      writeProjectTimer(consoleDataOutputDir, fixtureProjectCode, {
         startedAt: new Date(Date.now() - 5000).toISOString(),
         durationSeconds: 1,
       });
     },
     clearProjectTimer: (): void => {
-      deleteProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE);
+      deleteProjectTimer(consoleDataOutputDir, fixtureProjectCode);
     },
     releaseUploadAttachment,
     loadStats: (): ConsoleE2eLoadStats => load.snapshot(),

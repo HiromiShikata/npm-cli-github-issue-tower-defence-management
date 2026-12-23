@@ -358,3 +358,240 @@ test.describe('held indicator header placement', () => {
     });
   });
 });
+
+type ProductionHeaderStyleSnapshot = {
+  top: Record<string, string>;
+  controls: Record<string, Record<string, string>>;
+};
+
+const productionHeaderHarnessOptions = {
+  fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+  projectCode: 'kappa',
+  dashboardProjectUrls: { kappa: FLEET_TASK_CREATE_URL },
+};
+
+const measureProductionHeaderStyles = async (
+  page: Page,
+): Promise<ProductionHeaderStyleSnapshot> =>
+  page.evaluate(() => {
+    const style = (element: Element): Record<string, string> => {
+      const computed = getComputedStyle(element);
+      return {
+        display: computed.display,
+        position: computed.position,
+        columnGap: computed.columnGap,
+        paddingLeft: computed.paddingLeft,
+        paddingRight: computed.paddingRight,
+        paddingTop: computed.paddingTop,
+        paddingBottom: computed.paddingBottom,
+        marginLeft: computed.marginLeft,
+        marginRight: computed.marginRight,
+      };
+    };
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    if (top === null) throw new Error('Top header is missing');
+    const selectors = [
+      '.console-tab-pjname-button',
+      '.console-tab-project-link',
+      '.console-timer-settings-button',
+      '.console-tab-settings-button',
+      '.console-task-create-button',
+      '.console-tab-fleet-task-create-link',
+    ];
+    return {
+      top: style(top),
+      controls: Object.fromEntries(
+        selectors.map((selector) => {
+          const control = document.querySelector<HTMLElement>(selector);
+          if (control === null)
+            throw new Error(`Header control is missing: ${selector}`);
+          return [selector, style(control)];
+        }),
+      ),
+    };
+  });
+
+const assertProductionHeaderStyles = async (page: Page) => {
+  const width = page.viewportSize()?.width;
+  const measured = await measureProductionHeaderStyles(page);
+  const expectedTop = {
+    display: 'flex',
+    position: 'static',
+    columnGap: '12px',
+    paddingLeft: '8px',
+    paddingRight: '8px',
+    paddingTop: '4px',
+    paddingBottom: '4px',
+    marginLeft: '0px',
+    marginRight: '0px',
+  };
+  const expectedControls = {
+    '.console-tab-pjname-button': {
+      display: 'flex',
+      position: 'static',
+      columnGap: '3px',
+      paddingLeft: '4px',
+      paddingRight: '4px',
+      paddingTop: '2px',
+      paddingBottom: '2px',
+      marginLeft: '0px',
+      marginRight: '0px',
+    },
+    '.console-tab-project-link': {
+      display: 'block',
+      position: 'static',
+      columnGap: 'normal',
+      paddingLeft: '10px',
+      paddingRight: '10px',
+      paddingTop: '8px',
+      paddingBottom: '8px',
+      marginLeft: '0px',
+      marginRight: '0px',
+    },
+    '.console-timer-settings-button': {
+      display: 'block',
+      position: 'static',
+      columnGap: 'normal',
+      paddingLeft: '12px',
+      paddingRight: '12px',
+      paddingTop: '8px',
+      paddingBottom: '8px',
+      marginLeft: '0px',
+      marginRight: '0px',
+    },
+    '.console-tab-settings-button': {
+      display: 'block',
+      position: 'static',
+      columnGap: 'normal',
+      paddingLeft: '12px',
+      paddingRight: '12px',
+      paddingTop: '8px',
+      paddingBottom: '8px',
+      marginLeft: '4px',
+      marginRight: '0px',
+    },
+    '.console-task-create-button': {
+      display: 'block',
+      position: 'static',
+      columnGap: 'normal',
+      paddingLeft: '12px',
+      paddingRight: '12px',
+      paddingTop: '8px',
+      paddingBottom: '8px',
+      marginLeft: '4px',
+      marginRight: '0px',
+    },
+    '.console-tab-fleet-task-create-link': {
+      display: 'block',
+      position: 'static',
+      columnGap: 'normal',
+      paddingLeft: '6px',
+      paddingRight: '6px',
+      paddingTop: '2px',
+      paddingBottom: '2px',
+      marginLeft: '0px',
+      marginRight: '0px',
+    },
+  };
+  const shouldPin = width === 411 || width === 1280;
+  expect(shouldPin ? measured.top : null).toEqual(
+    shouldPin ? expectedTop : null,
+  );
+  expect(shouldPin ? measured.controls : null).toEqual(
+    shouldPin ? expectedControls : null,
+  );
+};
+
+const assertProductionIndicator = async (
+  page: Page,
+  state: 'held' | 'offline' | 'flushing' | 'failed',
+  baseline: LayoutMeasurement,
+) => {
+  const indicator = page.locator(`.console-offline-bar[data-state="${state}"]`);
+  await expect(indicator).toBeVisible();
+  const box = await requireBox(indicator);
+  expect(box.width).toBeGreaterThanOrEqual(24);
+  expect(box.height).toBeGreaterThanOrEqual(24);
+  const text = await indicator.innerText();
+  expect(text).toMatch(
+    state === 'flushing'
+      ? /↻/
+      : state === 'failed'
+        ? /⚠\s*\d/
+        : state === 'held'
+          ? /\d/
+          : /⚡/,
+  );
+  const fits = await indicator.evaluate((element) => {
+    const summary = element.querySelector<HTMLElement>(
+      '.console-offline-bar-summary',
+    );
+    return summary !== null && summary.scrollWidth <= summary.clientWidth;
+  });
+  expect(fits).toBe(true);
+  const hit = await page.evaluate(() => {
+    const element = document.querySelector<HTMLElement>(
+      '.console-tab-held-slot .console-offline-bar',
+    );
+    if (element === null) throw new Error('Indicator is missing');
+    const box = element.getBoundingClientRect();
+    const target = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    return target !== null && element.contains(target);
+  });
+  expect(hit).toBe(true);
+  expect(await measureLayout(page)).toEqual(baseline);
+};
+
+const runProductionHeldScenario = async (
+  page: Page,
+  harness: ConsoleE2eHarness,
+) => {
+  await openFixtureItem(page, harness);
+  await assertProductionHeaderStyles(page);
+  const baseline = await measureLayout(page);
+  await page.route('**/api/comment', (route) => route.abort());
+  await page.locator('.console-composer-input').fill('production held comment');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(
+    page.locator('.console-offline-bar[data-state="held"]'),
+  ).toBeVisible();
+  await assertProductionIndicator(page, 'held', baseline);
+  const heldSummary = page.locator('.console-offline-bar-summary');
+  const heldSummaryText = await heldSummary.innerText();
+  expect(heldSummaryText).toMatch(/1/);
+  expect(heldSummaryText).toContain('▸');
+  await expect(heldSummary).toHaveText(
+    page.viewportSize()?.width === 411
+      ? '1 ▸'
+      : page.viewportSize()?.width === 1280
+        ? 'Held · 1 queued ▸'
+        : /1.*▸/,
+    { useInnerText: true },
+  );
+  await page.locator('.console-offline-bar-summary').click();
+  await expect(page.locator('.console-offline-bar-list')).toBeVisible();
+  await page.getByRole('button', { name: /^Discard #720 / }).click();
+};
+
+for (const width of [360, 375, 390, 411, 1280]) {
+  test.describe(`production header held coverage ${width}px`, () => {
+    test.use({
+      viewport: { width, height: width === 1280 ? 800 : 780 },
+      hasTouch: width < 500,
+      isMobile: width < 500,
+    });
+    test(`held indicator at ${width}px`, async ({ page }) => {
+      const harness = await startConsoleE2eHarness(
+        productionHeaderHarnessOptions,
+      );
+      try {
+        await runProductionHeldScenario(page, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+}

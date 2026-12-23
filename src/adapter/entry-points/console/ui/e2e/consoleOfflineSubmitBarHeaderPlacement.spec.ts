@@ -425,3 +425,133 @@ test.describe('offline submit indicator header placement', () => {
     });
   });
 });
+
+const productionOfflineHarnessOptions = {
+  fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+  projectCode: 'kappa',
+  dashboardProjectUrls: { kappa: FLEET_TASK_CREATE_URL },
+};
+
+const assertProductionOfflineIndicator = async (
+  page: Page,
+  state: 'offline' | 'flushing' | 'failed',
+  baseline: LayoutMeasurement,
+) => {
+  const indicator = page.locator(`.console-offline-bar[data-state="${state}"]`);
+  await expect(indicator).toBeVisible();
+  const box = await requireBox(indicator);
+  expect(box.width).toBeGreaterThanOrEqual(24);
+  expect(box.height).toBeGreaterThanOrEqual(24);
+  const text = await indicator.innerText();
+  expect(text).toMatch(
+    state === 'flushing' ? /↻/ : state === 'failed' ? /⚠\s*\d/ : /⚡/,
+  );
+  const hit = await page.evaluate(() => {
+    const element = document.querySelector<HTMLElement>(
+      '.console-tab-held-slot .console-offline-bar',
+    );
+    if (element === null) throw new Error('Indicator is missing');
+    const box = element.getBoundingClientRect();
+    const target = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    return target !== null && element.contains(target);
+  });
+  expect(hit).toBe(true);
+  expect(await measureLayout(page)).toEqual(baseline);
+};
+
+const runProductionOfflineScenario = async (
+  page: Page,
+  context: { setOffline: (offline: boolean) => Promise<void> },
+  harness: ConsoleE2eHarness,
+) => {
+  await openFixtureItem(page, harness);
+  const baseline = await measureLayout(page);
+  await context.setOffline(true);
+  await expect(
+    page.locator('.console-offline-bar[data-state="offline"]'),
+  ).toBeVisible();
+  await assertProductionOfflineIndicator(page, 'offline', baseline);
+  await pressComment(page, 'production offline queued comment');
+  await assertProductionOfflineIndicator(page, 'offline', baseline);
+  const queuedSummaryText = await page
+    .locator('.console-offline-bar-summary')
+    .innerText();
+  expect(queuedSummaryText).toMatch(/⚡|1/);
+  expect(queuedSummaryText).toContain('▸');
+  await page.locator('.console-offline-bar-summary').click();
+  await expect(page.locator('.console-offline-bar-list')).toBeVisible();
+  await page.getByRole('button', { name: /^Discard #720 / }).click();
+  await expect(
+    page.locator('.console-offline-bar[data-state="offline"]'),
+  ).toBeVisible();
+
+  await page.unroute('**/api/comment');
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.route('**/api/comment', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  await context.setOffline(true);
+  await pressComment(page, 'production sending comment');
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await assertProductionOfflineIndicator(page, 'flushing', baseline);
+  await expect(page.locator('.console-offline-bar')).toHaveCount(0);
+
+  await page.unroute('**/api/comment');
+  await context.setOffline(true);
+  await pressComment(page, 'production failed comment');
+  let rejectionCount = 0;
+  await page.route('**/api/comment', async (route) => {
+    rejectionCount += 1;
+    await route.fulfill({
+      status: 422,
+      body: JSON.stringify({ error: 'permanent rejection' }),
+    });
+  });
+  await context.setOffline(false);
+  const failed = page.locator('.console-offline-bar[data-state="failed"]');
+  await expect(failed).toBeVisible();
+  await assertProductionOfflineIndicator(page, 'failed', baseline);
+  await failed.locator('.console-offline-bar-summary').click();
+  await expect(page.locator('.console-offline-bar-list')).toBeVisible();
+  const rejectionCountBeforeRetryAll = rejectionCount;
+  await failed.getByRole('button', { name: 'Retry all' }).click();
+  await expect
+    .poll(() => rejectionCount)
+    .toBeGreaterThan(rejectionCountBeforeRetryAll);
+  const rejectionCountAfterRetryAll = rejectionCount;
+  await failed.getByRole('button', { name: /^Retry #720 / }).click();
+  await expect
+    .poll(() => rejectionCount)
+    .toBeGreaterThan(rejectionCountAfterRetryAll);
+  await failed.getByRole('button', { name: /^Discard #720 / }).click();
+  await expect(page.locator('.console-offline-bar')).toHaveCount(0);
+};
+
+for (const width of [360, 375, 390, 411, 1280]) {
+  test.describe(`production header offline coverage ${width}px`, () => {
+    test.use({
+      viewport: { width, height: width === 1280 ? 800 : 780 },
+      hasTouch: width < 500,
+      isMobile: width < 500,
+    });
+    test(`offline, sending and failed indicators at ${width}px`, async ({
+      page,
+      context,
+    }) => {
+      const harness = await startConsoleE2eHarness(
+        productionOfflineHarnessOptions,
+      );
+      try {
+        await runProductionOfflineScenario(page, context, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+}
