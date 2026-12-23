@@ -1,3 +1,9 @@
+# [2.275.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.8...v2.275.0) (2026-12-23)
+
+### Features
+
+* **console:** read with the GitHub App token that has the most remaining quota ([#4264](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4264)) ([b5a7f2a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b5a7f2a8e5e769660617d7c7d5178a6de61e2287))
+
 ## [2.274.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.7...v2.274.8) (2026-12-23)
 
 ### Bug Fixes
