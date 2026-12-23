@@ -281,6 +281,10 @@ const enqueuePinsWrite = (write) => {
 
 let imageCacheUrlSnapshot = null;
 let putsSinceImageCacheUrlSnapshot = 0;
+let imageTrimRunning = null;
+let imageTrimDirty = false;
+let imageTrimCache = null;
+let imageTrimAddedUrl = null;
 
 const readImageCacheUrls = async (cache, addedUrl) => {
   putsSinceImageCacheUrlSnapshot += 1;
@@ -296,7 +300,7 @@ const readImageCacheUrls = async (cache, addedUrl) => {
   return imageCacheUrlSnapshot.slice();
 };
 
-const trimImageCache = async (cache, addedUrl) => {
+const runImageCacheTrim = async (cache, addedUrl) => {
   await protectedImageKeysWriteChain;
   const urls = await readImageCacheUrls(cache, addedUrl);
   if (urls.length <= MAX_UNPROTECTED_IMAGE_ENTRIES) {
@@ -342,6 +346,25 @@ const trimImageCache = async (cache, addedUrl) => {
       (url) => !evictedUrls.has(url),
     );
   }
+};
+
+const trimImageCache = (cache, addedUrl) => {
+  imageTrimCache = cache;
+  imageTrimAddedUrl = addedUrl;
+  if (imageTrimRunning !== null) {
+    imageTrimDirty = true;
+    imageCacheUrlSnapshot = null;
+    return imageTrimRunning;
+  }
+  imageTrimRunning = (async () => {
+    do {
+      imageTrimDirty = false;
+      await runImageCacheTrim(imageTrimCache, imageTrimAddedUrl);
+    } while (imageTrimDirty);
+  })().finally(() => {
+    imageTrimRunning = null;
+  });
+  return imageTrimRunning;
 };
 
 const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
