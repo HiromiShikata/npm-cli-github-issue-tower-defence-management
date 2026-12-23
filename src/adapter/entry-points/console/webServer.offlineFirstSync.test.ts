@@ -486,13 +486,17 @@ describe('console offline-first sync routes', () => {
       dashboardProjectNames: [],
       port: 0,
     });
-    let releaseRename: (() => void) | null = null;
+    const originalRename = fs.promises.rename.bind(fs.promises);
+    let releaseRename = (): void => {
+      throw new Error('rename release was not initialized');
+    };
     const renameStarted = new Promise<void>((resolve) => {
-      jest.spyOn(fs.promises, 'rename').mockImplementation(async () => {
+      jest.spyOn(fs.promises, 'rename').mockImplementation(async (...args) => {
         resolve();
         await new Promise<void>((renameResolve) => {
           releaseRename = renameResolve;
         });
+        return originalRename(...args);
       });
     });
     try {
@@ -505,8 +509,7 @@ describe('console offline-first sync routes', () => {
       });
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(stopSettled).toBe(false);
-      const release = releaseRename as unknown as () => void;
-      release();
+      releaseRename();
       await stopping;
       expect(
         fs.existsSync(
