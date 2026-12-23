@@ -54,6 +54,11 @@ const isVersionAtLeast = (actual: string, required: string): boolean => {
   return true;
 };
 
+const isVulnerablePostcssSelectorParserVersion = (version: string): boolean =>
+  (isVersionAtLeast(version, '4.0.0') &&
+    !isVersionAtLeast(version, '6.1.6')) ||
+  (isVersionAtLeast(version, '7.0.0') && !isVersionAtLeast(version, '7.1.8'));
+
 const bundledAdvisoryIds = {
   glob: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'],
   minimatch: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
@@ -123,6 +128,35 @@ describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
 
       expect(entries).toHaveLength(1);
       expect(entries[0].ignoreUntil).toBe('2026-12-10');
+    },
+  );
+});
+
+describe('lockfiles do not resolve vulnerable postcss-selector-parser versions', () => {
+  const lockfiles = [
+    'package-lock.json',
+    'scripts/typescript/package-lock.json',
+  ];
+
+  it.each(lockfiles)(
+    '%s has no vulnerable postcss-selector-parser copy',
+    (lockfile) => {
+      const packages = readLockfilePackages(lockfile);
+      const vulnerableEntries = Object.keys(packages)
+        .filter((key) => /(^|\/)node_modules\/postcss-selector-parser$/.test(key))
+        .map((key) => {
+          const entry = packages[key];
+          const version =
+            isRecord(entry) && typeof entry.version === 'string'
+              ? entry.version
+              : '';
+          return { key, version };
+        })
+        .filter(({ version }) =>
+          isVulnerablePostcssSelectorParserVersion(version),
+        );
+
+      expect(vulnerableEntries).toEqual([]);
     },
   );
 });
