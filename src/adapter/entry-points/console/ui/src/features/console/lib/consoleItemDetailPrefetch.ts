@@ -203,7 +203,7 @@ const fetchItemRemainder = async (
     signal === undefined
       ? await client.fetchRelatedPrs(target.url)
       : await client.fetchRelatedPrs(target.url, signal);
-  if (onMarkdownFetched !== undefined) {
+  if (onMarkdownFetched !== undefined && relatedPullRequests.length > 0) {
     try {
       onMarkdownFetched(
         target.url,
