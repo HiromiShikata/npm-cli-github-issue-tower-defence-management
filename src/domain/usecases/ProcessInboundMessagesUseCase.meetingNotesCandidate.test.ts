@@ -145,6 +145,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     )?.[0].prompt;
     expect(triagePrompt).toContain(candidate.issueUrl);
     expect(triagePrompt).toContain('notes of the meeting');
+    expect(triagePrompt).toMatch(/different date/i);
     expect(fakes.search).not.toHaveBeenCalledWith(
       project.taskRepository,
       'sync',
@@ -153,7 +154,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     expect(triagePrompt).not.toContain(generalWordOnlyTask.issueUrl);
   });
 
-  it('does not offer a task whose title has a different date', async () => {
+  it('offers a task whose title has a different date', async () => {
     const candidate = task('12', '2026-12-22 Atlas preparation');
     const fakes = await run({
       tasks: [candidate],
@@ -161,7 +162,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
         '{"judgements":[{"messageId":"synthetic-notes","category":"ignore"}]}',
     });
 
-    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt).not.toContain(
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt).toContain(
       candidate.issueUrl,
     );
   });
@@ -204,6 +205,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
       call.prompt.startsWith('Decide whether the inbound message continues'),
     )?.[0].prompt;
     expect(secondCheckPrompt).toMatch(/notes of the meeting/i);
+    expect(secondCheckPrompt).toMatch(/different date/i);
     expect(secondCheckPrompt).toContain(candidate.body ?? '');
   });
 
