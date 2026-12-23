@@ -46,3 +46,22 @@ describe('held attachment retry time storage', () => {
     expect(read()).toBe(expected);
   });
 });
+
+describe('held attachment retry time storage cap on read', () => {
+  const NOW_EPOCH_MS = 1_798_000_000_000;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    jest.spyOn(Date, 'now').mockReturnValue(NOW_EPOCH_MS);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('releases a stored hour-long hold to the automatic retry maximum from now', () => {
+    saveHeldAttachmentRetryTime('held-a', NOW_EPOCH_MS + 3_600_000);
+
+    expect(loadHeldAttachmentRetryTime('held-a')).toBe(NOW_EPOCH_MS + 300_000);
+  });
+});
