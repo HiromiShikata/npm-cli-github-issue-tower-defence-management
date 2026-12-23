@@ -1,3 +1,9 @@
+## [2.273.15](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.14...v2.273.15) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** prefetch open task details before icebox and done ones ([#4227](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4227)) ([321a4dd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/321a4dd80197cb94691bcfdb55c07156d2e0b43f))
+
 ## [2.273.14](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.13...v2.273.14) (2026-12-22)
 
 ### Bug Fixes
