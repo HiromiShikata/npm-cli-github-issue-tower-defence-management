@@ -65,6 +65,7 @@ const run = async ({
   message = meetingNotes,
   distinctiveNames = '{"names":["Atlas","sync"]}',
   searchResultsByTerm,
+  recordingTasks = [],
 }: {
   tasks: CandidateTask[];
   judgement: string;
@@ -72,6 +73,7 @@ const run = async ({
   message?: InboundMessage;
   distinctiveNames?: string;
   searchResultsByTerm?: ReadonlyMap<string, CandidateTask[]>;
+  recordingTasks?: CandidateTask[];
 }) => {
   const fakes: Fakes = {
     triage: jest.fn<
@@ -112,7 +114,7 @@ const run = async ({
   );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
-    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(async () => recordingTasks),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: fakes.comment,
     createTask: fakes.create,
@@ -388,6 +390,50 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     expect(fakes.clearNextAction).toHaveBeenCalledWith(
       triageSelectedTask.issueUrl,
     );
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('runs the extra check when a shared-name candidate is hidden behind base candidates', async () => {
+    const baseCandidates = Array.from({ length: 10 }, (_, index) =>
+      task(String(600 + index), `Base meeting task ${index + 1}`),
+    );
+    const sharedNameCandidates = Array.from({ length: 15 }, (_, index) =>
+      task(String(700 + index), `QX& VN meeting task ${index + 1}`),
+    );
+    const triageSelectedTask = sharedNameCandidates[0];
+    const hiddenMatch = sharedNameCandidates[11];
+    const fakes = await run({
+      message: qxVnMeetingNotes,
+      tasks: [],
+      recordingTasks: baseCandidates,
+      distinctiveNames: '{"names":["QX& VN"]}',
+      searchResultsByTerm: new Map([['QX& VN', sharedNameCandidates]]),
+      judgement: `{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"${triageSelectedTask.issueUrl}"}]}`,
+      continuation: [
+        '{"continuedTaskUrl":null}',
+        `{"continuedTaskUrl":"${hiddenMatch.issueUrl}"}`,
+      ],
+    });
+
+    const initialTriagePrompt = fakes.triage.mock.calls.find(([call]) =>
+      call.prompt.includes(triageSelectedTask.issueUrl),
+    )?.[0].prompt;
+    expect(initialTriagePrompt).toBeDefined();
+    expect(initialTriagePrompt).toContain(baseCandidates[9].issueUrl);
+    expect(initialTriagePrompt).toContain(sharedNameCandidates[9].issueUrl);
+    expect(initialTriagePrompt).not.toContain(
+      sharedNameCandidates[10].issueUrl,
+    );
+    expect(
+      fakes.triage.mock.calls.filter(([call]) =>
+        call.prompt.startsWith('Decide whether the inbound message continues'),
+      ),
+    ).toHaveLength(2);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      hiddenMatch.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(hiddenMatch.issueUrl);
     expect(fakes.create).not.toHaveBeenCalled();
   });
 
