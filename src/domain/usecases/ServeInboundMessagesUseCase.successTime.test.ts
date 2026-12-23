@@ -902,6 +902,20 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
         triageUsages: [];
       }>();
       const { deps, state } = dependencies({
+        config:
+          source === 'gmail'
+            ? {
+                ...config,
+                gmail: {
+                  ...config.gmail,
+                  consumedCodeNotice: {
+                    subjectIncludesAny: ['subject'],
+                    labelName: 'consumed',
+                    waitMinutes: 0,
+                  },
+                },
+              }
+            : config,
         processMessages: {
           execute: jest
             .fn()
@@ -913,12 +927,26 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
             )
             .mockImplementationOnce(
               (input: ProcessInputWithSuccessCallback) => {
+                input.onMessageSucceeded?.(`${source}:m1`);
+                return Promise.resolve({
+                  outcomes: [
+                    { messageKey: `${source}:m1`, outcome: 'ignored' as const },
+                  ],
+                  triageUsages: [],
+                });
+              },
+            )
+            .mockImplementationOnce(
+              (input: ProcessInputWithSuccessCallback) => {
                 input.onMessageSucceeded?.(`${source}:m2`);
                 return processing.promise;
               },
             ),
         },
       });
+      state.state[
+        source === 'gmail' ? 'chatLastSuccessAtIso' : 'gmailLastSuccessAtIso'
+      ] = '2026-12-13T00:19:00Z';
       const useCase = new ServeInboundMessagesUseCase(deps);
       const deliver = (historyId: string, messageId: string) =>
         source === 'gmail'
@@ -937,7 +965,24 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
 
       await expect(deliver('h1', 'm1')).rejects.toThrow();
       deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:00Z');
-      const laterCycle = deliver('h2', 'm2');
+      if (source === 'gmail') {
+        state.state.consumedCodeHolds = [
+          { messageId: 'm1', dueAtIso: '2026-12-13T00:00:00Z' },
+        ];
+        deps.gmailApi.listHistoryMessageIds.mockResolvedValueOnce({
+          kind: 'ok',
+          historyId: 'h2',
+          messageIds: ['m2'],
+          otherMessageIds: [],
+        });
+      }
+      const laterCycle =
+        source === 'gmail'
+          ? deliver('h2', 'm2')
+          : useCase.handleChatDeliveries([
+              chatDelivery('m1'),
+              chatDelivery('m2'),
+            ]);
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(
         state.state[
@@ -947,7 +992,11 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       deps.clock.nowIso.mockReturnValue('2026-12-13T00:20:00Z');
       await useCase.checkStalls();
       expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
-      processing.resolve({ outcomes: [], triageUsages: [] });
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:00Z');
+      processing.resolve({
+        outcomes: [{ messageKey: `${source}:m2`, outcome: 'ignored' }],
+        triageUsages: [],
+      });
       await laterCycle;
       expect(
         state.state[
