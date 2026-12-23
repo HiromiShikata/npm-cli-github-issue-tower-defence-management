@@ -10,6 +10,7 @@ import {
   PullRequestReviewCommentSide,
   PullRequestReviewInlineLocation,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { isStoryUnset } from '../../../domain/usecases/storyGate/storyValueClassify';
 import { FieldOption, Project } from '../../../domain/entities/Project';
@@ -5827,19 +5828,21 @@ export class ApiV3CheerioRestIssueRepository
   private fetchIssueBodyResponse = (url: string): Promise<Response> => {
     const { owner, repo, issueNumber } = this.parseIssueUrl(url);
     const issueBodyUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}`;
-    return this.fetchWithRateLimitRetry(
-      () =>
-        fetch(issueBodyUrl, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${this.ghToken}`,
-            Accept: 'application/vnd.github+json',
-          },
-        }),
-      { method: 'GET', path: sanitizeRestPath(issueBodyUrl) },
+    return fetchConditionallyCachedIssueRead(issueBodyUrl, (headers) =>
+      this.fetchWithRateLimitRetry(
+        () =>
+          fetch(issueBodyUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${this.ghToken}`,
+              Accept: 'application/vnd.github+json',
+              ...headers,
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(issueBodyUrl) },
+      ),
     );
   };
-
   private parseIssueBodyResponse = async (
     url: string,
     response: Response,
@@ -5854,20 +5857,9 @@ export class ApiV3CheerioRestIssueRepository
   };
 
   getIssueOrPullRequestBody = async (url: string): Promise<string> => {
-    const response = await fetchConditionallyCachedIssueRead(url, (headers) =>
-      this.fetchWithRateLimitRetry(
-        () =>
-          fetch(url, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${this.ghToken}`,
-              Accept: 'application/vnd.github+json',
-              ...headers,
-            },
-          }),
-        { method: 'GET', path: sanitizeRestPath(url) },
-      ),
-    );
+    const response = await this.fetchIssueBodyResponse(url);
+    if (!response.ok)
+      await this.throwGitHubError(`Failed to fetch body for ${url}`, response);
     return this.parseIssueBodyResponse(url, response);
   };
 
@@ -6233,6 +6225,24 @@ export class ApiV3CheerioRestIssueRepository
             { method: 'GET', path: sanitizeRestPath(prStateUrl) },
           ),
       );
+      if (!response.ok) {
+        if (response.status === 404) {
+          throw new GitHubConfirmedNotFoundError(url);
+        }
+        await this.throwGitHubError(
+          `Failed to fetch state for ${url}`,
+          response,
+        );
+      }
+      if (!response.ok) {
+        if (response.status === 404) {
+          throw new GitHubConfirmedNotFoundError(url);
+        }
+        await this.throwGitHubError(
+          `Failed to fetch state for ${url}`,
+          response,
+        );
+      }
       const body: unknown = await response.json();
       if (!isPullRequestDetailResponse(body))
         throw new Error(

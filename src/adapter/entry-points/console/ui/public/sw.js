@@ -680,12 +680,16 @@ self.addEventListener('fetch', (event) => {
                 (match) => match[1],
               ),
             );
-            if (bundleUrls.size > 0) {
+            if (
+              Array.from(bundleUrls).some((pathname) =>
+                isContentHashedAssetPathname(pathname),
+              )
+            ) {
               await pruneStaleHashedBundles(cache, bundleUrls);
-              await cacheMissingHashedBundles(cache, bundleUrls);
-              if (isProjectRouteNavigation) {
-                await cache.put(SHELL_DOCUMENT_URL, responseForShellDocument);
-              }
+            }
+            await cacheMissingHashedBundles(cache, bundleUrls);
+            if (isProjectRouteNavigation) {
+              await cache.put(SHELL_DOCUMENT_URL, responseForShellDocument);
             }
           }
         })

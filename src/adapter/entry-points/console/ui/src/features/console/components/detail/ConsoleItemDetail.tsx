@@ -196,7 +196,7 @@ export const ConsoleItemDetail = ({
   const commitsCount =
     commitsAreLoading || commitsError !== null ? null : commits.length;
   const descriptionInitiallyCollapsed =
-    commentsError === null && comments.length > 0;
+    commentsError === null && bodyError === null && comments.length > 0;
   const formatReferenceFallbackText = (
     url: string,
     labelPrefix: string,
@@ -358,7 +358,7 @@ export const ConsoleItemDetail = ({
           </div>
         )}
 
-        <div className="console-detail-subbar">
+        <div className="console-detail-subbar" title={stateError ?? undefined}>
           <a
             href={item.url}
             className="console-detail-link"
@@ -389,14 +389,24 @@ export const ConsoleItemDetail = ({
           title="Description"
           defaultCollapsed={descriptionInitiallyCollapsed}
           headerAction={
-            <a
-              href={item.url}
-              className="console-panel-open-link"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              open
-            </a>
+            <>
+              {consoleOnline && unconfirmedSections.includes('description') && (
+                <span
+                  className="console-detail-saved-copy"
+                  title={CONSOLE_UNCONFIRMED_COPY_MESSAGE}
+                >
+                  saved copy
+                </span>
+              )}
+              <a
+                href={item.url}
+                className="console-panel-open-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                open
+              </a>
+            </>
           }
         >
           {descriptionCrossReferences.length > 0 && (
@@ -406,7 +416,8 @@ export const ConsoleItemDetail = ({
               now={now}
             />
           )}
-          {bodyError !== null ? (
+          {consoleOnline &&
+          (bodyError !== null || (!bodyIsLoading && body.length === 0)) ? (
             <p
               className="console-detail-body-notloaded"
               title={bodyError ?? undefined}
@@ -445,31 +456,50 @@ export const ConsoleItemDetail = ({
           </ConsolePanel>
         )}
 
-        <ConsolePanel title="Comments" count={commentsCount}>
-          <ConsoleCommentList
-            comments={comments}
-            crossReferences={crossReferences}
-            isLoading={commentsAreLoading}
-            isReadingStoredCopy={commentsAreReadingStoredCopy}
-            error={commentsError}
-            now={now}
-            buildImageProxyUrl={buildImageProxyUrl}
-            itemUrl={item.url}
-            renderReferenceLink={renderReferenceLink}
-            repoContext={repoContext}
-            persistenceKey={item.url}
-            issueUrl={item.url}
-            issueTitle={item.title}
-            storyEntries={storyEntries}
-            agentOptions={agentOptions}
-            onCreateIssueFromComment={onCreateIssueFromComment}
-            createTaskBridge={createTaskBridge}
-            onCommentCheckboxToggle={onCommentCheckboxToggle}
-            oldestCount={commentFoldSettings?.oldestCount}
-            latestCount={commentFoldSettings?.latestCount}
-            attachmentKinds={attachmentKinds}
-            mermaidFrameDocument={mermaidFrameDocument}
-          />
+        <ConsolePanel
+          title="Comments"
+          count={commentsCount}
+          headerAction={
+            consoleOnline && unconfirmedSections.includes('comments') ? (
+              <span
+                className="console-detail-saved-copy"
+                title={CONSOLE_UNCONFIRMED_COPY_MESSAGE}
+              >
+                saved copy
+              </span>
+            ) : null
+          }
+        >
+          {commentsError !== null ? (
+            <p className="console-detail-body-notloaded" title={commentsError}>
+              Not loaded. Fetch failed.
+            </p>
+          ) : (
+            <ConsoleCommentList
+              comments={comments}
+              crossReferences={crossReferences}
+              isLoading={commentsAreLoading}
+              isReadingStoredCopy={commentsAreReadingStoredCopy}
+              error={commentsError}
+              now={now}
+              buildImageProxyUrl={buildImageProxyUrl}
+              itemUrl={item.url}
+              renderReferenceLink={renderReferenceLink}
+              repoContext={repoContext}
+              persistenceKey={item.url}
+              issueUrl={item.url}
+              issueTitle={item.title}
+              storyEntries={storyEntries}
+              agentOptions={agentOptions}
+              onCreateIssueFromComment={onCreateIssueFromComment}
+              createTaskBridge={createTaskBridge}
+              onCommentCheckboxToggle={onCommentCheckboxToggle}
+              oldestCount={commentFoldSettings?.oldestCount}
+              latestCount={commentFoldSettings?.latestCount}
+              attachmentKinds={attachmentKinds}
+              mermaidFrameDocument={mermaidFrameDocument}
+            />
+          )}
         </ConsolePanel>
 
         {item.isPr && (
@@ -485,23 +515,34 @@ export const ConsoleItemDetail = ({
 
         {!item.isPr &&
           relatedPullRequests.map((related) => (
-            <ConsolePullRequestDetail
-              key={related.pullRequest.url}
-              pullRequest={related.pullRequest}
-              body={related.pullRequest.summary?.body ?? ''}
-              bodyIsLoading={false}
-              files={related.files}
-              filesAreLoading={related.filesAreLoading}
-              filesError={related.filesError}
-              commits={related.commits}
-              commitsAreLoading={related.commitsAreLoading}
-              commitsError={related.commitsError}
-              now={now}
-              buildImageProxyUrl={buildImageProxyUrl}
-              renderReferenceLink={renderReferenceLink}
-              onAddInlineComment={onAddInlineComment}
-              mermaidFrameDocument={mermaidFrameDocument}
-            />
+            <div key={`${related.pullRequest.url}-wrapper`}>
+              {(related.filesAreUnconfirmed || related.commitsAreUnconfirmed) &&
+                consoleOnline && (
+                  <span
+                    className="console-detail-saved-copy"
+                    title={CONSOLE_UNCONFIRMED_COPY_MESSAGE}
+                  >
+                    saved copy
+                  </span>
+                )}
+              <ConsolePullRequestDetail
+                key={related.pullRequest.url}
+                pullRequest={related.pullRequest}
+                body={related.pullRequest.summary?.body ?? ''}
+                bodyIsLoading={false}
+                files={related.files}
+                filesAreLoading={related.filesAreLoading}
+                filesError={related.filesError}
+                commits={related.commits}
+                commitsAreLoading={related.commitsAreLoading}
+                commitsError={related.commitsError}
+                now={now}
+                buildImageProxyUrl={buildImageProxyUrl}
+                renderReferenceLink={renderReferenceLink}
+                onAddInlineComment={onAddInlineComment}
+                mermaidFrameDocument={mermaidFrameDocument}
+              />
+            </div>
           ))}
       </div>
 

@@ -48,8 +48,8 @@ const baseProps = {
 
 const failureProps = {
   ...baseProps,
+  body: '',
   bodyError: descriptionError,
-  unconfirmedSections: ['description'],
 };
 
 describe('ConsoleItemDetail offline fetch failure alert', () => {
@@ -67,7 +67,7 @@ describe('ConsoleItemDetail offline fetch failure alert', () => {
     expect(queryByText('Not loaded. Fetch failed.')).toBeNull();
   });
 
-  it('keeps the saved copy and places the failure on the placeholder title when online', () => {
+  it('places the failure on the empty description placeholder when online', () => {
     const { container, getByText } = render(
       <ConsoleItemDetail item={issueItem} {...failureProps} />,
     );

@@ -411,7 +411,7 @@ describe('ConsoleItemDetail', () => {
   });
 
   it('names a related pull request by its number when its own read failed', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
@@ -427,10 +427,6 @@ describe('ConsoleItemDetail', () => {
           }),
         )}
       />,
-    );
-    const number = Number.parseInt(
-      consoleRelatedPullRequestsFixture[0].url.split('/').slice(-1)[0],
-      10,
     );
     expect(container.querySelector('[role=alert]')).toBeNull();
   });

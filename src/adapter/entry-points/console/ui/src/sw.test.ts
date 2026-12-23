@@ -1153,7 +1153,10 @@ it('caches a newly referenced non-eight-character bundle during project navigati
   const harness = createSwHarness();
   harness.mockFetch.mockImplementation((input: unknown) =>
     Promise.resolve(
-      input === `${ORIGIN}/projects/umino`
+      typeof input === 'object' &&
+        input !== null &&
+        'url' in input &&
+        input.url === `${ORIGIN}/projects/umino`
         ? new UndiciResponse(html, { status: 200 })
         : new UndiciResponse('bundle', { status: 200 }),
     ),
