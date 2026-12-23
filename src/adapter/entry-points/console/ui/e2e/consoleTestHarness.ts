@@ -137,6 +137,10 @@ export const CONSOLE_E2E_AWAITING_OWNER_PR_URL = `https://github.com/${REPO_NAME
 const CONSOLE_E2E_AUTO_ADVANCE_DESTINATION_PR_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/pull/868`;
 export const CONSOLE_E2E_INLINE_COMMENT_ISSUE_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/911`;
 export const CONSOLE_E2E_INLINE_COMMENT_PR_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/pull/912`;
+export const CONSOLE_E2E_RELATED_BODY_ISSUE_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/915`;
+export const CONSOLE_E2E_RELATED_BODY_PR_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/pull/916`;
+export const CONSOLE_E2E_RELATED_BODY_IMAGE_URL =
+  'https://github.com/user-attachments/assets/related-pr-body-image-1';
 export const CONSOLE_E2E_REFERENCE_LINK_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/845`;
 
 const CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES: string[] = [
@@ -637,12 +641,37 @@ export const getConsoleE2eOfflineNeverOpenedTaskUrls = ({
   ),
 ];
 
+const relatedBodyImageTabItem = (): ConsoleFixtureListItem => ({
+  ...issueItem(
+    915,
+    'Attach the screenshot to the related pull request body',
+    'RBI00915',
+    'TDPM Console port',
+    '2026-06-18T05:00:00.000Z',
+  ),
+  status: 'Awaiting Owner',
+  relatedOpenPullRequestUrls: [CONSOLE_E2E_RELATED_BODY_PR_URL],
+});
+
+const consoleE2eTabItems = (
+  relatedPullRequestBodyImage: boolean,
+): Record<string, ConsoleFixtureListItem[]> =>
+  relatedPullRequestBodyImage
+    ? {
+        ...CONSOLE_E2E_TAB_ITEMS,
+        prs: [...(CONSOLE_E2E_TAB_ITEMS.prs ?? []), relatedBodyImageTabItem()],
+      }
+    : CONSOLE_E2E_TAB_ITEMS;
+
 const writeFixtureData = (
   consoleDataOutputDir: string,
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
+  relatedPullRequestBodyImage = false,
 ): void => {
-  for (const [tab, items] of Object.entries(CONSOLE_E2E_TAB_ITEMS)) {
+  for (const [tab, items] of Object.entries(
+    consoleE2eTabItems(relatedPullRequestBodyImage),
+  )) {
     const tabDir = path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, tab);
     fs.mkdirSync(tabDir, { recursive: true });
     const agentOptions = tab === 'queued' || tab === 'prs' ? AGENT_OPTIONS : [];
@@ -786,8 +815,9 @@ const withLastCommentBodies = (
 const buildE2eIssues = (
   openedItemPriorityLoad?: ConsoleE2eOpenedItemPriorityLoad,
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
+  relatedPullRequestBodyImage = false,
 ): Issue[] => [
-  ...Object.values(CONSOLE_E2E_TAB_ITEMS)
+  ...Object.values(consoleE2eTabItems(relatedPullRequestBodyImage))
     .flat()
     .map((item) =>
       withLastCommentBodies(
@@ -958,6 +988,22 @@ const inlineCommentRelatedPullRequest: RelatedPullRequest = {
   ciStatusAvailability: 'AVAILABLE',
 };
 
+const relatedBodyRelatedPullRequest: RelatedPullRequest = {
+  url: CONSOLE_E2E_RELATED_BODY_PR_URL,
+  branchName: 'feature/915-related-pr-body-image',
+  createdAt: new Date('2026-06-18T05:00:00.000Z'),
+  isDraft: false,
+  isConflicted: false,
+  mergeable: 'MERGEABLE',
+  isPassedAllCiJob: true,
+  isCiStateSuccess: true,
+  isResolvedAllReviewComments: true,
+  isBranchOutOfDate: false,
+  missingRequiredCheckNames: [],
+  reviewDecision: null,
+  ciStatusAvailability: 'AVAILABLE',
+};
+
 const awaitingOwnerPullRequest: RelatedPullRequest = {
   url: CONSOLE_E2E_AWAITING_OWNER_PR_URL,
   branchName: 'i867-serve-committed-console-ui-bundle',
@@ -1076,6 +1122,7 @@ const createStubIssueRepository = (
     slowCommentsCount?: number;
   },
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
+  relatedPullRequestBodyImage = false,
 ): IssueRepository => ({
   getAllIssues: async (
     _projectId: Project['id'],
@@ -1084,6 +1131,7 @@ const createStubIssueRepository = (
     issues: buildE2eIssues(
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
+      relatedPullRequestBodyImage,
     ),
     project: buildE2eProject(),
     cacheUsed: false,
@@ -1092,6 +1140,7 @@ const createStubIssueRepository = (
     const issue = buildE2eIssues(
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
+      relatedPullRequestBodyImage,
     ).find(({ itemId }) => itemId === projectItemId);
     return issue
       ? {
@@ -1110,6 +1159,7 @@ const createStubIssueRepository = (
     issues: buildE2eIssues(
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
+      relatedPullRequestBodyImage,
     ),
     lastFetchedAt: '2026-11-30T00:00:00.000Z',
   }),
@@ -1177,7 +1227,9 @@ const createStubIssueRepository = (
   findRelatedOpenPRs: async (url: string): Promise<RelatedPullRequest[]> =>
     url === CONSOLE_E2E_INLINE_COMMENT_ISSUE_URL
       ? [inlineCommentRelatedPullRequest]
-      : [],
+      : url === CONSOLE_E2E_RELATED_BODY_ISSUE_URL
+        ? [relatedBodyRelatedPullRequest]
+        : [],
   findRelatedOpenPrUrls: async (): Promise<Map<string, string[]>> => new Map(),
   getOpenPullRequest: async (
     url: string,
@@ -1431,7 +1483,15 @@ const createStubIssueRepository = (
           deletions: 1,
           changedFiles: 1,
         }
-      : null,
+      : url === CONSOLE_E2E_RELATED_BODY_PR_URL
+        ? {
+            title: 'Attach the screenshot to the related pull request body',
+            body: `Adds the screenshot used by the related pull request body.\n\n![related screenshot](${CONSOLE_E2E_RELATED_BODY_IMAGE_URL})`,
+            additions: 1,
+            deletions: 0,
+            changedFiles: 1,
+          }
+        : null,
   setIssueAgentField: async (
     issueUrl: string,
     _project,
@@ -1558,6 +1618,7 @@ export const startConsoleE2eHarness = async (options?: {
   secondProjectAwaitingOwnerItemTitle?: string;
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
+  relatedPullRequestBodyImage?: boolean;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -1565,6 +1626,7 @@ export const startConsoleE2eHarness = async (options?: {
     consoleDataOutputDir,
     options?.offlineNeverOpenedTaskDetail,
     options?.productionScaleTaskDetail,
+    options?.relatedPullRequestBodyImage === true,
   );
   const productionScale = options?.productionScaleTaskDetail;
   const openedItemPriorityLoad =
@@ -1698,6 +1760,9 @@ export const startConsoleE2eHarness = async (options?: {
     }),
   );
 
+  const serveImages =
+    openedItemPriorityLoad !== undefined ||
+    options?.relatedPullRequestBodyImage === true;
   const uiDistDir = path.resolve(__dirname, '..', '..', 'ui-dist');
 
   const project = buildE2eProject();
@@ -1799,27 +1864,25 @@ export const startConsoleE2eHarness = async (options?: {
             : '';
       },
     },
-    imageFetcher:
-      openedItemPriorityLoad === undefined
-        ? undefined
-        : async (_url: string, _headers: Record<string, string>) => {
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, openedItemPriorityLoad.imageDelayMs ?? 800),
-            );
-            return {
-              status: 200,
-              contentType: 'image/png',
-              body: Buffer.concat([
-                ONE_PIXEL_PNG,
-                Buffer.alloc(
-                  (openedItemPriorityLoad.imageBytes ?? 200 * 1024) -
-                    ONE_PIXEL_PNG.length,
-                ),
-              ]),
-            };
-          },
-    resolveGithubToken:
-      openedItemPriorityLoad === undefined ? undefined : () => 'e2e-token',
+    imageFetcher: serveImages
+      ? async (_url: string, _headers: Record<string, string>) => {
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+          );
+          return {
+            status: 200,
+            contentType: 'image/png',
+            body: Buffer.concat([
+              ONE_PIXEL_PNG,
+              Buffer.alloc(
+                (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
+                  ONE_PIXEL_PNG.length,
+              ),
+            ]),
+          };
+        }
+      : undefined,
+    resolveGithubToken: serveImages ? () => 'e2e-token' : undefined,
     issueRepository: {
       ...createStubIssueRepository(
         reviewCommentCalls,
@@ -1838,6 +1901,7 @@ export const startConsoleE2eHarness = async (options?: {
         options?.commentBody,
         openedItemPriorityLoad,
         options?.offlineNeverOpenedTaskDetail,
+        options?.relatedPullRequestBodyImage === true,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }
