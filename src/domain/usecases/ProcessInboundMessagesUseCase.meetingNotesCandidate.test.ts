@@ -203,7 +203,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     expect(fakes.search).toHaveBeenCalledWith(
       project.taskRepository,
       'Atlas',
-      expect.objectContaining({ includeTitle: true, limit: 100 }),
+      expect.objectContaining({ includeTitle: true, limit: 1000 }),
     );
     expect(fakes.comment).toHaveBeenCalledWith(
       selectedTask.issueUrl,
