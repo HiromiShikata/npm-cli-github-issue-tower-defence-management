@@ -231,18 +231,20 @@ export class ServeInboundMessagesUseCase {
           messages.push(message);
       }
     }
+    const deliveryBaseline = baseline ?? (deliveries.length > 1 ? start : null);
     const skipped =
-      baseline === null
+      deliveryBaseline === null
         ? []
         : notifications.filter((n) =>
-            historyAtOrBefore(n.notification.historyId, baseline),
+            historyAtOrBefore(n.notification.historyId, deliveryBaseline),
           );
     const processableDeliveries =
-      baseline === null
+      deliveryBaseline === null
         ? deliveries
         : notifications
             .filter(
-              (n) => !historyAtOrBefore(n.notification.historyId, baseline),
+              (n) =>
+                !historyAtOrBefore(n.notification.historyId, deliveryBaseline),
             )
             .map((n) => n.delivery);
     return {
@@ -480,6 +482,7 @@ export class ServeInboundMessagesUseCase {
     let searchRateLimited = false;
     let cycleFailed = pendingFetchFailures.length > 0;
     let successRecordedInCycle = false;
+    const pendingSuccessTimes: string[] = [];
     let firstTriageFailure: { messageKey: string; reason: string } | null =
       null;
     const reservations: string[] = [];
@@ -594,6 +597,8 @@ export class ServeInboundMessagesUseCase {
       );
       if (processable.length === 0) {
         ack.push(...unit.ackIds);
+        if (unit.ackIds.length > 0)
+          pendingSuccessTimes.push(this.d.clock.nowIso());
         if (!this.d.dryRun && unit.messages.length > 0) {
           const messageIds = new Set(
             unit.messages.map((message) => message.messageId),
@@ -623,9 +628,19 @@ export class ServeInboundMessagesUseCase {
             reserveNewTask,
             releaseNewTaskReservation,
           });
-      if (!this.d.dryRun && result.outcomes.length > 0) {
+      const unitOutcomes =
+        source === 'chat'
+          ? result.outcomes.filter((outcome) =>
+              unit.messages.some(
+                (message) =>
+                  `${message.channel}:${message.messageId}` ===
+                  outcome.messageKey,
+              ),
+            )
+          : result.outcomes;
+      if (!this.d.dryRun && unitOutcomes.length > 0) {
         const ingestRecord = {
-          outcomes: result.outcomes,
+          outcomes: unitOutcomes,
           messages: processable,
           nowIso: this.d.clock.nowIso(),
         };
@@ -638,7 +653,7 @@ export class ServeInboundMessagesUseCase {
         }
       }
       let unitOk = true;
-      for (const o of result.outcomes) {
+      for (const o of unitOutcomes) {
         const attemptKey = o.messageKey;
         if (o.outcome === 'rateLimited') {
           all = false;
@@ -782,15 +797,11 @@ export class ServeInboundMessagesUseCase {
           o.outcome !== 'rateLimited' &&
           o.outcome !== 'searchRateLimited'
         ) {
-          const n = this.d.clock.nowIso();
-          this.namedState.update(() =>
-            source === 'gmail'
-              ? { gmailLastSuccessAtIso: n }
-              : { chatLastSuccessAtIso: n },
-          );
-          successRecordedInCycle = true;
+          pendingSuccessTimes.push(this.d.clock.nowIso());
         }
       }
+      if (unitOutcomes.length === 0 && unitOk && unit.ackIds.length > 0)
+        pendingSuccessTimes.push(this.d.clock.nowIso());
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
@@ -812,6 +823,15 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
+    if (!this.d.dryRun)
+      for (const successTime of pendingSuccessTimes) {
+        this.namedState.update(() =>
+          source === 'gmail'
+            ? { gmailLastSuccessAtIso: successTime }
+            : { chatLastSuccessAtIso: successTime },
+        );
+        successRecordedInCycle = true;
+      }
     if (
       !this.d.dryRun &&
       (all ||
