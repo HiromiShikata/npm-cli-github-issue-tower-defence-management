@@ -30,6 +30,9 @@ describe('distinctiveBodyTermsOf', () => {
       'URGENT: PLEASE CONFIRM the INVOICE',
       [],
     ],
+    ['multi-word value is ignored', 'Name\nKazuki Tanaka', []],
+    ['brand value is ignored', 'Name\nGoogle Chat', []],
+    ['brand CamelCase word is ignored', 'Tool GitHub and LinkedIn', []],
     ['plain Japanese text has no term', 'お世話になっております', []],
   ])('extracts terms for %s', (_label, body, expected) => {
     expect(distinctiveBodyTermsOf(chatMessage(body))).toEqual(expected);

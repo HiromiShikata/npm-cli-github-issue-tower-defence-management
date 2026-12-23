@@ -934,19 +934,21 @@ export class ProcessInboundMessagesUseCase {
       }
       if (!added) break;
     }
-    if (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
-      for (const task of excludeUntrustedThreadMatches(
-        eligibleCandidatesOf(
-          trackerKey,
-          occurrenceDateCandidatesOf(await distinctiveBodyTermMatches()),
-        ),
-      )) {
-        if (candidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
-          break;
-        if (takenIssueUrls.has(task.issueUrl)) continue;
+    for (const task of excludeUntrustedThreadMatches(
+      eligibleCandidatesOf(
+        trackerKey,
+        occurrenceDateCandidatesOf(await distinctiveBodyTermMatches()),
+      ),
+    )) {
+      if (takenIssueUrls.has(task.issueUrl)) continue;
+      if (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {
         takenIssueUrls.add(task.issueUrl);
         candidates.push(task);
+        continue;
       }
+      candidates[INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE - 1] = task;
+      break;
+    }
     return {
       item: {
         message,

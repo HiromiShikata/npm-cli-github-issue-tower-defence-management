@@ -142,13 +142,15 @@ describe('ProcessInboundMessagesUseCase chat body terms (defect 15)', () => {
     expect(searchedTerms).not.toContain('proj_0DNHK9jozbADxgy7E32y06Hc');
   });
 
-  it('fills only the slots left after the existing candidates, keeping their order', async () => {
-    const existingCandidates = Array.from({ length: 10 }, (_, index) => ({
+  it('keeps existing candidates in order and adds the body-term match after them', async () => {
+    const existingCandidates = Array.from({ length: 9 }, (_, index) => ({
       issueUrl: `https://github.com/example-owner/example-tasks/issues/${2000 + index}`,
       title: `Existing sender task ${index + 1}`,
     }));
     const fakes = fakesWith();
-    fakes.search.mockImplementation(async () => existingCandidates);
+    fakes.search.mockImplementation(
+      async (): Promise<CandidateTask[]> => existingCandidates,
+    );
     const senderMessage = {
       ...dmMessage,
       conversationId: 'spaces/AAAA',
@@ -162,9 +164,37 @@ describe('ProcessInboundMessagesUseCase chat body terms (defect 15)', () => {
     const prompt = triageCall[0].prompt;
     for (const candidate of existingCandidates)
       expect(prompt).toContain(candidate.issueUrl);
-    expect(prompt).not.toContain(openInvestigationTask.issueUrl);
+    expect(prompt).toContain(openInvestigationTask.issueUrl);
+    expect(prompt.indexOf(existingCandidates[8].issueUrl)).toBeLessThan(
+      prompt.indexOf(openInvestigationTask.issueUrl),
+    );
   });
 
+  it('reserves the last slot for the body-term match when group candidates fill the cap', async () => {
+    const existingCandidates = Array.from({ length: 10 }, (_, index) => ({
+      issueUrl: `https://github.com/example-owner/example-tasks/issues/${2000 + index}`,
+      title: `Existing sender task ${index + 1}`,
+    }));
+    const fakes = fakesWith();
+    fakes.search.mockImplementation(
+      async (): Promise<CandidateTask[]> => existingCandidates,
+    );
+    const senderMessage = {
+      ...dmMessage,
+      conversationId: 'spaces/AAAA',
+      senderDisplayName: 'Taro Sato',
+    };
+
+    await execute(fakes, [senderMessage], true);
+
+    const triageCall = fakes.triage.mock.calls[0];
+    if (triageCall === undefined) throw new Error('triage was not called');
+    const prompt = triageCall[0].prompt;
+    for (const candidate of existingCandidates.slice(0, 9))
+      expect(prompt).toContain(candidate.issueUrl);
+    expect(prompt).toContain(openInvestigationTask.issueUrl);
+    expect(prompt).not.toContain(existingCandidates[9].issueUrl);
+  });
   it('searches each body term separately when the repository has no combined search', async () => {
     const fakes = fakesWith();
     fakes.search.mockImplementation(
