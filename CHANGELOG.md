@@ -1,3 +1,9 @@
+## [2.273.16](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.15...v2.273.16) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** prefetch images in related pull request bodies offline ([#4242](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4242)) ([e7f04d2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e7f04d2e3b2eb5a338656feeb1820ff6bc8c6510))
+
 ## [2.273.15](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.14...v2.273.15) (2026-12-23)
 
 ### Bug Fixes
