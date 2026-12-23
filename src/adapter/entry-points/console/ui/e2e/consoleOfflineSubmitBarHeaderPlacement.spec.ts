@@ -6,6 +6,8 @@ import {
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const FLEET_TASK_CREATE_URL =
+  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management';
 
 type ElementBox = {
   x: number;
@@ -139,6 +141,46 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
   });
 };
 
+const summaryWidthTier = (page: Page): 'narrow' | 'mobile' | 'wide' => {
+  const width = page.viewportSize()?.width;
+  if (width === 360) return 'narrow';
+  return width === 411 ? 'mobile' : 'wide';
+};
+
+const assertIndicatorClearsClickableHeaderControls = async (page: Page) => {
+  const overlapping = await page.evaluate(() => {
+    const indicator = document.querySelector<HTMLElement>(
+      '.console-tab-held-slot .console-offline-bar',
+    );
+    if (indicator === null) throw new Error('Submit indicator is missing');
+    const box = indicator.getBoundingClientRect();
+    return [
+      ...document.querySelectorAll<HTMLElement>(
+        '.console-tabbar-top button, .console-tabbar-top a',
+      ),
+    ]
+      .filter((control) => control.closest('.console-tab-held-slot') === null)
+      .filter((control) => {
+        const controlBox = control.getBoundingClientRect();
+        return (
+          controlBox.width > 0 &&
+          controlBox.height > 0 &&
+          controlBox.left < box.right &&
+          controlBox.right > box.left &&
+          controlBox.top < box.bottom &&
+          controlBox.bottom > box.top
+        );
+      })
+      .map(
+        (control) =>
+          control.getAttribute('aria-label') ??
+          control.textContent?.trim() ??
+          control.className,
+      );
+  });
+  expect(overlapping).toEqual([]);
+};
+
 const assertIndicatorLayout = async (
   page: Page,
   baseline: LayoutMeasurement,
@@ -180,6 +222,7 @@ const assertIndicatorLayout = async (
     top.y + top.height,
   );
   await assertHeaderControlsAreOperable(page);
+  await assertIndicatorClearsClickableHeaderControls(page);
 };
 
 const assertExpandedListIsUsable = async (page: Page) => {
@@ -228,18 +271,22 @@ const runHeaderPlacementScenario = async (
   ).toBeVisible();
   const offlineSummary = page.locator('.console-offline-bar-summary');
   await expect(offlineSummary).toHaveText(
-    page.viewportSize()?.width === 411
-      ? '⚡ Offline'
-      : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2}/,
+    summaryWidthTier(page) === 'narrow'
+      ? '⚡'
+      : summaryWidthTier(page) === 'mobile'
+        ? '⚡ Offline'
+        : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2}/,
     { useInnerText: true },
   );
   await assertIndicatorLayout(page, baseline, 'offline');
 
   await pressComment(page, 'offline queued comment');
   await expect(offlineSummary).toHaveText(
-    page.viewportSize()?.width === 411
-      ? '⚡ Offline · 1 ▸'
-      : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2} · 1 queued ▸/,
+    summaryWidthTier(page) === 'narrow'
+      ? '⚡ · 1 ▸'
+      : summaryWidthTier(page) === 'mobile'
+        ? '⚡ Offline · 1 ▸'
+        : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2} · 1 queued ▸/,
     { useInnerText: true },
   );
   await assertIndicatorLayout(page, baseline, 'offline');
@@ -271,9 +318,11 @@ const runHeaderPlacementScenario = async (
   const flushing = page.locator('.console-offline-bar[data-state="flushing"]');
   await expect(flushing).toBeVisible();
   await expect(flushing).toHaveText(
-    page.viewportSize()?.width === 411
-      ? '↻ sending 1 / 1'
-      : '↻ Back online · sending 1 / 1',
+    summaryWidthTier(page) === 'narrow'
+      ? '↻ 1 / 1'
+      : summaryWidthTier(page) === 'mobile'
+        ? '↻ sending 1 / 1'
+        : '↻ Back online · sending 1 / 1',
     { useInnerText: true },
   );
   await assertIndicatorLayout(page, baseline, 'flushing');
@@ -298,7 +347,7 @@ const runHeaderPlacementScenario = async (
   const failed = page.locator('.console-offline-bar[data-state="failed"]');
   await expect(failed).toBeVisible();
   await expect(failed.locator('.console-offline-bar-summary')).toHaveText(
-    '⚠ 1 not sent ▸',
+    summaryWidthTier(page) === 'narrow' ? '⚠ 1 ▸' : '⚠ 1 not sent ▸',
     { useInnerText: true },
   );
   await assertIndicatorLayout(page, baseline, 'failed');
@@ -314,6 +363,28 @@ const runHeaderPlacementScenario = async (
 };
 
 test.describe('offline submit indicator header placement', () => {
+  test.describe('narrow viewport', () => {
+    test.use({
+      viewport: { width: 360, height: 850 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test('keeps offline, flushing, and failed submit states in the header without shifting the issue view', async ({
+      page,
+      context,
+    }) => {
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
+      try {
+        await runHeaderPlacementScenario(page, context, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+
   test.describe('mobile viewport', () => {
     test.use({
       viewport: { width: 411, height: 850 },
@@ -325,7 +396,9 @@ test.describe('offline submit indicator header placement', () => {
       page,
       context,
     }) => {
-      const harness = await startConsoleE2eHarness();
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
       try {
         await runHeaderPlacementScenario(page, context, harness);
       } finally {
@@ -341,7 +414,9 @@ test.describe('offline submit indicator header placement', () => {
       page,
       context,
     }) => {
-      const harness = await startConsoleE2eHarness();
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
       try {
         await runHeaderPlacementScenario(page, context, harness);
       } finally {

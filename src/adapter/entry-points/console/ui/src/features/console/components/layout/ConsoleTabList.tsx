@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { formatRefreshInterval } from '../../logic/relativeTime';
 import { CONSOLE_TABS, type ConsoleTabName } from '../../logic/types';
 import { ConsoleSnapshotAge } from '../common/ConsoleSnapshotAge';
+import { useConsoleHeldSlotAvailableWidth } from './useConsoleHeldSlotAvailableWidth';
 
 export type ConsoleTabBarProps = {
   activeTab: ConsoleTabName;
@@ -57,6 +58,8 @@ export const ConsoleTabList = ({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const previousPjcodeRef = useRef(pjcode);
+  const topBarRef = useRef<HTMLDivElement>(null);
+  useConsoleHeldSlotAvailableWidth(topBarRef, heldIndicator !== undefined);
 
   useEffect(() => {
     if (!isDropdownOpen) return;
@@ -96,7 +99,7 @@ export const ConsoleTabList = ({
 
   return (
     <nav aria-label="Console tabs" className="console-tabbar">
-      <div className="console-tabbar-top">
+      <div className="console-tabbar-top" ref={topBarRef}>
         {pjcode !== null && (
           <div className="console-tab-pjname">
             <button

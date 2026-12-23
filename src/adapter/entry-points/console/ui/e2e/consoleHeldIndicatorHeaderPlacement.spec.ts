@@ -6,6 +6,8 @@ import {
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const FLEET_TASK_CREATE_URL =
+  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management';
 const COMMENT_BODY = 'held indicator header placement';
 
 type LayoutMeasurement = {
@@ -103,6 +105,40 @@ const assertHeaderPlacement = async (
   expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(
     viewport?.width ?? 0,
   );
+};
+
+const assertIndicatorClearsClickableHeaderControls = async (page: Page) => {
+  const overlapping = await page.evaluate(() => {
+    const indicator = document.querySelector<HTMLElement>(
+      '.console-tab-held-slot .console-offline-bar',
+    );
+    if (indicator === null) throw new Error('Held indicator is missing');
+    const box = indicator.getBoundingClientRect();
+    return [
+      ...document.querySelectorAll<HTMLElement>(
+        '.console-tabbar-top button, .console-tabbar-top a',
+      ),
+    ]
+      .filter((control) => control.closest('.console-tab-held-slot') === null)
+      .filter((control) => {
+        const controlBox = control.getBoundingClientRect();
+        return (
+          controlBox.width > 0 &&
+          controlBox.height > 0 &&
+          controlBox.left < box.right &&
+          controlBox.right > box.left &&
+          controlBox.top < box.bottom &&
+          controlBox.bottom > box.top
+        );
+      })
+      .map(
+        (control) =>
+          control.getAttribute('aria-label') ??
+          control.textContent?.trim() ??
+          control.className,
+      );
+  });
+  expect(overlapping).toEqual([]);
 };
 
 const assertHeaderControlsAreOperable = async (page: Page) => {
@@ -214,7 +250,11 @@ const runHeaderPlacementScenario = async (
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
   await expect(heldSummary).toHaveText(
-    viewport?.width === 411 ? '1 queued ▸' : 'Held · 1 queued ▸',
+    viewport?.width === 360
+      ? '1 ▸'
+      : viewport?.width === 411
+        ? '1 queued ▸'
+        : 'Held · 1 queued ▸',
     { useInnerText: true },
   );
 
@@ -224,6 +264,7 @@ const runHeaderPlacementScenario = async (
   const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
   expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(bottomBox.y);
   await assertHeaderControlsAreOperable(page);
+  await assertIndicatorClearsClickableHeaderControls(page);
 
   await heldSummary.click();
   const heldList = page.locator('.console-offline-bar-list');
@@ -258,6 +299,27 @@ const runHeaderPlacementScenario = async (
 };
 
 test.describe('held indicator header placement', () => {
+  test.describe('narrow viewport', () => {
+    test.use({
+      viewport: { width: 360, height: 850 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test('keeps the held indicator in the top row without shifting the issue view', async ({
+      page,
+    }) => {
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
+      try {
+        await runHeaderPlacementScenario(page, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+
   test.describe('mobile viewport', () => {
     test.use({
       viewport: { width: 411, height: 850 },
@@ -268,7 +330,9 @@ test.describe('held indicator header placement', () => {
     test('keeps the held indicator in the top row without shifting the issue view', async ({
       page,
     }) => {
-      const harness = await startConsoleE2eHarness();
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
       try {
         await runHeaderPlacementScenario(page, harness);
       } finally {
@@ -283,7 +347,9 @@ test.describe('held indicator header placement', () => {
     test('keeps the held indicator in the top row without shifting the issue view', async ({
       page,
     }) => {
-      const harness = await startConsoleE2eHarness();
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
       try {
         await runHeaderPlacementScenario(page, harness);
       } finally {
