@@ -1,8 +1,8 @@
+import { FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS } from '../logic/failedSubmitAutoRetry';
 import {
   loadHeldAttachmentRetryTime,
   saveHeldAttachmentRetryTime,
 } from './heldAttachmentRetryStorage';
-import { FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS } from '../logic/failedSubmitAutoRetry';
 
 const STORAGE_KEY = 'console-held-attachment-retry-times';
 
