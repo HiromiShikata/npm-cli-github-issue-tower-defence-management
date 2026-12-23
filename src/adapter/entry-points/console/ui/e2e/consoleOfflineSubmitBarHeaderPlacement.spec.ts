@@ -156,7 +156,7 @@ const assertIndicatorLayout = async (
   );
   await expect(
     page.locator(
-      `.console-tabbar-top .console-tab-offline-submit-slot .console-offline-bar[data-state="${state}"]`,
+      `.console-tabbar-top .console-tab-held-slot .console-offline-bar[data-state="${state}"]`,
     ),
   ).toHaveCount(1);
   const summary = await requireBox(
