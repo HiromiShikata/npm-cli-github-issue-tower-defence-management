@@ -1,4 +1,7 @@
+import { isInboundApiRateLimit } from './inboundApiRateLimit';
+
 const AUTH_STATUSES = [401, 403];
+
 export const isAuthFailure = (error: unknown): boolean => {
   if (typeof error !== 'object' || error === null) return false;
   const message = 'message' in error ? String(error.message) : '';
@@ -14,8 +17,11 @@ export const isAuthFailure = (error: unknown): boolean => {
       ? error.response.status
       : undefined,
   ];
-  return status.some(
-    (value) => typeof value === 'number' && AUTH_STATUSES.includes(value),
+  if (status.some((value) => value === 401)) return true;
+  return (
+    status.some(
+      (value) => typeof value === 'number' && AUTH_STATUSES.includes(value),
+    ) && !isInboundApiRateLimit(error)
   );
 };
 export const MAX_CONSECUTIVE_AUTH_FAILURES = 5;
