@@ -24,54 +24,65 @@ const readStoredDetailAndImageCount = (
   taskCount: number,
   imagesPerTask: number,
 ): Promise<number> =>
-  page.evaluate(async ({ taskCount, imagesPerTask }) => {
-    const apiCache = await caches.open('console-api-v1');
-    const imageCache = await caches.open('console-image-v1');
-    const apiKeys = await apiCache.keys();
-    const imageKeys = await imageCache.keys();
-    const detailKeys = apiKeys
-      .map((request) => new URL(request.url))
-      .filter((url) => ['/api/itembody', '/api/comments'].includes(url.pathname));
-    const bodyTaskNumbers = new Set(
-      detailKeys
-        .filter((url) => url.pathname === '/api/itembody')
-        .map((url) => url.searchParams.get('url') ?? '')
-        .map((url) => url.match(/\/(?:issues|pull)\/(\d+)/)?.[1])
-        .filter((taskNumber): taskNumber is string => taskNumber !== undefined),
-    );
-    const commentTaskNumbers = new Set(
-      detailKeys
-        .filter((url) => url.pathname === '/api/comments')
-        .map((url) => url.searchParams.get('url') ?? '')
-        .map((url) => url.match(/\/(?:issues|pull)\/(\d+)/)?.[1])
-        .filter((taskNumber): taskNumber is string => taskNumber !== undefined),
-    );
-    const imageKeysByTask = new Map<string, Set<string>>();
-    for (const request of imageKeys) {
-      const requestUrl = new URL(request.url);
-      const imageUrl =
-        requestUrl.searchParams.get('url') ??
-        (requestUrl.pathname === '/api/img' ? '' : requestUrl.href);
-      const match = imageUrl.match(/priority-(\d+)-(\d+)$/);
-      if (match === null) continue;
-      const [, taskNumber, imageIndex] = match;
-      const taskImages = imageKeysByTask.get(taskNumber) ?? new Set<string>();
-      taskImages.add(imageIndex);
-      imageKeysByTask.set(taskNumber, taskImages);
-    }
-    const everyTaskIsComplete = Array.from(
-      { length: taskCount },
-      (_, index) => String(4000 + index),
-    ).every(
-      (taskNumber) =>
-        bodyTaskNumbers.has(taskNumber) &&
-        commentTaskNumbers.has(taskNumber) &&
-        Array.from({ length: imagesPerTask }, (_, index) => String(index)).every(
-          (imageIndex) => imageKeysByTask.get(taskNumber)?.has(imageIndex),
-        ),
-    );
-    return everyTaskIsComplete ? taskCount * (imagesPerTask + 2) : 0;
-  }, { taskCount, imagesPerTask });
+  page.evaluate(
+    async ({ taskCount, imagesPerTask }) => {
+      const apiCache = await caches.open('console-api-v1');
+      const imageCache = await caches.open('console-image-v1');
+      const apiKeys = await apiCache.keys();
+      const imageKeys = await imageCache.keys();
+      const detailKeys = apiKeys
+        .map((request) => new URL(request.url))
+        .filter((url) =>
+          ['/api/itembody', '/api/comments'].includes(url.pathname),
+        );
+      const bodyTaskNumbers = new Set(
+        detailKeys
+          .filter((url) => url.pathname === '/api/itembody')
+          .map((url) => url.searchParams.get('url') ?? '')
+          .map((url) => url.match(/\/(?:issues|pull)\/(\d+)/)?.[1])
+          .filter(
+            (taskNumber): taskNumber is string => taskNumber !== undefined,
+          ),
+      );
+      const commentTaskNumbers = new Set(
+        detailKeys
+          .filter((url) => url.pathname === '/api/comments')
+          .map((url) => url.searchParams.get('url') ?? '')
+          .map((url) => url.match(/\/(?:issues|pull)\/(\d+)/)?.[1])
+          .filter(
+            (taskNumber): taskNumber is string => taskNumber !== undefined,
+          ),
+      );
+      const imageKeysByTask = new Map<string, Set<string>>();
+      for (const request of imageKeys) {
+        const requestUrl = new URL(request.url);
+        const imageUrl =
+          requestUrl.searchParams.get('url') ??
+          (requestUrl.pathname === '/api/img' ? '' : requestUrl.href);
+        const match = imageUrl.match(/priority-(\d+)-(\d+)$/);
+        if (match === null) continue;
+        const [, taskNumber, imageIndex] = match;
+        const taskImages = imageKeysByTask.get(taskNumber) ?? new Set<string>();
+        taskImages.add(imageIndex);
+        imageKeysByTask.set(taskNumber, taskImages);
+      }
+      const everyTaskIsComplete = Array.from(
+        { length: taskCount },
+        (_, index) => String(4000 + index),
+      ).every(
+        (taskNumber) =>
+          bodyTaskNumbers.has(taskNumber) &&
+          commentTaskNumbers.has(taskNumber) &&
+          Array.from({ length: imagesPerTask }, (_, index) =>
+            String(index),
+          ).every((imageIndex) =>
+            imageKeysByTask.get(taskNumber)?.has(imageIndex),
+          ),
+      );
+      return everyTaskIsComplete ? taskCount * (imagesPerTask + 2) : 0;
+    },
+    { taskCount, imagesPerTask },
+  );
 
 test('fetches again every image and detail that failed while the console server restarted', async ({
   page,
