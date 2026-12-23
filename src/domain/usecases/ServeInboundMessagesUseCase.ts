@@ -477,6 +477,7 @@ export class ServeInboundMessagesUseCase {
     let all = true;
     let cycleFailed = pendingFetchFailures.length > 0;
     let successTimeWritten = false;
+    let successfulMessageCount = 0;
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
@@ -614,6 +615,7 @@ export class ServeInboundMessagesUseCase {
         continue;
       }
       let result: ProcessInboundMessagesResult;
+      const outcomeSuccessTimes: (string | null)[] = [];
       try {
         result = unit.precomputedOutcomes
           ? { outcomes: unit.precomputedOutcomes, triageUsages: [] }
@@ -625,6 +627,46 @@ export class ServeInboundMessagesUseCase {
               reserveNewTask,
               releaseNewTaskReservation,
             });
+        outcomeSuccessTimes.push(
+          ...result.outcomes.map((outcome) =>
+            outcome.outcome === 'failed' ||
+            outcome.outcome === 'unjudged' ||
+            outcome.outcome === 'rateLimited' ||
+            outcome.outcome === 'searchRateLimited'
+              ? null
+              : this.d.clock.nowIso(),
+          ),
+        );
+        while (result.outcomes.length < processable.length) {
+          const remainingMessage = processable[result.outcomes.length];
+          if (remainingMessage === undefined) break;
+          const remainingResult = await this.processInbound({
+            project: this.d.project,
+            triageModel: this.d.triageModel,
+            criteriaText: this.d.loadCriteriaText(),
+            messages: [remainingMessage],
+            reserveNewTask,
+            releaseNewTaskReservation,
+          });
+          if (remainingResult.outcomes.length === 0) break;
+          outcomeSuccessTimes.push(
+            ...remainingResult.outcomes.map((outcome) =>
+              outcome.outcome === 'failed' ||
+              outcome.outcome === 'unjudged' ||
+              outcome.outcome === 'rateLimited' ||
+              outcome.outcome === 'searchRateLimited'
+                ? null
+                : this.d.clock.nowIso(),
+            ),
+          );
+          result = {
+            outcomes: [...result.outcomes, ...remainingResult.outcomes],
+            triageUsages: [
+              ...result.triageUsages,
+              ...remainingResult.triageUsages,
+            ],
+          };
+        }
         if (!this.d.dryRun && result.outcomes.length > 0) {
           const ingestRecord = {
             outcomes: result.outcomes,
@@ -644,7 +686,8 @@ export class ServeInboundMessagesUseCase {
         throw error;
       }
       let unitOk = true;
-      for (const o of result.outcomes) {
+      for (const [outcomeIndex, o] of result.outcomes.entries()) {
+        const successTime = outcomeSuccessTimes[outcomeIndex];
         const attemptKey = o.messageKey;
         if (o.outcome === 'rateLimited') {
           all = false;
@@ -678,8 +721,9 @@ export class ServeInboundMessagesUseCase {
             o.outcome !== 'failed' &&
             o.outcome !== 'unjudged'
           ) {
-            this.recordSuccessTime(source);
+            this.recordSuccessTime(source, successTime ?? undefined);
             successTimeWritten = true;
+            successfulMessageCount += 1;
           }
           continue;
         }
@@ -767,8 +811,9 @@ export class ServeInboundMessagesUseCase {
           o.outcome !== 'failed' &&
           o.outcome !== 'unjudged'
         ) {
-          this.recordSuccessTime(source);
+          this.recordSuccessTime(source, successTime ?? undefined);
           successTimeWritten = true;
+          successfulMessageCount += 1;
         }
         this.d.logWriter.write(
           inboundServeLogLine({
@@ -830,7 +875,10 @@ export class ServeInboundMessagesUseCase {
       );
     if (
       !this.d.dryRun &&
-      (all || (!cycleFailed && !successTimeWritten && !searchRateLimited))
+      (all ||
+        (!cycleFailed &&
+          ((!searchRateLimited && !successTimeWritten) ||
+            (searchRateLimited && successfulMessageCount > 0))))
     ) {
       const n = this.d.clock.nowIso();
       this.namedState.update((current) =>
@@ -841,7 +889,9 @@ export class ServeInboundMessagesUseCase {
                 all ? cursor : current.gmailHistoryId,
               );
               return {
-                ...(!cycleFailed && !successTimeWritten && !searchRateLimited
+                ...(!cycleFailed &&
+                ((!searchRateLimited && !successTimeWritten) ||
+                  (searchRateLimited && successfulMessageCount > 0))
                   ? { gmailLastSuccessAtIso: n }
                   : {}),
                 ...(all
@@ -858,7 +908,9 @@ export class ServeInboundMessagesUseCase {
               };
             })()
           : {
-              ...(!cycleFailed && !successTimeWritten && !searchRateLimited
+              ...(!cycleFailed &&
+              ((!searchRateLimited && !successTimeWritten) ||
+                (searchRateLimited && successfulMessageCount > 0))
                 ? { chatLastSuccessAtIso: n }
                 : {}),
             },
@@ -1007,8 +1059,10 @@ export class ServeInboundMessagesUseCase {
       this.d.recordIngestResult(input),
     );
   }
-  private recordSuccessTime(source: 'gmail' | 'chat'): void {
-    const nowIso = this.d.clock.nowIso();
+  private recordSuccessTime(
+    source: 'gmail' | 'chat',
+    nowIso = this.d.clock.nowIso(),
+  ): void {
     this.namedState.update(() =>
       source === 'gmail'
         ? { gmailLastSuccessAtIso: nowIso }
