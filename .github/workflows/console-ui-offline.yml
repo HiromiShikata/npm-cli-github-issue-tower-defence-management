@@ -55,7 +55,18 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Install Playwright OS dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: |
+          missing=0
+          found=0
+          while IFS= read -r binary; do
+            found=1
+            if ldd "$binary" | grep -q 'not found'; then missing=1; fi
+          done < <(find "$HOME/.cache/ms-playwright" -type f \( -name chrome -o -name headless_shell -o -name chrome-headless-shell \))
+          if [ "$found" = 1 ] && [ "$missing" = 0 ]; then
+            echo "Playwright browser libraries already resolve; skipping apt"
+            exit 0
+          fi
+          npx playwright install-deps chromium
       - name: Build console UI
         run: npm run build:console-ui
       - name: Copy console UI dist

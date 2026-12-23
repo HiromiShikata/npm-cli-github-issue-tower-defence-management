@@ -94,6 +94,44 @@ type CodeRegion = {
   end: number;
 };
 
+const htmlImageTagEndIndex = (
+  markdown: string,
+  startIndex: number,
+): number | null => {
+  if (markdown.slice(startIndex, startIndex + 4).toLowerCase() !== '<img')
+    return null;
+  if (!isWhitespaceCharacter(markdown.charAt(startIndex + 4))) return null;
+  let quote: string | null = null;
+  let previousNonSpaceCharacter = '';
+  for (
+    let characterIndex = startIndex + 4;
+    characterIndex < markdown.length;
+    characterIndex += 1
+  ) {
+    const character = markdown[characterIndex];
+    if (quote !== null) {
+      if (character === quote) {
+        quote = null;
+        previousNonSpaceCharacter = character;
+      }
+      continue;
+    }
+    if (
+      (character === '"' || character === "'") &&
+      previousNonSpaceCharacter === '='
+    ) {
+      quote = character;
+    } else if (character === '<') {
+      return null;
+    } else if (character === '>') {
+      return characterIndex;
+    }
+    if (!isWhitespaceCharacter(character))
+      previousNonSpaceCharacter = character;
+  }
+  return null;
+};
+
 const CODE_REGION_CACHE_LIMIT = 64;
 const codeRegionCache = new Map<string, CodeRegion[]>();
 
@@ -184,6 +222,17 @@ const codeRegionsFromMarkdown = (markdown: string): CodeRegion[] => {
       characterIndex = fencedRegion.end;
       regionIndex += 1;
       continue;
+    }
+    if (activeLength === undefined && markdown[characterIndex] === '<') {
+      const htmlImageTagEnd = htmlImageTagEndIndex(markdown, characterIndex);
+      const nextFencedStart = fencedRegions[regionIndex]?.start;
+      if (
+        htmlImageTagEnd !== null &&
+        (nextFencedStart === undefined || nextFencedStart > htmlImageTagEnd)
+      ) {
+        characterIndex = htmlImageTagEnd + 1;
+        continue;
+      }
     }
     if (markdown[characterIndex] !== '`') {
       characterIndex += 1;

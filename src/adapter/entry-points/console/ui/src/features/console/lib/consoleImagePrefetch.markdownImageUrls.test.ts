@@ -248,6 +248,31 @@ describe('extractProxyableImageUrlsFromMarkdown', () => {
       [],
     ],
     [
+      'HTML img whose quoted alt text holds a code span',
+      '<img alt="青（主色とリンク `#2F5E9E`）" src="https://github.com/user-attachments/assets/altcode">',
+      ['https://github.com/user-attachments/assets/altcode'],
+    ],
+    [
+      'HTML img whose quoted alt text holds two code spans',
+      '<img alt="案 1（文字 `#1B2A41`、リンク `#2F5E9E`）" src="https://github.com/user-attachments/assets/altcodetwo">',
+      ['https://github.com/user-attachments/assets/altcodetwo'],
+    ],
+    [
+      'HTML img with a code span in alt text inside an indented list item',
+      '    - 案 4\n\n      <img alt="案 4（主色 `#1E3A8A`）" src="https://github.com/user-attachments/assets/altcodelist">',
+      ['https://github.com/user-attachments/assets/altcodelist'],
+    ],
+    [
+      'HTML img with a code span in alt text followed by a code span holding an HTML img',
+      '<img alt="`a`" src="https://github.com/user-attachments/assets/altcodefirst"> `<img src="https://github.com/user-attachments/assets/hiddencode">`',
+      ['https://github.com/user-attachments/assets/altcodefirst'],
+    ],
+    [
+      'code span opened before an HTML img with a backtick in alt text stays code',
+      '`x <img alt="a`" src="https://github.com/user-attachments/assets/spanbefore">',
+      [],
+    ],
+    [
       'unclosed backtick is literal',
       '` ![u](https://github.com/user-attachments/assets/unclosed)',
       ['https://github.com/user-attachments/assets/unclosed'],

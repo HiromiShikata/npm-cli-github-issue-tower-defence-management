@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  CONSOLE_E2E_RELATED_BODY_ALT_CODE_IMAGE_URL,
   CONSOLE_E2E_RELATED_BODY_IMAGE_URL,
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
@@ -21,7 +22,10 @@ const waitForServiceWorkerControl = (page: Page) =>
     { timeout: 10_000 },
   );
 
-const storedImageProxyUrls = (page: Page): Promise<string[]> =>
+const storedImageProxyUrls = (
+  page: Page,
+  imageUrl: string,
+): Promise<string[]> =>
   page.evaluate(
     async ({ cacheName, imageUrl }) => {
       const cache = await caches.open(cacheName);
@@ -37,11 +41,11 @@ const storedImageProxyUrls = (page: Page): Promise<string[]> =>
     },
     {
       cacheName: IMAGE_CACHE_NAME,
-      imageUrl: CONSOLE_E2E_RELATED_BODY_IMAGE_URL,
+      imageUrl,
     },
   );
 
-test('an image in a related pull request body of an Awaiting Owner task shows offline after the task was online for the store window', async ({
+test('images in a related pull request body of an Awaiting Owner task, including one whose alt text holds a code span, show offline after the task was online for the store window', async ({
   page,
 }, testInfo) => {
   const harness: ConsoleE2eHarness = await startConsoleE2eHarness({
@@ -51,7 +55,22 @@ test('an image in a related pull request body of an Awaiting Owner task shows of
     await page.goto(harness.appRootUrl);
     await waitForServiceWorkerControl(page);
     await expect
-      .poll(() => storedImageProxyUrls(page), { timeout: 20_000 })
+      .poll(
+        () => storedImageProxyUrls(page, CONSOLE_E2E_RELATED_BODY_IMAGE_URL),
+        {
+          timeout: 20_000,
+        },
+      )
+      .not.toEqual([]);
+    await expect
+      .poll(
+        () =>
+          storedImageProxyUrls(
+            page,
+            CONSOLE_E2E_RELATED_BODY_ALT_CODE_IMAGE_URL,
+          ),
+        { timeout: 20_000 },
+      )
       .not.toEqual([]);
 
     await page.context().setOffline(true);
@@ -67,6 +86,21 @@ test('an image in a related pull request body of an Awaiting Owner task shows of
       .poll(
         () =>
           relatedImage.evaluate(
+            (image: HTMLImageElement) => image.naturalWidth,
+          ),
+        {
+          timeout: 10_000,
+        },
+      )
+      .toBeGreaterThan(0);
+    const altCodeImage = page
+      .locator(`img[src*="related-pr-body-alt-code-image-1"]`)
+      .first();
+    await expect(altCodeImage).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          altCodeImage.evaluate(
             (image: HTMLImageElement) => image.naturalWidth,
           ),
         {
