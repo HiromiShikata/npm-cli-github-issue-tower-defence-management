@@ -1370,17 +1370,6 @@ export class ProcessInboundMessagesUseCase {
           ? chunkInboundItems(
               continuationCandidates,
               INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
-            ).map((group, _groupIndex, groups) =>
-              group.length === INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE ||
-              groups.length === 1
-                ? group
-                : [
-                    ...group,
-                    ...continuationCandidates.slice(
-                      0,
-                      INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE - group.length,
-                    ),
-                  ],
             )
           : [continuationCandidates];
         let continuedTaskUrl: string | null = null;
