@@ -1,3 +1,9 @@
+## [2.274.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.2...v2.274.3) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** keep the held indicator from shifting the console layout ([#4252](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4252)) ([6f6e810](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6f6e810451142b4a4669dd935e56e1ddefd0bb70))
+
 ## [2.274.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.1...v2.274.2) (2026-12-23)
 
 ### Bug Fixes
