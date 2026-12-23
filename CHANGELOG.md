@@ -1,3 +1,9 @@
+## [2.275.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.6...v2.275.7) (2026-12-23)
+
+### Bug Fixes
+
+* **deps:** ignore bundled postcss-selector-parser advisory until npm ships a fixed copy ([#4271](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4271)) ([87362a2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/87362a2b715740f6c3aa4547b031c8199c6822e2))
+
 ## [2.275.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.5...v2.275.6) (2026-12-23)
 
 ### Bug Fixes
