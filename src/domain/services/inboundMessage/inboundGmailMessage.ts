@@ -30,7 +30,7 @@ const htmlNumericCharacterReferenceToCharacter = (
 };
 const htmlToVisibleText = (html: string): string =>
   html
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<!--(?:>|->|[\s\S]*?(?:-->|$))/g, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi, ' ')
     .replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, ' ')
     .replace(/<a\s[^<>]*>/gi, (anchorTag) => {
