@@ -247,12 +247,15 @@ describe('console attachment outbox', () => {
         directory,
         inlineUploadWaitMs: 0,
       });
-      const upload = jest.fn(
-        () =>
-          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-            resolveUpload = resolve;
-          }),
-      ) as unknown as jest.MockedFunction<
+      const upload = jest
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+              resolveUpload = resolve;
+            }),
+        )
+        .mockResolvedValue([]) as jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const responsePromise = handleAttachmentUpload(
@@ -283,6 +286,7 @@ describe('console attachment outbox', () => {
           markdown: '![image.png](https://github.com/user-attachments/image)',
         },
       ]);
+      await new Promise((resolve) => setTimeout(resolve, 200));
 
       const restarted = new ConsoleAttachmentOutbox({ directory });
       const write = executeWrite();
@@ -347,9 +351,10 @@ describe('console attachment outbox', () => {
         body: `First ${firstPlaceholder}`,
       });
       now += 30_000;
+      const write = executeWrite();
       const processing = outbox.processDue({
         uploadAttachment: upload,
-        executeWrite: executeWrite(),
+        executeWrite: write,
       });
       for (
         let attempt = 0;
@@ -393,17 +398,23 @@ describe('console attachment outbox', () => {
       ]);
       await processing;
 
-      const write = executeWrite();
+      await new Promise((resolve) => setTimeout(resolve, 200));
       await outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
-      expect(write).toHaveBeenCalledWith(
-        '/api/comment',
-        expect.objectContaining({
-          body: 'Second [second.txt](https://github.com/user-attachments/second)',
-        }),
-      );
+      expect(
+        write.mock.calls.filter(
+          ([, body]) =>
+            body.body === 'First [first.txt](https://github.com/user-attachments/first)',
+        ),
+      ).toHaveLength(1);
+      expect(
+        write.mock.calls.filter(
+          ([, body]) =>
+            body.body === 'Second [second.txt](https://github.com/user-attachments/second)',
+        ),
+      ).toHaveLength(1);
     } finally {
       resolveFirst?.([]);
       resolveSecond?.([]);
