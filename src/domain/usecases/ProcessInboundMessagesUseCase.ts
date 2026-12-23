@@ -51,6 +51,7 @@ import {
   buildInboundDistinctiveNamesPrompt,
   parseInboundDistinctiveNames,
 } from '../services/inboundMessage/inboundDistinctiveNames';
+import { meetingNameOfInboundMessage } from '../services/inboundMessage/inboundMeetingNotes';
 import {
   buildInboundMatterContinuationPrompt,
   parseInboundMatterContinuationOutput,
@@ -58,6 +59,7 @@ import {
 import {
   isCandidateForInboundOccurrenceDate,
   isConversationCandidateForInboundOccurrenceDate,
+  occurrenceDateInSubjectOf,
 } from '../services/inboundMessage/inboundOccurrenceDate';
 import {
   inboundDigestIssueBody,
@@ -507,7 +509,11 @@ export class ProcessInboundMessagesUseCase {
     item: InboundTriageBatchItem;
     usage: InboundTriageUsage | null;
   }> {
-    if (message.channel !== 'chat') return { item, usage: null };
+    if (
+      message.channel !== 'chat' &&
+      meetingNameOfInboundMessage(message) === null
+    )
+      return { item, usage: null };
     const extraction = await this.dependencies.triageRepository.runTriage({
       model,
       prompt: buildInboundDistinctiveNamesPrompt(message),
@@ -518,7 +524,12 @@ export class ProcessInboundMessagesUseCase {
         this.dependencies.taskRepository.searchOpenTasksMentioning(
           project.taskRepository,
           name,
-          { includeTitle: true },
+          {
+            includeTitle: true,
+            ...(meetingNameOfInboundMessage(message) !== null
+              ? { limit: 1000 }
+              : {}),
+          },
         ),
       ),
     );
@@ -560,14 +571,47 @@ export class ProcessInboundMessagesUseCase {
           sharedNames: sharedNamesByUrl.get(match.issueUrl),
         });
         added =
+          meetingNameOfInboundMessage(message) !== null ||
           appendedCandidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
         if (!added) break;
       }
     }
+    const meetingName = meetingNameOfInboundMessage(message);
+    const meetingDate =
+      meetingName === null ? null : occurrenceDateInSubjectOf(message.subject);
+    const orderedAppendedCandidates =
+      meetingName === null
+        ? appendedCandidates
+        : appendedCandidates
+            .map((candidate, index) => ({ candidate, index }))
+            .sort((left, right) => {
+              const priority = (candidate: CandidateTask): number => {
+                if (
+                  meetingDate !== null &&
+                  candidate.title.includes(meetingDate)
+                )
+                  return 0;
+                if (
+                  meetingName !== null &&
+                  candidate.sharedNames?.some(
+                    (name) =>
+                      name.toLocaleLowerCase() ===
+                      meetingName.toLocaleLowerCase(),
+                  )
+                )
+                  return 1;
+                return 2;
+              };
+              return (
+                priority(left.candidate) - priority(right.candidate) ||
+                left.index - right.index
+              );
+            })
+            .map(({ candidate }) => candidate);
     return {
       item: {
         message: item.message,
-        candidates: [...candidates, ...appendedCandidates],
+        candidates: [...candidates, ...orderedAppendedCandidates],
       },
       usage: {
         inputTokens: extraction.inputTokens,
@@ -1327,7 +1371,12 @@ export class ProcessInboundMessagesUseCase {
     const failedContinuationMessageIds = new Set<string>();
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
-      if (message === undefined || message.channel !== 'chat') continue;
+      if (
+        message === undefined ||
+        (message.channel !== 'chat' &&
+          meetingNameOfInboundMessage(message) === null)
+      )
+        continue;
       const item = aiItems.find(
         (candidateItem) =>
           candidateItem.message.messageId === judgement.messageId,
@@ -1342,28 +1391,66 @@ export class ProcessInboundMessagesUseCase {
           candidate.sharedNames.length > 0,
       );
       if (continuationCandidates.length === 0) continue;
+      const isMeetingNotesNotice =
+        meetingNameOfInboundMessage(message) !== null;
+      const selectedIssueUrl =
+        'destination' in judgement &&
+        judgement.destination.kind === 'existingTask'
+          ? judgement.destination.issueUrl
+          : null;
+      const shownCandidateIssueUrls = new Set(
+        item.candidates
+          .slice(0, INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE * 2)
+          .map((candidate) => candidate.issueUrl),
+      );
       const canContinue =
         judgement.category === 'ignore' ||
         judgement.destination.kind === 'newTask' ||
-        judgement.destination.kind === 'withoutDestination';
+        judgement.destination.kind === 'withoutDestination' ||
+        (isMeetingNotesNotice &&
+          selectedIssueUrl !== null &&
+          continuationCandidates.some(
+            (candidate) => !shownCandidateIssueUrls.has(candidate.issueUrl),
+          ));
       if (!canContinue) continue;
       try {
-        const continuationRun =
-          await this.dependencies.triageRepository.runTriage({
-            model: input.triageModel,
-            prompt: buildInboundMatterContinuationPrompt(
-              message,
-              continuationCandidates,
-            ),
+        const candidatesForContinuation =
+          isMeetingNotesNotice && selectedIssueUrl !== null
+            ? [
+                ...continuationCandidates.filter(
+                  (candidate) => candidate.issueUrl === selectedIssueUrl,
+                ),
+                ...continuationCandidates.filter(
+                  (candidate) => candidate.issueUrl !== selectedIssueUrl,
+                ),
+              ]
+            : continuationCandidates;
+        const continuationCandidateGroups = isMeetingNotesNotice
+          ? chunkInboundItems(
+              candidatesForContinuation,
+              INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+            )
+          : [continuationCandidates];
+        let continuedTaskUrl: string | null = null;
+        for (const continuationCandidateGroup of continuationCandidateGroups) {
+          const continuationRun =
+            await this.dependencies.triageRepository.runTriage({
+              model: input.triageModel,
+              prompt: buildInboundMatterContinuationPrompt(
+                message,
+                continuationCandidateGroup,
+              ),
+            });
+          triageUsages.push({
+            inputTokens: continuationRun.inputTokens,
+            outputTokens: continuationRun.outputTokens,
           });
-        triageUsages.push({
-          inputTokens: continuationRun.inputTokens,
-          outputTokens: continuationRun.outputTokens,
-        });
-        const continuedTaskUrl = parseInboundMatterContinuationOutput(
-          continuationRun.rawText,
-          continuationCandidates,
-        );
+          continuedTaskUrl = parseInboundMatterContinuationOutput(
+            continuationRun.rawText,
+            continuationCandidates,
+          );
+          if (continuedTaskUrl !== null) break;
+        }
         if (continuedTaskUrl === null) continue;
         const judgementIndex = judgements.indexOf(judgement);
         judgements[judgementIndex] =

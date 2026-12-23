@@ -360,10 +360,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<CandidateTask[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
+    const candidateLimit =
+      options?.limit ?? GH_SEARCH_CANDIDATES_MAX_PER_SEARCH;
     const items = await this.searchOpenTasksByTerm(
       taskRepository,
       searchText,
-      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+      candidateLimit,
       true,
       true,
       options?.includeTitle === true,
@@ -390,7 +392,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
     return this.mergeCandidateTasks(recentMatches, filteredItems).slice(
       0,
-      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+      candidateLimit,
     );
   }
 
@@ -922,12 +924,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     ];
     const searchFieldQualifier =
       searchFields.length === 0 ? '' : ` in:${searchFields.join(',')}`;
-    return this.searchIssueItems(
-      `repo:${taskRepository} is:issue${
-        searchOpenOnly ? ' is:open' : ''
-      } "${term}"${searchFieldQualifier}`,
-      perPage,
-    );
+    const query = `repo:${taskRepository} is:issue${
+      searchOpenOnly ? ' is:open' : ''
+    } "${term}"${searchFieldQualifier}`;
+    if (perPage <= 100) return this.searchIssueItems(query, perPage);
+
+    const items: SearchItem[] = [];
+    const pageSize = 100;
+    const pageCount = Math.ceil(perPage / pageSize);
+    for (let page = 1; page <= pageCount; page += 1) {
+      const pageItems = await this.searchIssueItems(query, pageSize, page);
+      items.push(...pageItems);
+      if (pageItems.length < pageSize || items.length >= perPage) break;
+    }
+    return items.slice(0, perPage);
   }
 
   private async searchOpenTasksByAnyTerm(

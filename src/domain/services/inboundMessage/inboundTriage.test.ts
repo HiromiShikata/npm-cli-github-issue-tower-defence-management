@@ -350,6 +350,27 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('states the ISO meeting date and that a task may prepare or follow the meeting', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: {
+            ...message('meeting-notes'),
+            subject: "Notes: 'QX& VN' 23 Dec 2026",
+          },
+          candidates: [taskA],
+        },
+      ],
+    });
+
+    expect(prompt).toContain('meeting date 2026-12-23');
+    expect(prompt).toContain('different date');
+    expect(prompt).toContain('notes of the meeting');
+    expect(prompt).toContain('prepares or follows');
+    expect(prompt).toContain('records its outcomes or work taken on in it');
+  });
+
   it('marks a subject-only waiting candidate with the counterparty marker', () => {
     const subjectCounterpartyCandidate: CandidateTask = {
       ...taskA,
@@ -411,6 +432,74 @@ describe('buildInboundTriagePrompt', () => {
     expect(prompt).not.toContain(
       `${taskB.issueUrl} ${taskB.title} [waits for a follow-up from this sender]`,
     );
+  });
+
+  it('adds the meeting-notes instruction once for a batch with multiple notices', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: {
+            ...message('notice-1'),
+            subject: "Notes: 'Atlas sync' 23 Dec 2026",
+          },
+          candidates: [taskA],
+        },
+        {
+          message: {
+            ...message('notice-2'),
+            subject: "Notes: 'Orion review' 24 Dec 2026",
+          },
+          candidates: [taskB],
+        },
+      ],
+    });
+
+    expect(prompt.match(/notes of the meeting/gi)).toHaveLength(1);
+  });
+
+  it('puts each notice date in its own item block and keeps the shared rule date-free', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: {
+            ...message('notice-1'),
+            subject: "Notes: 'Atlas sync' 23 Dec 2026",
+          },
+          candidates: [taskA],
+        },
+        {
+          message: {
+            ...message('notice-2'),
+            subject: "Notes: 'Orion review' 24 Dec 2026",
+          },
+          candidates: [taskB],
+        },
+      ],
+    });
+
+    const firstBlockStart = prompt.indexOf('messageId: notice-1');
+    const secondBlockStart = prompt.indexOf('messageId: notice-2');
+    const firstBlock = prompt.slice(firstBlockStart, secondBlockStart);
+    const secondBlock = prompt.slice(secondBlockStart);
+    expect(firstBlock).toContain('meeting date: 2026-12-23');
+    expect(secondBlock).toContain('meeting date: 2026-12-24');
+    expect(prompt.match(/For a meeting-notes notice/g)).toHaveLength(1);
+    const sharedRule = prompt.slice(
+      prompt.lastIndexOf('For a meeting-notes notice'),
+    );
+    expect(sharedRule).not.toMatch(/2026-12-2[34]/);
+  });
+
+  it('does not add the meeting-notes instruction for a batch without notices', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+
+    expect(prompt.match(/notes of the meeting/gi)).toBeNull();
+    expect(prompt).not.toContain('records its outcomes or work taken on in it');
   });
 
   it('prints candidate summaries only when they are non-empty', () => {

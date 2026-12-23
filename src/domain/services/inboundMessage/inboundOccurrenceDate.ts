@@ -18,7 +18,7 @@ const MONTH_NUMBER_BY_NAME: Readonly<Record<string, string>> = {
   Dec: '12',
 };
 
-const occurrenceDateInSubjectOf = (subject: string): string | null => {
+export const occurrenceDateInSubjectOf = (subject: string): string | null => {
   const match = /\b(\d{1,2}) ([A-Za-z]{3}) (\d{4})\b/.exec(subject);
   if (match === null) return null;
   const monthNumber = MONTH_NUMBER_BY_NAME[match[2]];

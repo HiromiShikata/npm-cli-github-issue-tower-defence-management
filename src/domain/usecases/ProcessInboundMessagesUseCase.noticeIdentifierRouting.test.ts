@@ -7,6 +7,7 @@ import type { InboundProcessedStateRepository } from './adapter-interfaces/Inbou
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -78,7 +79,9 @@ const runWith = async ({
     commentOnTask: comment,
     createTask: jest.fn(async () => task('99', 'Created task')),
   };
-  const triageRepository: InboundTriageRepository = { runTriage: triage };
+  const triageRepository: InboundTriageRepository = {
+    runTriage: withDistinctiveNameExtraction(triage),
+  };
   const processedStateRepository: InboundProcessedStateRepository = {
     isProcessed: async () => false,
     markProcessed: jest.fn(async () => undefined),

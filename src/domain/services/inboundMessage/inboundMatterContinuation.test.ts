@@ -35,6 +35,24 @@ const candidates: readonly CandidateTask[] = [
 ];
 
 describe('inbound matter continuation', () => {
+  it('states the ISO meeting date and that a task may prepare or follow the meeting', () => {
+    const prompt = buildInboundMatterContinuationPrompt(
+      {
+        ...message,
+        channel: 'gmail',
+        subject: "Notes: 'QX& VN' 23 Dec 2026",
+      },
+      candidates,
+    );
+
+    expect(prompt).toContain('meeting date 2026-12-23');
+    expect(prompt).toContain('different date');
+    expect(prompt).toContain('notes of the meeting');
+    expect(prompt).toContain('prepares or follows');
+    expect(prompt).toContain('records its outcomes or work taken on in it');
+    expect(prompt).toContain('invitation');
+  });
+
   it('builds a prompt with the message and all candidate details', () => {
     const prompt = buildInboundMatterContinuationPrompt(message, candidates);
 
@@ -58,6 +76,8 @@ describe('inbound matter continuation', () => {
     expect(prompt).toContain(
       'A shared name alone is not the same matter; return null.',
     );
+    expect(prompt).not.toContain('records its outcomes or work taken on in it');
+    expect(prompt).not.toContain('invitation');
   });
 
   it('truncates an untrusted message body like triage', () => {

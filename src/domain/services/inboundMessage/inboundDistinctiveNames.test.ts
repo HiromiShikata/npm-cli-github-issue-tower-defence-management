@@ -5,9 +5,13 @@ import {
   parseInboundDistinctiveNames,
 } from './inboundDistinctiveNames';
 
-const message = (subject: string, body: string): InboundMessage => ({
+const message = (
+  subject: string,
+  body: string,
+  channel: InboundMessage['channel'] = 'chat',
+): InboundMessage => ({
   messageId: 'm1',
-  channel: 'chat',
+  channel,
   conversationId: 'dm/example',
   senderAddress: 'chat:1',
   senderDisplayName: null,
@@ -98,4 +102,137 @@ describe('inbound distinctive names', () => {
     expect(prompt).toContain('common platform or vendor brands');
     expect(prompt).toContain('person names');
   });
+
+  it('asks for distinctive terms from a meeting name only', () => {
+    const prompt = buildInboundDistinctiveNamesPrompt(
+      message(
+        "Notes: 'Atlas migration sync' 23 Dec 2026",
+        'body terms',
+        'gmail',
+      ),
+    );
+
+    expect(prompt).toMatch(/meeting name/i);
+    expect(prompt).toContain('Atlas migration sync');
+    expect(prompt).toMatch(/never return general meeting words/i);
+  });
+
+  it('preserves the model raw name for a non-notice chat message', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['  "AcmeLedger"  '] }),
+        message('AcmeLedger status', 'The project is ready'),
+      ),
+    ).toEqual(['  "AcmeLedger"  ']);
+  });
+
+  it('keeps only distinctive terms that occur in the meeting name', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['Atlas', 'sync', 'unrelated'] }),
+        message(
+          "Notes: 'Atlas migration sync' 23 Dec 2026",
+          'body terms',
+          'gmail',
+        ),
+      ),
+    ).toEqual(['Atlas migration sync', 'Atlas']);
+  });
+
+  it('drops Japanese general meeting words from a synthetic meeting name', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['定例', 'Orion', 'planning'] }),
+        message(
+          "Notes: '定例 Orion planning' 23 Dec 2026",
+          'body terms',
+          'gmail',
+        ),
+      ),
+    ).toEqual(['定例 Orion planning', 'Orion', 'planning']);
+  });
+
+  it('keeps two-character meeting terms, dedupes case-insensitively, and caps at five', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({
+          names: ['QX', 'qx', 'VN', 'HR', 'AB', 'CD', 'EF', 'GH'],
+        }),
+        message("Notes: 'QX& VN HR AB CD EF GH' 23 Dec 2026", '', 'gmail'),
+      ),
+    ).toEqual(['QX& VN HR AB CD EF GH', 'QX', 'VN', 'HR', 'AB']);
+  });
+
+  it.each([
+    [
+      'Japanese general words without separators',
+      '定例打合せ',
+      ['定例打合せ', '定例', '打合せ'],
+      [],
+    ],
+    [
+      'Japanese general words with the particle の',
+      '定例の打合せ',
+      ['定例の打合せ', '定例', '打合せ'],
+      [],
+    ],
+    [
+      'Japanese general words with a separator',
+      '週次ミーティング',
+      ['週次ミーティング', '週次', 'ミーティング'],
+      [],
+    ],
+    [
+      'English general words without separators',
+      'weeklysync',
+      ['weeklysync', 'weekly', 'sync'],
+      [],
+    ],
+    [
+      'English general words with separators',
+      'Weekly Sync Meeting',
+      ['Weekly Sync Meeting', 'weekly', 'sync', 'meeting'],
+      [],
+    ],
+    [
+      'a distinctive Japanese prefix',
+      '採用定例',
+      ['採用定例', '採用', '定例'],
+      ['採用定例', '採用'],
+    ],
+    ['a distinctive English term', 'Preview', ['Preview'], ['Preview']],
+    [
+      'a distinctive Japanese suffix',
+      'QX定例',
+      ['QX定例', 'QX', '定例'],
+      ['QX定例', 'QX'],
+    ],
+    [
+      'distinctive terms separated by punctuation',
+      'QX& VN',
+      ['QX& VN', 'QX', 'VN'],
+      ['QX& VN', 'QX', 'VN'],
+    ],
+    [
+      'a chat message',
+      'weeklysync',
+      ['weeklysync', 'weekly', 'sync'],
+      ['weeklysync', 'weekly', 'sync'],
+      'chat',
+    ],
+  ])(
+    'applies the general meeting term criterion to %s',
+    (...[_label, meetingName, names, expected, channel]) => {
+      expect(
+        parseInboundDistinctiveNames(
+          JSON.stringify({ names }),
+          message(
+            channel === 'chat' ? meetingName : `Notes: '${meetingName}'`,
+            '',
+            channel === 'chat' ? 'chat' : 'gmail',
+          ),
+        ),
+      ).toEqual(expected);
+    },
+  );
 });
