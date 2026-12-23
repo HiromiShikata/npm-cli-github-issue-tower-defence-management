@@ -1,0 +1,76 @@
+import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import {
+  INBOUND_DISTINCTIVE_NAMES_MAX_PER_MESSAGE,
+  buildInboundDistinctiveNamesPrompt,
+  parseInboundDistinctiveNames,
+} from './inboundDistinctiveNames';
+
+const message = (subject: string, body: string): InboundMessage => ({
+  messageId: 'm1',
+  channel: 'chat',
+  conversationId: 'dm/example',
+  senderAddress: 'chat:1',
+  senderDisplayName: null,
+  sentAtIso: '2026-12-23T00:00:00Z',
+  subject,
+  body,
+  labelIds: [],
+  isSentByMailbox: false,
+});
+
+describe('inbound distinctive names', () => {
+  it.each([
+    ['lowercase', 'name: surveyprotokey', ['surveyprotokey']],
+    ['all-caps', 'product: ACMELEDGER', ['ACMELEDGER']],
+    ['CamelCase', 'Project: AcmeLedger', ['AcmeLedger']],
+    ['Japanese', 'プロジェクト: サンプル台帳', ['サンプル台帳']],
+    ['unlabeled', 'Please investigate AcmeLedger today', ['AcmeLedger']],
+  ])('keeps %s names written in the message', (_label, body, expected) => {
+    expect(parseInboundDistinctiveNames(JSON.stringify({ names: expected }), message('', body))).toEqual(expected);
+  });
+
+  it('keeps only names occurring in subject or body and removes duplicate names ignoring case', () => {
+    const result = parseInboundDistinctiveNames(
+      JSON.stringify({ names: ['AcmeLedger', 'acmeledger', 'NotPresent', 'ACMELEDGER'] }),
+      message('AcmeLedger status', 'The project is ready'),
+    );
+
+    expect(result).toEqual(['AcmeLedger']);
+  });
+
+  it('removes quotes and backslashes before applying the minimum length', () => {
+    const result = parseInboundDistinctiveNames(
+      JSON.stringify({ names: ['  "AcmeLedger"  ', '\\AcmeLedger\\'] }),
+      message('', 'AcmeLedger'),
+    );
+
+    expect(result).toEqual(['  "AcmeLedger"  ']);
+  });
+
+  it('caps extracted names at the contract limit', () => {
+    const names = ['AlphaName', 'BravoName', 'CharlieName', 'DeltaName', 'EchoName', 'FoxtrotName'];
+    expect(
+      parseInboundDistinctiveNames(JSON.stringify({ names }), message('', names.join(' '))),
+    ).toHaveLength(INBOUND_DISTINCTIVE_NAMES_MAX_PER_MESSAGE);
+  });
+
+  it('rejects malformed JSON and a payload without a names array', () => {
+    expect(() => parseInboundDistinctiveNames('not json', message('', 'AcmeLedger'))).toThrow(Error);
+    expect(() => parseInboundDistinctiveNames('{}', message('', 'AcmeLedger'))).toThrow(Error);
+    expect(parseInboundDistinctiveNames('{"names":[]}', message('', 'AcmeLedger'))).toEqual([]);
+  });
+
+  it('asks for verbatim product, project, service-specific and key names without general words, brands, or people', () => {
+    const prompt = buildInboundDistinctiveNamesPrompt(message('AcmeLedger update', 'Key: ledgerToken'));
+
+    expect(prompt).toContain('{"names": string[]}');
+    expect(prompt).toContain('verbatim');
+    expect(prompt).toContain('product');
+    expect(prompt).toContain('project');
+    expect(prompt).toContain('service-specific');
+    expect(prompt).toContain('key');
+    expect(prompt).toContain('never general words');
+    expect(prompt).toContain('common platform or vendor brands');
+    expect(prompt).toContain('person names');
+  });
+});

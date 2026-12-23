@@ -1,12 +1,10 @@
-import type {
-  CandidateTask,
-  InboundMessage,
-} from '../entities/inboundMessage/InboundMessage';
+import type { CandidateTask, InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { buildInboundDistinctiveNamesPrompt } from '../services/inboundMessage/inboundDistinctiveNames';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -18,198 +16,177 @@ const project: InboundIngestProjectConfig = {
   maxNewTasksPer10Minutes: 5,
 };
 
-const dmMessage: InboundMessage = {
-  messageId: 'MjR9VB9ZY8g',
+const chatMessage: InboundMessage = {
+  messageId: 'm1',
   channel: 'chat',
-  conversationId: 'dm/_CJAJKAAAAE',
-  senderAddress: 'chat:102586173556780968463',
+  conversationId: 'spaces/AAA/threads/T1',
+  senderAddress: 'chat:1',
   senderDisplayName: null,
-  sentAtIso: '2026-12-23T00:44:24.168Z',
-  subject: '',
-  body: 'API key details\nInspect this key’s metadata and configured permissions.\nMetadata\nName\nsurveyprotokey\nTracking ID\nkey_5B9R8I8ssXtGOim4\nSecret key\nsk-...dugA\nOwner\nkaz\nProject\nSurveyBridge\nProject ID\nproj_0DNHK9jozbADxgy7E32y06Hc\nStatus\nActive\nLast used\n2026年12月23日 0:20:19 (UTC)',
+  sentAtIso: '2026-12-23T00:00:00Z',
+  subject: 'AcmeLedger update',
+  body: 'Please investigate AcmeLedger and the ordinary invoice status.',
   labelIds: [],
   isSentByMailbox: false,
 };
 
-const openInvestigationTask: CandidateTask = {
-  issueUrl: 'https://github.com/example-owner/example-tasks/issues/1133',
-  title: 'サーベイブリッジのオープン AI の利用料急増を調べる',
-  body: 'ゴール: SurveyBridge の OpenAI 利用料が急増した件を調べる',
+const nameTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/10',
+  title: 'AcmeLedger investigation',
+  body: 'Handle AcmeLedger alerts',
 };
 
-type AnySearchCall = [string, string[]];
+const conversationTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/11',
+  title: 'Conversation task',
+  body: 'Handle the current conversation',
+};
 
 type Fakes = {
-  search: jest.Mock;
-  anySearch: jest.Mock<Promise<CandidateTask[]>, AnySearchCall>;
   triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
+  search: jest.Mock;
+  recordingSearch: jest.Mock;
+  taskRecordsConversation: jest.Mock;
+  commentOnTask: jest.Mock;
+  createTask: jest.Mock;
 };
 
-const fakesWith = (): Fakes => ({
-  search: jest.fn(async () => []),
-  anySearch: jest.fn(async (_repository: string, terms: string[]) =>
-    terms.includes('SurveyBridge') ? [openInvestigationTask] : [],
-  ),
-  triage: jest.fn<
+const fakesWith = (names: string[] = ['AcmeLedger']): Fakes => {
+  const triage = jest.fn<
     ReturnType<InboundTriageRepository['runTriage']>,
     Parameters<InboundTriageRepository['runTriage']>
-  >(async () => ({
-    rawText: '{"judgements":[{"messageId":"MjR9VB9ZY8g","category":"ignore"}]}',
-    inputTokens: 1,
-    outputTokens: 1,
-  })),
-});
-
-const execute = (
-  fakes: Fakes,
-  messages: InboundMessage[],
-  recordsConversation = false,
-  withAnySearch = true,
-) => {
-  const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: fakes.search,
-    ...(withAnySearch ? { searchOpenTasksMentioningAny: fakes.anySearch } : {}),
-    searchOpenTasksRecordingConversation: jest.fn(async () => []),
-    searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
-    taskRecordsConversation: async () => recordsConversation,
-    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+  >(async ({ prompt }) => {
+    if (prompt === buildInboundDistinctiveNamesPrompt(chatMessage))
+      return { rawText: JSON.stringify({ names }), inputTokens: 2, outputTokens: 3 };
+    return {
+      rawText: JSON.stringify({ judgements: [{ messageId: 'm1', category: 'ignore' }] }),
+      inputTokens: 1,
+      outputTokens: 1,
+    };
+  });
+  return {
+    triage,
+    search: jest.fn(async () => []),
+    recordingSearch: jest.fn(async () => []),
+    taskRecordsConversation: jest.fn(async () => false),
     commentOnTask: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
-      issueUrl: 'https://github.com/example-owner/example-tasks/issues/1134',
-      title: 'new',
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/12',
+      title: 'Created task',
     })),
+  };
+};
+
+const execute = (fakes: Fakes, message: InboundMessage = chatMessage) => {
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning: fakes.search,
+    searchOpenTasksRecordingConversation: fakes.recordingSearch,
+    taskRecordsConversation: fakes.taskRecordsConversation,
+    commentOnTask: fakes.commentOnTask,
+    createTask: fakes.createTask,
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
   };
   const processedStateRepository: InboundProcessedStateRepository = {
     isProcessed: async () => false,
     markProcessed: jest.fn(async () => undefined),
   };
-  const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
   return new ProcessInboundMessagesUseCase({
     taskRepository,
     processedStateRepository,
-    triageRepository,
+    triageRepository: { runTriage: fakes.triage },
   }).execute({
     project,
     triageModel: 'triage-model',
     criteriaText: 'criteria',
-    messages,
+    messages: [message],
     reserveNewTask: () => true,
   });
 };
 
-describe('ProcessInboundMessagesUseCase chat body terms (defect 15)', () => {
-  it('offers an open task that shares a distinctive body term with a chat message from another conversation', async () => {
-    const fakes = fakesWith();
-
-    await execute(fakes, [dmMessage]);
-
-    const searchedTerms = fakes.anySearch.mock.calls.flatMap((call) => call[1]);
-    expect(searchedTerms).toContain('SurveyBridge');
-    const triageCall = fakes.triage.mock.calls[0];
-    if (triageCall === undefined) throw new Error('triage was not called');
-    expect(triageCall[0].prompt).toContain(
-      `${openInvestigationTask.issueUrl} ${openInvestigationTask.title}`,
+describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
+  it('searches extracted names but does not add general words', async () => {
+    const fakes = fakesWith(['AcmeLedger']);
+    fakes.search.mockImplementation(async (_repository: string, name: string) =>
+      name === 'AcmeLedger' ? [nameTask] : [{ issueUrl: 'https://github.com/example-owner/example-tasks/issues/99', title: 'Invoice status' }],
     );
+    await execute(fakes);
+
+    expect(fakes.search).toHaveBeenCalledTimes(1);
+    expect(fakes.search).toHaveBeenCalledWith(project.taskRepository, 'AcmeLedger', expect.anything());
+    expect(fakes.search).not.toHaveBeenCalledWith(project.taskRepository, 'invoice', expect.anything());
+    expect(fakes.search).not.toHaveBeenCalledWith(project.taskRepository, 'status', expect.anything());
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(nameTask.issueUrl);
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').not.toContain('issues/99');
   });
 
-  it('does not search body terms for a chat message that has no distinctive term', async () => {
-    const fakes = fakesWith();
-
-    await execute(fakes, [
-      {
-        ...dmMessage,
-        body: 'お世話になっております。明日の件、承知しました。',
-      },
-    ]);
-
-    const searchedTerms = fakes.anySearch.mock.calls.flatMap((call) => call[1]);
-    expect(searchedTerms).toEqual([]);
-  });
-
-  it('searches a labeled key name and a labeled project name from the chat body', async () => {
-    const fakes = fakesWith();
-
-    await execute(fakes, [
-      {
-        ...dmMessage,
-        body: 'Metadata\nName\nsurveyprotokey\nTracking ID\nkey_5B9R8I8ssXtGOim4\nProject ID\nproj_0DNHK9jozbADxgy7E32y06Hc',
-      },
-    ]);
-
-    const searchedTerms = fakes.anySearch.mock.calls.flatMap((call) => call[1]);
-    expect(searchedTerms).toContain('surveyprotokey');
-    expect(searchedTerms).not.toContain('Project');
-    expect(searchedTerms).not.toContain('proj_0DNHK9jozbADxgy7E32y06Hc');
-  });
-
-  it('keeps existing candidates in order and adds the body-term match after them', async () => {
-    const existingCandidates = Array.from({ length: 9 }, (_, index) => ({
-      issueUrl: `https://github.com/example-owner/example-tasks/issues/${2000 + index}`,
-      title: `Existing sender task ${index + 1}`,
+  it('keeps all existing candidates and appends name matches after them, with thread matches first', async () => {
+    const existing = Array.from({ length: 10 }, (_, index) => ({
+      issueUrl: `https://github.com/example-owner/example-tasks/issues/${100 + index}`,
+      title: `Existing task ${index}`,
     }));
     const fakes = fakesWith();
-    fakes.search.mockImplementation(
-      async (): Promise<CandidateTask[]> => existingCandidates,
-    );
-    const senderMessage = {
-      ...dmMessage,
-      conversationId: 'spaces/AAAA',
-      senderDisplayName: 'Taro Sato',
-    };
+    fakes.recordingSearch.mockResolvedValue([conversationTask]);
+    fakes.taskRecordsConversation.mockResolvedValue(true);
+    fakes.search.mockResolvedValue(existing);
+    fakes.search.mockResolvedValue([nameTask]);
 
-    await execute(fakes, [senderMessage], true);
+    await execute(fakes, { ...chatMessage, conversationId: 'spaces/AAA' });
 
-    const triageCall = fakes.triage.mock.calls[0];
-    if (triageCall === undefined) throw new Error('triage was not called');
-    const prompt = triageCall[0].prompt;
-    for (const candidate of existingCandidates)
-      expect(prompt).toContain(candidate.issueUrl);
-    expect(prompt).toContain(openInvestigationTask.issueUrl);
-    expect(prompt.indexOf(existingCandidates[8].issueUrl)).toBeLessThan(
-      prompt.indexOf(openInvestigationTask.issueUrl),
+    const triagePrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
+    expect(triagePrompt).toContain(conversationTask.issueUrl);
+    for (const task of existing) expect(triagePrompt).toContain(task.issueUrl);
+    expect(triagePrompt).toContain(nameTask.issueUrl);
+    expect(triagePrompt.indexOf(conversationTask.issueUrl)).toBeLessThan(triagePrompt.indexOf(nameTask.issueUrl));
+  });
+
+  it('adds name matches even when a single conversation match would otherwise return early', async () => {
+    const fakes = fakesWith();
+    fakes.recordingSearch.mockResolvedValue([conversationTask]);
+    fakes.taskRecordsConversation.mockResolvedValue(true);
+    fakes.search.mockResolvedValue([nameTask]);
+
+    await execute(fakes, { ...chatMessage, conversationId: 'spaces/AAA' });
+
+    expect(fakes.search).toHaveBeenCalledWith(project.taskRepository, 'AcmeLedger', expect.anything());
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(nameTask.issueUrl);
+  });
+
+  it('records a triage-selected name match without creating a new task', async () => {
+    const fakes = fakesWith();
+    fakes.search.mockResolvedValue([nameTask]);
+    fakes.triage.mockImplementation(async ({ prompt }) => {
+      if (prompt === buildInboundDistinctiveNamesPrompt(chatMessage))
+        return { rawText: '{"names":["AcmeLedger"]}', inputTokens: 1, outputTokens: 1 };
+      return {
+        rawText: JSON.stringify({ judgements: [{ messageId: 'm1', category: 'action', candidateIssueUrl: nameTask.issueUrl }] }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+
+    await execute(fakes);
+
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(nameTask.issueUrl, expect.any(String));
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain('(shares name: AcmeLedger)');
+  });
+
+  it('does not make an extraction call for non-chat messages', async () => {
+    const fakes = fakesWith();
+    const gmailMessage = { ...chatMessage, channel: 'gmail' as const };
+    await execute(fakes, gmailMessage);
+
+    expect(fakes.triage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: buildInboundDistinctiveNamesPrompt(gmailMessage) }),
     );
   });
 
-  it('reserves the last slot for the body-term match when group candidates fill the cap', async () => {
-    const existingCandidates = Array.from({ length: 10 }, (_, index) => ({
-      issueUrl: `https://github.com/example-owner/example-tasks/issues/${2000 + index}`,
-      title: `Existing sender task ${index + 1}`,
-    }));
+  it('handles extraction failure as a triage failure', async () => {
     const fakes = fakesWith();
-    fakes.search.mockImplementation(
-      async (): Promise<CandidateTask[]> => existingCandidates,
-    );
-    const senderMessage = {
-      ...dmMessage,
-      conversationId: 'spaces/AAAA',
-      senderDisplayName: 'Taro Sato',
-    };
+    fakes.triage.mockRejectedValue(new Error('name extraction failed'));
 
-    await execute(fakes, [senderMessage], true);
+    const result = await execute(fakes);
 
-    const triageCall = fakes.triage.mock.calls[0];
-    if (triageCall === undefined) throw new Error('triage was not called');
-    const prompt = triageCall[0].prompt;
-    for (const candidate of existingCandidates.slice(0, 9))
-      expect(prompt).toContain(candidate.issueUrl);
-    expect(prompt).toContain(openInvestigationTask.issueUrl);
-    expect(prompt).not.toContain(existingCandidates[9].issueUrl);
-  });
-  it('searches each body term separately when the repository has no combined search', async () => {
-    const fakes = fakesWith();
-    fakes.search.mockImplementation(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
-        term === 'SurveyBridge' ? [openInvestigationTask] : [],
-    );
-
-    await execute(fakes, [dmMessage], false, false);
-
-    const searchedTerms = fakes.search.mock.calls.map(
-      (call: [string, string]) => call[1],
-    );
-    expect(searchedTerms).toContain('SurveyBridge');
-    const triageCall = fakes.triage.mock.calls[0];
-    if (triageCall === undefined) throw new Error('triage was not called');
-    expect(triageCall[0].prompt).toContain(openInvestigationTask.issueUrl);
+    expect(result.outcomes).toContainEqual(expect.objectContaining({ outcome: 'failed', reason: 'name extraction failed' }));
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 });
