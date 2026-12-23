@@ -336,6 +336,50 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     );
   });
 
+  it('keeps gmailMessagesListedAtIso and lastSweepAtIso when a Gmail cycle is deferred by the search rate limit', async () => {
+    const { deps, state } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [
+            {
+              messageKey: 'gmail:m1',
+              outcome: 'searchRateLimited',
+              reason: 'quota',
+              resetAtEpochSeconds: null,
+            },
+          ],
+          triageUsages: [],
+        }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        currentHistoryId: jest.fn().mockResolvedValue('h-listed'),
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h-listed',
+          messageIds: ['m1'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest.fn().mockResolvedValue(gmailResource('m1')),
+      },
+    });
+    const earlierIso = '2026-12-13T00:00:00Z';
+    Object.assign(state.state, {
+      gmailHistoryId: null,
+      gmailMessagesListedAtIso: earlierIso,
+      lastSweepAtIso: earlierIso,
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h-listed' }),
+    ]);
+    await useCase.sweepGmail();
+
+    expect(state.state.gmailMessagesListedAtIso).toBe(earlierIso);
+    expect(state.state.lastSweepAtIso).toBe(earlierIso);
+  });
+
   it.each([
     {
       name: 'failed outcome',
