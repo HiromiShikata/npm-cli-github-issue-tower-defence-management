@@ -1,3 +1,9 @@
+## [2.274.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.1...v2.274.2) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound:** look up original sent thread for delivery-failure notices ([#4248](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4248)) ([96f4266](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/96f4266676d99bd7ab5cb1c7199b226008535abf))
+
 ## [2.274.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.0...v2.274.1) (2026-12-23)
 
 ### Bug Fixes
