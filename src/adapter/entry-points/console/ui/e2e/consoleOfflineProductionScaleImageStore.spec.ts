@@ -84,6 +84,9 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
         { timeout: storePollTimeoutMs, intervals: [1000] },
       )
       .toBe(imageUrls.length);
+    console.log(
+      `console-load ${JSON.stringify({ imageCount: imageUrls.length, ...harness.loadStats() })}`,
+    );
   } finally {
     await harness.stop();
   }

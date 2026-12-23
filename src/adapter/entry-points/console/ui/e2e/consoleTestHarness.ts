@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Issue } from '../../../../../domain/entities/Issue';
@@ -1553,7 +1554,52 @@ export type ConsoleE2eUploadAttachmentRequest = {
   files: ConsoleE2eUploadAttachmentCall[];
 };
 
+export type ConsoleE2eLoadStats = {
+  consoleServerRequestsByPath: Record<string, number>;
+  consoleServerPeakInFlightRequests: number;
+  githubImageFetches: number;
+  githubPeakInFlightImageFetches: number;
+};
+
+const createConsoleE2eLoadCounter = () => {
+  const requestsByPath: Record<string, number> = {};
+  let inFlightRequests = 0;
+  let peakInFlightRequests = 0;
+  let imageFetches = 0;
+  let inFlightImageFetches = 0;
+  let peakInFlightImageFetches = 0;
+  return {
+    observeRequest: (request: IncomingMessage, response: ServerResponse) => {
+      const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+      requestsByPath[path] = (requestsByPath[path] ?? 0) + 1;
+      inFlightRequests += 1;
+      peakInFlightRequests = Math.max(peakInFlightRequests, inFlightRequests);
+      response.once('close', () => {
+        inFlightRequests -= 1;
+      });
+    },
+    beginImageFetch: (): (() => void) => {
+      imageFetches += 1;
+      inFlightImageFetches += 1;
+      peakInFlightImageFetches = Math.max(
+        peakInFlightImageFetches,
+        inFlightImageFetches,
+      );
+      return () => {
+        inFlightImageFetches -= 1;
+      };
+    },
+    snapshot: (): ConsoleE2eLoadStats => ({
+      consoleServerRequestsByPath: { ...requestsByPath },
+      consoleServerPeakInFlightRequests: peakInFlightRequests,
+      githubImageFetches: imageFetches,
+      githubPeakInFlightImageFetches: peakInFlightImageFetches,
+    }),
+  };
+};
+
 export type ConsoleE2eHarness = {
+  loadStats: () => ConsoleE2eLoadStats;
   baseUrl: string;
   appUrl: string;
   appRootUrl: string;
@@ -1876,6 +1922,7 @@ export const startConsoleE2eHarness = async (options?: {
     now: () => Date.now() + outboxOffsetMs,
   });
 
+  const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
     accessToken: CONSOLE_E2E_TOKEN,
     isRepositoryConfigured: () => true,
@@ -1889,20 +1936,25 @@ export const startConsoleE2eHarness = async (options?: {
     },
     imageFetcher: serveImages
       ? async (_url: string, _headers: Record<string, string>) => {
-          await new Promise<void>((resolve) =>
-            setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
-          );
-          return {
-            status: 200,
-            contentType: 'image/png',
-            body: Buffer.concat([
-              ONE_PIXEL_PNG,
-              Buffer.alloc(
-                (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
-                  ONE_PIXEL_PNG.length,
-              ),
-            ]),
-          };
+          const endImageFetch = load.beginImageFetch();
+          try {
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+            );
+            return {
+              status: 200,
+              contentType: 'image/png',
+              body: Buffer.concat([
+                ONE_PIXEL_PNG,
+                Buffer.alloc(
+                  (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
+                    ONE_PIXEL_PNG.length,
+                ),
+              ]),
+            };
+          } finally {
+            endImageFetch();
+          }
         }
       : undefined,
     resolveGithubToken: serveImages ? () => 'e2e-token' : undefined,
@@ -2000,6 +2052,7 @@ export const startConsoleE2eHarness = async (options?: {
     fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
     port: 0,
   });
+  server.on('request', load.observeRequest);
 
   const address = server.address();
   if (address === null || typeof address === 'string') {
@@ -2078,6 +2131,7 @@ export const startConsoleE2eHarness = async (options?: {
       deleteProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE);
     },
     releaseUploadAttachment,
+    loadStats: (): ConsoleE2eLoadStats => load.snapshot(),
     stop: async (): Promise<void> => {
       await stopWebServer(server);
       fs.rmSync(tmpRoot, { recursive: true, force: true });
