@@ -55,7 +55,7 @@ describe('inbound distinctive names', () => {
       message('', 'AcmeLedger'),
     );
 
-    expect(result).toEqual(['  "AcmeLedger"  ']);
+    expect(result).toEqual(['AcmeLedger']);
   });
 
   it('caps extracted names at the contract limit', () => {
@@ -141,5 +141,16 @@ describe('inbound distinctive names', () => {
         ),
       ),
     ).toEqual(['Orion', 'planning']);
+  });
+
+  it('keeps two-character meeting terms, dedupes case-insensitively, and caps at five', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({
+          names: ['QX', 'qx', 'VN', 'HR', 'AB', 'CD', 'EF', 'GH'],
+        }),
+        message("Notes: 'QX& VN HR AB CD EF GH' 23 Dec 2026", '', 'gmail'),
+      ),
+    ).toEqual(['QX', 'VN', 'HR', 'AB', 'CD']);
   });
 });

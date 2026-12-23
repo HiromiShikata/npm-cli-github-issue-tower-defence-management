@@ -350,6 +350,26 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('states the ISO meeting date and that a task may prepare or follow the meeting', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: {
+            ...message('meeting-notes'),
+            subject: "Notes: 'QX& VN' 23 Dec 2026",
+          },
+          candidates: [taskA],
+        },
+      ],
+    });
+
+    expect(prompt).toContain('meeting date 2026-12-23');
+    expect(prompt).toContain('different date');
+    expect(prompt).toContain('notes of the meeting');
+    expect(prompt).toContain('prepares or follows');
+  });
+
   it('marks a subject-only waiting candidate with the counterparty marker', () => {
     const subjectCounterpartyCandidate: CandidateTask = {
       ...taskA,

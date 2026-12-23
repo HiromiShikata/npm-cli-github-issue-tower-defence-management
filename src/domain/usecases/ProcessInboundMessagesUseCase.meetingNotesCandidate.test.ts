@@ -35,6 +35,11 @@ const meetingNotes: InboundMessage = {
   isSentByMailbox: false,
 };
 
+const qxVnMeetingNotes: InboundMessage = {
+  ...meetingNotes,
+  subject: "Notes: 'QX& VN' 23 Dec 2026",
+};
+
 const task = (
   issueNumber: string,
   title: string,
@@ -57,10 +62,16 @@ const run = async ({
   tasks,
   judgement,
   continuation,
+  message = meetingNotes,
+  distinctiveNames = '{"names":["Atlas","sync"]}',
+  searchResultsByTerm,
 }: {
   tasks: CandidateTask[];
   judgement: string;
   continuation?: string | string[];
+  message?: InboundMessage;
+  distinctiveNames?: string;
+  searchResultsByTerm?: ReadonlyMap<string, CandidateTask[]>;
 }) => {
   const fakes: Fakes = {
     triage: jest.fn<
@@ -68,11 +79,13 @@ const run = async ({
       Parameters<InboundTriageRepository['runTriage']>
     >(),
     search: jest.fn(async (_repository: string, searchText: string) =>
-      tasks.filter((candidate) =>
-        `${candidate.title}\n${candidate.body ?? ''}`
-          .toLocaleLowerCase()
-          .includes(searchText.toLocaleLowerCase()),
-      ),
+      searchResultsByTerm?.has(searchText)
+        ? (searchResultsByTerm.get(searchText) ?? [])
+        : tasks.filter((candidate) =>
+            `${candidate.title}\n${candidate.body ?? ''}`
+              .toLocaleLowerCase()
+              .includes(searchText.toLocaleLowerCase()),
+          ),
     ),
     comment: jest.fn(async () => undefined),
     create: jest.fn(async () => task('99', 'Created task')),
@@ -82,7 +95,7 @@ const run = async ({
     async ({ prompt }): Promise<InboundTriageRunResult> => {
       if (prompt.includes('{"names": string[]}'))
         return {
-          rawText: '{"names":["Atlas","sync"]}',
+          rawText: distinctiveNames,
           inputTokens: 1,
           outputTokens: 1,
         };
@@ -121,7 +134,7 @@ const run = async ({
     project,
     triageModel: 'triage-model',
     criteriaText: 'criteria',
-    messages: [meetingNotes],
+    messages: [message],
     reserveNewTask: () => true,
   });
   return fakes;
@@ -154,6 +167,111 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
       expect.anything(),
     );
     expect(triagePrompt).not.toContain(generalWordOnlyTask.issueUrl);
+  });
+
+  it('searches the whole meeting name, then records a following task selected by the second check', async () => {
+    const followingTask = task(
+      '20',
+      '2026-12-23 09:30Z の「QX& VN」で引き受けた作業を議事メモから記録先のタスクに記録する',
+      'QX& VN meeting at 2026-12-23 09:30Z; records work taken on in it.',
+    );
+    const unrelatedDateTasks = [
+      task('21', '2026-12-22 unrelated preparation'),
+      task('22', '2026-12-24 unrelated follow-up'),
+      task('23', '2026-12-21 unrelated matter'),
+    ];
+    const fakes = await run({
+      message: qxVnMeetingNotes,
+      tasks: unrelatedDateTasks,
+      distinctiveNames: '{"names":[]}',
+      searchResultsByTerm: new Map([
+        ['QX& VN', [followingTask]],
+        ['QX', []],
+        ['VN', []],
+      ]),
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"new"}]}',
+      continuation: `{"continuedTaskUrl":"${followingTask.issueUrl}"}`,
+    });
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'QX& VN',
+      expect.objectContaining({ includeTitle: true, limit: 1000 }),
+    );
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      'QX',
+      expect.anything(),
+    );
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      'VN',
+      expect.anything(),
+    );
+    const secondCheckPrompt = fakes.triage.mock.calls.find(([call]) =>
+      call.prompt.startsWith('Decide whether the inbound message continues'),
+    )?.[0].prompt;
+    expect(secondCheckPrompt).toContain(followingTask.issueUrl);
+    expect(secondCheckPrompt).toContain('meeting date 2026-12-23');
+    expect(secondCheckPrompt).toContain('prepares or follows');
+    expect(fakes.comment).toHaveBeenCalledWith(
+      followingTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(followingTask.issueUrl);
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('orders appended meeting-name matches by meeting date, whole-name match, then the rest', async () => {
+    const dateTask = task('24', '2026-12-23 preparation task');
+    const sharedNameTask = task('25', 'QX& VN matter without an ISO date');
+    const otherTask = task('26', 'VN matter without a date');
+    const fakes = await run({
+      message: qxVnMeetingNotes,
+      tasks: [],
+      distinctiveNames: '{"names":["QX","VN"]}',
+      searchResultsByTerm: new Map([
+        ['QX& VN', [sharedNameTask]],
+        ['QX', [dateTask]],
+        ['VN', [otherTask]],
+      ]),
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"new"}]}',
+      continuation: '{"continuedTaskUrl":null}',
+    });
+
+    const triagePrompt = fakes.triage.mock.calls.find(([call]) =>
+      call.prompt.includes(dateTask.issueUrl),
+    )?.[0].prompt;
+    expect(triagePrompt).toBeDefined();
+    if (triagePrompt === undefined) return;
+    expect(triagePrompt.indexOf(dateTask.issueUrl)).toBeLessThan(
+      triagePrompt.indexOf(sharedNameTask.issueUrl),
+    );
+    expect(triagePrompt.indexOf(sharedNameTask.issueUrl)).toBeLessThan(
+      triagePrompt.indexOf(otherTask.issueUrl),
+    );
+  });
+
+  it('does not add a full-name search when every meeting-name token is general', async () => {
+    const fakes = await run({
+      message: {
+        ...meetingNotes,
+        subject: "Notes: 'weekly sync' 23 Dec 2026",
+      },
+      tasks: [],
+      distinctiveNames: '{"names":[]}',
+      searchResultsByTerm: new Map([['weekly sync', []]]),
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"ignore"}]}',
+    });
+
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      'weekly sync',
+      expect.anything(),
+    );
   });
 
   it('offers a task whose title has a different date', async () => {
