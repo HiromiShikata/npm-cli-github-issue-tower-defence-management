@@ -211,7 +211,9 @@ describe('item detail prefetch network failure of one target', () => {
 
   // The request for failingUrl always rejects with ConsoleNetworkError. The
   // concurrency is 1, so the healthy targets are queued behind it.
-  const enqueueWithFailingTarget = async (): Promise<(url: string) => number> => {
+  const enqueueWithFailingTarget = async (): Promise<
+    (url: string) => number
+  > => {
     const requestedUrls: string[] = [];
     const client: ConsoleApiClient = {
       fetchItemBody: async (url: string) => {

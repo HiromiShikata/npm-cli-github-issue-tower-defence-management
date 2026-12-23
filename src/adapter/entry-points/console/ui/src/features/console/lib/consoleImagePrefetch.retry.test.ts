@@ -192,9 +192,9 @@ describe('shared console image prefetcher network failure of one image', () => {
 
     await jest.advanceTimersByTimeAsync(IMAGE_NETWORK_RETRY_BASE_MS - 1);
 
-    expect(
-      healthyNames.map((name) => requestCount(fetchMock, name)),
-    ).toEqual(healthyNames.map(() => 1));
+    expect(healthyNames.map((name) => requestCount(fetchMock, name))).toEqual(
+      healthyNames.map(() => 1),
+    );
   });
 
   it('stops requesting the failing image once its network failures repeat', async () => {
