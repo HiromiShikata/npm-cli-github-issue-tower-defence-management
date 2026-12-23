@@ -1203,6 +1203,118 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
   });
 
+  it('summarizes a calendar-template body by its goal section', async () => {
+    const body = [
+      'https://contacts.example.com/synthetic',
+      '---',
+      '[edit this template](https://www.google.com/calendar/event?eid=SYNTHETIC)',
+      '',
+      '',
+      '## ゴール',
+      '- Deliver the synthetic report to Example Counterparty by 2026-12-31',
+      '',
+      '## 次のアクション',
+      '- Prepare the synthetic draft',
+    ].join('\n');
+    const { runner } = runnerReturning(
+      JSON.stringify({
+        total_count: 1,
+        items: [
+          {
+            html_url: 'https://github.com/o/r/issues/9',
+            title: 'Task 9',
+            body,
+          },
+        ],
+      }),
+    );
+    const result = await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    expect(result[0]?.summary).toBe(
+      '- Deliver the synthetic report to Example Counterparty by 2026-12-31',
+    );
+  });
+
+  it('summarizes each body by the pinned rules for bodies without a goal section', async () => {
+    const cases: {
+      name: string;
+      body: string | null;
+      expectedSummary: string;
+    }[] = [
+      {
+        name: 'strips the report prefix and collapses whitespace',
+        body: 'From: :robot: general (test-model)\n  First   line\nsecond line',
+        expectedSummary: 'First line second line',
+      },
+      {
+        name: 'keeps the first 200 characters',
+        body: 'a'.repeat(250),
+        expectedSummary: 'a'.repeat(200),
+      },
+      {
+        name: 'collapses template boilerplate when there is no goal heading',
+        body: [
+          'https://contacts.example.com/synthetic',
+          '---',
+          '[edit this template](https://www.google.com/calendar/event?eid=SYNTHETIC)',
+          '',
+          'Some text',
+        ].join('\n'),
+        expectedSummary:
+          'https://contacts.example.com/synthetic --- [edit this template](https://www.google.com/calendar/event?eid=SYNTHETIC) Some text',
+      },
+      {
+        name: 'treats a level 3 goal heading as a near miss',
+        body: '### ゴール\n- Synthetic bullet',
+        expectedSummary: '### ゴール - Synthetic bullet',
+      },
+      {
+        name: 'treats a goal heading with a suffix as a near miss',
+        body: '## ゴールの確認\n- Synthetic bullet',
+        expectedSummary: '## ゴールの確認 - Synthetic bullet',
+      },
+      {
+        name: 'returns an empty summary for an empty body',
+        body: '',
+        expectedSummary: '',
+      },
+      {
+        name: 'returns an empty summary for a null body',
+        body: null,
+        expectedSummary: '',
+      },
+      {
+        name: 'treats an empty goal section as absent',
+        body: '## ゴール\n\n\n## 次のアクション\n- Synthetic action',
+        expectedSummary: '## ゴール ## 次のアクション - Synthetic action',
+      },
+    ];
+    for (const { name, body, expectedSummary } of cases) {
+      const { runner } = runnerReturning(
+        JSON.stringify({
+          total_count: 1,
+          items: [
+            {
+              html_url: 'https://github.com/o/r/issues/10',
+              title: 'Task 10',
+              body,
+            },
+          ],
+        }),
+      );
+      const result = await new GhCliInboundTaskRepository(
+        runner,
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', 'thread-1');
+      expect({ name, summary: result[0]?.summary }).toEqual({
+        name,
+        summary: expectedSummary,
+      });
+    }
+  });
+
   it('returns the most recently updated bounded candidates when many matches exist', async () => {
     const items = Array.from({ length: 10 }, (_unused, index) => ({
       html_url: `https://github.com/o/r/issues/${index + 1}`,
