@@ -74,9 +74,14 @@ describe('useConsoleTabData device copy and delta sync', () => {
 
   it('renders the device copy before the network answers', async () => {
     await writeStoredConsoleLists(deviceCopy(10, 'Cached title'));
-    global.fetch = jest.fn(
-      () => new Promise<never>(() => undefined),
-    ) as unknown as typeof fetch;
+    global.fetch = jest.fn(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => fullPrsResponse(10, 'Network title'),
+      };
+    }) as unknown as typeof fetch;
 
     const { result } = renderHook(() => useConsoleTabData('acme'));
 
@@ -105,7 +110,12 @@ describe('useConsoleTabData device copy and delta sync', () => {
         };
       }
       projectaRequests.push(url);
-      return new Promise<never>(() => undefined);
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => fullPrsResponse(10, 'projecta network title'),
+      };
     }) as unknown as typeof fetch;
 
     const { result, rerender } = renderHook(
@@ -282,7 +292,7 @@ describe('useConsoleTabData device copy and delta sync', () => {
       return { ok: true, status: 200, json: async () => ({}) };
     }) as unknown as typeof fetch;
 
-    renderHook(() => useConsoleTabData('acme'));
+    const { result } = renderHook(() => useConsoleTabData('acme'));
     await waitFor(() => expect(release).not.toBeNull());
     await act(async () => {
       window.dispatchEvent(new Event('online'));
@@ -294,6 +304,7 @@ describe('useConsoleTabData device copy and delta sync', () => {
     await act(async () => {
       (release as (() => void) | null)?.();
     });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
   });
 
   it('holds back speculative background work while a list request is in flight', async () => {
@@ -312,13 +323,14 @@ describe('useConsoleTabData device copy and delta sync', () => {
       return { ok: true, status: 200, json: async () => ({}) };
     }) as unknown as typeof fetch;
 
-    renderHook(() => useConsoleTabData('acme'));
+    const { result } = renderHook(() => useConsoleTabData('acme'));
     await waitFor(() => expect(release).not.toBeNull());
     const speculativeSlotWhileListInFlight =
       sharedConsoleRequestPriorityGate.tryStartBackground();
     await act(async () => {
       (release as (() => void) | null)?.();
     });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
     await waitFor(() => {
       const visibleSlot =
         sharedConsoleRequestPriorityGate.tryStartBackground('visible');
