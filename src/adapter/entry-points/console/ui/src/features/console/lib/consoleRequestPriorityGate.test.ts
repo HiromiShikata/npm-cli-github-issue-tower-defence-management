@@ -324,3 +324,152 @@ describe('foreground priority window', () => {
     await task;
   });
 });
+
+describe('console request priority gate lane limits', () => {
+  describe('image lane limit', () => {
+    it.each([
+      { imageBackgroundLimit: 1 },
+      { imageBackgroundLimit: 2 },
+      { imageBackgroundLimit: 3 },
+    ])(
+      'admits at most imageBackgroundLimit=$imageBackgroundLimit image background requests and still admits a detail request',
+      ({ imageBackgroundLimit }) => {
+        const gate = createConsoleRequestPriorityGate({
+          backgroundLimit: 6,
+          imageBackgroundLimit,
+        });
+        const imageReleases = Array.from(
+          { length: imageBackgroundLimit + 1 },
+          () => gate.tryStartBackground('speculative', 'image'),
+        );
+        expect(
+          imageReleases.filter((release) => release !== null),
+        ).toHaveLength(imageBackgroundLimit);
+        const detailRelease = gate.tryStartBackground('speculative', 'detail');
+        expect(detailRelease).not.toBeNull();
+        [...imageReleases, detailRelease].forEach((release) => {
+          release?.();
+        });
+      },
+    );
+  });
+
+  describe('shared limit without imageBackgroundLimit', () => {
+    const cases: Array<{
+      backgroundLimit: number;
+      held: Array<'detail' | 'image'>;
+      next: 'detail' | 'image';
+      releaseIndex: number;
+    }> = [
+      {
+        backgroundLimit: 2,
+        held: ['detail', 'image'],
+        next: 'detail',
+        releaseIndex: 0,
+      },
+      {
+        backgroundLimit: 2,
+        held: ['detail', 'image'],
+        next: 'image',
+        releaseIndex: 1,
+      },
+      {
+        backgroundLimit: 3,
+        held: ['image', 'image', 'detail'],
+        next: 'detail',
+        releaseIndex: 0,
+      },
+      {
+        backgroundLimit: 3,
+        held: ['image', 'image', 'detail'],
+        next: 'image',
+        releaseIndex: 2,
+      },
+      {
+        backgroundLimit: 2,
+        held: ['image', 'image'],
+        next: 'detail',
+        releaseIndex: 1,
+      },
+    ];
+
+    it.each(cases)(
+      'refuses a $next speculative request at backgroundLimit=$backgroundLimit and admits one after release $releaseIndex',
+      ({ backgroundLimit, held, next, releaseIndex }) => {
+        const gate = createConsoleRequestPriorityGate({ backgroundLimit });
+        const releases = held.map((lane) =>
+          gate.tryStartBackground('speculative', lane),
+        );
+        expect(releases).not.toContain(null);
+        expect(gate.tryStartBackground('speculative', next)).toBeNull();
+        releases[releaseIndex]?.();
+        const admitted = gate.tryStartBackground('speculative', next);
+        expect(admitted).not.toBeNull();
+        expect(gate.tryStartBackground('speculative', next)).toBeNull();
+        releases.forEach((release, index) => {
+          if (index !== releaseIndex) release?.();
+        });
+        admitted?.();
+      },
+    );
+  });
+
+  describe('visible priority', () => {
+    it.each([
+      { visibleBackgroundLimit: 1, visibleLane: 'detail' as const },
+      { visibleBackgroundLimit: 2, visibleLane: 'image' as const },
+      { visibleBackgroundLimit: 3, visibleLane: 'detail' as const },
+    ])(
+      'admits visibleBackgroundLimit=$visibleBackgroundLimit visible requests while both speculative lanes are full',
+      ({ visibleBackgroundLimit, visibleLane }) => {
+        const gate = createConsoleRequestPriorityGate({
+          backgroundLimit: 1,
+          imageBackgroundLimit: 1,
+          visibleBackgroundLimit,
+        });
+        const speculativeReleases = [
+          gate.tryStartBackground('speculative', 'detail'),
+          gate.tryStartBackground('speculative', 'image'),
+        ];
+        expect(speculativeReleases).not.toContain(null);
+        expect(gate.tryStartBackground('speculative', 'detail')).toBeNull();
+        expect(gate.tryStartBackground('speculative', 'image')).toBeNull();
+        const visibleReleases = Array.from(
+          { length: visibleBackgroundLimit + 1 },
+          () => gate.tryStartBackground('visible', visibleLane),
+        );
+        expect(
+          visibleReleases.filter((release) => release !== null),
+        ).toHaveLength(visibleBackgroundLimit);
+        [...speculativeReleases, ...visibleReleases].forEach((release) => {
+          release?.();
+        });
+      },
+    );
+  });
+
+  describe('foreground pending', () => {
+    it.each([{ lane: 'detail' as const }, { lane: 'image' as const }])(
+      'refuses speculative $lane work while a foreground task is pending and admits it once the task settles',
+      async ({ lane }) => {
+        const gate = createConsoleRequestPriorityGate({
+          backgroundLimit: 2,
+          imageBackgroundLimit: 2,
+        });
+        let finishForeground: () => void = () => undefined;
+        const foreground = gate.runForeground(
+          () =>
+            new Promise<void>((resolve) => {
+              finishForeground = resolve;
+            }),
+        );
+        expect(gate.tryStartBackground('speculative', lane)).toBeNull();
+        finishForeground();
+        await foreground;
+        const release = gate.tryStartBackground('speculative', lane);
+        expect(release).not.toBeNull();
+        release?.();
+      },
+    );
+  });
+});

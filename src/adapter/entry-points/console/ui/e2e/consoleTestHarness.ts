@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Issue } from '../../../../../domain/entities/Issue';
@@ -1553,7 +1554,106 @@ export type ConsoleE2eUploadAttachmentRequest = {
   files: ConsoleE2eUploadAttachmentCall[];
 };
 
+export type ConsoleE2eLoadStats = {
+  consoleServerRequestsByPath: Record<string, number>;
+  consoleServerPeakInFlightRequests: number;
+  githubImageFetches: number;
+  githubPeakInFlightImageFetches: number;
+  githubRepositoryCallsByMethod: Record<string, number>;
+  githubRepositoryPeakInFlightCalls: number;
+};
+
+const createConsoleE2eLoadCounter = () => {
+  const requestsByPath: Record<string, number> = {};
+  let inFlightRequests = 0;
+  let peakInFlightRequests = 0;
+  let imageFetches = 0;
+  let inFlightImageFetches = 0;
+  let peakInFlightImageFetches = 0;
+  const githubRepositoryCallsByMethod: Record<string, number> = {};
+  let inFlightGithubRepositoryCalls = 0;
+  let peakInFlightGithubRepositoryCalls = 0;
+  return {
+    observeRequest: (request: IncomingMessage, response: ServerResponse) => {
+      const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+      requestsByPath[path] = (requestsByPath[path] ?? 0) + 1;
+      inFlightRequests += 1;
+      peakInFlightRequests = Math.max(peakInFlightRequests, inFlightRequests);
+      response.once('close', () => {
+        inFlightRequests -= 1;
+      });
+    },
+    beginImageFetch: (): (() => void) => {
+      imageFetches += 1;
+      inFlightImageFetches += 1;
+      peakInFlightImageFetches = Math.max(
+        peakInFlightImageFetches,
+        inFlightImageFetches,
+      );
+      return () => {
+        inFlightImageFetches -= 1;
+      };
+    },
+    observeGithubCall: (method: string): (() => void) => {
+      githubRepositoryCallsByMethod[method] =
+        (githubRepositoryCallsByMethod[method] ?? 0) + 1;
+      inFlightGithubRepositoryCalls += 1;
+      peakInFlightGithubRepositoryCalls = Math.max(
+        peakInFlightGithubRepositoryCalls,
+        inFlightGithubRepositoryCalls,
+      );
+      return () => {
+        inFlightGithubRepositoryCalls -= 1;
+      };
+    },
+    snapshot: (): ConsoleE2eLoadStats => ({
+      consoleServerRequestsByPath: { ...requestsByPath },
+      consoleServerPeakInFlightRequests: peakInFlightRequests,
+      githubImageFetches: imageFetches,
+      githubPeakInFlightImageFetches: peakInFlightImageFetches,
+      githubRepositoryCallsByMethod: { ...githubRepositoryCallsByMethod },
+      githubRepositoryPeakInFlightCalls: peakInFlightGithubRepositoryCalls,
+    }),
+  };
+};
+
+const observeGithubRepositoryCall =
+  <Args extends unknown[], Result>(
+    observeCall: (method: string) => () => void,
+    method: string,
+    call: (...args: Args) => Result,
+  ) =>
+  (...args: Args): Result => {
+    const release = observeCall(method);
+    let result: Result;
+    try {
+      result = call(...args);
+    } catch (error) {
+      release();
+      throw error;
+    }
+    if (result instanceof Promise) {
+      return result.finally(release) as Result;
+    }
+    release();
+    return result;
+  };
+
+const observeGithubRepositoryCalls = <Repository extends object>(
+  observeCall: (method: string) => () => void,
+  repository: Repository,
+): Repository =>
+  Object.fromEntries(
+    Object.entries(repository).map(([name, member]) => [
+      name,
+      typeof member === 'function'
+        ? observeGithubRepositoryCall(observeCall, name, member)
+        : member,
+    ]),
+  ) as Repository;
+
 export type ConsoleE2eHarness = {
+  loadStats: () => ConsoleE2eLoadStats;
   baseUrl: string;
   appUrl: string;
   appRootUrl: string;
@@ -1578,6 +1678,7 @@ export type ConsoleE2eHarness = {
   renameIssueCalls: ConsoleE2eRenameIssueCall[];
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[];
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[];
+  restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
   clearProjectTimer: () => void;
@@ -1875,6 +1976,7 @@ export const startConsoleE2eHarness = async (options?: {
     now: () => Date.now() + outboxOffsetMs,
   });
 
+  const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
     accessToken: CONSOLE_E2E_TOKEN,
     isRepositoryConfigured: () => true,
@@ -1888,24 +1990,29 @@ export const startConsoleE2eHarness = async (options?: {
     },
     imageFetcher: serveImages
       ? async (_url: string, _headers: Record<string, string>) => {
-          await new Promise<void>((resolve) =>
-            setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
-          );
-          return {
-            status: 200,
-            contentType: 'image/png',
-            body: Buffer.concat([
-              ONE_PIXEL_PNG,
-              Buffer.alloc(
-                (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
-                  ONE_PIXEL_PNG.length,
-              ),
-            ]),
-          };
+          const endImageFetch = load.beginImageFetch();
+          try {
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+            );
+            return {
+              status: 200,
+              contentType: 'image/png',
+              body: Buffer.concat([
+                ONE_PIXEL_PNG,
+                Buffer.alloc(
+                  (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
+                    ONE_PIXEL_PNG.length,
+                ),
+              ]),
+            };
+          } finally {
+            endImageFetch();
+          }
         }
       : undefined,
     resolveGithubToken: serveImages ? () => 'e2e-token' : undefined,
-    issueRepository: {
+    issueRepository: observeGithubRepositoryCalls(load.observeGithubCall, {
       ...createStubIssueRepository(
         reviewCommentCalls,
         requestChangesCalls,
@@ -1941,7 +2048,7 @@ export const startConsoleE2eHarness = async (options?: {
             },
           }
         : {}),
-    },
+    }),
     resolveProjectRepository: (_projectUrl) => ({
       getProject: async (_projectId) => project,
       updateStoryList: async (_updatedProject, stories) => {
@@ -1999,6 +2106,7 @@ export const startConsoleE2eHarness = async (options?: {
     fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
     port: 0,
   });
+  server.on('request', load.observeRequest);
 
   const address = server.address();
   if (address === null || typeof address === 'string') {
@@ -2046,6 +2154,21 @@ export const startConsoleE2eHarness = async (options?: {
     renameIssueCalls,
     updateIssueBodyCalls,
     updateIssueCommentBodyCalls,
+    restart: async ({ downMs }): Promise<number> => {
+      const currentAddress = server.address();
+      if (currentAddress === null || typeof currentAddress === 'string') {
+        throw new Error('console E2E server is not listening on a TCP port');
+      }
+      await stopWebServer(server);
+      await new Promise<void>((resolve) => setTimeout(resolve, downMs));
+      return await new Promise<number>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(currentAddress.port, '127.0.0.1', () => {
+          server.removeListener('error', reject);
+          resolve(Date.now());
+        });
+      });
+    },
     setProjectTimer: (durationSeconds: number): void => {
       writeProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE, {
         startedAt: new Date().toISOString(),
@@ -2062,6 +2185,7 @@ export const startConsoleE2eHarness = async (options?: {
       deleteProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE);
     },
     releaseUploadAttachment,
+    loadStats: (): ConsoleE2eLoadStats => load.snapshot(),
     stop: async (): Promise<void> => {
       await stopWebServer(server);
       fs.rmSync(tmpRoot, { recursive: true, force: true });

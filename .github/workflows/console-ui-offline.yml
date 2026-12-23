@@ -14,8 +14,21 @@ concurrency:
 
 jobs:
   console-ui-offline:
+    name: console-ui-offline (${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: ProductionScaleImageStore
+            workers: 1
+          - group: ProductionScaleTaskDetail
+            workers: 1
+          - group: ServerRestartRefetch
+            workers: 1
+          - group: rest
+            workers: 2
 
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -50,12 +63,21 @@ jobs:
       - name: Verify console UI dist
         run: node scripts/verifyConsoleUiDist.mjs
       - name: Run offline E2E
+        env:
+          GROUP: ${{ matrix.group }}
+          WORKERS: ${{ matrix.workers }}
         run: |
-          FILES=$(find src/adapter/entry-points/console/ui/e2e -maxdepth 1 -name '*Offline*.spec.ts' | sort); test -n "$FILES" && npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts $FILES
+          ALL=$(find src/adapter/entry-points/console/ui/e2e -maxdepth 1 -name '*Offline*.spec.ts' | sort)
+          if [ "$GROUP" = "rest" ]; then
+            FILES=$(echo "$ALL" | grep -v -E 'ProductionScaleImageStore|ProductionScaleTaskDetail|ServerRestartRefetch')
+          else
+            FILES=$(echo "$ALL" | grep -E "$GROUP")
+          fi
+          test -n "$FILES" && npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --workers="$WORKERS" $FILES
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: console-ui-offline-e2e-report
+          name: console-ui-offline-e2e-report-${{ matrix.group }}
           path: src/adapter/entry-points/console/ui/e2e/report
           if-no-files-found: ignore

@@ -52,7 +52,8 @@ const readDetailCacheUrls = (page: Page, endpoint: string): Promise<string[]> =>
 
 test('stores the body and every comment of 1,324 production-sized tasks within the 10-minute window online', async ({
   page,
-}) => {
+}, testInfo) => {
+  const testStartedAt = Date.now();
   const taskUrls = getConsoleE2eProductionScaleTaskUrls(
     PRODUCTION_SCALE_TASK_DETAIL,
   );
@@ -63,6 +64,10 @@ test('stores the body and every comment of 1,324 production-sized tasks within t
   try {
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
+    const storePollTimeoutMs = Math.min(
+      STORE_WINDOW_MS,
+      Math.max(0, testInfo.timeout - (Date.now() - testStartedAt)),
+    );
     await expect
       .poll(
         async () => {
@@ -76,7 +81,7 @@ test('stores the body and every comment of 1,324 production-sized tasks within t
             (url) => bodyUrls.has(url) && commentUrls.has(url),
           ).length;
         },
-        { timeout: STORE_WINDOW_MS, intervals: [1000] },
+        { timeout: storePollTimeoutMs, intervals: [1000] },
       )
       .toBe(taskUrls.length);
   } finally {

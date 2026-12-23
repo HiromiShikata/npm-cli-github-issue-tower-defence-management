@@ -1,5 +1,6 @@
 import type { ConsoleTabName } from '../logic/types';
 import {
+  CONSOLE_SERVER_REACHABLE_EVENT,
   type ConsoleApiClient,
   ConsoleNetworkError,
   ConsoleUpstreamUnavailableError,
@@ -134,6 +135,7 @@ export type ItemDetailPrefetcher = {
   enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
   pause: () => void;
   resume: () => void;
+  resumeAfterNetworkFailure: () => void;
   flush: () => void;
   pendingCount: () => number;
 };
@@ -147,6 +149,10 @@ type ItemDetailPrefetchStage = 'essentials' | 'remainder';
 const ESSENTIALS_REQUEST_COUNT = 2;
 const SYNCHRONOUS_SLICE_BUDGET_MS = 40;
 const MAX_PREFETCH_ATTEMPTS = 3;
+const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
+const DETAIL_NETWORK_RETRY_MAX_MS = 8000;
+const DETAIL_NETWORK_FAILURE_LIMIT = 10;
+const RECONNECT_RETRY_LIMIT = 3;
 
 const fetchItemEssentials = async (
   client: ConsoleApiClient,
@@ -285,12 +291,83 @@ export const createItemDetailPrefetcher = (options: {
       ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
       : 1;
   let paused = false;
+  let networkPaused = false;
+  let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let networkRetryFailures = 0;
+  const networkFailureCounts = new Map<string, number>();
+  const deferredNetworkTargets = new Map<
+    string,
+    {
+      target: ItemDetailPrefetchTarget;
+      stage: ItemDetailPrefetchStage;
+      cause: unknown;
+    }
+  >();
+  const reconnectRetryCounts = new Map<string, number>();
   const signatures = signatureStore.load();
   let completedSinceSave = 0;
 
   const saveSignatures = (): void => {
     signatureStore.save({ ...signatures });
     completedSinceSave = 0;
+  };
+
+  const resumeAfterNetworkFailure = (): void => {
+    if (!networkPaused) return;
+    networkPaused = false;
+    paused = false;
+    networkRetryFailures = 0;
+    if (networkRetryTimer !== undefined) {
+      clearTimeout(networkRetryTimer);
+      networkRetryTimer = undefined;
+    }
+    for (const [url, deferred] of deferredNetworkTargets) {
+      const retryCount = reconnectRetryCounts.get(url) ?? 0;
+      if (retryCount >= RECONNECT_RETRY_LIMIT) {
+        deferredNetworkTargets.delete(url);
+        abandonTarget(deferred.target, deferred.cause);
+        continue;
+      }
+      reconnectRetryCounts.set(url, retryCount + 1);
+      deferredNetworkTargets.delete(url);
+      if (deferred.stage === 'essentials') {
+        enqueueEssentials(deferred.target);
+      } else {
+        queues[deferred.stage].push(deferred.target);
+      }
+    }
+    pump();
+  };
+
+  const scheduleNetworkRetry = (): void => {
+    if (networkRetryTimer !== undefined) return;
+    const delay = Math.min(
+      DETAIL_NETWORK_RETRY_MAX_MS,
+      DETAIL_NETWORK_RETRY_BASE_MS * 2 ** networkRetryFailures,
+    );
+    networkRetryFailures += 1;
+    networkRetryTimer = setTimeout(() => {
+      networkRetryTimer = undefined;
+      if (!networkPaused) return;
+      networkPaused = false;
+      paused = false;
+      for (const [url, deferred] of deferredNetworkTargets) {
+        const retryCount = reconnectRetryCounts.get(url) ?? 0;
+        if (retryCount >= RECONNECT_RETRY_LIMIT) {
+          deferredNetworkTargets.delete(url);
+          abandonTarget(deferred.target, deferred.cause);
+          continue;
+        }
+        reconnectRetryCounts.set(url, retryCount + 1);
+        deferredNetworkTargets.delete(url);
+        if (deferred.stage === 'essentials') {
+          enqueueEssentials(deferred.target);
+        } else {
+          queues[deferred.stage].push(deferred.target);
+        }
+      }
+      pump();
+    }, delay);
   };
 
   const enqueueEssentials = (target: ItemDetailPrefetchTarget): void => {
@@ -309,6 +386,20 @@ export const createItemDetailPrefetcher = (options: {
     queues.essentials.splice(insertionIndex, 0, target);
   };
 
+  const abandonTarget = (
+    target: ItemDetailPrefetchTarget,
+    cause: unknown,
+  ): void => {
+    failedAttempts.delete(target.url);
+    queuedUrls.delete(target.url);
+    relatedPullRequestFollowUps.delete(target.url);
+    processedSignatures.delete(target.url);
+    console.warn(
+      `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
+      cause,
+    );
+  };
+
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
     stage: ItemDetailPrefetchStage,
@@ -317,6 +408,10 @@ export const createItemDetailPrefetcher = (options: {
     try {
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        networkRetryFailures = 0;
+        networkFailureCounts.delete(target.url);
+        reconnectRetryCounts.delete(target.url);
+        deferredNetworkTargets.delete(target.url);
         processedSignatures.set(target.url, target.signature);
         failedAttempts.delete(target.url);
         signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] =
@@ -328,6 +423,10 @@ export const createItemDetailPrefetcher = (options: {
         return;
       }
       await fetchItemRemainder(client, target, onMarkdownFetched, signal);
+      networkRetryFailures = 0;
+      networkFailureCounts.delete(target.url);
+      reconnectRetryCounts.delete(target.url);
+      deferredNetworkTargets.delete(target.url);
       signatures[target.url] = target.signature;
       failedAttempts.delete(target.url);
       completedSinceSave += 1;
@@ -341,12 +440,26 @@ export const createItemDetailPrefetcher = (options: {
       queuedUrls.delete(target.url);
     } catch (cause: unknown) {
       if (isUnreachable(cause)) {
-        queues[stage].unshift(target);
-        headRequeues.add(target.url);
+        const failures = (networkFailureCounts.get(target.url) ?? 0) + 1;
+        networkFailureCounts.set(target.url, failures);
+        if (failures >= DETAIL_NETWORK_FAILURE_LIMIT) {
+          networkFailureCounts.delete(target.url);
+          deferredNetworkTargets.set(target.url, { target, stage, cause });
+          networkPaused = true;
+          if (!paused) {
+            paused = true;
+            onNetworkFailure();
+          }
+          scheduleNetworkRetry();
+          return;
+        }
+        queues[stage].push(target);
+        networkPaused = true;
         if (!paused) {
           paused = true;
           onNetworkFailure();
         }
+        scheduleNetworkRetry();
         return;
       }
       if (
@@ -366,14 +479,7 @@ export const createItemDetailPrefetcher = (options: {
         }
         return;
       }
-      failedAttempts.delete(target.url);
-      queuedUrls.delete(target.url);
-      relatedPullRequestFollowUps.delete(target.url);
-      processedSignatures.delete(target.url);
-      console.warn(
-        `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
-        cause,
-      );
+      abandonTarget(target, cause);
     }
   };
 
@@ -602,6 +708,7 @@ export const createItemDetailPrefetcher = (options: {
       paused = false;
       pump();
     },
+    resumeAfterNetworkFailure,
     pendingCount: (): number =>
       queues.essentials.length + queues.remainder.length + inFlight,
   };
@@ -636,7 +743,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   signatureStore: localStorageSignatureStore,
   hasLocalCopy: hasLocalItemDetailCopy,
   hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
-  retryFailedImages: () => sharedConsoleImagePrefetcher.retryFailed(),
+  retryFailedImages: () => sharedConsoleImagePrefetcher.retryNetworkFailed(),
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
@@ -648,6 +755,17 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),
 });
+
+if (typeof window !== 'undefined') {
+  const resumeAfterNetworkFailure = (): void => {
+    sharedPrefetcher.resumeAfterNetworkFailure();
+  };
+  window.addEventListener('online', resumeAfterNetworkFailure);
+  window.addEventListener(
+    CONSOLE_SERVER_REACHABLE_EVENT,
+    resumeAfterNetworkFailure,
+  );
+}
 
 export const enqueueConsoleItemDetailPrefetch = (
   listPayload: unknown,
