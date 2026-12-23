@@ -2,6 +2,7 @@ import { FieldOption } from './Project';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'Awaiting Workspace';
 export const AWAITING_OWNER_STATUS_NAME = 'Awaiting Owner';
+export const AWAITING_QUALITY_CHECK_STATUS_NAME = 'Awaiting Quality Check';
 export const PREPARATION_STATUS_NAME = 'Preparation';
 export const FAILED_PREPARATION_STATUS_NAME = 'Failed Preparation';
 export const TODO_STATUS_NAME = 'Todo by human';

@@ -97,6 +97,7 @@ export type CachedIssueDateFields = Pick<
   | 'createdAt'
   | 'updatedAt'
   | 'lastCommentUpdatedAt'
+  | 'statusEnteredAt'
 >;
 
 const readValidDate = (value: unknown): Date | null => {
@@ -124,6 +125,10 @@ export const restoreIssueDateFields = (
   lastCommentUpdatedAt:
     'lastCommentUpdatedAt' in issue
       ? readValidDate(issue.lastCommentUpdatedAt)
+      : undefined,
+  statusEnteredAt:
+    'statusEnteredAt' in issue
+      ? readValidDate(issue.statusEnteredAt)
       : undefined,
 });
 

@@ -509,6 +509,64 @@ describe('GraphqlProjectItemRepository', () => {
       ]);
     });
 
+    it('maps updatedAt from a Status ProjectV2ItemFieldSingleSelectValue node onto ProjectItem.statusUpdatedAt', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      mockPost.mockReturnValueOnce(
+        mockJsonResponse({
+          data: {
+            node: {
+              items: {
+                totalCount: 1,
+                pageInfo: {
+                  endCursor: 'cursor-1',
+                  startCursor: 'cursor-start',
+                  hasPreviousPage: false,
+                  hasNextPage: false,
+                },
+                nodes: [
+                  {
+                    id: 'item-status-1',
+                    fieldValues: {
+                      nodes: [
+                        {
+                          name: 'Todo by human',
+                          optionId: 'TODO_OPTION_ID',
+                          updatedAt: '2026-12-05T18:00:00Z',
+                          field: { name: 'Status' },
+                        },
+                      ],
+                    },
+                    content: {
+                      repository: { nameWithOwner: 'owner/repo' },
+                      number: 2,
+                      title: 'Status Issue',
+                      state: 'OPEN',
+                      url: 'https://github.com/owner/repo/issues/2',
+                      body: 'body',
+                      createdAt: '2024-01-01T00:00:00Z',
+                      labels: { nodes: [] },
+                      assignees: { nodes: [] },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      );
+
+      const result = (await repository.fetchProjectItems('test-project-id'))
+        .issues;
+
+      expect(result[0].statusUpdatedAt).toBe('2026-12-05T18:00:00Z');
+      expect(result[0].customFields).toEqual([
+        { name: 'Status', value: 'Todo by human', optionId: 'TODO_OPTION_ID' },
+      ]);
+    });
+
     it('sets ProjectItem.body to null when content node has no body', async () => {
       const repository = new GraphqlProjectItemRepository(
         new LocalStorageRepository(),

@@ -52,6 +52,7 @@ import { ReopenedDoneIssueRevertUseCase } from './ReopenedDoneIssueRevertUseCase
 import { ClosedStoryIssueReopenUseCase } from './ClosedStoryIssueReopenUseCase';
 import { ConflictedIssueRevertUseCase } from './ConflictedIssueRevertUseCase';
 import { OwnerRepliedIssueRevertUseCase } from './OwnerRepliedIssueRevertUseCase';
+import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
 import { ClosedAwaitingOwnerIssueRevertUseCase } from './ClosedAwaitingOwnerIssueRevertUseCase';
 import {
   commentCreateWithDedupRetry,
@@ -171,6 +172,7 @@ export class HandleScheduledEventUseCase {
     readonly spreadsheetRepository: SpreadsheetRepository,
     readonly projectRepository: ProjectRepository,
     readonly issueRepository: IssueRepository,
+    readonly issueAgentCommentWakeUseCase: IssueAgentCommentWakeUseCase,
     private readonly sleep: Sleep = realSleep,
   ) {}
 
@@ -821,6 +823,16 @@ ${JSON.stringify(error)}
       `revert owner-replied Awaiting Owner issues for project ${project.url}`,
       () =>
         this.ownerRepliedIssueRevertUseCase.run({
+          project,
+          issues,
+          allowedIssueAuthors,
+        }),
+      failures,
+    );
+    await this.runOperationIsolated(
+      `wake owner-facing issues on an agent comment after the owner action for project ${project.url}`,
+      () =>
+        this.issueAgentCommentWakeUseCase.run({
           project,
           issues,
           allowedIssueAuthors,
