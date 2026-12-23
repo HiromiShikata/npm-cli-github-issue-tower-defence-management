@@ -4235,6 +4235,43 @@ body {
   display: flex;
   justify-content: flex-end;
   align-items: center;
+  box-sizing: border-box;
+  max-width: var(--held-slot-available-width, 100%);
+}
+
+.console-tab-held-slot .console-offline-bar {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.console-tab-held-slot .console-offline-bar-summary,
+.console-tab-held-slot .console-offline-bar-failed-header {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.console-tab-held-slot .console-offline-bar-show-when-tight {
+  display: none;
+}
+
+.console-tabbar-top[data-held-slot-tight='true']
+  .console-tab-held-slot
+  .console-offline-bar-hide-when-tight {
+  display: none;
+}
+
+.console-tabbar-top[data-held-slot-tight='true']
+  .console-tab-held-slot
+  .console-offline-bar-show-when-tight {
+  display: flex;
+}
+
+.console-tabbar-top[data-held-slot-narrow='true']
+  .console-tab-held-slot
+  .console-offline-bar-narrow-hide {
+  display: none;
 }
 
 .console-tab-held-slot .console-offline-bar {

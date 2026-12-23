@@ -97,7 +97,9 @@ export const ConsoleOfflineSubmitBar = (
           {props.flush.kind === 'previousLoad' ? (
             <>
               <span>
-                Sending{' '}
+                <span className="console-offline-bar-narrow-hide">
+                  Sending{' '}
+                </span>
                 <span className="console-offline-bar-wide-only">
                   held actions ·{' '}
                 </span>
@@ -111,7 +113,10 @@ export const ConsoleOfflineSubmitBar = (
                 <span className="console-offline-bar-wide-only">
                   Back online ·{' '}
                 </span>
-                sending {current} / {props.flush.total}
+                <span className="console-offline-bar-narrow-hide">
+                  sending{' '}
+                </span>
+                {current} / {props.flush.total}
               </span>
             </>
           )}
@@ -130,11 +135,13 @@ export const ConsoleOfflineSubmitBar = (
             aria-expanded={isExpanded}
             onClick={toggle}
           >
-            ⚠ {props.failed.length} not sent {isExpanded ? '▾' : '▸'}
+            ⚠ {props.failed.length}{' '}
+            <span className="console-offline-bar-narrow-hide">not sent </span>
+            {isExpanded ? '▾' : '▸'}
           </button>
           <button
             type="button"
-            className="console-offline-bar-row-action"
+            className="console-offline-bar-row-action console-offline-bar-hide-when-tight"
             aria-label="Retry all"
             onClick={props.onRetryAll}
           >
@@ -143,6 +150,16 @@ export const ConsoleOfflineSubmitBar = (
         </div>
         {isExpanded && (
           <ul className="console-offline-bar-list">
+            <li className="console-offline-bar-row console-offline-bar-show-when-tight">
+              <button
+                type="button"
+                className="console-offline-bar-row-action"
+                aria-label="Retry all"
+                onClick={props.onRetryAll}
+              >
+                ↻ all
+              </button>
+            </li>
             {props.failed.map((item) => (
               <li key={item.id} className="console-offline-bar-row">
                 <span className="console-offline-bar-row-label">
@@ -185,7 +202,9 @@ export const ConsoleOfflineSubmitBar = (
           onClick={toggle}
         >
           <span className="console-offline-bar-wide-only">Held · </span>
-          {props.queued.length} queued {isExpanded ? '▾' : '▸'}
+          {props.queued.length}{' '}
+          <span className="console-offline-bar-narrow-hide">queued </span>
+          {isExpanded ? '▾' : '▸'}
         </button>
         {isExpanded && queuedList}
       </div>
@@ -197,7 +216,9 @@ export const ConsoleOfflineSubmitBar = (
     return (
       <div className="console-offline-bar" data-state="offline">
         <div className="console-offline-bar-summary">
-          <span>⚡ Offline</span>
+          <span>
+            ⚡<span className="console-offline-bar-narrow-hide"> Offline</span>
+          </span>
           <span className="console-offline-bar-wide-only"> · {clock}</span>
         </div>
       </div>
@@ -211,7 +232,9 @@ export const ConsoleOfflineSubmitBar = (
         aria-expanded={isExpanded}
         onClick={toggle}
       >
-        <span>⚡ Offline</span>
+        <span>
+          ⚡<span className="console-offline-bar-narrow-hide"> Offline</span>
+        </span>
         <span className="console-offline-bar-wide-only"> · {clock}</span>
         <span>
           {' · '}
