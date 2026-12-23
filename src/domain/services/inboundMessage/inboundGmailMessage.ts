@@ -76,6 +76,18 @@ export const gmailMessageToInboundMessage = (
     }
     return '';
   };
+  const originalHeaderTextOf = (
+    p: GmailMessageResource['payload'] | undefined,
+  ): string | undefined => {
+    if (!p) return undefined;
+    if (p.mimeType === 'text/rfc822-headers' && p.body?.data)
+      return dec(p.body.data);
+    for (const q of p.parts ?? []) {
+      const originalHeaderText = originalHeaderTextOf(q);
+      if (originalHeaderText !== undefined) return originalHeaderText;
+    }
+    return undefined;
+  };
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
   const senderAddress = from.trim();
@@ -105,6 +117,7 @@ export const gmailMessageToInboundMessage = (
     senderAddress.toLowerCase() === GOOGLE_CHAT_NOTIFICATION_SENDER
       ? chatSpaceNameOfHtml(htmlOf(m.payload))
       : undefined;
+  const originalHeaderText = originalHeaderTextOf(m.payload);
   return {
     messageId: m.id,
     channel: 'gmail',
@@ -116,6 +129,7 @@ export const gmailMessageToInboundMessage = (
     body: walk(m.payload),
     labelIds: labels,
     isSentByMailbox,
+    ...(originalHeaderText === undefined ? {} : { originalHeaderText }),
     ...(chatSpaceName === undefined ? {} : { chatSpaceName }),
   };
 };

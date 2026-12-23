@@ -625,7 +625,7 @@ export class ProcessInboundMessagesUseCase {
     const originalThreadId = isDeliveryFailure
       ? await (async (): Promise<string | null> => {
           const originalMessageId = originalMessageIdOfDeliveryFailure(
-            message.body,
+            `${message.body}\n${message.originalHeaderText ?? ''}`,
           );
           return originalMessageId === null
             ? null
@@ -1033,6 +1033,34 @@ export class ProcessInboundMessagesUseCase {
     );
     for (const item of aiItems) {
       if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
+      const messageKey = inboundMessageKeyOf(item.message);
+      const threadTaskUrl = threadTaskByMessageKey.get(messageKey);
+      if (
+        isDeliveryFailureInboundMessage(item.message) &&
+        threadTaskUrl !== undefined
+      ) {
+        await this.dependencies.taskRepository.commentOnTask(
+          threadTaskUrl,
+          inboundTaskCommentBodyOf(item.message),
+        );
+        if (threadMatchIsActualByMessageKey.get(messageKey) === true)
+          await this.clearNextActionAfterRecord(threadTaskUrl);
+        if (threadMatchIsActualByMessageKey.get(messageKey) === true)
+          outcomes.push({
+            messageKey,
+            outcome: 'threadMatchedWoken',
+            issueUrl: threadTaskUrl,
+            createdTask: false,
+          });
+        else
+          outcomes.push({
+            messageKey,
+            outcome: 'threadMatchedNotWoken',
+            issueUrl: threadTaskUrl,
+            category: 'record',
+          });
+        continue;
+      }
       await this.settleWithoutJudgement(
         item,
         {
