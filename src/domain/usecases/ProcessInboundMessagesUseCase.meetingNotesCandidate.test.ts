@@ -1,0 +1,227 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundTriageRepository,
+  InboundTriageRunResult,
+} from './adapter-interfaces/InboundTriageRepository';
+import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-tasks',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+
+const meetingNotes: InboundMessage = {
+  messageId: 'synthetic-notes',
+  channel: 'gmail',
+  conversationId: 'synthetic-thread',
+  senderAddress: 'notes@example.test',
+  senderDisplayName: null,
+  sentAtIso: '2026-12-23T10:00:00Z',
+  subject: "Notes: 'Atlas migration sync' 23 Dec 2026",
+  body: 'Decisions and follow-up items.',
+  labelIds: [],
+  isSentByMailbox: false,
+};
+
+const task = (
+  issueNumber: string,
+  title: string,
+  body?: string,
+): CandidateTask => ({
+  issueUrl: `https://github.com/example-owner/example-tasks/issues/${issueNumber}`,
+  title,
+  body,
+});
+
+type Fakes = {
+  triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
+  search: jest.Mock;
+  comment: jest.Mock;
+  create: jest.Mock;
+  clearNextAction: jest.Mock;
+};
+
+const run = async ({
+  tasks,
+  judgement,
+  continuation,
+}: {
+  tasks: CandidateTask[];
+  judgement: string;
+  continuation?: string;
+}) => {
+  const fakes: Fakes = {
+    triage: jest.fn<
+      ReturnType<InboundTriageRepository['runTriage']>,
+      Parameters<InboundTriageRepository['runTriage']>
+    >(),
+    search: jest.fn(async () => tasks),
+    comment: jest.fn(async () => undefined),
+    create: jest.fn(async () => task('99', 'Created task')),
+    clearNextAction: jest.fn(async () => true),
+  };
+  fakes.triage.mockImplementation(
+    async ({ prompt }): Promise<InboundTriageRunResult> => {
+      if (prompt.includes('{"names": string[]}'))
+        return {
+          rawText: '{"names":["Atlas","sync"]}',
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      if (prompt.startsWith('Decide whether the inbound message continues'))
+        return {
+          rawText: continuation ?? '{"continuedTaskUrl":null}',
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      return { rawText: judgement, inputTokens: 1, outputTokens: 1 };
+    },
+  );
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning: fakes.search,
+    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+    commentOnTask: fakes.comment,
+    createTask: fakes.create,
+  };
+  const processedStateRepository: InboundProcessedStateRepository = {
+    isProcessed: async () => false,
+    markProcessed: jest.fn(async () => undefined),
+  };
+  const nextActionRepository: InboundNextActionRepository = {
+    clearNextActionIfSet: fakes.clearNextAction,
+  };
+  await new ProcessInboundMessagesUseCase({
+    taskRepository,
+    processedStateRepository,
+    triageRepository: { runTriage: fakes.triage },
+    nextActionRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
+  }).execute({
+    project,
+    triageModel: 'triage-model',
+    criteriaText: 'criteria',
+    messages: [meetingNotes],
+    reserveNewTask: () => true,
+  });
+  return fakes;
+};
+
+describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
+  it('offers an undated task containing a distinctive meeting term', async () => {
+    const candidate = task('10', 'Prepare Atlas migration');
+    const fakes = await run({
+      tasks: [candidate],
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"ignore"}]}',
+    });
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'Atlas',
+      expect.anything(),
+    );
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt).toContain(
+      candidate.issueUrl,
+    );
+  });
+
+  it('does not add a task matching only a general meeting word', async () => {
+    const candidate = task('11', 'Prepare weekly sync');
+    const fakes = await run({
+      tasks: [candidate],
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"ignore"}]}',
+    });
+
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      'sync',
+      expect.anything(),
+    );
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt).not.toContain(
+      candidate.issueUrl,
+    );
+  });
+
+  it('does not offer a task whose title has a different date', async () => {
+    const candidate = task('12', '2026-12-22 Atlas preparation');
+    const fakes = await run({
+      tasks: [candidate],
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"ignore"}]}',
+    });
+
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt).not.toContain(
+      candidate.issueUrl,
+    );
+  });
+
+  it('records on a triage-selected task and clears its next action', async () => {
+    const candidate = task('13', 'Prepare Atlas migration');
+    const fakes = await run({
+      tasks: [candidate],
+      judgement: `{"judgements":[{"messageId":"synthetic-notes","category":"record","candidateIssueUrl":"${candidate.issueUrl}"}]}`,
+    });
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      candidate.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(candidate.issueUrl);
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('uses the body-aware second check to turn a new-task choice into a record', async () => {
+    const candidate = task(
+      '14',
+      'Prepare Atlas migration',
+      'This task prepares the Atlas meeting.',
+    );
+    const fakes = await run({
+      tasks: [candidate],
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"new"}]}',
+      continuation: `{"continuedTaskUrl":"${candidate.issueUrl}"}`,
+    });
+
+    expect(fakes.comment).toHaveBeenCalledWith(
+      candidate.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(candidate.issueUrl);
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('creates a new task when the body-aware check finds no match', async () => {
+    const candidate = task(
+      '15',
+      'Prepare Atlas migration',
+      'Different matter.',
+    );
+    const fakes = await run({
+      tasks: [candidate],
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"new"}]}',
+      continuation: '{"continuedTaskUrl":null}',
+    });
+
+    expect(fakes.create).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      candidate.issueUrl,
+      expect.any(String),
+    );
+  });
+});

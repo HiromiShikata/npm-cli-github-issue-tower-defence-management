@@ -98,4 +98,23 @@ describe('inbound distinctive names', () => {
     expect(prompt).toContain('common platform or vendor brands');
     expect(prompt).toContain('person names');
   });
+
+  it('asks for distinctive terms from a meeting name only', () => {
+    const prompt = buildInboundDistinctiveNamesPrompt(
+      message("Notes: 'Atlas migration sync' 23 Dec 2026", 'body terms'),
+    );
+
+    expect(prompt).toContain('meeting name');
+    expect(prompt).toContain('Atlas migration sync');
+    expect(prompt).toContain('never general meeting words');
+  });
+
+  it('keeps only distinctive terms that occur in the meeting name', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['Atlas', 'sync', 'unrelated'] }),
+        message("Notes: 'Atlas migration sync' 23 Dec 2026", 'body terms'),
+      ),
+    ).toEqual(['Atlas', 'sync']);
+  });
 });
