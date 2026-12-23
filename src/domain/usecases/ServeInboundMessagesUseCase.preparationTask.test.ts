@@ -81,24 +81,35 @@ const runRecheck = async (input: {
   sweepNowIso?: string;
 }) => {
   const state = new FakeState();
-  const processMessages = { execute: jest.fn().mockResolvedValue({
-    outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
-    triageUsages: [],
-  }) };
+  const processMessages = {
+    execute: jest.fn().mockResolvedValue({
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+      triageUsages: [],
+    }),
+  };
   const recordIngestResult = jest.fn().mockResolvedValue(undefined);
   const acknowledge = jest.fn().mockResolvedValue(undefined);
   const commentOnTask = jest.fn().mockResolvedValue(undefined);
   const createTask = jest.fn();
   const searchOpenTasksMentioning =
     input.searchOpenTasksMentioning ??
-    jest.fn().mockResolvedValue(
-      input.domainPresent
-        ? [{ issueUrl: 'https://github.com/example/tasks/issues/7', title: 'task' }]
-        : [],
+    jest
+      .fn()
+      .mockResolvedValue(
+        input.domainPresent
+          ? [
+              {
+                issueUrl: 'https://github.com/example/tasks/issues/7',
+                title: 'task',
+              },
+            ]
+          : [],
+      );
+  const readIssueStatus = jest
+    .fn()
+    .mockResolvedValue(
+      input.domainPresent ? { status: input.status, isClosed: false } : null,
     );
-  const readIssueStatus = jest.fn().mockResolvedValue(
-    input.domainPresent ? { status: input.status, isClosed: false } : null,
-  );
   let nowIso = input.initialNowIso ?? '2026-12-13T00:01:00Z';
   const rawDeps = {
     processMessages,
@@ -123,7 +134,11 @@ const runRecheck = async (input: {
         subscriptionName: 'projects/example/subscriptions/gmail',
         serviceAccountKeyFilePath: '/tmp/key',
         userOAuthCredentialsFilePath: '/tmp/oauth',
-        receivedLabelNames: { recorded: 'recorded', newTask: 'new-task', noAction: 'no-action' },
+        receivedLabelNames: {
+          recorded: 'recorded',
+          newTask: 'new-task',
+          noAction: 'no-action',
+        },
         ...(input.noticeMatches === false
           ? {}
           : {
@@ -151,7 +166,10 @@ const runRecheck = async (input: {
     },
     gmailApi: {
       listHistoryMessageIds: jest.fn().mockResolvedValue({
-        kind: 'ok', historyId: 'h1', messageIds: ['m1'], otherMessageIds: [],
+        kind: 'ok',
+        historyId: 'h1',
+        messageIds: ['m1'],
+        otherMessageIds: [],
       }),
       listMessageIdsSince: jest.fn().mockResolvedValue([]),
       findThreadIdByRfcMessageId: jest.fn().mockResolvedValue(null),
@@ -159,23 +177,27 @@ const runRecheck = async (input: {
       getMessage: jest
         .fn()
         .mockResolvedValue(
-            gmailResource(
-              input.alreadyConsumed ? ['consumed-label-id'] : [],
-              `sender@${input.senderDomain ?? 'example.com'}`,
-            ),
+          gmailResource(
+            input.alreadyConsumed ? ['consumed-label-id'] : [],
+            `sender@${input.senderDomain ?? 'example.com'}`,
+          ),
         ),
       ensureLabelIds: jest.fn().mockResolvedValue({
         'consumed-code-label': 'consumed-label-id',
         'no-action': 'no-action-id',
       }),
       addLabel: jest.fn().mockResolvedValue(undefined),
-      renewWatch: jest.fn().mockResolvedValue({ expiresAtIso: '2026-12-14T00:00:00Z' }),
+      renewWatch: jest
+        .fn()
+        .mockResolvedValue({ expiresAtIso: '2026-12-14T00:00:00Z' }),
     },
     chatSubscriptionApi: { ensureSubscription: jest.fn() },
     stateRepository: state,
     stallIssueRepository: {
       findOpenStallIssueUrl: jest.fn().mockResolvedValue(null),
-      createStallIssue: jest.fn().mockResolvedValue('https://github.com/example/tasks/issues/2'),
+      createStallIssue: jest
+        .fn()
+        .mockResolvedValue('https://github.com/example/tasks/issues/2'),
     },
     logWriter: { write: jest.fn() },
     clock: { nowIso: jest.fn(() => nowIso) },
@@ -217,10 +239,22 @@ const runRecheck = async (input: {
 
 describe('ServeInboundMessagesUseCase preparation-task matching', () => {
   it.each([
-    { status: 'Preparation', domainPresent: true, preparationTaskCommented: true },
-    { status: 'In Progress', domainPresent: true, preparationTaskCommented: false },
+    {
+      status: 'Preparation',
+      domainPresent: true,
+      preparationTaskCommented: true,
+    },
+    {
+      status: 'In Progress',
+      domainPresent: true,
+      preparationTaskCommented: false,
+    },
     { status: null, domainPresent: true, preparationTaskCommented: false },
-    { status: 'Preparation', domainPresent: false, preparationTaskCommented: false },
+    {
+      status: 'Preparation',
+      domainPresent: false,
+      preparationTaskCommented: false,
+    },
   ])(
     'routes only a matching Preparation task: $status / domain=$domainPresent',
     async ({ status, domainPresent, preparationTaskCommented }) => {
@@ -234,9 +268,12 @@ describe('ServeInboundMessagesUseCase preparation-task matching', () => {
         expect(result.createTask).not.toHaveBeenCalled();
         expect(result.recordIngestResult).toHaveBeenCalledWith(
           expect.objectContaining({
-            outcomes: [expect.objectContaining({
-              messageKey: 'gmail:m1', outcome: 'preparationTaskCommented',
-            })],
+            outcomes: [
+              expect.objectContaining({
+                messageKey: 'gmail:m1',
+                outcome: 'preparationTaskCommented',
+              }),
+            ],
           }),
         );
         expect(result.state.state.consumedCodeHolds ?? []).toEqual([]);
@@ -263,14 +300,18 @@ describe('ServeInboundMessagesUseCase preparation-task matching', () => {
 
     expect(result.error).toEqual(
       expect.objectContaining({
-        message: 'triage failed for message gmail:m1: preparation task lookup failed',
+        message:
+          'triage failed for message gmail:m1: preparation task lookup failed',
       }),
     );
     expect(result.recordIngestResult).toHaveBeenCalledWith(
       expect.objectContaining({
-        outcomes: [expect.objectContaining({
-          messageKey: 'gmail:m1', outcome: 'failed',
-        })],
+        outcomes: [
+          expect.objectContaining({
+            messageKey: 'gmail:m1',
+            outcome: 'failed',
+          }),
+        ],
       }),
     );
   });
@@ -321,9 +362,12 @@ describe('ServeInboundMessagesUseCase preparation-task matching', () => {
         expect(result.createTask).not.toHaveBeenCalled();
         expect(result.recordIngestResult).toHaveBeenCalledWith(
           expect.objectContaining({
-            outcomes: [expect.objectContaining({
-              messageKey: 'gmail:m1', outcome: 'preparationTaskCommented',
-            })],
+            outcomes: [
+              expect.objectContaining({
+                messageKey: 'gmail:m1',
+                outcome: 'preparationTaskCommented',
+              }),
+            ],
           }),
         );
       } else {
@@ -333,7 +377,13 @@ describe('ServeInboundMessagesUseCase preparation-task matching', () => {
     },
   );
 
-  it.each(['gmail.com', 'yahoo.co.jp', 'outlook.com', 'hotmail.com', 'icloud.com'])(
+  it.each([
+    'gmail.com',
+    'yahoo.co.jp',
+    'outlook.com',
+    'hotmail.com',
+    'icloud.com',
+  ])(
     'routes free-mail sender %s through normal triage without a Preparation-task search',
     async (senderDomain) => {
       const result = await runRecheck({
