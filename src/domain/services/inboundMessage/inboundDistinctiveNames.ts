@@ -96,7 +96,7 @@ export const parseInboundDistinctiveNames = (
     )
       continue;
     seen.add(normalizedName);
-    result.push(cleanedName);
+    result.push(meetingName === null ? name : cleanedName);
     if (result.length === INBOUND_DISTINCTIVE_NAMES_MAX_PER_MESSAGE) break;
   }
   return result;
