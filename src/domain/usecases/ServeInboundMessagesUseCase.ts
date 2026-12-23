@@ -231,20 +231,18 @@ export class ServeInboundMessagesUseCase {
           messages.push(message);
       }
     }
-    const deliveryBaseline = baseline ?? (deliveries.length > 1 ? start : null);
     const skipped =
-      deliveryBaseline === null
+      baseline === null
         ? []
         : notifications.filter((n) =>
-            historyAtOrBefore(n.notification.historyId, deliveryBaseline),
+            historyAtOrBefore(n.notification.historyId, baseline),
           );
     const processableDeliveries =
-      deliveryBaseline === null
+      baseline === null
         ? deliveries
         : notifications
             .filter(
-              (n) =>
-                !historyAtOrBefore(n.notification.historyId, deliveryBaseline),
+              (n) => !historyAtOrBefore(n.notification.historyId, baseline),
             )
             .map((n) => n.delivery);
     return {
@@ -321,7 +319,28 @@ export class ServeInboundMessagesUseCase {
     this.locks[source] = next.catch(() => undefined);
     return next;
   }
-  private async processExclusive(
+  private processExclusive(
+    deliveries: InboundPushDelivery[],
+    source: 'gmail' | 'chat',
+    sweep: boolean,
+  ): Promise<void> {
+    const initialState = this.namedState.load();
+    const initialSuccessTime =
+      source === 'gmail'
+        ? initialState.gmailLastSuccessAtIso
+        : initialState.chatLastSuccessAtIso;
+    return this.processExclusiveCycle(deliveries, source, sweep).catch(
+      (error: unknown) => {
+        this.namedState.update(() =>
+          source === 'gmail'
+            ? { gmailLastSuccessAtIso: initialSuccessTime }
+            : { chatLastSuccessAtIso: initialSuccessTime },
+        );
+        throw error;
+      },
+    );
+  }
+  private async processExclusiveCycle(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
@@ -481,8 +500,6 @@ export class ServeInboundMessagesUseCase {
     let rateLimited = false;
     let searchRateLimited = false;
     let cycleFailed = pendingFetchFailures.length > 0;
-    let successRecordedInCycle = false;
-    const pendingSuccessTimes: string[] = [];
     let firstTriageFailure: { messageKey: string; reason: string } | null =
       null;
     const reservations: string[] = [];
@@ -597,8 +614,6 @@ export class ServeInboundMessagesUseCase {
       );
       if (processable.length === 0) {
         ack.push(...unit.ackIds);
-        if (unit.ackIds.length > 0)
-          pendingSuccessTimes.push(this.d.clock.nowIso());
         if (!this.d.dryRun && unit.messages.length > 0) {
           const messageIds = new Set(
             unit.messages.map((message) => message.messageId),
@@ -627,6 +642,14 @@ export class ServeInboundMessagesUseCase {
             messages: processable,
             reserveNewTask,
             releaseNewTaskReservation,
+            onMessageSucceeded: () => {
+              if (!this.d.dryRun)
+                this.namedState.update(() =>
+                  source === 'gmail'
+                    ? { gmailLastSuccessAtIso: this.d.clock.nowIso() }
+                    : { chatLastSuccessAtIso: this.d.clock.nowIso() },
+                );
+            },
           });
       const unitOutcomes =
         source === 'chat'
@@ -791,17 +814,7 @@ export class ServeInboundMessagesUseCase {
             ),
           }));
         }
-        if (
-          !this.d.dryRun &&
-          !cycleFailed &&
-          o.outcome !== 'rateLimited' &&
-          o.outcome !== 'searchRateLimited'
-        ) {
-          pendingSuccessTimes.push(this.d.clock.nowIso());
-        }
       }
-      if (unitOutcomes.length === 0 && unitOk && unit.ackIds.length > 0)
-        pendingSuccessTimes.push(this.d.clock.nowIso());
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
@@ -823,25 +836,8 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
-    if (!this.d.dryRun)
-      for (const successTime of pendingSuccessTimes) {
-        this.namedState.update(() =>
-          source === 'gmail'
-            ? { gmailLastSuccessAtIso: successTime }
-            : { chatLastSuccessAtIso: successTime },
-        );
-        successRecordedInCycle = true;
-      }
-    if (
-      !this.d.dryRun &&
-      (all ||
-        (!cycleFailed &&
-          !successRecordedInCycle &&
-          !rateLimited &&
-          !searchRateLimited))
-    ) {
-      const n =
-        !cycleFailed && !successRecordedInCycle ? this.d.clock.nowIso() : null;
+    if (!this.d.dryRun && all) {
+      const n = cycleFailed ? null : this.d.clock.nowIso();
       this.namedState.update((current) =>
         source === 'gmail'
           ? (() => {

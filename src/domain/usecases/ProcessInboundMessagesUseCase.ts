@@ -229,6 +229,7 @@ export class ProcessInboundMessagesUseCase {
     reserveNewTask: () => boolean;
     releaseNewTaskReservation?: () => void;
     ownerSenderIds?: readonly string[];
+    onMessageSucceeded?: (messageKey: string) => void;
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -243,6 +244,9 @@ export class ProcessInboundMessagesUseCase {
     const deferredProcessedMessageKeys = new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
     const state = this.dependencies.processedStateRepository;
+    const notifyMessageSucceeded = (messageKey: string): void => {
+      input.onMessageSucceeded?.(messageKey);
+    };
     for (const message of input.messages) {
       const messageKey = inboundMessageKeyOf(message);
       if (await state.isProcessed(messageKey)) continue;
@@ -267,9 +271,10 @@ export class ProcessInboundMessagesUseCase {
           if (
             !retrySentRecordResult.rateLimited &&
             retrySentRecordResult.failures.length === 0
-          )
+          ) {
             await state.markProcessed([messageKey]);
-          else {
+            notifyMessageSucceeded(messageKey);
+          } else {
             await this.markSentRecordFailureMarkers(
               messageKey,
               new Set(),
@@ -365,6 +370,7 @@ export class ProcessInboundMessagesUseCase {
       }
       if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
         await state.markProcessed([messageKey]);
+        notifyMessageSucceeded(messageKey);
         const skipReason = inboundMessageSkipReason(
           message,
           input.project.skipLabelIds,
@@ -379,6 +385,7 @@ export class ProcessInboundMessagesUseCase {
       }
       if (isCalendarNotificationInboundMessage(message)) {
         await state.markProcessed([messageKey]);
+        notifyMessageSucceeded(messageKey);
         outcomes.push({
           messageKey,
           outcome: 'calendarNotificationExcluded',
@@ -464,6 +471,7 @@ export class ProcessInboundMessagesUseCase {
         input.reserveNewTask,
         input.releaseNewTaskReservation,
         deferredProcessedMessageKeys,
+        notifyMessageSucceeded,
       );
     }
     const retryableOutcomes = new Set([
@@ -479,8 +487,11 @@ export class ProcessInboundMessagesUseCase {
             retryableOutcomes.has(outcome.outcome),
         ),
     );
-    if (processedMessageKeys.length > 0)
+    if (processedMessageKeys.length > 0) {
       await state.markProcessed(processedMessageKeys);
+      for (const messageKey of processedMessageKeys)
+        notifyMessageSucceeded(messageKey);
+    }
     return {
       outcomes,
       triageUsages,
@@ -1139,6 +1150,7 @@ export class ProcessInboundMessagesUseCase {
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
     deferredProcessedMessageKeys: Set<string> = new Set(),
+    notifyMessageSucceeded: (messageKey: string) => void = () => undefined,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -1439,6 +1451,7 @@ export class ProcessInboundMessagesUseCase {
           continue;
         }
         await state.markProcessed([messageKey]);
+        notifyMessageSucceeded(messageKey);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           outcomes.push({
