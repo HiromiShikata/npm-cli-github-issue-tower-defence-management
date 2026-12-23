@@ -97,7 +97,6 @@ const recordedOutcomes = {
     }),
 };
 
-// The first addLabel call for m1 fails with the Gmail error seen in production.
 const failFirstLabelOfM1 = () => {
   let failed = false;
   return jest.fn(async (id: string) => {
