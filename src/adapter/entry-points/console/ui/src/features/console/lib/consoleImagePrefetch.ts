@@ -798,7 +798,9 @@ export const createImagePrefetcher = (options: {
                 seen.delete(key);
                 failed.set(key, item);
                 networkFailedKeys.add(key);
-                if ((reachableRetryCounts.get(key) ?? 0) === 0) {
+                if (
+                  (reachableRetryCounts.get(key) ?? 0) < RECONNECT_RETRY_LIMIT
+                ) {
                   networkFailedRetryPending = true;
                 }
               }
