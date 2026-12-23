@@ -326,18 +326,19 @@ describe('ConsoleItemDetail', () => {
     );
   });
 
-  it('tells that the shown comments are a saved copy the server could not confirm', () => {
-    const { getByRole } = render(
+  it('marks unconfirmed description and comments as saved copies while online', () => {
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
+        body="## Body heading"
         comments={consoleCommentsFixture}
-        unconfirmedSections={['comments']}
+        unconfirmedSections={['description', 'comments']}
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Saved copy shown for comments: the latest is not confirmed by the server',
-    );
+    expect(container.querySelectorAll('.console-detail-saved-copy')).toHaveLength(2);
+    expect(container.querySelectorAll('.console-detail-saved-copy')[0]).toHaveTextContent('saved copy');
+    expect(container.querySelectorAll('.console-detail-saved-copy')[0]).toHaveAttribute('title', 'the latest is not confirmed by the server');
   });
 
   it('reports a failed pull request status read on a pull request item', () => {
@@ -353,17 +354,16 @@ describe('ConsoleItemDetail', () => {
     );
   });
 
-  it('reports a failed item state read', () => {
-    const { getByRole } = render(
+  it('places a failed item state read message on the subbar without an alert', () => {
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
         stateError="API rate limit already exceeded"
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Failed to load item state: API rate limit already exceeded',
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(container.querySelector('.console-detail-subbar')).toHaveAttribute('title', 'API rate limit already exceeded');
   });
 
   it('gathers every failed section read into a single alert', () => {

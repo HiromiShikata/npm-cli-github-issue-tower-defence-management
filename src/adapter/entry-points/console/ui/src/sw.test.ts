@@ -1148,6 +1148,19 @@ it('keeps both referenced bundles when a later navigation references the same bu
   );
 });
 
+it('caches a referenced bundle whose hash is not eight characters', async () => {
+  const html = '<script type="module" src="/assets/index-h38429a.js"></script><script type="module" src="/assets/vendor-12345678.js"></script>';
+  const harness = createSwHarness();
+  harness.mockFetch.mockResolvedValue(new UndiciResponse(html, { status: 200 }));
+  const handler = harness.listeners.install;
+  if (handler === undefined) throw new Error('sw.js did not register an install listener');
+  const event = createActivateEvent();
+  handler(event);
+  await event.waitUntil.mock.calls[0][0];
+  expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.has('/assets/index-h38429a.js')).toBe(true);
+  expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.has('/assets/vendor-12345678.js')).toBe(true);
+});
+
 describe('sw.js fetch listener does not answer bundle requests with the HTML shell', () => {
   const ORIGIN_ASSET_CASES: {
     name: string;
