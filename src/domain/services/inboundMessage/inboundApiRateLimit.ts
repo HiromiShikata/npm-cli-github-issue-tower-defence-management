@@ -1,6 +1,6 @@
 const RATE_LIMIT_STATUS_CODES = [403, 429];
 const RATE_LIMIT_MESSAGE =
-  /quota|rate[ -]?limit|too many requests|resource[ _-]?exhausted/i;
+  /(?:quota|user[ -]?rate[ -]?limit)\s+exceeded|too many requests|(?:rateLimitExceeded|userRateLimitExceeded|RATE_LIMIT_EXCEEDED|quotaExceeded|dailyLimitExceeded|RESOURCE_EXHAUSTED)/i;
 
 type UnknownRecord = Record<string, unknown>;
 
