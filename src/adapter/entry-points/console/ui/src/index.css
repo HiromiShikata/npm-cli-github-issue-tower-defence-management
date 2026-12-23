@@ -4385,3 +4385,25 @@ body {
 .console-story-count-summary strong {
   font-weight: 700;
 }
+
+@media (max-width: 400px) {
+  .console-tabbar-top {
+    gap: 4px;
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .console-tab-pjname {
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .console-tab-settings {
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .console-tab-held-slot .console-offline-bar-narrow-hide {
+    display: none;
+  }
+}
