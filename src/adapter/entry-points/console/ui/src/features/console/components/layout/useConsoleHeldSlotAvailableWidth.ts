@@ -6,9 +6,6 @@ export const HELD_SLOT_NARROW_WIDTH_PX = 80;
 
 export const HELD_SLOT_AVAILABLE_WIDTH_PROPERTY = '--held-slot-available-width';
 
-// Width the held indicator may use: from the right edge of the rightmost
-// clickable header control (outside the indicator itself) to the right edge of
-// the top bar, minus the gap on both sides.
 export const measureHeldSlotAvailableWidthPx = (bar: HTMLElement): number => {
   const barBox = bar.getBoundingClientRect();
   let clickableRight = barBox.left;
@@ -48,9 +45,6 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
   }
 };
 
-// Keeps the held indicator inside the free part of the top header row. It
-// measures the DOM only (layout geometry and ResizeObserver), with no data or
-// API dependency, so the presentational header may use it.
 export const useConsoleHeldSlotAvailableWidth = (
   barRef: RefObject<HTMLDivElement | null>,
   isHeldSlotShown: boolean,

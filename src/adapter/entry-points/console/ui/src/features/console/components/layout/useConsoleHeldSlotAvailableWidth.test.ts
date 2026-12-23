@@ -23,8 +23,6 @@ const stubBox = (element: HTMLElement, box: Box) => {
   element.getBoundingClientRect = () => toRect(box);
 };
 
-// Builds a top bar spanning [0, barWidth] with the given clickable controls
-// and an optional held slot holding a button of its own.
 const buildBar = (input: {
   barWidth: number;
   controls: Box[];
