@@ -179,11 +179,6 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(candidate.issueUrl);
     expect(fakes.create).not.toHaveBeenCalled();
-    const secondCheckPrompt = fakes.triage.mock.calls.find(([call]) =>
-      call.prompt.startsWith('Decide whether the inbound message continues'),
-    )?.[0].prompt;
-    expect(secondCheckPrompt).toContain('notes of the meeting');
-    expect(secondCheckPrompt).toContain(candidate.body ?? '');
   });
 
   it('uses the body-aware second check to turn a new-task choice into a record', async () => {
@@ -205,6 +200,11 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(candidate.issueUrl);
     expect(fakes.create).not.toHaveBeenCalled();
+    const secondCheckPrompt = fakes.triage.mock.calls.find(([call]) =>
+      call.prompt.startsWith('Decide whether the inbound message continues'),
+    )?.[0].prompt;
+    expect(secondCheckPrompt).toMatch(/notes of the meeting/i);
+    expect(secondCheckPrompt).toContain(candidate.body ?? '');
   });
 
   it('creates a new task when the body-aware check finds no match', async () => {

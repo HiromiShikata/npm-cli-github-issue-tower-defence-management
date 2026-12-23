@@ -41,6 +41,7 @@ describe('inbound meeting notes', () => {
 
   it.each([
     ["Notes: 'Atlas sync' 23 Dec 2026", 'Atlas sync'],
+    ['Notes: ‘Atlas sync’ 23 Dec 2026', 'Atlas sync'],
     ['Notes: “Atlas sync” 23 Dec 2026', 'Atlas sync'],
     ['Notes: 「Atlas sync」 23 Dec 2026', 'Atlas sync'],
     ["Notes: 'Bob's ledger export' 3 Mar 2026", "Bob's ledger export"],

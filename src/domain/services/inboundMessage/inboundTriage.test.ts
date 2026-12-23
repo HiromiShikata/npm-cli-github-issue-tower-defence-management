@@ -413,6 +413,39 @@ describe('buildInboundTriagePrompt', () => {
     );
   });
 
+  it('adds the meeting-notes instruction once for a batch with multiple notices', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: {
+            ...message('notice-1'),
+            subject: "Notes: 'Atlas sync' 23 Dec 2026",
+          },
+          candidates: [taskA],
+        },
+        {
+          message: {
+            ...message('notice-2'),
+            subject: "Notes: 'Orion review' 24 Dec 2026",
+          },
+          candidates: [taskB],
+        },
+      ],
+    });
+
+    expect(prompt.match(/notes of the meeting/gi)).toHaveLength(1);
+  });
+
+  it('does not add the meeting-notes instruction for a batch without notices', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items,
+    });
+
+    expect(prompt.match(/notes of the meeting/gi)).toBeNull();
+  });
+
   it('prints candidate summaries only when they are non-empty', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',

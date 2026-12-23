@@ -5,9 +5,13 @@ import {
   parseInboundDistinctiveNames,
 } from './inboundDistinctiveNames';
 
-const message = (subject: string, body: string): InboundMessage => ({
+const message = (
+  subject: string,
+  body: string,
+  channel: InboundMessage['channel'] = 'chat',
+): InboundMessage => ({
   messageId: 'm1',
-  channel: 'chat',
+  channel,
   conversationId: 'dm/example',
   senderAddress: 'chat:1',
   senderDisplayName: null,
@@ -101,19 +105,27 @@ describe('inbound distinctive names', () => {
 
   it('asks for distinctive terms from a meeting name only', () => {
     const prompt = buildInboundDistinctiveNamesPrompt(
-      message("Notes: 'Atlas migration sync' 23 Dec 2026", 'body terms'),
+      message(
+        "Notes: 'Atlas migration sync' 23 Dec 2026",
+        'body terms',
+        'gmail',
+      ),
     );
 
-    expect(prompt).toContain('meeting name');
+    expect(prompt).toMatch(/meeting name/i);
     expect(prompt).toContain('Atlas migration sync');
-    expect(prompt).toContain('never general meeting words');
+    expect(prompt).toMatch(/never return general meeting words/i);
   });
 
   it('keeps only distinctive terms that occur in the meeting name', () => {
     expect(
       parseInboundDistinctiveNames(
         JSON.stringify({ names: ['Atlas', 'sync', 'unrelated'] }),
-        message("Notes: 'Atlas migration sync' 23 Dec 2026", 'body terms'),
+        message(
+          "Notes: 'Atlas migration sync' 23 Dec 2026",
+          'body terms',
+          'gmail',
+        ),
       ),
     ).toEqual(['Atlas']);
   });
@@ -122,7 +134,11 @@ describe('inbound distinctive names', () => {
     expect(
       parseInboundDistinctiveNames(
         JSON.stringify({ names: ['定例', 'Orion', 'planning'] }),
-        message("Notes: '定例 Orion planning' 23 Dec 2026", 'body terms'),
+        message(
+          "Notes: '定例 Orion planning' 23 Dec 2026",
+          'body terms',
+          'gmail',
+        ),
       ),
     ).toEqual(['Orion', 'planning']);
   });
