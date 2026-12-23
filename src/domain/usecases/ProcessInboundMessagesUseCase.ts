@@ -40,12 +40,15 @@ import {
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   candidateSearchTermsOf,
-  distinctiveBodyTermsOf,
   isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
   subjectPlatformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
+import {
+  buildInboundDistinctiveNamesPrompt,
+  parseInboundDistinctiveNames,
+} from '../services/inboundMessage/inboundDistinctiveNames';
 import {
   isCandidateForInboundOccurrenceDate,
   isConversationCandidateForInboundOccurrenceDate,
@@ -386,21 +389,38 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       try {
-        const item = await this.candidatesOf(message, input.project);
-        if (item.singleThreadMatchUrl !== null)
-          threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
+        const candidateResult = await this.candidatesOf(message, input.project);
+        const item = await this.appendDistinctiveNameCandidates(
+          message,
+          input.project,
+          candidateResult.item,
+          input.triageModel,
+        );
+        if (item.usage !== null) triageUsages.push(item.usage);
+        const candidateItem = item.item;
+        if (candidateResult.singleThreadMatchUrl !== null)
+          threadTaskByMessageKey.set(
+            messageKey,
+            candidateResult.singleThreadMatchUrl,
+          );
         threadMatchIsActualByMessageKey.set(
           messageKey,
-          item.singleThreadMatchIsActual,
+          candidateResult.singleThreadMatchIsActual,
         );
         trustedSentThreadMatchByMessageKey.set(
           messageKey,
-          item.trustedSentThreadMatch,
+          candidateResult.trustedSentThreadMatch,
         );
-        if (item.phoneMatchUrls.length > 0)
-          phoneTaskUrlsByMessageKey.set(messageKey, item.phoneMatchUrls);
-        sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
-        aiItems.push(item.item);
+        if (candidateResult.phoneMatchUrls.length > 0)
+          phoneTaskUrlsByMessageKey.set(
+            messageKey,
+            candidateResult.phoneMatchUrls,
+          );
+        sentRecordTasksByMessageKey.set(
+          messageKey,
+          candidateResult.sentRecordTasks,
+        );
+        aiItems.push(candidateItem);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           searchRateLimitError = error;
@@ -458,6 +478,84 @@ export class ProcessInboundMessagesUseCase {
     return {
       outcomes,
       triageUsages,
+    };
+  }
+
+  private async appendDistinctiveNameCandidates(
+    message: InboundMessage,
+    project: InboundIngestProjectConfig,
+    item: InboundTriageBatchItem,
+    model: string,
+  ): Promise<{
+    item: InboundTriageBatchItem;
+    usage: InboundTriageUsage | null;
+  }> {
+    if (message.channel !== 'chat') return { item, usage: null };
+    const extraction = await this.dependencies.triageRepository.runTriage({
+      model,
+      prompt: buildInboundDistinctiveNamesPrompt(message),
+    });
+    const names = parseInboundDistinctiveNames(extraction.rawText, message);
+    const matchesByName = await Promise.all(
+      names.map((name) =>
+        this.dependencies.taskRepository.searchOpenTasksMentioning(
+          project.taskRepository,
+          name,
+          { includeTitle: true },
+        ),
+      ),
+    );
+    const sharedNamesByUrl = new Map<string, string[]>();
+    for (const [nameIndex, matches] of matchesByName.entries()) {
+      for (const match of matches) {
+        const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
+        if (!sharedNames.includes(names[nameIndex]))
+          sharedNames.push(names[nameIndex]);
+        sharedNamesByUrl.set(match.issueUrl, sharedNames);
+      }
+    }
+    const candidates = item.candidates.map((candidate) => {
+      const sharedNames = sharedNamesByUrl.get(candidate.issueUrl);
+      return sharedNames === undefined
+        ? candidate
+        : { ...candidate, sharedNames };
+    });
+    const addedIssueUrls = new Set(
+      candidates.map((candidate) => candidate.issueUrl),
+    );
+    const appendedCandidates: CandidateTask[] = [];
+    const matchIndexes = matchesByName.map(() => 0);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const [nameIndex, matches] of matchesByName.entries()) {
+        while (
+          matchIndexes[nameIndex] < matches.length &&
+          addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
+        )
+          matchIndexes[nameIndex] += 1;
+        if (matchIndexes[nameIndex] >= matches.length) continue;
+        const match = matches[matchIndexes[nameIndex]];
+        matchIndexes[nameIndex] += 1;
+        addedIssueUrls.add(match.issueUrl);
+        appendedCandidates.push({
+          ...match,
+          sharedNames: sharedNamesByUrl.get(match.issueUrl),
+        });
+        added =
+          appendedCandidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
+        if (!added) break;
+      }
+    }
+    return {
+      item: {
+        message: item.message,
+        candidates: [...candidates, ...appendedCandidates],
+      },
+      usage: {
+        inputTokens: extraction.inputTokens,
+        outputTokens: extraction.outputTokens,
+      },
     };
   }
 
@@ -598,28 +696,6 @@ export class ProcessInboundMessagesUseCase {
           ),
         ),
       );
-    };
-    const distinctiveBodyTermMatches = async (): Promise<CandidateTask[]> => {
-      const bodyTerms = distinctiveBodyTermsOf(message);
-      if (isDeliveryFailure || bodyTerms.length === 0) return [];
-      const taskRepository = this.dependencies.taskRepository;
-      return taskRepository.searchOpenTasksMentioningAny === undefined
-        ? (
-            await Promise.all(
-              bodyTerms.map((term) =>
-                taskRepository.searchOpenTasksMentioning(
-                  project.taskRepository,
-                  term,
-                  { includeTitle: true },
-                ),
-              ),
-            )
-          ).flat()
-        : taskRepository.searchOpenTasksMentioningAny(
-            project.taskRepository,
-            bodyTerms,
-            { includeTitle: true },
-          );
     };
     const counterpartyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || terms.counterpartyTerm === null
@@ -933,21 +1009,6 @@ export class ProcessInboundMessagesUseCase {
           break;
       }
       if (!added) break;
-    }
-    for (const task of excludeUntrustedThreadMatches(
-      eligibleCandidatesOf(
-        trackerKey,
-        occurrenceDateCandidatesOf(await distinctiveBodyTermMatches()),
-      ),
-    )) {
-      if (takenIssueUrls.has(task.issueUrl)) continue;
-      if (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {
-        takenIssueUrls.add(task.issueUrl);
-        candidates.push(task);
-        continue;
-      }
-      candidates[INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE - 1] = task;
-      break;
     }
     return {
       item: {

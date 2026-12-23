@@ -25,6 +25,7 @@ export type CandidateTask = {
   title: string;
   body?: string;
   summary?: string;
+  sharedNames?: string[];
 };
 
 export type InboundDestination =
