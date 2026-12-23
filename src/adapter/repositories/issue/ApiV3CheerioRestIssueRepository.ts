@@ -6273,6 +6273,12 @@ export class ApiV3CheerioRestIssueRepository
           { method: 'GET', path: sanitizeRestPath(issueStateUrl) },
         ),
     );
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new GitHubConfirmedNotFoundError(url);
+      }
+      await this.throwGitHubError(`Failed to fetch state for ${url}`, response);
+    }
     const body: unknown = await response.json();
     if (!isIssueOrPullRequestStateResponse(body))
       throw new Error(
