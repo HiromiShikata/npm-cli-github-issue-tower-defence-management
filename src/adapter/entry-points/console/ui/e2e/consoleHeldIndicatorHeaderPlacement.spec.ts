@@ -1,0 +1,189 @@
+import { expect, type Page, test } from '@playwright/test';
+import {
+  type ConsoleE2eHarness,
+  startConsoleE2eHarness,
+} from './consoleTestHarness';
+
+const ITEM_TITLE =
+  'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const COMMENT_BODY = 'held indicator header placement';
+
+type LayoutMeasurement = {
+  topHeight: number;
+  bottom: { x: number; y: number; width: number; height: number };
+  title: { x: number; y: number; width: number; height: number };
+  topScrollWidth: number;
+};
+
+type ElementBox = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+const requireBox = async (
+  locator: ReturnType<Page['locator']>,
+): Promise<ElementBox> => {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  if (box === null) throw new Error('Element box is missing');
+  return box;
+};
+
+const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
+  page.evaluate(() => {
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    const bottom = document.querySelector<HTMLElement>('.console-tabbar-bottom');
+    const title = document.querySelector<HTMLElement>('.console-detail-title');
+    if (top === null || bottom === null || title === null) {
+      throw new Error('Console layout measurement targets are missing');
+    }
+    const bottomBox = bottom.getBoundingClientRect();
+    const titleBox = title.getBoundingClientRect();
+    return {
+      topHeight: top.getBoundingClientRect().height,
+      bottom: {
+        x: bottomBox.x,
+        y: bottomBox.y,
+        width: bottomBox.width,
+        height: bottomBox.height,
+      },
+      title: {
+        x: titleBox.x,
+        y: titleBox.y,
+        width: titleBox.width,
+        height: titleBox.height,
+      },
+      topScrollWidth: top.scrollWidth,
+    };
+  });
+
+const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
+  await page.goto(harness.appRootUrl);
+  await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+  await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+  await expect(page.locator('.console-composer-input')).toBeVisible();
+};
+
+const assertHeaderPlacement = async (
+  page: Page,
+  zeroQueued: LayoutMeasurement,
+  heldQueued: LayoutMeasurement,
+) => {
+  expect(heldQueued.topHeight).toBe(zeroQueued.topHeight);
+  expect(heldQueued.bottom).toEqual(zeroQueued.bottom);
+  expect(heldQueued.title).toEqual(zeroQueued.title);
+  expect(heldQueued.topScrollWidth).toBe(zeroQueued.topScrollWidth);
+
+  const topBox = await requireBox(page.locator('.console-tabbar-top'));
+  const indicatorBox = await requireBox(
+    page.locator('.console-offline-bar[data-state="held"]'),
+  );
+  const summaryBox = await requireBox(
+    page.locator('.console-offline-bar-summary'),
+  );
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  expect(indicatorBox.x).toBeGreaterThanOrEqual(0);
+  expect(indicatorBox.y).toBeGreaterThanOrEqual(0);
+  expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(
+    viewport?.width ?? 0,
+  );
+  expect(indicatorBox.y).toBeGreaterThanOrEqual(topBox.y);
+  expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(
+    topBox.y + topBox.height,
+  );
+  expect(indicatorBox.x + indicatorBox.width).toBeGreaterThanOrEqual(
+    (viewport?.width ?? 0) - 16,
+  );
+  expect(summaryBox.x).toBeGreaterThanOrEqual(0);
+  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(
+    viewport?.width ?? 0,
+  );
+};
+
+const runHeaderPlacementScenario = async (
+  page: Page,
+  harness: ConsoleE2eHarness,
+) => {
+  await openFixtureItem(page, harness);
+  const zeroQueued = await measureLayout(page);
+
+  await page.route('**/api/comment', (route) => route.abort());
+  await page.locator('.console-composer-input').fill(COMMENT_BODY);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  const heldSummary = page.locator('.console-offline-bar-summary');
+  await expect(heldSummary).toContainText('1 queued', { timeout: 20_000 });
+  await page.waitForTimeout(2_000);
+
+  const heldQueued = await measureLayout(page);
+  await assertHeaderPlacement(page, zeroQueued, heldQueued);
+
+  await heldSummary.click();
+  const heldList = page.locator('.console-offline-bar-list');
+  await expect(heldList).toBeVisible();
+  const listBox = await requireBox(heldList);
+  const listItemText = page.locator('.console-offline-bar-row-label');
+  await requireBox(listItemText);
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  expect(listBox.x).toBeGreaterThanOrEqual(0);
+  expect(listBox.y).toBeGreaterThanOrEqual(0);
+  expect(listBox.x + listBox.width).toBeLessThanOrEqual(
+    viewport?.width ?? 0,
+  );
+  expect(listBox.y + listBox.height).toBeLessThanOrEqual(
+    viewport?.height ?? 0,
+  );
+  const hitInsideList = await page.evaluate(() => {
+    const label = document.querySelector<HTMLElement>(
+      '.console-offline-bar-row-label',
+    );
+    const list = document.querySelector<HTMLElement>('.console-offline-bar-list');
+    if (label === null || list === null) return false;
+    const labelBox = label.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      labelBox.left + labelBox.width / 2,
+      labelBox.top + labelBox.height / 2,
+    );
+    return hit !== null && list.contains(hit);
+  });
+  expect(hitInsideList).toBe(true);
+  expect(await measureLayout(page)).toEqual(heldQueued);
+
+  await heldSummary.click();
+  await expect(heldList).toBeHidden();
+};
+
+test.describe('held indicator header placement', () => {
+  test.describe('mobile viewport', () => {
+    test.use({ viewport: { width: 411, height: 850 }, hasTouch: true, isMobile: true });
+
+    test('keeps the held indicator in the top row without shifting the issue view', async ({
+      page,
+    }) => {
+      const harness = await startConsoleE2eHarness();
+      try {
+        await runHeaderPlacementScenario(page, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+
+  test.describe('desktop viewport', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('keeps the held indicator in the top row without shifting the issue view', async ({
+      page,
+    }) => {
+      const harness = await startConsoleE2eHarness();
+      try {
+        await runHeaderPlacementScenario(page, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+});
