@@ -4,7 +4,9 @@ import type { InboundProcessedStateRepository } from './adapter-interfaces/Inbou
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundThreadAnswer } from '../entities/inboundMessage/InboundThreadAnswer';
+
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'placeholder',
@@ -76,7 +78,9 @@ const createHarness = (
           outputTokens: 1,
         }))
       : jest.fn().mockRejectedValue(triageFailure);
-  const triageRepository: InboundTriageRepository = { runTriage: triage };
+  const triageRepository: InboundTriageRepository = {
+    runTriage: withDistinctiveNameExtraction(triage),
+  };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
@@ -143,7 +147,7 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
       'spaces/placeholder-deferred',
     );
     const useCase = new ProcessInboundMessagesUseCase({
-      triageRepository: { runTriage: triage },
+      triageRepository: { runTriage: withDistinctiveNameExtraction(triage) },
       taskRepository: {
         searchOpenTasksMentioning: jest.fn(async () => []),
         searchOpenTasksRecordingConversation: jest.fn(async () => []),

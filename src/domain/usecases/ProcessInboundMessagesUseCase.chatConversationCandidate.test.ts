@@ -6,7 +6,9 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -95,7 +97,7 @@ const useCaseWith = (fakes: Fakes) => {
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
   };
   const triageRepository: InboundTriageRepository = {
-    runTriage: fakes.triage,
+    runTriage: withDistinctiveNameExtraction(fakes.triage),
   };
   const processedStateRepository: InboundProcessedStateRepository = {
     isProcessed: async (key) => fakes.processed.has(key),

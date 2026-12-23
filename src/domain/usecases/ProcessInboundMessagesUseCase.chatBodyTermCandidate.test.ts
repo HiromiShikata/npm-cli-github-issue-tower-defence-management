@@ -1,4 +1,7 @@
-import type { CandidateTask, InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
@@ -57,9 +60,15 @@ const fakesWith = (names: string[] = ['AcmeLedger']): Fakes => {
     Parameters<InboundTriageRepository['runTriage']>
   >(async ({ prompt }) => {
     if (prompt === buildInboundDistinctiveNamesPrompt(chatMessage))
-      return { rawText: JSON.stringify({ names }), inputTokens: 2, outputTokens: 3 };
+      return {
+        rawText: JSON.stringify({ names }),
+        inputTokens: 2,
+        outputTokens: 3,
+      };
     return {
-      rawText: JSON.stringify({ judgements: [{ messageId: 'm1', category: 'ignore' }] }),
+      rawText: JSON.stringify({
+        judgements: [{ messageId: 'm1', category: 'ignore' }],
+      }),
       inputTokens: 1,
       outputTokens: 1,
     };
@@ -108,17 +117,42 @@ const execute = (fakes: Fakes, message: InboundMessage = chatMessage) => {
 describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
   it('searches extracted names but does not add general words', async () => {
     const fakes = fakesWith(['AcmeLedger']);
-    fakes.search.mockImplementation(async (_repository: string, name: string) =>
-      name === 'AcmeLedger' ? [nameTask] : [{ issueUrl: 'https://github.com/example-owner/example-tasks/issues/99', title: 'Invoice status' }],
+    fakes.search.mockImplementation(
+      async (_repository: string, name: string) =>
+        name === 'AcmeLedger'
+          ? [nameTask]
+          : [
+              {
+                issueUrl:
+                  'https://github.com/example-owner/example-tasks/issues/99',
+                title: 'Invoice status',
+              },
+            ],
     );
     await execute(fakes);
 
     expect(fakes.search).toHaveBeenCalledTimes(1);
-    expect(fakes.search).toHaveBeenCalledWith(project.taskRepository, 'AcmeLedger', expect.anything());
-    expect(fakes.search).not.toHaveBeenCalledWith(project.taskRepository, 'invoice', expect.anything());
-    expect(fakes.search).not.toHaveBeenCalledWith(project.taskRepository, 'status', expect.anything());
-    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(nameTask.issueUrl);
-    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').not.toContain('issues/99');
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'AcmeLedger',
+      expect.anything(),
+    );
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      'invoice',
+      expect.anything(),
+    );
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project.taskRepository,
+      'status',
+      expect.anything(),
+    );
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(
+      nameTask.issueUrl,
+    );
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').not.toContain(
+      'issues/99',
+    );
   });
 
   it('keeps all existing candidates and appends name matches after them, with thread matches first', async () => {
@@ -129,15 +163,17 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     const fakes = fakesWith();
     fakes.recordingSearch.mockResolvedValue([]);
     fakes.taskRecordsConversation.mockResolvedValue(true);
-    fakes.search.mockImplementation(async (_repository: string, searchText: string) =>
-      searchText === 'AcmeLedger'
-        ? [nameTask]
-        : searchText === 'Sample Sender'
-          ? existing
-          : [],
+    fakes.search.mockImplementation(
+      async (_repository: string, searchText: string) =>
+        searchText === 'AcmeLedger'
+          ? [nameTask]
+          : searchText === 'Sample Sender'
+            ? existing
+            : [],
     );
-    fakes.anySearch.mockImplementation(async (_repository: string, searchTexts: string[]) =>
-      searchTexts.includes('AcmeLedger') ? [nameTask] : [],
+    fakes.anySearch.mockImplementation(
+      async (_repository: string, searchTexts: string[]) =>
+        searchTexts.includes('AcmeLedger') ? [nameTask] : [],
     );
 
     await execute(fakes, {
@@ -149,7 +185,9 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     const triagePrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
     for (const task of existing) expect(triagePrompt).toContain(task.issueUrl);
     expect(triagePrompt).toContain(nameTask.issueUrl);
-    expect(triagePrompt.indexOf(`${existing[0].issueUrl} `)).toBeLessThan(triagePrompt.indexOf(`${nameTask.issueUrl} `));
+    expect(triagePrompt.indexOf(`${existing[0].issueUrl} `)).toBeLessThan(
+      triagePrompt.indexOf(`${nameTask.issueUrl} `),
+    );
   });
 
   it('adds name matches even when a single conversation match would otherwise return early', async () => {
@@ -160,8 +198,14 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
 
     await execute(fakes, { ...chatMessage, conversationId: 'spaces/AAA' });
 
-    expect(fakes.search).toHaveBeenCalledWith(project.taskRepository, 'AcmeLedger', expect.anything());
-    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(nameTask.issueUrl);
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'AcmeLedger',
+      expect.anything(),
+    );
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(
+      nameTask.issueUrl,
+    );
   });
 
   it('records a triage-selected name match without creating a new task', async () => {
@@ -169,9 +213,21 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     fakes.search.mockResolvedValue([nameTask]);
     fakes.triage.mockImplementation(async ({ prompt }) => {
       if (prompt === buildInboundDistinctiveNamesPrompt(chatMessage))
-        return { rawText: '{"names":["AcmeLedger"]}', inputTokens: 1, outputTokens: 1 };
+        return {
+          rawText: '{"names":["AcmeLedger"]}',
+          inputTokens: 1,
+          outputTokens: 1,
+        };
       return {
-        rawText: JSON.stringify({ judgements: [{ messageId: 'm1', category: 'action', candidateIssueUrl: nameTask.issueUrl }] }),
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'm1',
+              category: 'action',
+              candidateIssueUrl: nameTask.issueUrl,
+            },
+          ],
+        }),
         inputTokens: 1,
         outputTokens: 1,
       };
@@ -179,9 +235,14 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
 
     await execute(fakes);
 
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(nameTask.issueUrl, expect.any(String));
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      nameTask.issueUrl,
+      expect.any(String),
+    );
     expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain('(shares name: AcmeLedger)');
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(
+      '(shares name: AcmeLedger)',
+    );
   });
 
   it('does not make an extraction call for non-chat messages', async () => {
@@ -190,7 +251,9 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     await execute(fakes, gmailMessage);
 
     expect(fakes.triage).not.toHaveBeenCalledWith(
-      expect.objectContaining({ prompt: buildInboundDistinctiveNamesPrompt(gmailMessage) }),
+      expect.objectContaining({
+        prompt: buildInboundDistinctiveNamesPrompt(gmailMessage),
+      }),
     );
   });
 
@@ -200,7 +263,12 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
 
     const result = await execute(fakes);
 
-    expect(result.outcomes).toContainEqual(expect.objectContaining({ outcome: 'failed', reason: 'name extraction failed' }));
+    expect(result.outcomes).toContainEqual(
+      expect.objectContaining({
+        outcome: 'failed',
+        reason: 'name extraction failed',
+      }),
+    );
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 });

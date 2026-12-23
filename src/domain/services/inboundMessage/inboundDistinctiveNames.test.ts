@@ -26,12 +26,19 @@ describe('inbound distinctive names', () => {
     ['Japanese', 'プロジェクト: サンプル台帳', ['サンプル台帳']],
     ['unlabeled', 'Please investigate AcmeLedger today', ['AcmeLedger']],
   ])('keeps %s names written in the message', (_label, body, expected) => {
-    expect(parseInboundDistinctiveNames(JSON.stringify({ names: expected }), message('', body))).toEqual(expected);
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: expected }),
+        message('', body),
+      ),
+    ).toEqual(expected);
   });
 
   it('keeps only names occurring in subject or body and removes duplicate names ignoring case', () => {
     const result = parseInboundDistinctiveNames(
-      JSON.stringify({ names: ['AcmeLedger', 'acmeledger', 'NotPresent', 'ACMELEDGER'] }),
+      JSON.stringify({
+        names: ['AcmeLedger', 'acmeledger', 'NotPresent', 'ACMELEDGER'],
+      }),
       message('AcmeLedger status', 'The project is ready'),
     );
 
@@ -48,20 +55,38 @@ describe('inbound distinctive names', () => {
   });
 
   it('caps extracted names at the contract limit', () => {
-    const names = ['AlphaName', 'BravoName', 'CharlieName', 'DeltaName', 'EchoName', 'FoxtrotName'];
+    const names = [
+      'AlphaName',
+      'BravoName',
+      'CharlieName',
+      'DeltaName',
+      'EchoName',
+      'FoxtrotName',
+    ];
     expect(
-      parseInboundDistinctiveNames(JSON.stringify({ names }), message('', names.join(' '))),
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names }),
+        message('', names.join(' ')),
+      ),
     ).toHaveLength(INBOUND_DISTINCTIVE_NAMES_MAX_PER_MESSAGE);
   });
 
   it('rejects malformed JSON and a payload without a names array', () => {
-    expect(() => parseInboundDistinctiveNames('not json', message('', 'AcmeLedger'))).toThrow(Error);
-    expect(() => parseInboundDistinctiveNames('{}', message('', 'AcmeLedger'))).toThrow(Error);
-    expect(parseInboundDistinctiveNames('{"names":[]}', message('', 'AcmeLedger'))).toEqual([]);
+    expect(() =>
+      parseInboundDistinctiveNames('not json', message('', 'AcmeLedger')),
+    ).toThrow(Error);
+    expect(() =>
+      parseInboundDistinctiveNames('{}', message('', 'AcmeLedger')),
+    ).toThrow(Error);
+    expect(
+      parseInboundDistinctiveNames('{"names":[]}', message('', 'AcmeLedger')),
+    ).toEqual([]);
   });
 
   it('asks for verbatim product, project, service-specific and key names without general words, brands, or people', () => {
-    const prompt = buildInboundDistinctiveNamesPrompt(message('AcmeLedger update', 'Key: ledgerToken'));
+    const prompt = buildInboundDistinctiveNamesPrompt(
+      message('AcmeLedger update', 'Key: ledgerToken'),
+    );
 
     expect(prompt).toContain('{"names": string[]}');
     expect(prompt).toContain('verbatim');

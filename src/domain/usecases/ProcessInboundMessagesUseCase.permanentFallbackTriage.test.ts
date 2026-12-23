@@ -5,7 +5,9 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundThreadAnswer } from '../entities/inboundMessage/InboundThreadAnswer';
+
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'placeholder',
@@ -78,7 +80,9 @@ const createHarness = (
     })),
   };
   const dependencies = {
-    triageRepository: { runTriage: triage } satisfies InboundTriageRepository,
+    triageRepository: {
+      runTriage: withDistinctiveNameExtraction(triage),
+    } satisfies InboundTriageRepository,
     taskRepository,
     processedStateRepository: {
       isProcessed: async (key: string) => processed.has(key),

@@ -16,6 +16,7 @@ import {
   ProcessInboundMessagesUseCase,
   type InboundMessageOutcome,
 } from './ProcessInboundMessagesUseCase';
+import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -97,7 +98,9 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
 };
 
 const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
-  const triageRepository: InboundTriageRepository = { runTriage: fakes.triage };
+  const triageRepository: InboundTriageRepository = {
+    runTriage: withDistinctiveNameExtraction(fakes.triage),
+  };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
