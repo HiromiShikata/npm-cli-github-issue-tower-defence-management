@@ -61,6 +61,12 @@ const flushPromises = async (): Promise<void> => {
   for (let index = 0; index < 20; index += 1) await Promise.resolve();
 };
 
+const flushTimersUntil = async (condition: () => boolean): Promise<void> => {
+  for (let step = 0; step < 20 && !condition(); step += 1) {
+    await jest.advanceTimersByTimeAsync(0);
+  }
+};
+
 describe('item detail prefetch server error retry', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => {
@@ -149,7 +155,9 @@ describe('item detail prefetch server error retry', () => {
     });
 
     await prefetcher.enqueue([target, succeedingTarget]);
-    await jest.advanceTimersByTimeAsync(0);
+    await flushTimersUntil(
+      () => signatures()[succeedingTarget.url] === succeedingTarget.signature,
+    );
     expect(signatures()[succeedingTarget.url]).toBe(succeedingTarget.signature);
     expect(signatures()[failingUrl]).toBeUndefined();
     expect(onNetworkFailure).not.toHaveBeenCalled();
