@@ -475,6 +475,8 @@ export class ServeInboundMessagesUseCase {
     if (source === 'gmail')
       units = await this.prepareGmailUnits(units, gmailLabelIds);
     let all = true;
+    let cycleFailed = pendingFetchFailures.length > 0;
+    let successTimeWritten = false;
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
@@ -611,29 +613,35 @@ export class ServeInboundMessagesUseCase {
         }
         continue;
       }
-      const result = unit.precomputedOutcomes
-        ? { outcomes: unit.precomputedOutcomes, triageUsages: [] }
-        : await this.processInbound({
-            project: this.d.project,
-            triageModel: this.d.triageModel,
-            criteriaText: this.d.loadCriteriaText(),
+      let result: ProcessInboundMessagesResult;
+      try {
+        result = unit.precomputedOutcomes
+          ? { outcomes: unit.precomputedOutcomes, triageUsages: [] }
+          : await this.processInbound({
+              project: this.d.project,
+              triageModel: this.d.triageModel,
+              criteriaText: this.d.loadCriteriaText(),
+              messages: processable,
+              reserveNewTask,
+              releaseNewTaskReservation,
+            });
+        if (!this.d.dryRun && result.outcomes.length > 0) {
+          const ingestRecord = {
+            outcomes: result.outcomes,
             messages: processable,
-            reserveNewTask,
-            releaseNewTaskReservation,
-          });
-      if (!this.d.dryRun && result.outcomes.length > 0) {
-        const ingestRecord = {
-          outcomes: result.outcomes,
-          messages: processable,
-          nowIso: this.d.clock.nowIso(),
-        };
-        try {
-          await this.persistIngestRecord(ingestRecord);
-        } catch (error) {
-          this.pendingIngestRecords.push(ingestRecord);
-          await this.savePendingIngestRecords();
-          throw error;
+            nowIso: this.d.clock.nowIso(),
+          };
+          try {
+            await this.persistIngestRecord(ingestRecord);
+          } catch (error) {
+            this.pendingIngestRecords.push(ingestRecord);
+            await this.savePendingIngestRecords();
+            throw error;
+          }
         }
+      } catch (error) {
+        cycleFailed = true;
+        throw error;
       }
       let unitOk = true;
       for (const o of result.outcomes) {
@@ -648,6 +656,7 @@ export class ServeInboundMessagesUseCase {
           searchRateLimited = true;
           this.noteSearchRateLimit(o.resetAtEpochSeconds);
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
+          cycleFailed = true;
           unitOk = false;
           firstTriageFailure ??= {
             messageKey: attemptKey,
@@ -660,7 +669,20 @@ export class ServeInboundMessagesUseCase {
         const msg = unit.messages.find(
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
         );
-        if (!msg) continue;
+        if (!msg) {
+          if (
+            !cycleFailed &&
+            !this.d.dryRun &&
+            o.outcome !== 'rateLimited' &&
+            o.outcome !== 'searchRateLimited' &&
+            o.outcome !== 'failed' &&
+            o.outcome !== 'unjudged'
+          ) {
+            this.recordSuccessTime(source);
+            successTimeWritten = true;
+          }
+          continue;
+        }
         if (
           !this.d.dryRun &&
           source === 'gmail' &&
@@ -726,6 +748,7 @@ export class ServeInboundMessagesUseCase {
               this.clearGmailPendingLabel(msg.messageId, name);
             }
           } catch (error: unknown) {
+            cycleFailed = true;
             unitOk = false;
             const failure = this.logGmailLabelFailure(error, {
               messageId: msg.messageId,
@@ -735,6 +758,17 @@ export class ServeInboundMessagesUseCase {
             labelFailures.push(failure);
             this.markGmailLabelPending(failure);
           }
+        }
+        if (
+          !cycleFailed &&
+          !this.d.dryRun &&
+          o.outcome !== 'rateLimited' &&
+          o.outcome !== 'searchRateLimited' &&
+          o.outcome !== 'failed' &&
+          o.outcome !== 'unjudged'
+        ) {
+          this.recordSuccessTime(source);
+          successTimeWritten = true;
         }
         this.d.logWriter.write(
           inboundServeLogLine({
@@ -783,6 +817,7 @@ export class ServeInboundMessagesUseCase {
           labelFailures,
         )),
       );
+    if (labelFailures.length > 0) cycleFailed = true;
     const ackIds = ack.filter((id) => id.length > 0);
     if (!this.d.dryRun && ackIds.length > 0)
       await withInboundOperation('Pub/Sub acknowledge', null, () =>
@@ -793,31 +828,42 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
-    if (all && !this.d.dryRun) {
+    if (
+      !this.d.dryRun &&
+      (all || (!cycleFailed && !successTimeWritten && !searchRateLimited))
+    ) {
       const n = this.d.clock.nowIso();
       this.namedState.update((current) =>
         source === 'gmail'
           ? (() => {
               const advancedHistoryId = advanceHistoryId(
                 current.gmailHistoryId,
-                cursor,
+                all ? cursor : current.gmailHistoryId,
               );
               return {
-                gmailHistoryId: advancedHistoryId,
-                gmailLastSuccessAtIso: n,
-                ...(advancedHistoryId !== current.gmailHistoryId &&
-                gmailHistoryCursorObtainedAtIso !== null
-                  ? { gmailHistoryCursorObtainedAtIso }
+                ...(!cycleFailed && !successTimeWritten && !searchRateLimited
+                  ? { gmailLastSuccessAtIso: n }
                   : {}),
-                ...(listed ? { gmailMessagesListedAtIso: n } : {}),
-                ...(sweep ? { lastSweepAtIso: n } : {}),
+                ...(all
+                  ? {
+                      gmailHistoryId: advancedHistoryId,
+                      ...(advancedHistoryId !== current.gmailHistoryId &&
+                      gmailHistoryCursorObtainedAtIso !== null
+                        ? { gmailHistoryCursorObtainedAtIso }
+                        : {}),
+                      ...(listed ? { gmailMessagesListedAtIso: n } : {}),
+                      ...(sweep ? { lastSweepAtIso: n } : {}),
+                    }
+                  : {}),
               };
             })()
           : {
-              chatLastSuccessAtIso: n,
+              ...(!cycleFailed && !successTimeWritten && !searchRateLimited
+                ? { chatLastSuccessAtIso: n }
+                : {}),
             },
       );
-      this.lastErrors[source] = null;
+      if (all) this.lastErrors[source] = null;
     }
     if (rateLimited) {
       if (!this.d.dryRun) {
@@ -959,6 +1005,14 @@ export class ServeInboundMessagesUseCase {
   }): Promise<void> {
     return withInboundOperation('Ingest record persistence', null, () =>
       this.d.recordIngestResult(input),
+    );
+  }
+  private recordSuccessTime(source: 'gmail' | 'chat'): void {
+    const nowIso = this.d.clock.nowIso();
+    this.namedState.update(() =>
+      source === 'gmail'
+        ? { gmailLastSuccessAtIso: nowIso }
+        : { chatLastSuccessAtIso: nowIso },
     );
   }
   private async recheckConsumedCodeHolds(
