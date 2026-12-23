@@ -17,7 +17,8 @@ export type ConsoleRequestPriorityGate = {
   ) => () => void;
 };
 
-export const CONSOLE_BACKGROUND_REQUEST_LIMIT = 6;
+export const CONSOLE_BACKGROUND_REQUEST_LIMIT = 2;
+export const CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT = 6;
 export const CONSOLE_IMAGE_BACKGROUND_REQUEST_LIMIT = 8;
 export const CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT = 6;
 export const CONSOLE_FOREGROUND_PRIORITY_MS = 2000;
@@ -26,6 +27,9 @@ export const CONSOLE_FOREGROUND_READ_LIMIT_MS =
 
 export const createConsoleRequestPriorityGate = (options: {
   backgroundLimit: number;
+  // Without imageBackgroundLimit, image requests count against backgroundLimit
+  // together with detail requests. One detail slot runs two requests at once
+  // (item body and comments), so a separate image budget is opt-in.
   imageBackgroundLimit?: number;
   visibleBackgroundLimit?: number;
   foregroundPriorityMs?: number;
@@ -37,6 +41,17 @@ export const createConsoleRequestPriorityGate = (options: {
   const foregroundStartListeners = new Set<() => void>();
   const visibleBackgroundMayStartListeners = new Set<() => void>();
   const speculativeBackgroundMayStartListeners = new Set<() => void>();
+  const isSpeculativeLaneFull = (
+    lane: ConsoleBackgroundRequestLane,
+  ): boolean => {
+    if (lane === 'image' && options.imageBackgroundLimit !== undefined) {
+      return imageInFlight >= options.imageBackgroundLimit;
+    }
+    const sharedInFlight =
+      detailInFlight +
+      (options.imageBackgroundLimit === undefined ? imageInFlight : 0);
+    return sharedInFlight >= options.backgroundLimit;
+  };
   const notifyBackgroundMayStart = (): void => {
     visibleBackgroundMayStartListeners.forEach((listener) => {
       listener();
@@ -98,10 +113,7 @@ export const createConsoleRequestPriorityGate = (options: {
         priority === 'speculative' &&
         (visibleInFlight > 0 ||
           visibleBackgroundMayStartListeners.size > 0 ||
-          (lane === 'detail' && detailInFlight >= options.backgroundLimit) ||
-          (lane === 'image' &&
-            imageInFlight >=
-              (options.imageBackgroundLimit ?? options.backgroundLimit)))
+          isSpeculativeLaneFull(lane))
       ) {
         return null;
       }
@@ -156,7 +168,7 @@ export const createConsoleRequestPriorityGate = (options: {
 
 export const sharedConsoleRequestPriorityGate =
   createConsoleRequestPriorityGate({
-    backgroundLimit: CONSOLE_BACKGROUND_REQUEST_LIMIT,
+    backgroundLimit: CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT,
     imageBackgroundLimit: CONSOLE_IMAGE_BACKGROUND_REQUEST_LIMIT,
     visibleBackgroundLimit: CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
     foregroundPriorityMs: CONSOLE_FOREGROUND_READ_LIMIT_MS,

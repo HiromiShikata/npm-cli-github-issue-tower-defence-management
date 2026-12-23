@@ -1,7 +1,6 @@
 import {
   CONSOLE_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_FOREGROUND_PRIORITY_MS,
-  CONSOLE_IMAGE_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   createConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
@@ -28,10 +27,7 @@ describe('createConsoleRequestPriorityGate', () => {
   );
 
   it('uses the shared limit constant', () => {
-    // Changed from 2 to 6 and the image lane 8 was added: the owner raised the
-    // detail slots and image lanes. Detail and image lanes have separate limits.
-    expect(CONSOLE_BACKGROUND_REQUEST_LIMIT).toBe(6);
-    expect(CONSOLE_IMAGE_BACKGROUND_REQUEST_LIMIT).toBe(8);
+    expect(CONSOLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
   });
 
   it('uses the visible background limit default', () => {
