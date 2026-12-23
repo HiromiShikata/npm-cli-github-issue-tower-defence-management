@@ -545,6 +545,74 @@ const assertProductionIndicator = async (
   expect(await measureLayout(page)).toEqual(baseline);
 };
 
+const assertProductionHeaderRectsDoNotIntersect = async (
+  page: Page,
+  includeList: boolean,
+) => {
+  const overlaps = await page.evaluate((shouldIncludeList) => {
+    const indicator = document.querySelector<HTMLElement>(
+      '.console-tab-held-slot .console-offline-bar',
+    );
+    if (indicator === null) throw new Error('Indicator is missing');
+    const rectangles = [
+      { name: 'indicator', element: indicator },
+      ...(shouldIncludeList
+        ? [
+            {
+              name: 'list',
+              element: document.querySelector<HTMLElement>(
+                '.console-tab-held-slot .console-offline-bar-list',
+              ),
+            },
+          ]
+        : []),
+    ].filter(
+      (entry): entry is { name: string; element: HTMLElement } =>
+        entry.element !== null,
+    );
+    const controls = [
+      ...document.querySelectorAll<HTMLElement>(
+        '.console-tabbar-top button, .console-tabbar-top a, .console-tabbar-top [role="button"], .console-tabbar-top input, .console-tabbar-top select',
+      ),
+    ].filter((control) => control.closest('.console-tab-held-slot') === null);
+    const intersects = (left: DOMRect, right: DOMRect) =>
+      left.left < right.right &&
+      left.right > right.left &&
+      left.top < right.bottom &&
+      left.bottom > right.top;
+    return rectangles.flatMap((rectangle) => {
+      const rectangleBox = rectangle.element.getBoundingClientRect();
+      return controls.flatMap((control) => {
+        const controlBox = control.getBoundingClientRect();
+        return intersects(rectangleBox, controlBox)
+          ? [
+              {
+                element: rectangle.name,
+                control:
+                  control.getAttribute('aria-label') ??
+                  control.textContent?.trim() ??
+                  control.className,
+                rectangle: {
+                  x: rectangleBox.x,
+                  y: rectangleBox.y,
+                  width: rectangleBox.width,
+                  height: rectangleBox.height,
+                },
+                controlRectangle: {
+                  x: controlBox.x,
+                  y: controlBox.y,
+                  width: controlBox.width,
+                  height: controlBox.height,
+                },
+              },
+            ]
+          : [];
+      });
+    });
+  }, includeList);
+  expect(overlaps).toEqual([]);
+};
+
 const runProductionHeldScenario = async (
   page: Page,
   harness: ConsoleE2eHarness,
@@ -559,6 +627,7 @@ const runProductionHeldScenario = async (
     page.locator('.console-offline-bar[data-state="held"]'),
   ).toBeVisible();
   await assertProductionIndicator(page, 'held', baseline);
+  await assertProductionHeaderRectsDoNotIntersect(page, false);
   const heldSummary = page.locator('.console-offline-bar-summary');
   const heldSummaryText = await heldSummary.innerText();
   expect(heldSummaryText).toMatch(/1/);
@@ -573,6 +642,7 @@ const runProductionHeldScenario = async (
   );
   await page.locator('.console-offline-bar-summary').click();
   await expect(page.locator('.console-offline-bar-list')).toBeVisible();
+  await assertProductionHeaderRectsDoNotIntersect(page, true);
   await page.getByRole('button', { name: /^Discard #720 / }).click();
 };
 
