@@ -518,17 +518,28 @@ export class ProcessInboundMessagesUseCase {
       prompt: buildInboundDistinctiveNamesPrompt(message),
     });
     const names = parseInboundDistinctiveNames(extraction.rawText, message);
+    const isMeetingNotesNotice = meetingNameOfInboundMessage(message) !== null;
     const matchesByName = await Promise.all(
       names.map((name) =>
         this.dependencies.taskRepository.searchOpenTasksMentioning(
           project.taskRepository,
           name,
-          { includeTitle: true },
+          {
+            includeTitle: true,
+            ...(isMeetingNotesNotice ? { limit: 100 } : {}),
+          },
         ),
       ),
     );
+    const filteredMatchesByName = isMeetingNotesNotice
+      ? matchesByName.map((matches) =>
+          matches.filter((candidate) =>
+            isConversationCandidateForInboundOccurrenceDate(message, candidate),
+          ),
+        )
+      : matchesByName;
     const sharedNamesByUrl = new Map<string, string[]>();
-    for (const [nameIndex, matches] of matchesByName.entries()) {
+    for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
       for (const match of matches) {
         const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
         if (!sharedNames.includes(names[nameIndex]))
@@ -546,11 +557,11 @@ export class ProcessInboundMessagesUseCase {
       candidates.map((candidate) => candidate.issueUrl),
     );
     const appendedCandidates: CandidateTask[] = [];
-    const matchIndexes = matchesByName.map(() => 0);
+    const matchIndexes = filteredMatchesByName.map(() => 0);
     let added = true;
     while (added) {
       added = false;
-      for (const [nameIndex, matches] of matchesByName.entries()) {
+      for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
         while (
           matchIndexes[nameIndex] < matches.length &&
           addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
@@ -565,6 +576,7 @@ export class ProcessInboundMessagesUseCase {
           sharedNames: sharedNamesByUrl.get(match.issueUrl),
         });
         added =
+          isMeetingNotesNotice ||
           appendedCandidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
         if (!added) break;
       }
@@ -1352,28 +1364,51 @@ export class ProcessInboundMessagesUseCase {
           candidate.sharedNames.length > 0,
       );
       if (continuationCandidates.length === 0) continue;
+      const isMeetingNotesNotice =
+        meetingNameOfInboundMessage(message) !== null;
       const canContinue =
         judgement.category === 'ignore' ||
         judgement.destination.kind === 'newTask' ||
         judgement.destination.kind === 'withoutDestination';
       if (!canContinue) continue;
       try {
-        const continuationRun =
-          await this.dependencies.triageRepository.runTriage({
-            model: input.triageModel,
-            prompt: buildInboundMatterContinuationPrompt(
-              message,
+        const continuationCandidateGroups = isMeetingNotesNotice
+          ? chunkInboundItems(
               continuationCandidates,
-            ),
+              INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+            ).map((group, _groupIndex, groups) =>
+              group.length === INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE ||
+              groups.length === 1
+                ? group
+                : [
+                    ...group,
+                    ...continuationCandidates.slice(
+                      0,
+                      INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE - group.length,
+                    ),
+                  ],
+            )
+          : [continuationCandidates];
+        let continuedTaskUrl: string | null = null;
+        for (const continuationCandidateGroup of continuationCandidateGroups) {
+          const continuationRun =
+            await this.dependencies.triageRepository.runTriage({
+              model: input.triageModel,
+              prompt: buildInboundMatterContinuationPrompt(
+                message,
+                continuationCandidateGroup,
+              ),
+            });
+          triageUsages.push({
+            inputTokens: continuationRun.inputTokens,
+            outputTokens: continuationRun.outputTokens,
           });
-        triageUsages.push({
-          inputTokens: continuationRun.inputTokens,
-          outputTokens: continuationRun.outputTokens,
-        });
-        const continuedTaskUrl = parseInboundMatterContinuationOutput(
-          continuationRun.rawText,
-          continuationCandidates,
-        );
+          continuedTaskUrl = parseInboundMatterContinuationOutput(
+            continuationRun.rawText,
+            continuationCandidateGroup,
+          );
+          if (continuedTaskUrl !== null) break;
+        }
         if (continuedTaskUrl === null) continue;
         const judgementIndex = judgements.indexOf(judgement);
         judgements[judgementIndex] =

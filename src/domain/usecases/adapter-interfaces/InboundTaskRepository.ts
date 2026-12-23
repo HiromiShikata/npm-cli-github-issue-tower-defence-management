@@ -2,6 +2,7 @@ import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 
 export type InboundTaskSearchOptions = {
+  limit?: number;
   includeTitle?: boolean;
   includeComments?: boolean;
   includeInboundWrittenComments?: boolean;

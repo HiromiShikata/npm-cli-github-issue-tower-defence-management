@@ -52,10 +52,14 @@ export const buildInboundTriagePrompt = (input: {
   strict?: boolean;
 }): string => {
   const itemLines = input.items.map((item) => {
+    const displayedCandidates =
+      meetingNameOfInboundMessage(item.message) === null
+        ? item.candidates
+        : item.candidates.slice(0, INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE);
     const candidateLines =
-      item.candidates.length === 0
+      displayedCandidates.length === 0
         ? '  (no candidate task)'
-        : item.candidates
+        : displayedCandidates
             .map(
               (task) =>
                 `  - ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}${task.waitsForSenderFollowUp === true ? ' [waits for a follow-up from this sender]' : task.waitsForCounterpartyFollowUp === true ? ' [waits for a follow-up from the counterparty named in the subject]' : ''}${task.summary === undefined || task.summary === '' ? '' : ` | ${task.summary}`}${task.sharedNames === undefined || task.sharedNames.length === 0 ? '' : ` (shares name: ${task.sharedNames.join(', ')})`}`,

@@ -360,10 +360,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<CandidateTask[]> {
     const term = searchTermOf(searchText);
     if (term === '') return [];
+    const candidateLimit =
+      options?.limit ?? GH_SEARCH_CANDIDATES_MAX_PER_SEARCH;
     const items = await this.searchOpenTasksByTerm(
       taskRepository,
       searchText,
-      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+      candidateLimit,
       true,
       true,
       options?.includeTitle === true,
@@ -390,7 +392,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
     return this.mergeCandidateTasks(recentMatches, filteredItems).slice(
       0,
-      GH_SEARCH_CANDIDATES_MAX_PER_SEARCH,
+      candidateLimit,
     );
   }
 
