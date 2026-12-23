@@ -86,12 +86,12 @@ export type ConsoleItemDetailProps = {
   commitsAreLoading: boolean;
   commitsError: string | null;
   stateError: string | null;
-  unconfirmedSections?: string[];
   pullRequestStatus: ConsolePullRequestStatus | null;
   pullRequestStatusError: string | null;
+  unconfirmedSections?: string[];
+  consoleOnline?: boolean;
   relatedPullRequests: ConsoleRelatedPullRequestView[];
   relatedPullRequestsError: string | null;
-  consoleOnline?: boolean;
   now?: number;
   commentComposer: ReactNode;
   operationBar: ReactNode;
@@ -141,12 +141,10 @@ export const ConsoleItemDetail = ({
   commitsAreLoading,
   commitsError,
   stateError,
-  unconfirmedSections = [],
   pullRequestStatus,
   pullRequestStatusError,
   relatedPullRequests,
   relatedPullRequestsError,
-  consoleOnline = true,
   now,
   commentComposer,
   operationBar,
@@ -474,20 +472,7 @@ export const ConsoleItemDetail = ({
           </ConsolePanel>
         )}
 
-        <ConsolePanel
-          title="Comments"
-          count={commentsCount}
-          headerAction={
-            consoleOnline && unconfirmedSections.includes('comments') ? (
-              <span
-                className="console-detail-saved-copy"
-                title={CONSOLE_UNCONFIRMED_COPY_MESSAGE}
-              >
-                saved copy
-              </span>
-            ) : null
-          }
-        >
+        <ConsolePanel title="Comments" count={commentsCount}>
           <ConsoleCommentList
             comments={comments}
             crossReferences={crossReferences}
