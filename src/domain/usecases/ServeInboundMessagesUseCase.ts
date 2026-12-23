@@ -830,10 +830,16 @@ export class ServeInboundMessagesUseCase {
                 gmailHistoryCursorObtainedAtIso !== null
                   ? { gmailHistoryCursorObtainedAtIso }
                   : {}),
-                ...(listed
-                  ? { gmailMessagesListedAtIso: this.d.clock.nowIso() }
+                ...(all
+                  ? {
+                      ...(listed
+                        ? { gmailMessagesListedAtIso: this.d.clock.nowIso() }
+                        : {}),
+                      ...(sweep
+                        ? { lastSweepAtIso: this.d.clock.nowIso() }
+                        : {}),
+                    }
                   : {}),
-                ...(sweep ? { lastSweepAtIso: this.d.clock.nowIso() } : {}),
               };
             })()
           : {
