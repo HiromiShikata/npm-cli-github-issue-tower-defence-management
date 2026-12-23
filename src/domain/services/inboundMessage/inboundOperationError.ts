@@ -3,13 +3,19 @@ export class InboundOperationError extends Error {
   readonly messageId: string | null;
   readonly original: unknown;
 
-  constructor(operation: string, messageId: string | null, original: unknown) {
+  constructor(
+    operation: string,
+    messageId: string | null,
+    original: unknown,
+    messageOverride?: string,
+  ) {
     const originalMessage =
       original instanceof Error ? original.message : String(original);
     super(
-      messageId === null
-        ? `${operation} failed: ${originalMessage}`
-        : `${operation} (message ${messageId}) failed: ${originalMessage}`,
+      messageOverride ??
+        (messageId === null
+          ? `${operation} failed: ${originalMessage}`
+          : `${operation} (message ${messageId}) failed: ${originalMessage}`),
     );
     this.name = 'InboundOperationError';
     this.operation = operation;

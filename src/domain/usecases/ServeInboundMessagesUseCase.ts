@@ -35,7 +35,10 @@ import { searchRateLimitWaitMillisecondsOf } from '../services/inboundMessage/in
 import {
   withInboundOperation,
   withInboundOperationSync,
+  InboundOperationError,
+  inboundOperationCause,
 } from '../services/inboundMessage/inboundOperationError';
+import { isAuthFailure } from '../services/inboundMessage/inboundAuthFailure';
 import type {
   ProcessInboundMessagesResult,
   ProcessInboundMessagesUseCase,
@@ -832,15 +835,26 @@ export class ServeInboundMessagesUseCase {
         `Gmail message get failed for pending message ${pendingFetchFailures.map((failure) => failure.messageId).join(', ')}: ${redactInboundReason(firstPendingFetchFailure.reason)}`,
       );
     const [firstLabelFailure] = labelFailures;
-    if (firstLabelFailure !== undefined && !this.d.dryRun)
-      throw new Error(
-        `Gmail label failed for ${labelFailures.length} message(s): ${labelFailures
-          .map(
-            (failure) =>
-              `${failure.messageId} (label ${failure.labelName}, label ID ${failure.labelId ?? 'unresolved'}): ${redactInboundReason(failure.reason)}`,
-          )
-          .join('; ')}`,
+    if (firstLabelFailure !== undefined && !this.d.dryRun) {
+      const authenticationFailure = labelFailures.find((failure) =>
+        isAuthFailure(inboundOperationCause(failure.error)),
       );
+      const cause = inboundOperationCause(
+        (authenticationFailure ?? firstLabelFailure).error,
+      );
+      const message = `Gmail label failed for ${labelFailures.length} message(s): ${labelFailures
+        .map(
+          (failure) =>
+            `${failure.messageId} (label ${failure.labelName}, label ID ${failure.labelId ?? 'unresolved'}): ${redactInboundReason(failure.reason)}`,
+        )
+        .join('; ')}`;
+      throw new InboundOperationError(
+        'Gmail label failure',
+        null,
+        cause,
+        message,
+      );
+    }
   }
   private logGmailLabelFailure(
     error: unknown,
@@ -850,7 +864,7 @@ export class ServeInboundMessagesUseCase {
     this.d.logWriter.write(
       `Gmail label failed for message ${target.messageId} (label ${target.labelName}, label ID ${target.labelId ?? 'unresolved'}): ${redactInboundReason(reason)}`,
     );
-    return { ...target, reason };
+    return { ...target, reason, error };
   }
   private hasGmailPendingLabel(label: PendingGmailLabel): boolean {
     return (this.namedState.load().gmailPendingLabels ?? []).some((entry) =>
@@ -1328,6 +1342,7 @@ type PendingGmailLabel = { messageId: string; labelName: string };
 type GmailLabelFailure = PendingGmailLabel & {
   labelId: string | null;
   reason: string;
+  error: unknown;
 };
 const isSameGmailLabel = (
   left: PendingGmailLabel,
