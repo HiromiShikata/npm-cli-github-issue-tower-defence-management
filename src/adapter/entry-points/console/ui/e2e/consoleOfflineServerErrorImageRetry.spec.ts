@@ -48,7 +48,7 @@ test('stores an image after two online 502 responses so it is shown offline', as
 
     await page.context().setOffline(true);
     await page.goto(harness.appRootUrl);
-    await page.locator('.console-tab', { hasText: 'Pull Requests' }).click();
+    await page.locator('.console-tab', { hasText: 'Awaiting Owner' }).click();
     const row = page.locator('.console-item-row', { hasText: ISSUE_ROW_TEXT });
     await expect(row).toBeVisible();
     await row.click();

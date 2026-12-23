@@ -1,4 +1,5 @@
 import { ConsoleImageServerError, createImagePrefetcher } from './consoleImagePrefetch';
+import { serverErrorRetryDelayMs } from './consoleServerErrorRetry';
 
 const imageSource = 'https://github.com/user-attachments/assets/server-error';
 const proxyUrl = `proxy:${imageSource}`;
@@ -56,8 +57,15 @@ describe('image prefetch server error retry', () => {
 
     prefetcher.enqueue('item', [`![image](${imageSource})`]);
     await jest.advanceTimersByTimeAsync(0);
-    await jest.advanceTimersByTimeAsync(60000 * 12);
-    expect(fetchImage).toHaveBeenCalledTimes(13);
+    const elapsedMs = 60000 * 12;
+    let expectedAttempts = 1;
+    let elapsedRetryMs = 0;
+    while (elapsedRetryMs + serverErrorRetryDelayMs(expectedAttempts) <= elapsedMs) {
+      elapsedRetryMs += serverErrorRetryDelayMs(expectedAttempts);
+      expectedAttempts += 1;
+    }
+    await jest.advanceTimersByTimeAsync(elapsedMs);
+    expect(fetchImage).toHaveBeenCalledTimes(expectedAttempts);
 
     const notFoundFetch = jest.fn().mockRejectedValue(new Error('HTTP 404'));
     const notFoundPrefetcher = createImagePrefetcher({
