@@ -1670,7 +1670,11 @@ export class ProcessInboundMessagesUseCase {
       await this.clearNextActionAfterRecord(issueUrl);
     }
     if (judgement.category === 'ignore') {
-      if (threadTaskUrl === null) return { outcome: 'ignored' };
+      if (
+        threadTaskUrl === null ||
+        (!threadMatchIsActual && judgement.connectedTaskUrl !== threadTaskUrl)
+      )
+        return { outcome: 'ignored' };
       await tasks.commentOnTask(
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
@@ -1735,6 +1739,9 @@ export class ProcessInboundMessagesUseCase {
     }
     if (
       threadTaskUrl !== null &&
+      (threadMatchIsActual ||
+        (judgement.destination.kind === 'existingTask' &&
+          judgement.destination.issueUrl === threadTaskUrl)) &&
       (judgement.category === 'record' ||
         judgement.destination.kind === 'withoutDestination')
     ) {

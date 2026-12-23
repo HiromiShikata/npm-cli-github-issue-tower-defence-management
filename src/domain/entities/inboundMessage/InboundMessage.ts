@@ -42,4 +42,8 @@ export type InboundTriageJudgement =
         | { kind: 'existingTask'; issueUrl: string }
         | { kind: 'withoutDestination' };
     }
-  | { messageId: string; category: 'ignore' };
+  | {
+      messageId: string;
+      category: 'ignore';
+      connectedTaskUrl?: string;
+    };

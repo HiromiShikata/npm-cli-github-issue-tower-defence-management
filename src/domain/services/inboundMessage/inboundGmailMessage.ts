@@ -14,6 +14,34 @@ export type GmailMessageResource = {
 };
 const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
+const htmlNumericCharacterReferenceToCharacter = (
+  numericReference: string,
+): string => {
+  const codePoint = numericReference.toLowerCase().startsWith('x')
+    ? Number.parseInt(numericReference.slice(1), 16)
+    : Number.parseInt(numericReference, 10);
+  return Number.isInteger(codePoint) &&
+    codePoint >= 0 &&
+    codePoint <= 0x10ffff &&
+    !(codePoint >= 0xd800 && codePoint <= 0xdfff)
+    ? String.fromCodePoint(codePoint)
+    : '\ufffd';
+};
+const htmlToVisibleText = (html: string): string =>
+  html
+    .replace(/<!--(?:>|->|[\s\S]*?(?:-->|$))/g, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi, ' ')
+    .replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, ' ')
+    .replace(/<a\s[^<>]*>/gi, (anchorTag) => {
+      const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(anchorTag);
+      return href ? ` ${href[1]} ` : ' ';
+    })
+    .replace(/<[^<>]*>/g, ' ')
+    .replace(/&#(x[\da-f]+|\d+);?/gi, (_reference, numericReference: string) =>
+      htmlNumericCharacterReferenceToCharacter(numericReference),
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
 const GOOGLE_CALENDAR_BOOKING_NOTICE_SUBJECT_PREFIXES = [
   '予約が完了しました: ',
   '予約をキャンセルしました: ',
@@ -55,15 +83,9 @@ export const gmailMessageToInboundMessage = (
       if (x) return x;
     }
     if (p.mimeType === 'text/html' && p.body?.data)
-      return dec(p.body.data)
-        .slice(0, INBOUND_GMAIL_BODY_MAX_CHARACTERS)
-        .replace(/<a\s[^<>]*>/gi, (anchorTag) => {
-          const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(anchorTag);
-          return href ? ` ${href[1]} ` : ' ';
-        })
-        .replace(/<[^<>]*>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+      return htmlToVisibleText(
+        dec(p.body.data).slice(0, INBOUND_GMAIL_BODY_MAX_CHARACTERS),
+      );
     return '';
   };
   const htmlOf = (p: GmailMessageResource['payload'] | undefined): string => {
