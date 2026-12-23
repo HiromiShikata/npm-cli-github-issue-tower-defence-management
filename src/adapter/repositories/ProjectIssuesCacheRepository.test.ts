@@ -31,6 +31,7 @@ import { GraphqlProjectItemRepository } from './issue/GraphqlProjectItemReposito
 import { ProjectRepository } from '../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { DateRepository } from '../../domain/usecases/adapter-interfaces/DateRepository';
 import { FieldOption, Project } from '../../domain/entities/Project';
+import { restoreIssueDateFields } from './ProjectIssuesCacheRepository';
 
 const projectId = 'PVT_project123';
 const storyFieldId = 'PVTSSF_story';
@@ -793,5 +794,21 @@ describe('ProjectIssuesCacheRepository concurrent writes on the same on-disk cac
     const result = await repo.read(projectId);
     expect(result?.project.story?.stories).toEqual(newStoryOptions);
     expect(result?.project.status.statuses).toEqual(newStatusOptions);
+  });
+});
+
+describe('restoreIssueDateFields', () => {
+  it('restores statusEnteredAt from a cached ISO string into a Date', () => {
+    const restored = restoreIssueDateFields({
+      statusEnteredAt: '2026-12-05T18:00:00.000Z',
+    });
+    expect(restored.statusEnteredAt).toEqual(new Date('2026-12-05T18:00:00Z'));
+  });
+
+  it('restores statusEnteredAt as null when the cached value is absent or invalid', () => {
+    expect(restoreIssueDateFields({}).statusEnteredAt).toBeNull();
+    expect(
+      restoreIssueDateFields({ statusEnteredAt: 'not-a-date' }).statusEnteredAt,
+    ).toBeNull();
   });
 });

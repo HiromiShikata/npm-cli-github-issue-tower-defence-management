@@ -27,6 +27,7 @@ import { RevertOrphanedPreparationUseCase } from './RevertOrphanedPreparationUse
 import { NonPreparationWorkerScopeStopUseCase } from './NonPreparationWorkerScopeStopUseCase';
 import { ConflictedIssueRevertUseCase } from './ConflictedIssueRevertUseCase';
 import { OwnerRepliedIssueRevertUseCase } from './OwnerRepliedIssueRevertUseCase';
+import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
 import { ClosedAwaitingOwnerIssueRevertUseCase } from './ClosedAwaitingOwnerIssueRevertUseCase';
 import { RevertNotReadyReviewQueueIssueUseCase } from './RevertNotReadyReviewQueueIssueUseCase';
 import { AgentDesignationLabelAdoptUseCase } from './AgentDesignationLabelAdoptUseCase';
@@ -140,6 +141,8 @@ describe('HandleScheduledEventUseCase', () => {
       mock<ConflictedIssueRevertUseCase>();
     const mockOwnerRepliedIssueRevertUseCase =
       mock<OwnerRepliedIssueRevertUseCase>();
+    const mockIssueAgentCommentWakeUseCase =
+      mock<IssueAgentCommentWakeUseCase>();
     const mockClosedAwaitingOwnerIssueRevertUseCase =
       mock<ClosedAwaitingOwnerIssueRevertUseCase>();
     const mockRevertNotReadyReviewQueueIssueUseCase =
@@ -195,6 +198,7 @@ describe('HandleScheduledEventUseCase', () => {
         mockSpreadsheetRepository,
         mockProjectRepository,
         mockIssueRepository,
+        mockIssueAgentCommentWakeUseCase,
       );
 
     const useCase = buildUseCase(mockClosedStoryIssueReopenUseCase);
@@ -1011,6 +1015,48 @@ describe('HandleScheduledEventUseCase', () => {
         } finally {
           consoleErrorSpy.mockRestore();
         }
+      });
+    });
+
+    describe('issueAgentCommentWakeUseCase runs after ownerRepliedIssueRevertUseCase on every scheduled run', () => {
+      it('should invoke issueAgentCommentWakeUseCase once with the cycle project, issues and allowedIssueAuthors after ownerRepliedIssueRevertUseCase', async () => {
+        const mockProject = mock<Project>();
+        const todoIssue = mock<Issue>();
+        todoIssue.isPr = false;
+        todoIssue.url = 'https://github.com/test-org/test-repo/issues/21';
+        mockIssueRepository.getAllIssues.mockResolvedValue({
+          issues: [todoIssue],
+          project: mockProject,
+          cacheUsed: false,
+        });
+        mockProjectRepository.getProject.mockResolvedValue(mockProject);
+
+        await useCase.run({
+          projectName: 'test-project',
+          org: 'test-org',
+          projectUrl: 'https://github.com/test-org/test-project',
+          manager: 'test-manager',
+          workingReport: {
+            repo: 'test-repo',
+            members: ['member1'],
+            spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
+          },
+          urlOfStoryView: 'https://github.com/test-org/test-project/issues',
+          disabled: false,
+          allowedIssueAuthors: ['HiromiShikata'],
+        });
+
+        expect(mockIssueAgentCommentWakeUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockIssueAgentCommentWakeUseCase.run).toHaveBeenCalledWith({
+          project: mockProject,
+          issues: [todoIssue],
+          allowedIssueAuthors: ['HiromiShikata'],
+        });
+        expect(
+          mockIssueAgentCommentWakeUseCase.run.mock.invocationCallOrder[0],
+        ).toBeGreaterThan(
+          mockOwnerRepliedIssueRevertUseCase.run.mock.invocationCallOrder[0],
+        );
       });
     });
 
@@ -4443,6 +4489,7 @@ describe('HandleScheduledEventUseCase', () => {
           mockSpreadsheetRepository,
           mockProjectRepository,
           mockIssueRepository,
+          mockIssueAgentCommentWakeUseCase,
           mockSleep,
         );
 
@@ -4531,6 +4578,7 @@ describe('HandleScheduledEventUseCase', () => {
           mockSpreadsheetRepository,
           mockProjectRepository,
           mockIssueRepository,
+          mockIssueAgentCommentWakeUseCase,
           mockSleep,
         );
 
@@ -6082,6 +6130,7 @@ describe('HandleScheduledEventUseCase', () => {
       mock<SpreadsheetRepository>(),
       mock<ProjectRepository>(),
       mock<IssueRepository>(),
+      mock<IssueAgentCommentWakeUseCase>(),
     );
 
     const storyName = 'my story / feature';

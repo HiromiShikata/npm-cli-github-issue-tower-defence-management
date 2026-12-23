@@ -129,6 +129,7 @@ const makeUseCase = (issue: Issue, issueRepository: IssueRepository) => {
     makeDependency(31),
     makeDependency(32),
     makeDependency(33),
+    makeDependency(34),
   ];
   for (const dependency of dependencies.slice(0, 24)) {
     if (

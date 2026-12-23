@@ -100,6 +100,7 @@ const makeHarness = () => {
     makeDependency(31),
     makeDependency(32),
     makeDependency(33),
+    makeDependency(34),
   ];
   const runnableDependencies: Array<{ run: (...args: never[]) => unknown }> = [
     dependencies[0],

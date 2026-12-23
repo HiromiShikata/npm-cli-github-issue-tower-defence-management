@@ -150,6 +150,55 @@ const buildStaleItemTestIssue = (itemId: string, url: string): Issue => ({
 
 describe('ApiV3CheerioRestIssueRepository', () => {
   describe('convertProjectItemToIssue', () => {
+    const projectItemWithCustomFields = (
+      customFields: { name: string; value: string | null; optionId?: string | null; updatedAt?: string | null }[],
+    ) => ({
+      id: 'status-entered-1',
+      nameWithOwner: 'HiromiShikata/test-repository',
+      number: 44,
+      title: 'status entered at',
+      state: 'OPEN' as const,
+      url: 'https://github.com/HiromiShikata/test-repository/issues/44',
+      body: 'body',
+      labels: [],
+      assignees: [],
+      createdAt: '2024-01-01T00:00:00Z',
+      updatedAt: '2024-01-02T00:00:00Z',
+      author: '',
+      closingIssueReferenceUrls: [],
+      plainCrossRepoIssueReferenceUrls: [],
+      isRepoArchived: false,
+      stateReason: null,
+      customFields,
+    });
+
+    it('carries the updatedAt of the Status field value as statusEnteredAt', () => {
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = repository.convertProjectItemToIssue(
+        projectItemWithCustomFields([
+          {
+            name: 'Status',
+            value: 'Todo by human',
+            optionId: 'todo-option',
+            updatedAt: '2026-12-05T18:00:00Z',
+          },
+        ]),
+      );
+      expect(result.statusEnteredAt).toEqual(
+        new Date('2026-12-05T18:00:00Z'),
+      );
+    });
+
+    it('sets statusEnteredAt to null when the Status field value carries no updatedAt', () => {
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = repository.convertProjectItemToIssue(
+        projectItemWithCustomFields([
+          { name: 'Status', value: null, optionId: null },
+        ]),
+      );
+      expect(result.statusEnteredAt).toBeNull();
+    });
+
     it('passes through comment metadata and converts the last comment timestamp', () => {
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = repository.convertProjectItemToIssue({
