@@ -502,6 +502,35 @@ describe('createConsoleApiClient', () => {
 });
 
 describe('postConsoleOperation', () => {
+  it.each([
+    {
+      name: 'a non-JSON page',
+      json: async () => {
+        throw new SyntaxError('Unexpected token < in JSON');
+      },
+      text: async () => '<html>proxy error</html>',
+    },
+    {
+      name: 'an ok:false body',
+      json: async () => ({ ok: false, error: 'upstream rejected' }),
+      text: async () =>
+        JSON.stringify({ ok: false, error: 'upstream rejected' }),
+    },
+  ])('rejects a 2xx response with $name', async ({ json, text }) => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValue({
+        ok: true,
+        status: 200,
+        json,
+        text,
+      }) as unknown as typeof fetch;
+    const assertion = expect(
+      postConsoleOperation('/api/triage', { action: 'close' }),
+    ).rejects.toThrow();
+    await assertion;
+  });
+
   it('notifies the registered handler when the server keeps an elapsed comment pending', async () => {
     const handler = jest.fn();
     setElapsedCommentFailureHandler(handler);
