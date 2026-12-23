@@ -115,8 +115,9 @@ describe('item detail prefetch delivers related pull request bodies for image pr
     await prefetcher.enqueue([openTask()]);
     await waitForPrefetchToFinish(prefetcher);
 
-    expect(onMarkdownFetched).toHaveBeenCalledWith(TASK_URL, ['']);
-    expect(onMarkdownFetched).toHaveBeenCalledWith(TASK_URL, [
+    expect(onMarkdownFetched).toHaveBeenCalledTimes(2);
+    expect(onMarkdownFetched).toHaveBeenLastCalledWith(TASK_URL, [
+      '',
       IMAGE_IN_RELATED_BODY,
     ]);
   });
