@@ -1578,7 +1578,7 @@ export type ConsoleE2eHarness = {
   renameIssueCalls: ConsoleE2eRenameIssueCall[];
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[];
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[];
-  restart: (options: { downMs: number }) => Promise<void>;
+  restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
   clearProjectTimer: () => void;
@@ -2047,18 +2047,18 @@ export const startConsoleE2eHarness = async (options?: {
     renameIssueCalls,
     updateIssueBodyCalls,
     updateIssueCommentBodyCalls,
-    restart: async ({ downMs }): Promise<void> => {
+    restart: async ({ downMs }): Promise<number> => {
       const currentAddress = server.address();
       if (currentAddress === null || typeof currentAddress === 'string') {
         throw new Error('console E2E server is not listening on a TCP port');
       }
       await stopWebServer(server);
       await new Promise<void>((resolve) => setTimeout(resolve, downMs));
-      await new Promise<void>((resolve, reject) => {
+      return await new Promise<number>((resolve, reject) => {
         server.once('error', reject);
         server.listen(currentAddress.port, '127.0.0.1', () => {
           server.removeListener('error', reject);
-          resolve();
+          resolve(Date.now());
         });
       });
     },
