@@ -504,7 +504,9 @@ export const removePersistedConsoleAction = (
   const removed = existing.find((action) => action.id === id);
   const next = existing.filter((action) => action.id !== id);
   savePersistedConsoleActions(next);
-  trackPersistedRemoval(id, durableSubmitQueueStore.removeAction(id));
+  const removal = durableSubmitQueueStore.removeAction(id);
+  if (removed === undefined) trackPersistedRemoval(id, removal);
+  else trackPersistedWrite(removed, removal, 'remove');
   recordClientDiagnostic({
     type: 'submit_removed',
     reason,
