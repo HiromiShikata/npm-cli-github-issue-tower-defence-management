@@ -1393,15 +1393,35 @@ export class ProcessInboundMessagesUseCase {
       if (continuationCandidates.length === 0) continue;
       const isMeetingNotesNotice =
         meetingNameOfInboundMessage(message) !== null;
+      const selectedIssueUrl =
+        'destination' in judgement &&
+        judgement.destination.kind === 'existingTask'
+          ? judgement.destination.issueUrl
+          : null;
       const canContinue =
         judgement.category === 'ignore' ||
         judgement.destination.kind === 'newTask' ||
-        judgement.destination.kind === 'withoutDestination';
+        judgement.destination.kind === 'withoutDestination' ||
+        (isMeetingNotesNotice &&
+          selectedIssueUrl !== null &&
+          continuationCandidates.length >
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE * 2);
       if (!canContinue) continue;
       try {
+        const candidatesForContinuation =
+          isMeetingNotesNotice && selectedIssueUrl !== null
+            ? [
+                ...continuationCandidates.filter(
+                  (candidate) => candidate.issueUrl === selectedIssueUrl,
+                ),
+                ...continuationCandidates.filter(
+                  (candidate) => candidate.issueUrl !== selectedIssueUrl,
+                ),
+              ]
+            : continuationCandidates;
         const continuationCandidateGroups = isMeetingNotesNotice
           ? chunkInboundItems(
-              continuationCandidates,
+              candidatesForContinuation,
               INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
             )
           : [continuationCandidates];
@@ -1421,7 +1441,7 @@ export class ProcessInboundMessagesUseCase {
           });
           continuedTaskUrl = parseInboundMatterContinuationOutput(
             continuationRun.rawText,
-            continuationCandidateGroup,
+            continuationCandidates,
           );
           if (continuedTaskUrl !== null) break;
         }

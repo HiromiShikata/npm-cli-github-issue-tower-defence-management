@@ -65,9 +65,11 @@ The state directory contains `triage-log.json`, `wake-pending.json`,
 Meeting-notes notices search up to 1000 open tasks for the quoted meeting name
 and each distinctive term, including two-character terms. Appended matches are
 ordered by the meeting date in the task title, the whole shared meeting name,
-then the remaining matches. The triage prompt remains limited to 10 tasks at a
-time; body-aware continuation checks process additional shared-name candidates
-in groups of up to 10. Both prompts state the ISO meeting date and treat tasks
+then the remaining matches. The meeting-notes triage prompt shows up to 20
+tasks; body-aware continuation checks process all shared-name candidates in
+groups of up to 10, putting a triage-selected task first when it is included.
+They also run when triage selected an existing task and more than 20 candidates
+were found; otherwise an existing selection is unchanged. Both prompts state the ISO meeting date and treat tasks
 that prepare or follow the meeting equally, including a task that records its
 outcomes or work taken on in it. The second check prefers that task among
 several candidates and does not reject it when the notice body is short; a task
