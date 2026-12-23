@@ -19,7 +19,11 @@ export const ConsoleCommitList = ({
   now,
 }: ConsoleCommitListProps) => {
   if (error !== null) {
-    return <p className="console-commits-notloaded">Not loaded.</p>;
+    return (
+      <p className="console-commits-notloaded" title={error}>
+        Not loaded. Fetch failed.
+      </p>
+    );
   }
 
   if (isLoading) {
