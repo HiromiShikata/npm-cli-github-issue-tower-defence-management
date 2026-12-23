@@ -38,9 +38,7 @@ describe('ConsoleOfflineSubmitBar held state in the top row', () => {
       const { container } = render(
         <ConsoleOfflineSubmitBar {...baseProps({ queued })} />,
       );
-      expect(
-        container.querySelector('[data-state="held"]'),
-      ).not.toBeNull();
+      expect(container.querySelector('[data-state="held"]')).not.toBeNull();
       expect(screen.getByRole('button', { name: expectedText })).not.toBeNull();
     },
   );

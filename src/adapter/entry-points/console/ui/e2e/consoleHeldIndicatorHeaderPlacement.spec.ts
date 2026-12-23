@@ -34,7 +34,9 @@ const requireBox = async (
 const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
   page.evaluate(() => {
     const top = document.querySelector<HTMLElement>('.console-tabbar-top');
-    const bottom = document.querySelector<HTMLElement>('.console-tabbar-bottom');
+    const bottom = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
+    );
     const title = document.querySelector<HTMLElement>('.console-detail-title');
     if (top === null || bottom === null || title === null) {
       throw new Error('Console layout measurement targets are missing');
@@ -130,17 +132,15 @@ const runHeaderPlacementScenario = async (
   expect(viewport).not.toBeNull();
   expect(listBox.x).toBeGreaterThanOrEqual(0);
   expect(listBox.y).toBeGreaterThanOrEqual(0);
-  expect(listBox.x + listBox.width).toBeLessThanOrEqual(
-    viewport?.width ?? 0,
-  );
-  expect(listBox.y + listBox.height).toBeLessThanOrEqual(
-    viewport?.height ?? 0,
-  );
+  expect(listBox.x + listBox.width).toBeLessThanOrEqual(viewport?.width ?? 0);
+  expect(listBox.y + listBox.height).toBeLessThanOrEqual(viewport?.height ?? 0);
   const hitInsideList = await page.evaluate(() => {
     const label = document.querySelector<HTMLElement>(
       '.console-offline-bar-row-label',
     );
-    const list = document.querySelector<HTMLElement>('.console-offline-bar-list');
+    const list = document.querySelector<HTMLElement>(
+      '.console-offline-bar-list',
+    );
     if (label === null || list === null) return false;
     const labelBox = label.getBoundingClientRect();
     const hit = document.elementFromPoint(
@@ -158,7 +158,11 @@ const runHeaderPlacementScenario = async (
 
 test.describe('held indicator header placement', () => {
   test.describe('mobile viewport', () => {
-    test.use({ viewport: { width: 411, height: 850 }, hasTouch: true, isMobile: true });
+    test.use({
+      viewport: { width: 411, height: 850 },
+      hasTouch: true,
+      isMobile: true,
+    });
 
     test('keeps the held indicator in the top row without shifting the issue view', async ({
       page,

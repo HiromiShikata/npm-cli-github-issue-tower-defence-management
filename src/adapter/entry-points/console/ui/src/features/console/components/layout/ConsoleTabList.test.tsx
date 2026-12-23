@@ -824,6 +824,8 @@ describe('ConsoleTabList held indicator placement', () => {
     const topRow = container.querySelector('.console-tabbar-top');
     const lastChild = topRow?.lastElementChild;
     expect(lastChild?.classList.contains('console-tab-held-slot')).toBe(true);
-    expect(lastChild?.querySelector('[data-testid="held-probe"]')).not.toBeNull();
+    expect(
+      lastChild?.querySelector('[data-testid="held-probe"]'),
+    ).not.toBeNull();
   });
 });
