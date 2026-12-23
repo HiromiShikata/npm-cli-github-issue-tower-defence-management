@@ -1,3 +1,9 @@
+## [2.275.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.2...v2.275.3) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound:** record success time per message and at cycle end on limits ([#4256](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4256)) ([6e14e02](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6e14e02312671716350fc2ce81a2349065d66662))
+
 ## [2.275.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.1...v2.275.2) (2026-12-23)
 
 ### Bug Fixes
