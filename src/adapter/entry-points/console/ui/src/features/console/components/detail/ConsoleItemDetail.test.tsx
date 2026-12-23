@@ -303,6 +303,62 @@ const dependedIssueUrlCases: DependedIssueUrlCase[] = [
 ];
 
 describe('ConsoleItemDetail', () => {
+  it('does not show a fetch-failed placeholder for an empty successful description', () => {
+    const { queryByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body=""
+        bodyError={null}
+        bodyIsLoading={false}
+      />,
+    );
+
+    expect(queryByText('Not loaded. Fetch failed.')).toBeNull();
+  });
+
+  it.each([
+    ['stateError', { stateError: 'state read failed' }],
+    [
+      'crossReferencesError',
+      { crossReferencesError: 'references read failed' },
+    ],
+    [
+      'pullRequestStatusError',
+      { pullRequestStatusError: 'status read failed' },
+    ],
+    [
+      'relatedPullRequestsError',
+      { relatedPullRequestsError: 'related read failed' },
+    ],
+  ] as const)(
+    'keeps %s observable without adding an error block',
+    (_name, props) => {
+      const warnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const message = Object.values(props)[0];
+      const { container } = render(
+        <ConsoleItemDetail
+          item={issueItem}
+          {...baseProps}
+          {...props}
+          consoleOnline
+        />,
+      );
+
+      const titleMessage = Array.from(
+        container.querySelectorAll('[title]'),
+      ).some((element) => element.getAttribute('title') === message);
+      expect(
+        titleMessage ||
+          warnSpy.mock.calls.some((call) => call.includes(message)),
+      ).toBe(true);
+      expect(container.querySelector('[role=alert]')).toBeNull();
+      warnSpy.mockRestore();
+    },
+  );
+
   it('docks the comment composer with the operation bar so it stays reachable while the body scrolls', () => {
     const { container, getByText } = render(
       <ConsoleItemDetail item={issueItem} {...baseProps} />,
