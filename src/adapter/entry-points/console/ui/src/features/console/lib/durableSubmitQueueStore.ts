@@ -17,7 +17,7 @@ export type DurableSubmitQueueStore = {
   putAction(action: ConsoleOfflineQueuedAction): Promise<void>;
   listActions(): Promise<ConsoleOfflineQueuedAction[]>;
   removeAction(id: string): Promise<void>;
-  databaseWasCreated(): boolean;
+  databaseWasCreated?: () => boolean;
 };
 
 const requestToPromise = <T>(request: IDBRequest<T>): Promise<T> =>

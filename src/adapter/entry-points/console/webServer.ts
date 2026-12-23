@@ -3041,12 +3041,15 @@ export const startWebServer = async (
     retryContext?.attachmentOutbox !== undefined &&
     retryContext.issueAttachmentRepository !== null
   ) {
-    startConsoleAttachmentOutboxRetries(retryContext.attachmentOutbox, {
+    const attachmentOutboxDependencies = {
       uploadAttachment:
         retryContext.issueAttachmentRepository.uploadAttachment.bind(
           retryContext.issueAttachmentRepository,
         ),
-      executeWrite: async (requestPath, body) => {
+      executeWrite: async (
+        requestPath: string,
+        body: Record<string, unknown>,
+      ) => {
         const result = await handleOperationApi(options, requestPath, body);
         return (
           result ?? {
@@ -3055,7 +3058,16 @@ export const startWebServer = async (
           }
         );
       },
-    });
+    };
+    void retryContext.attachmentOutbox
+      .processDue(attachmentOutboxDependencies)
+      .catch((error) =>
+        console.error('[console-attachment-outbox] initial pass failed:', error),
+      );
+    startConsoleAttachmentOutboxRetries(
+      retryContext.attachmentOutbox,
+      attachmentOutboxDependencies,
+    );
   }
   if (retryContext !== null) {
     try {

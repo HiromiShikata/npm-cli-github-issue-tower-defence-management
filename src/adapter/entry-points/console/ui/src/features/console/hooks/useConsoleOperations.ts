@@ -477,10 +477,19 @@ export const useConsoleOperations = (
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
         ...consoleActionRecordBodyFields(actionRecord),
       };
-      const response = await postConsoleOperation(
-        TRIAGE_OPERATION_PATH,
-        request,
-      );
+      let response: unknown;
+      try {
+        response = await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
+      } catch (cause: unknown) {
+        if (
+          cause instanceof ConsoleOperationRejectedError &&
+          cause.payload !== null
+        ) {
+          response = cause.payload;
+        } else {
+          throw cause;
+        }
+      }
       invalidateItemContent(item);
       return response;
     },
@@ -600,10 +609,19 @@ export const useConsoleOperations = (
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
         ...consoleActionRecordBodyFields(actionRecord),
       };
-      const response = await postConsoleOperation(
-        TRIAGE_OPERATION_PATH,
-        request,
-      );
+      let response: unknown;
+      try {
+        response = await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
+      } catch (cause: unknown) {
+        if (
+          cause instanceof ConsoleOperationRejectedError &&
+          cause.payload !== null
+        ) {
+          response = cause.payload;
+        } else {
+          throw cause;
+        }
+      }
       overlayCloseSuccessRecord(request, response);
       invalidateItemContent(item);
     },
@@ -645,10 +663,19 @@ export const useConsoleOperations = (
         openedToActionMs,
         ...consoleActionRecordBodyFields(actionRecord),
       });
-      const response = await postConsoleOperation(
-        TRIAGE_OPERATION_PATH,
-        request,
-      );
+      let response: unknown;
+      try {
+        response = await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
+      } catch (cause: unknown) {
+        if (
+          cause instanceof ConsoleOperationRejectedError &&
+          cause.payload !== null
+        ) {
+          response = cause.payload;
+        } else {
+          throw cause;
+        }
+      }
       invalidateItemContent(item);
       if (
         isRecord(response) &&

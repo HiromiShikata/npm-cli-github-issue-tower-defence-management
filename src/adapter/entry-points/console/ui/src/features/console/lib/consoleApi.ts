@@ -760,16 +760,19 @@ export const hasLocalItemEssentialsCopy = (target: {
 export class ConsoleOperationRejectedError extends Error {
   readonly commentPosted: boolean | null;
   readonly httpStatus: number | null;
+  readonly payload: Record<string, unknown> | null;
 
   constructor(
     message: string,
     commentPosted: boolean | null,
     httpStatus: number | null = null,
+    payload: Record<string, unknown> | null = null,
   ) {
     super(message);
     this.name = 'ConsoleOperationRejectedError';
     this.commentPosted = commentPosted;
     this.httpStatus = httpStatus;
+    this.payload = payload;
   }
 }
 
@@ -822,12 +825,16 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
       typeof parseJsonRecord(raw)?.commentPosted === 'boolean'
         ? (parseJsonRecord(raw)?.commentPosted as boolean)
         : null,
+      response.status,
+      parseJsonRecord(raw),
     );
   }
   const raw = await readOperationRawBody(response);
-  const parsed: unknown = JSON.parse(raw);
-  const payload = isRecord(parsed) ? parsed : null;
+    const payload = parseJsonRecord(raw);
   if (payload === null || payload.ok === false) {
+    if (payload === null && raw.length === 0) {
+      JSON.parse(raw);
+    }
     const error =
       payload !== null && typeof payload.error === 'string'
         ? payload.error
@@ -841,6 +848,8 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
       payload !== null && typeof payload.commentPosted === 'boolean'
         ? payload.commentPosted
         : null,
+      response.status,
+      payload,
     );
   }
   notifyElapsedCommentFailure(payload, null);

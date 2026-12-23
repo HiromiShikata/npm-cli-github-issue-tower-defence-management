@@ -321,7 +321,7 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
       type: 'mount_snapshot',
       legacyCount,
       origin: location.origin,
-      storageCreated: durableSubmitQueueStore.databaseWasCreated(),
+      storageCreated: durableSubmitQueueStore.databaseWasCreated?.() ?? false,
       storagePersisted: await requestStoragePersistence(),
       actionIds: persistedActions.map((action) => action.id),
       ...queueCountFields(persistedActions),
