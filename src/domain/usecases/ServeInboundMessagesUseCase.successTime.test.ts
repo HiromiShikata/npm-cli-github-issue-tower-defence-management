@@ -885,7 +885,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
   });
 
   it.each(['gmail', 'chat'] as const)(
-    'does not record a success callback mid-cycle after a failed %s cycle',
+    'records success mid-cycle after a failed %s cycle without raising a stall',
     async (source) => {
       const failed = {
         outcomes: [
@@ -943,7 +943,10 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
         state.state[
           source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
         ],
-      ).toBe('2026-12-12T23:59:00Z');
+      ).toBe('2026-12-13T00:10:00Z');
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:20:00Z');
+      await useCase.checkStalls();
+      expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
       processing.resolve({ outcomes: [], triageUsages: [] });
       await laterCycle;
       expect(
