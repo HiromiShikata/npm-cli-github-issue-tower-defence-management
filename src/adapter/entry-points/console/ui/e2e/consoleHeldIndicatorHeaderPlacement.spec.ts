@@ -224,9 +224,7 @@ const runHeaderPlacementScenario = async (
   await assertIndicatorLayout(page, baseline, 'offline');
   await offlineSummary.click();
   await assertExpandedListIsUsable(page);
-  await page
-    .getByRole('button', { name: /^Discard #720 / })
-    .click();
+  await page.getByRole('button', { name: /^Discard #720 / }).click();
   await expect(
     page.locator('.console-offline-bar[data-state="offline"]'),
   ).toBeVisible();
@@ -277,9 +275,9 @@ const runHeaderPlacementScenario = async (
 
   await context.setOffline(true);
   await pressComment(page, 'permanently rejected comment');
-  await expect(
-    page.locator('.console-offline-bar-summary'),
-  ).toContainText('1 queued');
+  await expect(page.locator('.console-offline-bar-summary')).toContainText(
+    '1 queued',
+  );
   let permanentRejectionRequestCount = 0;
   await page.route('**/api/comment', async (route) => {
     permanentRejectionRequestCount += 1;
@@ -298,13 +296,9 @@ const runHeaderPlacementScenario = async (
   await assertIndicatorLayout(page, baseline, 'failed');
   await failed.locator('.console-offline-bar-summary').click();
   await assertExpandedListIsUsable(page);
-  await failed
-    .getByRole('button', { name: /^Retry #720 / })
-    .click();
+  await failed.getByRole('button', { name: /^Retry #720 / }).click();
   await expect.poll(() => permanentRejectionRequestCount).toBe(2);
-  await failed
-    .getByRole('button', { name: /^Discard #720 / })
-    .click();
+  await failed.getByRole('button', { name: /^Discard #720 / }).click();
   await expect(page.locator('.console-offline-bar')).toHaveCount(0);
   expect(await measureLayout(page)).toEqual(baseline);
 };
