@@ -2848,7 +2848,14 @@ export const createWebServer = (options: WebServerOptions): http.Server => {
     mutableTtlMs: 5 * 60 * 1000,
   });
   resolveDuplicateSweeper(options);
-  return http.createServer(createRequestHandler(options, false));
+  const server = http.createServer(createRequestHandler(options, false));
+  webServerResources.set(server, {
+    httpsServer: null,
+    renewalTimer: null,
+    stopConsoleTimeTrackingSelectionSync: null,
+    consoleSyncService: options.consoleSyncService,
+  });
+  return server;
 };
 
 export type StartWebServerOptions = WebServerOptions & {
@@ -2860,6 +2867,7 @@ type WebServerResources = {
   httpsServer: https.Server | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
+  consoleSyncService: ConsoleSyncService;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
@@ -3018,6 +3026,10 @@ export const startWebServer = async (
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
   const server = createWebServer(options);
+  const serverResources = webServerResources.get(server);
+  if (serverResources === undefined) {
+    throw new Error('Web server resources are unavailable');
+  }
   const retryContext = operationContextOf(options);
   if (retryContext !== null) {
     try {
@@ -3081,6 +3093,7 @@ export const startWebServer = async (
     httpsServer,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
+    consoleSyncService: serverResources.consoleSyncService,
   });
   return server;
 };
@@ -3101,4 +3114,5 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
       ? []
       : [closeServer(resources.httpsServer)]),
   ]);
+  await resources?.consoleSyncService.flush();
 };
