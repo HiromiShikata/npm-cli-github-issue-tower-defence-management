@@ -3580,7 +3580,7 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
     expect(processMessages.execute).toHaveBeenCalledTimes(1);
     expect(acked).toEqual([]);
-    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-12T23:59:00Z');
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
   });
 
   it('does not re-triage a message already processed when the held Gmail cycle is listed again', async () => {

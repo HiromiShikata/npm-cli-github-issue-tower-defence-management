@@ -1,0 +1,345 @@
+import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
+import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
+import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
+import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
+import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
+import type { InboundMessageOutcome } from './ProcessInboundMessagesUseCase';
+
+type PendingRecord = {
+  outcomes: InboundMessageOutcome[];
+  messages: InboundMessage[];
+  nowIso: string;
+};
+
+const config = {
+  stateFilePath: '/tmp/state.json',
+  sweepIntervalMinutes: 15,
+  stallThresholdMinutes: 15,
+  renewalMarginMinutes: 60,
+  gmail: {
+    mailboxAddress: 'user@example.com',
+    topicName: 'projects/example/topics/gmail',
+    subscriptionName: 'projects/example/subscriptions/gmail',
+    serviceAccountKeyFilePath: '/tmp/key',
+    userOAuthCredentialsFilePath: '/tmp/oauth',
+    receivedLabelNames: { recorded: 'recorded', newTask: 'new-task', noAction: 'no-action' },
+  },
+  chat: {
+    mailboxUserName: 'users/1',
+    subscriptionName: 'subscriptions/chat',
+    targetResource: '//chat.googleapis.com/spaces/-',
+    eventType: 'google.workspace.chat.message.v1.created',
+    notificationTopicName: 'projects/example/topics/chat',
+    subscriptionPullName: 'projects/example/subscriptions/chat',
+    serviceAccountKeyFilePath: '/tmp/key',
+    userOAuthCredentialsFilePath: '/tmp/oauth',
+  },
+} satisfies InboundServeConfig;
+
+const delivery = (data: unknown, ackId = 'ack-1'): InboundPushDelivery => ({
+  ackId,
+  publishTimeIso: '2026-12-13T00:00:00Z',
+  attributes: { 'ce-type': 'google.workspace.chat.message.v1.created' },
+  dataBase64: Buffer.from(JSON.stringify(data)).toString('base64'),
+});
+
+const gmailResource = (id: string): GmailMessageResource => ({
+  id,
+  threadId: `thread-${id}`,
+  internalDate: String(Date.UTC(2026, 11, 13)),
+  labelIds: [],
+  payload: {
+    headers: [
+      { name: 'From', value: 'sender@example.com' },
+      { name: 'Subject', value: 'subject' },
+    ],
+    mimeType: 'text/plain',
+    body: { data: Buffer.from('body').toString('base64url') },
+  },
+});
+
+class FakeState {
+  state: InboundServeState = {
+    serviceStartedAtIso: '2026-12-12T23:00:00Z',
+    gmailHistoryId: 'h0',
+    gmailLastSuccessAtIso: '2026-12-12T23:59:00Z',
+    gmailMessagesListedAtIso: '2026-12-12T23:59:00Z',
+    chatLastSuccessAtIso: '2026-12-12T23:59:00Z',
+    gmailWatchExpiresAtIso: null,
+    chatSubscriptionName: null,
+    chatSubscriptionExpiresAtIso: null,
+    lastSweepAtIso: null,
+    chatBaselineAtIso: null,
+    recentNewTaskCreatedAtIso: [],
+  };
+  writes = 0;
+  changes: Array<Partial<InboundServeState>> = [];
+  load() {
+    return this.state;
+  }
+  update(change: (current: typeof this.state) => Partial<typeof this.state>) {
+    const next = change(this.state);
+    this.changes.push(next);
+    this.state = { ...this.state, ...next };
+    this.writes += 1;
+    return this.state;
+  }
+}
+
+const dependencies = (overrides: Record<string, unknown> = {}) => {
+  const state = new FakeState();
+  const acked: string[] = [];
+  const labels: string[] = [];
+  const logs: string[] = [];
+  const processMessages = {
+    execute: jest.fn().mockResolvedValue({
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+      triageUsages: [],
+    }),
+  };
+  const pendingRecords: PendingRecord[] = [];
+  const pendingIngestRecordRepository = {
+    records: pendingRecords,
+    load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
+    save: jest.fn(async (records: PendingRecord[]): Promise<void> => {
+      pendingRecords.splice(0, pendingRecords.length, ...records);
+    }),
+  };
+  const deps = {
+    processMessages,
+    project: {
+      projectCode: 'example',
+      taskRepository: 'example/tasks',
+      criteriaFilePath: '/tmp/criteria',
+      skipLabelIds: [],
+      newTaskLabelNames: [],
+      newTaskLabelRules: [],
+    },
+    triageModel: 'model',
+    loadCriteriaText: () => 'criteria',
+    config,
+    triageAvailability: jest.fn().mockReturnValue(true),
+    pushSubscription: {
+      pull: jest.fn(),
+      acknowledge: jest.fn(async (_name: string, ids: string[]) => {
+        acked.push(...ids);
+      }),
+    },
+    gmailApi: {
+      listHistoryMessageIds: jest.fn().mockResolvedValue({
+        kind: 'ok',
+        historyId: 'h1',
+        messageIds: ['m1'],
+        otherMessageIds: [],
+      }),
+      listMessageIdsSince: jest.fn().mockResolvedValue([]),
+      currentHistoryId: jest.fn().mockResolvedValue('h1'),
+      getMessage: jest.fn().mockImplementation((id: string) => gmailResource(id)),
+      getAttachment: jest.fn(),
+      ensureLabelIds: jest.fn().mockResolvedValue({ 'no-action': 'label-1' }),
+      addLabel: jest.fn(async (_messageId: string, labelId: string) => {
+        labels.push(labelId);
+      }),
+      renewWatch: jest.fn().mockResolvedValue({ expiresAtIso: '2026-12-14T00:00:00Z' }),
+    },
+    chatSubscriptionApi: {
+      ensureSubscription: jest.fn().mockResolvedValue({
+        name: 'subscriptions/chat',
+        expireTimeIso: '2026-12-14T00:00:00Z',
+      }),
+    },
+    stateRepository: state,
+    stallIssueRepository: {
+      findOpenStallIssueUrl: jest.fn().mockResolvedValue(null),
+      createStallIssue: jest.fn().mockResolvedValue('https://github.com/example/tasks/issues/2'),
+    },
+    logWriter: { write: jest.fn((line: string) => logs.push(line)) },
+    clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T00:01:00Z') },
+    recordIngestResult: jest.fn().mockResolvedValue(undefined),
+    pendingIngestRecordRepository,
+    dryRun: false,
+    ...overrides,
+  };
+  return { deps, state, processMessages, labels, logs };
+};
+
+const successWrites = (state: FakeState, key: 'gmailLastSuccessAtIso' | 'chatLastSuccessAtIso') =>
+  state.changes
+    .filter((change) => key in change)
+    .map((change) => change[key]);
+
+const chatDelivery = (id: string): InboundPushDelivery =>
+  delivery({
+    message: {
+      name: id,
+      sender: { name: 'users/2' },
+      createTime: '2026-12-13T00:02:00Z',
+      text: 'message',
+    },
+  }, `ack-${id}`);
+
+describe('ServeInboundMessagesUseCase success time recording', () => {
+  it.each([
+    { source: 'gmail', key: 'gmailLastSuccessAtIso', deferredOutcome: 'rateLimited' },
+    { source: 'chat', key: 'chatLastSuccessAtIso', deferredOutcome: 'rateLimited' },
+  ] as const)('records $key at cycle end when $source defers a message', async ({ source, key, deferredOutcome }) => {
+    const { deps, state } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [{ messageKey: `${source}:m1`, outcome: deferredOutcome }],
+          triageUsages: [],
+        }),
+      },
+    });
+    if (source === 'gmail') {
+      deps.gmailApi.getMessage.mockResolvedValue(gmailResource('m1'));
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
+      expect(state.state.gmailHistoryId).toBe('h0');
+    } else {
+      state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await useCase.handleChatDeliveries([chatDelivery('m1')]);
+    }
+    expect(successWrites(state, key)).toEqual(['2026-12-13T00:01:00Z']);
+  });
+
+  it('advances the Gmail history cursor when a failure-free cycle has no deferred message', async () => {
+    const { deps, state } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({
+          outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+          triageUsages: [],
+        }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([delivery({ emailAddress: 'user@example.com', historyId: 'h1' })]);
+    expect(state.state.gmailHistoryId).toBe('h1');
+    expect(successWrites(state, 'gmailLastSuccessAtIso')).toEqual(['2026-12-13T00:01:00Z']);
+  });
+
+  it.each([
+    { source: 'gmail', key: 'gmailLastSuccessAtIso' as const },
+    { source: 'chat', key: 'chatLastSuccessAtIso' as const },
+  ] as const)('records $key after each successfully processed $source message', async ({ source, key }) => {
+    let nowIso = '2026-12-13T00:01:00Z';
+    const { deps, state } = dependencies({
+      clock: { nowIso: jest.fn(() => nowIso) },
+      processMessages: {
+        execute: jest.fn()
+          .mockImplementationOnce(async () => {
+            nowIso = '2026-12-13T00:02:00Z';
+            return { outcomes: [{ messageKey: `${source}:m1`, outcome: 'ignored' }], triageUsages: [] };
+          })
+          .mockImplementationOnce(async () => {
+            nowIso = '2026-12-13T00:03:00Z';
+            return { outcomes: [{ messageKey: `${source}:m2`, outcome: 'ignored' }], triageUsages: [] };
+          }),
+      },
+    });
+    if (source === 'gmail') {
+      deps.gmailApi.getMessage.mockResolvedValue(gmailResource('m1'));
+      deps.gmailApi.listHistoryMessageIds.mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: ['m1', 'm2'], otherMessageIds: [] });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]);
+    } else {
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await useCase.handleChatDeliveries([chatDelivery('m1'), chatDelivery('m2')]);
+    }
+    expect(successWrites(state, key)).toEqual(['2026-12-13T00:02:00Z', '2026-12-13T00:03:00Z']);
+  });
+
+  it.each([
+    { name: 'failed outcome', outcome: 'failed' as const, throws: false, gmailLabelFailure: false },
+    { name: 'unjudged outcome', outcome: 'unjudged' as const, throws: false, gmailLabelFailure: false },
+    { name: 'processing exception', outcome: 'ignored' as const, throws: true, gmailLabelFailure: false },
+    { name: 'failed Gmail label operation', outcome: 'ignored' as const, throws: false, gmailLabelFailure: true },
+  ])('does not record success after a $name until the next failure-free cycle', async ({ outcome, throws, gmailLabelFailure }) => {
+    const { deps, state } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockImplementationOnce(() => {
+          if (throws) throw new Error('processing failed');
+          return { outcomes: [{ messageKey: 'gmail:m1', outcome, reason: 'test failure' }], triageUsages: [] };
+        }).mockResolvedValueOnce({ outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }], triageUsages: [] }),
+      },
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        addLabel: gmailLabelFailure ? jest.fn().mockRejectedValue(new Error('label write failed')) : jest.fn(),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ])).rejects.toThrow();
+    expect(successWrites(state, 'gmailLastSuccessAtIso')).toEqual([]);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
+    ]);
+    expect(successWrites(state, 'gmailLastSuccessAtIso')).toEqual(['2026-12-13T00:01:00Z']);
+  });
+
+  it.each([
+    { source: 'gmail', key: 'gmailLastSuccessAtIso' as const },
+    { source: 'chat', key: 'chatLastSuccessAtIso' as const },
+  ] as const)('keeps $key unchanged when $source fails in every cycle', async ({ source, key }) => {
+    const { deps, state } = dependencies({
+      processMessages: {
+        execute: jest.fn().mockResolvedValue({ outcomes: [{ messageKey: `${source}:m1`, outcome: 'failed', reason: 'test failure' }], triageUsages: [] }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (source === 'gmail') {
+        state.state.gmailHistoryId = 'h0';
+        deps.gmailApi.getMessage.mockResolvedValue(gmailResource('m1'));
+        await expect(useCase.handleGmailDeliveries([
+          delivery({ emailAddress: 'user@example.com', historyId: `h${attempt + 1}` }),
+        ])).rejects.toThrow();
+      } else {
+        await expect(useCase.handleChatDeliveries([chatDelivery('m1')])).rejects.toThrow();
+      }
+    }
+    expect(state.state[key]).toBe('2026-12-12T23:59:00Z');
+    expect(successWrites(state, key)).toEqual([]);
+  });
+
+  it.each([
+    { source: 'gmail', wait: 'new-task cap' },
+    { source: 'chat', wait: 'new-task cap' },
+  ])('records no success time and no Gmail history change while waiting on the $wait for $source', async ({ source }) => {
+    const { deps, state, processMessages } = dependencies({
+      project: { projectCode: 'example', taskRepository: 'example/tasks', criteriaFilePath: '/tmp/criteria', skipLabelIds: [], newTaskLabelNames: [], newTaskLabelRules: [], maxNewTasksPer10Minutes: 1 },
+    });
+    state.state.recentNewTaskCreatedAtIso = ['2026-12-13T00:00:30Z'];
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    if (source === 'gmail') await useCase.handleGmailDeliveries([delivery({ emailAddress: 'user@example.com', historyId: 'h1' })]);
+    else await useCase.handleChatDeliveries([chatDelivery('m1')]);
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(successWrites(state, source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso')).toEqual([]);
+    expect(state.state.gmailHistoryId).toBe('h0');
+  });
+
+  it.each([
+    { source: 'gmail', key: 'gmailLastSuccessAtIso' as const },
+    { source: 'chat', key: 'chatLastSuccessAtIso' as const },
+  ])('records no success time while waiting on the search rate limit before processing $source', async ({ source, key }) => {
+    const { deps, state, processMessages } = dependencies({
+      processMessages: { execute: jest.fn().mockResolvedValue({ outcomes: [{ messageKey: `${source}:m1`, outcome: 'searchRateLimited', reason: 'quota' }], triageUsages: [] }) },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    if (source === 'gmail') await useCase.handleGmailDeliveries([delivery({ emailAddress: 'user@example.com', historyId: 'h1' })]);
+    else await useCase.handleChatDeliveries([chatDelivery('m1')]);
+    processMessages.execute.mockClear();
+    if (source === 'gmail') await useCase.handleGmailDeliveries([delivery({ emailAddress: 'user@example.com', historyId: 'h1' })]);
+    else await useCase.handleChatDeliveries([chatDelivery('m1')]);
+    expect(processMessages.execute).not.toHaveBeenCalled();
+    expect(successWrites(state, key)).toEqual([]);
+    expect(state.state.gmailHistoryId).toBe('h0');
+  });
+});
