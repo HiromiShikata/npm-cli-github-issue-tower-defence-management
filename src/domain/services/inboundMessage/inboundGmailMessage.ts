@@ -118,6 +118,9 @@ export const gmailMessageToInboundMessage = (
       ? chatSpaceNameOfHtml(htmlOf(m.payload))
       : undefined;
   const originalHeaderText = originalHeaderTextOf(m.payload);
+  const autoSubmittedHeader = h.find(
+    (headerValue) => headerValue.name.toLowerCase() === 'auto-submitted',
+  );
   return {
     messageId: m.id,
     channel: 'gmail',
@@ -129,6 +132,9 @@ export const gmailMessageToInboundMessage = (
     body: walk(m.payload),
     labelIds: labels,
     isSentByMailbox,
+    ...(autoSubmittedHeader === undefined
+      ? {}
+      : { autoSubmitted: autoSubmittedHeader.value.trim() }),
     ...(originalHeaderText === undefined ? {} : { originalHeaderText }),
     ...(chatSpaceName === undefined ? {} : { chatSpaceName }),
   };

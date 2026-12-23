@@ -54,7 +54,11 @@ const run = ({
       runTriage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
-            { messageId: 'sent-thread-reply-1', category: 'record' },
+            {
+              messageId: 'sent-thread-reply-1',
+              category: 'record',
+              candidateIssueUrl: null,
+            },
           ],
         }),
         inputTokens: 1,

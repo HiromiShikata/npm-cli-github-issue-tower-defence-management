@@ -225,6 +225,7 @@ export class ProcessInboundMessagesUseCase {
     const createdBySameMatter = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
     const threadMatchIsActualByMessageKey = new Map<string, boolean>();
+    const trustedSentThreadMatchByMessageKey = new Map<string, boolean>();
     const phoneTaskUrlsByMessageKey = new Map<string, string[]>();
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
@@ -391,6 +392,10 @@ export class ProcessInboundMessagesUseCase {
           messageKey,
           item.singleThreadMatchIsActual,
         );
+        trustedSentThreadMatchByMessageKey.set(
+          messageKey,
+          item.trustedSentThreadMatch,
+        );
         if (item.phoneMatchUrls.length > 0)
           phoneTaskUrlsByMessageKey.set(messageKey, item.phoneMatchUrls);
         sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
@@ -425,6 +430,7 @@ export class ProcessInboundMessagesUseCase {
         createdBySameMatter,
         threadTaskByMessageKey,
         threadMatchIsActualByMessageKey,
+        trustedSentThreadMatchByMessageKey,
         phoneTaskUrlsByMessageKey,
         sentRecordTasksByMessageKey,
         ownerReplyTaskUrlByThread,
@@ -461,6 +467,7 @@ export class ProcessInboundMessagesUseCase {
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
     singleThreadMatchIsActual: boolean;
+    trustedSentThreadMatch: boolean;
     phoneMatchUrls: string[];
     sentRecordTasks: CandidateTask[];
   }> {
@@ -471,8 +478,23 @@ export class ProcessInboundMessagesUseCase {
     const lacksThreadReplyHeader =
       lacksThreadReplyHeaderInboundMessage(message);
     const identifiers = platformIdentifierTermsOf(message);
+    const sentMessagesForTrustedThread =
+      message.channel === 'gmail' &&
+      lacksThreadReplyHeader &&
+      (message.autoSubmitted === undefined ||
+        message.autoSubmitted.toLowerCase() === 'no') &&
+      this.dependencies.taskRepository.taskRecordsConversation !== undefined &&
+      this.dependencies.sentMessagesOfThread !== undefined
+        ? await this.dependencies.sentMessagesOfThread(message.conversationId)
+        : undefined;
+    const trustedSentThreadMessage =
+      sentMessagesForTrustedThread !== undefined &&
+      sentMessagesForTrustedThread.length > 0;
     const excludesUntrustedThreadMatches =
-      lacksThreadReplyHeader && trackerKey === null;
+      lacksThreadReplyHeader &&
+      trackerKey === null &&
+      (sentMessagesForTrustedThread === undefined ||
+        sentMessagesForTrustedThread.length === 0);
     const occurrenceDateCandidatesOf = (
       tasks: CandidateTask[],
     ): CandidateTask[] =>
@@ -490,7 +512,11 @@ export class ProcessInboundMessagesUseCase {
     const sentRecordTasks = conversationOccurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
-        await this.sentRecordTasksOf(message, project),
+        await this.sentRecordTasksOf(
+          message,
+          project,
+          sentMessagesForTrustedThread,
+        ),
       ),
     ).filter(
       (task) =>
@@ -502,7 +528,11 @@ export class ProcessInboundMessagesUseCase {
     const rootSentRecordTasks = conversationOccurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
-        await this.rootSentRecordTasksOf(message, project),
+        await this.rootSentRecordTasksOf(
+          message,
+          project,
+          sentMessagesForTrustedThread,
+        ),
       ),
     );
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
@@ -714,6 +744,7 @@ export class ProcessInboundMessagesUseCase {
         },
         singleThreadMatchUrl: null,
         singleThreadMatchIsActual: false,
+        trustedSentThreadMatch: false,
         phoneMatchUrls: [],
         sentRecordTasks,
       };
@@ -744,6 +775,7 @@ export class ProcessInboundMessagesUseCase {
         },
         singleThreadMatchUrl: null,
         singleThreadMatchIsActual: false,
+        trustedSentThreadMatch: false,
         phoneMatchUrls: [],
         sentRecordTasks,
       };
@@ -781,6 +813,7 @@ export class ProcessInboundMessagesUseCase {
         },
         singleThreadMatchUrl: null,
         singleThreadMatchIsActual: false,
+        trustedSentThreadMatch: false,
         phoneMatchUrls: [],
         sentRecordTasks,
       };
@@ -804,6 +837,7 @@ export class ProcessInboundMessagesUseCase {
         item: { message, candidates: [match.task] },
         singleThreadMatchUrl: match.task.issueUrl,
         singleThreadMatchIsActual: true,
+        trustedSentThreadMatch: trustedSentThreadMessage,
         phoneMatchUrls: [],
         sentRecordTasks,
       };
@@ -890,6 +924,8 @@ export class ProcessInboundMessagesUseCase {
             ? match.task.issueUrl
             : null,
       singleThreadMatchIsActual: match.kind === 'singleThreadMatch',
+      trustedSentThreadMatch:
+        trustedSentThreadMessage && match.kind === 'singleThreadMatch',
       phoneMatchUrls: isCallNotice
         ? extraTermMatchedTasks.map((task) => task.issueUrl)
         : [],
@@ -909,6 +945,7 @@ export class ProcessInboundMessagesUseCase {
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
     threadMatchIsActualByMessageKey: Map<string, boolean>,
+    trustedSentThreadMatchByMessageKey: Map<string, boolean>,
     phoneTaskUrlsByMessageKey: Map<string, string[]>,
     sentRecordTasksByMessageKey: Map<string, CandidateTask[]>,
     ownerReplyTaskUrlByThread: Map<string, string>,
@@ -1033,6 +1070,52 @@ export class ProcessInboundMessagesUseCase {
     );
     for (const item of aiItems) {
       if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
+      const messageKey = inboundMessageKeyOf(item.message);
+      const threadTaskUrl = threadTaskByMessageKey.get(messageKey);
+      if (
+        isDeliveryFailureInboundMessage(item.message) &&
+        threadTaskUrl !== undefined
+      ) {
+        await this.dependencies.taskRepository.commentOnTask(
+          threadTaskUrl,
+          inboundTaskCommentBodyOf(item.message),
+        );
+        if (threadMatchIsActualByMessageKey.get(messageKey) === true)
+          await this.clearNextActionAfterRecord(threadTaskUrl);
+        if (threadMatchIsActualByMessageKey.get(messageKey) === true)
+          outcomes.push({
+            messageKey,
+            outcome: 'threadMatchedWoken',
+            issueUrl: threadTaskUrl,
+            createdTask: false,
+          });
+        else
+          outcomes.push({
+            messageKey,
+            outcome: 'threadMatchedNotWoken',
+            issueUrl: threadTaskUrl,
+            category: 'record',
+          });
+        continue;
+      }
+      if (
+        threadTaskUrl !== undefined &&
+        threadMatchIsActualByMessageKey.get(messageKey) === true &&
+        trustedSentThreadMatchByMessageKey.get(messageKey) === true
+      ) {
+        await this.dependencies.taskRepository.commentOnTask(
+          threadTaskUrl,
+          inboundTaskCommentBodyOf(item.message),
+        );
+        await this.clearNextActionAfterRecord(threadTaskUrl);
+        outcomes.push({
+          messageKey,
+          outcome: 'threadMatchedWoken',
+          issueUrl: threadTaskUrl,
+          createdTask: false,
+        });
+        continue;
+      }
       await this.settleWithoutJudgement(
         item,
         {
@@ -1054,6 +1137,7 @@ export class ProcessInboundMessagesUseCase {
           createdBySameMatter,
           threadTaskByMessageKey.get(messageKey) ?? null,
           threadMatchIsActualByMessageKey.get(messageKey) ?? false,
+          trustedSentThreadMatchByMessageKey.get(messageKey) ?? false,
           phoneTaskUrlsByMessageKey.get(messageKey) ?? [],
           ownerReplyTaskUrlByThread,
           reserveNewTask,
@@ -1140,14 +1224,16 @@ export class ProcessInboundMessagesUseCase {
   private async sentRecordTasksOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
+    preloadedSentMessages?: SentMessage[],
   ): Promise<CandidateTask[]> {
     if (message.channel !== 'gmail') return [];
     const conversationId = candidateSearchTermsOf(message).conversationId;
     if (conversationId === null) return [];
     const sentMessages =
-      this.dependencies.sentMessagesOfThread === undefined
+      preloadedSentMessages ??
+      (this.dependencies.sentMessagesOfThread === undefined
         ? []
-        : await this.dependencies.sentMessagesOfThread(conversationId);
+        : await this.dependencies.sentMessagesOfThread(conversationId));
     const nonRootSentMessages = sentMessages.filter(
       (sentMessage) => sentMessage.sentMessageId !== conversationId,
     );
@@ -1186,6 +1272,7 @@ export class ProcessInboundMessagesUseCase {
   private async rootSentRecordTasksOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
+    preloadedSentMessages?: SentMessage[],
   ): Promise<CandidateTask[]> {
     if (message.channel !== 'gmail') return [];
     const conversationId = candidateSearchTermsOf(message).conversationId;
@@ -1197,7 +1284,8 @@ export class ProcessInboundMessagesUseCase {
     )
       return [];
     const rootSentMessages = (
-      await this.dependencies.sentMessagesOfThread(conversationId)
+      preloadedSentMessages ??
+      (await this.dependencies.sentMessagesOfThread(conversationId))
     ).filter((sentMessage) => sentMessage.sentMessageId === conversationId);
     if (rootSentMessages.length === 0) return [];
     return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
@@ -1391,6 +1479,7 @@ export class ProcessInboundMessagesUseCase {
     createdBySameMatter: Map<string, CandidateTask>,
     threadTaskUrl: string | null,
     threadMatchIsActual: boolean,
+    trustedSentThreadMatch: boolean,
     phoneTaskUrls: string[],
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
@@ -1437,6 +1526,23 @@ export class ProcessInboundMessagesUseCase {
         );
         if (routed !== null) return routed;
       }
+    }
+    if (
+      threadTaskUrl !== null &&
+      threadMatchIsActual &&
+      trustedSentThreadMatch &&
+      judgement.category === 'record'
+    ) {
+      await tasks.commentOnTask(
+        threadTaskUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+      await this.clearNextActionAfterRecord(threadTaskUrl);
+      return {
+        outcome: 'threadMatchedWoken',
+        issueUrl: threadTaskUrl,
+        createdTask: false,
+      };
     }
     if (
       threadTaskUrl !== null &&
