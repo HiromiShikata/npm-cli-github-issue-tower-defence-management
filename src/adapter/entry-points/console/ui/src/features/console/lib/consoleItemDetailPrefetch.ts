@@ -694,7 +694,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   signatureStore: localStorageSignatureStore,
   hasLocalCopy: hasLocalItemDetailCopy,
   hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
-  retryFailedImages: () => sharedConsoleImagePrefetcher.retryFailed(),
+  retryFailedImages: () => sharedConsoleImagePrefetcher.retryNetworkFailed(),
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,
   onNetworkFailure: () => {
