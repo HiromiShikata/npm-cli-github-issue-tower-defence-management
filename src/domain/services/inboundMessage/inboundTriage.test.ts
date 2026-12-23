@@ -368,6 +368,7 @@ describe('buildInboundTriagePrompt', () => {
     expect(prompt).toContain('different date');
     expect(prompt).toContain('notes of the meeting');
     expect(prompt).toContain('prepares or follows');
+    expect(prompt).toContain('records its outcomes or work taken on in it');
   });
 
   it('marks a subject-only waiting candidate with the counterparty marker', () => {
@@ -464,6 +465,7 @@ describe('buildInboundTriagePrompt', () => {
     });
 
     expect(prompt.match(/notes of the meeting/gi)).toBeNull();
+    expect(prompt).not.toContain('records its outcomes or work taken on in it');
   });
 
   it('prints candidate summaries only when they are non-empty', () => {
