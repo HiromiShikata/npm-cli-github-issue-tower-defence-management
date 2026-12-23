@@ -161,7 +161,8 @@ describe('service worker image requests across a console server restart', () => 
   );
 
   it('does not refetch an immutable image after it succeeded', async () => {
-    const source = 'https://github.com/user-attachments/assets/restart-cached-1';
+    const source =
+      'https://github.com/user-attachments/assets/restart-cached-1';
     const fetchMock = jest
       .fn()
       .mockResolvedValueOnce(imageResponse([9, 8, 7]))
