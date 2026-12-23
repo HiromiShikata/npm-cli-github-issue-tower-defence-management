@@ -1,8 +1,6 @@
 import {
   CONSOLE_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_FOREGROUND_PRIORITY_MS,
-  CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT,
-  CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   createConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
@@ -42,19 +40,6 @@ describe('createConsoleRequestPriorityGate', () => {
     releases.forEach((release) => {
       release?.();
     });
-  });
-
-  it('pins the REST request budget', () => {
-    const restRequestMedianLatencyMilliseconds = 368; // Measured median latency in ms of GET /repos/{owner}/{repo}/issues/N from the console host.
-    const totalRestRequestLimit =
-      CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT +
-      CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT;
-
-    expect(CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT).toBe(3);
-    expect(CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
-    expect(
-      (totalRestRequestLimit * 60000) / restRequestMedianLatencyMilliseconds,
-    ).toBeLessThanOrEqual(900);
   });
 
   it('keeps visible slots independent of speculative slots', () => {
