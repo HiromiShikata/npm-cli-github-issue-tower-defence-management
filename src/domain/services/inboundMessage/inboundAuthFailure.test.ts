@@ -8,6 +8,16 @@ describe('isAuthFailure', () => {
       expected: true,
     },
     {
+      name: 'invalid_client message',
+      error: new Error('invalid_client: Bad'),
+      expected: true,
+    },
+    {
+      name: 'unauthorized_client message',
+      error: new Error('unauthorized_client: Bad'),
+      expected: true,
+    },
+    {
       name: 'response 401',
       error: { message: 'x', response: { status: 401 } },
       expected: true,
@@ -21,6 +31,57 @@ describe('isAuthFailure', () => {
       name: 'numeric code 403',
       error: { message: 'x', code: 403 },
       expected: true,
+    },
+    {
+      name: '403 without a quota reason',
+      error: {
+        message: 'forbidden',
+        response: {
+          status: 403,
+          data: { error: { errors: [{ reason: 'insufficientPermissions' }] } },
+        },
+      },
+      expected: true,
+    },
+    {
+      name: 'quota message with 403 response',
+      error: {
+        message: 'Quota exceeded for quota metric',
+        response: { status: 403 },
+      },
+      expected: false,
+    },
+    {
+      name: 'rate limit message with 429 response',
+      error: {
+        message: 'Too many requests: rate limit exceeded',
+        response: { status: 429 },
+      },
+      expected: false,
+    },
+    {
+      name: 'rate limit reason with 403 response',
+      error: {
+        response: {
+          status: 403,
+          data: { error: { errors: [{ reason: 'userRateLimitExceeded' }] } },
+        },
+      },
+      expected: false,
+    },
+    {
+      name: 'rate limit reason with 429 response',
+      error: {
+        response: {
+          status: 429,
+          data: {
+            error: {
+              details: [{ reason: 'RATE_LIMIT_EXCEEDED' }],
+            },
+          },
+        },
+      },
+      expected: false,
     },
     {
       name: 'response 500',
