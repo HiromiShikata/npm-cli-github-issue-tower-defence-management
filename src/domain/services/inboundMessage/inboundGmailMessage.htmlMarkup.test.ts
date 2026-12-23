@@ -24,6 +24,11 @@ describe('gmailMessageToInboundMessage HTML body conversion', () => {
       expected: 'Before After',
     },
     {
+      name: 'keeps text after complete empty comments',
+      html: '<p>First</p><!--><p>Second</p><!---><p>Third</p>',
+      expected: 'First Second Third',
+    },
+    {
       name: 'decodes decimal and hexadecimal numeric character references',
       html: '<p>&#128512; &#x1F642; &#x110000;</p>',
       expected: '😀 🙂 �',
