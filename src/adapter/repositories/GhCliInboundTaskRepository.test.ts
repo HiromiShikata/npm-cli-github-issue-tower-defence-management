@@ -638,6 +638,75 @@ describe('GhCliInboundTaskRepository', () => {
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
 
+  it('keeps the default candidate limit and request count', async () => {
+    const searchItems = Array.from({ length: 10 }, (_, index) => ({
+      html_url: `https://github.com/o/r/issues/${index + 1}`,
+      title: `Task ${index + 1}`,
+      body: `thread-1 in task ${index + 1}`,
+    }));
+    const runCommand = pagedRepositorySearchRunner([searchItems]);
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+    ).resolves.toHaveLength(10);
+
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(1);
+    expect(searchCalls[0][1]).toContain('per_page=10');
+    expect(searchCalls[0][1]).not.toContain('page=');
+  });
+
+  it('returns all matching pages when the meeting-notes name search limit is 1000', async () => {
+    const searchItemsByPage = [
+      ...Array.from({ length: 2 }, (_, pageIndex) =>
+        Array.from({ length: 100 }, (_, itemIndex) => {
+          const issueNumber = pageIndex * 100 + itemIndex + 1;
+          return {
+            html_url: `https://github.com/o/r/issues/${issueNumber}`,
+            title: `Matching task ${issueNumber}`,
+            body: 'QZX appears in this task',
+          };
+        }),
+      ),
+      Array.from({ length: 30 }, (_, itemIndex) => {
+        const issueNumber = 201 + itemIndex;
+        return {
+          html_url: `https://github.com/o/r/issues/${issueNumber}`,
+          title: `Matching task ${issueNumber}`,
+          body: 'QZX appears in this task',
+        };
+      }),
+    ];
+    const runCommand = pagedRepositorySearchRunner(searchItemsByPage);
+
+    const tasks = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    ).searchOpenTasksMentioning('o/r', 'QZX', { limit: 1000 });
+
+    expect(tasks).toHaveLength(230);
+    expect(tasks.map(({ issueUrl }) => issueUrl)).toEqual(
+      Array.from(
+        { length: 230 },
+        (_, index) => `https://github.com/o/r/issues/${index + 1}`,
+      ),
+    );
+
+    const searchCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('search/issues'),
+    );
+    expect(searchCalls).toHaveLength(3);
+    for (const [index, [, args]] of searchCalls.entries()) {
+      expect(args).toContain('per_page=100');
+      expect(args).toContain(`page=${index + 1}`);
+    }
+  });
+
   it('searches bodies and comments when comment inclusion is requested', async () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({ total_count: 0, items: [] }),
