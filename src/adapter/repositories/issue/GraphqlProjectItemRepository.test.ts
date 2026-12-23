@@ -509,7 +509,7 @@ describe('GraphqlProjectItemRepository', () => {
       ]);
     });
 
-    it('maps updatedAt from a Status ProjectV2ItemFieldSingleSelectValue node onto the Status customFields entry', async () => {
+    it('maps updatedAt from a Status ProjectV2ItemFieldSingleSelectValue node onto ProjectItem.statusUpdatedAt', async () => {
       const repository = new GraphqlProjectItemRepository(
         new LocalStorageRepository(),
         'dummy-token',
@@ -561,13 +561,9 @@ describe('GraphqlProjectItemRepository', () => {
       const result = (await repository.fetchProjectItems('test-project-id'))
         .issues;
 
+      expect(result[0].statusUpdatedAt).toBe('2026-12-05T18:00:00Z');
       expect(result[0].customFields).toEqual([
-        {
-          name: 'Status',
-          value: 'Todo by human',
-          optionId: 'TODO_OPTION_ID',
-          updatedAt: '2026-12-05T18:00:00Z',
-        },
+        { name: 'Status', value: 'Todo by human', optionId: 'TODO_OPTION_ID' },
       ]);
     });
 

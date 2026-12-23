@@ -1417,8 +1417,8 @@ export class ApiV3CheerioRestIssueRepository
         ? new Date(completionDate50PercentConfidence)
         : null,
       status: status || null,
-      statusEnteredAt: statusField?.updatedAt
-        ? new Date(statusField.updatedAt)
+      statusEnteredAt: item.statusUpdatedAt
+        ? new Date(item.statusUpdatedAt)
         : undefined,
       story: storyField?.value || null,
       storyOptionId: storyField?.optionId,

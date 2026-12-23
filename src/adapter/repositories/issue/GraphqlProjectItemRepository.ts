@@ -15,10 +15,19 @@ import {
   widenSummaryCommentWindow,
 } from './summaryCommentWindow';
 import { sanitizeLogArgument } from '../errorSanitizer';
+import { normalizeProjectFieldName } from '../../../domain/entities/ProjectFieldName';
 import {
   GraphqlRateLimitError,
   throwIfGraphqlRateLimitError,
 } from './throwIfGraphqlRateLimitError';
+const statusFieldUpdatedAtOf = (
+  fieldValues: ProjectV2ItemFieldValueNode[],
+): string | undefined =>
+  fieldValues
+    .filter((node) => !!node.field)
+    .find((node) => normalizeProjectFieldName(node.field.name) === 'status')
+    ?.updatedAt ?? undefined;
+
 export type ProjectItem = {
   id: string;
   nameWithOwner: string;
@@ -45,8 +54,8 @@ export type ProjectItem = {
     name: string;
     value: string | null;
     optionId?: string | null;
-    updatedAt?: string | null;
   }[];
+  statusUpdatedAt?: string;
 };
 export type ProjectItemLight = {
   id: string;
@@ -1262,6 +1271,7 @@ query GetOlderIssueComments($owner: String!, $name: String!, $number: Int!, $bef
       lastCommentId: item.content.comments?.nodes[0]?.databaseId ?? null,
       lastCommentUpdatedAt: item.content.comments?.nodes[0]?.updatedAt ?? null,
       lastCommentBodies: lastCommentBodiesOf(item.content.comments),
+      statusUpdatedAt: statusFieldUpdatedAtOf(item.fieldValues.nodes),
       customFields: item.fieldValues.nodes
         .filter((field) => !!field.field)
         .map((field) => {
@@ -1275,7 +1285,6 @@ query GetOlderIssueComments($owner: String!, $name: String!, $number: Int!, $bef
               field.date ??
               null,
             optionId: field.optionId,
-            updatedAt: field.updatedAt,
           };
         }),
     };

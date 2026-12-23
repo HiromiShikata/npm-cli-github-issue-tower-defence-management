@@ -155,8 +155,8 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         name: string;
         value: string | null;
         optionId?: string | null;
-        updatedAt?: string | null;
       }[],
+      statusUpdatedAt?: string,
     ) => ({
       id: 'status-entered-1',
       nameWithOwner: 'HiromiShikata/test-repository',
@@ -175,19 +175,16 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       isRepoArchived: false,
       stateReason: null,
       customFields,
+      statusUpdatedAt,
     });
 
     it('carries the updatedAt of the Status field value as statusEnteredAt', () => {
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = repository.convertProjectItemToIssue(
-        projectItemWithCustomFields([
-          {
-            name: 'Status',
-            value: 'Todo by human',
-            optionId: 'todo-option',
-            updatedAt: '2026-12-05T18:00:00Z',
-          },
-        ]),
+        projectItemWithCustomFields(
+          [{ name: 'Status', value: 'Todo by human', optionId: 'todo-option' }],
+          '2026-12-05T18:00:00Z',
+        ),
       );
       expect(result.statusEnteredAt).toEqual(new Date('2026-12-05T18:00:00Z'));
     });
