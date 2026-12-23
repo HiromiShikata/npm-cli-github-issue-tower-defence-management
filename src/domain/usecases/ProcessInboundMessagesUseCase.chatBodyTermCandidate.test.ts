@@ -44,6 +44,7 @@ const conversationTask: CandidateTask = {
 type Fakes = {
   triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
   search: jest.Mock;
+  anySearch: jest.Mock;
   recordingSearch: jest.Mock;
   taskRecordsConversation: jest.Mock;
   commentOnTask: jest.Mock;
@@ -66,6 +67,7 @@ const fakesWith = (names: string[] = ['AcmeLedger']): Fakes => {
   return {
     triage,
     search: jest.fn(async () => []),
+    anySearch: jest.fn(async () => []),
     recordingSearch: jest.fn(async () => []),
     taskRecordsConversation: jest.fn(async () => false),
     commentOnTask: jest.fn(async () => undefined),
@@ -79,6 +81,7 @@ const fakesWith = (names: string[] = ['AcmeLedger']): Fakes => {
 const execute = (fakes: Fakes, message: InboundMessage = chatMessage) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
+    searchOpenTasksMentioningAny: fakes.anySearch,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
     taskRecordsConversation: fakes.taskRecordsConversation,
     commentOnTask: fakes.commentOnTask,
@@ -124,18 +127,29 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
       title: `Existing task ${index}`,
     }));
     const fakes = fakesWith();
-    fakes.recordingSearch.mockResolvedValue([conversationTask]);
+    fakes.recordingSearch.mockResolvedValue([]);
     fakes.taskRecordsConversation.mockResolvedValue(true);
-    fakes.search.mockResolvedValue(existing);
-    fakes.search.mockResolvedValue([nameTask]);
+    fakes.search.mockImplementation(async (_repository: string, searchText: string) =>
+      searchText === 'AcmeLedger'
+        ? [nameTask]
+        : searchText === 'Sample Sender'
+          ? existing
+          : [],
+    );
+    fakes.anySearch.mockImplementation(async (_repository: string, searchTexts: string[]) =>
+      searchTexts.includes('AcmeLedger') ? [nameTask] : [],
+    );
 
-    await execute(fakes, { ...chatMessage, conversationId: 'spaces/AAA' });
+    await execute(fakes, {
+      ...chatMessage,
+      conversationId: 'spaces/AAA',
+      senderDisplayName: 'Sample Sender',
+    });
 
     const triagePrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
-    expect(triagePrompt).toContain(conversationTask.issueUrl);
     for (const task of existing) expect(triagePrompt).toContain(task.issueUrl);
     expect(triagePrompt).toContain(nameTask.issueUrl);
-    expect(triagePrompt.indexOf(conversationTask.issueUrl)).toBeLessThan(triagePrompt.indexOf(nameTask.issueUrl));
+    expect(triagePrompt.indexOf(`${existing[0].issueUrl} `)).toBeLessThan(triagePrompt.indexOf(`${nameTask.issueUrl} `));
   });
 
   it('adds name matches even when a single conversation match would otherwise return early', async () => {
