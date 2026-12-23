@@ -27,6 +27,7 @@ type DeferredWrite = {
   attempt: number;
   nextAttemptAt: number;
 };
+type CompletedWrite = { id: string };
 type Dependencies = {
   uploadAttachment: IssueAttachmentRepository['uploadAttachment'];
   executeWrite: (
@@ -62,6 +63,8 @@ const isDeferredWrite = (value: unknown): value is DeferredWrite =>
   value.attachmentIds.every((id) => typeof id === 'string') &&
   typeof value.attempt === 'number' &&
   typeof value.nextAttemptAt === 'number';
+const isCompletedWrite = (value: unknown): value is CompletedWrite =>
+  isRecord(value) && typeof value.id === 'string';
 const isSuccess = (response: ConsoleOperationResponse): boolean =>
   response.statusCode >= 200 &&
   response.statusCode < 300 &&
@@ -98,6 +101,12 @@ export class ConsoleAttachmentOutbox {
   }
   private writePath(id: string): string {
     return path.join(this.writeDirectory(), `${id}.json`);
+  }
+  private completedWriteDirectory(): string {
+    return path.join(this.directory, 'completed-writes');
+  }
+  private completedWritePath(id: string): string {
+    return path.join(this.completedWriteDirectory(), `${id}.json`);
   }
   private async atomicWrite(filePath: string, value: unknown): Promise<void> {
     await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
@@ -228,12 +237,17 @@ export class ConsoleAttachmentOutbox {
           attachment.attempt += 1;
           attachment.permanent =
             failed?.status === 'failed' && failed.permanent === true;
-          attachment.nextAttemptAt = Math.max(
-            failed?.status === 'failed'
-              ? (failed.retryNotBeforeEpochMs ?? 0)
-              : 0,
-            this.now() + backoffMs(attachment.attempt),
-          );
+          if (attachment.permanent) {
+            attachment.markdown = `(attachment upload failed: ${attachment.fileName})`;
+            attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
+          } else {
+            attachment.nextAttemptAt = Math.max(
+              failed?.status === 'failed'
+                ? (failed.retryNotBeforeEpochMs ?? 0)
+                : 0,
+              this.now() + backoffMs(attachment.attempt),
+            );
+          }
           console.error(
             '[console-attachment-outbox] attachment upload failed:',
             { id, fileName: attachment.fileName },
@@ -267,11 +281,21 @@ export class ConsoleAttachmentOutbox {
     byId: Map<string, AttachmentRecord>,
   ): unknown {
     if (typeof value === 'string')
-      return value.replace(placeholderPattern, (match, id: string) => {
-        const markdown = byId.get(id)?.markdown;
-        const url = markdown?.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
-        return url === undefined || url === null ? match : url;
-      });
+      return value
+        .replace(
+          /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+)\)/g,
+          (match, id: string) => {
+            const markdown = byId.get(id)?.markdown;
+            if (markdown?.startsWith('(attachment upload failed:'))
+              return markdown;
+            return match;
+          },
+        )
+        .replace(placeholderPattern, (match, id: string) => {
+          const markdown = byId.get(id)?.markdown;
+          const url = markdown?.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
+          return url === undefined || url === null ? match : url;
+        });
     if (Array.isArray(value))
       return value.map((entry) => this.replacePlaceholders(entry, byId));
     if (isRecord(value))
@@ -291,6 +315,22 @@ export class ConsoleAttachmentOutbox {
     if (this.writeInFlight.has(write.id)) return;
     this.writeInFlight.add(write.id);
     try {
+      const completed = await this.readEntry(
+        this.completedWritePath(write.id),
+        isCompletedWrite,
+      );
+      if (completed !== null) {
+        await fs.rm(this.writePath(write.id), { force: true });
+        const remaining = (await this.writes()).flatMap(
+          (candidate) => candidate.attachmentIds,
+        );
+        for (const id of write.attachmentIds) {
+          const attachment = byId.get(id);
+          if (attachment && !remaining.includes(id))
+            await this.removeAttachment(attachment);
+        }
+        return;
+      }
       const replacedBody = this.replacePlaceholders(write.body, byId);
       if (!isRecord(replacedBody)) return;
       const response = await dependencies.executeWrite(
@@ -298,6 +338,9 @@ export class ConsoleAttachmentOutbox {
         replacedBody,
       );
       if (isSuccess(response)) {
+        await this.atomicWrite(this.completedWritePath(write.id), {
+          id: write.id,
+        });
         await fs.rm(this.writePath(write.id), { force: true });
         const remaining = (await this.writes()).flatMap(
           (candidate) => candidate.attachmentIds,
@@ -424,21 +467,21 @@ export class ConsoleAttachmentOutbox {
         this.attachmentPath(attachment.id),
         isAttachmentRecord,
       ));
-    if (outcome?.markdown !== null && outcome !== null) {
-      await this.removeAttachment(outcome);
-      return {
-        markdown: outcome.markdown,
-        uploaded: true,
-        permanent: false,
-        results: outcome.results ?? [],
-      };
-    }
     if (outcome?.permanent === true) {
       await this.removeAttachment(outcome);
       return {
         markdown: '',
         uploaded: false,
         permanent: true,
+        results: outcome.results ?? [],
+      };
+    }
+    if (outcome?.markdown !== null && outcome !== null) {
+      await this.removeAttachment(outcome);
+      return {
+        markdown: outcome.markdown,
+        uploaded: true,
+        permanent: false,
         results: outcome.results ?? [],
       };
     }
