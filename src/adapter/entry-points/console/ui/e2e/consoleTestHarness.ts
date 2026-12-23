@@ -146,6 +146,8 @@ export const CONSOLE_E2E_RELATED_BODY_ISSUE_URL = `https://github.com/${REPO_NAM
 export const CONSOLE_E2E_RELATED_BODY_PR_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/pull/916`;
 export const CONSOLE_E2E_RELATED_BODY_IMAGE_URL =
   'https://github.com/user-attachments/assets/related-pr-body-image-1';
+export const CONSOLE_E2E_RELATED_BODY_ALT_CODE_IMAGE_URL =
+  'https://github.com/user-attachments/assets/related-pr-body-alt-code-image-1';
 export const CONSOLE_E2E_REFERENCE_LINK_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/845`;
 
 const CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES: string[] = [
@@ -1491,7 +1493,7 @@ const createStubIssueRepository = (
       : url === CONSOLE_E2E_RELATED_BODY_PR_URL
         ? {
             title: 'Attach the screenshot to the related pull request body',
-            body: `Adds the screenshot used by the related pull request body.\n\n![related screenshot](${CONSOLE_E2E_RELATED_BODY_IMAGE_URL})`,
+            body: `Adds the screenshot used by the related pull request body.\n\n![related screenshot](${CONSOLE_E2E_RELATED_BODY_IMAGE_URL})\n\n<img alt="screenshot with a \`code\` span" src="${CONSOLE_E2E_RELATED_BODY_ALT_CODE_IMAGE_URL}">`,
             additions: 1,
             deletions: 0,
             changedFiles: 1,
