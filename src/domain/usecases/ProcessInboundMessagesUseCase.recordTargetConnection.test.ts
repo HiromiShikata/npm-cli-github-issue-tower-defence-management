@@ -49,9 +49,8 @@ const runWith = async ({
   conversationTasks = [],
   mentioningTasks = [],
 }: RunOptions) => {
-  const search = jest.fn(
-    async (_repository: string, term: string) =>
-      term === '12345678' ? mentioningTasks : [],
+  const search = jest.fn(async (_repository: string, term: string) =>
+    term === '12345678' ? mentioningTasks : [],
   );
   const comment = jest.fn(async () => undefined);
   const triage = jest.fn(async () => ({
@@ -60,9 +59,7 @@ const runWith = async ({
         {
           messageId: inboundMessage.messageId,
           category,
-          ...(candidateIssueUrl === undefined
-            ? {}
-            : { candidateIssueUrl }),
+          ...(candidateIssueUrl === undefined ? {} : { candidateIssueUrl }),
         },
       ],
     }),

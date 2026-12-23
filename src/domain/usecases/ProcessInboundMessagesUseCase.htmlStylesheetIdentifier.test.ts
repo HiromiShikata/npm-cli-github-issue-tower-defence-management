@@ -122,6 +122,7 @@ const runWithTriageCategory = async (
     triageRepository,
     processedStateRepository,
     sentMessagesOfThread: jest.fn(async () => []),
+    threadIdOfRfcMessageId: jest.fn(async () => null),
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
