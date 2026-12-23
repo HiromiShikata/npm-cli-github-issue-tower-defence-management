@@ -101,6 +101,65 @@ const execute = (
   });
 
 describe('ProcessInboundMessagesUseCase success callback', () => {
+  it('invokes the callback for each successful triaged message before execution ends', async () => {
+    let secondTriageStarted: (() => void) | undefined;
+    let releaseSecondTriage: (() => void) | undefined;
+    const secondTriageStartedPromise = new Promise<void>((resolve) => {
+      secondTriageStarted = resolve;
+    });
+    const secondTriageReleasePromise = new Promise<void>((resolve) => {
+      releaseSecondTriage = resolve;
+    });
+    const fakes = fakesWith({
+      triage: jest
+        .fn()
+        .mockResolvedValueOnce({
+          rawText: JSON.stringify({
+            judgements: [
+              { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+              { messageId: 'm2', category: 'action', candidateIssueUrl: 'new' },
+              { messageId: 'm3', category: 'action', candidateIssueUrl: 'new' },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })
+        .mockImplementationOnce(async () => {
+          secondTriageStarted?.();
+          await secondTriageReleasePromise;
+          return {
+            rawText: JSON.stringify({
+              judgements: [
+                {
+                  messageId: 'm4',
+                  category: 'action',
+                  candidateIssueUrl: 'new',
+                },
+              ],
+            }),
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        }),
+    });
+    const succeeded: string[] = [];
+    const execution = execute(
+      useCaseWith(fakes),
+      [message('m1'), message('m2'), message('m3'), message('m4')],
+      (messageKey) => succeeded.push(messageKey),
+      () => true,
+    );
+
+    await secondTriageStartedPromise;
+    expect(succeeded).toEqual(['gmail:m1', 'gmail:m2', 'gmail:m3']);
+
+    releaseSecondTriage?.();
+    const result = await execution;
+
+    expect(result.outcomes).toHaveLength(4);
+    expect(succeeded).toEqual(['gmail:m1', 'gmail:m2', 'gmail:m3', 'gmail:m4']);
+  });
+
   it('invokes the callback for a message completed without failure', async () => {
     const fakes = fakesWith();
     const succeeded: string[] = [];
