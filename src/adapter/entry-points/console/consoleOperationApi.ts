@@ -2820,7 +2820,7 @@ export const handleAttachmentUpload = async (
       if (stored.permanent)
         return {
           statusCode: 200,
-          body: { ok: true, markdown: '' },
+          body: { ok: false, results: stored.results },
         };
       return { statusCode: 200, body: { ok: true, markdown: stored.markdown } };
     }
