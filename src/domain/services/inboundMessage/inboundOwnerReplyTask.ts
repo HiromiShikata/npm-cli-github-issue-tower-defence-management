@@ -25,7 +25,8 @@ export const inboundOwnerReplyTaskOf = (
   return (
     candidates.find(
       (candidate) =>
-        candidate.summary !== undefined && candidate.summary.includes(marker),
+        candidate.summary?.includes(marker) === true ||
+        candidate.body?.includes(marker) === true,
     ) ?? null
   );
 };
