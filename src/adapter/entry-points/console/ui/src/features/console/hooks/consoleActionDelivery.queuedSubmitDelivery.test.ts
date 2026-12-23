@@ -29,7 +29,11 @@ const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
 });
 
 const response = (status: number, body: string): Response =>
-  new Response(body, { status });
+  ({
+    ok: status < 300,
+    status,
+    text: async () => body,
+  }) as Response;
 
 describe('queued console submit delivery', () => {
   afterEach(() => {

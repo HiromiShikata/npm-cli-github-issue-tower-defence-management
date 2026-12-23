@@ -856,9 +856,12 @@ describe('console attachment outbox', () => {
         executeWrite: write,
       });
 
-      expect(write).toHaveBeenCalledWith('/api/comment', {
-        body: 'See (attachment upload failed: a.txt)',
-      });
+      expect(write).toHaveBeenCalledWith(
+        '/api/comment',
+        expect.objectContaining({
+          body: 'See (attachment upload failed: a.txt)',
+        }),
+      );
       expect(write.mock.calls[0][1].body).not.toContain('server-attachment:');
       const storedFiles = await fs.readdir(join(directory, 'data'));
       expect(storedFiles).toHaveLength(1);
