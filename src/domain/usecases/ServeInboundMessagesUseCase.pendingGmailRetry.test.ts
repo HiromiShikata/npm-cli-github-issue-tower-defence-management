@@ -193,7 +193,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
         'triage failed for message gmail:m1',
       );
       expect(test.state.gmailHistoryId).toBe('h1');
-      expect(test.state.gmailLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
+      expect(test.state.gmailLastSuccessAtIso).toBe('2026-12-13T00:00:00Z');
       expect(test.state.gmailPendingRetries).toEqual([
         { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
       ]);

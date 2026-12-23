@@ -319,7 +319,29 @@ export class ServeInboundMessagesUseCase {
     this.locks[source] = next.catch(() => undefined);
     return next;
   }
-  private async processExclusive(
+  private processExclusive(
+    deliveries: InboundPushDelivery[],
+    source: 'gmail' | 'chat',
+    sweep: boolean,
+  ): Promise<void> {
+    const initialState = this.namedState.load();
+    const initialSuccessTime =
+      source === 'gmail'
+        ? initialState.gmailLastSuccessAtIso
+        : initialState.chatLastSuccessAtIso;
+    return this.processExclusiveCycle(deliveries, source, sweep).catch(
+      (error: unknown) => {
+        if (!this.d.dryRun)
+          this.namedState.update(() =>
+            source === 'gmail'
+              ? { gmailLastSuccessAtIso: initialSuccessTime }
+              : { chatLastSuccessAtIso: initialSuccessTime },
+          );
+        throw error;
+      },
+    );
+  }
+  private async processExclusiveCycle(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
@@ -348,6 +370,8 @@ export class ServeInboundMessagesUseCase {
       return;
     }
     const s = this.namedState.load();
+    const initialSuccessTime =
+      source === 'gmail' ? s.gmailLastSuccessAtIso : s.chatLastSuccessAtIso;
     let chatBaseline = s.chatBaselineAtIso;
     if (
       source === 'chat' &&
@@ -478,6 +502,18 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
+    let cycleProcessedSuccessfully = false;
+    let cycleFailed = pendingFetchFailures.length > 0;
+    const markCycleFailed = (): void => {
+      if (cycleFailed) return;
+      cycleFailed = true;
+      if (!this.d.dryRun)
+        this.namedState.update(() =>
+          source === 'gmail'
+            ? { gmailLastSuccessAtIso: initialSuccessTime }
+            : { chatLastSuccessAtIso: initialSuccessTime },
+        );
+    };
     let firstTriageFailure: { messageKey: string; reason: string } | null =
       null;
     const reservations: string[] = [];
@@ -620,10 +656,28 @@ export class ServeInboundMessagesUseCase {
             messages: processable,
             reserveNewTask,
             releaseNewTaskReservation,
+            onMessageSucceeded: () => {
+              if (!this.d.dryRun && !cycleFailed)
+                this.namedState.update(() =>
+                  source === 'gmail'
+                    ? { gmailLastSuccessAtIso: this.d.clock.nowIso() }
+                    : { chatLastSuccessAtIso: this.d.clock.nowIso() },
+                );
+            },
           });
-      if (!this.d.dryRun && result.outcomes.length > 0) {
+      const unitOutcomes =
+        source === 'chat'
+          ? result.outcomes.filter((outcome) =>
+              unit.messages.some(
+                (message) =>
+                  `${message.channel}:${message.messageId}` ===
+                  outcome.messageKey,
+              ),
+            )
+          : result.outcomes;
+      if (!this.d.dryRun && unitOutcomes.length > 0) {
         const ingestRecord = {
-          outcomes: result.outcomes,
+          outcomes: unitOutcomes,
           messages: processable,
           nowIso: this.d.clock.nowIso(),
         };
@@ -636,8 +690,15 @@ export class ServeInboundMessagesUseCase {
         }
       }
       let unitOk = true;
-      for (const o of result.outcomes) {
+      for (const o of unitOutcomes) {
         const attemptKey = o.messageKey;
+        if (
+          o.outcome !== 'rateLimited' &&
+          o.outcome !== 'searchRateLimited' &&
+          o.outcome !== 'failed' &&
+          o.outcome !== 'unjudged'
+        )
+          cycleProcessedSuccessfully = true;
         if (o.outcome === 'rateLimited') {
           all = false;
           unitOk = false;
@@ -649,6 +710,7 @@ export class ServeInboundMessagesUseCase {
           this.noteSearchRateLimit(o.resetAtEpochSeconds);
         } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
           unitOk = false;
+          markCycleFailed();
           firstTriageFailure ??= {
             messageKey: attemptKey,
             reason:
@@ -727,6 +789,7 @@ export class ServeInboundMessagesUseCase {
             }
           } catch (error: unknown) {
             unitOk = false;
+            markCycleFailed();
             const failure = this.logGmailLabelFailure(error, {
               messageId: msg.messageId,
               labelName: name,
@@ -783,6 +846,7 @@ export class ServeInboundMessagesUseCase {
           labelFailures,
         )),
       );
+    if (labelFailures.length > 0) markCycleFailed();
     const ackIds = ack.filter((id) => id.length > 0);
     if (!this.d.dryRun && ackIds.length > 0)
       await withInboundOperation('Pub/Sub acknowledge', null, () =>
@@ -793,8 +857,11 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
-    if (all && !this.d.dryRun) {
-      const n = this.d.clock.nowIso();
+    if (
+      !this.d.dryRun &&
+      (all || (!cycleFailed && cycleProcessedSuccessfully))
+    ) {
+      const n = !cycleFailed ? this.d.clock.nowIso() : null;
       this.namedState.update((current) =>
         source === 'gmail'
           ? (() => {
@@ -803,18 +870,27 @@ export class ServeInboundMessagesUseCase {
                 cursor,
               );
               return {
-                gmailHistoryId: advancedHistoryId,
-                gmailLastSuccessAtIso: n,
-                ...(advancedHistoryId !== current.gmailHistoryId &&
+                ...(all ? { gmailHistoryId: advancedHistoryId } : {}),
+                ...(n === null ? {} : { gmailLastSuccessAtIso: n }),
+                ...(all &&
+                advancedHistoryId !== current.gmailHistoryId &&
                 gmailHistoryCursorObtainedAtIso !== null
                   ? { gmailHistoryCursorObtainedAtIso }
                   : {}),
-                ...(listed ? { gmailMessagesListedAtIso: n } : {}),
-                ...(sweep ? { lastSweepAtIso: n } : {}),
+                ...(all
+                  ? {
+                      ...(listed
+                        ? { gmailMessagesListedAtIso: this.d.clock.nowIso() }
+                        : {}),
+                      ...(sweep
+                        ? { lastSweepAtIso: this.d.clock.nowIso() }
+                        : {}),
+                    }
+                  : {}),
               };
             })()
           : {
-              chatLastSuccessAtIso: n,
+              ...(n === null ? {} : { chatLastSuccessAtIso: n }),
             },
       );
       this.lastErrors[source] = null;
