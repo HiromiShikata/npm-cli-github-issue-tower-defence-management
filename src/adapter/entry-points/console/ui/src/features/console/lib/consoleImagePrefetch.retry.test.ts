@@ -197,6 +197,34 @@ describe('shared console image prefetcher network failure of one image', () => {
 
     expect(requestCount(fetchMock, failingName)).toBe(countAfterWindow);
   });
+
+  it('retries an image that times out after the server becomes reachable', async () => {
+    jest.resetModules();
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const { announceServerReachable } =
+      require('./consoleApi') as typeof import('./consoleApi');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const timeoutName = 'timeout';
+    const fetchMock = jest
+      .fn()
+      .mockImplementation(() => new Promise<never>(() => {}));
+    global.fetch = fetchMock;
+
+    sharedConsoleImagePrefetcher.enqueue(itemUrl, [
+      `![image](${imageUrl(timeoutName)})`,
+    ]);
+    await jest.advanceTimersByTimeAsync(90_000);
+    const countAfterTimeouts = requestCount(fetchMock, timeoutName);
+
+    announceServerReachable(performance.now());
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(countAfterTimeouts).toBe(3);
+    expect(requestCount(fetchMock, timeoutName)).toBeGreaterThan(
+      countAfterTimeouts,
+    );
+  });
 });
 
 describe('shared console image prefetcher permanent failure of one image', () => {
