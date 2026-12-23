@@ -22,6 +22,8 @@ const PROTECTED_IMAGES_REPORT_DEBOUNCE_MS = 1500;
 const PROTECTED_IMAGES_REPORT_MAX_WAIT_MS = 3000;
 const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
 const IMAGE_NETWORK_RETRY_MAX_MS = 8000;
+// With the backoff above, 10 consecutive failures span about 55 seconds.
+const IMAGE_NETWORK_FAILURE_LIMIT = 10;
 
 class ConsoleImageNetworkError extends Error {
   constructor(cause: unknown) {
@@ -673,6 +675,7 @@ export const createImagePrefetcher = (options: {
     itemUrl: string;
     itemUrls: Set<string>;
     attempts: number;
+    networkFailures: number;
   }> = [];
   const seen = new Set<string>();
   const storedCopyKeys = new Set<string>();
@@ -690,7 +693,7 @@ export const createImagePrefetcher = (options: {
   let protectedImagesReportMaxTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryFailures = 0;
-  let networkPaused = false;
+  const networkRetryItems: Array<(typeof queue)[number]> = [];
   const backgroundBoardItemUrls = new Map<string, string[]>();
   const isBackgroundItemUrl = (itemUrl: string): boolean =>
     Array.from(backgroundBoardItemUrls.values()).some((itemUrls) =>
@@ -724,6 +727,10 @@ export const createImagePrefetcher = (options: {
   let serviceWorkerControlReady =
     options.awaitServiceWorkerControl === undefined;
   let retryFailedItems = (): void => undefined;
+  const releaseNetworkRetryItems = (): void => {
+    queue.push(...networkRetryItems.splice(0));
+    reorderQueue();
+  };
   const scheduleNetworkRetry = (): void => {
     if (networkRetryTimer !== undefined) return;
     const delay = Math.min(
@@ -733,12 +740,11 @@ export const createImagePrefetcher = (options: {
     networkRetryFailures += 1;
     networkRetryTimer = setTimeout(() => {
       networkRetryTimer = undefined;
-      networkPaused = false;
+      releaseNetworkRetryItems();
       pump();
     }, delay);
   };
   const pump = (): void => {
-    if (networkPaused) return;
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
       const release =
@@ -806,6 +812,7 @@ export const createImagePrefetcher = (options: {
           if (runningItem.abortedByForeground || !finish()) return;
           const key = keyOf(item.src, item.itemUrl);
           failed.delete(key);
+          item.networkFailures = 0;
           networkRetryFailures = 0;
           pump();
         },
@@ -815,10 +822,15 @@ export const createImagePrefetcher = (options: {
           const key = keyOf(item.src, item.itemUrl);
           if (error instanceof ConsoleImageNetworkError) {
             item.attempts -= 1;
-            queue.unshift(item);
-            queuedBySrc.set(key, item);
-            networkPaused = true;
-            scheduleNetworkRetry();
+            item.networkFailures += 1;
+            if (item.networkFailures < IMAGE_NETWORK_FAILURE_LIMIT) {
+              networkRetryItems.push(item);
+              queuedBySrc.set(key, item);
+              scheduleNetworkRetry();
+            } else {
+              seen.delete(key);
+              failed.set(key, item);
+            }
           } else {
             seen.delete(key);
             failed.set(key, item);
@@ -870,16 +882,17 @@ export const createImagePrefetcher = (options: {
     queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
   };
   retryFailedItems = (): void => {
-    networkPaused = false;
     if (networkRetryTimer !== undefined) {
       clearTimeout(networkRetryTimer);
       networkRetryTimer = undefined;
     }
     networkRetryFailures = 0;
+    releaseNetworkRetryItems();
     for (const [key, item] of failed) {
       if (queuedBySrc.has(key)) continue;
       failed.delete(key);
       item.attempts = 0;
+      item.networkFailures = 0;
       seen.add(key);
       queue.push(item);
       queuedBySrc.set(key, item);
@@ -1058,6 +1071,7 @@ export const createImagePrefetcher = (options: {
             itemUrl,
             itemUrls: new Set([itemUrl]),
             attempts: 0,
+            networkFailures: 0,
           };
           queue.push(item);
           queuedBySrc.set(key, item);
@@ -1128,7 +1142,7 @@ export const createImagePrefetcher = (options: {
         flushProtectedImagesReport();
       }
     },
-    pendingCount: () => queue.length + inFlight,
+    pendingCount: () => queue.length + networkRetryItems.length + inFlight,
   };
 };
 

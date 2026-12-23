@@ -151,6 +151,8 @@ const SYNCHRONOUS_SLICE_BUDGET_MS = 40;
 const MAX_PREFETCH_ATTEMPTS = 3;
 const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
 const DETAIL_NETWORK_RETRY_MAX_MS = 8000;
+// With the backoff above, 10 consecutive failures span about 55 seconds.
+const DETAIL_NETWORK_FAILURE_LIMIT = 10;
 
 const fetchItemEssentials = async (
   client: ConsoleApiClient,
@@ -292,6 +294,7 @@ export const createItemDetailPrefetcher = (options: {
   let networkPaused = false;
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryFailures = 0;
+  const networkFailureCounts = new Map<string, number>();
   const signatures = signatureStore.load();
   let completedSinceSave = 0;
 
@@ -344,6 +347,20 @@ export const createItemDetailPrefetcher = (options: {
     queues.essentials.splice(insertionIndex, 0, target);
   };
 
+  const abandonTarget = (
+    target: ItemDetailPrefetchTarget,
+    cause: unknown,
+  ): void => {
+    failedAttempts.delete(target.url);
+    queuedUrls.delete(target.url);
+    relatedPullRequestFollowUps.delete(target.url);
+    processedSignatures.delete(target.url);
+    console.warn(
+      `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
+      cause,
+    );
+  };
+
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
     stage: ItemDetailPrefetchStage,
@@ -353,6 +370,7 @@ export const createItemDetailPrefetcher = (options: {
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
         networkRetryFailures = 0;
+        networkFailureCounts.delete(target.url);
         processedSignatures.set(target.url, target.signature);
         failedAttempts.delete(target.url);
         signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] =
@@ -365,6 +383,7 @@ export const createItemDetailPrefetcher = (options: {
       }
       await fetchItemRemainder(client, target, onMarkdownFetched, signal);
       networkRetryFailures = 0;
+      networkFailureCounts.delete(target.url);
       signatures[target.url] = target.signature;
       failedAttempts.delete(target.url);
       completedSinceSave += 1;
@@ -378,8 +397,14 @@ export const createItemDetailPrefetcher = (options: {
       queuedUrls.delete(target.url);
     } catch (cause: unknown) {
       if (isUnreachable(cause)) {
-        queues[stage].unshift(target);
-        headRequeues.add(target.url);
+        const failures = (networkFailureCounts.get(target.url) ?? 0) + 1;
+        networkFailureCounts.set(target.url, failures);
+        if (failures >= DETAIL_NETWORK_FAILURE_LIMIT) {
+          networkFailureCounts.delete(target.url);
+          abandonTarget(target, cause);
+          return;
+        }
+        queues[stage].push(target);
         networkPaused = true;
         if (!paused) {
           paused = true;
@@ -405,14 +430,7 @@ export const createItemDetailPrefetcher = (options: {
         }
         return;
       }
-      failedAttempts.delete(target.url);
-      queuedUrls.delete(target.url);
-      relatedPullRequestFollowUps.delete(target.url);
-      processedSignatures.delete(target.url);
-      console.warn(
-        `Failed to prefetch the detail of ${target.url}; the previous copy is kept:`,
-        cause,
-      );
+      abandonTarget(target, cause);
     }
   };
 
