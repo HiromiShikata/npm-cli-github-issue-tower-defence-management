@@ -428,7 +428,7 @@ export const createItemDetailPrefetcher = (options: {
         completedSinceSave += 1;
         if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
-        if (!serverErrorFailures.has(target.url)) await yieldToMainThread();
+        if (serverErrorFailures.size === 0) await yieldToMainThread();
         return;
       }
       await fetchItemRemainder(client, target, onMarkdownFetched, signal);
@@ -449,22 +449,24 @@ export const createItemDetailPrefetcher = (options: {
       }
       queuedUrls.delete(target.url);
     } catch (cause: unknown) {
-      if (isUnreachable(cause)) {
-        if (
-          cause instanceof ConsoleUpstreamUnavailableError &&
-          isServerErrorStatus(cause.status)
-        ) {
-          const serverFailures = (serverErrorFailures.get(target.url) ?? 0) + 1;
-          serverErrorFailures.set(target.url, serverFailures);
-          queues[stage].push(target);
-          networkPaused = true;
-          if (!paused) {
-            paused = true;
-            onNetworkFailure();
+      if (
+        (cause instanceof ConsoleServerError ||
+          cause instanceof ConsoleUpstreamUnavailableError) &&
+        isServerErrorStatus(cause.status)
+      ) {
+        const failures = (serverErrorFailures.get(target.url) ?? 0) + 1;
+        serverErrorFailures.set(target.url, failures);
+        setTimeout(() => {
+          if (stage === 'essentials') {
+            enqueueEssentials(target);
+          } else {
+            queues[stage].push(target);
           }
-          scheduleNetworkRetry(serverErrorRetryDelayMs(serverFailures));
-          return;
-        }
+          pump();
+        }, serverErrorRetryDelayMs(failures));
+        return;
+      }
+      if (isUnreachable(cause)) {
         const failures = (networkFailureCounts.get(target.url) ?? 0) + 1;
         networkFailureCounts.set(target.url, failures);
         if (failures >= DETAIL_NETWORK_FAILURE_LIMIT) {
@@ -492,23 +494,6 @@ export const createItemDetailPrefetcher = (options: {
         cause instanceof Error &&
         cause.name === 'AbortError'
       ) {
-        return;
-      }
-      if (
-        (cause instanceof ConsoleServerError ||
-          cause instanceof ConsoleUpstreamUnavailableError) &&
-        isServerErrorStatus(cause.status)
-      ) {
-        const failures = (serverErrorFailures.get(target.url) ?? 0) + 1;
-        serverErrorFailures.set(target.url, failures);
-        setTimeout(() => {
-          if (stage === 'essentials') {
-            enqueueEssentials(target);
-          } else {
-            queues[stage].push(target);
-          }
-          pump();
-        }, serverErrorRetryDelayMs(failures));
         return;
       }
       const attempts = (failedAttempts.get(target.url) ?? 0) + 1;
