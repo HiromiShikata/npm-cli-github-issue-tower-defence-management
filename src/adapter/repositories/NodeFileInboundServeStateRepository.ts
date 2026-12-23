@@ -95,6 +95,7 @@ const initialState = (startedAtIso: string): InboundServeState => ({
   gmailHistoryCursorObtainedAtIso: null,
   consumedCodeHolds: [],
   gmailPendingRetries: [],
+  gmailPendingLabels: [],
 });
 const isNodeError = (error: unknown): error is { code?: string } =>
   typeof error === 'object' && error !== null && 'code' in error;

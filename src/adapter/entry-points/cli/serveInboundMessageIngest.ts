@@ -140,6 +140,7 @@ const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
     recentNewTaskCreatedAtIso: [],
     gmailHistoryCursorObtainedAtIso: null,
     gmailPendingRetries: [],
+    gmailPendingLabels: [],
   };
   return { load: () => state, update: () => state };
 };

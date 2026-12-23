@@ -15,6 +15,11 @@ export type InboundServeState = {
   consumedCodeHolds?: { messageId: string; dueAtIso: string }[];
   gmailGoneMessageIds?: string[];
   gmailPendingRetries?: { messageId: string; firstFailedAtIso: string }[];
+  gmailPendingLabels?: {
+    messageId: string;
+    labelName: string;
+    firstFailedAtIso: string;
+  }[];
 };
 export interface InboundServeStateRepository {
   load(): InboundServeState;

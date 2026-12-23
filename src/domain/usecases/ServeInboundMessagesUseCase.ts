@@ -35,7 +35,10 @@ import { searchRateLimitWaitMillisecondsOf } from '../services/inboundMessage/in
 import {
   withInboundOperation,
   withInboundOperationSync,
+  InboundOperationError,
+  inboundOperationCause,
 } from '../services/inboundMessage/inboundOperationError';
+import { isAuthFailure } from '../services/inboundMessage/inboundAuthFailure';
 import type {
   ProcessInboundMessagesResult,
   ProcessInboundMessagesUseCase,
@@ -478,6 +481,9 @@ export class ServeInboundMessagesUseCase {
     let firstTriageFailure: { messageKey: string; reason: string } | null =
       null;
     const reservations: string[] = [];
+    const labelFailures: GmailLabelFailure[] = [];
+    const pendingLabelsAtPassStart =
+      source === 'gmail' ? (s.gmailPendingLabels ?? []) : [];
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
       if (this.d.dryRun) {
@@ -699,20 +705,36 @@ export class ServeInboundMessagesUseCase {
               )
             : null;
         if (name && !this.d.dryRun) {
-          const labelIds = await withInboundOperation(
-            'Gmail label ensure',
-            msg.messageId,
-            () =>
-              gmailLabelIds === null || gmailLabelIds[name] === undefined
-                ? this.d.gmailApi.ensureLabelIds([name])
-                : Promise.resolve(gmailLabelIds),
-          );
-          if (labelIds[name])
-            await withInboundOperation(
-              'Gmail label modify',
+          let attemptedLabelId: string | null = null;
+          try {
+            const labelIds = await withInboundOperation(
+              'Gmail label ensure',
               msg.messageId,
-              () => this.d.gmailApi.addLabel(msg.messageId, labelIds[name]),
+              () =>
+                gmailLabelIds === null || gmailLabelIds[name] === undefined
+                  ? this.d.gmailApi.ensureLabelIds([name])
+                  : Promise.resolve(gmailLabelIds),
             );
+            const appliedLabelId: string | undefined = labelIds[name];
+            if (appliedLabelId) {
+              attemptedLabelId = appliedLabelId;
+              await withInboundOperation(
+                'Gmail label modify',
+                msg.messageId,
+                () => this.d.gmailApi.addLabel(msg.messageId, appliedLabelId),
+              );
+              this.clearGmailPendingLabel(msg.messageId, name);
+            }
+          } catch (error: unknown) {
+            unitOk = false;
+            const failure = this.logGmailLabelFailure(error, {
+              messageId: msg.messageId,
+              labelName: name,
+              labelId: attemptedLabelId,
+            });
+            labelFailures.push(failure);
+            this.markGmailLabelPending(failure);
+          }
         }
         this.d.logWriter.write(
           inboundServeLogLine({
@@ -754,6 +776,13 @@ export class ServeInboundMessagesUseCase {
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
+    if (source === 'gmail' && !this.d.dryRun)
+      labelFailures.push(
+        ...(await this.retryPendingGmailLabels(
+          pendingLabelsAtPassStart,
+          labelFailures,
+        )),
+      );
     const ackIds = ack.filter((id) => id.length > 0);
     if (!this.d.dryRun && ackIds.length > 0)
       await withInboundOperation('Pub/Sub acknowledge', null, () =>
@@ -805,6 +834,116 @@ export class ServeInboundMessagesUseCase {
       throw new Error(
         `Gmail message get failed for pending message ${pendingFetchFailures.map((failure) => failure.messageId).join(', ')}: ${redactInboundReason(firstPendingFetchFailure.reason)}`,
       );
+    const [firstLabelFailure] = labelFailures;
+    if (firstLabelFailure !== undefined && !this.d.dryRun) {
+      const authenticationFailure = labelFailures.find((failure) =>
+        isAuthFailure(inboundOperationCause(failure.error)),
+      );
+      const cause = inboundOperationCause(
+        (authenticationFailure ?? firstLabelFailure).error,
+      );
+      const message = `Gmail label failed for ${labelFailures.length} message(s): ${labelFailures
+        .map(
+          (failure) =>
+            `${failure.messageId} (label ${failure.labelName}, label ID ${failure.labelId ?? 'unresolved'}): ${redactInboundReason(failure.reason)}`,
+        )
+        .join('; ')}`;
+      throw new InboundOperationError(
+        'Gmail label failure',
+        null,
+        cause,
+        message,
+      );
+    }
+  }
+  private logGmailLabelFailure(
+    error: unknown,
+    target: { messageId: string; labelName: string; labelId: string | null },
+  ): GmailLabelFailure {
+    const reason = error instanceof Error ? error.message : String(error);
+    this.d.logWriter.write(
+      `Gmail label failed for message ${target.messageId} (label ${target.labelName}, label ID ${target.labelId ?? 'unresolved'}): ${redactInboundReason(reason)}`,
+    );
+    return { ...target, reason, error };
+  }
+  private hasGmailPendingLabel(label: PendingGmailLabel): boolean {
+    return (this.namedState.load().gmailPendingLabels ?? []).some((entry) =>
+      isSameGmailLabel(entry, label),
+    );
+  }
+  private clearGmailPendingLabel(messageId: string, labelName: string): void {
+    const label = { messageId, labelName };
+    if (!this.hasGmailPendingLabel(label)) return;
+    this.namedState.update((current) => ({
+      gmailPendingLabels: (current.gmailPendingLabels ?? []).filter(
+        (entry) => !isSameGmailLabel(entry, label),
+      ),
+    }));
+  }
+  private markGmailLabelPending(failure: GmailLabelFailure): void {
+    this.namedState.update((current) => {
+      const pending = (current.gmailPendingLabels ?? []).filter(
+        (entry) =>
+          !(
+            entry.messageId === failure.messageId &&
+            entry.labelName === failure.labelName
+          ),
+      );
+      return {
+        gmailPendingLabels: [
+          ...pending,
+          {
+            messageId: failure.messageId,
+            labelName: failure.labelName,
+            firstFailedAtIso: this.d.clock.nowIso(),
+          },
+        ],
+      };
+    });
+  }
+  private async retryPendingGmailLabels(
+    pendingLabelsAtPassStart: PendingGmailLabel[],
+    failuresInThisPass: GmailLabelFailure[],
+  ): Promise<GmailLabelFailure[]> {
+    const failures: GmailLabelFailure[] = [];
+    for (const pending of pendingLabelsAtPassStart) {
+      if (
+        failuresInThisPass.some((failure) =>
+          isSameGmailLabel(failure, pending),
+        ) ||
+        !this.hasGmailPendingLabel(pending)
+      )
+        continue;
+      let attemptedLabelId: string | null = null;
+      try {
+        const labelIds = await withInboundOperation(
+          'Gmail label ensure',
+          pending.messageId,
+          () => this.d.gmailApi.ensureLabelIds([pending.labelName]),
+        );
+        const appliedLabelId: string | undefined = labelIds[pending.labelName];
+        if (!appliedLabelId)
+          throw new Error(
+            `Gmail returned no ID for label ${pending.labelName}`,
+          );
+        attemptedLabelId = appliedLabelId;
+        await withInboundOperation(
+          'Gmail label modify',
+          pending.messageId,
+          () => this.d.gmailApi.addLabel(pending.messageId, appliedLabelId),
+        );
+        this.clearGmailPendingLabel(pending.messageId, pending.labelName);
+      } catch (error: unknown) {
+        failures.push(
+          this.logGmailLabelFailure(error, {
+            messageId: pending.messageId,
+            labelName: pending.labelName,
+            labelId: attemptedLabelId,
+          }),
+        );
+      }
+    }
+    return failures;
   }
   private isOwnerAnswer(message: InboundMessage): boolean {
     const ownerSenderIds = this.d.ownerSenderIds ?? [];
@@ -1199,6 +1338,18 @@ const namedStallIssueRepository = (
       repository.createStallIssue(input),
     ),
 });
+type PendingGmailLabel = { messageId: string; labelName: string };
+type GmailLabelFailure = PendingGmailLabel & {
+  labelId: string | null;
+  reason: string;
+  error: unknown;
+};
+const isSameGmailLabel = (
+  left: PendingGmailLabel,
+  right: PendingGmailLabel,
+): boolean =>
+  left.messageId === right.messageId && left.labelName === right.labelName;
+
 type Unit = {
   ackIds: string[];
   publishTimeIso: string;
