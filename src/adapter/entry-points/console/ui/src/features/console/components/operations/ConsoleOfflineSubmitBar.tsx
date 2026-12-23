@@ -91,13 +91,31 @@ export const ConsoleOfflineSubmitBar = (
 
   if (state === 'flushing' && props.flush !== null) {
     const current = Math.min(props.flush.sent + 1, props.flush.total);
-    const summary =
-      props.flush.kind === 'previousLoad'
-        ? `Sending held actions · ${current} / ${props.flush.total}`
-        : `↻ Back online · sending ${current} / ${props.flush.total}`;
     return (
       <div className="console-offline-bar" data-state="flushing">
-        <div className="console-offline-bar-summary">{summary}</div>
+        <div className="console-offline-bar-summary">
+          {props.flush.kind === 'previousLoad' ? (
+            <>
+              <span>
+                Sending{' '}
+                <span className="console-offline-bar-wide-only">
+                  held actions ·{' '}
+                </span>
+                {current} / {props.flush.total}
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                ↻{' '}
+                <span className="console-offline-bar-wide-only">
+                  Back online ·{' '}
+                </span>
+                sending {current} / {props.flush.total}
+              </span>
+            </>
+          )}
+        </div>
       </div>
     );
   }
@@ -166,7 +184,7 @@ export const ConsoleOfflineSubmitBar = (
           aria-expanded={isExpanded}
           onClick={toggle}
         >
-          <span className="console-tab-held-prefix">Held · </span>
+          <span className="console-offline-bar-wide-only">Held · </span>
           {props.queued.length} queued {isExpanded ? '▾' : '▸'}
         </button>
         {isExpanded && queuedList}
@@ -178,7 +196,10 @@ export const ConsoleOfflineSubmitBar = (
   if (props.queued.length === 0) {
     return (
       <div className="console-offline-bar" data-state="offline">
-        <div className="console-offline-bar-summary">⚡ Offline · {clock}</div>
+        <div className="console-offline-bar-summary">
+          <span>⚡ Offline</span>
+          <span className="console-offline-bar-wide-only"> · {clock}</span>
+        </div>
       </div>
     );
   }
@@ -190,8 +211,14 @@ export const ConsoleOfflineSubmitBar = (
         aria-expanded={isExpanded}
         onClick={toggle}
       >
-        ⚡ Offline · {clock} · {props.queued.length} queued{' '}
-        {isExpanded ? '▾' : '▸'}
+        <span>⚡ Offline</span>
+        <span className="console-offline-bar-wide-only"> · {clock}</span>
+        <span>
+          {' · '}
+          {props.queued.length}{' '}
+        </span>
+        <span className="console-offline-bar-wide-only">queued </span>
+        <span>{isExpanded ? '▾' : '▸'}</span>
       </button>
       {isExpanded && queuedList}
     </div>
