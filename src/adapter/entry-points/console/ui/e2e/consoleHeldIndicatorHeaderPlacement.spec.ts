@@ -18,6 +18,7 @@ type LayoutMeasurement = {
   topHeight: number;
   bottom: ElementBox;
   title: ElementBox;
+  topScrollWidth: number;
 };
 
 const requireBox = async (
@@ -47,6 +48,7 @@ const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
       topHeight: top.getBoundingClientRect().height,
       bottom: toBox(bottom),
       title: toBox(title),
+      topScrollWidth: top.scrollWidth,
     };
   });
 
@@ -142,7 +144,11 @@ const assertIndicatorLayout = async (
   baseline: LayoutMeasurement,
   state: 'offline' | 'flushing' | 'failed' | 'held',
 ) => {
-  expect(await measureLayout(page)).toEqual(baseline);
+  const measured = await measureLayout(page);
+  expect(measured.topHeight).toBe(baseline.topHeight);
+  expect(measured.bottom).toEqual(baseline.bottom);
+  expect(measured.title).toEqual(baseline.title);
+  expect(measured.topScrollWidth).toBe(baseline.topScrollWidth);
   const top = await requireBox(page.locator('.console-tabbar-top'));
   const bottom = await requireBox(page.locator('.console-tabbar-bottom'));
   const indicator = await requireBox(
@@ -153,6 +159,21 @@ const assertIndicatorLayout = async (
       `.console-tabbar-top .console-tab-offline-submit-slot .console-offline-bar[data-state="${state}"]`,
     ),
   ).toHaveCount(1);
+  const summary = await requireBox(
+    page.locator('.console-offline-bar-summary'),
+  );
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  expect(indicator.x).toBeGreaterThanOrEqual(0);
+  expect(indicator.y).toBeGreaterThanOrEqual(0);
+  expect(indicator.x + indicator.width).toBeLessThanOrEqual(
+    viewport?.width ?? 0,
+  );
+  expect(indicator.x + indicator.width).toBeGreaterThanOrEqual(
+    (viewport?.width ?? 0) - 16,
+  );
+  expect(summary.x).toBeGreaterThanOrEqual(0);
+  expect(summary.x + summary.width).toBeLessThanOrEqual(viewport?.width ?? 0);
   expect(indicator.y + indicator.height).toBeLessThanOrEqual(bottom.y);
   expect(indicator.y).toBeGreaterThanOrEqual(top.y);
   expect(indicator.y + indicator.height).toBeLessThanOrEqual(
