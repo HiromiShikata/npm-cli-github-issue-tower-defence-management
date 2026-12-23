@@ -46,6 +46,14 @@ import {
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
 import {
+  buildInboundDistinctiveNamesPrompt,
+  parseInboundDistinctiveNames,
+} from '../services/inboundMessage/inboundDistinctiveNames';
+import {
+  buildInboundMatterContinuationPrompt,
+  parseInboundMatterContinuationOutput,
+} from '../services/inboundMessage/inboundMatterContinuation';
+import {
   isCandidateForInboundOccurrenceDate,
   isConversationCandidateForInboundOccurrenceDate,
 } from '../services/inboundMessage/inboundOccurrenceDate';
@@ -385,21 +393,38 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       try {
-        const item = await this.candidatesOf(message, input.project);
-        if (item.singleThreadMatchUrl !== null)
-          threadTaskByMessageKey.set(messageKey, item.singleThreadMatchUrl);
+        const candidateResult = await this.candidatesOf(message, input.project);
+        const item = await this.appendDistinctiveNameCandidates(
+          message,
+          input.project,
+          candidateResult.item,
+          input.triageModel,
+        );
+        if (item.usage !== null) triageUsages.push(item.usage);
+        const candidateItem = item.item;
+        if (candidateResult.singleThreadMatchUrl !== null)
+          threadTaskByMessageKey.set(
+            messageKey,
+            candidateResult.singleThreadMatchUrl,
+          );
         threadMatchIsActualByMessageKey.set(
           messageKey,
-          item.singleThreadMatchIsActual,
+          candidateResult.singleThreadMatchIsActual,
         );
         trustedSentThreadMatchByMessageKey.set(
           messageKey,
-          item.trustedSentThreadMatch,
+          candidateResult.trustedSentThreadMatch,
         );
-        if (item.phoneMatchUrls.length > 0)
-          phoneTaskUrlsByMessageKey.set(messageKey, item.phoneMatchUrls);
-        sentRecordTasksByMessageKey.set(messageKey, item.sentRecordTasks);
-        aiItems.push(item.item);
+        if (candidateResult.phoneMatchUrls.length > 0)
+          phoneTaskUrlsByMessageKey.set(
+            messageKey,
+            candidateResult.phoneMatchUrls,
+          );
+        sentRecordTasksByMessageKey.set(
+          messageKey,
+          candidateResult.sentRecordTasks,
+        );
+        aiItems.push(candidateItem);
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           searchRateLimitError = error;
@@ -457,6 +482,84 @@ export class ProcessInboundMessagesUseCase {
     return {
       outcomes,
       triageUsages,
+    };
+  }
+
+  private async appendDistinctiveNameCandidates(
+    message: InboundMessage,
+    project: InboundIngestProjectConfig,
+    item: InboundTriageBatchItem,
+    model: string,
+  ): Promise<{
+    item: InboundTriageBatchItem;
+    usage: InboundTriageUsage | null;
+  }> {
+    if (message.channel !== 'chat') return { item, usage: null };
+    const extraction = await this.dependencies.triageRepository.runTriage({
+      model,
+      prompt: buildInboundDistinctiveNamesPrompt(message),
+    });
+    const names = parseInboundDistinctiveNames(extraction.rawText, message);
+    const matchesByName = await Promise.all(
+      names.map((name) =>
+        this.dependencies.taskRepository.searchOpenTasksMentioning(
+          project.taskRepository,
+          name,
+          { includeTitle: true },
+        ),
+      ),
+    );
+    const sharedNamesByUrl = new Map<string, string[]>();
+    for (const [nameIndex, matches] of matchesByName.entries()) {
+      for (const match of matches) {
+        const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
+        if (!sharedNames.includes(names[nameIndex]))
+          sharedNames.push(names[nameIndex]);
+        sharedNamesByUrl.set(match.issueUrl, sharedNames);
+      }
+    }
+    const candidates = item.candidates.map((candidate) => {
+      const sharedNames = sharedNamesByUrl.get(candidate.issueUrl);
+      return sharedNames === undefined
+        ? candidate
+        : { ...candidate, sharedNames };
+    });
+    const addedIssueUrls = new Set(
+      candidates.map((candidate) => candidate.issueUrl),
+    );
+    const appendedCandidates: CandidateTask[] = [];
+    const matchIndexes = matchesByName.map(() => 0);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const [nameIndex, matches] of matchesByName.entries()) {
+        while (
+          matchIndexes[nameIndex] < matches.length &&
+          addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
+        )
+          matchIndexes[nameIndex] += 1;
+        if (matchIndexes[nameIndex] >= matches.length) continue;
+        const match = matches[matchIndexes[nameIndex]];
+        matchIndexes[nameIndex] += 1;
+        addedIssueUrls.add(match.issueUrl);
+        appendedCandidates.push({
+          ...match,
+          sharedNames: sharedNamesByUrl.get(match.issueUrl),
+        });
+        added =
+          appendedCandidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
+        if (!added) break;
+      }
+    }
+    return {
+      item: {
+        message: item.message,
+        candidates: [...candidates, ...appendedCandidates],
+      },
+      usage: {
+        inputTokens: extraction.inputTokens,
+        outputTokens: extraction.outputTokens,
+      },
     };
   }
 
@@ -1125,9 +1228,79 @@ export class ProcessInboundMessagesUseCase {
         outcomes,
       );
     }
+    const failedContinuationMessageIds = new Set<string>();
+    for (const judgement of judgements) {
+      const message = messageById.get(judgement.messageId);
+      if (message === undefined || message.channel !== 'chat') continue;
+      const item = aiItems.find(
+        (candidateItem) =>
+          candidateItem.message.messageId === judgement.messageId,
+      );
+      if (item === undefined) continue;
+      const continuationCandidates = eligibleCandidatesOf(
+        trackerKeyOf(message),
+        item.candidates,
+      ).filter(
+        (candidate) =>
+          candidate.sharedNames !== undefined &&
+          candidate.sharedNames.length > 0,
+      );
+      if (continuationCandidates.length === 0) continue;
+      const canContinue =
+        judgement.category === 'ignore' ||
+        judgement.destination.kind === 'newTask' ||
+        judgement.destination.kind === 'withoutDestination';
+      if (!canContinue) continue;
+      try {
+        const continuationRun =
+          await this.dependencies.triageRepository.runTriage({
+            model: input.triageModel,
+            prompt: buildInboundMatterContinuationPrompt(
+              message,
+              continuationCandidates,
+            ),
+          });
+        triageUsages.push({
+          inputTokens: continuationRun.inputTokens,
+          outputTokens: continuationRun.outputTokens,
+        });
+        const continuedTaskUrl = parseInboundMatterContinuationOutput(
+          continuationRun.rawText,
+          continuationCandidates,
+        );
+        if (continuedTaskUrl === null) continue;
+        const judgementIndex = judgements.indexOf(judgement);
+        judgements[judgementIndex] =
+          judgement.category === 'action'
+            ? {
+                messageId: judgement.messageId,
+                category: 'action',
+                destination: {
+                  kind: 'existingTask',
+                  issueUrl: continuedTaskUrl,
+                },
+              }
+            : {
+                messageId: judgement.messageId,
+                category: 'record',
+                destination: {
+                  kind: 'existingTask',
+                  issueUrl: continuedTaskUrl,
+                },
+              };
+      } catch (error) {
+        failedContinuationMessageIds.add(judgement.messageId);
+        await this.settleWithoutJudgement(
+          item,
+          { outcome: 'failed', reason: errorReasonOf(error) },
+          outcomes,
+        );
+      }
+    }
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
       if (message === undefined) continue;
+      if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
         const body = await this.act(

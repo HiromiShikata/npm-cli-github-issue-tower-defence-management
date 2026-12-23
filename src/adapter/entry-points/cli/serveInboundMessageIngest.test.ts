@@ -15,6 +15,7 @@ import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
 } from './serveInboundMessageIngest';
+import { withDistinctiveNameExtraction } from '../../../domain/usecases/inboundTriageTestHelper';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-'));
 const originalTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -242,7 +243,7 @@ const fakes = (
         },
       },
       triageRepository: {
-        runTriage: triageRun,
+        runTriage: withDistinctiveNameExtraction(triageRun),
       },
       clock: { nowIso: () => '2026-12-13T00:01:00Z' },
       logWriter: { write: (line) => logs.push(line) },
