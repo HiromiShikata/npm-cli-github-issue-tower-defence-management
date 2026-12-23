@@ -506,36 +506,30 @@ export const ConsoleItemDetail = ({
             ) : null
           }
         >
-          {commentsError !== null ? (
-            <p className="console-detail-body-notloaded" title={commentsError}>
-              Not loaded. Fetch failed.
-            </p>
-          ) : (
-            <ConsoleCommentList
-              comments={comments}
-              crossReferences={crossReferences}
-              isLoading={commentsAreLoading}
-              isReadingStoredCopy={commentsAreReadingStoredCopy}
-              error={commentsError}
-              now={now}
-              buildImageProxyUrl={buildImageProxyUrl}
-              itemUrl={item.url}
-              renderReferenceLink={renderReferenceLink}
-              repoContext={repoContext}
-              persistenceKey={item.url}
-              issueUrl={item.url}
-              issueTitle={item.title}
-              storyEntries={storyEntries}
-              agentOptions={agentOptions}
-              onCreateIssueFromComment={onCreateIssueFromComment}
-              createTaskBridge={createTaskBridge}
-              onCommentCheckboxToggle={onCommentCheckboxToggle}
-              oldestCount={commentFoldSettings?.oldestCount}
-              latestCount={commentFoldSettings?.latestCount}
-              attachmentKinds={attachmentKinds}
-              mermaidFrameDocument={mermaidFrameDocument}
-            />
-          )}
+          <ConsoleCommentList
+            comments={comments}
+            crossReferences={crossReferences}
+            isLoading={commentsAreLoading}
+            isReadingStoredCopy={commentsAreReadingStoredCopy}
+            error={commentsError}
+            now={now}
+            buildImageProxyUrl={buildImageProxyUrl}
+            itemUrl={item.url}
+            renderReferenceLink={renderReferenceLink}
+            repoContext={repoContext}
+            persistenceKey={item.url}
+            issueUrl={item.url}
+            issueTitle={item.title}
+            storyEntries={storyEntries}
+            agentOptions={agentOptions}
+            onCreateIssueFromComment={onCreateIssueFromComment}
+            createTaskBridge={createTaskBridge}
+            onCommentCheckboxToggle={onCommentCheckboxToggle}
+            oldestCount={commentFoldSettings?.oldestCount}
+            latestCount={commentFoldSettings?.latestCount}
+            attachmentKinds={attachmentKinds}
+            mermaidFrameDocument={mermaidFrameDocument}
+          />
         </ConsolePanel>
 
         {item.isPr && (

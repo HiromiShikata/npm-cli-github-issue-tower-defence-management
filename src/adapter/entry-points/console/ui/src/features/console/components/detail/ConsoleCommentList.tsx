@@ -253,7 +253,11 @@ export const ConsoleCommentList = ({
   }, [commentCreateTaskRestore, comments]);
 
   if (error !== null) {
-    return <p className="console-comment-notloaded">Not loaded.</p>;
+    return (
+      <p className="console-comment-notloaded" title={error}>
+        Not loaded. Fetch failed.
+      </p>
+    );
   }
 
   if (isLoading && isReadingStoredCopy) {
