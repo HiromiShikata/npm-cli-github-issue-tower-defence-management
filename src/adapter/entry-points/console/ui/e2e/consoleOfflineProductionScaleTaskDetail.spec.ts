@@ -11,11 +11,8 @@ import {
 // This scenario runs every latency at one tenth of production and the window at
 // one tenth of 10 minutes, so the ratio between task-detail work, image work and
 // the window matches production.
-// Two images per task (production has about six) keep the image prefetch
-// competing for the two speculative slots while leaving fewer serialized
-// requests per task, so the window keeps margin on a loaded CI runner. With one
-// image the pre-fix gate also passed, so the scenario would not detect the
-// regression; with two it failed 3 of 3 runs on the pre-fix gate.
+// Three images per task matches the production image volume while keeping the
+// image prefetch competing for the two speculative slots.
 const LATENCY_SCALE = 11.5;
 const PRODUCTION_STORE_WINDOW_MS = 10 * 60 * 1000;
 const STORE_WINDOW_MS = PRODUCTION_STORE_WINDOW_MS / LATENCY_SCALE;
@@ -25,7 +22,7 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
     iceboxItemCount: 484,
     doneItemCount: 387,
     storyCount: 48,
-    imagesPerItem: 2,
+    imagesPerItem: 3,
     bodyDelayMs: Math.round(285 / LATENCY_SCALE),
     commentDelayMs: Math.round(242 / LATENCY_SCALE),
     imageDelayMs: Math.round(239 / LATENCY_SCALE),
