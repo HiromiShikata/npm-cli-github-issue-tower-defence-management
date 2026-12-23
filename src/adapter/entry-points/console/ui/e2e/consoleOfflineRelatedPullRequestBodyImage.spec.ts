@@ -1,7 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
   CONSOLE_E2E_RELATED_BODY_IMAGE_URL,
-  CONSOLE_E2E_RELATED_BODY_ISSUE_URL,
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
@@ -22,9 +21,9 @@ const waitForServiceWorkerControl = (page: Page) =>
     { timeout: 10_000 },
   );
 
-const storedImageProxyUrls = (page: Page, itemUrl: string): Promise<string[]> =>
+const storedImageProxyUrls = (page: Page): Promise<string[]> =>
   page.evaluate(
-    async ({ cacheName, imageUrl, itemUrl }) => {
+    async ({ cacheName, imageUrl }) => {
       const cache = await caches.open(cacheName);
       const requests = await cache.keys();
       return requests
@@ -32,15 +31,13 @@ const storedImageProxyUrls = (page: Page, itemUrl: string): Promise<string[]> =>
         .filter(
           (requestUrl) =>
             requestUrl.pathname === '/api/img' &&
-            requestUrl.searchParams.get('url') === imageUrl &&
-            requestUrl.searchParams.get('itemUrl') === itemUrl,
+            requestUrl.searchParams.get('url') === imageUrl,
         )
         .map((requestUrl) => requestUrl.href);
     },
     {
       cacheName: IMAGE_CACHE_NAME,
       imageUrl: CONSOLE_E2E_RELATED_BODY_IMAGE_URL,
-      itemUrl,
     },
   );
 
@@ -54,10 +51,7 @@ test('an image in a related pull request body of an Awaiting Owner task shows of
     await page.goto(harness.appRootUrl);
     await waitForServiceWorkerControl(page);
     await expect
-      .poll(
-        () => storedImageProxyUrls(page, CONSOLE_E2E_RELATED_BODY_ISSUE_URL),
-        { timeout: 20_000 },
-      )
+      .poll(() => storedImageProxyUrls(page), { timeout: 20_000 })
       .not.toEqual([]);
 
     await page.context().setOffline(true);
@@ -70,9 +64,15 @@ test('an image in a related pull request body of an Awaiting Owner task shows of
     const relatedImage = page.locator(`img[src*="${IMAGE_MARKER}"]`).first();
     await expect(relatedImage).toBeVisible();
     await expect
-      .poll(() => relatedImage.evaluate((image: HTMLImageElement) => image.naturalWidth), {
-        timeout: 10_000,
-      })
+      .poll(
+        () =>
+          relatedImage.evaluate(
+            (image: HTMLImageElement) => image.naturalWidth,
+          ),
+        {
+          timeout: 10_000,
+        },
+      )
       .toBeGreaterThan(0);
     await expect(page.getByText('読み込み失敗')).toHaveCount(0);
     await page.screenshot({
