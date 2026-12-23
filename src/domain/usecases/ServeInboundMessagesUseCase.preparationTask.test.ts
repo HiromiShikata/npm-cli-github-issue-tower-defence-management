@@ -183,9 +183,7 @@ const runRecheck = async (input: {
     },
     issueStatusRepository: { readIssueStatus },
   };
-  const useCase = new ServeInboundMessagesUseCase(
-    rawDeps as ConstructorParameters<typeof ServeInboundMessagesUseCase>[0],
-  );
+  const useCase = new ServeInboundMessagesUseCase(rawDeps);
   await useCase.handleGmailDeliveries([delivery()]);
   processMessages.execute.mockClear();
   nowIso = '2026-12-13T00:05:00Z';
