@@ -791,7 +791,7 @@ export const createImagePrefetcher = (options: {
               } else {
                 seen.delete(key);
                 failed.set(key, item);
-                networkFailedKeys.delete(key);
+                networkFailedKeys.add(key);
               }
               pump();
             }, options.timeoutMs);
