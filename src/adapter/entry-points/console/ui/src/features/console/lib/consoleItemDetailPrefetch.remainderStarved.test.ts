@@ -145,7 +145,11 @@ describe('item detail prefetch when the remainder stage never completes', () => 
       );
       await jest.advanceTimersByTimeAsync(0);
       const retryCount = 4;
-      for (let failureCount = 1; failureCount <= retryCount; failureCount += 1) {
+      for (
+        let failureCount = 1;
+        failureCount <= retryCount;
+        failureCount += 1
+      ) {
         await jest.advanceTimersByTimeAsync(
           serverErrorRetryDelayMs(failureCount),
         );

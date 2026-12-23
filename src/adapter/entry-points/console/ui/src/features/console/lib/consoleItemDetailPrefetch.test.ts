@@ -107,7 +107,9 @@ const flushAll = async (): Promise<void> => {
   }
 };
 
-const runPendingTimersUntil = async (condition: () => boolean): Promise<void> => {
+const runPendingTimersUntil = async (
+  condition: () => boolean,
+): Promise<void> => {
   for (let index = 0; index < 50 && !condition(); index += 1) {
     await jest.runOnlyPendingTimersAsync();
   }
@@ -571,47 +573,47 @@ describe('createItemDetailPrefetcher', () => {
   });
 
   it('pauses on a network failure, keeps the item queued, and reports it once', async () => {
-      let failing = true;
-      const { client, calls } = createClient({
-        failWith: (method, url) =>
-          failing && url === 'u1' && method === 'fetchItemBody'
-            ? new ConsoleNetworkError('Failed to fetch')
-            : undefined,
-      });
-      const onNetworkFailure = jest.fn();
-      const store = createSignatureStore();
-      const prefetcher = createItemDetailPrefetcher({
-        client,
-        signatureStore: store,
-        hasLocalCopy: async () => true,
-        concurrency: 1,
-        onNetworkFailure,
-      });
-
-      await prefetcher.enqueue([target('u1'), target('u2')]);
-      await flushAll();
-
-      expect({
-        reported: onNetworkFailure.mock.calls.length,
-        attempted: calls
-          .map((call) => call.url)
-          .filter((url, index, all) => all.indexOf(url) === index),
-        pending: prefetcher.pendingCount(),
-        recorded: Object.keys(store.data),
-      }).toEqual({ reported: 1, attempted: ['u1'], pending: 2, recorded: [] });
-
-      failing = false;
-      prefetcher.resume();
-      await flushAll();
-
-      expect({
-        recorded: Object.keys(store.data).sort(),
-        pending: prefetcher.pendingCount(),
-      }).toEqual({
-        recorded: ['essentials:u1', 'essentials:u2', 'u1', 'u2'],
-        pending: 0,
-      });
+    let failing = true;
+    const { client, calls } = createClient({
+      failWith: (method, url) =>
+        failing && url === 'u1' && method === 'fetchItemBody'
+          ? new ConsoleNetworkError('Failed to fetch')
+          : undefined,
     });
+    const onNetworkFailure = jest.fn();
+    const store = createSignatureStore();
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store,
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure,
+    });
+
+    await prefetcher.enqueue([target('u1'), target('u2')]);
+    await flushAll();
+
+    expect({
+      reported: onNetworkFailure.mock.calls.length,
+      attempted: calls
+        .map((call) => call.url)
+        .filter((url, index, all) => all.indexOf(url) === index),
+      pending: prefetcher.pendingCount(),
+      recorded: Object.keys(store.data),
+    }).toEqual({ reported: 1, attempted: ['u1'], pending: 2, recorded: [] });
+
+    failing = false;
+    prefetcher.resume();
+    await flushAll();
+
+    expect({
+      recorded: Object.keys(store.data).sort(),
+      pending: prefetcher.pendingCount(),
+    }).toEqual({
+      recorded: ['essentials:u1', 'essentials:u2', 'u1', 'u2'],
+      pending: 0,
+    });
+  });
 
   it('retries a 503 target independently while other targets complete', async () => {
     jest.useFakeTimers();

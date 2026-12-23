@@ -128,7 +128,11 @@ describe('item detail prefetch server error retry', () => {
   it('retries a persistent 504 target without blocking a target that succeeds', async () => {
     const { store, signatures } = createStore();
     const failingUrl = target.url;
-    const succeedingTarget = { ...target, url: 'https://example.invalid/issues/2', signature: 'signature-2' };
+    const succeedingTarget = {
+      ...target,
+      url: 'https://example.invalid/issues/2',
+      signature: 'signature-2',
+    };
     const attempts: string[] = [];
     const client: ConsoleApiClient = {
       fetchItemBody: async (url) => {
@@ -165,7 +169,9 @@ describe('item detail prefetch server error retry', () => {
 
     const retryCount = 4;
     for (let failureCount = 1; failureCount <= retryCount; failureCount += 1) {
-      await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(failureCount));
+      await jest.advanceTimersByTimeAsync(
+        serverErrorRetryDelayMs(failureCount),
+      );
     }
     expect(attempts.filter((url) => url === failingUrl)).toHaveLength(
       1 + retryCount,
@@ -190,7 +196,9 @@ describe('item detail prefetch server error retry', () => {
     await prefetcher.enqueue([target]);
     await jest.advanceTimersByTimeAsync(0);
     for (let failureCount = 1; failureCount <= 4; failureCount += 1) {
-      await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(failureCount));
+      await jest.advanceTimersByTimeAsync(
+        serverErrorRetryDelayMs(failureCount),
+      );
     }
 
     expect(bodyAttempts()).toBe(5);
