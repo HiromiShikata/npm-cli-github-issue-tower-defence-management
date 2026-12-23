@@ -54,6 +54,10 @@ const isVersionAtLeast = (actual: string, required: string): boolean => {
   return true;
 };
 
+const isVulnerablePostcssSelectorParserVersion = (version: string): boolean =>
+  (isVersionAtLeast(version, '4.0.0') && !isVersionAtLeast(version, '6.1.6')) ||
+  (isVersionAtLeast(version, '7.0.0') && !isVersionAtLeast(version, '7.1.8'));
+
 const bundledAdvisoryIds = {
   glob: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'],
   minimatch: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
@@ -123,6 +127,56 @@ describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
 
       expect(entries).toHaveLength(1);
       expect(entries[0].ignoreUntil).toBe('2026-12-10');
+    },
+  );
+});
+
+describe('osv-scanner.toml ignore for the bundled postcss-selector-parser copy', () => {
+  const postcssSelectorParserAdvisoryIds = ['GHSA-67xj-gfww-g738'];
+
+  it.each(postcssSelectorParserAdvisoryIds)(
+    'ignores %s until 2027-01-06 with a reason naming the bundled npm copy and its first fixed version',
+    (id) => {
+      const entries = readIgnoredVulns().filter((entry) => entry.id === id);
+
+      expect(entries).toHaveLength(1);
+      expect(entries[0].ignoreUntil).toBe('2027-01-06');
+      expect(entries[0].reason).toContain('bundled');
+      expect(entries[0].reason).toContain('npm');
+      expect(entries[0].reason).toContain('7.1.8');
+    },
+  );
+});
+
+describe('vulnerable postcss-selector-parser copies are only the bundled npm copy', () => {
+  const lockfiles = [
+    'package-lock.json',
+    'scripts/typescript/package-lock.json',
+  ];
+
+  it.each(lockfiles)(
+    '%s has no vulnerable postcss-selector-parser copy outside node_modules/npm',
+    (lockfile) => {
+      const packages = readLockfilePackages(lockfile);
+      const outsideBundledNpm = Object.keys(packages)
+        .filter(
+          (key) =>
+            /(^|\/)node_modules\/postcss-selector-parser$/.test(key) &&
+            !key.startsWith('node_modules/npm/node_modules/'),
+        )
+        .map((key) => {
+          const entry = packages[key];
+          const version =
+            isRecord(entry) && typeof entry.version === 'string'
+              ? entry.version
+              : '';
+          return { key, version };
+        })
+        .filter(({ version }) =>
+          isVulnerablePostcssSelectorParserVersion(version),
+        );
+
+      expect(outsideBundledNpm).toEqual([]);
     },
   );
 });
