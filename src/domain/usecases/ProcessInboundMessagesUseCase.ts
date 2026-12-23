@@ -1740,7 +1740,8 @@ export class ProcessInboundMessagesUseCase {
     if (
       threadTaskUrl !== null &&
       (threadMatchIsActual ||
-        judgement.destination.kind !== 'withoutDestination') &&
+        (judgement.destination.kind === 'existingTask' &&
+          judgement.destination.issueUrl === threadTaskUrl)) &&
       (judgement.category === 'record' ||
         judgement.destination.kind === 'withoutDestination')
     ) {
