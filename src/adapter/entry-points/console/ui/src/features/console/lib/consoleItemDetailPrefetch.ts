@@ -177,6 +177,7 @@ const fetchItemEssentials = async (
 const fetchItemRemainder = async (
   client: ConsoleApiClient,
   target: ItemDetailPrefetchTarget,
+  onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
   signal?: AbortSignal,
 ): Promise<void> => {
   if (signal === undefined) {
@@ -202,6 +203,21 @@ const fetchItemRemainder = async (
     signal === undefined
       ? await client.fetchRelatedPrs(target.url)
       : await client.fetchRelatedPrs(target.url, signal);
+  if (onMarkdownFetched !== undefined) {
+    try {
+      onMarkdownFetched(
+        target.url,
+        relatedPullRequests.map(
+          (relatedPullRequest) => relatedPullRequest.summary?.body ?? '',
+        ),
+      );
+    } catch (cause: unknown) {
+      console.warn(
+        `Failed to prefetch related PR images for ${target.url}:`,
+        cause,
+      );
+    }
+  }
   for (const relatedPullRequest of relatedPullRequests) {
     if (signal === undefined) {
       await client.fetchPrFiles(relatedPullRequest.url);
@@ -311,7 +327,7 @@ export const createItemDetailPrefetcher = (options: {
         await yieldToMainThread();
         return;
       }
-      await fetchItemRemainder(client, target, signal);
+      await fetchItemRemainder(client, target, onMarkdownFetched, signal);
       signatures[target.url] = target.signature;
       failedAttempts.delete(target.url);
       completedSinceSave += 1;
