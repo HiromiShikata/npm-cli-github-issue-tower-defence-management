@@ -56,6 +56,7 @@ body {
 }
 
 .console-tabbar {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: #161b22;
@@ -4222,13 +4223,13 @@ body {
 }
 
 .console-tab-held-slot {
-  position: relative;
-  flex: 0 0 auto;
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 4px);
+  right: 4px;
+  z-index: 2;
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  min-width: 5.5rem;
-  margin-left: auto;
 }
 
 .console-tab-held-slot .console-offline-bar {
@@ -4242,13 +4243,20 @@ body {
 
 .console-tab-held-slot .console-offline-bar-summary {
   width: auto;
+  min-height: 37px;
   padding: 2px 8px;
   border: 1px solid #9e6a03;
   border-radius: 999px;
-  background: rgba(210, 153, 34, 0.15);
+  background: #2d2412;
   color: #e3b341;
   font-weight: 700;
   white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .console-tab-held-prefix {
+    display: none;
+  }
 }
 
 .console-tab-held-slot .console-offline-bar-list {

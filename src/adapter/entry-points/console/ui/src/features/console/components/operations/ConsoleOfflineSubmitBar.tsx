@@ -166,7 +166,8 @@ export const ConsoleOfflineSubmitBar = (
           aria-expanded={isExpanded}
           onClick={toggle}
         >
-          Held · {props.queued.length} queued {isExpanded ? '▾' : '▸'}
+          <span className="console-tab-held-prefix">Held · </span>
+          {props.queued.length} queued {isExpanded ? '▾' : '▸'}
         </button>
         {isExpanded && queuedList}
       </div>
