@@ -1,5 +1,19 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import { isDeliveryFailureInboundMessage } from './inboundDeliveryFailure';
+import * as inboundDeliveryFailure from './inboundDeliveryFailure';
+
+const hasOriginalMessageIdOfDeliveryFailure = (
+  value: typeof inboundDeliveryFailure,
+): value is typeof inboundDeliveryFailure & {
+  originalMessageIdOfDeliveryFailure: (body: string) => string | null;
+} => 'originalMessageIdOfDeliveryFailure' in value;
+
+if (!hasOriginalMessageIdOfDeliveryFailure(inboundDeliveryFailure)) {
+  throw new Error('originalMessageIdOfDeliveryFailure is not exported');
+}
+
+const originalMessageIdOfDeliveryFailure =
+  inboundDeliveryFailure.originalMessageIdOfDeliveryFailure;
 
 const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
   messageId: 'message-1',
@@ -52,5 +66,32 @@ describe('isDeliveryFailureInboundMessage', () => {
     },
   ])('$name returns $expected', ({ message, expected }) => {
     expect(isDeliveryFailureInboundMessage(message)).toBe(expected);
+  });
+});
+
+describe('originalMessageIdOfDeliveryFailure', () => {
+  test.each([
+    {
+      name: 'extracts an RFC Message-ID and removes angle brackets',
+      body: 'Message-ID: <a1@example.com>',
+      expected: 'a1@example.com',
+    },
+    {
+      name: 'matches the header name case-insensitively',
+      body: 'message-id: <a1@example.com>',
+      expected: 'a1@example.com',
+    },
+    {
+      name: 'returns null when no Message-ID line exists',
+      body: 'Delivery failed without the original header',
+      expected: null,
+    },
+    {
+      name: 'returns null for empty angle brackets',
+      body: 'Message-ID: <>',
+      expected: null,
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(originalMessageIdOfDeliveryFailure(body)).toBe(expected);
   });
 });

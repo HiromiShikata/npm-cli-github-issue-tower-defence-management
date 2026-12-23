@@ -560,3 +560,88 @@ describe('GmailInboundApi sent-message lookup failure', () => {
     ).rejects.toThrow('thread read failed');
   });
 });
+
+describe('GmailInboundApi RFC Message-ID lookup', () => {
+  type GmailMessagesList = jest.MockedFunction<
+    (params: {
+      userId: string;
+      q: string;
+      pageToken: string | undefined;
+    }) => Promise<{
+      data: { messages?: Array<{ threadId?: string }> };
+    }>
+  >;
+
+  type RfcMessageLookupApi = GmailInboundApi & {
+    findThreadIdByRfcMessageId: (
+      rfcMessageId: string,
+    ) => Promise<string | null>;
+  };
+
+  const hasRfcMessageLookup = (
+    value: GmailInboundApi,
+  ): value is RfcMessageLookupApi =>
+    'findThreadIdByRfcMessageId' in value &&
+    typeof value.findThreadIdByRfcMessageId === 'function';
+
+  const clientWithMessagesList = (messagesList: GmailMessagesList) => ({
+    users: {
+      threads: { get: jest.fn() },
+      history: { list: jest.fn() },
+      messages: { list: messagesList, get: jest.fn(), modify: jest.fn() },
+      getProfile: jest.fn(),
+      labels: { list: jest.fn(), create: jest.fn() },
+      watch: jest.fn(),
+    },
+  });
+
+  it('searches SENT messages by RFC Message-ID and returns the first thread id', async () => {
+    const messagesList: GmailMessagesList = jest.fn().mockResolvedValue({
+      data: {
+        messages: [
+          { id: 'message-1', threadId: 'thread-original-1' },
+          { id: 'message-2', threadId: 'thread-original-2' },
+        ],
+      },
+    });
+    const api = new GmailInboundApi(clientWithMessagesList(messagesList), {});
+
+    if (!hasRfcMessageLookup(api)) throw new Error('lookup is not available');
+    const rfcMessageLookupApi = api;
+    await expect(
+      rfcMessageLookupApi.findThreadIdByRfcMessageId('original@example.com'),
+    ).resolves.toBe('thread-original-1');
+    expect(messagesList.mock.calls[0]?.[0].userId).toBe('me');
+    expect(messagesList.mock.calls[0]?.[0].pageToken).toBeUndefined();
+    expect(messagesList.mock.calls[0]?.[0].q).toContain(
+      'rfc822msgid:original@example.com',
+    );
+    expect(messagesList.mock.calls[0]?.[0].q).toContain('in:sent');
+  });
+
+  it('returns null when RFC Message-ID search lists no message', async () => {
+    const messagesList: GmailMessagesList = jest
+      .fn()
+      .mockResolvedValue({ data: {} });
+    const api = new GmailInboundApi(clientWithMessagesList(messagesList), {});
+
+    if (!hasRfcMessageLookup(api)) throw new Error('lookup is not available');
+    const rfcMessageLookupApi = api;
+    await expect(
+      rfcMessageLookupApi.findThreadIdByRfcMessageId('missing@example.com'),
+    ).resolves.toBeNull();
+  });
+
+  it('propagates an RFC Message-ID search error', async () => {
+    const messagesList: GmailMessagesList = jest
+      .fn()
+      .mockRejectedValue(new Error('Gmail search failed'));
+    const api = new GmailInboundApi(clientWithMessagesList(messagesList), {});
+
+    if (!hasRfcMessageLookup(api)) throw new Error('lookup is not available');
+    const rfcMessageLookupApi = api;
+    await expect(
+      rfcMessageLookupApi.findThreadIdByRfcMessageId('original@example.com'),
+    ).rejects.toThrow('Gmail search failed');
+  });
+});

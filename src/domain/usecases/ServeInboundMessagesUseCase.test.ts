@@ -334,6 +334,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
         otherMessageIds: [],
       }),
       listMessageIdsSince: jest.fn().mockResolvedValue([]),
+      findThreadIdByRfcMessageId: jest.fn().mockResolvedValue(null),
       currentHistoryId: jest.fn().mockResolvedValue('h1'),
       getMessage: jest.fn().mockResolvedValue({}),
       getAttachment: jest.fn(),

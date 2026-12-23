@@ -192,6 +192,7 @@ const fakes = (
           messageIds: ['m1'],
         }),
         listMessageIdsSince: async () => [],
+        findThreadIdByRfcMessageId: async () => null,
         currentHistoryId: async () => 'h1',
         getMessage: async () => gmailMessage,
         ensureLabelIds: async (names) =>
