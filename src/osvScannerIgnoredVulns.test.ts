@@ -61,6 +61,7 @@ const isVulnerablePostcssSelectorParserVersion = (version: string): boolean =>
 const bundledAdvisoryIds = {
   glob: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'],
   minimatch: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
+  postcssSelectorParser: ['GHSA-67xj-gfww-g738'],
   tar: [
     'GHSA-25mm-r35j-6hgm',
     'GHSA-343g-5v7x-x325',
@@ -91,8 +92,8 @@ const bundledAdvisoryIds = {
 describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
   const allBundledIds = Object.values(bundledAdvisoryIds).flat();
 
-  it('lists 28 distinct bundled advisory ids', () => {
-    expect(new Set(allBundledIds).size).toBe(28);
+  it('lists 29 distinct bundled advisory ids', () => {
+    expect(new Set(allBundledIds).size).toBe(29);
   });
 
   it.each(allBundledIds)(
@@ -131,19 +132,21 @@ describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
   );
 });
 
-describe('lockfiles do not resolve vulnerable postcss-selector-parser versions', () => {
+describe('vulnerable postcss-selector-parser copies are only the bundled npm copy', () => {
   const lockfiles = [
     'package-lock.json',
     'scripts/typescript/package-lock.json',
   ];
 
   it.each(lockfiles)(
-    '%s has no vulnerable postcss-selector-parser copy',
+    '%s has no vulnerable postcss-selector-parser copy outside node_modules/npm',
     (lockfile) => {
       const packages = readLockfilePackages(lockfile);
-      const vulnerableEntries = Object.keys(packages)
-        .filter((key) =>
-          /(^|\/)node_modules\/postcss-selector-parser$/.test(key),
+      const outsideBundledNpm = Object.keys(packages)
+        .filter(
+          (key) =>
+            /(^|\/)node_modules\/postcss-selector-parser$/.test(key) &&
+            !key.startsWith('node_modules/npm/node_modules/'),
         )
         .map((key) => {
           const entry = packages[key];
@@ -157,7 +160,7 @@ describe('lockfiles do not resolve vulnerable postcss-selector-parser versions',
           isVulnerablePostcssSelectorParserVersion(version),
         );
 
-      expect(vulnerableEntries).toEqual([]);
+      expect(outsideBundledNpm).toEqual([]);
     },
   );
 });
