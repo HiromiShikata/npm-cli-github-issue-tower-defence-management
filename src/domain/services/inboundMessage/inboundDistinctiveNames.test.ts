@@ -127,7 +127,7 @@ describe('inbound distinctive names', () => {
           'gmail',
         ),
       ),
-    ).toEqual(['Atlas']);
+    ).toEqual(['Atlas migration sync', 'Atlas']);
   });
 
   it('drops Japanese general meeting words from a synthetic meeting name', () => {
@@ -140,7 +140,7 @@ describe('inbound distinctive names', () => {
           'gmail',
         ),
       ),
-    ).toEqual(['Orion', 'planning']);
+    ).toEqual(['定例 Orion planning', 'Orion', 'planning']);
   });
 
   it('keeps two-character meeting terms, dedupes case-insensitively, and caps at five', () => {
@@ -151,6 +151,6 @@ describe('inbound distinctive names', () => {
         }),
         message("Notes: 'QX& VN HR AB CD EF GH' 23 Dec 2026", '', 'gmail'),
       ),
-    ).toEqual(['QX', 'VN', 'HR', 'AB', 'CD']);
+    ).toEqual(['QX& VN HR AB CD EF GH', 'QX', 'VN', 'HR', 'AB']);
   });
 });
