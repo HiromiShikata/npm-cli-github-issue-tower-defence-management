@@ -4,11 +4,11 @@ import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
 
-const message = (): InboundMessage => ({
+const message = (senderAddress = 'sender@example.com'): InboundMessage => ({
   messageId: 'm1',
   channel: 'gmail',
   conversationId: 't1',
-  senderAddress: 'sender@example.com',
+  senderAddress,
   sentAtIso: '2026-12-13T00:00:00.000Z',
   subject: 'Your VERIFICATION CODE is ready',
   body: 'body',
@@ -18,14 +18,17 @@ const message = (): InboundMessage => ({
   threadHeaders: 'noReplyHeader',
 });
 
-const gmailResource = (labelIds: string[] = []): GmailMessageResource => ({
+const gmailResource = (
+  labelIds: string[] = [],
+  senderAddress = 'sender@example.com',
+): GmailMessageResource => ({
   id: 'm1',
   threadId: 't1',
   internalDate: String(Date.parse('2026-12-13T00:00:00Z')),
   labelIds,
   payload: {
     headers: [
-      { name: 'From', value: 'sender@example.com' },
+      { name: 'From', value: senderAddress },
       { name: 'Subject', value: 'Your VERIFICATION CODE is ready' },
     ],
     mimeType: 'text/plain',
@@ -73,6 +76,9 @@ const runRecheck = async (input: {
   searchOpenTasksMentioning?: jest.Mock;
   noticeMatches?: boolean;
   alreadyConsumed?: boolean;
+  senderDomain?: string;
+  initialNowIso?: string;
+  sweepNowIso?: string;
 }) => {
   const state = new FakeState();
   const processMessages = { execute: jest.fn().mockResolvedValue({
@@ -93,7 +99,7 @@ const runRecheck = async (input: {
   const readIssueStatus = jest.fn().mockResolvedValue(
     input.domainPresent ? { status: input.status, isClosed: false } : null,
   );
-  let nowIso = '2026-12-13T00:01:00Z';
+  let nowIso = input.initialNowIso ?? '2026-12-13T00:01:00Z';
   const rawDeps = {
     processMessages,
     project: {
@@ -153,7 +159,10 @@ const runRecheck = async (input: {
       getMessage: jest
         .fn()
         .mockResolvedValue(
-          gmailResource(input.alreadyConsumed ? ['consumed-label-id'] : []),
+            gmailResource(
+              input.alreadyConsumed ? ['consumed-label-id'] : [],
+              `sender@${input.senderDomain ?? 'example.com'}`,
+            ),
         ),
       ensureLabelIds: jest.fn().mockResolvedValue({
         'consumed-code-label': 'consumed-label-id',
@@ -186,7 +195,7 @@ const runRecheck = async (input: {
   const useCase = new ServeInboundMessagesUseCase(rawDeps);
   await useCase.handleGmailDeliveries([delivery()]);
   processMessages.execute.mockClear();
-  nowIso = '2026-12-13T00:05:00Z';
+  nowIso = input.sweepNowIso ?? '2026-12-13T00:05:00Z';
   let error: unknown;
   try {
     await useCase.sweepGmail();
@@ -283,4 +292,59 @@ describe('ServeInboundMessagesUseCase preparation-task matching', () => {
     expect(consumed.processMessages.execute).not.toHaveBeenCalled();
     expect(consumed.searchOpenTasksMentioning).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { domainPresent: true, preparationTaskCommented: true },
+    { domainPresent: false, preparationTaskCommented: false },
+  ])(
+    'checks Preparation tasks when a consumed-code message arrives after its hold is due: task=$domainPresent',
+    async ({ domainPresent, preparationTaskCommented }) => {
+      const result = await runRecheck({
+        domainPresent,
+        status: 'Preparation',
+        initialNowIso: '2026-12-13T00:06:00Z',
+        sweepNowIso: '2026-12-13T00:07:00Z',
+      });
+
+      expect(result.state.state.consumedCodeHolds ?? []).toEqual([]);
+      if (preparationTaskCommented) {
+        expect(result.searchOpenTasksMentioning).toHaveBeenCalledWith(
+          'example/tasks',
+          'example.com',
+          { includeComments: true },
+        );
+        expect(result.processMessages.execute).not.toHaveBeenCalled();
+        expect(result.commentOnTask).toHaveBeenCalledWith(
+          'https://github.com/example/tasks/issues/7',
+          inboundTaskCommentBodyOf(message()),
+        );
+        expect(result.createTask).not.toHaveBeenCalled();
+        expect(result.recordIngestResult).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcomes: [expect.objectContaining({
+              messageKey: 'gmail:m1', outcome: 'preparationTaskCommented',
+            })],
+          }),
+        );
+      } else {
+        expect(result.processMessages.execute).toHaveBeenCalledTimes(1);
+        expect(result.commentOnTask).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(['gmail.com', 'yahoo.co.jp', 'outlook.com', 'hotmail.com', 'icloud.com'])(
+    'routes free-mail sender %s through normal triage without a Preparation-task search',
+    async (senderDomain) => {
+      const result = await runRecheck({
+        domainPresent: true,
+        status: 'Preparation',
+        senderDomain,
+      });
+
+      expect(result.searchOpenTasksMentioning).not.toHaveBeenCalled();
+      expect(result.processMessages.execute).toHaveBeenCalledTimes(1);
+      expect(result.commentOnTask).not.toHaveBeenCalled();
+    },
+  );
 });
