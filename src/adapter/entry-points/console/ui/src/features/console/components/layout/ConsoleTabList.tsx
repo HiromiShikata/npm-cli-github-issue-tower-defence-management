@@ -21,6 +21,7 @@ export type ConsoleTabBarProps = {
   onSelectTab: (tab: ConsoleTabName) => void;
   onSelectProject: (pjcode: string) => void;
   settingsButton?: ReactNode;
+  heldIndicator?: ReactNode;
   projectUrl?: string | null;
   onFleetTaskCreate?: (() => void) | null;
   now?: number;
@@ -43,6 +44,7 @@ export const ConsoleTabList = ({
   onSelectTab,
   onSelectProject,
   settingsButton,
+  heldIndicator,
   projectUrl = null,
   onFleetTaskCreate = null,
   now,
@@ -214,6 +216,9 @@ export const ConsoleTabList = ({
               ? ` · ${formatRefreshInterval(refreshIntervalMs)}`
               : ''}
           </span>
+        )}
+        {heldIndicator !== undefined && (
+          <div className="console-tab-held-slot">{heldIndicator}</div>
         )}
       </div>
       <div className="console-tabbar-bottom">

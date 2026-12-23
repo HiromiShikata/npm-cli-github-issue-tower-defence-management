@@ -56,6 +56,7 @@ body {
 }
 
 .console-tabbar {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: #161b22;
@@ -4219,6 +4220,62 @@ body {
   background: #21262d;
   color: inherit;
   cursor: pointer;
+}
+
+.console-tab-held-slot {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 4px);
+  right: 4px;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.console-tab-held-slot .console-offline-bar {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+}
+
+.console-tab-held-slot .console-offline-bar-summary {
+  width: auto;
+  min-height: 37px;
+  padding: 2px 8px;
+  border: 1px solid #9e6a03;
+  border-radius: 999px;
+  background: #2d2412;
+  color: #e3b341;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .console-tab-held-prefix {
+    display: none;
+  }
+}
+
+.console-tab-held-slot .console-offline-bar-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 20;
+  width: max-content;
+  min-width: 16rem;
+  max-width: min(90vw, 24rem);
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  list-style: none;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  box-shadow: 0 8px 24px rgba(1, 4, 9, 0.6);
 }
 
 .console-story-count-summary {

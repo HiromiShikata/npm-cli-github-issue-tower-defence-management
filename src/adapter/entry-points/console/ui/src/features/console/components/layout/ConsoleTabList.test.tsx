@@ -781,3 +781,51 @@ describe('ConsoleTabList loading tabs', () => {
     },
   );
 });
+
+describe('ConsoleTabList held indicator placement', () => {
+  it.each([
+    ['console-tabbar-top', true],
+    ['console-tabbar-bottom', false],
+  ])(
+    'places the held indicator inside %s, contained flag %s',
+    (rowClassName, isInsideRow) => {
+      const { container } = render(
+        <ConsoleTabList
+          {...baseProps}
+          activeTab="prs"
+          counts={counts}
+          heldIndicator={<span data-testid="held-probe">Held probe</span>}
+        />,
+      );
+      const row = container.querySelector(`.${rowClassName}`);
+      const probe = container.querySelector('[data-testid="held-probe"]');
+      expect(row).not.toBeNull();
+      expect(probe).not.toBeNull();
+      expect(row?.contains(probe) ?? false).toBe(isInsideRow);
+    },
+  );
+
+  it('renders no held slot when heldIndicator is omitted', () => {
+    const { container } = render(
+      <ConsoleTabList {...baseProps} activeTab="prs" counts={counts} />,
+    );
+    expect(container.querySelector('.console-tab-held-slot')).toBeNull();
+  });
+
+  it('places the held slot as the last child of the top row', () => {
+    const { container } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        heldIndicator={<span data-testid="held-probe">Held probe</span>}
+      />,
+    );
+    const topRow = container.querySelector('.console-tabbar-top');
+    const lastChild = topRow?.lastElementChild;
+    expect(lastChild?.classList.contains('console-tab-held-slot')).toBe(true);
+    expect(
+      lastChild?.querySelector('[data-testid="held-probe"]'),
+    ).not.toBeNull();
+  });
+});
