@@ -182,7 +182,14 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
       senderDisplayName: 'Sample Sender',
     });
 
-    const triagePrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
+    const triagePrompt =
+      [...fakes.triage.mock.calls]
+        .reverse()
+        .find(
+          ([input]) =>
+            input.prompt !== buildInboundDistinctiveNamesPrompt(chatMessage) &&
+            !input.prompt.startsWith(continuationPrompt),
+        )?.[0].prompt ?? '';
     for (const task of existing) expect(triagePrompt).toContain(task.issueUrl);
     expect(triagePrompt).toContain(nameTask.issueUrl);
     expect(triagePrompt.indexOf(`${existing[0].issueUrl} `)).toBeLessThan(
@@ -277,7 +284,7 @@ const continuationPrompt = 'Decide whether the inbound message continues';
 
 const continuationFakesWith = (
   category: 'action' | 'record' | 'ignore',
-  candidateIssueUrl: string | null | 'new',
+  candidateIssueUrl: string | null,
   continuationRawText: string,
 ) => {
   const fakes = fakesWith();
@@ -286,7 +293,11 @@ const continuationFakesWith = (
   );
   fakes.triage.mockImplementation(async ({ prompt }) => {
     if (prompt === buildInboundDistinctiveNamesPrompt(chatMessage))
-      return { rawText: '{"names":["AcmeLedger"]}', inputTokens: 2, outputTokens: 3 };
+      return {
+        rawText: '{"names":["AcmeLedger"]}',
+        inputTokens: 2,
+        outputTokens: 3,
+      };
     if (prompt.startsWith(continuationPrompt))
       return { rawText: continuationRawText, inputTokens: 7, outputTokens: 11 };
     return {
@@ -312,26 +323,49 @@ const continuationFakesWith = (
 
 describe('ProcessInboundMessagesUseCase matter continuation', () => {
   it.each([
-    ['action with new', 'action' as const, 'new' as const, '{"continuedTaskUrl":"https://github.com/example-owner/example-tasks/issues/10"}', 'recorded'],
-    ['ignore', 'ignore' as const, null, '{"continuedTaskUrl":"https://github.com/example-owner/example-tasks/issues/10"}', 'recorded'],
-  ])('records %s on a shared-name task', async (_label, category, destination, continuation, outcome) => {
-    const fakes = continuationFakesWith(category, destination, continuation);
+    [
+      'action with new',
+      'action' as const,
+      'new' as const,
+      '{"continuedTaskUrl":"https://github.com/example-owner/example-tasks/issues/10"}',
+      'actionOnExistingTask',
+    ],
+    [
+      'ignore',
+      'ignore' as const,
+      null,
+      '{"continuedTaskUrl":"https://github.com/example-owner/example-tasks/issues/10"}',
+      'recorded',
+    ],
+  ])(
+    'records %s on a shared-name task',
+    async (_label, category, destination, continuation, outcome) => {
+      const fakes = continuationFakesWith(category, destination, continuation);
 
-    const result = await execute(fakes);
+      const result = await execute(fakes);
 
-    expect(result.outcomes).toContainEqual(
-      expect.objectContaining({ outcome, issueUrl: nameTask.issueUrl }),
-    );
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(
-      nameTask.issueUrl,
-      expect.any(String),
-    );
-    expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.triage.mock.calls.some(([input]) => input.prompt.startsWith(continuationPrompt))).toBe(true);
-  });
+      expect(result.outcomes).toContainEqual(
+        expect.objectContaining({ outcome, issueUrl: nameTask.issueUrl }),
+      );
+      expect(fakes.commentOnTask).toHaveBeenCalledWith(
+        nameTask.issueUrl,
+        expect.any(String),
+      );
+      expect(fakes.createTask).not.toHaveBeenCalled();
+      expect(
+        fakes.triage.mock.calls.some(([input]) =>
+          input.prompt.startsWith(continuationPrompt),
+        ),
+      ).toBe(true);
+    },
+  );
 
   it('keeps record with a null continuation and does not create a task', async () => {
-    const fakes = continuationFakesWith('record', null, '{"continuedTaskUrl":null}');
+    const fakes = continuationFakesWith(
+      'record',
+      null,
+      '{"continuedTaskUrl":null}',
+    );
 
     const result = await execute(fakes);
 
@@ -342,7 +376,11 @@ describe('ProcessInboundMessagesUseCase matter continuation', () => {
   });
 
   it('creates a new task when an action continuation is null', async () => {
-    const fakes = continuationFakesWith('action', 'new', '{"continuedTaskUrl":null}');
+    const fakes = continuationFakesWith(
+      'action',
+      'new',
+      '{"continuedTaskUrl":null}',
+    );
 
     const result = await execute(fakes);
 
@@ -353,11 +391,17 @@ describe('ProcessInboundMessagesUseCase matter continuation', () => {
   });
 
   it('keeps ignore unchanged when continuation is null', async () => {
-    const fakes = continuationFakesWith('ignore', null, '{"continuedTaskUrl":null}');
+    const fakes = continuationFakesWith(
+      'ignore',
+      null,
+      '{"continuedTaskUrl":null}',
+    );
 
     const result = await execute(fakes);
 
-    expect(result.outcomes).toContainEqual(expect.objectContaining({ outcome: 'ignored' }));
+    expect(result.outcomes).toContainEqual(
+      expect.objectContaining({ outcome: 'ignored' }),
+    );
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
@@ -365,50 +409,75 @@ describe('ProcessInboundMessagesUseCase matter continuation', () => {
     ['non-chat', { ...chatMessage, channel: 'gmail' as const }, false],
     ['no shared-name candidate', chatMessage, false],
   ])('does not call continuation for %s', async (_label, message, expected) => {
-    const fakes = continuationFakesWith('ignore', null, '{"continuedTaskUrl":null}');
-    if (_label === 'no shared-name candidate') fakes.search.mockResolvedValue([]);
+    const fakes = continuationFakesWith(
+      'ignore',
+      null,
+      '{"continuedTaskUrl":null}',
+    );
+    if (_label === 'no shared-name candidate')
+      fakes.search.mockResolvedValue([]);
 
     await execute(fakes, message);
 
-    expect(fakes.triage.mock.calls.some(([input]) => input.prompt.startsWith(continuationPrompt))).toBe(expected);
+    expect(
+      fakes.triage.mock.calls.some(([input]) =>
+        input.prompt.startsWith(continuationPrompt),
+      ),
+    ).toBe(expected);
   });
 
   it.each([
     ['action existing task', 'action' as const, nameTask.issueUrl],
     ['record existing task', 'record' as const, nameTask.issueUrl],
-  ])('does not call continuation when triage already chose %s', async (_label, category, destination) => {
-    const fakes = continuationFakesWith(category, destination, '{"continuedTaskUrl":null}');
+  ])(
+    'does not call continuation when triage already chose %s',
+    async (_label, category, destination) => {
+      const fakes = continuationFakesWith(
+        category,
+        destination,
+        '{"continuedTaskUrl":null}',
+      );
 
-    await execute(fakes);
+      await execute(fakes);
 
-    expect(fakes.triage.mock.calls.some(([input]) => input.prompt.startsWith(continuationPrompt))).toBe(false);
-  });
+      expect(
+        fakes.triage.mock.calls.some(([input]) =>
+          input.prompt.startsWith(continuationPrompt),
+        ),
+      ).toBe(false);
+    },
+  );
 
-  it.each(['throws', 'invalid output'])('fails only the message on continuation %s', async (mode) => {
-    const fakes = continuationFakesWith(
-      'action',
-      'new',
-      mode === 'throws' ? 'unused' : '{"continuedTaskUrl":42}',
-    );
-    if (mode === 'throws')
-      fakes.triage.mockImplementation(async ({ prompt }) => {
-        if (prompt.startsWith(continuationPrompt)) throw new Error('continuation failed');
-        return {
-          rawText: prompt === buildInboundDistinctiveNamesPrompt(chatMessage)
-            ? '{"names":["AcmeLedger"]}'
-            : '{"judgements":[{"messageId":"m1","category":"action","candidateIssueUrl":"new"}]}',
-          inputTokens: 1,
-          outputTokens: 1,
-        };
-      });
+  it.each(['throws', 'invalid output'])(
+    'fails only the message on continuation %s',
+    async (mode) => {
+      const fakes = continuationFakesWith(
+        'action',
+        'new',
+        mode === 'throws' ? 'unused' : '{"continuedTaskUrl":42}',
+      );
+      if (mode === 'throws')
+        fakes.triage.mockImplementation(async ({ prompt }) => {
+          if (prompt.startsWith(continuationPrompt))
+            throw new Error('continuation failed');
+          return {
+            rawText:
+              prompt === buildInboundDistinctiveNamesPrompt(chatMessage)
+                ? '{"names":["AcmeLedger"]}'
+                : '{"judgements":[{"messageId":"m1","category":"action","candidateIssueUrl":"new"}]}',
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        });
 
-    const result = await execute(fakes);
+      const result = await execute(fakes);
 
-    expect(result.outcomes).toContainEqual(
-      expect.objectContaining({ outcome: 'failed' }),
-    );
-    expect(fakes.createTask).not.toHaveBeenCalled();
-  });
+      expect(result.outcomes).toContainEqual(
+        expect.objectContaining({ outcome: 'failed' }),
+      );
+      expect(fakes.createTask).not.toHaveBeenCalled();
+    },
+  );
 
   it('adds continuation token usage to triage usage', async () => {
     const fakes = continuationFakesWith(
