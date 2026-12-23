@@ -162,4 +162,77 @@ describe('inbound distinctive names', () => {
       ),
     ).toEqual(['QX& VN HR AB CD EF GH', 'QX', 'VN', 'HR', 'AB']);
   });
+
+  it.each([
+    [
+      'Japanese general words without separators',
+      '定例打合せ',
+      ['定例打合せ', '定例', '打合せ'],
+      [],
+    ],
+    [
+      'Japanese general words with the particle の',
+      '定例の打合せ',
+      ['定例の打合せ', '定例', '打合せ'],
+      [],
+    ],
+    [
+      'Japanese general words with a separator',
+      '週次ミーティング',
+      ['週次ミーティング', '週次', 'ミーティング'],
+      [],
+    ],
+    [
+      'English general words without separators',
+      'weeklysync',
+      ['weeklysync', 'weekly', 'sync'],
+      [],
+    ],
+    [
+      'English general words with separators',
+      'Weekly Sync Meeting',
+      ['Weekly Sync Meeting', 'weekly', 'sync', 'meeting'],
+      [],
+    ],
+    [
+      'a distinctive Japanese prefix',
+      '採用定例',
+      ['採用定例', '採用', '定例'],
+      ['採用定例', '採用'],
+    ],
+    ['a distinctive English term', 'Preview', ['Preview'], ['Preview']],
+    [
+      'a distinctive Japanese suffix',
+      'QX定例',
+      ['QX定例', 'QX', '定例'],
+      ['QX定例', 'QX'],
+    ],
+    [
+      'distinctive terms separated by punctuation',
+      'QX& VN',
+      ['QX& VN', 'QX', 'VN'],
+      ['QX& VN', 'QX', 'VN'],
+    ],
+    [
+      'a chat message',
+      'weeklysync',
+      ['weeklysync', 'weekly', 'sync'],
+      ['weeklysync', 'weekly', 'sync'],
+      'chat',
+    ],
+  ])(
+    'applies the general meeting term criterion to %s',
+    (...[_label, meetingName, names, expected, channel]) => {
+      expect(
+        parseInboundDistinctiveNames(
+          JSON.stringify({ names }),
+          message(
+            channel === 'chat' ? meetingName : `Notes: '${meetingName}'`,
+            '',
+            channel === 'chat' ? 'chat' : 'gmail',
+          ),
+        ),
+      ).toEqual(expected);
+    },
+  );
 });
