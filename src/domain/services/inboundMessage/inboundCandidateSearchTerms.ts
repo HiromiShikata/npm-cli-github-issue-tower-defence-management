@@ -99,18 +99,97 @@ const senderDisplayNameOf = (message: InboundMessage): string | null => {
     : senderDisplayName;
 };
 
-const counterpartyTermOf = (message: InboundMessage): string | null => {
+const CORPORATE_FORM_PATTERN =
+  /(?:株式会社|有限会社|合同会社|\(株\)|（株）|㈱|\(有\)|（有）|㈲|\(同\)|（同）)/;
+
+const expandedCorporateNameOf = (displayName: string): string =>
+  displayName
+    .replace(/\(株\)|（株）|㈱/g, '株式会社')
+    .replace(/\(有\)|（有）|㈲/g, '有限会社')
+    .replace(/\(同\)|（同）/g, '合同会社');
+
+export const senderFollowUpSearchTermsOf = (
+  message: InboundMessage,
+): string[] => {
+  if (message.channel !== 'gmail') return [];
+  const terms =
+    message.senderAddress.trim() === '' ? [] : [message.senderAddress];
+  const displayName = senderDisplayNameOf(message);
+  if (displayName !== null && CORPORATE_FORM_PATTERN.test(displayName))
+    terms.push(expandedCorporateNameOf(displayName));
+  return [...new Set(terms)];
+};
+
+const subjectCounterpartyTermTextOf = (message: InboundMessage): string => {
   const prefix = message.subject.match(/^(?:【([^】]*)】|\[([^\]]*)\])/);
   const parenthesizedOrganisation = message.subject.match(
     /様(?:（([^）]*)）|\(([^)]*)\))/,
   );
-  const rawTerm =
+  return (
     prefix === null
       ? (parenthesizedOrganisation?.[1] ?? parenthesizedOrganisation?.[2] ?? '')
-      : (prefix[1] ?? prefix[2] ?? '');
-  const term = rawTerm.trim();
-  if (term === '' || term.length < 4 || /^[A-Z][A-Z0-9_]*-[0-9]+$/.test(term))
+      : (prefix[1] ?? prefix[2] ?? '')
+  ).trim();
+};
+
+const CORPORATE_NAME_PATTERN = /(?:株式会社|合同会社|有限会社)/;
+const ROLE_OR_ADDRESSEE_NAME_PATTERN =
+  /(?:者|員|客|先|局|皆|みな|当|長|師|主|係|側|社|店|ユーザー|ゲスト|運営|先生|管理人|代理人|本人|担当|オーナー|スタッフ|アドミン|マネージャー|サポート|チーム|センター|デスク|アドバイザー|エージェント|パートナー|メンバー|クライアント)$/;
+
+const namedSubjectCounterpartyTermOf = (term: string): string | null => {
+  const normalized = term.trim();
+  if (normalized.length < 2) return null;
+  const name = normalized
+    .slice(normalized.lastIndexOf('の') + 1)
+    .replace(/様$/, '');
+  if (CORPORATE_NAME_PATTERN.test(name)) return name;
+  if (
+    name.length < 2 ||
+    name === 'たく' ||
+    ROLE_OR_ADDRESSEE_NAME_PATTERN.test(name)
+  )
     return null;
+  return name;
+};
+
+export const namedSubjectCounterpartyTermsOf = (
+  message: InboundMessage,
+): string[] => {
+  const terms: string[] = [];
+  const addTerm = (term: string): void => {
+    const normalized = namedSubjectCounterpartyTermOf(term);
+    if (normalized !== null && !terms.includes(normalized))
+      terms.push(normalized);
+  };
+  const subject = message.subject;
+  const leadingBracket = subject.match(/^(?:【([^】]*)】|\[([^\]]*)\])/);
+  const bracketTerm = (leadingBracket?.[1] ?? leadingBracket?.[2] ?? '').trim();
+  if (
+    CORPORATE_NAME_PATTERN.test(bracketTerm) &&
+    !/(?:様|御中)$/.test(bracketTerm)
+  )
+    addTerm(bracketTerm);
+
+  for (const match of subject.matchAll(
+    /([^\s【】[\]「」()（）]+?)\s*(?:さん|様|氏)\s*(?:から|より)/g,
+  )) {
+    addTerm(match[1]);
+  }
+  for (const match of subject.matchAll(
+    /((?:[^\s【】[\]「」()（）]*?(?:株式会社|合同会社|有限会社)[^\s【】[\]「」()（）]*))\s*(?:様\s*)?(?:から|より)/g,
+  )) {
+    addTerm(match[1]);
+  }
+  for (const match of subject.matchAll(/様\s*[（(]([^）)]*)[）)]/g)) {
+    if (CORPORATE_NAME_PATTERN.test(match[1])) addTerm(match[1]);
+  }
+  return terms;
+};
+
+const counterpartyTermOf = (message: InboundMessage): string | null => {
+  const term = subjectCounterpartyTermTextOf(message);
+  if (term === '' || term.length < 4) return null;
+  if (/^[A-Z][A-Z0-9_]*-[0-9]+$/.test(term)) return null;
   return term;
 };
 

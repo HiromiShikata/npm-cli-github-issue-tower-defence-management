@@ -6,6 +6,7 @@ import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interf
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
@@ -489,6 +490,7 @@ export const runIngestSlackInboundMessages = async (
     commandRunner: LocalCommandRunner;
     slackSource: InboundSlackSourceRepository;
     userSlackSource?: InboundUserSlackSourceRepository;
+    nextActionRepository?: InboundNextActionRepository;
   },
 ): Promise<{
   entries: number;
@@ -601,9 +603,11 @@ export const runIngestSlackInboundMessages = async (
     issueStatusRepository: issueStatusRepositoryOf(
       projectOf(config, options.projectCode).operations.projectUrl,
     ),
-    nextActionRepository: nextActionRepositoryOf(
-      projectOf(config, options.projectCode).operations.projectUrl,
-    ),
+    nextActionRepository:
+      deps.nextActionRepository ??
+      nextActionRepositoryOf(
+        projectOf(config, options.projectCode).operations.projectUrl,
+      ),
     ...(options.dryRun
       ? {}
       : {

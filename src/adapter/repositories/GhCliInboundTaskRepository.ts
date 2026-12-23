@@ -27,7 +27,7 @@ import type {
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
-const SENT_RECORD_SEARCH_MAX_PAGES = 10;
+const GITHUB_SEARCH_MAX_PAGES = 10;
 
 const escapeRegExp = (text: string): string =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -86,6 +86,13 @@ const hasConversationRecordLine = (
   text
     .split('\n')
     .some((line) => line.trim() === `Conversation id: ${conversationId}`);
+
+const hasSenderRecordLine = (
+  text: string | null,
+  senderAddress: string,
+): boolean =>
+  text !== null &&
+  text.split('\n').some((line) => line.trim() === `Sender: ${senderAddress}`);
 
 const hasConversationSpaceRecordLine = (
   text: string | null,
@@ -303,11 +310,24 @@ const itemMentionsTerm = (
   item: SearchItem,
   term: string,
   searchInTitle: boolean,
+  matchAsCounterpartyName = false,
 ): boolean => {
-  const normalizedTerm = term.toLowerCase();
+  const matches = (text: string): boolean => {
+    if (!matchAsCounterpartyName)
+      return text.toLowerCase().includes(term.toLowerCase());
+    if (/^[a-z0-9]+$/i.test(term))
+      return new RegExp(
+        `(?<![a-z0-9])${escapeRegExp(term)}(?![a-z0-9])`,
+        'i',
+      ).test(text);
+    if (/(?:株式会社|合同会社|有限会社)/.test(term)) return text.includes(term);
+    return new RegExp(
+      `${escapeRegExp(term)}[\\u0020\\u3000]*(?:さん|様|氏)`,
+    ).test(text);
+  };
   return (
-    (item.body !== null && item.body.toLowerCase().includes(normalizedTerm)) ||
-    (searchInTitle && item.title.toLowerCase().includes(normalizedTerm))
+    (item.body !== null && matches(item.body)) ||
+    (searchInTitle && matches(item.title))
   );
 };
 
@@ -345,11 +365,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             term,
             options?.includeTitle === true,
             options?.includeInboundWrittenComments === true,
+            options?.matchAsCounterpartyName === true,
           )
         : items;
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     const recentMatches = recentItems.filter((item) =>
-      itemMentionsTerm(item, term, options?.includeTitle === true),
+      itemMentionsTerm(
+        item,
+        term,
+        options?.includeTitle === true,
+        options?.matchAsCounterpartyName === true,
+      ),
     );
     return this.mergeCandidateTasks(recentMatches, filteredItems).slice(
       0,
@@ -426,6 +452,29 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       }
     }
     return matchingCandidates;
+  }
+
+  async searchOpenTasksRecordingSender(
+    taskRepository: string,
+    senderAddress: string,
+  ): Promise<CandidateTask[]> {
+    const term = searchTermOf(senderAddress);
+    if (term === '') return [];
+    const query = `repo:${taskRepository} is:issue is:open "Sender: ${term}" in:body`;
+    const items: SearchItem[] = [];
+    for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
+      const pageItems = await this.searchIssueItems(query, 100, page);
+      items.push(...pageItems);
+      if (pageItems.length < 100) break;
+      if (page === GITHUB_SEARCH_MAX_PAGES)
+        throw new Error(
+          `sender search has more than ${GITHUB_SEARCH_MAX_PAGES * 100} results for ${senderAddress}`,
+        );
+    }
+    return this.mergeCandidateTasks(
+      items.filter((item) => hasSenderRecordLine(item.body, senderAddress)),
+      [],
+    );
   }
 
   async taskRecordsConversation(
@@ -751,12 +800,14 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     term: string,
     searchInTitle: boolean,
     includeInboundWrittenComments: boolean,
+    matchAsCounterpartyName: boolean,
   ): Promise<SearchItem[]> {
     return this.filterItemsMentioningAnyTerm(
       items,
       [term],
       searchInTitle,
       includeInboundWrittenComments,
+      matchAsCounterpartyName,
     );
   }
 
@@ -765,11 +816,15 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     terms: string[],
     searchInTitle: boolean,
     includeInboundWrittenComments = false,
+    matchAsCounterpartyName = false,
   ): Promise<SearchItem[]> {
-    const normalizedTerms = terms.map((term) => term.toLowerCase());
     const filteredItems: SearchItem[] = [];
     for (const item of items) {
-      if (terms.some((term) => itemMentionsTerm(item, term, searchInTitle))) {
+      if (
+        terms.some((term) =>
+          itemMentionsTerm(item, term, searchInTitle, matchAsCounterpartyName),
+        )
+      ) {
         filteredItems.push(item);
         continue;
       }
@@ -779,8 +834,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           (comment) =>
             (includeInboundWrittenComments ||
               !isInboundTaskCommentBody(comment.body)) &&
-            normalizedTerms.some((normalizedTerm) =>
-              comment.body.toLowerCase().includes(normalizedTerm),
+            terms.some((term) =>
+              itemMentionsTerm(
+                { ...item, body: comment.body },
+                term,
+                false,
+                matchAsCounterpartyName,
+              ),
             ),
         )
       ) {
@@ -868,13 +928,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (terms.length === 0) return [];
     const query = `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
     const items: SearchItem[] = [];
-    for (let page = 1; page <= SENT_RECORD_SEARCH_MAX_PAGES; page += 1) {
+    for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
       const pageItems = await this.searchIssueItems(query, perPage, page);
       items.push(...pageItems);
       if (pageItems.length < perPage) return items;
     }
     throw new Error(
-      `sent-record search has more than ${SENT_RECORD_SEARCH_MAX_PAGES * perPage} results for ${terms.length} sent ids`,
+      `sent-record search has more than ${GITHUB_SEARCH_MAX_PAGES * perPage} results for ${terms.length} sent ids`,
     );
   }
 
