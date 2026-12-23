@@ -242,10 +242,7 @@ const runHeaderPlacementScenario = async (
   await page.locator('.console-composer-input').fill(COMMENT_BODY);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   const heldSummary = page.locator('.console-offline-bar-summary');
-  await expect(heldSummary).toContainText(
-    page.viewportSize()?.width === 360 ? '1 ▸' : '1 queued',
-    { useInnerText: page.viewportSize()?.width === 360 },
-  );
+  await expect(heldSummary).toContainText('1 queued');
   await expect.poll(() => measureLayout(page)).toEqual(zeroQueued);
 
   const heldQueued = await measureLayout(page);

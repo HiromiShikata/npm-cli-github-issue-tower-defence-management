@@ -333,8 +333,7 @@ const runHeaderPlacementScenario = async (
   await context.setOffline(true);
   await pressComment(page, 'permanently rejected comment');
   await expect(page.locator('.console-offline-bar-summary')).toContainText(
-    summaryWidthTier(page) === 'narrow' ? '1 ▸' : '1 queued',
-    { useInnerText: summaryWidthTier(page) === 'narrow' },
+    '1 queued',
   );
   let permanentRejectionRequestCount = 0;
   await page.route('**/api/comment', async (route) => {
