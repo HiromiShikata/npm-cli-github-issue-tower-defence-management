@@ -242,8 +242,7 @@ export class ConsoleAttachmentOutbox {
         }
       } catch (error) {
         attachment.attempt += 1;
-        attachment.nextAttemptAt =
-          this.now() + backoffMs(Math.max(1, attachment.attempt - 1));
+        attachment.nextAttemptAt = this.now() + backoffMs(attachment.attempt);
         console.error(
           '[console-attachment-outbox] attachment upload failed:',
           { id, fileName: attachment.fileName },
@@ -340,34 +339,34 @@ export class ConsoleAttachmentOutbox {
       return this.processing;
     }
     this.processing = (async () => {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      await Promise.all([...this.backgroundUploads]);
       const attachments = await this.attachments();
-      await Promise.all(
-        attachments
-          .filter(
-            (entry) =>
-              entry.markdown === null && entry.nextAttemptAt <= this.now(),
-          )
-          .map((entry) =>
-            this.processAttachment(entry.id, dependencies.uploadAttachment),
-          ),
-      );
-      const current = await this.attachments();
-      const byId = new Map(current.map((entry) => [entry.id, entry]));
-      const writes = await this.writes();
-      await Promise.all(
-        writes
-          .filter(
-            (write) =>
-              write.nextAttemptAt <= this.now() &&
-              write.attachmentIds.every(
-                (id) => byId.get(id)?.markdown !== null && byId.has(id),
-              ),
-          )
-          .map((write) => this.processWrite(write, byId, dependencies)),
-      );
+      const uploads = attachments
+        .filter(
+          (entry) =>
+            entry.markdown === null && entry.nextAttemptAt <= this.now(),
+        )
+        .map((entry) =>
+          this.processAttachment(entry.id, dependencies.uploadAttachment),
+        );
+      const processReadyWrites = async (): Promise<void> => {
+        const current = await this.attachments();
+        const byId = new Map(current.map((entry) => [entry.id, entry]));
+        const writes = await this.writes();
+        await Promise.all(
+          writes
+            .filter(
+              (write) =>
+                write.nextAttemptAt <= this.now() &&
+                write.attachmentIds.every(
+                  (id) => byId.get(id)?.markdown !== null && byId.has(id),
+                ),
+            )
+            .map((write) => this.processWrite(write, byId, dependencies)),
+        );
+      };
+      await processReadyWrites();
+      await Promise.all(uploads);
+      await processReadyWrites();
     })().finally(() => {
       this.processing = null;
       if (this.rerunRequested) {
@@ -491,9 +490,7 @@ export class ConsoleAttachmentOutbox {
     const byId = new Map(
       (await this.attachments()).map((entry) => [entry.id, entry]),
     );
-    const pending = ids.some(
-      (id) => byId.get(id)?.markdown === null || !byId.has(id),
-    );
+    const pending = ids.some((id) => byId.get(id)?.markdown === null);
     const resolved = this.replacePlaceholders(text, byId);
     return {
       ids,
