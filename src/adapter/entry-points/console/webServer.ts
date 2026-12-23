@@ -2832,15 +2832,22 @@ const createRequestHandler =
     });
   };
 
-export const createWebServer = (options: WebServerOptions): http.Server => {
+type ConsoleWebServer = http.Server & {
+  consoleSyncService: ConsoleSyncService;
+};
+
+export const createWebServer = (
+  options: WebServerOptions,
+): ConsoleWebServer => {
   const syncStateParent =
     options.consoleActionStoreDir ?? options.consoleDataOutputDir;
-  options.consoleSyncService ??= createConsoleSyncService(
-    Date.now(),
-    syncStateParent === null
-      ? null
-      : path.join(syncStateParent, 'console-sync-state'),
-  );
+  const consoleSyncService = (options.consoleSyncService ??=
+    createConsoleSyncService(
+      Date.now(),
+      syncStateParent === null
+        ? null
+        : path.join(syncStateParent, 'console-sync-state'),
+    ));
   options.imageByteCache ??= createImageByteCache({
     maxTotalBytes: 64 * 1024 * 1024,
     maxEntryBytes: 20 * 1024 * 1024,
@@ -2848,7 +2855,10 @@ export const createWebServer = (options: WebServerOptions): http.Server => {
     mutableTtlMs: 5 * 60 * 1000,
   });
   resolveDuplicateSweeper(options);
-  const server = http.createServer(createRequestHandler(options, false));
+  const server: ConsoleWebServer = Object.assign(
+    http.createServer(createRequestHandler(options, false)),
+    { consoleSyncService },
+  );
   webServerResources.set(server, {
     httpsServer: null,
     renewalTimer: null,
@@ -3026,10 +3036,6 @@ export const startWebServer = async (
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
   const server = createWebServer(options);
-  const serverResources = webServerResources.get(server);
-  if (serverResources === undefined) {
-    throw new Error('Web server resources are unavailable');
-  }
   const retryContext = operationContextOf(options);
   if (retryContext !== null) {
     try {
@@ -3093,7 +3099,7 @@ export const startWebServer = async (
     httpsServer,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
-    consoleSyncService: serverResources.consoleSyncService,
+    consoleSyncService: server.consoleSyncService,
   });
   return server;
 };

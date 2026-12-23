@@ -921,11 +921,6 @@ export const createConsoleSyncService = (
       .mkdir(stateDirectory, { recursive: true })
       .then(() => fs.promises.writeFile(temporaryPath, serializedToWrite))
       .then(() => fs.promises.rename(temporaryPath, statePath))
-      .then(async () => {
-        if (!fs.existsSync(statePath)) {
-          await fs.promises.writeFile(statePath, serializedToWrite);
-        }
-      })
       .catch((error: unknown) => {
         console.error('Failed to persist console sync state', error);
       })
