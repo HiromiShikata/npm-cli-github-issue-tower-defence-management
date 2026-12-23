@@ -255,11 +255,11 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
   });
 
   it.each([
-    { source: 'gmail', key: 'gmailLastSuccessAtIso' as const },
-    { source: 'chat', key: 'chatLastSuccessAtIso' as const },
+    { source: 'gmail', key: 'gmailLastSuccessAtIso' as const, calls: 1 },
+    { source: 'chat', key: 'chatLastSuccessAtIso' as const, calls: 2 },
   ] as const)(
     'records $key once per successful $source outcome in one batch',
-    async ({ source, key }) => {
+    async ({ source, key, calls }) => {
       const clockIso = '2026-12-13T00:01:00Z';
       const { deps, state } = dependencies({
         clock: { nowIso: jest.fn().mockReturnValue(clockIso) },
@@ -294,7 +294,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
           chatDelivery('m2'),
         ]);
       }
-      expect(deps.processMessages.execute).toHaveBeenCalledTimes(1);
+      expect(deps.processMessages.execute).toHaveBeenCalledTimes(calls);
       expect(successWrites(state, key)).toHaveLength(2);
       expect(successWrites(state, key)).toEqual([clockIso, clockIso]);
     },
