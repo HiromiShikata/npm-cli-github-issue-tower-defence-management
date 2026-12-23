@@ -3206,6 +3206,260 @@ describe('read token order by remaining quota', () => {
     ).toEqual([]);
   });
 
+  it.each([
+    {
+      name: 'getProjectItemById',
+      call: (repository: IssueRepository) =>
+        repository.getProjectItemById('project-item-id'),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getProjectItemById.mockResolvedValue({
+          itemId: 'item-id',
+          projectId: 'project-id',
+          url: issueUrl,
+          isPr: false,
+        });
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getProjectItemById.mock.calls,
+    },
+    {
+      name: 'getIssueByUrl',
+      call: (repository: IssueRepository) => repository.getIssueByUrl(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueByUrl.mockResolvedValue(mock<Issue>());
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueByUrl.mock.calls,
+    },
+    {
+      name: 'findRelatedOpenPrUrls',
+      call: (repository: IssueRepository) =>
+        repository.findRelatedOpenPrUrls([issueUrl]),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.findRelatedOpenPrUrls.mockResolvedValue(new Map());
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.findRelatedOpenPrUrls.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestCrossReferences',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestCrossReferences(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestCrossReferences.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestCrossReferences.mock.calls,
+    },
+    {
+      name: 'getIssueBodyEditHistory',
+      call: (repository: IssueRepository) =>
+        repository.getIssueBodyEditHistory(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueBodyEditHistory.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueBodyEditHistory.mock.calls,
+    },
+    {
+      name: 'getOpenPullRequest',
+      call: (repository: IssueRepository) =>
+        repository.getOpenPullRequest(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getOpenPullRequest.mockResolvedValue(mock<RelatedPullRequest>());
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getOpenPullRequest.mock.calls,
+    },
+    {
+      name: 'getOpenPullRequests',
+      call: (repository: IssueRepository) =>
+        repository.getOpenPullRequests([issueUrl]),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getOpenPullRequests.mockResolvedValue(new Map());
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getOpenPullRequests.mock.calls,
+    },
+    {
+      name: 'findRelatedOpenPRs',
+      call: (repository: IssueRepository) => repository.findRelatedOpenPRs(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.findRelatedOpenPRs.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.findRelatedOpenPRs.mock.calls,
+    },
+  ])(
+    'uses the GraphQL quota for $name',
+    async ({ call, arrange, calls }) => {
+      const fixture = await buildResolverFixture(
+        ['token-a', 'token-b'],
+        new Map([
+          ['token-a', { core: 5000, graphql: 10 }],
+          ['token-b', { core: 10, graphql: 5000 }],
+        ]),
+      );
+      arrange(fixture.repositoryForToken('token-a'));
+      arrange(fixture.repositoryForToken('token-b'));
+
+      await call(fixture.resolver(issueUrl));
+
+      expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(1);
+      expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    {
+      name: 'getIssueBodyByUrl',
+      call: (repository: IssueRepository) => repository.getIssueBodyByUrl(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueBodyByUrl.mockResolvedValue('body');
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueBodyByUrl.mock.calls,
+    },
+    {
+      name: 'listIssuesCreatedSince',
+      call: (repository: IssueRepository) =>
+        repository.listIssuesCreatedSince({
+          owner: 'owner',
+          repositoryName: 'repository',
+          creator: 'creator',
+          title: 'title',
+          actionId: 'action-id',
+          createdNotBeforeMs: 0,
+        }),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.listIssuesCreatedSince.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.listIssuesCreatedSince.mock.calls,
+    },
+    {
+      name: 'isRepositoryArchived',
+      call: (repository: IssueRepository) =>
+        repository.isRepositoryArchived('owner', 'repository'),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.isRepositoryArchived.mockResolvedValue(false);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.isRepositoryArchived.mock.calls,
+    },
+    {
+      name: 'getOpenPullRequestCiStatus',
+      call: (repository: IssueRepository) =>
+        repository.getOpenPullRequestCiStatus(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getOpenPullRequestCiStatus.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getOpenPullRequestCiStatus.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestComments',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestComments(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestComments.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestComments.mock.calls,
+    },
+    {
+      name: 'getPullRequestDetail',
+      call: (repository: IssueRepository) => repository.getPullRequestDetail(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestDetail.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestDetail.mock.calls,
+    },
+    {
+      name: 'getPullRequestCommits',
+      call: (repository: IssueRepository) => repository.getPullRequestCommits(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestCommits.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestCommits.mock.calls,
+    },
+    {
+      name: 'getPullRequestChangedFilePaths',
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestChangedFilePaths(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestChangedFilePaths.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestChangedFilePaths.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestBody',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestBody(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestBody.mockResolvedValue('body');
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestBody.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestState',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestState(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestState.mockResolvedValue({
+          state: 'OPEN',
+          merged: false,
+          isPullRequest: false,
+          title: 'title',
+          stateReason: '',
+        });
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestState.mock.calls,
+    },
+    {
+      name: 'getPullRequestSummary',
+      call: (repository: IssueRepository) => repository.getPullRequestSummary(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestSummary.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestSummary.mock.calls,
+    },
+    {
+      name: 'getLatestReopenedEventAt',
+      call: (repository: IssueRepository) =>
+        repository.getLatestReopenedEventAt(mock<Issue>()),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getLatestReopenedEventAt.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getLatestReopenedEventAt.mock.calls,
+    },
+  ])(
+    'uses the REST core quota for $name',
+    async ({ call, arrange, calls }) => {
+      const fixture = await buildResolverFixture(
+        ['token-a', 'token-b'],
+        new Map([
+          ['token-a', { core: 5000, graphql: 10 }],
+          ['token-b', { core: 10, graphql: 5000 }],
+        ]),
+      );
+      arrange(fixture.repositoryForToken('token-a'));
+      arrange(fixture.repositoryForToken('token-b'));
+
+      await call(fixture.resolver(issueUrl));
+
+      expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(1);
+      expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(0);
+    },
+  );
+
   it('ranks GraphQL and REST reads by their respective quota buckets', async () => {
     const fixture = await buildResolverFixture(
       ['token-with-most-core-quota', 'token-with-most-graphql-quota'],
