@@ -270,7 +270,12 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       },
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        addLabel: gmailLabelFailure ? jest.fn().mockRejectedValue(new Error('label write failed')) : jest.fn(),
+        addLabel: gmailLabelFailure
+          ? jest
+              .fn()
+              .mockRejectedValueOnce(new Error('label write failed'))
+              .mockResolvedValue(undefined)
+          : jest.fn(),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
