@@ -924,12 +924,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     ];
     const searchFieldQualifier =
       searchFields.length === 0 ? '' : ` in:${searchFields.join(',')}`;
-    return this.searchIssueItems(
-      `repo:${taskRepository} is:issue${
-        searchOpenOnly ? ' is:open' : ''
-      } "${term}"${searchFieldQualifier}`,
-      perPage,
-    );
+    const query = `repo:${taskRepository} is:issue${
+      searchOpenOnly ? ' is:open' : ''
+    } "${term}"${searchFieldQualifier}`;
+    if (perPage <= 100) return this.searchIssueItems(query, perPage);
+
+    const items: SearchItem[] = [];
+    const pageSize = 100;
+    const pageCount = Math.ceil(perPage / pageSize);
+    for (let page = 1; page <= pageCount; page += 1) {
+      const pageItems = await this.searchIssueItems(query, pageSize, page);
+      items.push(...pageItems);
+      if (pageItems.length < pageSize || items.length >= perPage) break;
+    }
+    return items.slice(0, perPage);
   }
 
   private async searchOpenTasksByAnyTerm(

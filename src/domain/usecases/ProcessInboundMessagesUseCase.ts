@@ -526,7 +526,7 @@ export class ProcessInboundMessagesUseCase {
           {
             includeTitle: true,
             ...(meetingNameOfInboundMessage(message) !== null
-              ? { limit: 100 }
+              ? { limit: 1000 }
               : {}),
           },
         ),

@@ -62,7 +62,7 @@ with `userTokenFilePath`; the cookie file holds the value of the `d` cookie.
 The state directory contains `triage-log.json`, `wake-pending.json`,
 `ingest-record-retry.json`, `opus-check-state.json`, and `slack-cursors.json`.
 
-Meeting-notes notices search up to 100 open tasks for each distinctive meeting
+Meeting-notes notices search up to 1000 open tasks for each distinctive meeting
 name. The triage prompt remains limited to 10 tasks at a time; body-aware
 continuation checks process additional shared-name candidates in groups of up to
 10 and record the notice on the first matching task.
