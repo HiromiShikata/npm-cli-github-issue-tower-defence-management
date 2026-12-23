@@ -106,17 +106,6 @@ const readResponse = (
   return { revision: result.body.revision };
 };
 
-const flushService = async (
-  service: ReturnType<typeof createConsoleSyncService>,
-): Promise<void> => {
-  const flush = (
-    service as ReturnType<typeof createConsoleSyncService> & {
-      flush?: () => Promise<void>;
-    }
-  ).flush;
-  if (flush !== undefined) await flush.call(service);
-};
-
 describe('console sync delivery asynchronous persistence', () => {
   const projectCode = 'example-project';
   const createTestDirectories = (): {
@@ -155,7 +144,7 @@ describe('console sync delivery asynchronous persistence', () => {
     await waitForPersistedState(path.join(stateDirectory, 'state.json'));
 
     expect(writeFileSyncSpy).not.toHaveBeenCalled();
-    await flushService(service);
+    await service.flush();
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
@@ -175,7 +164,7 @@ describe('console sync delivery asynchronous persistence', () => {
     expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(
       response.revision,
     );
-    await flushService(service);
+    await service.flush();
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
@@ -209,11 +198,7 @@ describe('console sync delivery asynchronous persistence', () => {
         service.readDetails(dataDirectory, projectCode, 101, 0, 100);
       }
 
-      await (
-        service as ReturnType<typeof createConsoleSyncService> & {
-          flush: () => Promise<void>;
-        }
-      ).flush();
+      await service.flush();
       expect(fs.existsSync(path.join(stateDirectory, 'state.json'))).toBe(true);
       expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(102);
       fs.rmSync(dataDirectory, { recursive: true, force: true });
@@ -264,7 +249,7 @@ describe('console sync delivery asynchronous persistence', () => {
     expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(
       lastRevision,
     );
-    await flushService(service);
+    await service.flush();
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
@@ -286,7 +271,7 @@ describe('console sync delivery asynchronous persistence', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(writeFileSpy).not.toHaveBeenCalled();
-    await flushService(service);
+    await service.flush();
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
@@ -315,7 +300,7 @@ describe('console sync delivery asynchronous persistence', () => {
       }),
     ).toBe(false);
     stringifySpy.mockRestore();
-    await flushService(service);
+    await service.flush();
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 });
