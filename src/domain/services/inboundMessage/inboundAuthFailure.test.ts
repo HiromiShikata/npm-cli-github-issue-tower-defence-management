@@ -54,7 +54,8 @@ describe('isAuthFailure', () => {
     {
       name: 'quota project message with accessNotConfigured reason and 403 response',
       error: {
-        message: 'The gmail.googleapis.com API requires a quota project, which is not set by default.',
+        message:
+          'The gmail.googleapis.com API requires a quota project, which is not set by default.',
         response: {
           status: 403,
           data: { error: { errors: [{ reason: 'accessNotConfigured' }] } },
