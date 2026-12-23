@@ -189,3 +189,43 @@ describe('item detail prefetch priority gate integration', () => {
     release[0]();
   });
 });
+
+describe('item detail prefetch against a competing background listener', () => {
+  it('starts a detail target on the second freed speculative slot when a competing listener registered earlier takes the first', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
+    const heldCompetingReleases: Array<() => void> = [];
+    const takeCompetingSlots = (): void => {
+      for (
+        let release = gate.tryStartBackground();
+        release !== null;
+        release = gate.tryStartBackground()
+      ) {
+        heldCompetingReleases.push(release);
+      }
+    };
+    gate.onBackgroundMayStart(takeCompetingSlots);
+    takeCompetingSlots();
+    const started: string[] = [];
+    const client = {
+      ...createClient([]),
+      fetchItemBody: jest.fn(async (url: string) => {
+        started.push(url);
+        return 'body';
+      }),
+    } as unknown as ConsoleApiClient;
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store(),
+      hasLocalCopy: async () => false,
+      concurrency: 4,
+      onNetworkFailure: jest.fn(),
+      gate,
+    });
+    await prefetcher.enqueue([target('item-1'), target('item-2')]);
+    expect(started).toEqual([]);
+    heldCompetingReleases.shift()?.();
+    expect(started).toEqual([]);
+    heldCompetingReleases.shift()?.();
+    expect(started).toEqual(['item-1']);
+  });
+});

@@ -103,6 +103,26 @@ describe('createConsoleRequestPriorityGate', () => {
     expect(notifications).toEqual(['visible', 'speculative']);
   });
 
+  it('shares freed speculative slots in turn between two waiting listeners', () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const grants: string[] = [];
+    const heldReleases: Array<() => void> = [];
+    const claimFor = (name: string) => () => {
+      const release = gate.tryStartBackground();
+      if (release !== null) {
+        grants.push(name);
+        heldReleases.push(release);
+      }
+    };
+    gate.onBackgroundMayStart(claimFor('first'));
+    gate.onBackgroundMayStart(claimFor('second'));
+    claimFor('first')();
+    for (let round = 0; round < 4; round += 1) {
+      heldReleases.shift()?.();
+    }
+    expect(grants).toEqual(['first', 'first', 'second', 'first', 'second']);
+  });
+
   it('blocks background work while foreground work is pending and resumes after it settles', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
     let resolveTask!: () => void;
