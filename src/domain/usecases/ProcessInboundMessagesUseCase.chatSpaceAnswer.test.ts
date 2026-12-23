@@ -93,6 +93,7 @@ const harness = (args: {
     triageRepository,
     taskRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     threadAnswerRepository,
     ...(args.withChatSpaceRepository === false
       ? {}

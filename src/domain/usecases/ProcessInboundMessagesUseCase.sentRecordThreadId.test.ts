@@ -99,6 +99,7 @@ it('records a reply on every task that sent or recorded the conversation 2.5 hou
     taskRepository,
     triageRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     sentMessagesOfThread,
   }).execute({
     project,

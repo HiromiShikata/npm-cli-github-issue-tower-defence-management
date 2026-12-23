@@ -97,6 +97,7 @@ const createHarness = (
     errorSink: (value: unknown) => {
       logged.push(String(value));
     },
+    threadIdOfRfcMessageId: jest.fn(async () => null),
   };
   const useCase = new ProcessInboundMessagesUseCase(dependencies);
   return {

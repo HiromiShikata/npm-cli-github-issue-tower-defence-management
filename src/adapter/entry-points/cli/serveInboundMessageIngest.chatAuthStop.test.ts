@@ -163,6 +163,7 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
             messageIds: [],
           })),
           listMessageIdsSince: jest.fn(async () => []),
+          findThreadIdByRfcMessageId: jest.fn(async () => null),
           currentHistoryId: jest.fn(async () => 'placeholder-history'),
           getMessage: jest.fn(async () => null),
           ensureLabelIds: jest.fn(async () => ({})),

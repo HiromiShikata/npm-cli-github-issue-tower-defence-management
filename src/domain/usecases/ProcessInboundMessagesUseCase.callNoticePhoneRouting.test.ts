@@ -126,6 +126,7 @@ const run = async ({
     taskRepository,
     triageRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     nextActionRepository,
   }).execute({
     project,

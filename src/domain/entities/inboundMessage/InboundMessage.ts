@@ -11,6 +11,8 @@ export type InboundMessage = {
   sentAtIso: string;
   subject: string;
   body: string;
+  autoSubmitted?: string;
+  originalHeaderText?: string;
   labelIds: string[];
   isSentByMailbox: boolean;
   threadHeaders?: InboundThreadHeaders;

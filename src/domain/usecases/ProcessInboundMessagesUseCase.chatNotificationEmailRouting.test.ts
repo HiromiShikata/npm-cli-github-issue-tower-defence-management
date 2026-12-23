@@ -160,6 +160,7 @@ const runIngest = async (options: {
       markProcessed: jest.fn(async () => undefined),
     },
     triageRepository: { runTriage },
+    threadIdOfRfcMessageId: jest.fn(async () => null),
   });
   const result = await useCase.execute({
     project,

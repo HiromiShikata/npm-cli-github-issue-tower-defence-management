@@ -129,6 +129,7 @@ const buildUseCase = (setup: Setup) => {
     triageRepository,
     taskRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     ...(setup.withOwnerReplyDependencies === false
       ? {}
       : { issueStatusRepository }),

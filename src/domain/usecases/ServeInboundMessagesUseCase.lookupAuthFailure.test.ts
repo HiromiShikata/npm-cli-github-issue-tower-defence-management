@@ -108,6 +108,7 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failures', () => {
               markProcessed: async (keys) =>
                 keys.forEach((key) => processed.add(key)),
             },
+            threadIdOfRfcMessageId: jest.fn(async () => null),
             threadAnswerRepository: {
               readAnswers: async () => [],
               recordAnswer,
@@ -149,6 +150,7 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failures', () => {
             messageIds: [],
           }),
           listMessageIdsSince: async () => [],
+          findThreadIdByRfcMessageId: jest.fn(async () => null),
           currentHistoryId: async () => 'history',
           getMessage: async () => null,
           ensureLabelIds: async () => ({}),

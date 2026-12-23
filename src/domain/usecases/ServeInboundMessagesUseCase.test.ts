@@ -334,6 +334,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
         otherMessageIds: [],
       }),
       listMessageIdsSince: jest.fn().mockResolvedValue([]),
+      findThreadIdByRfcMessageId: jest.fn().mockResolvedValue(null),
       currentHistoryId: jest.fn().mockResolvedValue('h1'),
       getMessage: jest.fn().mockResolvedValue({}),
       getAttachment: jest.fn(),
@@ -2103,6 +2104,7 @@ describe('ServeInboundMessagesUseCase', () => {
               keys.forEach((key) => processed.add(key));
             },
           },
+          threadIdOfRfcMessageId: jest.fn(async () => null),
         }).execute(input),
     };
     const { deps, acked } = dependencies({
@@ -2749,6 +2751,7 @@ describe('ServeInboundMessagesUseCase', () => {
               keys.forEach((key) => processed.add(key));
             },
           },
+          threadIdOfRfcMessageId: jest.fn(async () => null),
         }).execute(input),
     };
     const recordIngestResult = jest
@@ -3620,6 +3623,7 @@ describe('ServeInboundMessagesUseCase', () => {
               keys.forEach((key) => processed.add(key));
             },
           },
+          threadIdOfRfcMessageId: jest.fn(async () => null),
         }).execute(input),
     };
     const { deps, state } = dependencies({
@@ -3780,6 +3784,7 @@ describe('ServeInboundMessagesUseCase', () => {
               keys.forEach((key) => processed.add(key));
             },
           },
+          threadIdOfRfcMessageId: jest.fn(async () => null),
         }).execute(input),
     };
     const { deps, state } = dependencies({
@@ -3859,6 +3864,7 @@ describe('ServeInboundMessagesUseCase', () => {
               keys.forEach((key) => processed.add(key));
             },
           },
+          threadIdOfRfcMessageId: jest.fn(async () => null),
         }).execute(input),
     };
     const { deps } = dependencies({

@@ -334,6 +334,8 @@ export const serveInboundMessageIngest = async (
       adapters.gmailApi.listSentMessagesInThread === undefined
         ? []
         : adapters.gmailApi.listSentMessagesInThread(threadId),
+    threadIdOfRfcMessageId: (id) =>
+      adapters.gmailApi.findThreadIdByRfcMessageId(id),
     ...(adapters.issueStatusRepository === undefined
       ? {}
       : { issueStatusRepository: adapters.issueStatusRepository }),

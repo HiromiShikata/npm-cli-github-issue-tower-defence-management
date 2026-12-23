@@ -88,6 +88,7 @@ const run = (
       isProcessed: async () => false,
       markProcessed: async () => undefined,
     },
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     issueStatusRepository,
   });
   return useCase

@@ -59,6 +59,7 @@ type Fakes = {
   recordingSearch: jest.Mock;
   sentMessageSearch: jest.Mock;
   sentMessagesOfThread: jest.Mock;
+  threadIdOfRfcMessageId: jest.Mock;
   taskRecordsConversation: jest.Mock;
   comment: jest.Mock;
   createTask: jest.Mock;
@@ -79,6 +80,7 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
     recordingSearch: jest.fn(async () => []),
     sentMessageSearch: jest.fn(async () => []),
     sentMessagesOfThread: jest.fn(async () => []),
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     taskRecordsConversation: jest.fn(async () => true),
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
@@ -114,6 +116,7 @@ const useCaseWith = (fakes: Fakes, clock?: () => Date) => {
     taskRepository,
     processedStateRepository,
     sentMessagesOfThread: fakes.sentMessagesOfThread,
+    threadIdOfRfcMessageId: fakes.threadIdOfRfcMessageId,
     ...(clock === undefined ? {} : { clock }),
   });
 };

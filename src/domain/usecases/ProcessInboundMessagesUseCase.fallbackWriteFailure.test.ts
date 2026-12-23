@@ -75,6 +75,7 @@ describe('ProcessInboundMessagesUseCase fallback answer persistence', () => {
           );
         }),
       },
+      threadIdOfRfcMessageId: jest.fn(async () => null),
     });
 
     const result = await useCase.execute({

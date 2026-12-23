@@ -100,6 +100,7 @@ const useCaseWith = (fakes: Fakes, configureNextAction = true) => {
   return new ProcessInboundMessagesUseCase({
     taskRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     triageRepository,
     errorSink: fakes.errorSink,
     ...(configureNextAction ? { nextActionRepository } : {}),
