@@ -276,9 +276,11 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       outcomes: InboundMessageOutcome[];
       triageUsages: [];
     }>();
+    let onMessageSucceeded: ((messageKey: string) => void) | undefined;
     const { deps, state } = dependencies({
       processMessages: {
         execute: jest.fn((input: ProcessInputWithSuccessCallback) => {
+          onMessageSucceeded = input.onMessageSucceeded;
           input.onMessageSucceeded?.('gmail:m1');
           return processing.promise;
         }),
@@ -292,7 +294,10 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
 
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(state.state.gmailLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:00Z');
+    onMessageSucceeded?.('gmail:m2');
     deps.clock.nowIso.mockReturnValue('2026-12-13T00:20:00Z');
+    state.state.chatLastSuccessAtIso = '2026-12-13T00:20:00Z';
     await useCase.checkStalls();
     expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
     processing.resolve({ outcomes: [], triageUsages: [] });
@@ -304,6 +309,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       outcomes: InboundMessageOutcome[];
       triageUsages: [];
     }>();
+    let secondOnMessageSucceeded: ((messageKey: string) => void) | undefined;
     const { deps, state } = dependencies({
       processMessages: {
         execute: jest
@@ -316,6 +322,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
             });
           })
           .mockImplementationOnce((input: ProcessInputWithSuccessCallback) => {
+            secondOnMessageSucceeded = input.onMessageSucceeded;
             input.onMessageSucceeded?.('chat:m2');
             return processing.promise;
           }),
@@ -330,7 +337,10 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
 
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(state.state.chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
+    deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:00Z');
+    secondOnMessageSucceeded?.('chat:m3');
     deps.clock.nowIso.mockReturnValue('2026-12-13T00:20:00Z');
+    state.state.gmailLastSuccessAtIso = '2026-12-13T00:20:00Z';
     await useCase.checkStalls();
     expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
     processing.resolve({ outcomes: [], triageUsages: [] });

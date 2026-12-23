@@ -172,7 +172,7 @@ describe('ProcessInboundMessagesUseCase success callback', () => {
     );
 
     expect(result.outcomes).toEqual([
-      { messageKey: 'gmail:m1', outcome: 'skipped', reason: 'skip-label' },
+      { messageKey: 'gmail:m1', outcome: 'skipped', reason: 'skipLabel' },
     ]);
     expect(succeeded).toEqual(['gmail:m1']);
   });
