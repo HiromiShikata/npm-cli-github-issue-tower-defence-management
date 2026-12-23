@@ -118,7 +118,8 @@ const setEmptyGmailHistory = (test: ReturnType<typeof makeDeps>) => {
   });
 };
 
-const authError = () => Object.assign(new Error('Gmail access denied.'), { status: 403 });
+const authError = () =>
+  Object.assign(new Error('Gmail access denied.'), { status: 403 });
 
 const makeDeps = (addLabel: jest.Mock) => {
   const state = baseState();
@@ -309,9 +310,7 @@ describe('ServeInboundMessagesUseCase pending Gmail labels', () => {
 
     test.gmailApi.ensureLabelIds.mockResolvedValue({});
     setEmptyGmailHistory(test);
-    await expect(useCase.sweepGmail()).rejects.toThrow(
-      'label ID unresolved',
-    );
+    await expect(useCase.sweepGmail()).rejects.toThrow('label ID unresolved');
 
     expect(test.state.gmailPendingLabels).toEqual([
       {
