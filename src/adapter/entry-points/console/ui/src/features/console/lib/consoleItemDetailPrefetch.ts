@@ -428,7 +428,7 @@ export const createItemDetailPrefetcher = (options: {
         completedSinceSave += 1;
         if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
-        if (serverErrorFailures.size === 0) await yieldToMainThread();
+        await yieldToMainThread();
         return;
       }
       await fetchItemRemainder(client, target, onMarkdownFetched, signal);
