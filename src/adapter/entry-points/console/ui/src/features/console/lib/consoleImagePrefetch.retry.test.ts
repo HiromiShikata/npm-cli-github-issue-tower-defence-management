@@ -134,3 +134,76 @@ describe('shared console image prefetcher network retry', () => {
     expect(fetchMock.mock.calls[1][0]).toContain('network-retry');
   });
 });
+
+describe('shared console image prefetcher network failure of one image', () => {
+  const imageUrl = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const itemUrl = 'https://github.com/o/r/issues/1';
+  const failingName = 'always-fails';
+  const healthyNames = Array.from({ length: 9 }, (_, index) => `good-${index}`);
+  const tenMinutesMs = 10 * 60 * 1000;
+  // Mirrors IMAGE_NETWORK_RETRY_BASE_MS in consoleImagePrefetch.ts, which is
+  // not exported; the first backoff delay after one network failure.
+  const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  // The request for failingName rejects with a TypeError, which the production
+  // fetchImage maps to ConsoleImageNetworkError. The concurrency is 8, so the
+  // nine healthy images are queued behind the failing one.
+  const enqueueWithFailingImage = (): jest.Mock => {
+    jest.resetModules();
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = jest
+      .fn()
+      .mockImplementation(async (requestedUrl: string) => {
+        if (requestedUrl.includes(failingName)) {
+          throw new TypeError('Failed to fetch');
+        }
+        return { ok: true, blob: async () => new Blob() };
+      });
+    global.fetch = fetchMock;
+    sharedConsoleImagePrefetcher.enqueue(
+      itemUrl,
+      [failingName, ...healthyNames].map(
+        (name) => `![image](${imageUrl(name)})`,
+      ),
+    );
+    return fetchMock;
+  };
+  const requestCount = (fetchMock: jest.Mock, name: string): number =>
+    fetchMock.mock.calls.filter(([requestedUrl]) =>
+      String(requestedUrl).includes(name),
+    ).length;
+
+  it('fetches every healthy image before the first retry delay elapses', async () => {
+    const fetchMock = enqueueWithFailingImage();
+
+    await jest.advanceTimersByTimeAsync(IMAGE_NETWORK_RETRY_BASE_MS - 1);
+
+    expect(
+      healthyNames.map((name) => requestCount(fetchMock, name)),
+    ).toEqual(healthyNames.map(() => 1));
+  });
+
+  it('stops requesting the failing image once its network failures repeat', async () => {
+    const fetchMock = enqueueWithFailingImage();
+
+    await jest.advanceTimersByTimeAsync(tenMinutesMs);
+    const countAfterWindow = requestCount(fetchMock, failingName);
+    await jest.advanceTimersByTimeAsync(tenMinutesMs);
+
+    expect(requestCount(fetchMock, failingName)).toBe(countAfterWindow);
+  });
+});

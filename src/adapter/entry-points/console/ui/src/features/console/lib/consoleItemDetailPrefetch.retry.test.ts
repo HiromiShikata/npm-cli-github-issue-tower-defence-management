@@ -189,3 +189,80 @@ describe('item detail prefetch network resume', () => {
     expect(bodyAttempts()).toBe(2);
   });
 });
+
+describe('item detail prefetch network failure of one target', () => {
+  const failingUrl = 'https://example.invalid/issues/always-fails';
+  const healthyUrls = ['healthy-0', 'healthy-1'].map(
+    (name) => `https://example.invalid/issues/${name}`,
+  );
+  const tenMinutesMs = 10 * 60 * 1000;
+  // Mirrors DETAIL_NETWORK_RETRY_BASE_MS in consoleItemDetailPrefetch.ts, which
+  // is not exported; the first backoff delay after one network failure.
+  const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  // The request for failingUrl always rejects with ConsoleNetworkError. The
+  // concurrency is 1, so the healthy targets are queued behind it.
+  const enqueueWithFailingTarget = async (): Promise<(url: string) => number> => {
+    const requestedUrls: string[] = [];
+    const client: ConsoleApiClient = {
+      fetchItemBody: async (url: string) => {
+        requestedUrls.push(url);
+        if (url === failingUrl) throw new ConsoleNetworkError('offline');
+        return 'body';
+      },
+      fetchComments: async () => [],
+      fetchCrossReferences: async () => [],
+      fetchPrFiles: async () => [],
+      fetchPrCommits: async () => [],
+      fetchRelatedPrs: async () => [],
+      fetchIssueState: async () => ({}) as never,
+      fetchPullRequestStatus: async () => ({}) as never,
+    };
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore().store,
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+    });
+    const targets: ItemDetailPrefetchTarget[] = [
+      failingUrl,
+      ...healthyUrls,
+    ].map((url) => ({
+      url,
+      isPr: false,
+      loadsRelatedPullRequests: false,
+      signature: `signature-${url}`,
+    }));
+    await prefetcher.enqueue(targets);
+    return (url: string): number =>
+      requestedUrls.filter((requestedUrl) => requestedUrl === url).length;
+  };
+
+  it('fetches every healthy target before the first retry delay elapses', async () => {
+    const requestCount = await enqueueWithFailingTarget();
+
+    await jest.advanceTimersByTimeAsync(DETAIL_NETWORK_RETRY_BASE_MS - 1);
+
+    expect(healthyUrls.map(requestCount)).toEqual(healthyUrls.map(() => 1));
+  });
+
+  it('stops requesting the failing target once its network failures repeat', async () => {
+    const requestCount = await enqueueWithFailingTarget();
+
+    await jest.advanceTimersByTimeAsync(tenMinutesMs);
+    const countAfterWindow = requestCount(failingUrl);
+    await jest.advanceTimersByTimeAsync(tenMinutesMs);
+
+    expect(requestCount(failingUrl)).toBe(countAfterWindow);
+  });
+});
