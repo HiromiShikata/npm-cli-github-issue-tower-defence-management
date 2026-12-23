@@ -518,7 +518,6 @@ export class ProcessInboundMessagesUseCase {
       prompt: buildInboundDistinctiveNamesPrompt(message),
     });
     const names = parseInboundDistinctiveNames(extraction.rawText, message);
-    const isMeetingNotesNotice = meetingNameOfInboundMessage(message) !== null;
     const matchesByName = await Promise.all(
       names.map((name) =>
         this.dependencies.taskRepository.searchOpenTasksMentioning(
@@ -526,20 +525,15 @@ export class ProcessInboundMessagesUseCase {
           name,
           {
             includeTitle: true,
-            ...(isMeetingNotesNotice ? { limit: 100 } : {}),
+            ...(meetingNameOfInboundMessage(message) !== null
+              ? { limit: 100 }
+              : {}),
           },
         ),
       ),
     );
-    const filteredMatchesByName = isMeetingNotesNotice
-      ? matchesByName.map((matches) =>
-          matches.filter((candidate) =>
-            isConversationCandidateForInboundOccurrenceDate(message, candidate),
-          ),
-        )
-      : matchesByName;
     const sharedNamesByUrl = new Map<string, string[]>();
-    for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
+    for (const [nameIndex, matches] of matchesByName.entries()) {
       for (const match of matches) {
         const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
         if (!sharedNames.includes(names[nameIndex]))
@@ -557,11 +551,11 @@ export class ProcessInboundMessagesUseCase {
       candidates.map((candidate) => candidate.issueUrl),
     );
     const appendedCandidates: CandidateTask[] = [];
-    const matchIndexes = filteredMatchesByName.map(() => 0);
+    const matchIndexes = matchesByName.map(() => 0);
     let added = true;
     while (added) {
       added = false;
-      for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
+      for (const [nameIndex, matches] of matchesByName.entries()) {
         while (
           matchIndexes[nameIndex] < matches.length &&
           addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
@@ -576,7 +570,7 @@ export class ProcessInboundMessagesUseCase {
           sharedNames: sharedNamesByUrl.get(match.issueUrl),
         });
         added =
-          isMeetingNotesNotice ||
+          meetingNameOfInboundMessage(message) !== null ||
           appendedCandidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
         if (!added) break;
       }
