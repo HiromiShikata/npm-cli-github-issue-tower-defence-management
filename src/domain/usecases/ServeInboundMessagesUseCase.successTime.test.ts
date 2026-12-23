@@ -881,8 +881,170 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
 
     expect(state.state.gmailMessagesListedAtIso).toBe(earlierIso);
     expect(state.state.lastSweepAtIso).toBe(earlierIso);
-    expect(state.state.gmailHistoryId).toBe(null);
+    expect(state.state.gmailHistoryId).toBe('h-listed');
   });
+
+  it.each(['gmail', 'chat'] as const)(
+    'does not record a success callback mid-cycle after a failed %s cycle',
+    async (source) => {
+      const failed = {
+        outcomes: [
+          {
+            messageKey: `${source}:m1`,
+            outcome: 'failed' as const,
+            reason: 'test failure',
+          },
+        ],
+        triageUsages: [],
+      };
+      const processing = deferred<{
+        outcomes: InboundMessageOutcome[];
+        triageUsages: [];
+      }>();
+      const { deps, state } = dependencies({
+        processMessages: {
+          execute: jest
+            .fn()
+            .mockImplementationOnce(
+              (input: ProcessInputWithSuccessCallback) => {
+                input.onMessageSucceeded?.(`${source}:m1`);
+                return Promise.resolve(failed);
+              },
+            )
+            .mockImplementationOnce(
+              (input: ProcessInputWithSuccessCallback) => {
+                input.onMessageSucceeded?.(`${source}:m2`);
+                return processing.promise;
+              },
+            ),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      const deliver = (historyId: string, messageId: string) =>
+        source === 'gmail'
+          ? useCase.handleGmailDeliveries([
+              delivery({
+                emailAddress: 'user@example.com',
+                historyId,
+              }),
+            ])
+          : useCase.handleChatDeliveries([chatDelivery(messageId)]);
+      if (source === 'gmail')
+        deps.gmailApi.getMessage.mockImplementation((id: string) =>
+          Promise.resolve(gmailResource(id)),
+        );
+      else state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
+
+      await expect(deliver('h1', 'm1')).rejects.toThrow();
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:00Z');
+      const laterCycle = deliver('h2', 'm2');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-12T23:59:00Z');
+      processing.resolve({ outcomes: [], triageUsages: [] });
+      await laterCycle;
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-13T00:10:00Z');
+
+      const nextProcessing = deferred<{
+        outcomes: InboundMessageOutcome[];
+        triageUsages: [];
+      }>();
+      deps.processMessages.execute.mockImplementationOnce(
+        (input: ProcessInputWithSuccessCallback) => {
+          input.onMessageSucceeded?.(`${source}:m3`);
+          return nextProcessing.promise;
+        },
+      );
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:20:00Z');
+      const nextCycle = deliver('h3', 'm3');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-13T00:20:00Z');
+      nextProcessing.resolve({ outcomes: [], triageUsages: [] });
+      await nextCycle;
+    },
+  );
+
+  it('does not record a Chat success callback after an earlier execute failed in the same cycle', async () => {
+    const processing = deferred<{
+      outcomes: InboundMessageOutcome[];
+      triageUsages: [];
+    }>();
+    const { deps, state } = dependencies({
+      processMessages: {
+        execute: jest
+          .fn()
+          .mockImplementationOnce((input: ProcessInputWithSuccessCallback) => {
+            input.onMessageSucceeded?.('chat:m1');
+            return Promise.resolve({
+              outcomes: [
+                {
+                  messageKey: 'chat:m1',
+                  outcome: 'failed' as const,
+                  reason: 'test failure',
+                },
+              ],
+              triageUsages: [],
+            });
+          })
+          .mockImplementationOnce((input: ProcessInputWithSuccessCallback) => {
+            input.onMessageSucceeded?.('chat:m2');
+            return processing.promise;
+          }),
+      },
+    });
+    state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    const cycle = useCase.handleChatDeliveries([
+      chatDelivery('m1'),
+      chatDelivery('m2'),
+    ]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-12T23:59:00Z');
+    processing.resolve({
+      outcomes: [{ messageKey: 'chat:m2', outcome: 'ignored' }],
+      triageUsages: [],
+    });
+    await expect(cycle).rejects.toThrow();
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-12T23:59:00Z');
+  });
+
+  it.each(['gmail', 'chat'] as const)(
+    'does not write state when a dry-run %s execute throws',
+    async (source) => {
+      const { deps, state } = dependencies({
+        dryRun: true,
+        processMessages: {
+          execute: jest.fn().mockRejectedValue(new Error('processing failed')),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      if (source === 'gmail') {
+        deps.gmailApi.getMessage.mockResolvedValue(gmailResource('m1'));
+        await expect(
+          useCase.handleGmailDeliveries([
+            delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+          ]),
+        ).rejects.toThrow();
+      } else {
+        state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
+        await expect(
+          useCase.handleChatDeliveries([chatDelivery('m1')]),
+        ).rejects.toThrow();
+      }
+      expect(state.changes).toEqual([]);
+    },
+  );
 
   it.each([
     {
