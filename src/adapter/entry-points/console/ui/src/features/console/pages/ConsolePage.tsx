@@ -25,6 +25,7 @@ import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarItem,
   formatConsoleOfflineSubmitLabel,
+  resolveConsoleOfflineSubmitBarState,
 } from '../components/operations/ConsoleOfflineSubmitBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
@@ -3165,6 +3166,26 @@ export const ConsolePage = () => {
     projectSettings,
   ]);
 
+  const offlineSubmitBarState = resolveConsoleOfflineSubmitBarState({
+    isOnline: actionQueue.consoleOnline,
+    queued: offlineBarQueued,
+    failed: offlineBarFailed,
+    flush: actionQueue.consoleFlushProgress,
+  });
+  const offlineSubmitBar = (
+    <ConsoleOfflineSubmitBar
+      isOnline={actionQueue.consoleOnline}
+      dataGeneratedAt={generatedAt}
+      nextCheckAt={actionQueue.consoleNextCheckAt}
+      queued={offlineBarQueued}
+      failed={offlineBarFailed}
+      flush={actionQueue.consoleFlushProgress}
+      onRetry={actionQueue.retryFailedSubmit}
+      onRetryAll={actionQueue.retryAllFailedSubmits}
+      onDiscard={actionQueue.discardSubmit}
+    />
+  );
+
   return (
     <main className="console-app">
       <ConsoleActionToastStack
@@ -3234,6 +3255,9 @@ export const ConsolePage = () => {
         tabHref={navigation.tabHref}
         onSelectTab={selectTab}
         onSelectProject={selectProject}
+        heldIndicator={
+          offlineSubmitBarState === 'held' ? offlineSubmitBar : undefined
+        }
         settingsButton={
           <>
             <ConsoleTimerSettingsModalDialog
@@ -3371,17 +3395,7 @@ export const ConsolePage = () => {
             : null
         }
       />
-      <ConsoleOfflineSubmitBar
-        isOnline={actionQueue.consoleOnline}
-        dataGeneratedAt={generatedAt}
-        nextCheckAt={actionQueue.consoleNextCheckAt}
-        queued={offlineBarQueued}
-        failed={offlineBarFailed}
-        flush={actionQueue.consoleFlushProgress}
-        onRetry={actionQueue.retryFailedSubmit}
-        onRetryAll={actionQueue.retryAllFailedSubmits}
-        onDiscard={actionQueue.discardSubmit}
-      />
+      {offlineSubmitBarState !== 'held' && offlineSubmitBar}
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
           storyEntries={fleetDialogOptions.storyEntries}

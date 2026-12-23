@@ -4221,6 +4221,55 @@ body {
   cursor: pointer;
 }
 
+.console-tab-held-slot {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 5.5rem;
+  margin-left: auto;
+}
+
+.console-tab-held-slot .console-offline-bar {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+}
+
+.console-tab-held-slot .console-offline-bar-summary {
+  width: auto;
+  padding: 2px 8px;
+  border: 1px solid #9e6a03;
+  border-radius: 999px;
+  background: rgba(210, 153, 34, 0.15);
+  color: #e3b341;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.console-tab-held-slot .console-offline-bar-list {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 20;
+  width: max-content;
+  min-width: 16rem;
+  max-width: min(90vw, 24rem);
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  list-style: none;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  box-shadow: 0 8px 24px rgba(1, 4, 9, 0.6);
+}
+
 .console-story-count-summary {
   font-size: 1.05rem;
   line-height: 1.4;
