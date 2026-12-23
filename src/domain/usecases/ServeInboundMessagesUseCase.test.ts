@@ -3460,17 +3460,10 @@ describe('ServeInboundMessagesUseCase', () => {
       .fn()
       .mockRejectedValueOnce(new Error('label write failed'))
       .mockResolvedValue(undefined);
-    const listHistoryMessageIds = jest.fn().mockResolvedValue({
-      kind: 'ok',
-      historyId: 'h1',
-      messageIds: ['m1'],
-      otherMessageIds: [],
-    });
     const { deps, acked } = dependencies({
       processMessages,
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        listHistoryMessageIds,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
         ensureLabelIds: jest.fn().mockResolvedValue({ 'new-task': 'label-2' }),
         addLabel,
@@ -3485,17 +3478,13 @@ describe('ServeInboundMessagesUseCase', () => {
     ).rejects.toThrow('label write failed');
     expect(processMessages.execute).toHaveBeenCalledTimes(1);
     expect(acked).toEqual([]);
-    listHistoryMessageIds.mockResolvedValue({
-      kind: 'ok',
-      historyId: 'h2',
-      messageIds: [],
-      otherMessageIds: [],
-    });
-    await useCase.sweepGmail();
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: 'h1' }),
+    ]);
 
     expect(addLabel).toHaveBeenCalledTimes(2);
-    expect(addLabel).toHaveBeenLastCalledWith('m1', 'label-2');
-    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(acked).toEqual(['ack-1']);
   });
 
   it('names the failing message and a redacted reason when triage fails', async () => {
