@@ -90,7 +90,7 @@ export type ConsoleE2eUpdateIssueCommentBodyCall = {
   newBody: string;
 };
 
-type ConsoleFixtureListItem = {
+export type ConsoleFixtureListItem = {
   number: number;
   executiveSummary?: string | null;
   title: string;
@@ -102,6 +102,7 @@ type ConsoleFixtureListItem = {
   isPr: boolean;
   story: string;
   status: string | null;
+  isClosed: boolean;
   agent: string | null;
   nextActionDate: string | null;
   nextActionHour: number | null;
@@ -223,6 +224,7 @@ const issueItem = (
   relatedOpenPullRequestUrls: [],
   story,
   status: null,
+  isClosed: false,
   agent: null,
   nextActionDate: null,
   nextActionHour: null,
@@ -249,6 +251,7 @@ const pullRequestItem = (
   relatedOpenPullRequestUrls: [],
   story,
   status: null,
+  isClosed: false,
   agent: null,
   nextActionDate: null,
   nextActionHour: null,
@@ -441,6 +444,167 @@ const CONSOLE_E2E_STORIES_SNAPSHOT = {
   defaultNameWithOwner: REPO_NAME_WITH_OWNER,
 };
 
+export const CONSOLE_E2E_STORIES_ONLY_ITEM: ConsoleFixtureListItem = {
+  ...issueItem(
+    932,
+    'Offline detail fixture task',
+    'OFFLINE00932',
+    'TDPM Console port',
+    '2026-06-18T04:30:00.000Z',
+  ),
+  status: 'Todo by human',
+};
+
+const buildOfflineNeverOpenedStoriesSnapshot = (
+  doneFillerCount: number,
+  iceboxFillerCount: number,
+): Record<string, unknown> => ({
+  ...CONSOLE_E2E_STORIES_SNAPSHOT,
+  statusOptions: [
+    ...STATUS_OPTIONS,
+    { id: 'done0001', name: 'Done', color: 'GRAY' },
+    { id: 'icebox01', name: 'Icebox', color: 'GRAY' },
+  ],
+  stories: CONSOLE_E2E_STORIES_SNAPSHOT.stories.map((story) =>
+    story.storyName === 'TDPM Console port'
+      ? {
+          ...story,
+          items: [
+            ...Array.from({ length: doneFillerCount }, (_, index) => ({
+              ...issueItem(
+                9400 + index,
+                `Closed detail filler ${index + 1}`,
+                `CLOSED${String(index).padStart(4, '0')}`,
+                story.storyName,
+                '2026-06-18T04:20:00.000Z',
+              ),
+              status: 'Done',
+              isClosed: true,
+            })),
+            ...Array.from({ length: iceboxFillerCount }, (_, index) => ({
+              ...issueItem(
+                9500 + index,
+                `Icebox detail filler ${index + 1}`,
+                `ICEBOX${String(index).padStart(4, '0')}`,
+                story.storyName,
+                '2026-06-18T04:10:00.000Z',
+              ),
+              status: 'Icebox',
+            })),
+            CONSOLE_E2E_STORIES_ONLY_ITEM,
+          ],
+          openItemCount: 1,
+        }
+      : story,
+  ),
+});
+
+export type ConsoleE2eProductionScaleTaskDetailOptions = {
+  openItemCount: number;
+  iceboxItemCount: number;
+  doneItemCount: number;
+  storyCount: number;
+  imagesPerItem: number;
+  bodyDelayMs: number;
+  commentDelayMs: number;
+  imageDelayMs: number;
+  imageBytes: number;
+};
+
+const productionScaleStoryName = (index: number): string =>
+  `Production scale story ${index + 1}`;
+
+const productionScaleSuffix = (prefix: string, index: number): string =>
+  `${prefix}${String(index).padStart(5, '0')}`;
+
+const productionScaleTasks = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): ConsoleFixtureListItem[] => {
+  const storyNameAt = (index: number): string =>
+    productionScaleStoryName(index % options.storyCount);
+  const createdAt = '2026-06-18T04:00:00.000Z';
+  const open = Array.from({ length: options.openItemCount }, (_, index) => ({
+    ...issueItem(
+      20000 + index,
+      `Production open task ${index + 1}`,
+      productionScaleSuffix('OPN', index),
+      storyNameAt(index),
+      createdAt,
+    ),
+    status: 'Todo by human',
+  }));
+  const icebox = Array.from(
+    { length: options.iceboxItemCount },
+    (_, index) => ({
+      ...issueItem(
+        30000 + index,
+        `Production icebox task ${index + 1}`,
+        productionScaleSuffix('ICE', index),
+        storyNameAt(index),
+        createdAt,
+      ),
+      status: 'Icebox',
+    }),
+  );
+  const done = Array.from({ length: options.doneItemCount }, (_, index) => ({
+    ...issueItem(
+      40000 + index,
+      `Production done task ${index + 1}`,
+      productionScaleSuffix('DON', index),
+      storyNameAt(index),
+      createdAt,
+    ),
+    status: 'Done',
+    isClosed: true,
+  }));
+  const storyIssues = Array.from(
+    { length: options.storyCount },
+    (_, index) => ({
+      ...issueItem(
+        50000 + index,
+        productionScaleStoryName(index),
+        productionScaleSuffix('STY', index),
+        productionScaleStoryName(index),
+        createdAt,
+      ),
+      status: 'Todo by human',
+    }),
+  );
+  return [...open, ...icebox, ...done, ...storyIssues];
+};
+
+export const getConsoleE2eProductionScaleTaskUrls = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): string[] => productionScaleTasks(options).map((item) => item.url);
+
+const buildProductionScaleStoriesSnapshot = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): Record<string, unknown> => {
+  const tasks = productionScaleTasks(options);
+  return {
+    ...CONSOLE_E2E_STORIES_SNAPSHOT,
+    statusOptions: [
+      ...STATUS_OPTIONS,
+      { id: 'done0001', name: 'Done', color: 'GRAY' },
+      { id: 'icebox01', name: 'Icebox', color: 'GRAY' },
+    ],
+    stories: Array.from({ length: options.storyCount }, (_, index) => {
+      const storyName = productionScaleStoryName(index);
+      const items = tasks.filter((item) => item.story === storyName);
+      return {
+        storyName,
+        storyOptionId: `prodscale${String(index).padStart(3, '0')}`,
+        color: 'BLUE',
+        openItemCount: items.filter(
+          (item) => item.status !== 'Icebox' && item.isClosed !== true,
+        ).length,
+        storyViewUrl: `https://github.com/orgs/HiromiShikata/projects/6/views/1?sliceBy%5Bvalue%5D=${encodeURIComponent(storyName)}`,
+        items,
+      };
+    }),
+  };
+};
+
 const QUEUED_STORY_ORDER = [
   'TDPM Console port',
   'regular / workflow improvement',
@@ -451,7 +615,33 @@ const ONE_PIXEL_PNG = Buffer.from(
   'base64',
 );
 
-const writeFixtureData = (consoleDataOutputDir: string): void => {
+export type ConsoleE2eOfflineNeverOpenedTaskDetailOptions = {
+  doneFillerCount: number;
+  iceboxFillerCount?: number;
+};
+
+export const getConsoleE2eOfflineNeverOpenedTaskUrls = ({
+  doneFillerCount,
+  iceboxFillerCount = 0,
+}: ConsoleE2eOfflineNeverOpenedTaskDetailOptions): string[] => [
+  CONSOLE_E2E_STORIES_ONLY_ITEM.url,
+  ...Array.from(
+    { length: doneFillerCount },
+    (_, index) =>
+      `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${9400 + index}`,
+  ),
+  ...Array.from(
+    { length: iceboxFillerCount },
+    (_, index) =>
+      `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${9500 + index}`,
+  ),
+];
+
+const writeFixtureData = (
+  consoleDataOutputDir: string,
+  offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
+  productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
+): void => {
   for (const [tab, items] of Object.entries(CONSOLE_E2E_TAB_ITEMS)) {
     const tabDir = path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, tab);
     fs.mkdirSync(tabDir, { recursive: true });
@@ -470,7 +660,16 @@ const writeFixtureData = (consoleDataOutputDir: string): void => {
   fs.mkdirSync(storiesTabDir, { recursive: true });
   fs.writeFileSync(
     path.join(storiesTabDir, 'list.json'),
-    JSON.stringify(CONSOLE_E2E_STORIES_SNAPSHOT),
+    JSON.stringify(
+      productionScaleTaskDetail !== undefined
+        ? buildProductionScaleStoriesSnapshot(productionScaleTaskDetail)
+        : offlineNeverOpenedTaskDetail === undefined
+          ? CONSOLE_E2E_STORIES_SNAPSHOT
+          : buildOfflineNeverOpenedStoriesSnapshot(
+              offlineNeverOpenedTaskDetail.doneFillerCount,
+              offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0,
+            ),
+    ),
   );
 
   const emptyTabs = [
@@ -586,6 +785,7 @@ const withLastCommentBodies = (
 
 const buildE2eIssues = (
   openedItemPriorityLoad?: ConsoleE2eOpenedItemPriorityLoad,
+  offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
 ): Issue[] => [
   ...Object.values(CONSOLE_E2E_TAB_ITEMS)
     .flat()
@@ -611,6 +811,48 @@ const buildE2eIssues = (
         openedItemPriorityLoad,
       ),
     ),
+  ...(offlineNeverOpenedTaskDetail === undefined
+    ? []
+    : [
+        CONSOLE_E2E_STORIES_ONLY_ITEM,
+        ...Array.from(
+          { length: offlineNeverOpenedTaskDetail.doneFillerCount },
+          (_, index) => ({
+            ...issueItem(
+              9400 + index,
+              `Closed detail filler ${index + 1}`,
+              `CLOSED${String(index).padStart(4, '0')}`,
+              'regular / workflow improvement',
+              '2026-06-18T04:20:00.000Z',
+            ),
+            status: 'Done',
+            isClosed: true,
+          }),
+        ),
+        ...Array.from(
+          { length: offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0 },
+          (_, index) => ({
+            ...issueItem(
+              9500 + index,
+              `Icebox detail filler ${index + 1}`,
+              `ICEBOX${String(index).padStart(4, '0')}`,
+              'regular / workflow improvement',
+              '2026-06-18T04:10:00.000Z',
+            ),
+            status: 'Icebox',
+          }),
+        ),
+      ].map((item) =>
+        withLastCommentBodies(
+          {
+            ...buildIssueForUrl(item.url),
+            itemId: item.projectItemId,
+            status: item.status,
+            isClosed: item.isClosed,
+          },
+          openedItemPriorityLoad,
+        ),
+      )),
 ];
 
 const buildE2eProject = (): Project => ({
@@ -825,25 +1067,32 @@ const createStubIssueRepository = (
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    imageBytes?: number;
+    compactBody?: boolean;
     backgroundTabItemCount?: number;
     commentsPerItem?: number;
     slowCommentsIssueNumber?: number;
     slowCommentsDelayMs?: number;
     slowCommentsCount?: number;
   },
+  offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
 ): IssueRepository => ({
   getAllIssues: async (
     _projectId: Project['id'],
     _options?: { refresh: boolean },
   ): Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }> => ({
-    issues: buildE2eIssues(openedItemPriorityLoad),
+    issues: buildE2eIssues(
+      openedItemPriorityLoad,
+      offlineNeverOpenedTaskDetail,
+    ),
     project: buildE2eProject(),
     cacheUsed: false,
   }),
   getProjectItemById: async (projectItemId: string) => {
-    const issue = buildE2eIssues(openedItemPriorityLoad).find(
-      ({ itemId }) => itemId === projectItemId,
-    );
+    const issue = buildE2eIssues(
+      openedItemPriorityLoad,
+      offlineNeverOpenedTaskDetail,
+    ).find(({ itemId }) => itemId === projectItemId);
     return issue
       ? {
           itemId: projectItemId,
@@ -858,7 +1107,10 @@ const createStubIssueRepository = (
     issues: Issue[];
     lastFetchedAt: string;
   } | null> => ({
-    issues: buildE2eIssues(openedItemPriorityLoad),
+    issues: buildE2eIssues(
+      openedItemPriorityLoad,
+      offlineNeverOpenedTaskDetail,
+    ),
     lastFetchedAt: '2026-11-30T00:00:00.000Z',
   }),
   appendIssueToProjectCache: async (): Promise<void> => undefined,
@@ -1071,6 +1323,9 @@ const createStubIssueRepository = (
       (_, index) =>
         `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
     );
+    if (openedItemPriorityLoad?.compactBody === true) {
+      return ['Production scale task body.', ...images].join('\n');
+    }
     if (itemBody !== undefined) return itemBody;
     return [
       '## Console E2E fixture',
@@ -1276,6 +1531,8 @@ export const startConsoleE2eHarness = async (options?: {
     bodyDelayMs: number;
     imagesPerItem: number;
     imageDelayMs?: number;
+    imageBytes?: number;
+    compactBody?: boolean;
     backgroundTabItemCount?: number;
     commentsPerItem?: number;
     slowCommentsIssueNumber?: number;
@@ -1299,11 +1556,30 @@ export const startConsoleE2eHarness = async (options?: {
   }[];
   holdUploadAttachment?: boolean;
   secondProjectAwaitingOwnerItemTitle?: string;
+  offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
+  productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
-  writeFixtureData(consoleDataOutputDir);
-  const openedItemPriorityLoad = options?.openedItemPriorityLoad;
+  writeFixtureData(
+    consoleDataOutputDir,
+    options?.offlineNeverOpenedTaskDetail,
+    options?.productionScaleTaskDetail,
+  );
+  const productionScale = options?.productionScaleTaskDetail;
+  const openedItemPriorityLoad =
+    options?.openedItemPriorityLoad ??
+    (productionScale === undefined
+      ? undefined
+      : {
+          itemCount: 0,
+          bodyDelayMs: productionScale.bodyDelayMs,
+          commentDelayMs: productionScale.commentDelayMs,
+          imagesPerItem: productionScale.imagesPerItem,
+          imageDelayMs: productionScale.imageDelayMs,
+          imageBytes: productionScale.imageBytes,
+          compactBody: true,
+        });
   if (openedItemPriorityLoad !== undefined) {
     const priorityItems = Array.from(
       { length: openedItemPriorityLoad.itemCount },
@@ -1535,7 +1811,10 @@ export const startConsoleE2eHarness = async (options?: {
               contentType: 'image/png',
               body: Buffer.concat([
                 ONE_PIXEL_PNG,
-                Buffer.alloc(200 * 1024 - ONE_PIXEL_PNG.length),
+                Buffer.alloc(
+                  (openedItemPriorityLoad.imageBytes ?? 200 * 1024) -
+                    ONE_PIXEL_PNG.length,
+                ),
               ]),
             };
           },
@@ -1558,6 +1837,7 @@ export const startConsoleE2eHarness = async (options?: {
         options?.itemBody,
         options?.commentBody,
         openedItemPriorityLoad,
+        options?.offlineNeverOpenedTaskDetail,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }

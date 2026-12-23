@@ -64,6 +64,21 @@ export type ItemDetailPrefetchTarget = {
   isPr: boolean;
   loadsRelatedPullRequests: boolean;
   signature: string;
+  priority?: number;
+};
+
+const ITEM_DETAIL_PREFETCH_PRIORITY_OPEN = 0;
+const ITEM_DETAIL_PREFETCH_PRIORITY_ICEBOX = 1;
+const ITEM_DETAIL_PREFETCH_PRIORITY_DONE = 2;
+
+const itemDetailPrefetchPriority = (item: Record<string, unknown>): number => {
+  if (item.isClosed === true || item.status === 'Done') {
+    return ITEM_DETAIL_PREFETCH_PRIORITY_DONE;
+  }
+  if (item.status === 'Icebox') {
+    return ITEM_DETAIL_PREFETCH_PRIORITY_ICEBOX;
+  }
+  return ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
 };
 
 export const itemDetailTargetsFromListPayload = (
@@ -106,6 +121,7 @@ export const itemDetailTargetsFromListPayload = (
         tab,
       }),
       signature: listItemChangeSignature(item),
+      priority: itemDetailPrefetchPriority(item),
     }));
 };
 
@@ -130,6 +146,7 @@ type ItemDetailPrefetchStage = 'essentials' | 'remainder';
 
 const ESSENTIALS_REQUEST_COUNT = 2;
 const SYNCHRONOUS_SLICE_BUDGET_MS = 40;
+const MAX_PREFETCH_ATTEMPTS = 3;
 
 const fetchItemEssentials = async (
   client: ConsoleApiClient,
@@ -234,6 +251,8 @@ export const createItemDetailPrefetcher = (options: {
     string,
     ItemDetailPrefetchTarget
   >();
+  const failedAttempts = new Map<string, number>();
+  const headRequeues = new Set<string>();
   const active = new Map<
     string,
     {
@@ -258,6 +277,22 @@ export const createItemDetailPrefetcher = (options: {
     completedSinceSave = 0;
   };
 
+  const enqueueEssentials = (target: ItemDetailPrefetchTarget): void => {
+    const targetPriority =
+      target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
+    let insertionIndex = queues.essentials.length;
+    for (let index = queues.essentials.length - 1; index >= 0; index -= 1) {
+      const queuedPriority =
+        queues.essentials[index].priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
+      if (queuedPriority <= targetPriority) {
+        insertionIndex = index + 1;
+        break;
+      }
+      insertionIndex = index;
+    }
+    queues.essentials.splice(insertionIndex, 0, target);
+  };
+
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
     stage: ItemDetailPrefetchStage,
@@ -267,6 +302,7 @@ export const createItemDetailPrefetcher = (options: {
       if (stage === 'essentials') {
         await fetchItemEssentials(client, target, onMarkdownFetched, signal);
         processedSignatures.set(target.url, target.signature);
+        failedAttempts.delete(target.url);
         signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] =
           target.signature;
         completedSinceSave += 1;
@@ -277,18 +313,20 @@ export const createItemDetailPrefetcher = (options: {
       }
       await fetchItemRemainder(client, target, signal);
       signatures[target.url] = target.signature;
+      failedAttempts.delete(target.url);
       completedSinceSave += 1;
       if (completedSinceSave >= 25) saveSignatures();
       const followUp = relatedPullRequestFollowUps.get(target.url);
       if (followUp !== undefined) {
         relatedPullRequestFollowUps.delete(target.url);
-        queues.essentials.push(followUp);
+        enqueueEssentials(followUp);
         return;
       }
       queuedUrls.delete(target.url);
     } catch (cause: unknown) {
       if (isUnreachable(cause)) {
         queues[stage].unshift(target);
+        headRequeues.add(target.url);
         if (!paused) {
           paused = true;
           onNetworkFailure();
@@ -302,6 +340,17 @@ export const createItemDetailPrefetcher = (options: {
       ) {
         return;
       }
+      const attempts = (failedAttempts.get(target.url) ?? 0) + 1;
+      failedAttempts.set(target.url, attempts);
+      if (attempts < MAX_PREFETCH_ATTEMPTS) {
+        if (stage === 'essentials') {
+          enqueueEssentials(target);
+        } else {
+          queues[stage].push(target);
+        }
+        return;
+      }
+      failedAttempts.delete(target.url);
       queuedUrls.delete(target.url);
       relatedPullRequestFollowUps.delete(target.url);
       processedSignatures.delete(target.url);
@@ -310,6 +359,40 @@ export const createItemDetailPrefetcher = (options: {
         cause,
       );
     }
+  };
+
+  let nextLowPriority = ITEM_DETAIL_PREFETCH_PRIORITY_ICEBOX;
+
+  const takeEssentialTarget = (): ItemDetailPrefetchTarget | undefined => {
+    const head = queues.essentials[0];
+    if (head !== undefined && headRequeues.has(head.url)) {
+      headRequeues.delete(head.url);
+      return queues.essentials.shift();
+    }
+    const openIndex = queues.essentials.findIndex(
+      (target) =>
+        (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
+        ITEM_DETAIL_PREFETCH_PRIORITY_OPEN,
+    );
+    if (openIndex >= 0) {
+      return queues.essentials.splice(openIndex, 1)[0];
+    }
+    const lowPriorityIndex = queues.essentials.findIndex(
+      (target) =>
+        (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
+        nextLowPriority,
+    );
+    const target =
+      lowPriorityIndex >= 0
+        ? queues.essentials.splice(lowPriorityIndex, 1)[0]
+        : queues.essentials.shift();
+    if (target !== undefined) {
+      nextLowPriority =
+        nextLowPriority === ITEM_DETAIL_PREFETCH_PRIORITY_ICEBOX
+          ? ITEM_DETAIL_PREFETCH_PRIORITY_DONE
+          : ITEM_DETAIL_PREFETCH_PRIORITY_ICEBOX;
+    }
+    return target;
   };
 
   const pump = (): void => {
@@ -325,7 +408,8 @@ export const createItemDetailPrefetcher = (options: {
       const release =
         gate === undefined ? () => undefined : gate.tryStartBackground();
       if (release === null) return;
-      const target = queues[stage].shift();
+      const target =
+        stage === 'essentials' ? takeEssentialTarget() : queues[stage].shift();
       if (target === undefined) {
         release();
         return;
@@ -379,6 +463,7 @@ export const createItemDetailPrefetcher = (options: {
     for (const { controller } of interrupted) controller.abort();
     for (const { target, stage } of interrupted.reverse()) {
       queues[stage].unshift(target);
+      headRequeues.add(target.url);
       inFlight -= 1;
       inFlightWeight -= weightOf(stage);
     }
@@ -480,7 +565,7 @@ export const createItemDetailPrefetcher = (options: {
               processedSignatures.set(target.url, target.signature);
             }
           } else {
-            queues.essentials.push(target);
+            enqueueEssentials(target);
           }
         }
         await yieldIfSliceExhausted();

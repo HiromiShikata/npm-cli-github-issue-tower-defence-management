@@ -149,7 +149,7 @@ describe('item detail prefetch when the remainder stage never completes', () => 
       ).length,
       stored: Object.keys(device.signatureStore.load()),
     }).toEqual({
-      bodyAttempted: 1,
+      bodyAttempted: 3,
       stored: [],
     });
   });
