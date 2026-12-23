@@ -728,7 +728,8 @@ export const createImagePrefetcher = (options: {
   const maxAttempts = options.maxAttempts ?? 1;
   let serviceWorkerControlReady =
     options.awaitServiceWorkerControl === undefined;
-  let retryFailedItems: (onlyNetworkFailures: boolean) => void = () => undefined;
+  let retryFailedItems: (onlyNetworkFailures: boolean) => void = () =>
+    undefined;
   const releaseNetworkRetryItems = (): void => {
     queue.push(...networkRetryItems.splice(0));
     reorderQueue();
