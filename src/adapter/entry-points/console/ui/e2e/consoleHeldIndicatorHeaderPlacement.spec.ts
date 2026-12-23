@@ -105,6 +105,96 @@ const assertHeaderPlacement = async (
   );
 };
 
+const assertHeaderControlsAreOperable = async (page: Page) => {
+  const results = await page.evaluate(() => {
+    const assertControlsAtScrollPosition = (
+      selector: '.console-tabbar-bottom' | '.console-tabbar-top',
+      controlSelector: '.console-tab' | 'button, a',
+      scrollLeft: number,
+    ) => {
+      const bar = document.querySelector<HTMLElement>(selector);
+      if (bar === null) throw new Error(`${selector} is missing`);
+      bar.scrollLeft = scrollLeft;
+      const barBox = bar.getBoundingClientRect();
+      const controls = [
+        ...bar.querySelectorAll<HTMLElement>(controlSelector),
+      ].filter(
+        (control) =>
+          !control.closest('.console-offline-bar') &&
+          control.getBoundingClientRect().width > 0 &&
+          control.getBoundingClientRect().height > 0,
+      );
+      return controls
+        .filter((control) => {
+          const box = control.getBoundingClientRect();
+          const centerX = box.left + box.width / 2;
+          const centerY = box.top + box.height / 2;
+          return (
+            centerX >= barBox.left &&
+            centerX <= barBox.right &&
+            centerY >= barBox.top &&
+            centerY <= barBox.bottom &&
+            centerX >= 0 &&
+            centerX <= window.innerWidth &&
+            centerY >= 0 &&
+            centerY <= window.innerHeight
+          );
+        })
+        .map((control) => {
+          const box = control.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
+          );
+          return {
+            selector,
+            control: control.className,
+            hitInsideControl: hit !== null && control.contains(hit),
+          };
+        });
+    };
+
+    const bottom = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
+    );
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    if (bottom === null || top === null) {
+      throw new Error('Console tab bars are missing');
+    }
+    return [
+      ...assertControlsAtScrollPosition(
+        '.console-tabbar-bottom',
+        '.console-tab',
+        0,
+      ),
+      ...assertControlsAtScrollPosition(
+        '.console-tabbar-bottom',
+        '.console-tab',
+        bottom.scrollWidth - bottom.clientWidth,
+      ),
+      ...assertControlsAtScrollPosition('.console-tabbar-top', 'button, a', 0),
+      ...assertControlsAtScrollPosition(
+        '.console-tabbar-top',
+        'button, a',
+        top.scrollWidth - top.clientWidth,
+      ),
+    ];
+  });
+  expect(results.every((result) => result.hitInsideControl)).toBe(true);
+
+  await page.evaluate(() => {
+    const bottom = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
+    );
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    if (bottom === null || top === null) {
+      throw new Error('Console tab bars are missing');
+    }
+    bottom.scrollLeft = 0;
+    top.scrollLeft = 0;
+  });
+};
+
 const runHeaderPlacementScenario = async (
   page: Page,
   harness: ConsoleE2eHarness,
@@ -121,6 +211,13 @@ const runHeaderPlacementScenario = async (
 
   const heldQueued = await measureLayout(page);
   await assertHeaderPlacement(page, zeroQueued, heldQueued);
+
+  const indicatorBox = await requireBox(
+    page.locator('.console-offline-bar[data-state="held"]'),
+  );
+  const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
+  expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(bottomBox.y);
+  await assertHeaderControlsAreOperable(page);
 
   await heldSummary.click();
   const heldList = page.locator('.console-offline-bar-list');
