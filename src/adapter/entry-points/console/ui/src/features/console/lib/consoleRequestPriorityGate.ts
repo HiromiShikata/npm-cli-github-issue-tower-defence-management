@@ -36,16 +36,7 @@ export const createConsoleRequestPriorityGate = (options: {
     visibleBackgroundMayStartListeners.forEach((listener) => {
       listener();
     });
-    // Each notification starts with the next listener in turn, so two waiting
-    // speculative consumers (image prefetch and detail prefetch) share freed
-    // slots instead of the one registered first taking every slot.
-    const listeners = [...speculativeBackgroundMayStartListeners];
-    const [firstListener] = listeners;
-    if (firstListener !== undefined) {
-      speculativeBackgroundMayStartListeners.delete(firstListener);
-      speculativeBackgroundMayStartListeners.add(firstListener);
-    }
-    listeners.forEach((listener) => {
+    speculativeBackgroundMayStartListeners.forEach((listener) => {
       listener();
     });
   };
