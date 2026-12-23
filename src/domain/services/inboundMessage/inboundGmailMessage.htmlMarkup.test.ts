@@ -33,6 +33,11 @@ describe('gmailMessageToInboundMessage HTML body conversion', () => {
       html: '<p>&#128512; &#x1F642; &#x110000;</p>',
       expected: '😀 🙂 �',
     },
+    {
+      name: 'decodes numeric character references without semicolons',
+      html: '<p>&#128512 &#x1F642</p>',
+      expected: '😀 🙂',
+    },
   ] satisfies { name: string; html: string; expected: string }[];
 
   it.each(cases)('$name', ({ html, expected }) => {
