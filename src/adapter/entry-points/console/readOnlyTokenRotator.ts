@@ -17,6 +17,14 @@ import {
 } from './consoleGithubTokenResolver';
 import type { ConsoleGithubTokenByRepositoryResolver } from './consoleGithubTokenResolver';
 
+type ReadRemainingQuota = { core: number; graphql: number } | null;
+type ReadQuotaBucket = keyof Omit<NonNullable<ReadRemainingQuota>, never>;
+
+const GRAPHQL_READ_METHOD_NAMES = new Set(['getProjectItemById']);
+
+const readQuotaBucketOf = (methodName: string): ReadQuotaBucket =>
+  GRAPHQL_READ_METHOD_NAMES.has(methodName) ? 'graphql' : 'core';
+
 const forbiddenOrNotFoundErrorMessagePattern =
   /\bHTTP 40[34]\b|Resource not accessible by integration|"type":"(?:FORBIDDEN|NOT_FOUND)"/;
 
@@ -36,6 +44,7 @@ const isUnauthorizedError = (error: unknown): boolean =>
 
 export type ReadRepositoriesSnapshot = {
   readRepositories: IssueRepository[];
+  readTokens?: string[];
   mintedAtEpochMilliseconds: number;
 };
 
@@ -57,11 +66,21 @@ type RotatedReadAttempt<T> =
 const attemptReadAcrossReadRepositories = async <T>(
   target: string,
   readRepositories: IssueRepository[],
+  readTokens: string[] | undefined,
+  readRemainingQuotaForToken:
+    ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+  methodName: string,
   fn: (repo: IssueRepository) => Promise<T>,
   unauthorizedHandling: UnauthorizedHandling,
 ): Promise<RotatedReadAttempt<T>> => {
   let lastRateLimitError: GitHubRateLimitError | undefined;
-  for (const readRepository of readRepositories) {
+  const orderedReadRepositories = await orderReadRepositories(
+    readRepositories,
+    readTokens,
+    readRemainingQuotaForToken,
+    readQuotaBucketOf(methodName),
+  );
+  for (const readRepository of orderedReadRepositories) {
     let result: T;
     try {
       result = await fn(readRepository);
@@ -94,15 +113,62 @@ const attemptReadAcrossReadRepositories = async <T>(
   return { kind: 'fallBackToWriteRepository' };
 };
 
+const orderReadRepositories = async (
+  readRepositories: IssueRepository[],
+  readTokens: string[] | undefined,
+  readRemainingQuotaForToken:
+    ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+  quotaBucket: ReadQuotaBucket,
+): Promise<IssueRepository[]> => {
+  if (
+    readRemainingQuotaForToken === undefined ||
+    readTokens === undefined ||
+    readTokens.length !== readRepositories.length
+  ) {
+    return readRepositories;
+  }
+  const quotas = await Promise.all(
+    readTokens.map(async (token) => {
+      try {
+        return await readRemainingQuotaForToken(token);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return readRepositories
+    .map((repository, index) => ({
+      repository,
+      index,
+      remaining: quotas[index]?.[quotaBucket] ?? null,
+    }))
+    .sort((left, right) => {
+      if (left.remaining === null && right.remaining === null) {
+        return left.index - right.index;
+      }
+      if (left.remaining === null) return 1;
+      if (right.remaining === null) return -1;
+      return right.remaining - left.remaining || left.index - right.index;
+    })
+    .map(({ repository }) => repository);
+};
+
 const withReadOnlyTokenRotationFallingBackToWriteRepository = async <T>(
   target: string,
   readRepositories: IssueRepository[],
+  readTokens: string[] | undefined,
+  readRemainingQuotaForToken:
+    ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+  methodName: string,
   writeRepository: IssueRepository,
   fn: (repo: IssueRepository) => Promise<T>,
 ): Promise<T> => {
   const attempt = await attemptReadAcrossReadRepositories(
     target,
     readRepositories,
+    readTokens,
+    readRemainingQuotaForToken,
+    methodName,
     fn,
     'rethrow',
   );
@@ -113,6 +179,9 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
   async <T>(
     target: string,
     reprovisionableReadRepositories: ReprovisionableReadRepositories,
+    readRemainingQuotaForToken:
+      ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+    methodName: string,
     writeRepository: IssueRepository,
     fn: (repo: IssueRepository) => Promise<T>,
   ): Promise<T> => {
@@ -124,6 +193,9 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
     const firstAttempt = await attemptReadAcrossReadRepositories(
       target,
       currentSnapshot.readRepositories,
+      currentSnapshot.readTokens,
+      readRemainingQuotaForToken,
+      methodName,
       fn,
       'reportUnauthorized',
     );
@@ -143,6 +215,9 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
     const retriedAttempt = await attemptReadAcrossReadRepositories(
       target,
       remintedSnapshot.readRepositories,
+      remintedSnapshot.readTokens,
+      readRemainingQuotaForToken,
+      methodName,
       fn,
       'fallBackToWriteRepository',
     );
@@ -151,31 +226,47 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
       : fn(writeRepository);
   };
 
-export const createReadOnlyTokenRotatingIssueRepository = (
+const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
   readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
   writeRepository: IssueRepository,
+  readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
 ): IssueRepository => {
   const rotate = <T>(
     target: string,
-    fn: (repo: IssueRepository) => Promise<T>,
-  ): Promise<T> =>
-    Array.isArray(readRepositories)
+    methodNameOrFn: string | ((repo: IssueRepository) => Promise<T>),
+    maybeFn?: (repo: IssueRepository) => Promise<T>,
+  ): Promise<T> => {
+    const methodName =
+      typeof methodNameOrFn === 'string' ? methodNameOrFn : 'unknown';
+    const fn = typeof methodNameOrFn === 'string' ? maybeFn : methodNameOrFn;
+    if (fn === undefined) {
+      throw new Error('readOnlyTokenRotator: read function is required');
+    }
+    return Array.isArray(readRepositories)
       ? withReadOnlyTokenRotationFallingBackToWriteRepository(
           target,
           readRepositories,
+          undefined,
+          readRemainingQuotaForToken,
+          methodName,
           writeRepository,
           fn,
         )
       : withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository(
           target,
           readRepositories,
+          readRemainingQuotaForToken,
+          methodName,
           writeRepository,
           fn,
         );
+  };
 
   return {
     getProjectItemById: (projectItemId: string) =>
-      rotate(projectItemId, (r) => r.getProjectItemById(projectItemId)),
+      rotate(projectItemId, 'getProjectItemById', (r) =>
+        r.getProjectItemById(projectItemId),
+      ),
     getAllIssues: (projectId: Project['id'], options?: { refresh: boolean }) =>
       writeRepository.getAllIssues(projectId, options),
     getLastIssuesFetchedAt: (projectId: Project['id']) =>
@@ -412,6 +503,15 @@ export const createReadOnlyTokenRotatingIssueRepository = (
   };
 };
 
+export const createReadOnlyTokenRotatingIssueRepository = (
+  readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
+  writeRepository: IssueRepository,
+): IssueRepository =>
+  createReadOnlyTokenRotatingIssueRepositoryWithQuota(
+    readRepositories,
+    writeRepository,
+  );
+
 const APP_INSTALLATION_READ_TOKEN_REMINT_AGE_MILLISECONDS = 50 * 60 * 1000;
 
 const createReprovisionableReadRepositories = (
@@ -450,6 +550,7 @@ const createReprovisionableReadRepositories = (
         readRepositories: tokens.map((token) =>
           buildIssueRepositoryForToken(token),
         ),
+        readTokens: tokens,
         mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
       };
       return heldSnapshot;
@@ -491,6 +592,7 @@ export const buildReadIssueRepositoryResolver = async (
     repositoryName: string,
   ) => string | null,
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver,
+  readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
 ): Promise<(url: string) => IssueRepository> => {
   const ownTokenIssueRepositoryResolver =
     createConsoleIssueRepositoryResolver<IssueRepository>(
@@ -520,6 +622,7 @@ export const buildReadIssueRepositoryResolver = async (
             readRepositories: tokens.map((token) =>
               buildIssueRepositoryForToken(token),
             ),
+            readTokens: tokens,
             mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
           },
           mintTokens,
@@ -548,9 +651,10 @@ export const buildReadIssueRepositoryResolver = async (
     if (appTokenReadRepositories === undefined) {
       return ownTokenIssueRepository;
     }
-    return createReadOnlyTokenRotatingIssueRepository(
+    return createReadOnlyTokenRotatingIssueRepositoryWithQuota(
       appTokenReadRepositories,
       ownTokenIssueRepository,
+      readRemainingQuotaForToken,
     );
   };
 };
