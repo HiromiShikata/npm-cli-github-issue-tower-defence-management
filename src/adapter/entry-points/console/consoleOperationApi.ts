@@ -2880,7 +2880,7 @@ export const handleAttachmentUpload = async (
           context.issueAttachmentRepository,
         ),
       );
-      if (stored.results.length > 0) {
+      if (stored.permanent && stored.results.length > 0) {
         results.push(...stored.results);
       } else {
         results.push({

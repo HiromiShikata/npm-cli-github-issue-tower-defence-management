@@ -477,19 +477,10 @@ export const useConsoleOperations = (
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
         ...consoleActionRecordBodyFields(actionRecord),
       };
-      let response: unknown;
-      try {
-        response = await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
-      } catch (cause: unknown) {
-        if (
-          cause instanceof ConsoleOperationRejectedError &&
-          cause.payload !== null
-        ) {
-          response = cause.payload;
-        } else {
-          throw cause;
-        }
-      }
+      const response = await postConsoleOperation(
+        TRIAGE_OPERATION_PATH,
+        request,
+      );
       invalidateItemContent(item);
       return response;
     },
@@ -609,19 +600,10 @@ export const useConsoleOperations = (
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
         ...consoleActionRecordBodyFields(actionRecord),
       };
-      let response: unknown;
-      try {
-        response = await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
-      } catch (cause: unknown) {
-        if (
-          cause instanceof ConsoleOperationRejectedError &&
-          cause.payload !== null
-        ) {
-          response = cause.payload;
-        } else {
-          throw cause;
-        }
-      }
+      const response = await postConsoleOperation(
+        TRIAGE_OPERATION_PATH,
+        request,
+      );
       overlayCloseSuccessRecord(request, response);
       invalidateItemContent(item);
     },
@@ -669,6 +651,9 @@ export const useConsoleOperations = (
       } catch (cause: unknown) {
         if (
           cause instanceof ConsoleOperationRejectedError &&
+          cause.httpStatus !== null &&
+          cause.httpStatus >= 200 &&
+          cause.httpStatus < 300 &&
           cause.payload !== null
         ) {
           response = cause.payload;

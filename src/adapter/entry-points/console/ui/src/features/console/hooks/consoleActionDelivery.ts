@@ -958,23 +958,18 @@ const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
       load: sendableSubmitsInPressOrder,
-      save: (actions) => {
-        const persistedBeforeSave = loadPersistedConsoleActions();
-        const nextIds = new Set(actions.map((action) => action.id));
-        const delivered = persistedBeforeSave.filter(
-          (action) => !nextIds.has(action.id),
-        );
-        for (const action of delivered) {
-          removePersistedConsoleAction(action.id, 'delivered');
-        }
-        savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions));
-      },
+      save: (actions) =>
+        savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
       await deliverUntilAnsweredOrOffline(action);
       removePersistedConsoleAction(action.id, 'delivered');
-      await awaitPersistedConsoleAction(action.id);
+      try {
+        await awaitPersistedConsoleAction(action.id);
+      } catch (error) {
+        console.error('Failed to await delivered console action:', error);
+      }
       notifyConsoleActionDelivered(action);
     },
     isDeferral: (cause: unknown): boolean =>
@@ -1018,7 +1013,7 @@ export const flushPersistedConsoleActions = async (
 ): Promise<PersistentSubmitFlushOutcome> => {
   await refreshPersistedConsoleActions();
   submitKeepalive = options.keepalive ?? false;
-  const outcome = await persistedSubmitQueue.flush({
+  return persistedSubmitQueue.flush({
     onDelivered: options.onDelivered,
     onDeferred: (action) => scheduleHeldUploadRetry(action),
     onFailed: (action, cause, kind) => {
@@ -1039,17 +1034,6 @@ export const flushPersistedConsoleActions = async (
       options.onFailed?.(action, cause, kind);
     },
   });
-  await whenPersistedWritesSettled();
-  const currentIds = new Set(
-    loadPersistedConsoleActions().map((action) => action.id),
-  );
-  const stored = await durableSubmitQueueStore.listActions();
-  await Promise.all(
-    stored
-      .filter((action) => !currentIds.has(action.id))
-      .map((action) => durableSubmitQueueStore.removeAction(action.id)),
-  );
-  return outcome;
 };
 
 export const deliverPersistedConsoleActions = async (): Promise<void> => {

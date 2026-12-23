@@ -213,8 +213,12 @@ export class ConsoleAttachmentOutbox {
       try {
         const raw = await uploadAttachment({
           issueOrPullRequestUrl: attachment.issueOrPullRequestUrl,
-          fileName: attachment.fileName,
-          content: knownContent ?? (await fs.readFile(attachment.filePath)),
+          files: [
+            {
+              fileName: attachment.fileName,
+              content: knownContent ?? (await fs.readFile(attachment.filePath)),
+            },
+          ],
         });
         const results =
           typeof raw === 'string'
@@ -326,7 +330,7 @@ export class ConsoleAttachmentOutbox {
         );
         for (const id of write.attachmentIds) {
           const attachment = byId.get(id);
-          if (attachment && !remaining.includes(id))
+          if (attachment && !attachment.permanent && !remaining.includes(id))
             await this.removeAttachment(attachment);
         }
         return;
@@ -347,7 +351,7 @@ export class ConsoleAttachmentOutbox {
         );
         for (const id of write.attachmentIds) {
           const attachment = byId.get(id);
-          if (attachment && !remaining.includes(id))
+          if (attachment && !attachment.permanent && !remaining.includes(id))
             await this.removeAttachment(attachment);
         }
       } else {
