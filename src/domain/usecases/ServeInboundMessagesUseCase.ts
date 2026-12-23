@@ -812,7 +812,14 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
-    if (!this.d.dryRun && (all || (!cycleFailed && !successRecordedInCycle))) {
+    if (
+      !this.d.dryRun &&
+      (all ||
+        (!cycleFailed &&
+          !successRecordedInCycle &&
+          !rateLimited &&
+          !searchRateLimited))
+    ) {
       const n =
         !cycleFailed && !successRecordedInCycle ? this.d.clock.nowIso() : null;
       this.namedState.update((current) =>
