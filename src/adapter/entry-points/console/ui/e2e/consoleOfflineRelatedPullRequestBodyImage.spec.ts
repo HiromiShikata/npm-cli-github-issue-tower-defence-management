@@ -22,7 +22,10 @@ const waitForServiceWorkerControl = (page: Page) =>
     { timeout: 10_000 },
   );
 
-const storedImageProxyUrls = (page: Page, imageUrl: string): Promise<string[]> =>
+const storedImageProxyUrls = (
+  page: Page,
+  imageUrl: string,
+): Promise<string[]> =>
   page.evaluate(
     async ({ cacheName, imageUrl }) => {
       const cache = await caches.open(cacheName);
@@ -52,9 +55,12 @@ test('images in a related pull request body of an Awaiting Owner task, including
     await page.goto(harness.appRootUrl);
     await waitForServiceWorkerControl(page);
     await expect
-      .poll(() => storedImageProxyUrls(page, CONSOLE_E2E_RELATED_BODY_IMAGE_URL), {
-        timeout: 20_000,
-      })
+      .poll(
+        () => storedImageProxyUrls(page, CONSOLE_E2E_RELATED_BODY_IMAGE_URL),
+        {
+          timeout: 20_000,
+        },
+      )
       .not.toEqual([]);
     await expect
       .poll(
@@ -94,7 +100,9 @@ test('images in a related pull request body of an Awaiting Owner task, including
     await expect
       .poll(
         () =>
-          altCodeImage.evaluate((image: HTMLImageElement) => image.naturalWidth),
+          altCodeImage.evaluate(
+            (image: HTMLImageElement) => image.naturalWidth,
+          ),
         {
           timeout: 10_000,
         },
