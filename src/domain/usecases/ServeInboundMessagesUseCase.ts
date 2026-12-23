@@ -272,10 +272,7 @@ export class ServeInboundMessagesUseCase {
     baseline: string | null,
   ): Unit[] {
     let skippedCount = 0;
-    const messages: InboundMessage[] = [];
-    const ackIds: string[] = [];
-    let publishTimeIso = this.d.clock.nowIso();
-    for (const delivery of deliveries) {
+    const units = deliveries.map((delivery) => {
       const data = withInboundOperationSync('Chat event parse', null, () =>
         parseChatPayload(delivery.dataBase64),
       );
@@ -290,13 +287,15 @@ export class ServeInboundMessagesUseCase {
         Number.isFinite(Date.parse(baseline)) &&
         Date.parse(m.sentAtIso) < Date.parse(baseline);
       if (skipped) skippedCount += 1;
-      ackIds.push(delivery.ackId);
-      publishTimeIso = deliveries[0]?.publishTimeIso ?? publishTimeIso;
-      if (!skipped && m !== null) messages.push(m);
-    }
+      return {
+        ackIds: [delivery.ackId],
+        publishTimeIso: delivery.publishTimeIso,
+        messages: skipped || m === null ? [] : [m],
+      };
+    });
     if (skippedCount > 0)
       this.d.logWriter.write(`skipped ${skippedCount} Chat notification(s)`);
-    return [{ ackIds, publishTimeIso, messages }];
+    return units;
   }
   private readonly locks: Record<'gmail' | 'chat', Promise<unknown>> = {
     gmail: Promise.resolve(),
@@ -664,23 +663,7 @@ export class ServeInboundMessagesUseCase {
         const msg = unit.messages.find(
           (x) => `${x.channel}:${x.messageId}` === o.messageKey,
         );
-        if (!msg) {
-          if (
-            !this.d.dryRun &&
-            !cycleFailed &&
-            o.outcome !== 'rateLimited' &&
-            o.outcome !== 'searchRateLimited'
-          ) {
-            const n = this.d.clock.nowIso();
-            this.namedState.update(() =>
-              source === 'gmail'
-                ? { gmailLastSuccessAtIso: n }
-                : { chatLastSuccessAtIso: n },
-            );
-            successRecordedInCycle = true;
-          }
-          continue;
-        }
+        if (!msg) continue;
         if (
           !this.d.dryRun &&
           source === 'gmail' &&
