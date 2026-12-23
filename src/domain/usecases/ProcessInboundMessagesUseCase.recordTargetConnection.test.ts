@@ -30,7 +30,7 @@ const inboundMessage: InboundMessage = {
   senderAddress: 'sender@example.test',
   sentAtIso: '2026-12-22T18:05:00Z',
   subject: 'Inbound message',
-  body: 'Message body',
+  body: 'Message body\n注文番号 12345678',
   labelIds: [],
   isSentByMailbox: false,
   senderDisplayName: null,
@@ -49,6 +49,10 @@ const runWith = async ({
   conversationTasks = [],
   mentioningTasks = [],
 }: RunOptions) => {
+  const search = jest.fn(
+    async (_repository: string, term: string) =>
+      term === '12345678' ? mentioningTasks : [],
+  );
   const comment = jest.fn(async () => undefined);
   const triage = jest.fn(async () => ({
     rawText: JSON.stringify({
@@ -66,7 +70,7 @@ const runWith = async ({
     outputTokens: 1,
   }));
   const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: jest.fn(async () => mentioningTasks),
+    searchOpenTasksMentioning: search,
     searchOpenTasksRecordingConversation: jest.fn(
       async () => conversationTasks,
     ),
@@ -85,6 +89,7 @@ const runWith = async ({
     triageRepository,
     processedStateRepository,
     sentMessagesOfThread: jest.fn(async () => []),
+    threadIdOfRfcMessageId: jest.fn(async () => null),
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
@@ -92,7 +97,7 @@ const runWith = async ({
     messages: [inboundMessage],
     reserveNewTask: () => true,
   });
-  return { comment, result };
+  return { comment, result, search };
 };
 
 describe('ProcessInboundMessagesUseCase record target connection', () => {
@@ -104,16 +109,38 @@ describe('ProcessInboundMessagesUseCase record target connection', () => {
     async (_name, candidateIssueUrl) => {
       const identifierTask = task('101', 'Identifier task');
 
-      const { comment, result } = await runWith({
+      const { comment, result, search } = await runWith({
         category: 'ignore',
         candidateIssueUrl,
         mentioningTasks: [identifierTask],
       });
 
+      expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
+        includeComments: true,
+      });
       expect(comment).not.toHaveBeenCalled();
       expect(result.outcomes[0]?.outcome).toBe('ignored');
     },
   );
+
+  it('records to the digest when record has no destination', async () => {
+    const identifierTask = task('105', 'Identifier task');
+
+    const { comment, result, search } = await runWith({
+      category: 'record',
+      candidateIssueUrl: null,
+      mentioningTasks: [identifierTask],
+    });
+
+    expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
+      includeComments: true,
+    });
+    expect(comment).not.toHaveBeenCalledWith(
+      identifierTask.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes[0]?.outcome).toBe('recordedToDigest');
+  });
 
   it('comments on an identifier-only task when ignore names it as the destination', async () => {
     const identifierTask = task('102', 'Identifier task');
