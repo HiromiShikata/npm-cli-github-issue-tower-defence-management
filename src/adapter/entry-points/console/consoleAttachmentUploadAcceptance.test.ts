@@ -9,6 +9,8 @@ import {
 } from './ui/src/features/console/lib/consoleApi';
 import type { ConsoleOperationContext } from './consoleOperationApi';
 import { handleAttachmentUpload } from './consoleOperationApi';
+import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
+import type { IssueAttachmentUploadResult } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 
 type AttachmentUploadRequest = {
   issueOrPullRequestUrl: string;
@@ -288,5 +290,38 @@ describe('single-file client upload reaches the server as a per-file result', ()
     expect(() => attachmentMarkdownFromResult(JSON.stringify(results))).toThrow(
       ConsoleAttachmentPermanentFailureError,
     );
+  });
+
+  it('returns permanent single-file failures in the route response body', async () => {
+    const results: IssueAttachmentUploadResult[] = [
+      {
+        fileName: 'huge.png',
+        status: 'failed',
+        error: POLICY_FAILURE,
+        permanent: true,
+      },
+    ];
+    const response = await handleAttachmentUpload(
+      {
+        ...uploadContext(async () => []),
+        attachmentOutbox: new ConsoleAttachmentOutbox({
+          directory: await mkdtemp(join(tmpdir(), 'attachment-outbox-')),
+        }),
+        issueAttachmentRepository: {
+          uploadAttachment: async () => results,
+        },
+      },
+      {
+        pjcode: 'acme',
+        url: 'https://github.com/o/r/issues/1',
+        fileName: 'huge.png',
+        contentBase64: 'AQI=',
+      },
+    );
+
+    expect(response).toEqual({
+      statusCode: 200,
+      body: { ok: false, results },
+    });
   });
 });

@@ -91,6 +91,10 @@ import {
 } from './consoleAttachmentMedia';
 import { resolveAllowedUpstreamUrl } from './consoleUpstreamUrl';
 import {
+  ConsoleAttachmentOutbox,
+  startConsoleAttachmentOutboxRetries,
+} from './consoleAttachmentOutbox';
+import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
   type ConsoleProjectBinding,
@@ -619,6 +623,7 @@ export type WebServerOptions = {
   consoleSyncService?: ConsoleSyncService;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleActionStoreDir?: string | null;
+  attachmentOutbox?: ConsoleAttachmentOutbox;
   createdIssueListingDelaysMs?: readonly number[];
   inTmuxDataDir: string | null;
   dashboardDir: string | null;
@@ -1822,6 +1827,7 @@ const operationContextOf = (
     isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
     consoleActionStoreDir: options.consoleActionStoreDir ?? null,
+    attachmentOutbox: options.attachmentOutbox,
     createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
     duplicateSweeper: resolveDuplicateSweeper(options),
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
@@ -3035,8 +3041,55 @@ export const startWebServer = async (
   const listenHost =
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
+  const outboxDirectoryParent =
+    options.consoleActionStoreDir ?? options.consoleDataOutputDir;
+  if (
+    options.attachmentOutbox === undefined &&
+    outboxDirectoryParent !== null &&
+    options.issueAttachmentRepository !== null &&
+    options.issueAttachmentRepository !== undefined
+  ) {
+    options.attachmentOutbox = new ConsoleAttachmentOutbox({
+      directory: path.join(outboxDirectoryParent, 'attachment-outbox'),
+    });
+  }
   const server = createWebServer(options);
   const retryContext = operationContextOf(options);
+  if (
+    retryContext?.attachmentOutbox !== undefined &&
+    retryContext.issueAttachmentRepository !== null
+  ) {
+    const attachmentOutboxDependencies = {
+      uploadAttachment:
+        retryContext.issueAttachmentRepository.uploadAttachment.bind(
+          retryContext.issueAttachmentRepository,
+        ),
+      executeWrite: async (
+        requestPath: string,
+        body: Record<string, unknown>,
+      ) => {
+        const result = await handleOperationApi(options, requestPath, body);
+        return (
+          result ?? {
+            statusCode: 502,
+            body: { ok: false, error: 'console operation unavailable' },
+          }
+        );
+      },
+    };
+    void retryContext.attachmentOutbox
+      .processDue(attachmentOutboxDependencies)
+      .catch((error) =>
+        console.error(
+          '[console-attachment-outbox] initial pass failed:',
+          error,
+        ),
+      );
+    startConsoleAttachmentOutboxRetries(
+      retryContext.attachmentOutbox,
+      attachmentOutboxDependencies,
+    );
+  }
   if (retryContext !== null) {
     try {
       resumeConsoleElapsedCommentRetries(retryContext);

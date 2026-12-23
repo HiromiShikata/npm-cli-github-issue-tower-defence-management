@@ -26,6 +26,9 @@ export type ClientDiagnosticFields = {
   errorName?: string;
   errorMessage?: string;
   actionIds?: string[];
+  origin?: string;
+  storageCreated?: boolean;
+  storagePersisted?: boolean | null;
 };
 
 type ClientDiagnosticFieldOutsideContract = Exclude<

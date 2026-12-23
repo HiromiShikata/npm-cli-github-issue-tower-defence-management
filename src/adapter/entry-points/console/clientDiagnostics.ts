@@ -102,6 +102,9 @@ const FIELD_SPECS: Record<
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.errorMessage,
   },
+  origin: { kind: 'string', maxLength: 300 },
+  storageCreated: { kind: 'boolean', maxLength: 0 },
+  storagePersisted: { kind: 'boolean', maxLength: 0 },
   actionIds: {
     kind: 'stringList',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId,
@@ -153,6 +156,7 @@ const validateEvent = (
         return { ok: false, error: `${where}.${key} is required` };
       continue;
     }
+    if (key === 'storagePersisted' && value === null) continue;
     if (spec.kind === 'string') {
       if (
         typeof value !== 'string' ||

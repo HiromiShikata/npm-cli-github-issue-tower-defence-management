@@ -126,7 +126,7 @@ test('states only the permanent failure of a task with a permanent and a transie
     await expect
       .poll(
         async () => {
-          await page.clock.runFor(BACKOFF_STEP_MS);
+          await harness.runAttachmentRetryPass();
           return uploadCountOf(harness, TRANSIENT_FILE_NAME);
         },
         { timeout: 30_000, intervals: [500] },

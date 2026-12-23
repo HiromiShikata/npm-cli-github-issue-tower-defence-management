@@ -186,6 +186,22 @@ const trackPersistedWrite = (
   });
 };
 
+const trackPersistedRemoval = (id: string, write: Promise<void>): void => {
+  queueVersion += 1;
+  committedWriteByActionId.set(id, write);
+  inFlightPersistedWrites.add(write);
+  write.then(
+    () => inFlightPersistedWrites.delete(write),
+    () => inFlightPersistedWrites.delete(write),
+  );
+  write.catch((cause: unknown) => {
+    console.error('Failed to remove a submit from IndexedDB:', cause);
+    refreshPersistedConsoleActions().catch((refreshCause: unknown) => {
+      console.error('Failed to re-read the saved submits:', refreshCause);
+    });
+  });
+};
+
 export const loadPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] => [
   ...persistedActions,
 ];
@@ -194,16 +210,6 @@ export const savePersistedConsoleActions = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
   queueVersion += 1;
-  const nextIds = new Set(actions.map((action) => action.id));
-  for (const previous of persistedActions) {
-    if (!nextIds.has(previous.id)) {
-      trackPersistedWrite(
-        previous,
-        durableSubmitQueueStore.removeAction(previous.id),
-        'remove',
-      );
-    }
-  }
   const previousById = new Map(
     persistedActions.map((action) => [action.id, action]),
   );
@@ -236,6 +242,19 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
       persistedActions = stored;
       return;
     }
+  }
+};
+
+const requestStoragePersistence = async (): Promise<boolean | null> => {
+  if (
+    typeof navigator === 'undefined' ||
+    navigator.storage?.persist === undefined
+  )
+    return null;
+  try {
+    return await navigator.storage.persist();
+  } catch {
+    return null;
   }
 };
 
@@ -307,6 +326,9 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
     recordClientDiagnostic({
       type: 'mount_snapshot',
       legacyCount,
+      origin: location.origin,
+      storageCreated: durableSubmitQueueStore.databaseWasCreated?.() ?? false,
+      storagePersisted: await requestStoragePersistence(),
       actionIds: persistedActions.map((action) => action.id),
       ...queueCountFields(persistedActions),
     });
@@ -482,6 +504,9 @@ export const removePersistedConsoleAction = (
   const removed = existing.find((action) => action.id === id);
   const next = existing.filter((action) => action.id !== id);
   savePersistedConsoleActions(next);
+  const removal = durableSubmitQueueStore.removeAction(id);
+  if (removed === undefined) trackPersistedRemoval(id, removal);
+  else trackPersistedWrite(removed, removal, 'remove');
   recordClientDiagnostic({
     type: 'submit_removed',
     reason,
@@ -717,11 +742,19 @@ const deliverConsoleActionRequest = async (
     );
   }
   if (
-    typeof payload === 'object' &&
-    payload !== null &&
-    'ok' in payload &&
-    (payload as { ok: unknown }).ok === false
+    typeof payload !== 'object' ||
+    payload === null ||
+    Array.isArray(payload)
   ) {
+    throw new ConsoleOperationRejectedError(
+      typeof payload === 'string' && payload.length > 0
+        ? payload
+        : `HTTP ${response.status}`,
+      null,
+      response.status,
+    );
+  }
+  if ('ok' in payload && (payload as { ok: unknown }).ok === false) {
     throw new ConsoleOperationRejectedError(
       'error' in payload
         ? String((payload as { error: unknown }).error)
@@ -729,6 +762,7 @@ const deliverConsoleActionRequest = async (
       (payload as { commentPosted?: unknown }).commentPosted === false
         ? false
         : null,
+      response.status,
     );
   }
   notifyElapsedCommentFailure(payload, action.itemUrl);
@@ -926,29 +960,18 @@ const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
       load: sendableSubmitsInPressOrder,
-      save: (actions) => {
-        const shownIds = new Set(
-          sendableSubmitsInPressOrder().map((action) => action.id),
-        );
-        const nextIds = new Set(actions.map((action) => action.id));
-        const delivered = loadPersistedConsoleActions().filter(
-          (action) => shownIds.has(action.id) && !nextIds.has(action.id),
-        );
-        savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions));
-        for (const action of delivered) {
-          recordClientDiagnostic({
-            type: 'submit_removed',
-            reason: 'delivered',
-            presentInQueue: true,
-            ...actionDiagnosticFields(action),
-            ...queueCountFields(loadPersistedConsoleActions()),
-          });
-        }
-      },
+      save: (actions) =>
+        savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
       await deliverUntilAnsweredOrOffline(action);
+      removePersistedConsoleAction(action.id, 'delivered');
+      try {
+        await awaitPersistedConsoleAction(action.id);
+      } catch (error) {
+        console.error('Failed to await delivered console action:', error);
+      }
       notifyConsoleActionDelivered(action);
     },
     isDeferral: (cause: unknown): boolean =>

@@ -8,7 +8,10 @@ import type {
   Project,
 } from '../../../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../../../domain/entities/StoryObjectMap';
-import type { IssueAttachmentUploadResult } from '../../../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
+import type {
+  IssueAttachmentRepository,
+  IssueAttachmentUploadResult,
+} from '../../../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type {
   IssueComment,
   IssueCrossReference,
@@ -20,6 +23,7 @@ import type {
   RelatedPullRequest,
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { RECENT_COMMENT_BODIES_COUNT } from '../../../../repositories/issue/GraphqlProjectItemRepository';
+import { ConsoleAttachmentOutbox } from '../../consoleAttachmentOutbox';
 import { summarizeLastCommentBodies } from '../../consoleExecutiveSummary';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
@@ -1566,6 +1570,8 @@ export type ConsoleE2eHarness = {
   setAgentCalls: ConsoleE2eSetAgentCall[];
   uploadAttachmentCalls: ConsoleE2eUploadAttachmentCall[];
   uploadAttachmentRequestCalls: ConsoleE2eUploadAttachmentRequest[];
+  attachmentRetryWriteBodies: Record<string, unknown>[];
+  runAttachmentRetryPass: (offsetMs?: number) => Promise<void>;
   closeIssueCalls: string[];
   storyColorCalls: ConsoleE2eStoryColorCall[];
   deleteAllCommentsCalls: ConsoleE2eDeleteAllCommentsCall[];
@@ -1794,12 +1800,80 @@ export const startConsoleE2eHarness = async (options?: {
   const setAgentCalls: ConsoleE2eSetAgentCall[] = [];
   const uploadAttachmentCalls: ConsoleE2eUploadAttachmentCall[] = [];
   const uploadAttachmentRequestCalls: ConsoleE2eUploadAttachmentRequest[] = [];
+  const attachmentRetryWriteBodies: Record<string, unknown>[] = [];
+  const uploadAttachmentFailureAttempts = new Map<string, number>();
   let releaseUploadAttachment: () => void = () => undefined;
   const uploadAttachmentRelease = options?.holdUploadAttachment
     ? new Promise<void>((resolve) => {
         releaseUploadAttachment = resolve;
       })
     : null;
+  const uploadAttachment: IssueAttachmentRepository['uploadAttachment'] =
+    async (request): Promise<string | IssueAttachmentUploadResult[]> => {
+      const files =
+        'files' in request
+          ? request.files
+          : [{ fileName: request.fileName, content: request.content }];
+      const recordedFiles = files.map((file) => ({
+        fileName: file.fileName,
+        content: Buffer.from(file.content),
+      }));
+      uploadAttachmentRequestCalls.push({ files: recordedFiles });
+      for (const file of files) {
+        uploadAttachmentCalls.push({
+          fileName: file.fileName,
+          content: Buffer.from(file.content),
+        });
+      }
+      await uploadAttachmentRelease;
+      const configuredFailures = [
+        ...(options?.uploadAttachmentFailure === undefined
+          ? []
+          : [options.uploadAttachmentFailure]),
+        ...(options?.uploadAttachmentFailures ?? []),
+      ];
+      const uploaded = files.map((file) => {
+        const configuredFailure = configuredFailures.find(
+          (configured) => configured.fileName === file.fileName,
+        );
+        const failureAttempt =
+          uploadAttachmentFailureAttempts.get(file.fileName) ?? 0;
+        uploadAttachmentFailureAttempts.set(file.fileName, failureAttempt + 1);
+        const failure =
+          configuredFailure !== undefined &&
+          (configuredFailure.permanent === true || failureAttempt === 0)
+            ? configuredFailure
+            : undefined;
+        return failure === undefined
+          ? {
+              fileName: file.fileName,
+              status: 'uploaded' as const,
+              markdown: `![${file.fileName}](https://example.com/${file.fileName})`,
+            }
+          : {
+              fileName: file.fileName,
+              status: 'failed' as const,
+              error: failure.error,
+              permanent: failure.permanent === true,
+              ...(failure.rateLimited === undefined
+                ? {}
+                : { rateLimited: failure.rateLimited }),
+              ...(failure.retryNotBeforeEpochMs === undefined
+                ? {}
+                : { retryNotBeforeEpochMs: failure.retryNotBeforeEpochMs }),
+            };
+      });
+      return 'files' in request
+        ? uploaded
+        : uploaded[0].status === 'uploaded'
+          ? uploaded[0].markdown
+          : '';
+    };
+  let outboxOffsetMs = 0;
+  const attachmentOutbox = new ConsoleAttachmentOutbox({
+    directory: path.join(consoleDataOutputDir, 'attachment-outbox'),
+    now: () => Date.now() + outboxOffsetMs,
+  });
 
   const server = await startWebServer({
     accessToken: CONSOLE_E2E_TOKEN,
@@ -1807,62 +1881,10 @@ export const startConsoleE2eHarness = async (options?: {
     createdIssueListingDelaysMs: [],
     uiDistDir,
     consoleDataOutputDir,
+    attachmentOutbox,
     dashboardProjectConfigDirectory: consoleProjectConfigDirectory,
     issueAttachmentRepository: {
-      uploadAttachment: async (
-        request,
-      ): Promise<string | IssueAttachmentUploadResult[]> => {
-        const files =
-          'files' in request
-            ? request.files
-            : [{ fileName: request.fileName, content: request.content }];
-        const recordedFiles = files.map((file) => ({
-          fileName: file.fileName,
-          content: Buffer.from(file.content),
-        }));
-        uploadAttachmentRequestCalls.push({ files: recordedFiles });
-        for (const file of files) {
-          uploadAttachmentCalls.push({
-            fileName: file.fileName,
-            content: Buffer.from(file.content),
-          });
-        }
-        await uploadAttachmentRelease;
-        const configuredFailures = [
-          ...(options?.uploadAttachmentFailure === undefined
-            ? []
-            : [options.uploadAttachmentFailure]),
-          ...(options?.uploadAttachmentFailures ?? []),
-        ];
-        const uploaded = files.map((file) => {
-          const failure = configuredFailures.find(
-            (configured) => configured.fileName === file.fileName,
-          );
-          return failure === undefined
-            ? {
-                fileName: file.fileName,
-                status: 'uploaded' as const,
-                markdown: `![${file.fileName}](https://example.com/${file.fileName})`,
-              }
-            : {
-                fileName: file.fileName,
-                status: 'failed' as const,
-                error: failure.error,
-                permanent: failure.permanent === true,
-                ...(failure.rateLimited === undefined
-                  ? {}
-                  : { rateLimited: failure.rateLimited }),
-                ...(failure.retryNotBeforeEpochMs === undefined
-                  ? {}
-                  : { retryNotBeforeEpochMs: failure.retryNotBeforeEpochMs }),
-              };
-        });
-        return 'files' in request
-          ? uploaded
-          : uploaded[0].status === 'uploaded'
-            ? uploaded[0].markdown
-            : '';
-      },
+      uploadAttachment,
     },
     imageFetcher: serveImages
       ? async (_url: string, _headers: Record<string, string>) => {
@@ -2005,6 +2027,19 @@ export const startConsoleE2eHarness = async (options?: {
     setAgentCalls,
     uploadAttachmentCalls,
     uploadAttachmentRequestCalls,
+    attachmentRetryWriteBodies,
+    runAttachmentRetryPass: async (offsetMs = 3_600_000): Promise<void> => {
+      outboxOffsetMs += offsetMs;
+      await attachmentOutbox.processDue({
+        uploadAttachment,
+        executeWrite: async (_path, body) => {
+          attachmentRetryWriteBodies.push(body);
+          throw new Error(
+            'no deferred write is due while the upload keeps failing',
+          );
+        },
+      });
+    },
     closeIssueCalls,
     storyColorCalls,
     deleteAllCommentsCalls,

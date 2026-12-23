@@ -760,16 +760,19 @@ export const hasLocalItemEssentialsCopy = (target: {
 export class ConsoleOperationRejectedError extends Error {
   readonly commentPosted: boolean | null;
   readonly httpStatus: number | null;
+  readonly payload: Record<string, unknown> | null;
 
   constructor(
     message: string,
     commentPosted: boolean | null,
     httpStatus: number | null = null,
+    payload: Record<string, unknown> | null = null,
   ) {
     super(message);
     this.name = 'ConsoleOperationRejectedError';
     this.commentPosted = commentPosted;
     this.httpStatus = httpStatus;
+    this.payload = payload;
   }
 }
 
@@ -822,9 +825,33 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
       typeof parseJsonRecord(raw)?.commentPosted === 'boolean'
         ? (parseJsonRecord(raw)?.commentPosted as boolean)
         : null,
+      response.status,
+      parseJsonRecord(raw),
     );
   }
-  const payload: unknown = await response.json();
+  const raw = await readOperationRawBody(response);
+  const payload = parseJsonRecord(raw);
+  if (payload === null || payload.ok === false) {
+    if (payload === null && raw.length === 0) {
+      JSON.parse(raw);
+    }
+    const error =
+      payload !== null && typeof payload.error === 'string'
+        ? payload.error
+        : `HTTP ${response.status}`;
+    const reset =
+      payload !== null && typeof payload.rateLimitResetAt === 'string'
+        ? `; Rate limit resets at ${payload.rateLimitResetAt}.`
+        : '';
+    throw new ConsoleOperationRejectedError(
+      `${error}${reset}`,
+      payload !== null && typeof payload.commentPosted === 'boolean'
+        ? payload.commentPosted
+        : null,
+      response.status,
+      payload,
+    );
+  }
   notifyElapsedCommentFailure(payload, null);
   return payload;
 };

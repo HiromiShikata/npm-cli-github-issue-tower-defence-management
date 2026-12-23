@@ -29,14 +29,7 @@ const createTaskWithFile = async (page: Page): Promise<void> => {
   await dialog.getByRole('button', { name: 'Create' }).click();
 };
 
-const simulateReturningToThePage = async (page: Page): Promise<void> => {
-  await page.evaluate(() => {
-    document.dispatchEvent(new Event('visibilitychange'));
-    window.dispatchEvent(new Event('online'));
-  });
-};
-
-test('lists a rate-limited attachment as not sent without an error toast and sends it again only after the reported wait', async ({
+test('accepts a rate-limited attachment and retries it only after the reported wait', async ({
   page,
 }) => {
   const retryNotBeforeEpochMs = Date.now() + RETRY_WAIT_MS;
@@ -60,41 +53,30 @@ test('lists a rate-limited attachment as not sent without an error toast and sen
     await expect
       .poll(() => uploadCountOf(harness), { timeout: 20_000 })
       .toBe(1);
-    const notSentBar = page.locator(
-      '.console-offline-bar[data-state="failed"]',
-    );
-    await expect(notSentBar).toContainText('1 not sent', { timeout: 20_000 });
-
     await page.clock.runFor(10_000);
     await expect(page.locator('.console-error-toast')).toHaveCount(0);
     await expect(
       page.getByRole('alert').filter({ hasText: RATE_LIMIT_REASON }),
     ).toHaveCount(0);
 
-    await simulateReturningToThePage(page);
-    await page.clock.runFor(4 * ONE_MINUTE_MS);
-    await simulateReturningToThePage(page);
-    await page.clock.runFor(4 * ONE_MINUTE_MS);
-    await simulateReturningToThePage(page);
-
     expect(uploadCountOf(harness)).toBe(1);
-    await expect(notSentBar).toContainText('1 not sent');
     await expect(page.locator('.console-error-toast')).toHaveCount(0);
 
-    await expect
-      .poll(
-        async () => {
-          await page.clock.runFor(ONE_MINUTE_MS);
-          return uploadCountOf(harness);
-        },
-        { timeout: 30_000, intervals: [500] },
-      )
-      .toBeGreaterThanOrEqual(2);
+    await harness.runAttachmentRetryPass(0);
+    expect(uploadCountOf(harness)).toBe(1);
+    const offsetUntilRetry = retryNotBeforeEpochMs - Date.now() - 1_000;
+    await harness.runAttachmentRetryPass(offsetUntilRetry);
+    expect(uploadCountOf(harness)).toBe(1);
+    await harness.runAttachmentRetryPass(1_001);
+    expect(uploadCountOf(harness)).toBe(2);
 
     await expect(page.locator('.console-error-toast')).toHaveCount(0);
     expect(
       harness.createIssueCalls.filter((call) => call.title === TASK_TITLE),
     ).toHaveLength(1);
+    expect(JSON.stringify(harness.attachmentRetryWriteBodies)).toContain(
+      `[${FILE_NAME}](https://example.com/${FILE_NAME})`,
+    );
   } finally {
     await harness.stop();
   }

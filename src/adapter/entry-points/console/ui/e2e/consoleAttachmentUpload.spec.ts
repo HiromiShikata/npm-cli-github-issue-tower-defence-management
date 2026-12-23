@@ -40,6 +40,7 @@ test('keeps the successful attachment after a partial upload failure', async ({
     uploadAttachmentFailure: {
       fileName: FAILED_FILE_NAME,
       error: UPLOAD_FAILURE_REASON,
+      permanent: true,
     },
   });
 
@@ -68,10 +69,10 @@ test('keeps the successful attachment after a partial upload failure', async ({
 
     await expect
       .poll(() => harness.uploadAttachmentRequestCalls.length)
-      .toBe(1);
+      .toBe(2);
     expect(
-      harness.uploadAttachmentRequestCalls[0]?.files.map(
-        (file) => file.fileName,
+      harness.uploadAttachmentRequestCalls.flatMap((request) =>
+        request.files.map((file) => file.fileName),
       ),
     ).toEqual([SUCCESSFUL_FILE_NAME, FAILED_FILE_NAME]);
     expect(harness.uploadAttachmentCalls).toHaveLength(2);
@@ -109,6 +110,7 @@ test('shows the error for a single file that fails to upload', async ({
     uploadAttachmentFailure: {
       fileName: SINGLE_FAILED_FILE_NAME,
       error: SINGLE_UPLOAD_FAILURE_REASON,
+      permanent: true,
     },
   });
 
