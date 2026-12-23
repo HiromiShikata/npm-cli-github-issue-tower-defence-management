@@ -1,3 +1,10 @@
+## [2.274.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.6...v2.274.7) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** await pending sync state writes before cleanup ([#4260](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4260)) ([5c987ee](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5c987eeabc2fecce6fc452731a0b5d73e67dc1a2))
+* **inbound:** record a follow-up on the open task waiting for its sender ([#4241](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4241)) ([c3ffa0b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c3ffa0b9f6e33e68f513ce713dc340f65a37fa75))
+
 ## [2.274.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.5...v2.274.6) (2026-12-23)
 
 ### Bug Fixes
