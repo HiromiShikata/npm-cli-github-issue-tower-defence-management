@@ -782,50 +782,60 @@ describe('ConsoleTabList loading tabs', () => {
   );
 });
 
-describe('ConsoleTabList held indicator placement', () => {
+describe('ConsoleTabList offline submit indicator placement', () => {
   it.each([
     ['console-tabbar-top', true],
     ['console-tabbar-bottom', false],
   ])(
-    'places the held indicator inside %s, contained flag %s',
+    'places the offline submit indicator inside %s, contained flag %s',
     (rowClassName, isInsideRow) => {
       const { container } = render(
         <ConsoleTabList
           {...baseProps}
           activeTab="prs"
           counts={counts}
-          heldIndicator={<span data-testid="held-probe">Held probe</span>}
+          offlineSubmitIndicator={
+            <span data-testid="offline-submit-probe">Offline submit probe</span>
+          }
         />,
       );
       const row = container.querySelector(`.${rowClassName}`);
-      const probe = container.querySelector('[data-testid="held-probe"]');
+      const probe = container.querySelector(
+        '[data-testid="offline-submit-probe"]',
+      );
       expect(row).not.toBeNull();
       expect(probe).not.toBeNull();
       expect(row?.contains(probe) ?? false).toBe(isInsideRow);
     },
   );
 
-  it('renders no held slot when heldIndicator is omitted', () => {
+  it('renders no offline submit slot when offlineSubmitIndicator is omitted', () => {
     const { container } = render(
       <ConsoleTabList {...baseProps} activeTab="prs" counts={counts} />,
     );
-    expect(container.querySelector('.console-tab-held-slot')).toBeNull();
+    expect(
+      container.querySelector('.console-tab-offline-submit-slot'),
+    ).toBeNull();
   });
 
-  it('places the held slot as the last child of the top row', () => {
+  it('places the offline submit slot as the last child of the top row', () => {
     const { container } = render(
       <ConsoleTabList
         {...baseProps}
         activeTab="prs"
         counts={counts}
-        heldIndicator={<span data-testid="held-probe">Held probe</span>}
+        offlineSubmitIndicator={
+          <span data-testid="offline-submit-probe">Offline submit probe</span>
+        }
       />,
     );
     const topRow = container.querySelector('.console-tabbar-top');
     const lastChild = topRow?.lastElementChild;
-    expect(lastChild?.classList.contains('console-tab-held-slot')).toBe(true);
     expect(
-      lastChild?.querySelector('[data-testid="held-probe"]'),
+      lastChild?.classList.contains('console-tab-offline-submit-slot'),
+    ).toBe(true);
+    expect(
+      lastChild?.querySelector('[data-testid="offline-submit-probe"]'),
     ).not.toBeNull();
   });
 });
