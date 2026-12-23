@@ -1202,7 +1202,7 @@ export const awaitServiceWorkerControl = (): Promise<void> => {
 };
 
 export const sharedConsoleImagePrefetcher = createImagePrefetcher({
-  concurrency: 8,
+  concurrency: 12,
   maxAttempts: 3,
   timeoutMs: 30000,
   gate: sharedConsoleRequestPriorityGate,
