@@ -123,3 +123,12 @@ export const nextAutoRetryAt = (
   }
   return earliest;
 };
+
+export const capHeldUploadRetryTime = (
+  retryNotBeforeEpochMs: number,
+  nowEpochMs: number,
+): number =>
+  Math.min(
+    retryNotBeforeEpochMs,
+    nowEpochMs + FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS,
+  );

@@ -19,12 +19,14 @@ import {
   durableSubmitQueueStore,
   migrateLegacySubmitStorage,
 } from '../lib/durableSubmitQueueStore';
+import { loadHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
 import { assertNoUnfinishedUploadPlaceholderInRequest } from '../lib/pendingUploads';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   failedSubmitAutoRetryDelayMs,
   isDefinitiveRefusalStatus,
 } from '../logic/failedSubmitAutoRetry';
+import { isBlockedByHeldUploadWait } from '../logic/heldUploadWait';
 import {
   createPersistentSubmitQueue,
   type PersistentSubmitFailureKind,
@@ -32,6 +34,7 @@ import {
 } from '../logic/persistentSubmitQueue';
 import {
   discardHeldAttachments,
+  HeldUploadWaitingError,
   heldAttachmentIdsInRequestBody,
   requestBodyHasHeldAttachments,
   uploadConsoleAttachmentFile,
@@ -516,9 +519,6 @@ export const setAttachmentTaskDeliverer = (
 export const CREATE_TASK_STATUS_PATH = '/api/createtaskstatus';
 export const CONSOLE_ACTION_STATUS_PATH = '/api/actionstatus';
 
-// Asks the server whether the creation under this actionId already produced an
-// issue. Resolves true when it did, false when it did not, and throws a network
-// failure (the entry stays pending) when the server could not answer.
 const askServerWhetherTaskCreated = async (
   action: ConsoleOfflineQueuedAction,
 ): Promise<boolean> => {
@@ -573,9 +573,6 @@ const deliverAttachmentTask = async (
     await attachmentTaskDeliverer(action);
   } catch (cause: unknown) {
     if (!(cause instanceof AttachmentFilesMissingError)) throw cause;
-    // The stored files are gone, so the entry is settled only by what the
-    // server says: an issue that exists is delivered, otherwise the entry
-    // fails with the reason it carries.
     const created = await askServerWhetherTaskCreated(action);
     if (!created) throw cause;
   }
@@ -954,6 +951,8 @@ const persistedSubmitQueue =
       await deliverUntilAnsweredOrOffline(action);
       notifyConsoleActionDelivered(action);
     },
+    isDeferral: (cause: unknown): boolean =>
+      cause instanceof HeldUploadWaitingError,
     isNetworkFailure: (cause: unknown): boolean =>
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
     isDefinitiveRefusal: (cause: unknown): boolean =>
@@ -964,6 +963,30 @@ const persistedSubmitQueue =
       cause instanceof Error ? cause.message : String(cause),
   });
 
+let heldUploadRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+const scheduleHeldUploadRetry = (action: ConsoleOfflineQueuedAction): void => {
+  if (heldUploadRetryTimer !== null) return;
+  const nowEpochMs = Date.now();
+  const retryTimes = heldAttachmentIdsInRequestBody(action.requestBody).flatMap(
+    (heldId) => {
+      const retryNotBeforeEpochMs = loadHeldAttachmentRetryTime(heldId);
+      return retryNotBeforeEpochMs !== null &&
+        retryNotBeforeEpochMs > nowEpochMs
+        ? [retryNotBeforeEpochMs]
+        : [];
+    },
+  );
+  if (retryTimes.length === 0) return;
+  heldUploadRetryTimer = setTimeout(
+    () => {
+      heldUploadRetryTimer = null;
+      void flushPersistedConsoleActions();
+    },
+    Math.max(...retryTimes) - nowEpochMs + 1000,
+  );
+};
+
 export const flushPersistedConsoleActions = async (
   options: PersistedSubmitFlushOptions = {},
 ): Promise<PersistentSubmitFlushOutcome> => {
@@ -971,6 +994,7 @@ export const flushPersistedConsoleActions = async (
   submitKeepalive = options.keepalive ?? false;
   return persistedSubmitQueue.flush({
     onDelivered: options.onDelivered,
+    onDeferred: (action) => scheduleHeldUploadRetry(action),
     onFailed: (action, cause, kind) => {
       try {
         recordClientDiagnostic({
@@ -1006,7 +1030,16 @@ export const hasPendingPersistedConsoleActionsAhead = (
   const persisted = loadPersistedConsoleActions();
   const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
   const ahead = ownIndex === -1 ? persisted : persisted.slice(0, ownIndex);
-  return ahead.some((action) => action.failedReason === undefined);
+  const nowEpochMs = Date.now();
+  return ahead.some(
+    (action) =>
+      action.failedReason === undefined &&
+      !isBlockedByHeldUploadWait(
+        heldAttachmentIdsInRequestBody(action.requestBody),
+        loadHeldAttachmentRetryTime,
+        nowEpochMs,
+      ),
+  );
 };
 
 export const retryFailedPersistedConsoleAction = (id: string): void => {

@@ -11,7 +11,10 @@ import {
   loadHeldAttachmentRetryTime,
   saveHeldAttachmentRetryTime,
 } from '../lib/heldAttachmentRetryStorage';
-import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
+import {
+  capHeldUploadRetryTime,
+  failedSubmitAutoRetryDelayMs,
+} from '../logic/failedSubmitAutoRetry';
 
 export type HeldAttachmentStore = AttachmentBlobStore;
 
@@ -43,7 +46,7 @@ export const heldRetryTimeFor = (
   nowEpochMs: number,
 ): number =>
   typeof reported === 'number' && Number.isFinite(reported)
-    ? reported
+    ? capHeldUploadRetryTime(reported, nowEpochMs)
     : nowEpochMs + failedSubmitAutoRetryDelayMs(0);
 
 const HELD_ATTACHMENT_ID_PATTERN = /\(held-attachment:([^)]+)\)/g;

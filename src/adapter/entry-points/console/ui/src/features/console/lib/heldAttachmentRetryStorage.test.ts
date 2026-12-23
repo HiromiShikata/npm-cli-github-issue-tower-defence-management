@@ -4,6 +4,8 @@ import {
   saveHeldAttachmentRetryTime,
 } from './heldAttachmentRetryStorage';
 
+const NEAR_FUTURE_EPOCH_MS = Date.now() + 60_000;
+
 describe('held attachment retry time storage', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -12,9 +14,10 @@ describe('held attachment retry time storage', () => {
   it.each([
     {
       name: 'round trips a saved retry time',
-      arrange: () => saveHeldAttachmentRetryTime('held-a', 1_800_000_000_000),
+      arrange: () =>
+        saveHeldAttachmentRetryTime('held-a', NEAR_FUTURE_EPOCH_MS),
       read: () => loadHeldAttachmentRetryTime('held-a'),
-      expected: 1_800_000_000_000,
+      expected: NEAR_FUTURE_EPOCH_MS,
     },
     {
       name: 'returns null for an unknown id',
@@ -44,5 +47,24 @@ describe('held attachment retry time storage', () => {
   ])('$name', ({ arrange, read, expected }) => {
     arrange();
     expect(read()).toBe(expected);
+  });
+});
+
+describe('held attachment retry time storage for holds beyond the cap', () => {
+  const NOW_EPOCH_MS = 1_798_000_000_000;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    jest.spyOn(Date, 'now').mockReturnValue(NOW_EPOCH_MS);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('treats a stored hold beyond the automatic retry maximum as due now', () => {
+    saveHeldAttachmentRetryTime('held-a', NOW_EPOCH_MS + 3_600_000);
+
+    expect(loadHeldAttachmentRetryTime('held-a')).toBe(NOW_EPOCH_MS);
   });
 });
