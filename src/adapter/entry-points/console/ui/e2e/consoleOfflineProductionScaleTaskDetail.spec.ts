@@ -20,7 +20,7 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
     iceboxItemCount: 484,
     doneItemCount: 387,
     storyCount: 48,
-    imagesPerItem: 1,
+    imagesPerItem: 2,
     bodyDelayMs: Math.round(285 / LATENCY_SCALE),
     commentDelayMs: Math.round(242 / LATENCY_SCALE),
     imageDelayMs: Math.round(239 / LATENCY_SCALE),
