@@ -380,7 +380,7 @@ describe('ConsoleItemDetail', () => {
     expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
-  it('marks unconfirmed description and comments as saved copies while online', () => {
+  it('keeps unconfirmed description and comments visible without inserted saved-copy elements', () => {
     const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
@@ -390,15 +390,12 @@ describe('ConsoleItemDetail', () => {
         unconfirmedSections={['description', 'comments']}
       />,
     );
-    expect(
-      container.querySelectorAll('.console-detail-saved-copy'),
-    ).toHaveLength(2);
-    expect(
-      container.querySelectorAll('.console-detail-saved-copy')[0],
-    ).toHaveTextContent('saved copy');
-    expect(
-      container.querySelectorAll('.console-detail-saved-copy')[0],
-    ).toHaveAttribute('title', 'the latest is not confirmed by the server');
+    expect(container.querySelector('.console-detail-saved-copy')).toBeNull();
+    expect(container.textContent).not.toContain('saved copy');
+    expect(container).toHaveTextContent('Body heading');
+    expect(container).toHaveTextContent(
+      'Please split the token validation into its own tested function.',
+    );
   });
 
   it('reports a failed pull request status read on a pull request item', () => {
