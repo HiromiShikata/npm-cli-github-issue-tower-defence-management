@@ -3,6 +3,8 @@ import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscr
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { GmailMessageResource } from '../services/inboundMessage/inboundGmailMessage';
+import { inboundOperationCause } from '../services/inboundMessage/inboundOperationError';
+import { isAuthFailure } from '../services/inboundMessage/inboundAuthFailure';
 
 type PendingLabel = {
   messageId: string;
@@ -106,6 +108,17 @@ const failFirstLabelOfM1 = () => {
     }
   });
 };
+
+const setEmptyGmailHistory = (test: ReturnType<typeof makeDeps>) => {
+  test.gmailApi.listHistoryMessageIds.mockResolvedValue({
+    kind: 'ok',
+    historyId: 'h2',
+    messageIds: [],
+    otherMessageIds: [],
+  });
+};
+
+const authError = () => Object.assign(new Error('Gmail access denied.'), { status: 403 });
 
 const makeDeps = (addLabel: jest.Mock) => {
   const state = baseState();
@@ -258,5 +271,148 @@ describe('ServeInboundMessagesUseCase pending Gmail labels', () => {
       },
     ]);
     expect(test.processMessages.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('records an unresolved pending label and continues when ensuring one message label fails', async () => {
+    const addLabel = jest.fn();
+    const test = makeDeps(addLabel);
+    let ensureCalls = 0;
+    test.gmailApi.ensureLabelIds.mockImplementation(async () => {
+      ensureCalls += 1;
+      if (ensureCalls === 1) throw new Error('Label lookup failed.');
+      return { recorded: 'L-recorded' };
+    });
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+
+    await expect(useCase.handleGmailDeliveries([delivery()])).rejects.toThrow(
+      'label ID unresolved',
+    );
+
+    expect(addLabel).toHaveBeenCalledWith('m2', 'L-recorded');
+    expect(test.state.gmailPendingLabels).toEqual([
+      {
+        messageId: 'm1',
+        labelName: 'recorded',
+        firstFailedAtIso: '2026-12-13T00:01:00Z',
+      },
+    ]);
+    expect(test.logs.join('\n')).toContain(
+      'message m1 (label recorded, label ID unresolved):',
+    );
+    expect(test.logs.join('\n')).toContain('Label lookup failed.');
+  });
+
+  it('keeps a pending label after retrying a label whose Gmail ID is missing', async () => {
+    const test = makeDeps(failFirstLabelOfM1());
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await expect(useCase.handleGmailDeliveries([delivery()])).rejects.toThrow();
+
+    test.gmailApi.ensureLabelIds.mockResolvedValue({});
+    setEmptyGmailHistory(test);
+    await expect(useCase.sweepGmail()).rejects.toThrow(
+      'label ID unresolved',
+    );
+
+    expect(test.state.gmailPendingLabels).toEqual([
+      {
+        messageId: 'm1',
+        labelName: 'recorded',
+        firstFailedAtIso: '2026-12-13T00:01:00Z',
+      },
+    ]);
+    expect(test.logs.join('\n')).toContain(
+      'message m1 (label recorded, label ID unresolved): Gmail returned no ID for label recorded',
+    );
+  });
+
+  it('preserves an addLabel authentication failure on the first-time path', async () => {
+    const test = makeDeps(jest.fn().mockRejectedValue(authError()));
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    let thrown: unknown;
+    try {
+      await useCase.handleGmailDeliveries([delivery()]);
+    } catch (error: unknown) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeDefined();
+    expect(isAuthFailure(inboundOperationCause(thrown))).toBe(true);
+  });
+
+  it('preserves an ensureLabelIds authentication failure on the first-time path', async () => {
+    const test = makeDeps(jest.fn());
+    let ensureCalls = 0;
+    test.gmailApi.ensureLabelIds.mockImplementation(async () => {
+      ensureCalls += 1;
+      if (ensureCalls === 1) throw authError();
+      return { recorded: 'L-recorded' };
+    });
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    let thrown: unknown;
+    try {
+      await useCase.handleGmailDeliveries([delivery()]);
+    } catch (error: unknown) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeDefined();
+    expect(isAuthFailure(inboundOperationCause(thrown))).toBe(true);
+  });
+
+  it('preserves an addLabel authentication failure on the retry path', async () => {
+    const addLabel = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('Initial label failure.'))
+      .mockRejectedValue(authError());
+    const test = makeDeps(addLabel);
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await expect(useCase.handleGmailDeliveries([delivery()])).rejects.toThrow();
+
+    setEmptyGmailHistory(test);
+    let thrown: unknown;
+    try {
+      await useCase.sweepGmail();
+    } catch (error: unknown) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeDefined();
+    expect(isAuthFailure(inboundOperationCause(thrown))).toBe(true);
+  });
+
+  it('preserves an ensureLabelIds authentication failure on the retry path', async () => {
+    const test = makeDeps(
+      jest.fn().mockRejectedValue(new Error('Initial label failure.')),
+    );
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await expect(useCase.handleGmailDeliveries([delivery()])).rejects.toThrow();
+
+    test.gmailApi.ensureLabelIds.mockRejectedValue(authError());
+    setEmptyGmailHistory(test);
+    let thrown: unknown;
+    try {
+      await useCase.sweepGmail();
+    } catch (error: unknown) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeDefined();
+    expect(isAuthFailure(inboundOperationCause(thrown))).toBe(true);
+  });
+
+  it('does not classify a non-authentication label failure as an authentication failure', async () => {
+    const test = makeDeps(
+      jest.fn().mockRejectedValue(new Error('Precondition check failed.')),
+    );
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    let thrown: unknown;
+    try {
+      await useCase.handleGmailDeliveries([delivery()]);
+    } catch (error: unknown) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeDefined();
+    expect(isAuthFailure(inboundOperationCause(thrown))).toBe(false);
   });
 });
