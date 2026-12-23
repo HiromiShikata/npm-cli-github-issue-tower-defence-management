@@ -41,6 +41,8 @@ type RunOptions = {
   candidateIssueUrl?: string | null;
   conversationTasks?: CandidateTask[];
   mentioningTasks?: CandidateTask[];
+  counterpartyTasks?: CandidateTask[];
+  subject?: string;
 };
 
 const runWith = async ({
@@ -48,24 +50,32 @@ const runWith = async ({
   candidateIssueUrl,
   conversationTasks = [],
   mentioningTasks = [],
+  counterpartyTasks = [],
+  subject = inboundMessage.subject,
 }: RunOptions) => {
-  const search = jest.fn(async (_repository: string, term: string) =>
-    term === '12345678' ? mentioningTasks : [],
-  );
+  const search = jest.fn(async (_repository: string, term: string) => {
+    if (term === '12345678') return mentioningTasks;
+    if (term === 'Example Service') return counterpartyTasks;
+    return [];
+  });
   const comment = jest.fn(async () => undefined);
-  const triage = jest.fn(async () => ({
-    rawText: JSON.stringify({
-      judgements: [
-        {
-          messageId: inboundMessage.messageId,
-          category,
-          ...(candidateIssueUrl === undefined ? {} : { candidateIssueUrl }),
-        },
-      ],
-    }),
-    inputTokens: 1,
-    outputTokens: 1,
-  }));
+  let triagePrompt = '';
+  const triage = jest.fn(async ({ prompt }: { prompt: string }) => {
+    triagePrompt = prompt;
+    return {
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: inboundMessage.messageId,
+            category,
+            ...(candidateIssueUrl === undefined ? {} : { candidateIssueUrl }),
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    };
+  });
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
     searchOpenTasksRecordingConversation: jest.fn(
@@ -91,10 +101,10 @@ const runWith = async ({
     project,
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
-    messages: [inboundMessage],
+    messages: [{ ...inboundMessage, subject }],
     reserveNewTask: () => true,
   });
-  return { comment, result, search };
+  return { comment, result, search, triagePrompt };
 };
 
 describe('ProcessInboundMessagesUseCase record target connection', () => {
@@ -173,6 +183,30 @@ describe('ProcessInboundMessagesUseCase record target connection', () => {
         issueUrl: conversationTask.issueUrl,
         category: 'record',
       }),
+    );
+  });
+
+  it('comments on the named counterparty task instead of an identifier-only task', async () => {
+    const identifierTask = task('106', 'Identifier task');
+    const counterpartyTask = task('107', 'Example Service follow-up');
+
+    const { comment, triagePrompt } = await runWith({
+      category: 'record',
+      candidateIssueUrl: counterpartyTask.issueUrl,
+      subject: '[Example Service] Filing completed',
+      mentioningTasks: [identifierTask],
+      counterpartyTasks: [counterpartyTask],
+    });
+
+    expect(triagePrompt).toContain(identifierTask.issueUrl);
+    expect(triagePrompt).toContain(counterpartyTask.issueUrl);
+    expect(comment).toHaveBeenCalledWith(
+      counterpartyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(comment).not.toHaveBeenCalledWith(
+      identifierTask.issueUrl,
+      expect.any(String),
     );
   });
 
