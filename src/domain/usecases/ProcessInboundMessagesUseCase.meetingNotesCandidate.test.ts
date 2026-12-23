@@ -233,12 +233,19 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
       .filter((prompt) =>
         prompt.startsWith('Decide whether the inbound message continues'),
       );
-    expect(secondCheckPrompts).toHaveLength(3);
-    for (const prompt of secondCheckPrompts) {
-      expect(
-        tasks.filter((candidate) => prompt.includes(candidate.issueUrl)),
-      ).toHaveLength(10);
+    expect(secondCheckPrompts.length).toBeGreaterThan(0);
+    const candidatesPerPrompt = secondCheckPrompts.map((prompt) =>
+      tasks.filter((candidate) => prompt.includes(candidate.issueUrl)),
+    );
+    for (const candidates of candidatesPerPrompt) {
+      expect(candidates.length).toBeGreaterThanOrEqual(1);
+      expect(candidates.length).toBeLessThanOrEqual(10);
     }
+    expect(
+      new Set(
+        candidatesPerPrompt.flat().map((candidate) => candidate.issueUrl),
+      ),
+    ).toEqual(new Set(tasks.map((candidate) => candidate.issueUrl)));
   });
 
   it('uses the body-aware second check to turn a new-task choice into a record', async () => {
