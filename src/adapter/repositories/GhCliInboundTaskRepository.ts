@@ -21,7 +21,7 @@ import {
   inboundTaskBodyPartsOf,
   isInboundTaskCommentBody,
 } from '../../domain/services/inboundMessage/inboundTaskComment';
-import { isColourCodeOnlyMentionInText } from '../../domain/services/inboundMessage/inboundCandidateSearchTerms';
+import { textDoesNotHoldIdentifier } from '../../domain/services/inboundMessage/inboundCandidateSearchTerms';
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
@@ -309,7 +309,7 @@ const itemMentionsTerm = (
   return (
     (item.body !== null &&
       item.body.toLowerCase().includes(normalizedTerm) &&
-      !isColourCodeOnlyMentionInText(item.body, term)) ||
+      !textDoesNotHoldIdentifier(item.body, term)) ||
     (searchInTitle && item.title.toLowerCase().includes(normalizedTerm))
   );
 };
@@ -785,7 +785,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             normalizedTerms.some(
               (normalizedTerm) =>
                 comment.body.toLowerCase().includes(normalizedTerm) &&
-                !isColourCodeOnlyMentionInText(comment.body, normalizedTerm),
+                !textDoesNotHoldIdentifier(comment.body, normalizedTerm),
             ),
         )
       ) {

@@ -44,27 +44,66 @@ export const labeledPlatformIdentifiersOf = (text: string): string[] => [
   ),
 ];
 
-export const isColourCodeOnlyMentionInText = (
+const isColourCodeMentionAt = (
+  text: string,
+  start: number,
+  term: string,
+): boolean => {
+  if (!COLOUR_CODE_TERM_PATTERN.test(term) || text[start] !== '#') return false;
+  const lineStart = text.lastIndexOf('\n', start) + 1;
+  const lineEnd = text.indexOf('\n', start);
+  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
+  const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const colour = `#${escapedTerm}${term.length === 6 ? '(?:[0-9a-f]{2})?' : ''}`;
+  const declaration = new RegExp(
+    `(?:color|background|border|fill|stroke|colour\\s+reference|色|カラー)\\s*[:：]\\s*${colour}(?![A-Za-z0-9])`,
+    'i',
+  );
+  if (declaration.test(line)) return true;
+  const occurrence = new RegExp(`${colour}(?![A-Za-z0-9])`, 'i');
+  const cell = line
+    .split('|')
+    .some((part) =>
+      new RegExp(`^\\s*\\x60?${colour}\\x60?\\s*$`, 'i').test(part),
+    );
+  if (cell) return true;
+  const before = text.slice(Math.max(0, start - 1), start);
+  const after = text.slice(start + 1 + term.length);
+  return (
+    before === '`' &&
+    after.startsWith('`') &&
+    occurrence.test(text.slice(start))
+  );
+};
+
+const isTrackerUrlAt = (text: string, start: number, end: number): boolean =>
+  [...text.matchAll(PLATFORM_URL_PATTERN)].some((match) => {
+    const urlStart = match.index ?? 0;
+    return (
+      urlStart <= start &&
+      start < urlStart + match[0].length &&
+      end <= urlStart + match[0].length &&
+      /^https:\/\/github\.com\//i.test(match[0])
+    );
+  });
+
+export const textDoesNotHoldIdentifier = (
   text: string,
   term: string,
 ): boolean => {
-  if (!COLOUR_CODE_TERM_PATTERN.test(term)) return false;
   const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const colourAlphaSuffix = term.length === 6 ? '(?:[0-9a-f]{2})?' : '';
-  const hashOccurrences = text.match(
-    new RegExp(`#${escapedTerm}${colourAlphaSuffix}(?![A-Za-z0-9])`, 'gi'),
-  );
-  if (hashOccurrences === null) return false;
-  if (
-    text.match(
-      new RegExp(`(?<![#A-Za-z0-9])${escapedTerm}(?![A-Za-z0-9])`, 'gi'),
-    ) !== null
-  )
-    return false;
-  return !labeledPlatformIdentifierPairsOf(text).some(
-    (identifier) =>
-      identifier.label !== '#' &&
-      identifier.code.toLowerCase() === term.toLowerCase(),
+  const occurrences = [...text.matchAll(new RegExp(escapedTerm, 'gi'))];
+  return (
+    occurrences.length > 0 &&
+    occurrences.every((match) => {
+      const start = match.index ?? 0;
+      const end = start + match[0].length;
+      return (
+        isTrackerUrlAt(text, start, end) ||
+        (text[start - 1] === '#' &&
+          isColourCodeMentionAt(text, start - 1, term))
+      );
+    })
   );
 };
 
