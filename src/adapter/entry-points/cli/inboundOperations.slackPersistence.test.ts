@@ -11,6 +11,7 @@ import type { InboundMessage } from '../../../domain/entities/inboundMessage/Inb
 import type { SlackRawMessage } from '../../../domain/services/inboundMessage/inboundSlackMessage';
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
+import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import {
   persistInboundRecords,
   persistInboundIngestRecords,
@@ -189,6 +190,11 @@ const readJson = async (filePath: string): Promise<unknown> =>
 
 const EXISTING_CHANNEL_CURSOR = '1797174000';
 
+const emptyNextActionRepository: InboundNextActionRepository = {
+  clearNextActionIfSet: async () => false,
+  findIssueUrlsWithNextActionSet: async () => [],
+};
+
 const seedSlackCursors = async (
   paths: TestPaths,
   cursors: Record<string, string>,
@@ -269,7 +275,11 @@ describe('runIngestSlackInboundMessages persistence', () => {
           dryRun: false,
           nowIso: '2026-12-13T16:00:00.000Z',
         },
-        { commandRunner: runner, slackSource: createSlackSource() },
+        {
+          commandRunner: runner,
+          slackSource: createSlackSource(),
+          nextActionRepository: emptyNextActionRepository,
+        },
       ),
     ).rejects.toThrow('cursor persistence failed');
 
@@ -281,7 +291,11 @@ describe('runIngestSlackInboundMessages persistence', () => {
         dryRun: false,
         nowIso: '2026-12-13T16:01:00.000Z',
       },
-      { commandRunner: runner, slackSource: createSlackSource() },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
     );
 
     expect(secondRun.outcomes).toEqual([]);
@@ -308,7 +322,11 @@ describe('runIngestSlackInboundMessages persistence', () => {
         dryRun,
         nowIso: '2026-12-13T16:00:00.000Z',
       },
-      { commandRunner: runner, slackSource: createSlackSource() },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
     );
 
     expect(result.entries).toBe(1);
@@ -404,7 +422,11 @@ describe('runIngestSlackInboundMessages persistence', () => {
         dryRun: false,
         nowIso: '2026-12-13T16:01:00.000Z',
       },
-      { commandRunner: runner, slackSource: createSlackSource() },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
     );
     expect(secondRun.outcomes).toEqual([]);
     expect(
@@ -430,7 +452,11 @@ test('does not advance the Slack cursor when strict triage parsing fails', async
       dryRun: false,
       nowIso: '2026-12-13T16:00:00.000Z',
     },
-    { commandRunner: runner, slackSource: createSlackSource() },
+    {
+      commandRunner: runner,
+      slackSource: createSlackSource(),
+      nextActionRepository: emptyNextActionRepository,
+    },
   );
   expect(firstRun.outcomes[0]?.outcome).toBe('unjudged');
   const cursorPath = path.join(paths.stateDirectoryPath, 'slack-cursors.json');
@@ -445,7 +471,11 @@ test('does not advance the Slack cursor when strict triage parsing fails', async
       dryRun: false,
       nowIso: '2026-12-13T16:01:00.000Z',
     },
-    { commandRunner: runner, slackSource: createSlackSource() },
+    {
+      commandRunner: runner,
+      slackSource: createSlackSource(),
+      nextActionRepository: emptyNextActionRepository,
+    },
   );
   expect(secondRun.outcomes[0]?.outcome).toBe('unjudged');
   expect(
@@ -490,7 +520,11 @@ test('reuses the existing channel cursor when a message fails', async () => {
       dryRun: false,
       nowIso: '2026-12-13T16:00:00.000Z',
     },
-    { commandRunner: runner, slackSource: source },
+    {
+      commandRunner: runner,
+      slackSource: source,
+      nextActionRepository: emptyNextActionRepository,
+    },
   );
   expect(firstRun.outcomes).toEqual([
     {
@@ -511,7 +545,11 @@ test('reuses the existing channel cursor when a message fails', async () => {
       dryRun: false,
       nowIso: '2026-12-13T19:00:00.000Z',
     },
-    { commandRunner: runner, slackSource: source },
+    {
+      commandRunner: runner,
+      slackSource: source,
+      nextActionRepository: emptyNextActionRepository,
+    },
   );
 
   expect(source.readChannelHistorySince).toHaveBeenNthCalledWith(
@@ -553,6 +591,7 @@ test('persists the first-run baseline at now when a channel has no messages', as
         listMemberChannelIds: async () => ['C1EXAMPLE'],
         readChannelHistorySince: async () => [],
       },
+      nextActionRepository: emptyNextActionRepository,
     },
   );
   expect(
@@ -594,6 +633,7 @@ test('processes successful Slack channels and preserves the failing channel curs
           return [message];
         },
       },
+      nextActionRepository: emptyNextActionRepository,
     },
   );
   expect(result.entries).toBe(1);
@@ -629,7 +669,11 @@ test('advances the Slack cursor for an ignored message', async () => {
       dryRun: false,
       nowIso: '2026-12-13T16:00:00.000Z',
     },
-    { commandRunner: runner, slackSource: createSlackSource() },
+    {
+      commandRunner: runner,
+      slackSource: createSlackSource(),
+      nextActionRepository: emptyNextActionRepository,
+    },
   );
   expect(
     await readJson(path.join(paths.stateDirectoryPath, 'slack-cursors.json')),
@@ -707,6 +751,7 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
         listMemberChannelIds: async () => ['C1EXAMPLE'],
         readChannelHistorySince: async () => messages,
       },
+      nextActionRepository: emptyNextActionRepository,
     },
   );
 
@@ -778,6 +823,7 @@ test('keeps a rate-limited Slack message unread for the next poll', async () => 
   const firstRun = await runIngestSlackInboundMessages(options, {
     commandRunner: { runCommand, spawnInteractive: () => undefined },
     slackSource: source,
+    nextActionRepository: emptyNextActionRepository,
   });
 
   expect(

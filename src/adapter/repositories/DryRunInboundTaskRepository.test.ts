@@ -1,6 +1,60 @@
 import { DryRunInboundTaskRepository } from './DryRunInboundTaskRepository';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 describe('DryRunInboundTaskRepository', () => {
+  it('delegates sender searches and returns the reader candidates', async () => {
+    const candidates = [
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        title: 'Waiting task',
+      },
+    ];
+    const searchOpenTasksRecordingSender = jest.fn(async () => candidates);
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      searchOpenTasksRecordingSender,
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksRecordingSender(
+        'example-org/example-tasks',
+        'sender@example.com',
+      ),
+    ).resolves.toEqual(candidates);
+    expect(searchOpenTasksRecordingSender).toHaveBeenCalledWith(
+      'example-org/example-tasks',
+      'sender@example.com',
+    );
+  });
+
+  it('returns no sender candidates when the reader lacks the optional search', async () => {
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksRecordingSender(
+        'example-org/example-tasks',
+        'sender@example.com',
+      ),
+    ).resolves.toEqual([]);
+  });
+
   it('delegates search but records writes without calling the reader', async () => {
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),

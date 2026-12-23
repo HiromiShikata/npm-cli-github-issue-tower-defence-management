@@ -76,6 +76,25 @@ const repositorySearchRunner = (
     return { stdout: '[]', stderr: '', exitCode: 0 };
   });
 
+const pagedRepositorySearchRunner = (searchItemsByPage: unknown[][]) => {
+  const runCommand = jest.fn(async (_program: string, args: string[]) => {
+    if (!args.includes('search/issues'))
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    const pageArgument = args.find((arg) => arg.startsWith('page='));
+    const page = Number(pageArgument?.slice('page='.length) ?? 1);
+    const searchItems = searchItemsByPage[page - 1] ?? [];
+    return {
+      stdout: JSON.stringify({
+        total_count: searchItems.length,
+        items: searchItems,
+      }),
+      stderr: '',
+      exitCode: 0,
+    };
+  });
+  return runCommand;
+};
+
 describe('searchTermOf', () => {
   it.each([
     { name: 'plain id is kept', input: 'thread-1', expected: 'thread-1' },
@@ -107,6 +126,185 @@ describe('GhCliInboundTaskRepository', () => {
       ).taskRecordsConversation(candidate, 'spaces/AAA/threads/T1'),
     ).resolves.toBe(true);
     expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  it('searches sender records and keeps only an exact sender line', async () => {
+    const runCommand = repositorySearchRunner([
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/1',
+        title: 'Exact sender',
+        body: 'Sender: sender@example.com\nother text',
+      },
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/2',
+        title: 'Other sender',
+        body: 'Sender: other@example.com',
+      },
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/3',
+        title: 'Mention only',
+        body: 'The text mentions sender@example.com elsewhere',
+      },
+    ]);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.searchOpenTasksRecordingSender(
+        'example-org/example-tasks',
+        'sender@example.com',
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        title: 'Exact sender',
+        body: 'Sender: sender@example.com\nother text',
+        summary: 'Sender: sender@example.com other text',
+      },
+    ]);
+    expect(runCommand).toHaveBeenNthCalledWith(1, 'gh', [
+      'api',
+      '-X',
+      'GET',
+      'search/issues',
+      '-f',
+      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      '-f',
+      'sort=updated',
+      '-f',
+      'order=desc',
+      '-f',
+      'per_page=100',
+      '-f',
+      'page=1',
+    ]);
+  });
+
+  it('searches every page and returns the oldest waiting sender task', async () => {
+    const pageOneItems = Array.from({ length: 100 }, (_, index) => ({
+      html_url: `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+      title: `Other sender ${index + 1}`,
+      body: 'Sender: other@example.com',
+    }));
+    const pageTwoItems = [
+      ...Array.from({ length: 49 }, (_, index) => ({
+        html_url: `https://github.com/example-org/example-tasks/issues/${index + 101}`,
+        title: `Other sender ${index + 101}`,
+        body: 'Sender: other@example.com',
+      })),
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/150',
+        title: 'Waiting task',
+        body: 'Sender: sender@example.com\nNext action: wait',
+      },
+    ];
+    const runCommand = pagedRepositorySearchRunner([
+      pageOneItems,
+      pageTwoItems,
+    ]);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.searchOpenTasksRecordingSender(
+        'example-org/example-tasks',
+        'sender@example.com',
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/150',
+        title: 'Waiting task',
+        body: 'Sender: sender@example.com\nNext action: wait',
+        summary: 'Sender: sender@example.com Next action: wait',
+      },
+    ]);
+    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(runCommand).toHaveBeenNthCalledWith(1, 'gh', [
+      'api',
+      '-X',
+      'GET',
+      'search/issues',
+      '-f',
+      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      '-f',
+      'sort=updated',
+      '-f',
+      'order=desc',
+      '-f',
+      'per_page=100',
+      '-f',
+      'page=1',
+    ]);
+    expect(runCommand).toHaveBeenNthCalledWith(2, 'gh', [
+      'api',
+      '-X',
+      'GET',
+      'search/issues',
+      '-f',
+      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      '-f',
+      'sort=updated',
+      '-f',
+      'order=desc',
+      '-f',
+      'per_page=100',
+      '-f',
+      'page=2',
+    ]);
+  });
+
+  it('stops after a search page has fewer than 100 items', async () => {
+    const runCommand = pagedRepositorySearchRunner([
+      [
+        {
+          html_url: 'https://github.com/example-org/example-tasks/issues/1',
+          title: 'Waiting task',
+          body: 'Sender: sender@example.com',
+        },
+      ],
+    ]);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.searchOpenTasksRecordingSender(
+        'example-org/example-tasks',
+        'sender@example.com',
+      ),
+    ).resolves.toHaveLength(1);
+    expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails after the tenth full search page instead of dropping results', async () => {
+    const searchItemsByPage = Array.from({ length: 10 }, (_, pageIndex) =>
+      Array.from({ length: 100 }, (_, itemIndex) => ({
+        html_url: `https://github.com/example-org/example-tasks/issues/${pageIndex * 100 + itemIndex + 1}`,
+        title: `Other sender ${pageIndex * 100 + itemIndex + 1}`,
+        body: 'Sender: other@example.com',
+      })),
+    );
+    const runCommand = pagedRepositorySearchRunner(searchItemsByPage);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.searchOpenTasksRecordingSender(
+        'example-org/example-tasks',
+        'sender@example.com',
+      ),
+    ).rejects.toThrow(
+      'sender search has more than 1000 results for sender@example.com',
+    );
+    expect(runCommand).toHaveBeenCalledTimes(10);
+    expect(runCommand).not.toHaveBeenNthCalledWith(11, 'gh', expect.anything());
   });
 
   it('records a conversation when the candidate body has a line in the same space', async () => {
@@ -678,6 +876,102 @@ describe('GhCliInboundTaskRepository', () => {
       },
     ]);
   });
+
+  it.each([
+    {
+      name: 'matches an ASCII name in a human-written comment',
+      term: 'QZX',
+      body: 'Waiting task body without the name',
+      title: 'Waiting task',
+      comment: 'QZX replied in the talk room.',
+      expected: true,
+    },
+    {
+      name: 'matches an ASCII name in the title with a separator',
+      term: 'QZX',
+      body: 'Waiting task body',
+      title: 'QZX follow-up waiting task',
+      comment: 'No name in this comment.',
+      expected: true,
+    },
+    {
+      name: 'matches a talk-room number in a human-written comment',
+      term: '12345678',
+      body: 'Waiting task body',
+      title: 'Waiting task',
+      comment: 'Talk room No:12345678 received a reply.',
+      expected: true,
+    },
+    {
+      name: 'does not match an ASCII name embedded in another identifier',
+      term: 'QZX',
+      body: 'Waiting task body contains QZXX only',
+      title: 'Waiting task',
+      comment: 'xqzx1 is unrelated.',
+      expected: false,
+    },
+    {
+      name: 'keeps substring matching for a non-ASCII corporate name',
+      term: '株式会社サンプル商事',
+      body: 'Waiting task body',
+      title: 'Waiting task',
+      comment: '株式会社サンプル商事から返信がありました。',
+      expected: true,
+    },
+    {
+      name: 'matches a Japanese person name with an honorific in a comment',
+      term: '佐藤',
+      body: 'Waiting task body',
+      title: 'Waiting task',
+      comment: '佐藤様から返信がありました。',
+      expected: true,
+    },
+    {
+      name: 'does not match a Japanese person name without an honorific',
+      term: '佐藤',
+      body: 'Waiting task body',
+      title: 'Waiting task',
+      comment: '佐藤から返信がありました。',
+      expected: false,
+    },
+  ])(
+    '$name with counterparty-name matching enabled',
+    async ({ term, body, title, comment, expected }) => {
+      const runCommand = repositorySearchRunner(
+        [
+          {
+            html_url: 'https://github.com/example/tasks/issues/1',
+            title,
+            state: 'open',
+            body,
+          },
+        ],
+        { '1': [{ body: comment, created_at: '2026-12-20T00:01:00Z' }] },
+      );
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+        ).searchOpenTasksMentioning('example/tasks', term, {
+          includeTitle: true,
+          includeComments: true,
+          matchAsCounterpartyName: true,
+        }),
+      ).resolves.toEqual(
+        expected
+          ? [
+              {
+                issueUrl: 'https://github.com/example/tasks/issues/1',
+                title,
+                body,
+                summary: body,
+              },
+            ]
+          : [],
+      );
+    },
+  );
 
   it.each([
     {

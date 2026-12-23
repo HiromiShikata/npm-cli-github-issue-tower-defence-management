@@ -3,6 +3,7 @@ import {
   candidateSearchTermsOf,
   labeledPlatformIdentifiersOf,
   platformIdentifierTermsOf,
+  namedSubjectCounterpartyTermsOf,
   trackerKeyOf,
 } from './inboundCandidateSearchTerms';
 
@@ -130,6 +131,11 @@ describe('candidateSearchTermsOf counterparty term', () => {
       expected: 'Example Service',
     },
     {
+      name: 'keeps a generic four-character label on the general route',
+      subject: '【お知らせ】Filing completed',
+      expected: 'お知らせ',
+    },
+    {
       name: 'extracts the first bracketed prefix when both bracket styles appear',
       subject: '【Example Service】 [Another Service] Filing completed',
       expected: 'Example Service',
@@ -174,6 +180,129 @@ describe('candidateSearchTermsOf counterparty term', () => {
   ])('$name', ({ subject, expected }) => {
     expect(candidateSearchTermsOf(messageWith({ subject }))).toEqual(
       expect.objectContaining({ counterpartyTerm: expected }),
+    );
+  });
+});
+
+describe('namedSubjectCounterpartyTermsOf', () => {
+  it.each([
+    [
+      'a short romanized name before さんから',
+      '[ExamplePlatform] QZXさんから連絡がありました',
+      ['QZX'],
+    ],
+    ['a person name before 様より', '山田太郎様よりお返事します', ['山田太郎']],
+    ['a person name after 担当の', '担当の佐藤様からご連絡します', ['佐藤']],
+    [
+      'a corporate name before から',
+      '株式会社サンプル商事から確認依頼です',
+      ['株式会社サンプル商事'],
+    ],
+    [
+      'a corporate name in a leading bracket',
+      '【合同会社テスト】ご利用のお知らせ',
+      ['合同会社テスト'],
+    ],
+    [
+      'a corporate name in 様 parentheses',
+      '山田太郎様（有限会社サンプル）から確認依頼です',
+      ['有限会社サンプル'],
+    ],
+    [
+      'cuts a person name after the last の',
+      '株式会社サンプル商事の佐藤様から確認依頼です',
+      ['佐藤'],
+    ],
+    [
+      'rejects a role noun after a company name',
+      '株式会社サンプル商事の担当者様から連絡',
+      [],
+    ],
+    [
+      'keeps a person name after a company name',
+      '株式会社サンプル商事の佐藤様から',
+      ['佐藤'],
+    ],
+    ['keeps 阿部 as a person name', '阿部様から受付完了のお知らせ', ['阿部']],
+    ['keeps 服部 as a person name', '服部様から受付完了のお知らせ', ['服部']],
+    [
+      'keeps 佐藤勇人 as a person name',
+      '佐藤勇人様から受付完了のお知らせ',
+      ['佐藤勇人'],
+    ],
+    ['keeps a QZX-style handle', 'QZX様から受付完了のお知らせ', ['QZX']],
+    ['rejects a name ending in 長', '店長様から受付完了のお知らせ', []],
+    ['rejects a name ending in 師', '講師様から受付完了のお知らせ', []],
+    ['rejects a name ending in 主', '店主様から受付完了のお知らせ', []],
+    ['rejects a name ending in 係', '受付係様から受付完了のお知らせ', []],
+    ['rejects a name ending in 側', '相手側様から受付完了のお知らせ', []],
+    ['rejects a name ending in 社', '貴社様から受付完了のお知らせ', []],
+    ['rejects a name ending in 店', '代理店様から受付完了のお知らせ', []],
+    ['rejects 管理人 as a role noun', '管理人様から受付完了のお知らせ', []],
+    ['rejects 代理人 as a role noun', '代理人様から受付完了のお知らせ', []],
+    ['rejects 本人 as a role noun', '本人様から受付完了のお知らせ', []],
+    ['rejects 担当 as a role noun', '担当様から受付完了のお知らせ', []],
+    ['rejects オーナー as a role noun', 'オーナー様から受付完了のお知らせ', []],
+    ['rejects スタッフ as a role noun', 'スタッフ様から受付完了のお知らせ', []],
+    ['rejects アドミン as a role noun', 'アドミン様から受付完了のお知らせ', []],
+    [
+      'rejects マネージャー as a role noun',
+      'マネージャー様から受付完了のお知らせ',
+      [],
+    ],
+    ['rejects サポート as a role noun', 'サポート様から受付完了のお知らせ', []],
+    ['rejects チーム as a role noun', 'チーム様から受付完了のお知らせ', []],
+    ['rejects センター as a role noun', 'センター様から受付完了のお知らせ', []],
+    ['rejects デスク as a role noun', 'デスク様から受付完了のお知らせ', []],
+    [
+      'rejects アドバイザー as a role noun',
+      'アドバイザー様から受付完了のお知らせ',
+      [],
+    ],
+    [
+      'rejects エージェント as a role noun',
+      'エージェント様から受付完了のお知らせ',
+      [],
+    ],
+    [
+      'rejects パートナー as a role noun',
+      'パートナー様から受付完了のお知らせ',
+      [],
+    ],
+    ['rejects メンバー as a role noun', 'メンバー様から受付完了のお知らせ', []],
+    [
+      'rejects クライアント as a role noun',
+      'クライアント様から受付完了のお知らせ',
+      [],
+    ],
+    [
+      'does not retain a corporate honorific suffix',
+      '株式会社サンプル商事様から確認依頼です',
+      ['株式会社サンプル商事'],
+    ],
+    ['a generic heading', '【最新情報】本日のご案内', []],
+    ['a bare platform heading', '[ExamplePlatform] Filing completed', []],
+    [
+      'an addressee without a follow-up marker',
+      '架空物産株式会社 様 ご利用明細',
+      [],
+    ],
+    ['a role addressee', 'お客様から受付完了のお知らせ', []],
+    ['a role noun ending in 者', '出展者様から受付完了のお知らせ', []],
+    ['a role noun ending in 員', '委員様から受付完了のお知らせ', []],
+    ['a role noun ending in 客', 'お客様から受付完了のお知らせ', []],
+    ['a role noun ending in 先', '取引先様から受付完了のお知らせ', []],
+    ['a role noun ending in 局', '事務局様から受付完了のお知らせ', []],
+    ['a role noun ending in 皆', '皆様から受付完了のお知らせ', []],
+    ['a role noun ending in みな', 'みな様から受付完了のお知らせ', []],
+    ['a role noun ending in 当', '担当様から受付完了のお知らせ', []],
+    ['a role noun ending in ユーザー', 'ユーザー様から受付完了のお知らせ', []],
+    ['a role noun ending in ゲスト', 'ゲスト様から受付完了のお知らせ', []],
+    ['a role noun ending in 運営', '運営様から受付完了のお知らせ', []],
+    ['a role noun equal to たく', 'たくさんから受付完了のお知らせ', []],
+  ])('$0', (_name, subject, expected) => {
+    expect(namedSubjectCounterpartyTermsOf(messageWith({ subject }))).toEqual(
+      expected,
     );
   });
 });

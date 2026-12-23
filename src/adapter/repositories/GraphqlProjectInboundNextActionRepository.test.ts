@@ -34,6 +34,48 @@ const adapterWith = (readIssues: jest.Mock, clearProjectField: jest.Mock) =>
   });
 
 describe('GraphqlProjectInboundNextActionRepository', () => {
+  it('returns waiting issue URLs in input order and skips issues outside the project', async () => {
+    const firstUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const secondUrl = 'https://github.com/example-org/example-tasks/issues/2';
+    const thirdUrl = 'https://github.com/example-org/example-tasks/issues/3';
+    const readIssues = jest.fn(async () => ({
+      issues: [
+        { ...issue, url: firstUrl, nextActionDate: null, nextActionHour: 8 },
+        {
+          ...issue,
+          url: secondUrl,
+          nextActionDate: null,
+          nextActionHour: null,
+        },
+        {
+          ...issue,
+          url: thirdUrl,
+          nextActionDate: new Date('2026-12-25'),
+          nextActionHour: null,
+        },
+      ],
+    }));
+
+    await expect(
+      adapterWith(readIssues, jest.fn()).findIssueUrlsWithNextActionSet([
+        thirdUrl,
+        secondUrl,
+        firstUrl,
+        'https://github.com/example-org/example-tasks/issues/99',
+      ]),
+    ).resolves.toEqual([thirdUrl, firstUrl]);
+    expect(readIssues).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns an empty list without loading the project for empty input', async () => {
+    const readIssues = jest.fn(async () => ({ issues: [] }));
+
+    await expect(
+      adapterWith(readIssues, jest.fn()).findIssueUrlsWithNextActionSet([]),
+    ).resolves.toEqual([]);
+    expect(readIssues).not.toHaveBeenCalled();
+  });
+
   it('clears both set Next Action fields and returns true after read-back', async () => {
     const readIssues = jest
       .fn()
