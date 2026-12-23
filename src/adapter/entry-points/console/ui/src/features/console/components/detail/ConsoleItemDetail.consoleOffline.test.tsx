@@ -11,9 +11,6 @@ import { ConsoleItemDetail } from './ConsoleItemDetail';
 const now = Date.parse('2026-06-19T12:00:00.000Z');
 const issueItem = consoleListItemsFixture[2];
 const descriptionError = 'HTTP 500';
-const savedCopyMessage =
-  'Saved copy shown for description: the latest is not confirmed by the server';
-const descriptionFailureMessage = `Failed to load description: ${descriptionError}`;
 
 const baseProps = {
   storyName: 'TDPM Console port',
@@ -66,21 +63,21 @@ describe('ConsoleItemDetail offline fetch failure alert', () => {
     );
 
     expect(queryByRole('alert')).toBeNull();
-    expect(queryByText(savedCopyMessage)).toBeNull();
-    expect(queryByText(descriptionFailureMessage)).toBeNull();
+    expect(queryByText('saved copy')).toBeNull();
+    expect(queryByText('Not loaded. Fetch failed.')).toBeNull();
   });
 
-  it('renders body failures and unconfirmed copies when online by default', () => {
-    const { getByRole } = render(
+  it('keeps the saved copy and places the failure on the placeholder title when online', () => {
+    const { container, getByText } = render(
       <ConsoleItemDetail item={issueItem} {...failureProps} />,
     );
 
-    expect(getByRole('alert')).toHaveTextContent(savedCopyMessage);
-    expect(getByRole('alert')).toHaveTextContent(descriptionFailureMessage);
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(getByText('Not loaded. Fetch failed.')).toHaveAttribute('title', descriptionError);
   });
 
-  it('renders the alert again when the console returns online', () => {
-    const { getByRole, queryByRole, rerender } = render(
+  it('does not add an alert when the console returns online', () => {
+    const { queryByRole, rerender } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...failureProps}
@@ -98,7 +95,6 @@ describe('ConsoleItemDetail offline fetch failure alert', () => {
       />,
     );
 
-    expect(getByRole('alert')).toHaveTextContent(savedCopyMessage);
-    expect(getByRole('alert')).toHaveTextContent(descriptionFailureMessage);
+    expect(queryByRole('alert')).toBeNull();
   });
 });

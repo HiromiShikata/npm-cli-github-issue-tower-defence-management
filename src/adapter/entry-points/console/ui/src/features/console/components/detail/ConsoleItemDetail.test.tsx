@@ -1322,40 +1322,6 @@ describe('ConsoleItemDetail', () => {
     expect(queryByText('Depended Issue URL')).toBeNull();
   });
 
-  it('places the Depended Issue URL row between the badge row and the fetch-failure alert', () => {
-    const itemWithDependedIssueUrls = {
-      ...dependedIssueUrlRowIssueItem,
-      dependedIssueUrls: [dependedIssueUrlResolvedOpen],
-    };
-    const { container, getByText } = render(
-      <ConsoleItemDetail
-        item={itemWithDependedIssueUrls}
-        {...baseProps}
-        stateError="API rate limit already exceeded"
-        renderReferenceLink={makeRenderReferenceLink({
-          [dependedIssueUrlResolvedOpen]: null,
-        })}
-      />,
-    );
-    const topline = container.querySelector('.console-detail-topline');
-    const fetchFailureAlert = container.querySelector(
-      '.console-detail-fetch-error',
-    );
-    const dependedIssueUrlLabel = getByText('Depended Issue URL');
-    if (topline === null || fetchFailureAlert === null) {
-      throw new Error(
-        'topline and fetch failure alert must both render for this test to be meaningful',
-      );
-    }
-    expect(
-      topline.compareDocumentPosition(dependedIssueUrlLabel) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      dependedIssueUrlLabel.compareDocumentPosition(fetchFailureAlert) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
 
   it('falls back to a plain link built from formatReferenceFallbackText when renderReferenceLink is not supplied', () => {
     const itemWithDependedIssueUrls = {
