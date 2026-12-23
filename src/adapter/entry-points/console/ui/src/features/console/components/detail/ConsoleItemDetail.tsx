@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
@@ -38,14 +38,15 @@ import { ConsoleCommentList } from './ConsoleCommentList';
 import { ConsoleCommitList } from './ConsoleCommitList';
 import { ConsoleCopyUrlButton } from './ConsoleCopyUrlButton';
 import { ConsoleCrossReferenceList } from './ConsoleCrossReferenceList';
-export const CONSOLE_UNCONFIRMED_COPY_MESSAGE =
-  'the latest is not confirmed by the server';
 import type { ConsoleAddInlineComment } from './ConsoleFileDiff';
 import { ConsoleItemIcon } from './ConsoleItemIcon';
 import { ConsoleItemTitleEditor } from './ConsoleItemTitleEditor';
 import { ConsolePullRequestDetail } from './ConsolePullRequestDetail';
 import { ConsolePullRequestMergeableChip } from './ConsolePullRequestMergeableChip';
 import { ConsolePullRequestStatusBadges } from './ConsolePullRequestStatusBadges';
+
+export const CONSOLE_UNCONFIRMED_COPY_MESSAGE =
+  'the latest is not confirmed by the server';
 
 export type ConsoleRelatedPullRequestView = {
   pullRequest: ConsoleRelatedPullRequest;
@@ -216,12 +217,27 @@ export const ConsoleItemDetail = ({
       occurrenceKey: `${url}#${occurrence}`,
     });
   }
-  void crossReferencesError;
-  void stateError;
-  void unconfirmedSections;
-  void pullRequestStatusError;
-  void relatedPullRequestsError;
-  void consoleOnline;
+  useEffect(() => {
+    [
+      crossReferencesError,
+      stateError,
+      pullRequestStatusError,
+      relatedPullRequestsError,
+      filesError,
+      commitsError,
+    ]
+      .filter((message): message is string => message !== null)
+      .forEach((message) => {
+        console.warn(message);
+      });
+  }, [
+    crossReferencesError,
+    stateError,
+    pullRequestStatusError,
+    relatedPullRequestsError,
+    filesError,
+    commitsError,
+  ]);
   const mergeableChips: {
     url: string;
     mergeableStatus: ConsoleMergeableStatus;
@@ -358,7 +374,21 @@ export const ConsoleItemDetail = ({
           </div>
         )}
 
-        <div className="console-detail-subbar" title={stateError ?? undefined}>
+        <div
+          className="console-detail-subbar"
+          title={
+            [
+              stateError,
+              crossReferencesError,
+              pullRequestStatusError,
+              relatedPullRequestsError,
+              filesError,
+              commitsError,
+            ]
+              .filter((value): value is string => value !== null)
+              .join('; ') || undefined
+          }
+        >
           <a
             href={item.url}
             className="console-detail-link"
@@ -446,7 +476,13 @@ export const ConsoleItemDetail = ({
         </ConsolePanel>
 
         {item.isPr && (
-          <ConsolePanel title="Changed files" count={filesCount}>
+          <ConsolePanel
+            title="Changed files"
+            count={filesCount}
+            headerAction={
+              filesError !== null ? <span title={filesError}>!</span> : null
+            }
+          >
             <ConsoleChangedFileList
               files={files}
               isLoading={filesAreLoading}
