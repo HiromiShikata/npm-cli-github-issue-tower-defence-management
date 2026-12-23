@@ -1344,10 +1344,7 @@ describe('GhCliInboundTaskRepository', () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({ total_count: items.length, items }),
     );
-    const repository = new GhCliInboundTaskRepository(
-      runner,
-      assigneeLogin,
-    );
+    const repository = new GhCliInboundTaskRepository(runner, assigneeLogin);
 
     await expect(
       repository.searchOpenTasksMentioning('o/r', 'Atlas', {
