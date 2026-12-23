@@ -32,6 +32,45 @@ export const buildInboundDistinctiveNamesPrompt = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const generalMeetingWords = new Set([
+  'weekly',
+  'daily',
+  'monthly',
+  'regular',
+  'sync',
+  'meeting',
+  'mtg',
+  'standup',
+  'review',
+  '定例',
+  '打合せ',
+  '打ち合わせ',
+  'ミーティング',
+  '会議',
+  '面談',
+  '週次',
+  '月次',
+]);
+
+const isGeneralMeetingTerm = (term: string): boolean => {
+  const normalizedTerm = term
+    .toLocaleLowerCase()
+    .replace(/[\s\p{P}\p{S}の]+/gu, '');
+  const segmentable = [
+    true,
+    ...Array<boolean>(normalizedTerm.length).fill(false),
+  ];
+  for (let start = 0; start < normalizedTerm.length; start++) {
+    if (!segmentable[start]) continue;
+    for (const word of generalMeetingWords) {
+      if (normalizedTerm.startsWith(word, start)) {
+        segmentable[start + word.length] = true;
+      }
+    }
+  }
+  return segmentable[normalizedTerm.length] ?? false;
+};
+
 export const parseInboundDistinctiveNames = (
   rawText: string,
   message: InboundMessage,
@@ -48,37 +87,10 @@ export const parseInboundDistinctiveNames = (
   const messageText = `${message.subject}\n${message.body}`.toLocaleLowerCase();
   const meetingName = meetingNameOfInboundMessage(message);
   const meetingNameText = meetingName?.toLocaleLowerCase() ?? null;
-  const generalMeetingWords = new Set([
-    'weekly',
-    'daily',
-    'monthly',
-    'regular',
-    'sync',
-    'mtg',
-    'standup',
-    'review',
-    '定例',
-    '打合せ',
-    '打ち合わせ',
-    'ミーティング',
-    '会議',
-    '面談',
-    '週次',
-    '月次',
-  ]);
   const seen = new Set<string>();
   const result: string[] = [];
-  const meetingNameTokens =
-    meetingName === null
-      ? []
-      : meetingName
-          .split(/[\s\p{P}\p{S}]+/u)
-          .map((token) => token.toLocaleLowerCase())
-          .filter((token) => token !== '');
   const meetingNameIsGeneral =
-    meetingName !== null &&
-    meetingNameTokens.length > 0 &&
-    meetingNameTokens.every((token) => generalMeetingWords.has(token));
+    meetingName !== null && isGeneralMeetingTerm(meetingName);
   const namesToValidate: unknown[] =
     meetingName !== null && !meetingNameIsGeneral ? [meetingName] : [];
   for (const name of names) namesToValidate.push(name);
@@ -91,7 +103,7 @@ export const parseInboundDistinctiveNames = (
       (meetingNameText === null
         ? !messageText.includes(normalizedName)
         : !meetingNameText.includes(normalizedName)) ||
-      (meetingNameText !== null && generalMeetingWords.has(normalizedName)) ||
+      (meetingNameText !== null && isGeneralMeetingTerm(cleanedName)) ||
       seen.has(normalizedName)
     )
       continue;
