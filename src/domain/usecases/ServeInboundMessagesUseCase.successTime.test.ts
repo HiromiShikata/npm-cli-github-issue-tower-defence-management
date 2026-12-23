@@ -337,6 +337,42 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     await cycle;
   });
 
+  it.each(['gmail', 'chat'] as const)(
+    'opens a stall issue when a %s cycle has not completed a message for over 15 minutes',
+    async (source) => {
+      const processing = deferred<{
+        outcomes: InboundMessageOutcome[];
+        triageUsages: [];
+      }>();
+      const { deps, state } = dependencies({
+        processMessages: {
+          execute: jest.fn().mockReturnValue(processing.promise),
+        },
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      const cycle =
+        source === 'gmail'
+          ? (() => {
+              deps.gmailApi.getMessage.mockResolvedValue(gmailResource('m1'));
+              return useCase.handleGmailDeliveries([
+                delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+              ]);
+            })()
+          : (() => {
+              state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
+              return useCase.handleChatDeliveries([chatDelivery('m1')]);
+            })();
+
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:20:00Z');
+      await useCase.checkStalls();
+
+      expect(deps.stallIssueRepository.createStallIssue).toHaveBeenCalled();
+      processing.resolve({ outcomes: [], triageUsages: [] });
+      await cycle;
+    },
+  );
+
   it.each(['gmail', 'chat'])(
     'restores the previous %s success time when execute throws after its callback',
     async (source) => {
