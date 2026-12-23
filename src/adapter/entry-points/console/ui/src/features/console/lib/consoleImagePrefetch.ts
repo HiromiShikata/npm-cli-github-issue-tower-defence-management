@@ -807,7 +807,6 @@ export const createImagePrefetcher = (options: {
           const key = keyOf(item.src, item.itemUrl);
           failed.delete(key);
           networkRetryFailures = 0;
-          retryFailedItems();
           pump();
         },
         (error: unknown) => {
