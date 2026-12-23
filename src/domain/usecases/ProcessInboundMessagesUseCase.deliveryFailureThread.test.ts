@@ -140,6 +140,41 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
     ]);
   });
 
+  it('records an unjudged delivery failure on the task for the original Gmail thread', async () => {
+    const recordingSearch = jest.fn(
+      async (_repository: string, text: string) =>
+        text === 'thread-original-1' ? [task] : [],
+    );
+    const threadIdOfRfcMessageId = jest
+      .fn()
+      .mockResolvedValue('thread-original-1');
+    const testRun = run({
+      recordingSearch,
+      threadIdOfRfcMessageId,
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({ judgements: [] }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+
+    const result = await testRun.execute(message('bounce-unjudged-1'));
+
+    expect(testRun.comment).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(testRun.createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:bounce-unjudged-1',
+        outcome: 'threadMatchedWoken',
+        issueUrl: task.issueUrl,
+        createdTask: false,
+      },
+    ]);
+  });
+
   it('does not look up an RFC Message-ID for a non-delivery-failure notice', async () => {
     const threadIdOfRfcMessageId = jest.fn(async () => {
       throw new Error('must not be called');
