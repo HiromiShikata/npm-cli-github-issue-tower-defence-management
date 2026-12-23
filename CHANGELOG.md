@@ -1,3 +1,9 @@
+## [2.273.18](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.17...v2.273.18) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** cap held upload retry time when it is received ([#4246](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4246)) ([9cb126a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9cb126a46e7db87ac0f811d04b1eda2a8334439b))
+
 ## [2.273.17](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.16...v2.273.17) (2026-12-23)
 
 ### Bug Fixes
