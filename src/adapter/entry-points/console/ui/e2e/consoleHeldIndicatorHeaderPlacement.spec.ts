@@ -275,6 +275,11 @@ const runHeaderPlacementScenario = async (
   expect(await measureLayout(page)).toEqual(baseline);
   await page.unroute('**/api/comment');
 
+  await context.setOffline(true);
+  await pressComment(page, 'permanently rejected comment');
+  await expect(
+    page.locator('.console-offline-bar-summary'),
+  ).toContainText('1 queued');
   let permanentRejectionRequestCount = 0;
   await page.route('**/api/comment', async (route) => {
     permanentRejectionRequestCount += 1;
@@ -283,7 +288,7 @@ const runHeaderPlacementScenario = async (
       body: JSON.stringify({ error: 'permanent rejection' }),
     });
   });
-  await pressComment(page, 'permanently rejected comment');
+  await context.setOffline(false);
   const failed = page.locator('.console-offline-bar[data-state="failed"]');
   await expect(failed).toBeVisible();
   await expect(failed.locator('.console-offline-bar-summary')).toHaveText(
