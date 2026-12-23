@@ -24,7 +24,7 @@ test('renders a Mermaid diagram after reopening an item detail offline', async (
 
     await context.setOffline(true);
     await page.reload();
-    await page.getByRole('button', { name: 'Description' }).click();
+    await expandDescriptionOnceSettled(page);
 
     await expect(diagram.locator('svg')).toBeVisible();
     const diagramBox = await diagram.locator('svg').boundingBox();
@@ -131,6 +131,19 @@ const disableHttpCache = async (
   await session.send('Network.setCacheDisabled', { cacheDisabled: true });
 };
 
+// The Description panel starts open while comments are still loading and
+// remounts collapsed once they arrive, so a click issued before that settles
+// is undone by the remount. Waiting for the settled collapsed state first keeps
+// the expansion deterministic on loaded runners.
+const expandDescriptionOnceSettled = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  await expect(
+    page.getByRole('button', { name: /^▸ Description$/ }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Description' }).click();
+};
+
 const openDetailWithDiagrams = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {
@@ -151,7 +164,7 @@ test('renders every diagram of an item detail after an offline reload', async ({
 
     await context.setOffline(true);
     await page.reload();
-    await page.getByRole('button', { name: 'Description' }).click();
+    await expandDescriptionOnceSettled(page);
 
     await expectBothDiagramsRendered(page);
     await expect(
@@ -205,7 +218,7 @@ test('renders every diagram of an item detail after an offline reload when the b
 
     await context.setOffline(true);
     await page.reload();
-    await page.getByRole('button', { name: 'Description' }).click();
+    await expandDescriptionOnceSettled(page);
 
     await expectBothDiagramsRendered(page);
     await expect(
