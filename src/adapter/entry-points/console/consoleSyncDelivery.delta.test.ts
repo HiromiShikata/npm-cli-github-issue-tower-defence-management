@@ -90,13 +90,18 @@ const readListsBody = (
 
 describe('console sync delivery delta contract', () => {
   let directory: string;
+  let services: Array<ReturnType<typeof createConsoleSyncService>> = [];
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-delta-'));
     createProject(directory, 'example-project');
   });
 
-  afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+  afterEach(async () => {
+    for (const service of services) await service.flush();
+    fs.rmSync(directory, { recursive: true, force: true });
+    services = [];
+  });
 
   it('pins full, empty delta, changed-row delta, and detail sync behavior', () => {
     writeJson(directory, 'example-project/prs/detail/row-1.json', {
@@ -104,6 +109,7 @@ describe('console sync delivery delta contract', () => {
       body: 'detail',
     });
     const service = createConsoleSyncService(100);
+    services.push(service);
     const full = responseFrom(
       readListsBody(service, directory, 'example-project', null),
     );
@@ -145,6 +151,7 @@ describe('console sync delivery delta contract', () => {
 
   it('keeps a few changed rows below the delta size budget and applies the round trip', () => {
     const service = createConsoleSyncService(100);
+    services.push(service);
     const full = responseFrom(
       readListsBody(service, directory, 'example-project', null),
     );
@@ -189,6 +196,7 @@ describe('console sync delivery delta contract', () => {
 
   it('does not repeat shared tab documents for a generatedAt-only change', () => {
     const service = createConsoleSyncService(100);
+    services.push(service);
     const full = responseFrom(
       readListsBody(service, directory, 'example-project', null),
     );
@@ -218,6 +226,7 @@ describe('console sync delivery delta contract', () => {
     const stateDirectory = path.join(directory, 'state');
     const createWithState = createConsoleSyncService;
     const firstService = createWithState(100, stateDirectory);
+    services.push(firstService);
     const first = responseFrom(
       readListsBody(firstService, directory, 'example-project', null),
     );
@@ -230,6 +239,7 @@ describe('console sync delivery delta contract', () => {
       statusOptions: [{ name: 'Todo' }],
     });
     const restarted = createWithState(1, stateDirectory);
+    services.push(restarted);
     const afterRestart = responseFrom(
       readListsBody(restarted, directory, 'example-project', first.revision),
     );
@@ -249,6 +259,7 @@ describe('console sync delivery delta contract', () => {
     fs.mkdirSync(stateDirectory, { recursive: true });
     fs.writeFileSync(path.join(stateDirectory, 'state.json'), '{broken');
     const service = createWithState(100, stateDirectory);
+    services.push(service);
     const result = responseFrom(
       readListsBody(service, directory, 'example-project', 99),
     );
@@ -258,6 +269,7 @@ describe('console sync delivery delta contract', () => {
   it('includes a changed project timer only in that project tabs and applies it', () => {
     createProject(directory, 'other-project');
     const service = createConsoleSyncService(100);
+    services.push(service);
     const firstA = responseFrom(
       readListsBody(service, directory, 'example-project', null),
     );

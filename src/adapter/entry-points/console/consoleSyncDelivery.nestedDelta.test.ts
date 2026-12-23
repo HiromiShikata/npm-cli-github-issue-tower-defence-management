@@ -125,13 +125,18 @@ const expectNestedDeltaRoundTrip = (
 
 describe('console sync delivery nested story deltas', () => {
   let directory: string;
+  let services: Array<ReturnType<typeof createConsoleSyncService>> = [];
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-nested-'));
     createProject(directory, 'example-project');
   });
 
-  afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+  afterEach(async () => {
+    for (const service of services) await service.flush();
+    fs.rmSync(directory, { recursive: true, force: true });
+    services = [];
+  });
 
   it.each([
     {
@@ -195,6 +200,7 @@ describe('console sync delivery nested story deltas', () => {
   ])('$name stays small and preserves the nested story state', ({ mutate }) => {
     const document = createStoriesDocument();
     const service = createConsoleSyncService(100);
+    services.push(service);
     const full = readListsBody(service, directory, 'example-project', null);
     mutate(document);
     writeJson(directory, 'example-project/stories/list.json', document);
@@ -204,6 +210,7 @@ describe('console sync delivery nested story deltas', () => {
   it('merges two successive nested changes when polling from the first revision', () => {
     const document = createStoriesDocument();
     const service = createConsoleSyncService(100);
+    services.push(service);
     const first = readListsBody(service, directory, 'example-project', null);
     document.stories['story-a'].items[10].title = 'First change';
     writeJson(directory, 'example-project/stories/list.json', document);

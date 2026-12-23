@@ -105,17 +105,23 @@ const rewriteWithTimestamp = (
 
 describe('console sync delivery racy source rewrites', () => {
   let directory: string;
+  let services: Array<ReturnType<typeof createConsoleSyncService>> = [];
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-racy-'));
   });
 
-  afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+  afterEach(async () => {
+    for (const service of services) await service.flush();
+    fs.rmSync(directory, { recursive: true, force: true });
+    services = [];
+  });
 
   it('delivers a same-size same-timestamp list rewrite as a changed row', () => {
     const listPath = createProject(directory);
     const originalStat = fs.statSync(listPath);
     const service = createConsoleSyncService(100);
+    services.push(service);
     const first = parseListResponse(
       responseBody(service.readLists(directory, 'example-project', null)),
     );
@@ -147,6 +153,7 @@ describe('console sync delivery racy source rewrites', () => {
     const listPath = createProject(directory);
     const originalStat = fs.statSync(listPath);
     const service = createConsoleSyncService(100);
+    services.push(service);
     let previous = parseListResponse(
       responseBody(service.readLists(directory, 'example-project', null)),
     );
@@ -180,6 +187,7 @@ describe('console sync delivery racy source rewrites', () => {
   it('does not issue a revision for an unchanged list file', () => {
     createProject(directory);
     const service = createConsoleSyncService(100);
+    services.push(service);
     const first = parseListResponse(
       responseBody(service.readLists(directory, 'example-project', null)),
     );
@@ -210,6 +218,7 @@ describe('console sync delivery racy source rewrites', () => {
     fs.utimesSync(detailPath, timestamp, timestamp);
     const originalStat = fs.statSync(detailPath);
     const service = createConsoleSyncService(100);
+    services.push(service);
     service.readLists(directory, 'example-project', null);
     const first = parseDetailResponse(
       responseBody(
