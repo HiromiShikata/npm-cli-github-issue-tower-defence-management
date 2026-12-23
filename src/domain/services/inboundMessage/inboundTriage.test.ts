@@ -458,6 +458,40 @@ describe('buildInboundTriagePrompt', () => {
     expect(prompt.match(/notes of the meeting/gi)).toHaveLength(1);
   });
 
+  it('puts each notice date in its own item block and keeps the shared rule date-free', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: {
+            ...message('notice-1'),
+            subject: "Notes: 'Atlas sync' 23 Dec 2026",
+          },
+          candidates: [taskA],
+        },
+        {
+          message: {
+            ...message('notice-2'),
+            subject: "Notes: 'Orion review' 24 Dec 2026",
+          },
+          candidates: [taskB],
+        },
+      ],
+    });
+
+    const firstBlockStart = prompt.indexOf('messageId: notice-1');
+    const secondBlockStart = prompt.indexOf('messageId: notice-2');
+    const firstBlock = prompt.slice(firstBlockStart, secondBlockStart);
+    const secondBlock = prompt.slice(secondBlockStart);
+    expect(firstBlock).toContain('meeting date: 2026-12-23');
+    expect(secondBlock).toContain('meeting date: 2026-12-24');
+    expect(prompt.match(/For a meeting-notes notice/g)).toHaveLength(1);
+    const sharedRule = prompt.slice(
+      prompt.lastIndexOf('For a meeting-notes notice'),
+    );
+    expect(sharedRule).not.toMatch(/2026-12-2[34]/);
+  });
+
   it('does not add the meeting-notes instruction for a batch without notices', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',

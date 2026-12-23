@@ -55,7 +55,7 @@ describe('inbound distinctive names', () => {
       message('', 'AcmeLedger'),
     );
 
-    expect(result).toEqual(['AcmeLedger']);
+    expect(result).toEqual(['  "AcmeLedger"  ']);
   });
 
   it('caps extracted names at the contract limit', () => {
@@ -115,6 +115,15 @@ describe('inbound distinctive names', () => {
     expect(prompt).toMatch(/meeting name/i);
     expect(prompt).toContain('Atlas migration sync');
     expect(prompt).toMatch(/never return general meeting words/i);
+  });
+
+  it('preserves the model raw name for a non-notice chat message', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['  "AcmeLedger"  '] }),
+        message('AcmeLedger status', 'The project is ready'),
+      ),
+    ).toEqual(['  "AcmeLedger"  ']);
   });
 
   it('keeps only distinctive terms that occur in the meeting name', () => {
