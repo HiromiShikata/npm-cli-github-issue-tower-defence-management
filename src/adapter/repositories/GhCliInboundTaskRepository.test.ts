@@ -1336,6 +1336,39 @@ describe('GhCliInboundTaskRepository', () => {
     );
   });
 
+  it('returns more than ten matches with a limit while keeping the default bound', async () => {
+    const items = Array.from({ length: 25 }, (_unused, index) => ({
+      html_url: `https://github.com/o/r/issues/${index + 1}`,
+      title: `Atlas task ${index + 1}`,
+    }));
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: items.length, items }),
+    );
+    const repository = new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+    );
+
+    await expect(
+      repository.searchOpenTasksMentioning('o/r', 'Atlas', {
+        includeTitle: true,
+        limit: 100,
+      }),
+    ).resolves.toHaveLength(25);
+    expect(runCommand.mock.calls[0][1]).toEqual(
+      expect.arrayContaining(['sort=updated', 'order=desc', 'per_page=100']),
+    );
+
+    await expect(
+      repository.searchOpenTasksMentioning('o/r', 'Atlas', {
+        includeTitle: true,
+      }),
+    ).resolves.toHaveLength(10);
+    expect(runCommand.mock.calls[2][1]).toEqual(
+      expect.arrayContaining(['sort=updated', 'order=desc', 'per_page=10']),
+    );
+  });
+
   it('does not search for an empty term', async () => {
     const { runner, runCommand } = runnerReturning('{}');
     expect(

@@ -60,7 +60,7 @@ const run = async ({
 }: {
   tasks: CandidateTask[];
   judgement: string;
-  continuation?: string;
+  continuation?: string | string[];
 }) => {
   const fakes: Fakes = {
     triage: jest.fn<
@@ -88,7 +88,9 @@ const run = async ({
         };
       if (prompt.startsWith('Decide whether the inbound message continues'))
         return {
-          rawText: continuation ?? '{"continuedTaskUrl":null}',
+          rawText: Array.isArray(continuation)
+            ? (continuation.shift() ?? '{"continuedTaskUrl":null}')
+            : (continuation ?? '{"continuedTaskUrl":null}'),
           inputTokens: 1,
           outputTokens: 1,
         };
@@ -180,6 +182,63 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(candidate.issueUrl);
     expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('records on a matching task beyond the first ten candidates', async () => {
+    const tasks = Array.from({ length: 25 }, (_, index) =>
+      task(String(100 + index), `Prepare Atlas migration ${index + 1}`),
+    );
+    const selectedTask = tasks[22];
+    const fakes = await run({
+      tasks,
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"new"}]}',
+      continuation: [
+        '{"continuedTaskUrl":null}',
+        '{"continuedTaskUrl":null}',
+        `{"continuedTaskUrl":"${selectedTask.issueUrl}"}`,
+      ],
+    });
+
+    expect(fakes.search).toHaveBeenCalledWith(
+      project.taskRepository,
+      'Atlas',
+      expect.objectContaining({ includeTitle: true, limit: 100 }),
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      selectedTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(selectedTask.issueUrl);
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('lists no more than ten candidates in every meeting-notes second check', async () => {
+    const tasks = Array.from({ length: 25 }, (_, index) =>
+      task(String(200 + index), `Prepare Atlas migration ${index + 1}`),
+    );
+    const fakes = await run({
+      tasks,
+      judgement:
+        '{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"new"}]}',
+      continuation: [
+        '{"continuedTaskUrl":null}',
+        '{"continuedTaskUrl":null}',
+        '{"continuedTaskUrl":null}',
+      ],
+    });
+
+    const secondCheckPrompts = fakes.triage.mock.calls
+      .map(([call]) => call.prompt)
+      .filter((prompt) =>
+        prompt.startsWith('Decide whether the inbound message continues'),
+      );
+    expect(secondCheckPrompts).toHaveLength(3);
+    for (const prompt of secondCheckPrompts) {
+      expect(
+        tasks.filter((candidate) => prompt.includes(candidate.issueUrl)),
+      ).toHaveLength(10);
+    }
   });
 
   it('uses the body-aware second check to turn a new-task choice into a record', async () => {
