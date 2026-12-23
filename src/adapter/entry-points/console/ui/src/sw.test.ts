@@ -1151,11 +1151,13 @@ it('keeps both referenced bundles when a later navigation references the same bu
 it('caches a newly referenced non-eight-character bundle during project navigation', async () => {
   const html = '<script type="module" src="/assets/index-h38429a.js"></script>';
   const harness = createSwHarness();
-  harness.mockFetch.mockImplementation((input: unknown) => Promise.resolve(
-    input === `${ORIGIN}/projects/umino`
-      ? new UndiciResponse(html, { status: 200 })
-      : new UndiciResponse('bundle', { status: 200 }),
-  ));
+  harness.mockFetch.mockImplementation((input: unknown) =>
+    Promise.resolve(
+      input === `${ORIGIN}/projects/umino`
+        ? new UndiciResponse(html, { status: 200 })
+        : new UndiciResponse('bundle', { status: 200 }),
+    ),
+  );
   const event = dispatchFetchEvent(harness, {
     method: 'GET',
     url: `${ORIGIN}/projects/umino`,
@@ -1163,7 +1165,11 @@ it('caches a newly referenced non-eight-character bundle during project navigati
   });
   await event.respondWith.mock.calls[0][0];
   await flushMicrotasks();
-  expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.has('/assets/index-h38429a.js')).toBe(true);
+  expect(
+    harness
+      .getCacheEntry(SHELL_CACHE_NAME)
+      .store.has('/assets/index-h38429a.js'),
+  ).toBe(true);
 });
 
 describe('sw.js fetch listener does not answer bundle requests with the HTML shell', () => {

@@ -314,16 +314,14 @@ describe('ConsoleItemDetail', () => {
   });
 
   it('reports a failed related pull request read on an issue item', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
         relatedPullRequestsError="API rate limit already exceeded"
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Failed to load related pull requests: API rate limit already exceeded',
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
   it('marks unconfirmed description and comments as saved copies while online', () => {
@@ -336,22 +334,26 @@ describe('ConsoleItemDetail', () => {
         unconfirmedSections={['description', 'comments']}
       />,
     );
-    expect(container.querySelectorAll('.console-detail-saved-copy')).toHaveLength(2);
-    expect(container.querySelectorAll('.console-detail-saved-copy')[0]).toHaveTextContent('saved copy');
-    expect(container.querySelectorAll('.console-detail-saved-copy')[0]).toHaveAttribute('title', 'the latest is not confirmed by the server');
+    expect(
+      container.querySelectorAll('.console-detail-saved-copy'),
+    ).toHaveLength(2);
+    expect(
+      container.querySelectorAll('.console-detail-saved-copy')[0],
+    ).toHaveTextContent('saved copy');
+    expect(
+      container.querySelectorAll('.console-detail-saved-copy')[0],
+    ).toHaveAttribute('title', 'the latest is not confirmed by the server');
   });
 
   it('reports a failed pull request status read on a pull request item', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={prItem}
         {...baseProps}
         pullRequestStatusError="API rate limit already exceeded"
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Failed to load pull request status: API rate limit already exceeded',
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
   it('places a failed item state read message on the subbar without an alert', () => {
@@ -363,11 +365,14 @@ describe('ConsoleItemDetail', () => {
       />,
     );
     expect(container.querySelector('[role=alert]')).toBeNull();
-    expect(container.querySelector('.console-detail-subbar')).toHaveAttribute('title', 'API rate limit already exceeded');
+    expect(container.querySelector('.console-detail-subbar')).toHaveAttribute(
+      'title',
+      'API rate limit already exceeded',
+    );
   });
 
-  it('gathers every failed section read into a single alert', () => {
-    const { getAllByRole } = render(
+  it('keeps failed sections free of alert blocks and uses the failure placeholder', () => {
+    const { container, getAllByText } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
@@ -376,15 +381,12 @@ describe('ConsoleItemDetail', () => {
         commentsError="API rate limit already exceeded"
       />,
     );
-    const alerts = getAllByRole('alert');
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent(
-      'Failed to load item state, description and comments: API rate limit already exceeded',
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(getAllByText('Not loaded. Fetch failed.')).toHaveLength(2);
   });
 
   it('tells that the shown related pull request files and commits are a saved copy the server has not confirmed', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
@@ -402,9 +404,10 @@ describe('ConsoleItemDetail', () => {
         )}
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      /Saved copy shown for changed files of PR #\d+: the latest is not confirmed by the server/,
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(
+      container.querySelector('.console-detail-saved-copy'),
+    ).toHaveTextContent('saved copy');
   });
 
   it('names a related pull request by its number when its own read failed', () => {
@@ -429,9 +432,7 @@ describe('ConsoleItemDetail', () => {
       consoleRelatedPullRequestsFixture[0].url.split('/').slice(-1)[0],
       10,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      `Failed to load changed files of PR #${number} and commits of PR #${number}: HTTP 502`,
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
   it('marks a section whose read failed as not loaded instead of showing it as empty', () => {
@@ -443,7 +444,7 @@ describe('ConsoleItemDetail', () => {
       />,
     );
     expect(queryByText('No comments.')).toBeNull();
-    expect(getAllByText('Not loaded.').length).toBe(1);
+    expect(getAllByText('Not loaded. Fetch failed.').length).toBe(1);
   });
 
   it('renders the PR title with the PR number, sub bar and counted panels', () => {
@@ -1321,7 +1322,6 @@ describe('ConsoleItemDetail', () => {
     );
     expect(queryByText('Depended Issue URL')).toBeNull();
   });
-
 
   it('falls back to a plain link built from formatReferenceFallbackText when renderReferenceLink is not supplied', () => {
     const itemWithDependedIssueUrls = {

@@ -73,7 +73,10 @@ describe('ConsoleItemDetail offline fetch failure alert', () => {
     );
 
     expect(container.querySelector('[role=alert]')).toBeNull();
-    expect(getByText('Not loaded. Fetch failed.')).toHaveAttribute('title', descriptionError);
+    expect(getByText('Not loaded. Fetch failed.')).toHaveAttribute(
+      'title',
+      descriptionError,
+    );
   });
 
   it('does not add an alert when the console returns online', () => {
