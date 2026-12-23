@@ -669,6 +669,7 @@ export const createImagePrefetcher = (options: {
   pendingCount: () => number;
   retryFailed: () => void;
   retryNetworkFailed: () => void;
+  retryNetworkFailedOnReachable: () => void;
 } => {
   const queue: Array<{
     src: string;
@@ -681,6 +682,7 @@ export const createImagePrefetcher = (options: {
   const storedCopyKeys = new Set<string>();
   const failed = new Map<string, (typeof queue)[number]>();
   const networkFailedKeys = new Set<string>();
+  const networkFailedRetryAttempted = new Set<string>();
   const queuedBySrc = new Map<string, (typeof queue)[number]>();
   const keyOf = (src: string, itemUrl: string): string =>
     options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
@@ -694,6 +696,7 @@ export const createImagePrefetcher = (options: {
   let protectedImagesReportMaxTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryFailures = 0;
+  let networkFailedRetryPending = false;
   const networkRetryItems: Array<(typeof queue)[number]> = [];
   const backgroundBoardItemUrls = new Map<string, string[]>();
   const isBackgroundItemUrl = (itemUrl: string): boolean =>
@@ -727,8 +730,10 @@ export const createImagePrefetcher = (options: {
   const maxAttempts = options.maxAttempts ?? 1;
   let serviceWorkerControlReady =
     options.awaitServiceWorkerControl === undefined;
-  let retryFailedItems: (onlyNetworkFailures: boolean) => void = () =>
-    undefined;
+  let retryFailedItems: (
+    onlyNetworkFailures: boolean,
+    resetAttempts?: boolean,
+  ) => void = () => undefined;
   const releaseNetworkRetryItems = (): void => {
     queue.push(...networkRetryItems.splice(0));
     reorderQueue();
@@ -792,6 +797,9 @@ export const createImagePrefetcher = (options: {
                 seen.delete(key);
                 failed.set(key, item);
                 networkFailedKeys.add(key);
+                if (!networkFailedRetryAttempted.has(key)) {
+                  networkFailedRetryPending = true;
+                }
               }
               pump();
             }, options.timeoutMs);
@@ -816,6 +824,7 @@ export const createImagePrefetcher = (options: {
           const key = keyOf(item.src, item.itemUrl);
           failed.delete(key);
           networkFailedKeys.delete(key);
+          networkFailedRetryAttempted.delete(key);
           item.networkFailures = 0;
           networkRetryFailures = 0;
           pump();
@@ -835,11 +844,15 @@ export const createImagePrefetcher = (options: {
               seen.delete(key);
               failed.set(key, item);
               networkFailedKeys.add(key);
+              if (!networkFailedRetryAttempted.has(key)) {
+                networkFailedRetryPending = true;
+              }
             }
           } else {
             seen.delete(key);
             failed.set(key, item);
             networkFailedKeys.delete(key);
+            networkFailedRetryAttempted.delete(key);
           }
           console.warn(`Failed to prefetch console image ${item.src}:`, error);
           pump();
@@ -887,7 +900,10 @@ export const createImagePrefetcher = (options: {
     ranked.sort((left, right) => left.rank - right.rank);
     queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
   };
-  retryFailedItems = (onlyNetworkFailures: boolean): void => {
+  retryFailedItems = (
+    onlyNetworkFailures: boolean,
+    resetAttempts = true,
+  ): void => {
     if (networkRetryTimer !== undefined) {
       clearTimeout(networkRetryTimer);
       networkRetryTimer = undefined;
@@ -897,9 +913,10 @@ export const createImagePrefetcher = (options: {
     for (const [key, item] of failed) {
       if (queuedBySrc.has(key)) continue;
       if (onlyNetworkFailures && !networkFailedKeys.has(key)) continue;
+      if (networkFailedKeys.has(key)) networkFailedRetryAttempted.add(key);
       failed.delete(key);
       networkFailedKeys.delete(key);
-      item.attempts = 0;
+      item.attempts = resetAttempts ? 0 : maxAttempts;
       item.networkFailures = 0;
       seen.add(key);
       queue.push(item);
@@ -907,6 +924,13 @@ export const createImagePrefetcher = (options: {
     }
     reorderQueue();
     pump();
+  };
+  const retryNetworkFailedOnReachable = (): void => {
+    if (!networkFailedRetryPending && networkRetryItems.length === 0) return;
+    networkFailedRetryPending = false;
+    void Promise.resolve().then(() => {
+      retryFailedItems(true, false);
+    });
   };
   const proxyUrlsOf = (itemUrls: Iterable<string>): Set<string> => {
     const proxyUrls = new Set<string>();
@@ -1113,7 +1137,11 @@ export const createImagePrefetcher = (options: {
     },
     prioritize,
     retryFailed: () => retryFailedItems(false),
-    retryNetworkFailed: () => retryFailedItems(true),
+    retryNetworkFailed: () => {
+      networkFailedRetryPending = false;
+      retryFailedItems(true);
+    },
+    retryNetworkFailedOnReachable,
     protectItems: (itemUrls, nextBoardGroups) => {
       boardGroups = nextBoardGroups;
       const nextProtectedItemUrls = new Set(itemUrls);
@@ -1259,6 +1287,9 @@ if (typeof window !== 'undefined') {
       sharedConsoleImagePrefetcher.retryNetworkFailed();
     });
   };
+  const retryOnReachable = (): void => {
+    sharedConsoleImagePrefetcher.retryNetworkFailedOnReachable();
+  };
   window.addEventListener('online', retry);
-  window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, retry);
+  window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, retryOnReachable);
 }
