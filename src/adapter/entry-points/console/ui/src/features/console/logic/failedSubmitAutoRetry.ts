@@ -124,8 +124,6 @@ export const nextAutoRetryAt = (
   return earliest;
 };
 
-// A held upload never waits longer than the automatic retry maximum, so a
-// server- or helper-reported hour-long hold releases within minutes.
 export const capHeldUploadRetryTime = (
   retryNotBeforeEpochMs: number,
   nowEpochMs: number,

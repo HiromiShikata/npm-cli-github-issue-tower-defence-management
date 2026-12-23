@@ -519,9 +519,6 @@ export const setAttachmentTaskDeliverer = (
 export const CREATE_TASK_STATUS_PATH = '/api/createtaskstatus';
 export const CONSOLE_ACTION_STATUS_PATH = '/api/actionstatus';
 
-// Asks the server whether the creation under this actionId already produced an
-// issue. Resolves true when it did, false when it did not, and throws a network
-// failure (the entry stays pending) when the server could not answer.
 const askServerWhetherTaskCreated = async (
   action: ConsoleOfflineQueuedAction,
 ): Promise<boolean> => {
@@ -576,9 +573,6 @@ const deliverAttachmentTask = async (
     await attachmentTaskDeliverer(action);
   } catch (cause: unknown) {
     if (!(cause instanceof AttachmentFilesMissingError)) throw cause;
-    // The stored files are gone, so the entry is settled only by what the
-    // server says: an issue that exists is delivered, otherwise the entry
-    // fails with the reason it carries.
     const created = await askServerWhetherTaskCreated(action);
     if (!created) throw cause;
   }
@@ -971,8 +965,6 @@ const persistedSubmitQueue =
 
 let heldUploadRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
-// A submit waiting on a held upload is retried when its hold ends, so it does
-// not depend on a later network event to flush.
 const scheduleHeldUploadRetry = (action: ConsoleOfflineQueuedAction): void => {
   if (heldUploadRetryTimer !== null) return;
   const nowEpochMs = Date.now();

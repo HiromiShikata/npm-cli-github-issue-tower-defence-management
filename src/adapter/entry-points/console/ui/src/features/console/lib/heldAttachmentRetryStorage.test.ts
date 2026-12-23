@@ -4,7 +4,6 @@ import {
   saveHeldAttachmentRetryTime,
 } from './heldAttachmentRetryStorage';
 
-// Within the 300 s held-upload cap, so a read returns the stored value unchanged.
 const NEAR_FUTURE_EPOCH_MS = Date.now() + 60_000;
 
 describe('held attachment retry time storage', () => {

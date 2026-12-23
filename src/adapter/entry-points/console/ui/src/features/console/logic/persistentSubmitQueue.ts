@@ -15,8 +15,6 @@ export type PersistentSubmitQueueOptions<T extends PersistentSubmitEntry> = {
   isNetworkFailure: (cause: unknown) => boolean;
   describeFailure: (cause: unknown) => string;
   isDefinitiveRefusal?: (cause: unknown) => boolean;
-  // A deferral keeps its entry pending and lets the entries behind it proceed,
-  // so one entry waiting on a timed hold does not block independent entries.
   isDeferral?: (cause: unknown) => boolean;
 };
 
@@ -83,8 +81,6 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
       const next = store
         .load()
         .find((entry) => isPending(entry) && !deferredIds.has(entry.id));
-      // Deferred entries stay pending in the store; they are not a reason to
-      // report the queue as not drained for the entries that can go now.
       if (next === undefined) return 'drained';
       try {
         await deliver(next);
