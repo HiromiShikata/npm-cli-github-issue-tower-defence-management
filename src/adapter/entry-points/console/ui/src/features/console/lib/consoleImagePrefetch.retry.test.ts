@@ -1,3 +1,4 @@
+import { CONSOLE_SERVER_REACHABLE_EVENT } from './consoleApi';
 import { createImagePrefetcher } from './consoleImagePrefetch';
 
 describe('createImagePrefetcher retry behavior', () => {
@@ -65,5 +66,71 @@ describe('createImagePrefetcher retry behavior', () => {
     expect(fetchImage).toHaveBeenCalledTimes(2);
     expect(cache.get(proxyUrl)).toBe('stored');
     warning.mockRestore();
+  });
+});
+
+describe('shared console image prefetcher network retry', () => {
+  const imageUrl = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  // Mirrors IMAGE_NETWORK_RETRY_BASE_MS in consoleImagePrefetch.ts, which is
+  // not exported; the first backoff delay after one network failure.
+  const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  // A network failure pauses image prefetch until one of these resumes it.
+  // Each row must trigger exactly one retry of the failed image.
+  it.each([
+    {
+      name: 'retries after the browser comes online',
+      resume: async (): Promise<void> => {
+        window.dispatchEvent(new Event('online'));
+        await jest.advanceTimersByTimeAsync(0);
+      },
+    },
+    {
+      name: 'retries after the server becomes reachable',
+      resume: async (): Promise<void> => {
+        window.dispatchEvent(new Event(CONSOLE_SERVER_REACHABLE_EVENT));
+        await jest.advanceTimersByTimeAsync(0);
+      },
+    },
+    {
+      name: 'retries when the first backoff delay elapses without an event',
+      resume: async (): Promise<void> => {
+        await jest.advanceTimersByTimeAsync(IMAGE_NETWORK_RETRY_BASE_MS);
+      },
+    },
+  ])('$name', async ({ resume }) => {
+    jest.resetModules();
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const fetchMock = jest
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: true, blob: async () => new Blob() });
+    global.fetch = fetchMock;
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const source = imageUrl('network-retry');
+
+    sharedConsoleImagePrefetcher.enqueue('https://github.com/o/r/issues/1', [
+      `![image](${source})`,
+    ]);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await resume();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toContain('network-retry');
   });
 });

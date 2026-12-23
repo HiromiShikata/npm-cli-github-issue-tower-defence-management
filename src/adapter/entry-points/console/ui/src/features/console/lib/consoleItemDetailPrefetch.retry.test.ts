@@ -136,3 +136,58 @@ describe('item detail prefetch retries', () => {
     expect(onNetworkFailure).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('item detail prefetch network resume', () => {
+  // Mirrors DETAIL_NETWORK_RETRY_BASE_MS in consoleItemDetailPrefetch.ts, which
+  // is not exported; the first backoff delay after one network failure.
+  const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  // A network failure pauses detail prefetch until one of these resumes it.
+  // Each row must retry the failed target exactly once.
+  it.each([
+    {
+      name: 'retries when the server is reachable again',
+      resume: async (
+        resumeAfterNetworkFailure: () => void,
+      ): Promise<void> => {
+        resumeAfterNetworkFailure();
+        await jest.advanceTimersByTimeAsync(0);
+      },
+    },
+    {
+      name: 'retries when the first backoff delay elapses without a signal',
+      resume: async (): Promise<void> => {
+        await jest.advanceTimersByTimeAsync(DETAIL_NETWORK_RETRY_BASE_MS);
+      },
+    },
+  ])('$name', async ({ resume }) => {
+    const { client, bodyAttempts } = createClient(
+      new ConsoleNetworkError('offline'),
+      1,
+    );
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore().store,
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+    });
+
+    await prefetcher.enqueue([target]);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(bodyAttempts()).toBe(1);
+
+    await resume(prefetcher.resumeAfterNetworkFailure);
+
+    expect(bodyAttempts()).toBe(2);
+  });
+});

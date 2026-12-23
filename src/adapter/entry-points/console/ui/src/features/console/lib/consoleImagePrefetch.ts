@@ -1232,7 +1232,13 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
 });
 
 if (typeof window !== 'undefined') {
-  const retry = (): void => sharedConsoleImagePrefetcher.retryFailed();
+  // Defer past the current task so a request that is already rejecting is
+  // recorded as failed before the retry looks for failed items.
+  const retry = (): void => {
+    void Promise.resolve().then(() => {
+      sharedConsoleImagePrefetcher.retryFailed();
+    });
+  };
   window.addEventListener('online', retry);
   window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, retry);
 }
