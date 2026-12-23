@@ -1,3 +1,9 @@
+## [2.273.19](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.18...v2.273.19) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound:** isolate and retry Gmail label failures per message ([#4247](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4247)) ([840b7bc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/840b7bc215acf43165a03282f6e2f8bc6b95693d))
+
 ## [2.273.18](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.17...v2.273.18) (2026-12-23)
 
 ### Bug Fixes
