@@ -3,6 +3,7 @@ import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   type ConsoleApiClient,
   ConsoleNetworkError,
+  ConsoleServerError,
   ConsoleUpstreamUnavailableError,
   createConsoleApiClient,
   hasLocalItemDetailCopy,
@@ -16,6 +17,10 @@ import {
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 import { yieldToMainThread } from './yieldToMainThread';
+import {
+  isServerErrorStatus,
+  serverErrorRetryDelayMs,
+} from './consoleServerErrorRetry';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
@@ -274,6 +279,7 @@ export const createItemDetailPrefetcher = (options: {
     ItemDetailPrefetchTarget
   >();
   const failedAttempts = new Map<string, number>();
+  const serverErrorFailures = new Map<string, number>();
   const headRequeues = new Set<string>();
   const active = new Map<
     string,
@@ -339,12 +345,14 @@ export const createItemDetailPrefetcher = (options: {
     pump();
   };
 
-  const scheduleNetworkRetry = (): void => {
+  const scheduleNetworkRetry = (retryDelayMs?: number): void => {
     if (networkRetryTimer !== undefined) return;
-    const delay = Math.min(
-      DETAIL_NETWORK_RETRY_MAX_MS,
-      DETAIL_NETWORK_RETRY_BASE_MS * 2 ** networkRetryFailures,
-    );
+    const delay =
+      retryDelayMs ??
+      Math.min(
+        DETAIL_NETWORK_RETRY_MAX_MS,
+        DETAIL_NETWORK_RETRY_BASE_MS * 2 ** networkRetryFailures,
+      );
     networkRetryFailures += 1;
     networkRetryTimer = setTimeout(() => {
       networkRetryTimer = undefined;
@@ -391,6 +399,7 @@ export const createItemDetailPrefetcher = (options: {
     cause: unknown,
   ): void => {
     failedAttempts.delete(target.url);
+    serverErrorFailures.delete(target.url);
     queuedUrls.delete(target.url);
     relatedPullRequestFollowUps.delete(target.url);
     processedSignatures.delete(target.url);
@@ -419,7 +428,7 @@ export const createItemDetailPrefetcher = (options: {
         completedSinceSave += 1;
         if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
-        await yieldToMainThread();
+        if (!serverErrorFailures.has(target.url)) await yieldToMainThread();
         return;
       }
       await fetchItemRemainder(client, target, onMarkdownFetched, signal);
@@ -429,6 +438,7 @@ export const createItemDetailPrefetcher = (options: {
       deferredNetworkTargets.delete(target.url);
       signatures[target.url] = target.signature;
       failedAttempts.delete(target.url);
+      serverErrorFailures.delete(target.url);
       completedSinceSave += 1;
       if (completedSinceSave >= 25) saveSignatures();
       const followUp = relatedPullRequestFollowUps.get(target.url);
@@ -440,6 +450,21 @@ export const createItemDetailPrefetcher = (options: {
       queuedUrls.delete(target.url);
     } catch (cause: unknown) {
       if (isUnreachable(cause)) {
+        if (
+          cause instanceof ConsoleUpstreamUnavailableError &&
+          isServerErrorStatus(cause.status)
+        ) {
+          const serverFailures = (serverErrorFailures.get(target.url) ?? 0) + 1;
+          serverErrorFailures.set(target.url, serverFailures);
+          queues[stage].push(target);
+          networkPaused = true;
+          if (!paused) {
+            paused = true;
+            onNetworkFailure();
+          }
+          scheduleNetworkRetry(serverErrorRetryDelayMs(serverFailures));
+          return;
+        }
         const failures = (networkFailureCounts.get(target.url) ?? 0) + 1;
         networkFailureCounts.set(target.url, failures);
         if (failures >= DETAIL_NETWORK_FAILURE_LIMIT) {
@@ -467,6 +492,23 @@ export const createItemDetailPrefetcher = (options: {
         cause instanceof Error &&
         cause.name === 'AbortError'
       ) {
+        return;
+      }
+      if (
+        (cause instanceof ConsoleServerError ||
+          cause instanceof ConsoleUpstreamUnavailableError) &&
+        isServerErrorStatus(cause.status)
+      ) {
+        const failures = (serverErrorFailures.get(target.url) ?? 0) + 1;
+        serverErrorFailures.set(target.url, failures);
+        setTimeout(() => {
+          if (stage === 'essentials') {
+            enqueueEssentials(target);
+          } else {
+            queues[stage].push(target);
+          }
+          pump();
+        }, serverErrorRetryDelayMs(failures));
         return;
       }
       const attempts = (failedAttempts.get(target.url) ?? 0) + 1;

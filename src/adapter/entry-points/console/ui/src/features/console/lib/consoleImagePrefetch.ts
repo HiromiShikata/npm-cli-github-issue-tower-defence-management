@@ -10,6 +10,10 @@ import {
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
+import {
+  isServerErrorStatus,
+  serverErrorRetryDelayMs,
+} from './consoleServerErrorRetry';
 
 const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
@@ -24,6 +28,16 @@ const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
 const IMAGE_NETWORK_RETRY_MAX_MS = 8000;
 const IMAGE_NETWORK_FAILURE_LIMIT = 10;
 const RECONNECT_RETRY_LIMIT = 3;
+
+export class ConsoleImageServerError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ConsoleImageServerError';
+    this.status = status;
+  }
+}
 
 class ConsoleImageNetworkError extends Error {
   constructor(cause: unknown) {
@@ -678,6 +692,7 @@ export const createImagePrefetcher = (options: {
     itemUrls: Set<string>;
     attempts: number;
     networkFailures: number;
+    serverErrorFailures: number;
   }> = [];
   const seen = new Set<string>();
   const storedCopyKeys = new Set<string>();
@@ -853,6 +868,15 @@ export const createImagePrefetcher = (options: {
                 networkFailedRetryPending = true;
               }
             }
+          } else if (error instanceof ConsoleImageServerError) {
+            item.serverErrorFailures += 1;
+            queuedBySrc.set(key, item);
+            setTimeout(() => {
+              if (!queuedBySrc.has(key)) return;
+              queuedBySrc.delete(key);
+              queue.push(item);
+              pump();
+            }, serverErrorRetryDelayMs(item.serverErrorFailures));
           } else {
             seen.delete(key);
             failed.set(key, item);
@@ -1118,6 +1142,7 @@ export const createImagePrefetcher = (options: {
             itemUrls: new Set([itemUrl]),
             attempts: 0,
             networkFailures: 0,
+            serverErrorFailures: 0,
           };
           queue.push(item);
           queuedBySrc.set(key, item);
@@ -1289,8 +1314,15 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
     } catch (cause: unknown) {
       throw new ConsoleImageNetworkError(cause);
     }
-    if (!response.ok)
+    if (!response.ok) {
+      if (isServerErrorStatus(response.status)) {
+        throw new ConsoleImageServerError(
+          `image prefetch responded ${response.status}`,
+          response.status,
+        );
+      }
       throw new Error(`image prefetch responded ${response.status}`);
+    }
     await response.blob();
   },
 });
