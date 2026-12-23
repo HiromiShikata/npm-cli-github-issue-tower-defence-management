@@ -1726,6 +1726,10 @@ export const startConsoleE2eHarness = async (options?: {
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
   relatedPullRequestBodyImage?: boolean;
+  imageResponseOverrides?: {
+    url: string;
+    statuses: number[];
+  };
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -1869,7 +1873,8 @@ export const startConsoleE2eHarness = async (options?: {
 
   const serveImages =
     openedItemPriorityLoad !== undefined ||
-    options?.relatedPullRequestBodyImage === true;
+    options?.relatedPullRequestBodyImage === true ||
+    options?.imageResponseOverrides !== undefined;
   const uiDistDir = path.resolve(__dirname, '..', '..', 'ui-dist');
 
   const project = buildE2eProject();
@@ -1989,9 +1994,19 @@ export const startConsoleE2eHarness = async (options?: {
       uploadAttachment,
     },
     imageFetcher: serveImages
-      ? async (_url: string, _headers: Record<string, string>) => {
+      ? async (url: string, _headers: Record<string, string>) => {
           const endImageFetch = load.beginImageFetch();
           try {
+            const override = options?.imageResponseOverrides;
+            const status =
+              override?.url === url ? (override.statuses.shift() ?? 200) : 200;
+            if (status !== 200) {
+              return {
+                status,
+                contentType: 'text/plain',
+                body: Buffer.from(`fixture image response ${status}`),
+              };
+            }
             await new Promise<void>((resolve) =>
               setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
             );
