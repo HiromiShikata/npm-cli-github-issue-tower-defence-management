@@ -633,7 +633,7 @@ describe('console attachment outbox', () => {
     try {
       const outbox = new ConsoleAttachmentOutbox({
         directory,
-        inlineUploadWaitMs: 0,
+        inlineUploadWaitMs: 5000,
       });
       const upload = jest.fn().mockResolvedValue([
         {
@@ -651,7 +651,17 @@ describe('console attachment outbox', () => {
           files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
         },
       );
-      expect(response.body).toMatchObject({ ok: false });
+      expect(response.body).toEqual({
+        ok: true,
+        results: [
+          {
+            fileName: 'a.txt',
+            status: 'failed',
+            error: 'invalid',
+            permanent: true,
+          },
+        ],
+      });
       await outbox.processDue({
         uploadAttachment: upload,
         executeWrite: executeWrite(),
