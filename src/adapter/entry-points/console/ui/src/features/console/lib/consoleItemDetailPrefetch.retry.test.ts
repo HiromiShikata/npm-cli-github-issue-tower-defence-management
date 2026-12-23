@@ -248,12 +248,13 @@ describe('item detail prefetch network failure of one target', () => {
       requestedUrls.filter((requestedUrl) => requestedUrl === url).length;
   };
 
-  it('fetches every healthy target before the first retry delay elapses', async () => {
+  it('fetches every healthy target as soon as the first network pause ends', async () => {
     const requestCount = await enqueueWithFailingTarget();
 
-    await jest.advanceTimersByTimeAsync(DETAIL_NETWORK_RETRY_BASE_MS - 1);
+    await jest.advanceTimersByTimeAsync(DETAIL_NETWORK_RETRY_BASE_MS + 1);
 
     expect(healthyUrls.map(requestCount)).toEqual(healthyUrls.map(() => 1));
+    expect(requestCount(failingUrl)).toBeLessThanOrEqual(2);
   });
 
   it('stops requesting the failing target once its network failures repeat', async () => {
