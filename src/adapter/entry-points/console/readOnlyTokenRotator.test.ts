@@ -3132,3 +3132,528 @@ describe('buildReadIssueRepositoryResolver', () => {
     });
   });
 });
+
+describe('read token order by remaining quota', () => {
+  type RemainingQuota = { core: number; graphql: number } | null;
+
+  const issueUrl = 'https://github.com/owner/repository/issues/1';
+
+  const buildResolverFixture = async (
+    tokens: string[],
+    remainingQuotaByToken: Map<string, RemainingQuota>,
+  ) => {
+    const repositoriesByToken = new Map<string, MockProxy<IssueRepository>>();
+    const repositoryForToken = (token: string): MockProxy<IssueRepository> => {
+      const existingRepository = repositoriesByToken.get(token);
+      if (existingRepository !== undefined) {
+        return existingRepository;
+      }
+      const repository = mock<IssueRepository>();
+      repositoriesByToken.set(token, repository);
+      return repository;
+    };
+    const buildIssueRepositoryForToken = jest.fn(
+      (token: string): IssueRepository => repositoryForToken(token),
+    );
+    const mintTokens = jest.fn().mockResolvedValue(tokens);
+    const readRemainingQuotaForToken = jest.fn(
+      async (token: string): Promise<RemainingQuota> =>
+        remainingQuotaByToken.get(token) ?? null,
+    );
+    const resolver = await buildReadIssueRepositoryResolver(
+      { project: ['/project.pem'] },
+      mintTokens,
+      buildIssueRepositoryForToken,
+      jest.fn().mockReturnValue('owner-token'),
+      jest.fn().mockReturnValue('project'),
+      () => 0,
+      undefined,
+      undefined,
+      readRemainingQuotaForToken,
+    );
+    return {
+      resolver,
+      repositoryForToken,
+      readRemainingQuotaForToken,
+    };
+  };
+
+  it('tries the token with the largest remaining REST core quota first', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-in-configured-order', 'token-with-most-core-quota'],
+      new Map([
+        ['token-in-configured-order', { core: 10, graphql: 90 }],
+        ['token-with-most-core-quota', { core: 100, graphql: 1 }],
+      ]),
+    );
+    fixture
+      .repositoryForToken('token-in-configured-order')
+      .getIssueBodyByUrl.mockResolvedValue('body from first token');
+    fixture
+      .repositoryForToken('token-with-most-core-quota')
+      .getIssueBodyByUrl.mockResolvedValue('body from second token');
+
+    const body = await fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl);
+
+    expect(body).toBe('body from second token');
+    expect(
+      fixture.repositoryForToken('token-with-most-core-quota').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+    expect(
+      fixture.repositoryForToken('token-in-configured-order').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: 'getProjectItemById',
+      call: (repository: IssueRepository) =>
+        repository.getProjectItemById('project-item-id'),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getProjectItemById.mockResolvedValue({
+          itemId: 'item-id',
+          projectId: 'project-id',
+          url: issueUrl,
+          isPr: false,
+        });
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getProjectItemById.mock.calls,
+    },
+    {
+      name: 'getIssueByUrl',
+      call: (repository: IssueRepository) => repository.getIssueByUrl(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueByUrl.mockResolvedValue(mock<Issue>());
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueByUrl.mock.calls,
+    },
+    {
+      name: 'findRelatedOpenPrUrls',
+      call: (repository: IssueRepository) =>
+        repository.findRelatedOpenPrUrls([issueUrl]),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.findRelatedOpenPrUrls.mockResolvedValue(new Map());
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.findRelatedOpenPrUrls.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestCrossReferences',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestCrossReferences(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestCrossReferences.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestCrossReferences.mock.calls,
+    },
+    {
+      name: 'getIssueBodyEditHistory',
+      call: (repository: IssueRepository) =>
+        repository.getIssueBodyEditHistory(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueBodyEditHistory.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueBodyEditHistory.mock.calls,
+    },
+    {
+      name: 'getOpenPullRequest',
+      call: (repository: IssueRepository) =>
+        repository.getOpenPullRequest(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getOpenPullRequest.mockResolvedValue(
+          mock<RelatedPullRequest>(),
+        );
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getOpenPullRequest.mock.calls,
+    },
+    {
+      name: 'getOpenPullRequests',
+      call: (repository: IssueRepository) =>
+        repository.getOpenPullRequests([issueUrl]),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getOpenPullRequests.mockResolvedValue(new Map());
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getOpenPullRequests.mock.calls,
+    },
+    {
+      name: 'findRelatedOpenPRs',
+      call: (repository: IssueRepository) =>
+        repository.findRelatedOpenPRs(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.findRelatedOpenPRs.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.findRelatedOpenPRs.mock.calls,
+    },
+  ])('uses the GraphQL quota for $name', async ({ call, arrange, calls }) => {
+    const fixture = await buildResolverFixture(
+      ['token-a', 'token-b'],
+      new Map([
+        ['token-a', { core: 5000, graphql: 10 }],
+        ['token-b', { core: 10, graphql: 5000 }],
+      ]),
+    );
+    arrange(fixture.repositoryForToken('token-a'));
+    arrange(fixture.repositoryForToken('token-b'));
+
+    await call(fixture.resolver(issueUrl));
+
+    expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(1);
+    expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      name: 'getIssueBodyByUrl',
+      call: (repository: IssueRepository) =>
+        repository.getIssueBodyByUrl(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueBodyByUrl.mockResolvedValue('body');
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueBodyByUrl.mock.calls,
+    },
+    {
+      name: 'listIssuesCreatedSince',
+      call: (repository: IssueRepository) =>
+        repository.listIssuesCreatedSince({
+          owner: 'owner',
+          repositoryName: 'repository',
+          creator: 'creator',
+          title: 'title',
+          actionId: 'action-id',
+          createdNotBeforeMs: 0,
+        }),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.listIssuesCreatedSince.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.listIssuesCreatedSince.mock.calls,
+    },
+    {
+      name: 'isRepositoryArchived',
+      call: (repository: IssueRepository) =>
+        repository.isRepositoryArchived('owner', 'repository'),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.isRepositoryArchived.mockResolvedValue(false);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.isRepositoryArchived.mock.calls,
+    },
+    {
+      name: 'getOpenPullRequestCiStatus',
+      call: (repository: IssueRepository) =>
+        repository.getOpenPullRequestCiStatus(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getOpenPullRequestCiStatus.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getOpenPullRequestCiStatus.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestComments',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestComments(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestComments.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestComments.mock.calls,
+    },
+    {
+      name: 'getPullRequestDetail',
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestDetail(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestDetail.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestDetail.mock.calls,
+    },
+    {
+      name: 'getPullRequestCommits',
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestCommits(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestCommits.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestCommits.mock.calls,
+    },
+    {
+      name: 'getPullRequestChangedFilePaths',
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestChangedFilePaths(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestChangedFilePaths.mockResolvedValue([]);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestChangedFilePaths.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestBody',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestBody(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestBody.mockResolvedValue('body');
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestBody.mock.calls,
+    },
+    {
+      name: 'getIssueOrPullRequestState',
+      call: (repository: IssueRepository) =>
+        repository.getIssueOrPullRequestState(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getIssueOrPullRequestState.mockResolvedValue({
+          state: 'OPEN',
+          merged: false,
+          isPullRequest: false,
+          title: 'title',
+          stateReason: '',
+        });
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getIssueOrPullRequestState.mock.calls,
+    },
+    {
+      name: 'getPullRequestSummary',
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestSummary(issueUrl),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getPullRequestSummary.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getPullRequestSummary.mock.calls,
+    },
+    {
+      name: 'getLatestReopenedEventAt',
+      call: (repository: IssueRepository) =>
+        repository.getLatestReopenedEventAt(mock<Issue>()),
+      arrange: (repository: MockProxy<IssueRepository>) => {
+        repository.getLatestReopenedEventAt.mockResolvedValue(null);
+      },
+      calls: (repository: MockProxy<IssueRepository>) =>
+        repository.getLatestReopenedEventAt.mock.calls,
+    },
+  ])('uses the REST core quota for $name', async ({ call, arrange, calls }) => {
+    const fixture = await buildResolverFixture(
+      ['token-a', 'token-b'],
+      new Map([
+        ['token-a', { core: 5000, graphql: 10 }],
+        ['token-b', { core: 10, graphql: 5000 }],
+      ]),
+    );
+    arrange(fixture.repositoryForToken('token-a'));
+    arrange(fixture.repositoryForToken('token-b'));
+
+    await call(fixture.resolver(issueUrl));
+
+    expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(1);
+    expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(0);
+  });
+
+  it('ranks GraphQL and REST reads by their respective quota buckets', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-with-most-core-quota', 'token-with-most-graphql-quota'],
+      new Map([
+        ['token-with-most-core-quota', { core: 100, graphql: 10 }],
+        ['token-with-most-graphql-quota', { core: 10, graphql: 100 }],
+      ]),
+    );
+    const coreRepository = fixture.repositoryForToken(
+      'token-with-most-core-quota',
+    );
+    const graphqlRepository = fixture.repositoryForToken(
+      'token-with-most-graphql-quota',
+    );
+    coreRepository.getIssueBodyByUrl.mockResolvedValue('REST body');
+    graphqlRepository.getProjectItemById.mockResolvedValue({
+      itemId: 'graphql-item',
+      projectId: 'project-id',
+      url: issueUrl,
+      isPr: false,
+    });
+
+    const repository = fixture.resolver(issueUrl);
+    const restBody = await repository.getIssueBodyByUrl(issueUrl);
+    const projectItem = await repository.getProjectItemById('project-item-id');
+
+    expect(restBody).toBe('REST body');
+    expect(projectItem?.itemId).toBe('graphql-item');
+    expect(coreRepository.getIssueBodyByUrl.mock.calls).toEqual([[issueUrl]]);
+    expect(graphqlRepository.getProjectItemById.mock.calls).toEqual([
+      ['project-item-id'],
+    ]);
+    expect(
+      fixture.repositoryForToken('token-with-most-graphql-quota')
+        .getIssueBodyByUrl.mock.calls,
+    ).toEqual([]);
+    expect(
+      fixture.repositoryForToken('token-with-most-core-quota')
+        .getProjectItemById.mock.calls,
+    ).toEqual([]);
+  });
+
+  it('tries the next token in quota order after a rate-limit error', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-with-most-quota', 'token-with-next-most-quota'],
+      new Map([
+        ['token-with-most-quota', { core: 100, graphql: 100 }],
+        ['token-with-next-most-quota', { core: 50, graphql: 50 }],
+      ]),
+    );
+    fixture
+      .repositoryForToken('token-with-most-quota')
+      .getIssueBodyByUrl.mockRejectedValue(
+        new GitHubRateLimitError('quota exhausted'),
+      );
+    fixture
+      .repositoryForToken('token-with-next-most-quota')
+      .getIssueBodyByUrl.mockResolvedValue('body from next token');
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+    ).resolves.toBe('body from next token');
+    expect(
+      fixture.repositoryForToken('token-with-most-quota').getIssueBodyByUrl.mock
+        .calls,
+    ).toEqual([[issueUrl]]);
+    expect(
+      fixture.repositoryForToken('token-with-next-most-quota').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+  });
+
+  it.each([
+    {
+      name: 'every read token is rate limited',
+      tokens: ['token-1', 'token-2'],
+      quotas: new Map<string, RemainingQuota>([
+        ['token-1', { core: 100, graphql: 100 }],
+        ['token-2', { core: 50, graphql: 50 }],
+      ]),
+      configure: (
+        repositoryForToken: (token: string) => MockProxy<IssueRepository>,
+      ) => {
+        repositoryForToken('token-1').getIssueBodyByUrl.mockRejectedValue(
+          new GitHubRateLimitError('token-1 is rate limited'),
+        );
+        repositoryForToken('token-2').getIssueBodyByUrl.mockRejectedValue(
+          new GitHubRateLimitError('token-2 is rate limited'),
+        );
+      },
+    },
+    {
+      name: 'no read token is available',
+      tokens: [],
+      quotas: new Map<string, RemainingQuota>(),
+      configure: () => undefined,
+    },
+  ])(
+    'uses the owner repository only after $name',
+    async ({ tokens, quotas, configure }) => {
+      const fixture = await buildResolverFixture(tokens, quotas);
+      const ownerRepository = fixture.repositoryForToken('owner-token');
+      ownerRepository.getIssueBodyByUrl.mockResolvedValue('body from owner');
+      configure(fixture.repositoryForToken);
+
+      await expect(
+        fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+      ).resolves.toBe('body from owner');
+      expect(ownerRepository.getIssueBodyByUrl.mock.calls).toEqual([
+        [issueUrl],
+      ]);
+    },
+  );
+
+  it('keeps configured order when remaining quotas tie', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-configured-first', 'token-configured-second'],
+      new Map([
+        ['token-configured-first', { core: 75, graphql: 75 }],
+        ['token-configured-second', { core: 75, graphql: 75 }],
+      ]),
+    );
+    fixture
+      .repositoryForToken('token-configured-first')
+      .getIssueBodyByUrl.mockResolvedValue('first configured token');
+    fixture
+      .repositoryForToken('token-configured-second')
+      .getIssueBodyByUrl.mockResolvedValue('second configured token');
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+    ).resolves.toBe('first configured token');
+    expect(
+      fixture.repositoryForToken('token-configured-first').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+    expect(
+      fixture.repositoryForToken('token-configured-second').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([]);
+  });
+
+  it('orders unknown quota after known quota and still serves the read', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-with-unknown-quota', 'token-with-known-quota'],
+      new Map([
+        ['token-with-unknown-quota', null],
+        ['token-with-known-quota', { core: 1, graphql: 1 }],
+      ]),
+    );
+    fixture
+      .repositoryForToken('token-with-known-quota')
+      .getIssueBodyByUrl.mockResolvedValue('body from known-quota token');
+    fixture
+      .repositoryForToken('token-with-unknown-quota')
+      .getIssueBodyByUrl.mockResolvedValue('body from unknown-quota token');
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+    ).resolves.toBe('body from known-quota token');
+    expect(
+      fixture.repositoryForToken('token-with-known-quota').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+  });
+
+  it.each([
+    { name: 'one token', tokens: ['token-1'] },
+    { name: 'two tokens', tokens: ['token-1', 'token-2'] },
+    {
+      name: 'four tokens',
+      tokens: ['token-1', 'token-2', 'token-3', 'token-4'],
+    },
+  ])('handles $name without a hardcoded token count', async ({ tokens }) => {
+    const fixture = await buildResolverFixture(
+      tokens,
+      new Map(
+        tokens.map((token, index) => [
+          token,
+          { core: index + 1, graphql: index + 1 },
+        ]),
+      ),
+    );
+    const lastToken = tokens[tokens.length - 1];
+    fixture
+      .repositoryForToken(lastToken)
+      .getIssueBodyByUrl.mockResolvedValue(`body from ${lastToken}`);
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+    ).resolves.toBe(`body from ${lastToken}`);
+    expect(
+      fixture.repositoryForToken(lastToken).getIssueBodyByUrl.mock.calls,
+    ).toEqual([[issueUrl]]);
+  });
+});

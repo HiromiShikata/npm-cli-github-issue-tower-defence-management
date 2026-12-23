@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
+import ky from 'ky';
 import fs from 'fs';
 import os from 'os';
 import {
@@ -123,6 +124,7 @@ import {
 import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
+import { readGithubRateLimitQuota } from '../console/githubRateLimitQuota';
 import { buildProjectItemRepositoryFromGraphqlProjectItemRepository } from './buildProjectItemRepositoryFromGraphqlProjectItemRepository';
 import { mintReadOnlyTokensFromKeyPaths } from './githubAppTokenMinter';
 import { unresumableSessionArchive } from './unresumableSessionArchive';
@@ -190,6 +192,17 @@ import {
 import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
 import { redactSecrets } from '../../../domain/services/secretRedaction';
 import { installConsoleLogSanitizer } from '../console/consoleLogSanitizer';
+
+const fetchGithubRateLimitJson = async (token: string): Promise<unknown> =>
+  ky
+    .get('https://api.github.com/rate_limit', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    })
+    .json<unknown>();
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -1624,6 +1637,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     Date.now,
     resolveProjectName,
     resolveGithubTokenByRepository,
+    (repositoryToken) =>
+      readGithubRateLimitQuota(repositoryToken, fetchGithubRateLimitJson),
   );
   const resolveIssueRepository = (
     issueOrPullRequestUrl: string,

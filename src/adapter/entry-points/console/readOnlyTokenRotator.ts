@@ -17,6 +17,69 @@ import {
 } from './consoleGithubTokenResolver';
 import type { ConsoleGithubTokenByRepositoryResolver } from './consoleGithubTokenResolver';
 
+type ReadRemainingQuota = { core: number; graphql: number } | null;
+type ReadQuotaBucket = keyof Omit<NonNullable<ReadRemainingQuota>, never>;
+
+type RotatedReadMethodName =
+  | 'getProjectItemById'
+  | 'getIssueByUrl'
+  | 'getIssueBodyByUrl'
+  | 'searchIssue'
+  | 'listIssuesCreatedSince'
+  | 'searchIssues'
+  | 'isRepositoryArchived'
+  | 'getIssueSummariesByLabelAndState'
+  | 'findRelatedOpenPRs'
+  | 'findRelatedOpenPrUrls'
+  | 'getOpenPullRequest'
+  | 'getOpenPullRequestCiStatus'
+  | 'getOpenPullRequests'
+  | 'getPullRequestChangedFilePaths'
+  | 'getIssueOrPullRequestBody'
+  | 'getIssueOrPullRequestComments'
+  | 'listPullRequestReviewComments'
+  | 'getIssueOrPullRequestCrossReferences'
+  | 'getPullRequestDetail'
+  | 'getPullRequestCommits'
+  | 'getIssueOrPullRequestState'
+  | 'getPullRequestSummary'
+  | 'getLatestReopenedEventAt'
+  | 'getIssueBodyEditHistory';
+
+const READ_QUOTA_BUCKET_BY_METHOD: Record<
+  RotatedReadMethodName,
+  ReadQuotaBucket
+> = {
+  getProjectItemById: 'graphql',
+  getIssueByUrl: 'graphql',
+  getIssueBodyByUrl: 'core',
+  searchIssue: 'core',
+  listIssuesCreatedSince: 'core',
+  searchIssues: 'core',
+  isRepositoryArchived: 'core',
+  getIssueSummariesByLabelAndState: 'core',
+  findRelatedOpenPRs: 'graphql',
+  findRelatedOpenPrUrls: 'graphql',
+  getOpenPullRequest: 'graphql',
+  getOpenPullRequestCiStatus: 'core',
+  getOpenPullRequests: 'graphql',
+  getPullRequestChangedFilePaths: 'core',
+  getIssueOrPullRequestBody: 'core',
+  getIssueOrPullRequestComments: 'core',
+  listPullRequestReviewComments: 'core',
+  getIssueOrPullRequestCrossReferences: 'graphql',
+  getPullRequestDetail: 'core',
+  getPullRequestCommits: 'core',
+  getIssueOrPullRequestState: 'core',
+  getPullRequestSummary: 'core',
+  getLatestReopenedEventAt: 'core',
+  getIssueBodyEditHistory: 'graphql',
+};
+
+const readQuotaBucketOf = (
+  methodName: RotatedReadMethodName,
+): ReadQuotaBucket => READ_QUOTA_BUCKET_BY_METHOD[methodName];
+
 const forbiddenOrNotFoundErrorMessagePattern =
   /\bHTTP 40[34]\b|Resource not accessible by integration|"type":"(?:FORBIDDEN|NOT_FOUND)"/;
 
@@ -36,6 +99,7 @@ const isUnauthorizedError = (error: unknown): boolean =>
 
 export type ReadRepositoriesSnapshot = {
   readRepositories: IssueRepository[];
+  readTokens?: string[];
   mintedAtEpochMilliseconds: number;
 };
 
@@ -57,11 +121,21 @@ type RotatedReadAttempt<T> =
 const attemptReadAcrossReadRepositories = async <T>(
   target: string,
   readRepositories: IssueRepository[],
+  readTokens: string[] | undefined,
+  readRemainingQuotaForToken:
+    ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+  methodName: RotatedReadMethodName,
   fn: (repo: IssueRepository) => Promise<T>,
   unauthorizedHandling: UnauthorizedHandling,
 ): Promise<RotatedReadAttempt<T>> => {
   let lastRateLimitError: GitHubRateLimitError | undefined;
-  for (const readRepository of readRepositories) {
+  const orderedReadRepositories = await orderReadRepositories(
+    readRepositories,
+    readTokens,
+    readRemainingQuotaForToken,
+    readQuotaBucketOf(methodName),
+  );
+  for (const readRepository of orderedReadRepositories) {
     let result: T;
     try {
       result = await fn(readRepository);
@@ -94,15 +168,62 @@ const attemptReadAcrossReadRepositories = async <T>(
   return { kind: 'fallBackToWriteRepository' };
 };
 
+const orderReadRepositories = async (
+  readRepositories: IssueRepository[],
+  readTokens: string[] | undefined,
+  readRemainingQuotaForToken:
+    ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+  quotaBucket: ReadQuotaBucket,
+): Promise<IssueRepository[]> => {
+  if (
+    readRemainingQuotaForToken === undefined ||
+    readTokens === undefined ||
+    readTokens.length !== readRepositories.length
+  ) {
+    return readRepositories;
+  }
+  const quotas = await Promise.all(
+    readTokens.map(async (token) => {
+      try {
+        return await readRemainingQuotaForToken(token);
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return readRepositories
+    .map((repository, index) => ({
+      repository,
+      index,
+      remaining: quotas[index]?.[quotaBucket] ?? null,
+    }))
+    .sort((left, right) => {
+      if (left.remaining === null && right.remaining === null) {
+        return left.index - right.index;
+      }
+      if (left.remaining === null) return 1;
+      if (right.remaining === null) return -1;
+      return right.remaining - left.remaining || left.index - right.index;
+    })
+    .map(({ repository }) => repository);
+};
+
 const withReadOnlyTokenRotationFallingBackToWriteRepository = async <T>(
   target: string,
   readRepositories: IssueRepository[],
+  readTokens: string[] | undefined,
+  readRemainingQuotaForToken:
+    ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+  methodName: RotatedReadMethodName,
   writeRepository: IssueRepository,
   fn: (repo: IssueRepository) => Promise<T>,
 ): Promise<T> => {
   const attempt = await attemptReadAcrossReadRepositories(
     target,
     readRepositories,
+    readTokens,
+    readRemainingQuotaForToken,
+    methodName,
     fn,
     'rethrow',
   );
@@ -113,6 +234,9 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
   async <T>(
     target: string,
     reprovisionableReadRepositories: ReprovisionableReadRepositories,
+    readRemainingQuotaForToken:
+      ((token: string) => Promise<ReadRemainingQuota>) | undefined,
+    methodName: RotatedReadMethodName,
     writeRepository: IssueRepository,
     fn: (repo: IssueRepository) => Promise<T>,
   ): Promise<T> => {
@@ -124,6 +248,9 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
     const firstAttempt = await attemptReadAcrossReadRepositories(
       target,
       currentSnapshot.readRepositories,
+      currentSnapshot.readTokens,
+      readRemainingQuotaForToken,
+      methodName,
       fn,
       'reportUnauthorized',
     );
@@ -143,6 +270,9 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
     const retriedAttempt = await attemptReadAcrossReadRepositories(
       target,
       remintedSnapshot.readRepositories,
+      remintedSnapshot.readTokens,
+      readRemainingQuotaForToken,
+      methodName,
       fn,
       'fallBackToWriteRepository',
     );
@@ -151,31 +281,41 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
       : fn(writeRepository);
   };
 
-export const createReadOnlyTokenRotatingIssueRepository = (
+const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
   readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
   writeRepository: IssueRepository,
+  readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
 ): IssueRepository => {
   const rotate = <T>(
     target: string,
+    methodName: RotatedReadMethodName,
     fn: (repo: IssueRepository) => Promise<T>,
-  ): Promise<T> =>
-    Array.isArray(readRepositories)
+  ): Promise<T> => {
+    return Array.isArray(readRepositories)
       ? withReadOnlyTokenRotationFallingBackToWriteRepository(
           target,
           readRepositories,
+          undefined,
+          readRemainingQuotaForToken,
+          methodName,
           writeRepository,
           fn,
         )
       : withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository(
           target,
           readRepositories,
+          readRemainingQuotaForToken,
+          methodName,
           writeRepository,
           fn,
         );
+  };
 
   return {
     getProjectItemById: (projectItemId: string) =>
-      rotate(projectItemId, (r) => r.getProjectItemById(projectItemId)),
+      rotate(projectItemId, 'getProjectItemById', (r) =>
+        r.getProjectItemById(projectItemId),
+      ),
     getAllIssues: (projectId: Project['id'], options?: { refresh: boolean }) =>
       writeRepository.getAllIssues(projectId, options),
     getLastIssuesFetchedAt: (projectId: Project['id']) =>
@@ -187,26 +327,33 @@ export const createReadOnlyTokenRotatingIssueRepository = (
     removeIssueFromProjectCache: (projectId: Project['id'], issue: Issue) =>
       writeRepository.removeIssueFromProjectCache(projectId, issue),
     getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
-      writeRepository.getIssueByUrl(url, options),
+      readRemainingQuotaForToken === undefined
+        ? writeRepository.getIssueByUrl(url, options)
+        : rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url, options)),
     getIssueByUrlForWritePreRead: (url: string) =>
-      rotate(url, (r) => r.getIssueByUrl(url)),
+      rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url)),
     getIssueBodyByUrl: (url: string) =>
-      rotate(url, (r) => r.getIssueBodyByUrl(url)),
+      rotate(url, 'getIssueBodyByUrl', (r) => r.getIssueBodyByUrl(url)),
     searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
-      rotate(JSON.stringify(query), (r) => r.searchIssue(query)),
+      rotate(JSON.stringify(query), 'searchIssue', (r) => r.searchIssue(query)),
     listIssuesCreatedSince: (
       query: Parameters<IssueRepository['listIssuesCreatedSince']>[0],
-    ) => rotate(JSON.stringify(query), (r) => r.listIssuesCreatedSince(query)),
+    ) =>
+      rotate(JSON.stringify(query), 'listIssuesCreatedSince', (r) =>
+        r.listIssuesCreatedSince(query),
+      ),
     searchIssues: (query: string) =>
-      rotate(query, (r) => r.searchIssues(query)),
+      rotate(query, 'searchIssues', (r) => r.searchIssues(query)),
     isRepositoryArchived: (org: string, repo: string) =>
-      rotate(`${org}/${repo}`, (r) => r.isRepositoryArchived(org, repo)),
+      rotate(`${org}/${repo}`, 'isRepositoryArchived', (r) =>
+        r.isRepositoryArchived(org, repo),
+      ),
     getIssueSummariesByLabelAndState: (
       params: Parameters<
         IssueRepository['getIssueSummariesByLabelAndState']
       >[0],
     ) =>
-      rotate(JSON.stringify(params), (r) =>
+      rotate(JSON.stringify(params), 'getIssueSummariesByLabelAndState', (r) =>
         r.getIssueSummariesByLabelAndState(params),
       ),
     get: (issueUrl: string, project: Project) =>
@@ -220,40 +367,63 @@ export const createReadOnlyTokenRotatingIssueRepository = (
       issueUrl: string,
       options?: { bypassCache?: boolean },
     ) =>
-      rotate(issueUrl, (r) =>
+      rotate(issueUrl, 'findRelatedOpenPRs', (r) =>
         options !== undefined
           ? r.findRelatedOpenPRs(issueUrl, options)
           : r.findRelatedOpenPRs(issueUrl),
       ),
     findRelatedOpenPrUrls: (issueUrls: string[]) =>
-      rotate(issueUrls.join(' '), (r) => r.findRelatedOpenPrUrls(issueUrls)),
+      rotate(issueUrls.join(' '), 'findRelatedOpenPrUrls', (r) =>
+        r.findRelatedOpenPrUrls(issueUrls),
+      ),
     getOpenPullRequest: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getOpenPullRequest(prUrl)),
+      rotate(prUrl, 'getOpenPullRequest', (r) => r.getOpenPullRequest(prUrl)),
     getOpenPullRequestCiStatus: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getOpenPullRequestCiStatus(prUrl)),
+      rotate(prUrl, 'getOpenPullRequestCiStatus', (r) =>
+        r.getOpenPullRequestCiStatus(prUrl),
+      ),
     getOpenPullRequests: (prUrls: string[]) =>
-      rotate(prUrls.join(' '), (r) => r.getOpenPullRequests(prUrls)),
+      rotate(prUrls.join(' '), 'getOpenPullRequests', (r) =>
+        r.getOpenPullRequests(prUrls),
+      ),
     getPullRequestChangedFilePaths: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestChangedFilePaths(prUrl)),
+      rotate(prUrl, 'getPullRequestChangedFilePaths', (r) =>
+        r.getPullRequestChangedFilePaths(prUrl),
+      ),
     getIssueOrPullRequestBody: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestBody(url)),
+      rotate(url, 'getIssueOrPullRequestBody', (r) =>
+        r.getIssueOrPullRequestBody(url),
+      ),
     getIssueOrPullRequestComments: (
       ...args: Parameters<IssueRepository['getIssueOrPullRequestComments']>
-    ) => rotate(args[0], (r) => r.getIssueOrPullRequestComments(...args)),
+    ) =>
+      rotate(args[0], 'getIssueOrPullRequestComments', (r) =>
+        r.getIssueOrPullRequestComments(...args),
+      ),
     listPullRequestReviewComments: (pullRequestUrl: string) =>
-      rotate(pullRequestUrl, (r) =>
+      rotate(pullRequestUrl, 'listPullRequestReviewComments', (r) =>
         r.listPullRequestReviewComments(pullRequestUrl),
       ),
     getIssueOrPullRequestCrossReferences: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestCrossReferences(url)),
+      rotate(url, 'getIssueOrPullRequestCrossReferences', (r) =>
+        r.getIssueOrPullRequestCrossReferences(url),
+      ),
     getPullRequestDetail: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestDetail(prUrl)),
+      rotate(prUrl, 'getPullRequestDetail', (r) =>
+        r.getPullRequestDetail(prUrl),
+      ),
     getPullRequestCommits: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestCommits(prUrl)),
+      rotate(prUrl, 'getPullRequestCommits', (r) =>
+        r.getPullRequestCommits(prUrl),
+      ),
     getIssueOrPullRequestState: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestState(url)),
+      rotate(url, 'getIssueOrPullRequestState', (r) =>
+        r.getIssueOrPullRequestState(url),
+      ),
     getPullRequestSummary: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestSummary(prUrl)),
+      rotate(prUrl, 'getPullRequestSummary', (r) =>
+        r.getPullRequestSummary(prUrl),
+      ),
 
     createNewIssue: (
       org: string,
@@ -368,9 +538,13 @@ export const createReadOnlyTokenRotatingIssueRepository = (
     reopenIssueByUrl: (issueUrl: string) =>
       writeRepository.reopenIssueByUrl(issueUrl),
     getLatestReopenedEventAt: (issue: Issue) =>
-      rotate(issue.url, (r) => r.getLatestReopenedEventAt(issue)),
+      rotate(issue.url, 'getLatestReopenedEventAt', (r) =>
+        r.getLatestReopenedEventAt(issue),
+      ),
     getIssueBodyEditHistory: (issueUrl: string) =>
-      rotate(issueUrl, (r) => r.getIssueBodyEditHistory(issueUrl)),
+      rotate(issueUrl, 'getIssueBodyEditHistory', (r) =>
+        r.getIssueBodyEditHistory(issueUrl),
+      ),
     deletePullRequestBranch: (prUrl: string, branchName: string) =>
       writeRepository.deletePullRequestBranch(prUrl, branchName),
     createCommentByUrl: (issueOrPrUrl: string, commentBody: string) =>
@@ -412,6 +586,15 @@ export const createReadOnlyTokenRotatingIssueRepository = (
   };
 };
 
+export const createReadOnlyTokenRotatingIssueRepository = (
+  readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
+  writeRepository: IssueRepository,
+): IssueRepository =>
+  createReadOnlyTokenRotatingIssueRepositoryWithQuota(
+    readRepositories,
+    writeRepository,
+  );
+
 const APP_INSTALLATION_READ_TOKEN_REMINT_AGE_MILLISECONDS = 50 * 60 * 1000;
 
 const createReprovisionableReadRepositories = (
@@ -450,6 +633,7 @@ const createReprovisionableReadRepositories = (
         readRepositories: tokens.map((token) =>
           buildIssueRepositoryForToken(token),
         ),
+        readTokens: tokens,
         mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
       };
       return heldSnapshot;
@@ -491,6 +675,7 @@ export const buildReadIssueRepositoryResolver = async (
     repositoryName: string,
   ) => string | null,
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver,
+  readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
 ): Promise<(url: string) => IssueRepository> => {
   const ownTokenIssueRepositoryResolver =
     createConsoleIssueRepositoryResolver<IssueRepository>(
@@ -520,6 +705,7 @@ export const buildReadIssueRepositoryResolver = async (
             readRepositories: tokens.map((token) =>
               buildIssueRepositoryForToken(token),
             ),
+            readTokens: tokens,
             mintedAtEpochMilliseconds: mintStartedAtEpochMilliseconds,
           },
           mintTokens,
@@ -548,9 +734,10 @@ export const buildReadIssueRepositoryResolver = async (
     if (appTokenReadRepositories === undefined) {
       return ownTokenIssueRepository;
     }
-    return createReadOnlyTokenRotatingIssueRepository(
+    return createReadOnlyTokenRotatingIssueRepositoryWithQuota(
       appTokenReadRepositories,
       ownTokenIssueRepository,
+      readRemainingQuotaForToken,
     );
   };
 };
