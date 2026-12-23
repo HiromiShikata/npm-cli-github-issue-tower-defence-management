@@ -1,3 +1,9 @@
+## [2.275.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.7...v2.275.8) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** find HTML images whose alt text holds code spans ([#4273](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4273)) ([e26894d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e26894de2d06fabac31e3079611cafd87cf977d4))
+
 ## [2.275.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.6...v2.275.7) (2026-12-23)
 
 ### Bug Fixes
