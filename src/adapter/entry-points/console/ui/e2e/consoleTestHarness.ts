@@ -23,6 +23,7 @@ import type {
   RelatedPullRequest,
 } from '../../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { RECENT_COMMENT_BODIES_COUNT } from '../../../../repositories/issue/GraphqlProjectItemRepository';
+import { ConsoleAttachmentOutbox } from '../../consoleAttachmentOutbox';
 import { summarizeLastCommentBodies } from '../../consoleExecutiveSummary';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
@@ -33,7 +34,6 @@ import {
   IssueTitleStateCache,
   PullRequestStatusCache,
 } from '../../consoleReadApi';
-import { ConsoleAttachmentOutbox } from '../../consoleAttachmentOutbox';
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
@@ -1570,7 +1570,8 @@ export type ConsoleE2eHarness = {
   setAgentCalls: ConsoleE2eSetAgentCall[];
   uploadAttachmentCalls: ConsoleE2eUploadAttachmentCall[];
   uploadAttachmentRequestCalls: ConsoleE2eUploadAttachmentRequest[];
-  runAttachmentRetryPass: () => Promise<void>;
+  attachmentRetryWriteBodies: Record<string, unknown>[];
+  runAttachmentRetryPass: (offsetMs?: number) => Promise<void>;
   closeIssueCalls: string[];
   storyColorCalls: ConsoleE2eStoryColorCall[];
   deleteAllCommentsCalls: ConsoleE2eDeleteAllCommentsCall[];
@@ -1799,6 +1800,8 @@ export const startConsoleE2eHarness = async (options?: {
   const setAgentCalls: ConsoleE2eSetAgentCall[] = [];
   const uploadAttachmentCalls: ConsoleE2eUploadAttachmentCall[] = [];
   const uploadAttachmentRequestCalls: ConsoleE2eUploadAttachmentRequest[] = [];
+  const attachmentRetryWriteBodies: Record<string, unknown>[] = [];
+  const uploadAttachmentFailureAttempts = new Map<string, number>();
   let releaseUploadAttachment: () => void = () => undefined;
   const uploadAttachmentRelease = options?.holdUploadAttachment
     ? new Promise<void>((resolve) => {
@@ -1830,9 +1833,17 @@ export const startConsoleE2eHarness = async (options?: {
         ...(options?.uploadAttachmentFailures ?? []),
       ];
       const uploaded = files.map((file) => {
-        const failure = configuredFailures.find(
+        const configuredFailure = configuredFailures.find(
           (configured) => configured.fileName === file.fileName,
         );
+        const failureAttempt =
+          uploadAttachmentFailureAttempts.get(file.fileName) ?? 0;
+        uploadAttachmentFailureAttempts.set(file.fileName, failureAttempt + 1);
+        const failure =
+          configuredFailure !== undefined &&
+          (configuredFailure.permanent === true || failureAttempt === 0)
+            ? configuredFailure
+            : undefined;
         return failure === undefined
           ? {
               fileName: file.fileName,
@@ -2016,11 +2027,13 @@ export const startConsoleE2eHarness = async (options?: {
     setAgentCalls,
     uploadAttachmentCalls,
     uploadAttachmentRequestCalls,
-    runAttachmentRetryPass: async (): Promise<void> => {
-      outboxOffsetMs += 3_600_000;
+    attachmentRetryWriteBodies,
+    runAttachmentRetryPass: async (offsetMs = 3_600_000): Promise<void> => {
+      outboxOffsetMs += offsetMs;
       await attachmentOutbox.processDue({
         uploadAttachment,
-        executeWrite: async () => {
+        executeWrite: async (_path, body) => {
+          attachmentRetryWriteBodies.push(body);
           throw new Error(
             'no deferred write is due while the upload keeps failing',
           );

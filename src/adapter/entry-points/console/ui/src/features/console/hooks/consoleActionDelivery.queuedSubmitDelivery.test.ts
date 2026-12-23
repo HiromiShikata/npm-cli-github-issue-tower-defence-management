@@ -5,9 +5,9 @@ import {
   awaitPersistedConsoleAction,
   flushPersistedConsoleActions,
   hydrateConsoleActionQueue,
+  persistConsoleAction,
   removePersistedConsoleAction,
   savePersistedConsoleActions,
-  persistConsoleAction,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
