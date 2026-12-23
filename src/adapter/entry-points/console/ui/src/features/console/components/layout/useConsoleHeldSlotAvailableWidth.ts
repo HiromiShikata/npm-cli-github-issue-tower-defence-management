@@ -20,7 +20,10 @@ export const measureHeldSlotAvailableWidthPx = (bar: HTMLElement): number => {
   }
   return Math.max(
     0,
-    barBox.right - HELD_SLOT_EDGE_GAP_PX - clickableRight - HELD_SLOT_EDGE_GAP_PX,
+    barBox.right -
+      HELD_SLOT_EDGE_GAP_PX -
+      clickableRight -
+      HELD_SLOT_EDGE_GAP_PX,
   );
 };
 
