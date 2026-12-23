@@ -52,6 +52,37 @@ describe('isAuthFailure', () => {
       expected: false,
     },
     {
+      name: 'quota project message with accessNotConfigured reason and 403 response',
+      error: {
+        message: 'The gmail.googleapis.com API requires a quota project, which is not set by default.',
+        response: {
+          status: 403,
+          data: { error: { errors: [{ reason: 'accessNotConfigured' }] } },
+        },
+      },
+      expected: true,
+    },
+    {
+      name: 'quotaExceeded reason with 403 response',
+      error: {
+        response: {
+          status: 403,
+          data: { error: { errors: [{ reason: 'quotaExceeded' }] } },
+        },
+      },
+      expected: false,
+    },
+    {
+      name: 'dailyLimitExceeded reason with 403 response',
+      error: {
+        response: {
+          status: 403,
+          data: { error: { errors: [{ reason: 'dailyLimitExceeded' }] } },
+        },
+      },
+      expected: false,
+    },
+    {
       name: 'rate limit message with 429 response',
       error: {
         message: 'Too many requests: rate limit exceeded',
