@@ -1,3 +1,9 @@
+# [2.274.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.19...v2.274.0) (2026-12-23)
+
+### Features
+
+* **tdpm:** wake owner-facing issues on an agent comment posted after the owner action ([#4249](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4249)) ([cd5c0e5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/cd5c0e55d6d35cf9436f75c62abd5d70f3882de1))
+
 ## [2.273.19](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.18...v2.273.19) (2026-12-23)
 
 ### Bug Fixes
