@@ -517,14 +517,12 @@ describe('postConsoleOperation', () => {
         JSON.stringify({ ok: false, error: 'upstream rejected' }),
     },
   ])('rejects a 2xx response with $name', async ({ json, text }) => {
-    global.fetch = jest
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        status: 200,
-        json,
-        text,
-      }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json,
+      text,
+    }) as unknown as typeof fetch;
     const assertion = expect(
       postConsoleOperation('/api/triage', { action: 'close' }),
     ).rejects.toThrow();

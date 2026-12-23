@@ -3062,7 +3062,10 @@ export const startWebServer = async (
     void retryContext.attachmentOutbox
       .processDue(attachmentOutboxDependencies)
       .catch((error) =>
-        console.error('[console-attachment-outbox] initial pass failed:', error),
+        console.error(
+          '[console-attachment-outbox] initial pass failed:',
+          error,
+        ),
       );
     startConsoleAttachmentOutboxRetries(
       retryContext.attachmentOutbox,

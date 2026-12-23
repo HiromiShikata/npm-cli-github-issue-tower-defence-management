@@ -830,7 +830,7 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
     );
   }
   const raw = await readOperationRawBody(response);
-    const payload = parseJsonRecord(raw);
+  const payload = parseJsonRecord(raw);
   if (payload === null || payload.ok === false) {
     if (payload === null && raw.length === 0) {
       JSON.parse(raw);

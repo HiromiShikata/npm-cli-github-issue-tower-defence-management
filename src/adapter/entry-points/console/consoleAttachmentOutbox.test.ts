@@ -406,13 +406,15 @@ describe('console attachment outbox', () => {
       expect(
         write.mock.calls.filter(
           ([, body]) =>
-            body.body === 'First [first.txt](https://github.com/user-attachments/first)',
+            body.body ===
+            'First [first.txt](https://github.com/user-attachments/first)',
         ),
       ).toHaveLength(1);
       expect(
         write.mock.calls.filter(
           ([, body]) =>
-            body.body === 'Second [second.txt](https://github.com/user-attachments/second)',
+            body.body ===
+            'Second [second.txt](https://github.com/user-attachments/second)',
         ),
       ).toHaveLength(1);
     } finally {
