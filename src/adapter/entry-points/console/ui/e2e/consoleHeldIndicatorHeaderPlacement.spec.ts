@@ -215,6 +215,7 @@ const runHeaderPlacementScenario = async (
   expect(viewport).not.toBeNull();
   await expect(heldSummary).toHaveText(
     viewport?.width === 411 ? '1 queued ▸' : 'Held · 1 queued ▸',
+    { useInnerText: true },
   );
 
   const indicatorBox = await requireBox(
