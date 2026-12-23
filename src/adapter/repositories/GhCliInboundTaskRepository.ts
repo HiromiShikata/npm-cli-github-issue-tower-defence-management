@@ -297,9 +297,20 @@ const failureMessageOf = (
     : `${action} failed with exit code ${result.exitCode}: ${stderr}`;
 };
 
+const goalSectionOf = (body: string): string | null => {
+  const lines = body.split('\n');
+  const start = lines.findIndex((line) => /^## ゴール[ \t]*\r?$/.test(line));
+  if (start === -1) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^#{1,2}\s/.test(line));
+  return (end === -1 ? rest : rest.slice(0, end)).join('\n');
+};
+
 const summaryOf = (body: string | null): string => {
   if (body === null) return '';
-  return body
+  const goal = goalSectionOf(body);
+  const source = goal !== null && goal.trim() !== '' ? goal : body;
+  return source
     .replace(/^\s*From:[^\r\n]*(?:\r?\n|$)/i, '')
     .trim()
     .replace(/\s+/g, ' ')
