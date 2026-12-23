@@ -149,7 +149,7 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
   });
 
   it('refuses to send a comment while a held image still waits for its retry time, as an offline hold', () => {
-    saveHeldAttachmentRetryTime('h-7', Date.now() + 10 * 60 * 1000);
+    saveHeldAttachmentRetryTime('h-7', Date.now() + 4 * 60 * 1000);
 
     expect(() =>
       assertHeldUploadsDue('![held upload a.png](held-attachment:h-7)'),

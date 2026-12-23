@@ -50,7 +50,7 @@ describe('held attachment retry time storage', () => {
   });
 });
 
-describe('held attachment retry time storage cap on read', () => {
+describe('held attachment retry time storage for holds beyond the cap', () => {
   const NOW_EPOCH_MS = 1_798_000_000_000;
 
   beforeEach(() => {
@@ -62,9 +62,9 @@ describe('held attachment retry time storage cap on read', () => {
     jest.restoreAllMocks();
   });
 
-  it('releases a stored hour-long hold to the automatic retry maximum from now', () => {
+  it('treats a stored hold beyond the automatic retry maximum as due now', () => {
     saveHeldAttachmentRetryTime('held-a', NOW_EPOCH_MS + 3_600_000);
 
-    expect(loadHeldAttachmentRetryTime('held-a')).toBe(NOW_EPOCH_MS + 300_000);
+    expect(loadHeldAttachmentRetryTime('held-a')).toBe(NOW_EPOCH_MS);
   });
 });

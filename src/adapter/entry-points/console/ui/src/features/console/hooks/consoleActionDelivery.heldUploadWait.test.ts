@@ -7,6 +7,7 @@ if (typeof globalThis.structuredClone === 'undefined') {
   });
 }
 
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { COMMENT_OPERATION_PATH } from '../lib/consoleApi';
 import { saveHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
 import {
@@ -59,13 +60,57 @@ describe('persisted submit queue with a held upload wait', () => {
         } as Response;
       },
     ) as unknown as typeof fetch;
-    saveHeldAttachmentRetryTime('held-wait-1', Date.now() + 60 * 60 * 1000);
+    saveHeldAttachmentRetryTime('held-wait-1', Date.now() + 4 * 60 * 1000);
   });
 
   afterEach(() => {
     global.fetch = originalFetch;
     for (const action of loadPersistedConsoleActions()) {
       removePersistedConsoleAction(action.id, 'discarded');
+    }
+  });
+
+  it('retries a submit held on its upload once the hold has ended, without a later network event', async () => {
+    const loadSpy = jest.spyOn(attachmentBlobStore, 'loadAttachments');
+    const timeoutSpy = jest.spyOn(global, 'setTimeout');
+    try {
+      await persistConsoleActionAndWait(
+        makeCommentAction('wait-held-retry', HELD_BODY),
+        'direct_comment',
+      );
+
+      await flushPersistedConsoleActions();
+      const callsBeforeRetry = loadSpy.mock.calls.length;
+      saveHeldAttachmentRetryTime('held-wait-1', Date.now() - 1);
+      const retryTimer = timeoutSpy.mock.calls
+        .map(([callback, delay]) => ({ callback, delay: Number(delay) }))
+        .find(({ delay }) => delay > 1000 && delay <= 5 * 60 * 1000 + 1000);
+      retryTimer?.callback();
+      for (
+        let attempt = 0;
+        attempt < 50 && loadSpy.mock.calls.length === callsBeforeRetry;
+        attempt += 1
+      ) {
+        await new Promise((resolve) => {
+          jest.requireActual('timers').setTimeout(resolve, 20);
+        });
+      }
+
+      expect({
+        retryScheduled: retryTimer !== undefined,
+        callsBeforeRetry,
+        retriedHeldUpload: loadSpy.mock.calls.some(
+          ([heldId]) => heldId === 'held-wait-1',
+        ),
+      }).toEqual({
+        retryScheduled: true,
+        callsBeforeRetry: 0,
+        retriedHeldUpload: true,
+      });
+    } finally {
+      timeoutSpy.mockRestore();
+      loadSpy.mockRestore();
+      removePersistedConsoleAction('wait-held-retry', 'discarded');
     }
   });
 

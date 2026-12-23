@@ -1,4 +1,4 @@
-import { capHeldUploadRetryTime } from '../logic/failedSubmitAutoRetry';
+import { FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS } from '../logic/failedSubmitAutoRetry';
 
 const HELD_ATTACHMENT_RETRY_TIMES_KEY = 'console-held-attachment-retry-times';
 
@@ -48,9 +48,12 @@ export const saveHeldAttachmentRetryTime = (
 
 export const loadHeldAttachmentRetryTime = (heldId: string): number | null => {
   const stored = loadRetryTimes()[heldId];
-  return stored === undefined
-    ? null
-    : capHeldUploadRetryTime(stored, Date.now());
+  if (stored === undefined) return null;
+  const nowEpochMs = Date.now();
+  // Holds are capped when received, so a stored time beyond the cap predates the cap and is due now.
+  return stored > nowEpochMs + FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS
+    ? nowEpochMs
+    : stored;
 };
 
 export const clearHeldAttachmentRetryTime = (heldId: string): void => {
