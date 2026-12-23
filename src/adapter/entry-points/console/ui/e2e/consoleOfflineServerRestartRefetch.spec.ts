@@ -102,7 +102,6 @@ test('fetches again every image and detail that failed while the console server 
     await waitForServiceWorkerControl(page);
     await new Promise((resolve) => setTimeout(resolve, IMAGE_DELAY_MS / 2));
     const serverReachableAt = await harness.restart({ downMs: DOWN_MS });
-    // 21,000 ms outage + 29,000 ms refetch window = 50,000 ms, within the 60,000 ms test timeout.
     const refetchDeadlineAt = serverReachableAt + REFETCH_DEADLINE_MS;
     await expect
       .poll(

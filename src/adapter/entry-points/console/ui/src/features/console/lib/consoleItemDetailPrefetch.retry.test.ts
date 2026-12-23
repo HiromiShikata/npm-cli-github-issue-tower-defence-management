@@ -138,8 +138,6 @@ describe('item detail prefetch retries', () => {
 });
 
 describe('item detail prefetch network resume', () => {
-  // Mirrors DETAIL_NETWORK_RETRY_BASE_MS in consoleItemDetailPrefetch.ts, which
-  // is not exported; the first backoff delay after one network failure.
   const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
 
   beforeEach(() => {
@@ -151,8 +149,6 @@ describe('item detail prefetch network resume', () => {
     jest.restoreAllMocks();
   });
 
-  // A network failure pauses detail prefetch until one of these resumes it.
-  // Each row must retry the failed target exactly once.
   it.each([
     {
       name: 'retries when the server is reachable again',
@@ -196,8 +192,6 @@ describe('item detail prefetch network failure of one target', () => {
     (name) => `https://example.invalid/issues/${name}`,
   );
   const tenMinutesMs = 10 * 60 * 1000;
-  // Mirrors DETAIL_NETWORK_RETRY_BASE_MS in consoleItemDetailPrefetch.ts, which
-  // is not exported; the first backoff delay after one network failure.
   const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
 
   beforeEach(() => {
@@ -209,8 +203,6 @@ describe('item detail prefetch network failure of one target', () => {
     jest.restoreAllMocks();
   });
 
-  // The request for failingUrl always rejects with ConsoleNetworkError. The
-  // concurrency is 1, so the healthy targets are queued behind it.
   const enqueueWithFailingTarget = async (): Promise<
     (url: string) => number
   > => {

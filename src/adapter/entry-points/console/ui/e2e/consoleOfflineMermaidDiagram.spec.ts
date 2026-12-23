@@ -131,10 +131,6 @@ const disableHttpCache = async (
   await session.send('Network.setCacheDisabled', { cacheDisabled: true });
 };
 
-// The Description panel starts open while comments are still loading and
-// remounts collapsed once they arrive, so a click issued before that settles
-// is undone by the remount. Waiting for the settled collapsed state first keeps
-// the expansion deterministic on loaded runners.
 const expandDescriptionOnceSettled = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {

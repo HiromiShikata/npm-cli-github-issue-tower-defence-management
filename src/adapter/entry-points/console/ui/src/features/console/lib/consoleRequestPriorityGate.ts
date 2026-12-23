@@ -27,9 +27,6 @@ export const CONSOLE_FOREGROUND_READ_LIMIT_MS =
 
 export const createConsoleRequestPriorityGate = (options: {
   backgroundLimit: number;
-  // Without imageBackgroundLimit, image requests count against backgroundLimit
-  // together with detail requests. One detail slot runs two requests at once
-  // (item body and comments), so a separate image budget is opt-in.
   imageBackgroundLimit?: number;
   visibleBackgroundLimit?: number;
   foregroundPriorityMs?: number;

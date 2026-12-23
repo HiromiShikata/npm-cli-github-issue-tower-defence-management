@@ -22,7 +22,6 @@ const PROTECTED_IMAGES_REPORT_DEBOUNCE_MS = 1500;
 const PROTECTED_IMAGES_REPORT_MAX_WAIT_MS = 3000;
 const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
 const IMAGE_NETWORK_RETRY_MAX_MS = 8000;
-// With the backoff above, 10 consecutive failures span about 55 seconds.
 const IMAGE_NETWORK_FAILURE_LIMIT = 10;
 
 class ConsoleImageNetworkError extends Error {
@@ -1255,8 +1254,6 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
 });
 
 if (typeof window !== 'undefined') {
-  // Defer past the current task so a request that is already rejecting is
-  // recorded as failed before the retry looks for failed items.
   const retry = (): void => {
     void Promise.resolve().then(() => {
       sharedConsoleImagePrefetcher.retryNetworkFailed();

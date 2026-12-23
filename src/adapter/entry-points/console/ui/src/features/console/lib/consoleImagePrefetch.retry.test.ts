@@ -72,8 +72,6 @@ describe('createImagePrefetcher retry behavior', () => {
 describe('shared console image prefetcher network retry', () => {
   const imageUrl = (name: string): string =>
     `https://github.com/user-attachments/assets/${name}`;
-  // Mirrors IMAGE_NETWORK_RETRY_BASE_MS in consoleImagePrefetch.ts, which is
-  // not exported; the first backoff delay after one network failure.
   const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
   const originalFetch = global.fetch;
 
@@ -87,8 +85,6 @@ describe('shared console image prefetcher network retry', () => {
     jest.restoreAllMocks();
   });
 
-  // A network failure pauses image prefetch until one of these resumes it.
-  // Each row must trigger exactly one retry of the failed image.
   it.each([
     {
       name: 'retries after the browser comes online',
@@ -142,8 +138,6 @@ describe('shared console image prefetcher network failure of one image', () => {
   const failingName = 'always-fails';
   const healthyNames = Array.from({ length: 9 }, (_, index) => `good-${index}`);
   const tenMinutesMs = 10 * 60 * 1000;
-  // Mirrors IMAGE_NETWORK_RETRY_BASE_MS in consoleImagePrefetch.ts, which is
-  // not exported; the first backoff delay after one network failure.
   const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
   const originalFetch = global.fetch;
 
@@ -157,9 +151,6 @@ describe('shared console image prefetcher network failure of one image', () => {
     jest.restoreAllMocks();
   });
 
-  // The request for failingName rejects with a TypeError, which the production
-  // fetchImage maps to ConsoleImageNetworkError. The concurrency is 8, so the
-  // nine healthy images are queued behind the failing one.
   const enqueueWithFailingImage = (): jest.Mock => {
     jest.resetModules();
     const { sharedConsoleImagePrefetcher } =

@@ -93,8 +93,6 @@ const createHarness = (fetchMock: jest.Mock): Harness => {
 const proxyUrl = (source: string): string =>
   `${origin}/api/img?url=${encodeURIComponent(source)}&itemUrl=${encodeURIComponent(itemUrl)}`;
 
-// Dispatches one image request through the service worker's fetch listener
-// and waits for every promise it handed to waitUntil (cache writes included).
 const requestImage = async (
   harness: Harness,
   source: string,
@@ -125,10 +123,6 @@ const readBytes = async (response: Response): Promise<number[]> =>
   Array.from(new Uint8Array(await response.arrayBuffer()));
 
 describe('service worker image requests across a console server restart', () => {
-  // Both cases go through the image branch of sw.js: an immutable GitHub
-  // attachment is cache-first, an avatar image is network-first with the
-  // cache as fallback. Each case fails once with a network error (server
-  // unreachable), then succeeds on the next attempt (server reachable again).
   it.each([
     {
       name: 'immutable attachment',

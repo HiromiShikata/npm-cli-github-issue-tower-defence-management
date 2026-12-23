@@ -151,7 +151,6 @@ const SYNCHRONOUS_SLICE_BUDGET_MS = 40;
 const MAX_PREFETCH_ATTEMPTS = 3;
 const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
 const DETAIL_NETWORK_RETRY_MAX_MS = 8000;
-// With the backoff above, 10 consecutive failures span about 55 seconds.
 const DETAIL_NETWORK_FAILURE_LIMIT = 10;
 
 const fetchItemEssentials = async (

@@ -11,8 +11,6 @@ import {
 // This scenario runs every latency at one tenth of production and the window at
 // one tenth of 10 minutes, so the ratio between task-detail work, image work and
 // the window matches production.
-// Three images per task matches the production image volume while keeping the
-// image prefetch competing for the two speculative slots.
 const LATENCY_SCALE = 11.5;
 const PRODUCTION_STORE_WINDOW_MS = 10 * 60 * 1000;
 const STORE_WINDOW_MS = PRODUCTION_STORE_WINDOW_MS / LATENCY_SCALE;
@@ -66,7 +64,6 @@ test('stores the body and every comment of 1,324 production-sized tasks within t
   try {
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
-    // 60,000 ms timeout - goto/SW time leaves the poll at the remaining budget; 52,173.9 ms remains the production-scale window.
     const storePollTimeoutMs = Math.min(
       STORE_WINDOW_MS,
       Math.max(0, testInfo.timeout - (Date.now() - testStartedAt)),

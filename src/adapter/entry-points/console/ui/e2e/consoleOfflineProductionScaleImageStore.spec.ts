@@ -70,7 +70,6 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
   try {
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
-    // 60,000 ms timeout - goto/SW time leaves the poll at the remaining budget; 52,173.9 ms remains the production-scale window.
     const storePollTimeoutMs = Math.min(
       STORE_WINDOW_MS,
       Math.max(0, testInfo.timeout - (Date.now() - testStartedAt)),
