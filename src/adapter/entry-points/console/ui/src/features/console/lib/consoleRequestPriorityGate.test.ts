@@ -1,7 +1,8 @@
 import {
   CONSOLE_BACKGROUND_REQUEST_LIMIT,
-  CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_FOREGROUND_PRIORITY_MS,
+  CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT,
+  CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   createConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
@@ -32,28 +33,27 @@ describe('createConsoleRequestPriorityGate', () => {
   });
 
   it('uses the visible background limit default', () => {
-    expect(CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
+    expect(CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(6);
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
     const releases = Array.from({ length: 7 }, () =>
       gate.tryStartBackground('visible'),
     );
-    expect(releases.filter((release) => release !== null)).toHaveLength(2);
+    expect(releases.filter((release) => release !== null)).toHaveLength(6);
     releases.forEach((release) => {
       release?.();
     });
   });
 
   it('pins the REST request budget', () => {
-    const restRequestMedianMilliseconds = 368; // Measured median 368 ms for GET /repos/{owner}/{repo}/issues/N from the console host.
-    const totalBackgroundRequestLimit =
-      CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT +
-      CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT;
+    const restRequestMedianLatencyMilliseconds = 368; // Measured median latency in ms of GET /repos/{owner}/{repo}/issues/N from the console host.
+    const totalRestRequestLimit =
+      CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT +
+      CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT;
 
-    expect(CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT).toBe(3);
-    expect(CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
-    expect(totalBackgroundRequestLimit).toBeLessThanOrEqual(5);
+    expect(CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT).toBe(3);
+    expect(CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
     expect(
-      (totalBackgroundRequestLimit * 60000) / restRequestMedianMilliseconds,
+      (totalRestRequestLimit * 60000) / restRequestMedianLatencyMilliseconds,
     ).toBeLessThanOrEqual(900);
   });
 
