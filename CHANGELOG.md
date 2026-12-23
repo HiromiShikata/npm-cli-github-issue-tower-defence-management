@@ -1,3 +1,9 @@
+## [2.273.17](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.16...v2.273.17) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** release held uploads within 300 s and stop them blocking independent submits ([#4244](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4244)) ([91d74bd](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/91d74bd6f321e9749bb640736688128f6c55a9e7))
+
 ## [2.273.16](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.15...v2.273.16) (2026-12-23)
 
 ### Bug Fixes
