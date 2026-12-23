@@ -1,3 +1,9 @@
+## [2.274.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.5...v2.274.6) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound:** read only the visible text of HTML mail when choosing a record target ([#4251](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4251)) ([c3acad5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c3acad53e2e0ba0c7dafea97a934e856c8a4f297))
+
 ## [2.274.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.4...v2.274.5) (2026-12-23)
 
 ### Bug Fixes
