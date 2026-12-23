@@ -107,6 +107,12 @@ const flushAll = async (): Promise<void> => {
   }
 };
 
+const runPendingTimersUntil = async (condition: () => boolean): Promise<void> => {
+  for (let index = 0; index < 50 && !condition(); index += 1) {
+    await jest.runOnlyPendingTimersAsync();
+  }
+};
+
 describe('itemDetailTargetsFromListPayload and hashListItemSignature', () => {
   it('changes the signature when a field the list shows changes, and keeps it when nothing changed', () => {
     const base = {
@@ -628,18 +634,28 @@ describe('createItemDetailPrefetcher', () => {
       });
 
       await prefetcher.enqueue([target('u1'), target('u2')]);
-      await jest.advanceTimersByTimeAsync(0);
+      await runPendingTimersUntil(() => store.data.u2 === 'sig-u2');
 
       expect(store.data.u2).toBe('sig-u2');
       expect(store.data.u1).toBeUndefined();
       expect(onNetworkFailure).not.toHaveBeenCalled();
 
-      await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(1));
-      expect(calls.filter((call) => call.url === 'u1')).toHaveLength(2);
+      for (
+        let elapsedMs = 0;
+        elapsedMs < serverErrorRetryDelayMs(1);
+        elapsedMs += 100
+      ) {
+        await jest.advanceTimersByTimeAsync(100);
+      }
+      expect(
+        calls.filter(
+          (call) => call.url === 'u1' && call.method === 'fetchItemBody',
+        ),
+      ).toHaveLength(2);
       expect(onNetworkFailure).not.toHaveBeenCalled();
 
       failing = false;
-      await jest.advanceTimersByTimeAsync(0);
+      await runPendingTimersUntil(() => store.data.u1 === 'sig-u1');
       expect(store.data.u1).toBe('sig-u1');
     } finally {
       jest.useRealTimers();
