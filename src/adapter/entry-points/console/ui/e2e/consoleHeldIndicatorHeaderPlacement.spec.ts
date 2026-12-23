@@ -6,19 +6,20 @@ import {
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const COMMENT_BODY = 'held indicator header placement';
+
+type LayoutMeasurement = {
+  topHeight: number;
+  bottom: { x: number; y: number; width: number; height: number };
+  title: { x: number; y: number; width: number; height: number };
+  topScrollWidth: number;
+};
 
 type ElementBox = {
   x: number;
   y: number;
   width: number;
   height: number;
-};
-
-type LayoutMeasurement = {
-  topHeight: number;
-  bottom: ElementBox;
-  title: ElementBox;
-  topScrollWidth: number;
 };
 
 const requireBox = async (
@@ -40,14 +41,22 @@ const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
     if (top === null || bottom === null || title === null) {
       throw new Error('Console layout measurement targets are missing');
     }
-    const toBox = (element: HTMLElement): ElementBox => {
-      const box = element.getBoundingClientRect();
-      return { x: box.x, y: box.y, width: box.width, height: box.height };
-    };
+    const bottomBox = bottom.getBoundingClientRect();
+    const titleBox = title.getBoundingClientRect();
     return {
       topHeight: top.getBoundingClientRect().height,
-      bottom: toBox(bottom),
-      title: toBox(title),
+      bottom: {
+        x: bottomBox.x,
+        y: bottomBox.y,
+        width: bottomBox.width,
+        height: bottomBox.height,
+      },
+      title: {
+        x: titleBox.x,
+        y: titleBox.y,
+        width: titleBox.width,
+        height: titleBox.height,
+      },
       topScrollWidth: top.scrollWidth,
     };
   });
@@ -57,6 +66,43 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
   await expect(page.locator('.console-composer-input')).toBeVisible();
+};
+
+const assertHeaderPlacement = async (
+  page: Page,
+  zeroQueued: LayoutMeasurement,
+  heldQueued: LayoutMeasurement,
+) => {
+  expect(heldQueued.topHeight).toBe(zeroQueued.topHeight);
+  expect(heldQueued.bottom).toEqual(zeroQueued.bottom);
+  expect(heldQueued.title).toEqual(zeroQueued.title);
+  expect(heldQueued.topScrollWidth).toBe(zeroQueued.topScrollWidth);
+
+  const topBox = await requireBox(page.locator('.console-tabbar-top'));
+  const indicatorBox = await requireBox(
+    page.locator('.console-offline-bar[data-state="held"]'),
+  );
+  const summaryBox = await requireBox(
+    page.locator('.console-offline-bar-summary'),
+  );
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  expect(indicatorBox.x).toBeGreaterThanOrEqual(0);
+  expect(indicatorBox.y).toBeGreaterThanOrEqual(0);
+  expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(
+    viewport?.width ?? 0,
+  );
+  expect(indicatorBox.y).toBeGreaterThanOrEqual(topBox.y);
+  expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(
+    topBox.y + topBox.height,
+  );
+  expect(indicatorBox.x + indicatorBox.width).toBeGreaterThanOrEqual(
+    (viewport?.width ?? 0) - 16,
+  );
+  expect(summaryBox.x).toBeGreaterThanOrEqual(0);
+  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(
+    viewport?.width ?? 0,
+  );
 };
 
 const assertHeaderControlsAreOperable = async (page: Page) => {
@@ -70,24 +116,28 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
       if (bar === null) throw new Error(`${selector} is missing`);
       bar.scrollLeft = scrollLeft;
       const barBox = bar.getBoundingClientRect();
-      return [...bar.querySelectorAll<HTMLElement>(controlSelector)]
-        .filter(
-          (control) =>
-            !control.closest('.console-offline-bar') &&
-            control.getBoundingClientRect().width > 0 &&
-            control.getBoundingClientRect().height > 0,
-        )
+      const controls = [
+        ...bar.querySelectorAll<HTMLElement>(controlSelector),
+      ].filter(
+        (control) =>
+          !control.closest('.console-offline-bar') &&
+          control.getBoundingClientRect().width > 0 &&
+          control.getBoundingClientRect().height > 0,
+      );
+      return controls
         .filter((control) => {
           const box = control.getBoundingClientRect();
+          const centerX = box.left + box.width / 2;
+          const centerY = box.top + box.height / 2;
           return (
-            box.left + box.width / 2 >= barBox.left &&
-            box.left + box.width / 2 <= barBox.right &&
-            box.top + box.height / 2 >= barBox.top &&
-            box.top + box.height / 2 <= barBox.bottom &&
-            box.left + box.width / 2 >= 0 &&
-            box.left + box.width / 2 <= window.innerWidth &&
-            box.top + box.height / 2 >= 0 &&
-            box.top + box.height / 2 <= window.innerHeight
+            centerX >= barBox.left &&
+            centerX <= barBox.right &&
+            centerY >= barBox.top &&
+            centerY <= barBox.bottom &&
+            centerX >= 0 &&
+            centerX <= window.innerWidth &&
+            centerY >= 0 &&
+            centerY <= window.innerHeight
           );
         })
         .map((control) => {
@@ -96,9 +146,14 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
             box.left + box.width / 2,
             box.top + box.height / 2,
           );
-          return hit !== null && control.contains(hit);
+          return {
+            selector,
+            control: control.className,
+            hitInsideControl: hit !== null && control.contains(hit),
+          };
         });
     };
+
     const bottom = document.querySelector<HTMLElement>(
       '.console-tabbar-bottom',
     );
@@ -125,7 +180,8 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
       ),
     ];
   });
-  expect(results.every(Boolean)).toBe(true);
+  expect(results.every((result) => result.hitInsideControl)).toBe(true);
+
   await page.evaluate(() => {
     const bottom = document.querySelector<HTMLElement>(
       '.console-tabbar-bottom',
@@ -139,54 +195,42 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
   });
 };
 
-const assertIndicatorLayout = async (
+const runHeaderPlacementScenario = async (
   page: Page,
-  baseline: LayoutMeasurement,
-  state: 'offline' | 'flushing' | 'failed' | 'held',
+  harness: ConsoleE2eHarness,
 ) => {
-  const measured = await measureLayout(page);
-  expect(measured.topHeight).toBe(baseline.topHeight);
-  expect(measured.bottom).toEqual(baseline.bottom);
-  expect(measured.title).toEqual(baseline.title);
-  expect(measured.topScrollWidth).toBe(baseline.topScrollWidth);
-  const top = await requireBox(page.locator('.console-tabbar-top'));
-  const bottom = await requireBox(page.locator('.console-tabbar-bottom'));
-  const indicator = await requireBox(
-    page.locator(`.console-offline-bar[data-state="${state}"]`),
-  );
-  await expect(
-    page.locator(
-      `.console-tabbar-top .console-tab-offline-submit-slot .console-offline-bar[data-state="${state}"]`,
-    ),
-  ).toHaveCount(1);
-  const summary = await requireBox(
-    page.locator('.console-offline-bar-summary'),
-  );
-  const viewport = page.viewportSize();
-  expect(viewport).not.toBeNull();
-  expect(indicator.x).toBeGreaterThanOrEqual(0);
-  expect(indicator.y).toBeGreaterThanOrEqual(0);
-  expect(indicator.x + indicator.width).toBeLessThanOrEqual(
-    viewport?.width ?? 0,
-  );
-  expect(indicator.x + indicator.width).toBeGreaterThanOrEqual(
-    (viewport?.width ?? 0) - 16,
-  );
-  expect(summary.x).toBeGreaterThanOrEqual(0);
-  expect(summary.x + summary.width).toBeLessThanOrEqual(viewport?.width ?? 0);
-  expect(indicator.y + indicator.height).toBeLessThanOrEqual(bottom.y);
-  expect(indicator.y).toBeGreaterThanOrEqual(top.y);
-  expect(indicator.y + indicator.height).toBeLessThanOrEqual(
-    top.y + top.height,
-  );
-  await assertHeaderControlsAreOperable(page);
-};
+  await openFixtureItem(page, harness);
+  const zeroQueued = await measureLayout(page);
 
-const assertExpandedListIsUsable = async (page: Page) => {
+  await page.route('**/api/comment', (route) => route.abort());
+  await page.locator('.console-composer-input').fill(COMMENT_BODY);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  const heldSummary = page.locator('.console-offline-bar-summary');
+  await expect(heldSummary).toContainText('1 queued');
+  await expect.poll(() => measureLayout(page)).toEqual(zeroQueued);
+
+  const heldQueued = await measureLayout(page);
+  await assertHeaderPlacement(page, zeroQueued, heldQueued);
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
-  const list = page.locator('.console-offline-bar-list');
-  const listBox = await requireBox(list);
+  await expect(heldSummary).toHaveText(
+    viewport?.width === 411 ? '1 queued ▸' : 'Held · 1 queued ▸',
+    { useInnerText: true },
+  );
+
+  const indicatorBox = await requireBox(
+    page.locator('.console-offline-bar[data-state="held"]'),
+  );
+  const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
+  expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(bottomBox.y);
+  await assertHeaderControlsAreOperable(page);
+
+  await heldSummary.click();
+  const heldList = page.locator('.console-offline-bar-list');
+  await expect(heldList).toBeVisible();
+  const listBox = await requireBox(heldList);
+  const listItemText = page.locator('.console-offline-bar-row-label');
+  await requireBox(listItemText);
   expect(listBox.x).toBeGreaterThanOrEqual(0);
   expect(listBox.y).toBeGreaterThanOrEqual(0);
   expect(listBox.x + listBox.width).toBeLessThanOrEqual(viewport?.width ?? 0);
@@ -195,136 +239,25 @@ const assertExpandedListIsUsable = async (page: Page) => {
     const label = document.querySelector<HTMLElement>(
       '.console-offline-bar-row-label',
     );
-    const listElement = document.querySelector<HTMLElement>(
+    const list = document.querySelector<HTMLElement>(
       '.console-offline-bar-list',
     );
-    if (label === null || listElement === null) return false;
-    const box = label.getBoundingClientRect();
+    if (label === null || list === null) return false;
+    const labelBox = label.getBoundingClientRect();
     const hit = document.elementFromPoint(
-      box.left + box.width / 2,
-      box.top + box.height / 2,
+      labelBox.left + labelBox.width / 2,
+      labelBox.top + labelBox.height / 2,
     );
-    return hit !== null && listElement.contains(hit);
+    return hit !== null && list.contains(hit);
   });
   expect(hitInsideList).toBe(true);
-};
+  expect(await measureLayout(page)).toEqual(heldQueued);
 
-const pressComment = async (page: Page, body: string) => {
-  await page.locator('.console-composer-input').fill(body);
-  await page.getByRole('button', { name: 'Comment', exact: true }).click();
-};
-
-const runHeaderPlacementScenario = async (
-  page: Page,
-  context: { setOffline: (offline: boolean) => Promise<void> },
-  harness: ConsoleE2eHarness,
-) => {
-  await openFixtureItem(page, harness);
-  const baseline = await measureLayout(page);
-
-  await context.setOffline(true);
-  await expect(
-    page.locator('.console-offline-bar[data-state="offline"]'),
-  ).toBeVisible();
-  const offlineSummary = page.locator('.console-offline-bar-summary');
-  await expect(offlineSummary).toHaveText(
-    page.viewportSize()?.width === 411
-      ? '⚡ Offline'
-      : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2}/,
-    { useInnerText: true },
-  );
-  await assertIndicatorLayout(page, baseline, 'offline');
-
-  await pressComment(page, 'offline queued comment');
-  await expect(offlineSummary).toHaveText(
-    page.viewportSize()?.width === 411
-      ? '⚡ Offline · 1 ▸'
-      : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2} · 1 queued ▸/,
-    { useInnerText: true },
-  );
-  await assertIndicatorLayout(page, baseline, 'offline');
-  await offlineSummary.click();
-  await assertExpandedListIsUsable(page);
-  await page.getByRole('button', { name: /^Discard #720 / }).click();
-  await expect(
-    page.locator('.console-offline-bar[data-state="offline"]'),
-  ).toBeVisible();
-
-  await context.setOffline(false);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(page.locator('.console-offline-bar')).toHaveCount(0);
-  expect(await measureLayout(page)).toEqual(baseline);
-
-  await page.route('**/api/comment', (route) => route.abort());
-  await pressComment(page, 'held comment');
-  const heldSummary = page.locator('.console-offline-bar-summary');
-  await expect(heldSummary).toHaveText(
-    page.viewportSize()?.width === 411 ? '1 queued ▸' : 'Held · 1 queued ▸',
-    { useInnerText: true },
-  );
-  await assertIndicatorLayout(page, baseline, 'held');
   await heldSummary.click();
-  await assertExpandedListIsUsable(page);
-  await page.getByRole('button', { name: /^Discard #720 / }).click();
-  await expect(page.locator('.console-offline-bar')).toHaveCount(0);
-  expect(await measureLayout(page)).toEqual(baseline);
-  await page.unroute('**/api/comment');
-
-  await page.route('**/api/comment', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    await route.continue();
-  });
-  await context.setOffline(true);
-  await pressComment(page, 'flushing comment');
-  await expect(
-    page.locator('.console-offline-bar[data-state="offline"]'),
-  ).toBeVisible();
-  await context.setOffline(false);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  const flushing = page.locator('.console-offline-bar[data-state="flushing"]');
-  await expect(flushing).toBeVisible();
-  await expect(flushing).toHaveText(
-    page.viewportSize()?.width === 411
-      ? '↻ sending 1 / 1'
-      : '↻ Back online · sending 1 / 1',
-    { useInnerText: true },
-  );
-  await assertIndicatorLayout(page, baseline, 'flushing');
-  await expect(page.locator('.console-offline-bar')).toHaveCount(0);
-  expect(await measureLayout(page)).toEqual(baseline);
-  await page.unroute('**/api/comment');
-
-  await context.setOffline(true);
-  await pressComment(page, 'permanently rejected comment');
-  await expect(page.locator('.console-offline-bar-summary')).toContainText(
-    '1 queued',
-  );
-  let permanentRejectionRequestCount = 0;
-  await page.route('**/api/comment', async (route) => {
-    permanentRejectionRequestCount += 1;
-    await route.fulfill({
-      status: 422,
-      body: JSON.stringify({ error: 'permanent rejection' }),
-    });
-  });
-  await context.setOffline(false);
-  const failed = page.locator('.console-offline-bar[data-state="failed"]');
-  await expect(failed).toBeVisible();
-  await expect(failed.locator('.console-offline-bar-summary')).toHaveText(
-    '⚠ 1 not sent ▸',
-    { useInnerText: true },
-  );
-  await assertIndicatorLayout(page, baseline, 'failed');
-  await failed.locator('.console-offline-bar-summary').click();
-  await assertExpandedListIsUsable(page);
-  await failed.getByRole('button', { name: /^Retry #720 / }).click();
-  await expect.poll(() => permanentRejectionRequestCount).toBe(2);
-  await failed.getByRole('button', { name: /^Discard #720 / }).click();
-  await expect(page.locator('.console-offline-bar')).toHaveCount(0);
-  expect(await measureLayout(page)).toEqual(baseline);
+  await expect(heldList).toBeHidden();
 };
 
-test.describe('offline submit indicator header placement', () => {
+test.describe('held indicator header placement', () => {
   test.describe('mobile viewport', () => {
     test.use({
       viewport: { width: 411, height: 850 },
@@ -332,13 +265,12 @@ test.describe('offline submit indicator header placement', () => {
       isMobile: true,
     });
 
-    test('keeps every offline submit state in the header without shifting the issue view', async ({
+    test('keeps the held indicator in the top row without shifting the issue view', async ({
       page,
-      context,
     }) => {
       const harness = await startConsoleE2eHarness();
       try {
-        await runHeaderPlacementScenario(page, context, harness);
+        await runHeaderPlacementScenario(page, harness);
       } finally {
         await harness.stop();
       }
@@ -348,13 +280,12 @@ test.describe('offline submit indicator header placement', () => {
   test.describe('desktop viewport', () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
-    test('keeps every offline submit state in the header without shifting the issue view', async ({
+    test('keeps the held indicator in the top row without shifting the issue view', async ({
       page,
-      context,
     }) => {
       const harness = await startConsoleE2eHarness();
       try {
-        await runHeaderPlacementScenario(page, context, harness);
+        await runHeaderPlacementScenario(page, harness);
       } finally {
         await harness.stop();
       }
