@@ -16,11 +16,11 @@ import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
-import { yieldToMainThread } from './yieldToMainThread';
 import {
   isServerErrorStatus,
   serverErrorRetryDelayMs,
 } from './consoleServerErrorRetry';
+import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';

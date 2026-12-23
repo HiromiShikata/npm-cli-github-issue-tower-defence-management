@@ -9,11 +9,11 @@ import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
-import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 import {
   isServerErrorStatus,
   serverErrorRetryDelayMs,
 } from './consoleServerErrorRetry';
+import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
 
 const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;
