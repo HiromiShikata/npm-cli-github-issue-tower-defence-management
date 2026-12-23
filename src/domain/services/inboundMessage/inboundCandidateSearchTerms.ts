@@ -118,6 +118,8 @@ const DISTINCTIVE_BODY_TERMS_MAX_PER_MESSAGE = 5;
 const DISTINCTIVE_BODY_TERM_MIN_LENGTH = 6;
 const DISTINCTIVE_BODY_TERM_PATTERN =
   /(?<![A-Za-z0-9_-])[A-Z][a-z]+[A-Z][A-Za-z]*(?![A-Za-z0-9_-])/g;
+const DISTINCTIVE_BODY_ALL_CAPS_TERM_PATTERN =
+  /(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]{3,}(?![A-Za-z0-9_-])/g;
 const LABELED_DISTINCTIVE_BODY_TERM_PATTERN =
   /(?:^|\n)[ \t]*(?:Project|Product|Name|Service|プロジェクト|製品|サービス|キー名|キーの名前)[ \t]*[:：]?[ \t]*\n?[ \t]*([A-Za-z][A-Za-z0-9_-]{5,})(?![A-Za-z0-9_-])/g;
 
@@ -128,7 +130,8 @@ export const distinctiveBodyTermsOf = (message: InboundMessage): string[] => {
     ...text.matchAll(LABELED_DISTINCTIVE_BODY_TERM_PATTERN),
   ].map((match) => match[1]);
   const camelCaseTerms = text.match(DISTINCTIVE_BODY_TERM_PATTERN) ?? [];
-  return [...new Set([...labeledTerms, ...camelCaseTerms])]
+  const allCapsTerms = text.match(DISTINCTIVE_BODY_ALL_CAPS_TERM_PATTERN) ?? [];
+  return [...new Set([...labeledTerms, ...camelCaseTerms, ...allCapsTerms])]
     .filter((term) => term.length >= DISTINCTIVE_BODY_TERM_MIN_LENGTH)
     .slice(0, DISTINCTIVE_BODY_TERMS_MAX_PER_MESSAGE);
 };

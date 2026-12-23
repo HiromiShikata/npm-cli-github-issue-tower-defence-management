@@ -908,13 +908,6 @@ export class ProcessInboundMessagesUseCase {
             ),
           ),
         ),
-      async () =>
-        excludeUntrustedThreadMatches(
-          eligibleCandidatesOf(
-            trackerKey,
-            occurrenceDateCandidatesOf(await distinctiveBodyTermMatches()),
-          ),
-        ),
     ];
     const groupIndexes = searchGroups.map(() => 0);
     const loadedGroups: (CandidateTask[] | null)[] = searchGroups.map(
@@ -941,6 +934,19 @@ export class ProcessInboundMessagesUseCase {
       }
       if (!added) break;
     }
+    if (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
+      for (const task of excludeUntrustedThreadMatches(
+        eligibleCandidatesOf(
+          trackerKey,
+          occurrenceDateCandidatesOf(await distinctiveBodyTermMatches()),
+        ),
+      )) {
+        if (candidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
+          break;
+        if (takenIssueUrls.has(task.issueUrl)) continue;
+        takenIssueUrls.add(task.issueUrl);
+        candidates.push(task);
+      }
     return {
       item: {
         message,

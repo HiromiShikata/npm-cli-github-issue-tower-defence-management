@@ -60,13 +60,17 @@ const fakesWith = (): Fakes => ({
   })),
 });
 
-const execute = (fakes: Fakes, messages: InboundMessage[]) => {
+const execute = (
+  fakes: Fakes,
+  messages: InboundMessage[],
+  recordsConversation = false,
+) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksMentioningAny: fakes.anySearch,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
-    taskRecordsConversation: async () => false,
+    taskRecordsConversation: async () => recordsConversation,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: jest.fn(async () => undefined),
     createTask: jest.fn(async () => ({
@@ -135,5 +139,28 @@ describe('ProcessInboundMessagesUseCase chat body terms (defect 15)', () => {
     expect(searchedTerms).toContain('surveyprotokey');
     expect(searchedTerms).not.toContain('Project');
     expect(searchedTerms).not.toContain('proj_0DNHK9jozbADxgy7E32y06Hc');
+  });
+
+  it('fills only the slots left after the existing candidates, keeping their order', async () => {
+    const existingCandidates = Array.from({ length: 10 }, (_, index) => ({
+      issueUrl: `https://github.com/example-owner/example-tasks/issues/${2000 + index}`,
+      title: `Existing sender task ${index + 1}`,
+    }));
+    const fakes = fakesWith();
+    fakes.search.mockImplementation(async () => existingCandidates);
+    const senderMessage = {
+      ...dmMessage,
+      conversationId: 'spaces/AAAA',
+      senderDisplayName: 'Taro Sato',
+    };
+
+    await execute(fakes, [senderMessage], true);
+
+    const triageCall = fakes.triage.mock.calls[0];
+    if (triageCall === undefined) throw new Error('triage was not called');
+    const prompt = triageCall[0].prompt;
+    for (const candidate of existingCandidates)
+      expect(prompt).toContain(candidate.issueUrl);
+    expect(prompt).not.toContain(openInvestigationTask.issueUrl);
   });
 });
