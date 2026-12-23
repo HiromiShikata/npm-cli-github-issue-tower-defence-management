@@ -260,4 +260,30 @@ describe('item detail prefetch network failure of one target', () => {
 
     expect(requestCount(failingUrl)).toBe(countAfterWindow);
   });
+
+  it('refetches a detail after ten network failures and a reachable resume', async () => {
+    const { store, signatures } = createSignatureStore();
+    const { client, bodyAttempts } = createClient(
+      new ConsoleNetworkError('offline'),
+      10,
+    );
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: store,
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+    });
+
+    await prefetcher.enqueue([target]);
+    await jest.advanceTimersByTimeAsync(60_000);
+    const attemptsAfterOutage = bodyAttempts();
+
+    prefetcher.resumeAfterNetworkFailure();
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(attemptsAfterOutage).toBe(10);
+    expect(bodyAttempts()).toBe(11);
+    expect(signatures()[target.url]).toBe(target.signature);
+  });
 });
