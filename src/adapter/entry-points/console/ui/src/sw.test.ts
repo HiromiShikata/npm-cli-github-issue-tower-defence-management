@@ -790,7 +790,9 @@ it('prunes stale hashed bundles when the shell document is refreshed', async () 
     mode: 'navigate',
   });
   await event.respondWith.mock.calls[0][0];
+  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
   await flushMicrotasks();
+  await new Promise((resolve) => setTimeout(resolve, 50));
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await flushMicrotasks();
 
@@ -888,6 +890,7 @@ it('does not prune hashed bundles for the mermaid frame navigation', async () =>
     mode: 'navigate',
   });
   await event.respondWith.mock.calls[0][0];
+  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
   await flushMicrotasks();
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await flushMicrotasks();
@@ -1153,10 +1156,11 @@ it('caches a newly referenced non-eight-character bundle during project navigati
   const harness = createSwHarness();
   harness.mockFetch.mockImplementation((input: unknown) =>
     Promise.resolve(
-      typeof input === 'object' &&
-        input !== null &&
-        'url' in input &&
-        input.url === `${ORIGIN}/projects/umino`
+      (typeof input === 'string'
+        ? input
+        : input !== null && typeof input === 'object' && 'url' in input
+          ? String(input.url)
+          : '') === `${ORIGIN}/projects/umino` || input === '/'
         ? new UndiciResponse(html, { status: 200 })
         : new UndiciResponse('bundle', { status: 200 }),
     ),
@@ -1167,6 +1171,7 @@ it('caches a newly referenced non-eight-character bundle during project navigati
     mode: 'navigate',
   });
   await event.respondWith.mock.calls[0][0];
+  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
   await flushMicrotasks();
   expect(
     harness
