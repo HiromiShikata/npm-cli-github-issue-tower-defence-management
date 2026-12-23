@@ -18,9 +18,12 @@ export type ConsoleRequestPriorityGate = {
 };
 
 export const CONSOLE_BACKGROUND_REQUEST_LIMIT = 2;
-export const CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT = 3;
+export const CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT = 4;
 export const CONSOLE_IMAGE_BACKGROUND_REQUEST_LIMIT = 8;
-export const CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT = 2;
+export const CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT = 6;
+export const CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT = 3;
+export const CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT = 2;
+// The shared production gate caps background REST requests at 5 in flight (5 x 60000 / 368 = about 815 per minute, under GitHub's documented 900 points per minute for REST).
 export const CONSOLE_FOREGROUND_PRIORITY_MS = 2000;
 export const CONSOLE_FOREGROUND_READ_LIMIT_MS =
   CONSOLE_DETAIL_READ_TIMEOUT_MS + 5000;
@@ -165,8 +168,8 @@ export const createConsoleRequestPriorityGate = (options: {
 
 export const sharedConsoleRequestPriorityGate =
   createConsoleRequestPriorityGate({
-    backgroundLimit: CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT,
+    backgroundLimit: CONSOLE_REST_DETAIL_BACKGROUND_REQUEST_LIMIT,
     imageBackgroundLimit: CONSOLE_IMAGE_BACKGROUND_REQUEST_LIMIT,
-    visibleBackgroundLimit: CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
+    visibleBackgroundLimit: CONSOLE_REST_VISIBLE_BACKGROUND_REQUEST_LIMIT,
     foregroundPriorityMs: CONSOLE_FOREGROUND_READ_LIMIT_MS,
   });
