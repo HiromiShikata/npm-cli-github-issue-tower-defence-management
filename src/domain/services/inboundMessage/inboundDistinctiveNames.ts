@@ -68,12 +68,26 @@ export const parseInboundDistinctiveNames = (
   ]);
   const seen = new Set<string>();
   const result: string[] = [];
-  for (const name of names) {
+  const meetingNameTokens =
+    meetingName === null
+      ? []
+      : meetingName
+          .split(/[\s\p{P}\p{S}]+/u)
+          .map((token) => token.toLocaleLowerCase())
+          .filter((token) => token !== '');
+  const meetingNameIsGeneral =
+    meetingName !== null &&
+    meetingNameTokens.length > 0 &&
+    meetingNameTokens.every((token) => generalMeetingWords.has(token));
+  const namesToValidate: unknown[] =
+    meetingName !== null && !meetingNameIsGeneral ? [meetingName] : [];
+  for (const name of names) namesToValidate.push(name);
+  for (const name of namesToValidate) {
     if (typeof name !== 'string') continue;
     const cleanedName = name.replace(/["\\]/g, '').trim();
     const normalizedName = cleanedName.toLocaleLowerCase();
     if (
-      cleanedName.length < 3 ||
+      cleanedName.length < (meetingName !== null ? 2 : 3) ||
       (meetingNameText === null
         ? !messageText.includes(normalizedName)
         : !meetingNameText.includes(normalizedName)) ||
@@ -82,7 +96,7 @@ export const parseInboundDistinctiveNames = (
     )
       continue;
     seen.add(normalizedName);
-    result.push(name);
+    result.push(cleanedName);
     if (result.length === INBOUND_DISTINCTIVE_NAMES_MAX_PER_MESSAGE) break;
   }
   return result;

@@ -59,6 +59,7 @@ import {
 import {
   isCandidateForInboundOccurrenceDate,
   isConversationCandidateForInboundOccurrenceDate,
+  occurrenceDateInSubjectOf,
 } from '../services/inboundMessage/inboundOccurrenceDate';
 import {
   inboundDigestIssueBody,
@@ -575,10 +576,42 @@ export class ProcessInboundMessagesUseCase {
         if (!added) break;
       }
     }
+    const meetingName = meetingNameOfInboundMessage(message);
+    const meetingDate =
+      meetingName === null ? null : occurrenceDateInSubjectOf(message.subject);
+    const orderedAppendedCandidates =
+      meetingName === null
+        ? appendedCandidates
+        : appendedCandidates
+            .map((candidate, index) => ({ candidate, index }))
+            .sort((left, right) => {
+              const priority = (candidate: CandidateTask): number => {
+                if (
+                  meetingDate !== null &&
+                  candidate.title.includes(meetingDate)
+                )
+                  return 0;
+                if (
+                  meetingName !== null &&
+                  candidate.sharedNames?.some(
+                    (name) =>
+                      name.toLocaleLowerCase() ===
+                      meetingName.toLocaleLowerCase(),
+                  )
+                )
+                  return 1;
+                return 2;
+              };
+              return (
+                priority(left.candidate) - priority(right.candidate) ||
+                left.index - right.index
+              );
+            })
+            .map(({ candidate }) => candidate);
     return {
       item: {
         message: item.message,
-        candidates: [...candidates, ...appendedCandidates],
+        candidates: [...candidates, ...orderedAppendedCandidates],
       },
       usage: {
         inputTokens: extraction.inputTokens,
