@@ -1290,11 +1290,11 @@ export class ProcessInboundMessagesUseCase {
               };
       } catch (error) {
         failedContinuationMessageIds.add(judgement.messageId);
-        outcomes.push({
-          messageKey: inboundMessageKeyOf(message),
-          outcome: 'failed',
-          reason: errorReasonOf(error),
-        });
+        await this.settleWithoutJudgement(
+          item,
+          { outcome: 'failed', reason: errorReasonOf(error) },
+          outcomes,
+        );
       }
     }
     for (const judgement of judgements) {

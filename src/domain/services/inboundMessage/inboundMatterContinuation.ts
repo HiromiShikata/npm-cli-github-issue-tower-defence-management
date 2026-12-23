@@ -11,6 +11,9 @@ import {
 const truncateCharacters = (text: string, maxCharacters: number): string =>
   text.length <= maxCharacters ? text : text.slice(0, maxCharacters);
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 export const buildInboundMatterContinuationPrompt = (
   message: InboundMessage,
   candidates: readonly CandidateTask[],
@@ -57,10 +60,9 @@ export const parseInboundMatterContinuationOutput = (
   } catch {
     throw new Error('Matter continuation returned invalid JSON');
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+  if (!isRecord(parsed))
     throw new Error('Matter continuation returned an invalid object');
-  const continuedTaskUrl = (parsed as { continuedTaskUrl?: unknown })
-    .continuedTaskUrl;
+  const continuedTaskUrl = parsed.continuedTaskUrl;
   if (continuedTaskUrl !== null && typeof continuedTaskUrl !== 'string')
     throw new Error('Matter continuation returned an invalid task URL');
   if (continuedTaskUrl === null) return null;
