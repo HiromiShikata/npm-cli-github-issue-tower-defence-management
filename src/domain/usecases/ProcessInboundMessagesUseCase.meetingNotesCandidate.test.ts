@@ -302,6 +302,95 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     expect(fakes.create).not.toHaveBeenCalled();
   });
 
+  it('uses the body-aware second check to redirect a triage-selected task beyond the first twenty candidates', async () => {
+    const tasks = Array.from({ length: 25 }, (_, index) =>
+      task(String(300 + index), `Prepare Atlas migration ${index + 1}`),
+    );
+    const triageSelectedTask = tasks[0];
+    const bodyAwareMatch = tasks[21];
+    const fakes = await run({
+      tasks,
+      judgement: `{"judgements":[{"messageId":"synthetic-notes","category":"action","candidateIssueUrl":"${triageSelectedTask.issueUrl}"}]}`,
+      continuation: `{"continuedTaskUrl":"${bodyAwareMatch.issueUrl}"}`,
+    });
+
+    const initialTriagePrompt = fakes.triage.mock.calls.find(([call]) =>
+      call.prompt.includes(triageSelectedTask.issueUrl),
+    )?.[0].prompt;
+    expect(initialTriagePrompt).toBeDefined();
+    expect(
+      tasks.filter((candidate) =>
+        initialTriagePrompt?.includes(candidate.issueUrl),
+      ),
+    ).toHaveLength(20);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      bodyAwareMatch.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(bodyAwareMatch.issueUrl);
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps a triage-selected task when every body-aware second check returns null', async () => {
+    const tasks = Array.from({ length: 25 }, (_, index) =>
+      task(String(400 + index), `Prepare Atlas migration ${index + 1}`),
+    );
+    const triageSelectedTask = tasks[0];
+    const fakes = await run({
+      tasks,
+      judgement: `{"judgements":[{"messageId":"synthetic-notes","category":"record","candidateIssueUrl":"${triageSelectedTask.issueUrl}"}]}`,
+      continuation: [
+        '{"continuedTaskUrl":null}',
+        '{"continuedTaskUrl":null}',
+        '{"continuedTaskUrl":null}',
+      ],
+    });
+
+    const secondCheckPrompts = fakes.triage.mock.calls.filter(([call]) =>
+      call.prompt.startsWith('Decide whether the inbound message continues'),
+    );
+    expect(secondCheckPrompts).toHaveLength(3);
+    expect(
+      secondCheckPrompts[0]?.[0].prompt.indexOf(triageSelectedTask.issueUrl),
+    ).toBeLessThan(
+      secondCheckPrompts[0]?.[0].prompt.indexOf(tasks[1].issueUrl) ?? -1,
+    );
+    expect(fakes.comment).toHaveBeenCalledWith(
+      triageSelectedTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(
+      triageSelectedTask.issueUrl,
+    );
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
+  it('does not run a body-aware second check for a triage-selected task with at most twenty candidates', async () => {
+    const tasks = Array.from({ length: 20 }, (_, index) =>
+      task(String(500 + index), `Prepare Atlas migration ${index + 1}`),
+    );
+    const triageSelectedTask = tasks[0];
+    const fakes = await run({
+      tasks,
+      judgement: `{"judgements":[{"messageId":"synthetic-notes","category":"record","candidateIssueUrl":"${triageSelectedTask.issueUrl}"}]}`,
+      continuation: `{"continuedTaskUrl":"${tasks[1].issueUrl}"}`,
+    });
+
+    expect(
+      fakes.triage.mock.calls.filter(([call]) =>
+        call.prompt.startsWith('Decide whether the inbound message continues'),
+      ),
+    ).toHaveLength(0);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      triageSelectedTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(
+      triageSelectedTask.issueUrl,
+    );
+    expect(fakes.create).not.toHaveBeenCalled();
+  });
+
   it('records on a matching task beyond the first ten candidates', async () => {
     const tasks = Array.from({ length: 25 }, (_, index) =>
       task(String(100 + index), `Prepare Atlas migration ${index + 1}`),
