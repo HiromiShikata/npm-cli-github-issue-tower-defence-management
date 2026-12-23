@@ -160,7 +160,6 @@ const listPayload = (tab: string) => ({
 afterEach(async () => {
   jest.useRealTimers();
   await replacePersistedConsoleActionsForStory([]);
-  await flushPersistedConsoleActions();
   jest.restoreAllMocks();
   sessionStorage.clear();
 });
