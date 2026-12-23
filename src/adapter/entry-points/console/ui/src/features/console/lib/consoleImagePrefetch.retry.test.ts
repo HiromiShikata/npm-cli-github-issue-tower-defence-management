@@ -207,3 +207,57 @@ describe('shared console image prefetcher network failure of one image', () => {
     expect(requestCount(fetchMock, failingName)).toBe(countAfterWindow);
   });
 });
+
+describe('shared console image prefetcher permanent failure of one image', () => {
+  const imageUrl = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const itemUrl = 'https://github.com/o/r/issues/1';
+  const notFoundName = 'not-found';
+  const readsAfterFailure = 3;
+  const retryWindowMs = 8000;
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const requestCount = (fetchMock: jest.Mock, name: string): number =>
+    fetchMock.mock.calls.filter(([requestedUrl]) =>
+      String(requestedUrl).includes(name),
+    ).length;
+
+  it('does not request a permanently failing image again after later successful reads', async () => {
+    jest.resetModules();
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const { announceServerReachable } =
+      require('./consoleApi') as typeof import('./consoleApi');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchMock = jest.fn().mockImplementation(async () => ({
+      ok: false,
+      status: 404,
+      blob: async () => new Blob(),
+    }));
+    global.fetch = fetchMock;
+
+    sharedConsoleImagePrefetcher.enqueue(itemUrl, [
+      `![image](${imageUrl(notFoundName)})`,
+    ]);
+    await jest.advanceTimersByTimeAsync(0);
+    const countBeforeReads = requestCount(fetchMock, notFoundName);
+    expect(countBeforeReads).toBeGreaterThan(0);
+
+    for (let read = 0; read < readsAfterFailure; read += 1) {
+      announceServerReachable(performance.now());
+      await jest.advanceTimersByTimeAsync(retryWindowMs);
+    }
+
+    expect(requestCount(fetchMock, notFoundName)).toBe(countBeforeReads);
+  });
+});
