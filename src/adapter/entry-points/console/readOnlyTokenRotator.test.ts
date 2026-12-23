@@ -3132,3 +3132,261 @@ describe('buildReadIssueRepositoryResolver', () => {
     });
   });
 });
+
+describe('read token order by remaining quota', () => {
+  type RemainingQuota = { core: number; graphql: number } | null;
+
+  const issueUrl = 'https://github.com/owner/repository/issues/1';
+
+  const buildResolverFixture = async (
+    tokens: string[],
+    remainingQuotaByToken: Map<string, RemainingQuota>,
+  ) => {
+    const repositoriesByToken = new Map<string, MockProxy<IssueRepository>>();
+    const repositoryForToken = (
+      token: string,
+    ): MockProxy<IssueRepository> => {
+      const existingRepository = repositoriesByToken.get(token);
+      if (existingRepository !== undefined) {
+        return existingRepository;
+      }
+      const repository = mock<IssueRepository>();
+      repositoriesByToken.set(token, repository);
+      return repository;
+    };
+    const buildIssueRepositoryForToken = jest.fn(
+      (token: string): IssueRepository => repositoryForToken(token),
+    );
+    const mintTokens = jest.fn().mockResolvedValue(tokens);
+    const readRemainingQuotaForToken = jest.fn(
+      async (token: string): Promise<RemainingQuota> =>
+        remainingQuotaByToken.get(token) ?? null,
+    );
+    const resolver = await buildReadIssueRepositoryResolver(
+      { project: ['/project.pem'] },
+      mintTokens,
+      buildIssueRepositoryForToken,
+      jest.fn().mockReturnValue('owner-token'),
+      jest.fn().mockReturnValue('project'),
+      () => 0,
+      undefined,
+      undefined,
+      readRemainingQuotaForToken,
+    );
+    return {
+      resolver,
+      repositoryForToken,
+      readRemainingQuotaForToken,
+    };
+  };
+
+  it('tries the token with the largest remaining REST core quota first', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-in-configured-order', 'token-with-most-core-quota'],
+      new Map([
+        ['token-in-configured-order', { core: 10, graphql: 90 }],
+        ['token-with-most-core-quota', { core: 100, graphql: 1 }],
+      ]),
+    );
+    fixture.repositoryForToken('token-in-configured-order').getIssueBodyByUrl
+      .mockResolvedValue('body from first token');
+    fixture.repositoryForToken('token-with-most-core-quota').getIssueBodyByUrl
+      .mockResolvedValue('body from second token');
+
+    const body = await fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl);
+
+    expect(body).toBe('body from second token');
+    expect(
+      fixture.repositoryForToken('token-with-most-core-quota').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+    expect(
+      fixture.repositoryForToken('token-in-configured-order').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([]);
+  });
+
+  it('ranks GraphQL and REST reads by their respective quota buckets', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-with-most-core-quota', 'token-with-most-graphql-quota'],
+      new Map([
+        ['token-with-most-core-quota', { core: 100, graphql: 10 }],
+        ['token-with-most-graphql-quota', { core: 10, graphql: 100 }],
+      ]),
+    );
+    const coreRepository = fixture.repositoryForToken(
+      'token-with-most-core-quota',
+    );
+    const graphqlRepository = fixture.repositoryForToken(
+      'token-with-most-graphql-quota',
+    );
+    coreRepository.getIssueBodyByUrl.mockResolvedValue('REST body');
+    graphqlRepository.getProjectItemById.mockResolvedValue({
+      itemId: 'graphql-item',
+      projectId: 'project-id',
+      url: issueUrl,
+      isPr: false,
+    });
+
+    const repository = fixture.resolver(issueUrl);
+    const restBody = await repository.getIssueBodyByUrl(issueUrl);
+    const projectItem = await repository.getProjectItemById('project-item-id');
+
+    expect(restBody).toBe('REST body');
+    expect(projectItem?.itemId).toBe('graphql-item');
+    expect(coreRepository.getIssueBodyByUrl.mock.calls).toEqual([[issueUrl]]);
+    expect(graphqlRepository.getProjectItemById.mock.calls).toEqual([
+      ['project-item-id'],
+    ]);
+    expect(
+      fixture.repositoryForToken('token-with-most-graphql-quota')
+        .getIssueBodyByUrl.mock.calls,
+    ).toEqual([]);
+    expect(
+      fixture.repositoryForToken('token-with-most-core-quota')
+        .getProjectItemById.mock.calls,
+    ).toEqual([]);
+  });
+
+  it('tries the next token in quota order after a rate-limit error', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-with-most-quota', 'token-with-next-most-quota'],
+      new Map([
+        ['token-with-most-quota', { core: 100, graphql: 100 }],
+        ['token-with-next-most-quota', { core: 50, graphql: 50 }],
+      ]),
+    );
+    fixture.repositoryForToken('token-with-most-quota').getIssueBodyByUrl
+      .mockRejectedValue(new GitHubRateLimitError('quota exhausted'));
+    fixture.repositoryForToken('token-with-next-most-quota').getIssueBodyByUrl
+      .mockResolvedValue('body from next token');
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+    ).resolves.toBe('body from next token');
+    expect(
+      fixture.repositoryForToken('token-with-most-quota').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+    expect(
+      fixture.repositoryForToken('token-with-next-most-quota').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+  });
+
+  it.each([
+    {
+      name: 'every read token is rate limited',
+      tokens: ['token-1', 'token-2'],
+      quotas: new Map<string, RemainingQuota>([
+        ['token-1', { core: 100, graphql: 100 }],
+        ['token-2', { core: 50, graphql: 50 }],
+      ]),
+      configure: (repositoryForToken: (token: string) => MockProxy<IssueRepository>) => {
+        repositoryForToken('token-1').getIssueBodyByUrl.mockRejectedValue(
+          new GitHubRateLimitError('token-1 is rate limited'),
+        );
+        repositoryForToken('token-2').getIssueBodyByUrl.mockRejectedValue(
+          new GitHubRateLimitError('token-2 is rate limited'),
+        );
+      },
+    },
+    {
+      name: 'no read token is available',
+      tokens: [],
+      quotas: new Map<string, RemainingQuota>(),
+      configure: () => undefined,
+    },
+  ])(
+    'uses the owner repository only after $name',
+    async ({ tokens, quotas, configure }) => {
+      const fixture = await buildResolverFixture(tokens, quotas);
+      const ownerRepository = fixture.repositoryForToken('owner-token');
+      ownerRepository.getIssueBodyByUrl.mockResolvedValue('body from owner');
+      configure(fixture.repositoryForToken);
+
+      await expect(
+        fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+      ).resolves.toBe('body from owner');
+      expect(ownerRepository.getIssueBodyByUrl.mock.calls).toEqual([[issueUrl]]);
+    },
+  );
+
+  it('keeps configured order when remaining quotas tie', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-configured-first', 'token-configured-second'],
+      new Map([
+        ['token-configured-first', { core: 75, graphql: 75 }],
+        ['token-configured-second', { core: 75, graphql: 75 }],
+      ]),
+    );
+    fixture.repositoryForToken('token-configured-first').getIssueBodyByUrl
+      .mockResolvedValue('first configured token');
+    fixture.repositoryForToken('token-configured-second').getIssueBodyByUrl
+      .mockResolvedValue('second configured token');
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+    ).resolves.toBe('first configured token');
+    expect(
+      fixture.repositoryForToken('token-configured-first').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+    expect(
+      fixture.repositoryForToken('token-configured-second').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([]);
+  });
+
+  it('orders unknown quota after known quota and still serves the read', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-with-unknown-quota', 'token-with-known-quota'],
+      new Map([
+        ['token-with-unknown-quota', null],
+        ['token-with-known-quota', { core: 1, graphql: 1 }],
+      ]),
+    );
+    fixture.repositoryForToken('token-with-known-quota').getIssueBodyByUrl
+      .mockResolvedValue('body from known-quota token');
+    fixture.repositoryForToken('token-with-unknown-quota').getIssueBodyByUrl
+      .mockResolvedValue('body from unknown-quota token');
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+    ).resolves.toBe('body from known-quota token');
+    expect(
+      fixture.repositoryForToken('token-with-known-quota').getIssueBodyByUrl
+        .mock.calls,
+    ).toEqual([[issueUrl]]);
+  });
+
+  it.each([
+    { name: 'one token', tokens: ['token-1'] },
+    { name: 'two tokens', tokens: ['token-1', 'token-2'] },
+    { name: 'four tokens', tokens: ['token-1', 'token-2', 'token-3', 'token-4'] },
+  ])(
+    'handles $name without a hardcoded token count',
+    async ({ tokens }) => {
+      const fixture = await buildResolverFixture(
+        tokens,
+        new Map(
+          tokens.map((token, index) => [
+            token,
+            { core: index + 1, graphql: index + 1 },
+          ]),
+        ),
+      );
+      const lastToken = tokens[tokens.length - 1];
+      fixture.repositoryForToken(lastToken).getIssueBodyByUrl.mockResolvedValue(
+        `body from ${lastToken}`,
+      );
+
+      await expect(
+        fixture.resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+      ).resolves.toBe(`body from ${lastToken}`);
+      expect(
+        fixture.repositoryForToken(lastToken).getIssueBodyByUrl.mock.calls,
+      ).toEqual([[issueUrl]]);
+    },
+  );
+});
