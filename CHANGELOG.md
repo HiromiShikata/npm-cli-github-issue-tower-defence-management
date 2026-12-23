@@ -1,3 +1,9 @@
+## [2.275.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.3...v2.275.4) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound-task:** summarize candidates by their goal section ([#4268](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4268)) ([6c9db1b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6c9db1b4202270388298dde1be77c3f926e39cc7))
+
 ## [2.275.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.2...v2.275.3) (2026-12-23)
 
 ### Bug Fixes
