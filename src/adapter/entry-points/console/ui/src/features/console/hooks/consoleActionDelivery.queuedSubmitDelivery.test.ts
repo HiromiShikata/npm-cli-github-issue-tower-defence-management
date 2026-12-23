@@ -1,0 +1,63 @@
+import 'fake-indexeddb/auto';
+
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
+import {
+  awaitPersistedConsoleAction,
+  flushPersistedConsoleActions,
+  persistConsoleAction,
+} from './consoleActionDelivery';
+import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
+
+const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
+  id,
+  actionId: id,
+  message: id,
+  color: 'blue',
+  enqueuedAt: 1,
+  itemUrl: 'https://github.com/o/r/issues/1',
+  projectItemId: `item-${id}`,
+  itemNumber: 1,
+  itemTitle: null,
+  repo: 'r',
+  nameWithOwner: 'o/r',
+  isPr: false,
+  apiPath: '/api/comment',
+  requestBody: { body: id },
+});
+
+const response = (status: number, body: string): Response =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => body,
+  }) as Response;
+
+describe('queued console submit delivery', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    ['json-success', response(200, '{"ok":true}'), false],
+    ['json-failure', response(200, '{"ok":false}'), true],
+    ['proxy-html', response(200, '<html>proxy failure</html>'), true],
+  ])(
+    'keeps the persisted submit unless the response is a successful JSON object with ok not false: %s',
+    async (id, serverResponse, remainsQueued) => {
+      const action = makeAction(id);
+      await durableSubmitQueueStore.removeAction(action.id);
+      persistConsoleAction(action, 'queued_action');
+      await awaitPersistedConsoleAction(action.id);
+      global.fetch = jest
+        .fn()
+        .mockResolvedValue(serverResponse) as unknown as typeof fetch;
+
+      await flushPersistedConsoleActions();
+
+      const queuedIds = (await durableSubmitQueueStore.listActions()).map(
+        (queuedAction) => queuedAction.id,
+      );
+      expect(queuedIds.includes(action.id)).toBe(remainsQueued);
+    },
+  );
+});
