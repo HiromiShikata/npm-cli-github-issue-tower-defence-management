@@ -824,7 +824,25 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
         : null,
     );
   }
-  const payload: unknown = await response.json();
+  const raw = await readOperationRawBody(response);
+  const parsed: unknown = JSON.parse(raw);
+  const payload = isRecord(parsed) ? parsed : null;
+  if (payload === null || payload.ok === false) {
+    const error =
+      payload !== null && typeof payload.error === 'string'
+        ? payload.error
+        : `HTTP ${response.status}`;
+    const reset =
+      payload !== null && typeof payload.rateLimitResetAt === 'string'
+        ? `; Rate limit resets at ${payload.rateLimitResetAt}.`
+        : '';
+    throw new ConsoleOperationRejectedError(
+      `${error}${reset}`,
+      payload !== null && typeof payload.commentPosted === 'boolean'
+        ? payload.commentPosted
+        : null,
+    );
+  }
   notifyElapsedCommentFailure(payload, null);
   return payload;
 };

@@ -17,6 +17,7 @@ export type DurableSubmitQueueStore = {
   putAction(action: ConsoleOfflineQueuedAction): Promise<void>;
   listActions(): Promise<ConsoleOfflineQueuedAction[]>;
   removeAction(id: string): Promise<void>;
+  databaseWasCreated(): boolean;
 };
 
 const requestToPromise = <T>(request: IDBRequest<T>): Promise<T> =>
@@ -39,10 +40,12 @@ const transactionDone = (transaction: IDBTransaction): Promise<void> =>
 const openDatabase = (
   factory: IDBFactory,
   onClose: (database: IDBDatabase) => void,
+  onCreated: () => void,
 ): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
     const request = factory.open(DATABASE_NAME, DATABASE_VERSION);
     request.onupgradeneeded = () => {
+      onCreated();
       const store = request.result.createObjectStore(STORE_NAME, {
         autoIncrement: true,
       });
@@ -105,6 +108,7 @@ export const createDurableSubmitQueueStore = (
 ): DurableSubmitQueueStore => {
   let databasePromise: Promise<IDBDatabase> | null = null;
   let databaseConnection: IDBDatabase | null = null;
+  let created = false;
   const dropDatabase = (database: IDBDatabase): void => {
     if (databaseConnection === database) {
       databaseConnection = null;
@@ -123,15 +127,21 @@ export const createDurableSubmitQueueStore = (
     }
     if (databasePromise === null) {
       let opening: Promise<IDBDatabase>;
-      opening = openDatabase(factory, (closedDatabase) => {
-        if (
-          databaseConnection === closedDatabase ||
-          databasePromise === opening
-        ) {
-          databasePromise = null;
-        }
-        dropDatabase(closedDatabase);
-      }).then((openedDatabase) => {
+      opening = openDatabase(
+        factory,
+        (closedDatabase) => {
+          if (
+            databaseConnection === closedDatabase ||
+            databasePromise === opening
+          ) {
+            databasePromise = null;
+          }
+          dropDatabase(closedDatabase);
+        },
+        () => {
+          created = true;
+        },
+      ).then((openedDatabase) => {
         databaseConnection = openedDatabase;
         return openedDatabase;
       });
@@ -182,6 +192,7 @@ export const createDurableSubmitQueueStore = (
           )) as ConsoleOfflineQueuedAction[],
       );
     },
+    databaseWasCreated: () => created,
     removeAction: async (id) => {
       await runTransaction('readwrite', (transaction) =>
         Promise.all([

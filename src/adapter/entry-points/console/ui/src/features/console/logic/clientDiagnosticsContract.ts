@@ -67,6 +67,9 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'errorName',
   'errorMessage',
   'actionIds',
+  'origin',
+  'storageCreated',
+  'storagePersisted',
 ] as const;
 export type ClientDiagnosticFieldName =
   (typeof CLIENT_DIAGNOSTIC_FIELD_NAMES)[number];

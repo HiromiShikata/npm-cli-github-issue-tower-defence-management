@@ -80,6 +80,7 @@ import {
   runWithExpectedStatusName,
   runWithOwnerSeen,
 } from './consoleRateLimitWriteRouting';
+import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -114,6 +115,7 @@ export type ConsoleOperationContext = {
     ((owner: string, repository: string) => boolean) | null;
   consoleDataOutputDir: string | null;
   consoleActionStoreDir?: string | null;
+  attachmentOutbox?: ConsoleAttachmentOutbox;
   // Rebuilds the console lists after a story write; null when the console
   // serves no lists. See createConsoleListsRebuilder.
   rebuildConsoleLists?: ConsoleListsRebuilder | null;
@@ -1188,6 +1190,33 @@ const addChoreLabel = async (
   return null;
 };
 
+const attachmentPlaceholderResponse = async (
+  context: ConsoleOperationContext,
+  pathName: '/api/comment' | '/api/triage' | '/api/review',
+  body: Record<string, unknown>,
+  textField: 'body' | 'commentBody',
+  text: string,
+): Promise<ConsoleOperationResponse | null> => {
+  if (context.attachmentOutbox === undefined) return null;
+  const resolved = await context.attachmentOutbox.resolveText(text);
+  if (resolved.ids.length === 0) return null;
+  if (!resolved.pending) {
+    body[textField] = resolved.text;
+    return null;
+  }
+  await context.attachmentOutbox.deferWrite(pathName, body, resolved.ids);
+  const responseBody: Record<string, unknown> = { ok: true, deferred: true };
+  if (pathName === '/api/comment') {
+    responseBody.comment = {
+      id: 0,
+      author: '',
+      body: text,
+      createdAt: new Date(Date.now()).toISOString(),
+    };
+  }
+  return { statusCode: 200, body: responseBody };
+};
+
 const handleReviewImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -1209,6 +1238,16 @@ const handleReviewImpl = async (
   if (elapsedActionResult !== null && isOperationResponse(elapsedActionResult))
     return elapsedActionResult;
   const elapsedAction = elapsedActionResult;
+  if (isNonEmptyString(body.commentBody)) {
+    const deferred = await attachmentPlaceholderResponse(
+      context,
+      '/api/review',
+      body,
+      'commentBody',
+      body.commentBody,
+    );
+    if (deferred !== null) return deferred;
+  }
   if (action === 'close') {
     const configuredPjcode = resolveConfiguredPjcode(context, body);
     if (typeof configuredPjcode !== 'string') {
@@ -1679,6 +1718,16 @@ const handleTriageImpl = async (
   if (elapsedActionResult !== null && isOperationResponse(elapsedActionResult))
     return elapsedActionResult;
   const elapsedAction = elapsedActionResult;
+  if (isNonEmptyString(body.commentBody)) {
+    const deferred = await attachmentPlaceholderResponse(
+      context,
+      '/api/triage',
+      body,
+      'commentBody',
+      body.commentBody,
+    );
+    if (deferred !== null) return deferred;
+  }
 
   if (action === 'close' || action === 'close_not_planned') {
     const configuredPjcode = resolveConfiguredPjcode(context, body);
@@ -2477,6 +2526,14 @@ const handleCommentImpl = async (
   if (repositoryFailure !== null) {
     return repositoryFailure;
   }
+  const deferred = await attachmentPlaceholderResponse(
+    context,
+    '/api/comment',
+    body,
+    'body',
+    commentBody,
+  );
+  if (deferred !== null) return deferred;
   try {
     const posted = await context
       .resolveIssueRepository(url)
@@ -2749,6 +2806,24 @@ export const handleAttachmentUpload = async (
     if (context.issueAttachmentRepository === null) {
       return badGateway('attachment upload is not configured');
     }
+    if (context.attachmentOutbox !== undefined) {
+      const stored = await context.attachmentOutbox.storeUpload(
+        {
+          issueOrPullRequestUrl: url,
+          fileName,
+          content: Buffer.from(contentBase64, 'base64'),
+        },
+        context.issueAttachmentRepository.uploadAttachment.bind(
+          context.issueAttachmentRepository,
+        ),
+      );
+      if (stored.permanent)
+        return {
+          statusCode: 200,
+          body: { ok: false, error: 'attachment upload failed permanently' },
+        };
+      return { statusCode: 200, body: { ok: true, markdown: stored.markdown } };
+    }
     const uploadResult =
       await context.issueAttachmentRepository.uploadAttachment({
         issueOrPullRequestUrl: url,
@@ -2792,11 +2867,34 @@ export const handleAttachmentUpload = async (
   if (context.issueAttachmentRepository === null) {
     return badGateway('attachment upload is not configured');
   }
+  if (context.attachmentOutbox !== undefined) {
+    const results = [];
+    for (const file of decodedFiles) {
+      const stored = await context.attachmentOutbox.storeUpload(
+        {
+          issueOrPullRequestUrl: url,
+          fileName: file.fileName,
+          content: file.content,
+        },
+        context.issueAttachmentRepository.uploadAttachment.bind(
+          context.issueAttachmentRepository,
+        ),
+      );
+      if (stored.permanent)
+        return {
+          statusCode: 200,
+          body: { ok: false, error: 'attachment upload failed permanently' },
+        };
+      results.push({
+        fileName: file.fileName,
+        status: 'uploaded' as const,
+        markdown: stored.markdown,
+      });
+    }
+    return { statusCode: 200, body: { ok: true, results } };
+  }
   const uploadResult = await context.issueAttachmentRepository.uploadAttachment(
-    {
-      issueOrPullRequestUrl: url,
-      files: decodedFiles,
-    },
+    { issueOrPullRequestUrl: url, files: decodedFiles },
   );
   const results =
     typeof uploadResult === 'string'

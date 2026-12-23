@@ -239,6 +239,19 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
   }
 };
 
+const requestStoragePersistence = async (): Promise<boolean | null> => {
+  if (
+    typeof navigator === 'undefined' ||
+    navigator.storage?.persist === undefined
+  )
+    return null;
+  try {
+    return await navigator.storage.persist();
+  } catch {
+    return null;
+  }
+};
+
 export const hydrateConsoleActionQueue = (): Promise<void> => {
   hydration ??= (async () => {
     const legacyEntries = readLegacyEntries();
@@ -307,6 +320,9 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
     recordClientDiagnostic({
       type: 'mount_snapshot',
       legacyCount,
+      origin: location.origin,
+      storageCreated: durableSubmitQueueStore.databaseWasCreated(),
+      storagePersisted: await requestStoragePersistence(),
       actionIds: persistedActions.map((action) => action.id),
       ...queueCountFields(persistedActions),
     });
@@ -717,11 +733,19 @@ const deliverConsoleActionRequest = async (
     );
   }
   if (
-    typeof payload === 'object' &&
-    payload !== null &&
-    'ok' in payload &&
-    (payload as { ok: unknown }).ok === false
+    typeof payload !== 'object' ||
+    payload === null ||
+    Array.isArray(payload)
   ) {
+    throw new ConsoleOperationRejectedError(
+      typeof payload === 'string' && payload.length > 0
+        ? payload
+        : `HTTP ${response.status}`,
+      null,
+      response.status,
+    );
+  }
+  if ('ok' in payload && (payload as { ok: unknown }).ok === false) {
     throw new ConsoleOperationRejectedError(
       'error' in payload
         ? String((payload as { error: unknown }).error)
@@ -729,6 +753,7 @@ const deliverConsoleActionRequest = async (
       (payload as { commentPosted?: unknown }).commentPosted === false
         ? false
         : null,
+      response.status,
     );
   }
   notifyElapsedCommentFailure(payload, action.itemUrl);
