@@ -114,11 +114,6 @@ export class ServeInboundMessagesUseCase {
     gmail: null,
     chat: null,
   };
-  private readonly successTimeWritesEnabled: Record<'gmail' | 'chat', boolean> =
-    {
-      gmail: true,
-      chat: true,
-    };
   noteFailure(source: 'gmail' | 'chat', error: unknown): void {
     this.lastErrors[source] = (
       error instanceof Error ? error.message : String(error)
@@ -336,7 +331,6 @@ export class ServeInboundMessagesUseCase {
         : initialState.chatLastSuccessAtIso;
     return this.processExclusiveCycle(deliveries, source, sweep).catch(
       (error: unknown) => {
-        this.successTimeWritesEnabled[source] = false;
         if (!this.d.dryRun)
           this.namedState.update(() =>
             source === 'gmail'
@@ -513,7 +507,6 @@ export class ServeInboundMessagesUseCase {
     const markCycleFailed = (): void => {
       if (cycleFailed) return;
       cycleFailed = true;
-      this.successTimeWritesEnabled[source] = false;
       if (!this.d.dryRun)
         this.namedState.update(() =>
           source === 'gmail'
@@ -521,7 +514,6 @@ export class ServeInboundMessagesUseCase {
             : { chatLastSuccessAtIso: initialSuccessTime },
         );
     };
-    if (cycleFailed) this.successTimeWritesEnabled[source] = false;
     let firstTriageFailure: { messageKey: string; reason: string } | null =
       null;
     const reservations: string[] = [];
@@ -665,11 +657,7 @@ export class ServeInboundMessagesUseCase {
             reserveNewTask,
             releaseNewTaskReservation,
             onMessageSucceeded: () => {
-              if (
-                !this.d.dryRun &&
-                this.successTimeWritesEnabled[source] &&
-                !cycleFailed
-              )
+              if (!this.d.dryRun && !cycleFailed)
                 this.namedState.update(() =>
                   source === 'gmail'
                     ? { gmailLastSuccessAtIso: this.d.clock.nowIso() }
@@ -859,7 +847,6 @@ export class ServeInboundMessagesUseCase {
         )),
       );
     if (labelFailures.length > 0) markCycleFailed();
-    this.successTimeWritesEnabled[source] = !cycleFailed;
     const ackIds = ack.filter((id) => id.length > 0);
     if (!this.d.dryRun && ackIds.length > 0)
       await withInboundOperation('Pub/Sub acknowledge', null, () =>
