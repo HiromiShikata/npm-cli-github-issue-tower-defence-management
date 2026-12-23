@@ -7,6 +7,7 @@ import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
 } from './serveInboundMessageIngest';
+import { withDistinctiveNameExtraction } from '../../../domain/usecases/inboundTriageTestHelper';
 
 const directory = fs.mkdtempSync(
   path.join(os.tmpdir(), 'placeholder-inbound-'),
@@ -204,7 +205,9 @@ describe('serveInboundMessageIngest chat lookup failures', () => {
           markProcessed: async (keys) =>
             keys.forEach((key) => processed.add(key)),
         },
-        triageRepository: { runTriage: triage },
+        triageRepository: {
+          runTriage: withDistinctiveNameExtraction(triage),
+        },
         threadAnswerRepository: {
           readAnswers: jest.fn(async () => []),
           recordAnswer,

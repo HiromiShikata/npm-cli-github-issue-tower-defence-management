@@ -3,6 +3,7 @@ import type { InboundServeConfig } from '../services/inboundMessage/inboundServe
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
+import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const config: InboundServeConfig = {
   stateFilePath: '/placeholder/state.json',
@@ -91,7 +92,7 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failures', () => {
         ) =>
           new ProcessInboundMessagesUseCase({
             triageRepository: {
-              runTriage: triage,
+              runTriage: withDistinctiveNameExtraction(triage),
             },
             taskRepository: {
               searchOpenTasksMentioning: async () => [],

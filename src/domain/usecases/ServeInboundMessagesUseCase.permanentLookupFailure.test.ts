@@ -9,6 +9,7 @@ import type { InboundThreadAnswerRepository } from './adapter-interfaces/Inbound
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
+import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const config: InboundServeConfig = {
   stateFilePath: '/placeholder/state.json',
@@ -120,7 +121,7 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failure', () => {
       })),
     };
     const triageRepository: InboundTriageRepository = {
-      runTriage: jest.fn(async () => ({
+      runTriage: withDistinctiveNameExtraction(jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
             {
@@ -135,7 +136,7 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failure', () => {
         }),
         inputTokens: 1,
         outputTokens: 1,
-      })),
+      }))),
     };
     const processedStateRepository: InboundProcessedStateRepository = {
       isProcessed: async (key) => processed.has(key),
