@@ -1,3 +1,9 @@
+## [2.275.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.1...v2.275.2) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** keep offline submit indicator clear of header controls ([#4267](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4267)) ([ebc3505](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ebc3505bd39d57114896186bdb873da36aff2e4f))
+
 ## [2.275.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.0...v2.275.1) (2026-12-23)
 
 ### Bug Fixes
