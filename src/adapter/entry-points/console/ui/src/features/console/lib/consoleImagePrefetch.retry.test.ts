@@ -417,4 +417,44 @@ describe('shared console image prefetcher reconnect retry announcements', () => 
       ).length,
     ).toBeGreaterThan(countAfterSecondOutage);
   });
+
+  it('requeues a timed-out image after a second outage ends', async () => {
+    jest.resetModules();
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const { announceServerReachable } =
+      require('./consoleApi') as typeof import('./consoleApi');
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const imageName = 'second-timeout-outage';
+    const fetchMock = jest
+      .fn()
+      .mockImplementation(() => new Promise<never>(() => {}));
+    global.fetch = fetchMock;
+
+    sharedConsoleImagePrefetcher.enqueue(itemUrl, [
+      `![image](${imageUrl(imageName)})`,
+    ]);
+    await jest.advanceTimersByTimeAsync(90_000);
+    const countAfterFirstOutage = fetchMock.mock.calls.filter(
+      ([requestedUrl]) => String(requestedUrl).includes(imageName),
+    ).length;
+
+    announceServerReachable(performance.now());
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(90_000);
+    const countAfterSecondOutage = fetchMock.mock.calls.filter(
+      ([requestedUrl]) => String(requestedUrl).includes(imageName),
+    ).length;
+
+    announceServerReachable(performance.now());
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(countAfterFirstOutage).toBe(3);
+    expect(countAfterSecondOutage).toBeGreaterThan(countAfterFirstOutage);
+    expect(
+      fetchMock.mock.calls.filter(([requestedUrl]) =>
+        String(requestedUrl).includes(imageName),
+      ).length,
+    ).toBeGreaterThan(countAfterSecondOutage);
+  });
 });
