@@ -1,3 +1,9 @@
+## [2.275.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.0...v2.275.1) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** keep queued submits until confirmed delivery and retry attachment uploads on the server ([#4254](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4254)) ([bd4ed7e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bd4ed7e9245727e7cf78a569c66ecc75685faecf))
+
 # [2.275.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.8...v2.275.0) (2026-12-23)
 
 ### Features
