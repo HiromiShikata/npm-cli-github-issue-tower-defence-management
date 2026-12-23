@@ -38,11 +38,8 @@ import { ConsoleCommentList } from './ConsoleCommentList';
 import { ConsoleCommitList } from './ConsoleCommitList';
 import { ConsoleCopyUrlButton } from './ConsoleCopyUrlButton';
 import { ConsoleCrossReferenceList } from './ConsoleCrossReferenceList';
-import type { ConsoleFetchFailure } from './ConsoleFetchFailureAlert';
-import {
-  CONSOLE_UNCONFIRMED_COPY_MESSAGE,
-  ConsoleFetchFailureAlert,
-} from './ConsoleFetchFailureAlert';
+export const CONSOLE_UNCONFIRMED_COPY_MESSAGE =
+  'the latest is not confirmed by the server';
 import type { ConsoleAddInlineComment } from './ConsoleFileDiff';
 import { ConsoleItemIcon } from './ConsoleItemIcon';
 import { ConsoleItemTitleEditor } from './ConsoleItemTitleEditor';
@@ -219,48 +216,12 @@ export const ConsoleItemDetail = ({
       occurrenceKey: `${url}#${occurrence}`,
     });
   }
-  const fetchFailures: ConsoleFetchFailure[] = [
-    { section: 'item state', message: stateError },
-    {
-      section: 'pull request status',
-      message: item.isPr ? pullRequestStatusError : null,
-    },
-    { section: 'description', message: bodyError },
-    { section: 'comments', message: commentsError },
-    { section: 'cross references', message: crossReferencesError },
-    { section: 'changed files', message: item.isPr ? filesError : null },
-    { section: 'commits', message: item.isPr ? commitsError : null },
-    {
-      section: 'related pull requests',
-      message: item.isPr ? null : relatedPullRequestsError,
-    },
-    ...unconfirmedSections.map((section) => ({
-      section,
-      message: CONSOLE_UNCONFIRMED_COPY_MESSAGE,
-    })),
-    ...relatedPullRequests.flatMap((related) => [
-      {
-        section: `changed files of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message:
-          related.filesError ??
-          (related.filesAreUnconfirmed === true
-            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
-            : null),
-      },
-      {
-        section: `commits of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message:
-          related.commitsError ??
-          (related.commitsAreUnconfirmed === true
-            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
-            : null),
-      },
-    ]),
-  ].flatMap((candidate) =>
-    candidate.message === null
-      ? []
-      : [{ section: candidate.section, message: candidate.message }],
-  );
+  void crossReferencesError;
+  void stateError;
+  void unconfirmedSections;
+  void pullRequestStatusError;
+  void relatedPullRequestsError;
+  void consoleOnline;
   const mergeableChips: {
     url: string;
     mergeableStatus: ConsoleMergeableStatus;
@@ -397,10 +358,6 @@ export const ConsoleItemDetail = ({
           </div>
         )}
 
-        <ConsoleFetchFailureAlert
-          failures={consoleOnline ? fetchFailures : []}
-        />
-
         <div className="console-detail-subbar">
           <a
             href={item.url}
@@ -450,7 +407,12 @@ export const ConsoleItemDetail = ({
             />
           )}
           {bodyError !== null ? (
-            <p className="console-detail-body-notloaded">Not loaded.</p>
+            <p
+              className="console-detail-body-notloaded"
+              title={bodyError ?? undefined}
+            >
+              Not loaded. Fetch failed.
+            </p>
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
           ) : bodyIsLoading ? (

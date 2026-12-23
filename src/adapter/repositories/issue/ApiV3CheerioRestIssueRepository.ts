@@ -11,7 +11,6 @@ import {
   PullRequestReviewInlineLocation,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
-import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { isStoryUnset } from '../../../domain/usecases/storyGate/storyValueClassify';
 import { FieldOption, Project } from '../../../domain/entities/Project';
 import { Issue } from '../../../domain/entities/Issue';
@@ -77,6 +76,7 @@ import {
 } from './githubRateLimitRetry';
 import { sanitizeRestPath } from '../githubRestClient';
 import { secondaryRateLimitStateFilePath } from './githubSecondaryRateLimitBreaker';
+import { fetchConditionallyCachedIssueRead } from './conditionalIssueReadCache';
 
 export const FULL_ISSUE_FETCH_INTERVAL_MS = 60 * 60 * 1000;
 export const INCREMENTAL_FETCH_SKEW_BUFFER_MS = 5 * 60 * 1000;
@@ -5854,10 +5854,20 @@ export class ApiV3CheerioRestIssueRepository
   };
 
   getIssueOrPullRequestBody = async (url: string): Promise<string> => {
-    const response = await this.fetchIssueBodyResponse(url);
-    if (!response.ok) {
-      await this.throwGitHubError(`Failed to fetch body for ${url}`, response);
-    }
+    const response = await fetchConditionallyCachedIssueRead(url, (headers) =>
+      this.fetchWithRateLimitRetry(
+        () =>
+          fetch(url, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${this.ghToken}`,
+              Accept: 'application/vnd.github+json',
+              ...headers,
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(url) },
+      ),
+    );
     return this.parseIssueBodyResponse(url, response);
   };
 
@@ -6207,32 +6217,27 @@ export class ApiV3CheerioRestIssueRepository
     const { owner, repo, issueNumber, isPr } = this.parseIssueUrl(url);
     if (isPr) {
       const prStateUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${issueNumber}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
-          fetch(prStateUrl, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${this.ghToken}`,
-              Accept: 'application/vnd.github+json',
-            },
-          }),
-        { method: 'GET', path: sanitizeRestPath(prStateUrl) },
+      const response = await fetchConditionallyCachedIssueRead(
+        prStateUrl,
+        (headers) =>
+          this.fetchWithRateLimitRetry(
+            () =>
+              fetch(prStateUrl, {
+                method: 'GET',
+                headers: {
+                  Authorization: `Bearer ${this.ghToken}`,
+                  Accept: 'application/vnd.github+json',
+                  ...headers,
+                },
+              }),
+            { method: 'GET', path: sanitizeRestPath(prStateUrl) },
+          ),
       );
-      if (!response.ok) {
-        if (response.status === 404) {
-          throw new GitHubConfirmedNotFoundError(url);
-        }
-        await this.throwGitHubError(
-          `Failed to fetch state for ${url}`,
-          response,
-        );
-      }
       const body: unknown = await response.json();
-      if (!isPullRequestDetailResponse(body)) {
+      if (!isPullRequestDetailResponse(body))
         throw new Error(
           `Unexpected response shape when fetching state for ${url}`,
         );
-      }
       return {
         state: body.state,
         merged: body.merged,
@@ -6242,29 +6247,27 @@ export class ApiV3CheerioRestIssueRepository
       };
     }
     const issueStateUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}`;
-    const response = await this.fetchWithRateLimitRetry(
-      () =>
-        fetch(issueStateUrl, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${this.ghToken}`,
-            Accept: 'application/vnd.github+json',
-          },
-        }),
-      { method: 'GET', path: sanitizeRestPath(issueStateUrl) },
+    const response = await fetchConditionallyCachedIssueRead(
+      issueStateUrl,
+      (headers) =>
+        this.fetchWithRateLimitRetry(
+          () =>
+            fetch(issueStateUrl, {
+              method: 'GET',
+              headers: {
+                Authorization: `Bearer ${this.ghToken}`,
+                Accept: 'application/vnd.github+json',
+                ...headers,
+              },
+            }),
+          { method: 'GET', path: sanitizeRestPath(issueStateUrl) },
+        ),
     );
-    if (!response.ok) {
-      if (response.status === 404) {
-        throw new GitHubConfirmedNotFoundError(url);
-      }
-      await this.throwGitHubError(`Failed to fetch state for ${url}`, response);
-    }
     const body: unknown = await response.json();
-    if (!isIssueOrPullRequestStateResponse(body)) {
+    if (!isIssueOrPullRequestStateResponse(body))
       throw new Error(
         `Unexpected response shape when fetching state for ${url}`,
       );
-    }
     return {
       state: body.state,
       merged: false,
