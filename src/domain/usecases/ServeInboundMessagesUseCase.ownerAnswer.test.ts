@@ -133,6 +133,7 @@ const realProcessMessages = (args: {
         triageRepository,
         taskRepository,
         processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
         threadAnswerRepository,
       }).execute({ ...input, ownerSenderIds: args.ownerSenderIds }),
   };
@@ -179,6 +180,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
         .fn()
         .mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: [] }),
       listMessageIdsSince: jest.fn().mockResolvedValue([]),
+      findThreadIdByRfcMessageId: jest.fn(async () => null),
       currentHistoryId: jest.fn().mockResolvedValue('h1'),
       getMessage: jest.fn().mockResolvedValue({}),
       ensureLabelIds: jest.fn().mockResolvedValue({}),
@@ -301,6 +303,7 @@ describe('ServeInboundMessagesUseCase owner answer from Gmail', () => {
           messageIds: ['m1'],
         }),
         listMessageIdsSince: jest.fn().mockResolvedValue([]),
+        findThreadIdByRfcMessageId: jest.fn(async () => null),
         currentHistoryId: jest.fn().mockResolvedValue('h1'),
         getMessage: jest.fn().mockResolvedValue(ownerGmail),
         ensureLabelIds,

@@ -71,6 +71,7 @@ const harness = (messages: ChatMessage[]) => {
     triageRepository,
     taskRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     threadAnswerRepository,
   });
   return {

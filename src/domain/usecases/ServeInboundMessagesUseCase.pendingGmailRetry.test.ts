@@ -100,6 +100,7 @@ const makeDeps = () => {
       otherMessageIds: [],
     }),
     listMessageIdsSince: jest.fn().mockResolvedValue([]),
+    findThreadIdByRfcMessageId: jest.fn(async () => null),
     currentHistoryId: jest.fn().mockResolvedValue('h1'),
     getMessage: jest
       .fn()

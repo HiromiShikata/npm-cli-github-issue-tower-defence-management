@@ -130,6 +130,7 @@ const createFactory = (logs: string[], records: PendingRecord[]) => {
         messageIds: [],
       }),
       listMessageIdsSince: async () => [],
+      findThreadIdByRfcMessageId: jest.fn(async () => null),
       currentHistoryId: async () => 'placeholder-history',
       getMessage: async () => null,
       ensureLabelIds: async () => ({}),

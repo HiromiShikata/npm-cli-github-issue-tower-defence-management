@@ -81,6 +81,7 @@ const run = (withOwnerReplyTask: boolean) => {
     ...(withOwnerReplyTask
       ? { ownerReplyTask: { bodyNote: 'Reply note.' } }
       : {}),
+    threadIdOfRfcMessageId: jest.fn(async () => null),
   });
   return useCase
     .execute({

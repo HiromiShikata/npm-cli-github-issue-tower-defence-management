@@ -105,6 +105,7 @@ describe('ServeInboundMessagesUseCase non-chat HTTP failures', () => {
             markProcessed: async (keys) =>
               keys.forEach((key) => processed.add(key)),
           } satisfies InboundProcessedStateRepository,
+          threadIdOfRfcMessageId: jest.fn(async () => null),
         }).execute(input),
     };
     const state: InboundServeState = {
@@ -137,6 +138,7 @@ describe('ServeInboundMessagesUseCase non-chat HTTP failures', () => {
           messageIds: ['placeholder-message'],
         })),
         listMessageIdsSince: jest.fn(async () => []),
+        findThreadIdByRfcMessageId: jest.fn(async () => null),
         currentHistoryId: jest.fn(async () => 'placeholder-history'),
         getMessage: jest.fn(async () => messageResource),
         ensureLabelIds: jest.fn(async () => ({

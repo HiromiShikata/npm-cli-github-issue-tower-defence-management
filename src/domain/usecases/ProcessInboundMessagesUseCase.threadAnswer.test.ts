@@ -77,6 +77,7 @@ const run = (args: {
     triageRepository,
     taskRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     ...(args.withThreadAnswers === false ? {} : { threadAnswerRepository }),
   });
   return useCase

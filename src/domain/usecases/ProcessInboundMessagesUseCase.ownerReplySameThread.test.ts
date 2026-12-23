@@ -111,6 +111,7 @@ const buildUseCase = (input: {
     triageRepository,
     taskRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     issueStatusRepository,
     ownerReplyTask: {
       bodyNote: 'Owner reply task body note for tests.',

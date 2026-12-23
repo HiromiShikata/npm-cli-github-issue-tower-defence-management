@@ -127,7 +127,7 @@ export type ProcessInboundMessagesDependencies = {
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
-  threadIdOfRfcMessageId?: (rfcMessageId: string) => Promise<string | null>;
+  threadIdOfRfcMessageId: (rfcMessageId: string) => Promise<string | null>;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -629,9 +629,7 @@ export class ProcessInboundMessagesUseCase {
           );
           return originalMessageId === null
             ? null
-            : this.dependencies.threadIdOfRfcMessageId === undefined
-              ? null
-              : this.dependencies.threadIdOfRfcMessageId(originalMessageId);
+            : this.dependencies.threadIdOfRfcMessageId(originalMessageId);
         })()
       : null;
     const originalRecordingConversationTasks =

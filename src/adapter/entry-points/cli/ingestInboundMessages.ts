@@ -139,6 +139,9 @@ export const ingestInboundMessages = async (
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
+    threadIdOfRfcMessageId: async () => {
+      throw new Error('RFC Message-ID thread lookup is unavailable');
+    },
   });
   let reservationState =
     stateRepository?.load().recentNewTaskCreatedAtIso ?? [];

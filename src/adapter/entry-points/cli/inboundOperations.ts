@@ -614,6 +614,9 @@ export const runIngestSlackInboundMessages = async (
     ...(config.ownerReplyTaskBodyNote === null
       ? {}
       : { ownerReplyTask: { bodyNote: config.ownerReplyTaskBodyNote } }),
+    threadIdOfRfcMessageId: async () => {
+      throw new Error('RFC Message-ID thread lookup is unavailable');
+    },
   }).execute({
     project: ingest,
     triageModel: config.ingest.triageModel,

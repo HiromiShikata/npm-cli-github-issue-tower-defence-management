@@ -90,6 +90,7 @@ const run = async ({
     taskRepository,
     triageRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
     sentMessagesOfThread: jest.fn(async () => [
       { sentMessageId: 'sent-1', sentAtIso: '2026-12-21T00:00:00Z' },
     ]),

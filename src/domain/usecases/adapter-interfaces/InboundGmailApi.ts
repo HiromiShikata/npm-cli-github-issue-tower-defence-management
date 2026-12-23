@@ -11,7 +11,7 @@ export interface InboundGmailApi {
     | { kind: 'historyExpired' }
   >;
   listMessageIdsSince(iso: string): Promise<string[]>;
-  findThreadIdByRfcMessageId?(rfcMessageId: string): Promise<string | null>;
+  findThreadIdByRfcMessageId(rfcMessageId: string): Promise<string | null>;
   listSentMessagesInThread?(threadId: string): Promise<SentMessage[]>;
   currentHistoryId(): Promise<string>;
   getMessage(id: string): Promise<GmailMessageResource | null>;

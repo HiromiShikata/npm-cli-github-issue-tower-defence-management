@@ -105,6 +105,7 @@ const useCaseWith = (fakes: Fakes) => {
     taskRepository,
     triageRepository,
     processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
   });
 };
 
