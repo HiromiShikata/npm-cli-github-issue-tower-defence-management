@@ -2820,7 +2820,7 @@ export const handleAttachmentUpload = async (
       if (stored.permanent)
         return {
           statusCode: 200,
-          body: { ok: false, error: 'attachment upload failed permanently' },
+          body: { ok: true, markdown: '' },
         };
       return { statusCode: 200, body: { ok: true, markdown: stored.markdown } };
     }
@@ -2880,16 +2880,15 @@ export const handleAttachmentUpload = async (
           context.issueAttachmentRepository,
         ),
       );
-      if (stored.permanent)
-        return {
-          statusCode: 200,
-          body: { ok: false, error: 'attachment upload failed permanently' },
-        };
-      results.push({
-        fileName: file.fileName,
-        status: 'uploaded' as const,
-        markdown: stored.markdown,
-      });
+      if (stored.results.length > 0) {
+        results.push(...stored.results);
+      } else {
+        results.push({
+          fileName: file.fileName,
+          status: 'uploaded' as const,
+          markdown: stored.markdown,
+        });
+      }
     }
     return { statusCode: 200, body: { ok: true, results } };
   }
