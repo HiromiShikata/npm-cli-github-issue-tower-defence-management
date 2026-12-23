@@ -64,10 +64,11 @@ const execute = (
   fakes: Fakes,
   messages: InboundMessage[],
   recordsConversation = false,
+  withAnySearch = true,
 ) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
-    searchOpenTasksMentioningAny: fakes.anySearch,
+    ...(withAnySearch ? { searchOpenTasksMentioningAny: fakes.anySearch } : {}),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     taskRecordsConversation: async () => recordsConversation,
@@ -162,5 +163,23 @@ describe('ProcessInboundMessagesUseCase chat body terms (defect 15)', () => {
     for (const candidate of existingCandidates)
       expect(prompt).toContain(candidate.issueUrl);
     expect(prompt).not.toContain(openInvestigationTask.issueUrl);
+  });
+
+  it('searches each body term separately when the repository has no combined search', async () => {
+    const fakes = fakesWith();
+    fakes.search.mockImplementation(
+      async (_repository: string, term: string): Promise<CandidateTask[]> =>
+        term === 'SurveyBridge' ? [openInvestigationTask] : [],
+    );
+
+    await execute(fakes, [dmMessage], false, false);
+
+    const searchedTerms = fakes.search.mock.calls.map(
+      (call: [string, string]) => call[1],
+    );
+    expect(searchedTerms).toContain('SurveyBridge');
+    const triageCall = fakes.triage.mock.calls[0];
+    if (triageCall === undefined) throw new Error('triage was not called');
+    expect(triageCall[0].prompt).toContain(openInvestigationTask.issueUrl);
   });
 });

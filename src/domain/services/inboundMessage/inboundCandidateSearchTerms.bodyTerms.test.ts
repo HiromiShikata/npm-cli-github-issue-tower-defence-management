@@ -18,10 +18,18 @@ describe('distinctiveBodyTermsOf', () => {
   it.each([
     ['CamelCase product name', 'Project\nSurveyBridge', ['SurveyBridge']],
     ['labeled key name', 'Name\nsurveyprotokey', ['surveyprotokey']],
-    ['all-caps product name', 'SALESGUARD の利用料', ['SALESGUARD']],
-    ['Japanese label', '製品\nsurveyprotokey', ['surveyprotokey']],
+    [
+      'labeled Japanese project name',
+      'プロジェクト\nサーベイブリッジ',
+      ['サーベイブリッジ'],
+    ],
     ['short value is ignored', 'Name\nkaz', []],
-    ['short all-caps word is ignored', 'API と CMG', []],
+    ['label and value on one line are ignored', 'Name Kazuki', []],
+    [
+      'all-caps generic words are ignored',
+      'URGENT: PLEASE CONFIRM the INVOICE',
+      [],
+    ],
     ['plain Japanese text has no term', 'お世話になっております', []],
   ])('extracts terms for %s', (_label, body, expected) => {
     expect(distinctiveBodyTermsOf(chatMessage(body))).toEqual(expected);
