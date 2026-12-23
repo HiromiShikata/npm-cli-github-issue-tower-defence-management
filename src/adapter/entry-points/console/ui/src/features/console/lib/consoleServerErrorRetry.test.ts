@@ -1,4 +1,7 @@
-import { isServerErrorStatus, serverErrorRetryDelayMs } from './consoleServerErrorRetry';
+import {
+  isServerErrorStatus,
+  serverErrorRetryDelayMs,
+} from './consoleServerErrorRetry';
 
 describe('server error status', () => {
   it.each([

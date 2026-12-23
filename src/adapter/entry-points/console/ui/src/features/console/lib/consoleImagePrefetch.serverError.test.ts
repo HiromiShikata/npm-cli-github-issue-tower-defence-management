@@ -1,4 +1,7 @@
-import { ConsoleImageServerError, createImagePrefetcher } from './consoleImagePrefetch';
+import {
+  ConsoleImageServerError,
+  createImagePrefetcher,
+} from './consoleImagePrefetch';
 import { serverErrorRetryDelayMs } from './consoleServerErrorRetry';
 
 const imageSource = 'https://github.com/user-attachments/assets/server-error';
@@ -60,7 +63,10 @@ describe('image prefetch server error retry', () => {
     const elapsedMs = 60000 * 12;
     let expectedAttempts = 1;
     let elapsedRetryMs = 0;
-    while (elapsedRetryMs + serverErrorRetryDelayMs(expectedAttempts) <= elapsedMs) {
+    while (
+      elapsedRetryMs + serverErrorRetryDelayMs(expectedAttempts) <=
+      elapsedMs
+    ) {
       elapsedRetryMs += serverErrorRetryDelayMs(expectedAttempts);
       expectedAttempts += 1;
     }
@@ -73,7 +79,9 @@ describe('image prefetch server error retry', () => {
       buildProxyUrl: () => 'proxy:not-found',
       fetchImage: notFoundFetch,
     });
-    notFoundPrefetcher.enqueue('item', ['![image](https://github.com/user-attachments/assets/not-found)']);
+    notFoundPrefetcher.enqueue('item', [
+      '![image](https://github.com/user-attachments/assets/not-found)',
+    ]);
     await jest.advanceTimersByTimeAsync(60000 * 12);
     expect(notFoundFetch).toHaveBeenCalledTimes(1);
     warning.mockRestore();

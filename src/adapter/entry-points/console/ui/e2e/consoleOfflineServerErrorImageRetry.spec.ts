@@ -12,22 +12,29 @@ const waitForServiceWorkerControl = (page: Page) =>
   page.waitForFunction(async () => {
     const registration = await navigator.serviceWorker.ready;
     return (
-      registration.active !== null && navigator.serviceWorker.controller !== null
+      registration.active !== null &&
+      navigator.serviceWorker.controller !== null
     );
   });
 
 const storedImageProxyUrls = (page: Page): Promise<string[]> =>
-  page.evaluate(async ({ cacheName, imageUrl }) => {
-    const cache = await caches.open(cacheName);
-    return (await cache.keys())
-      .map((request) => new URL(request.url))
-      .filter(
-        (requestUrl) =>
-          requestUrl.pathname === '/api/img' &&
-          requestUrl.searchParams.get('url') === imageUrl,
-      )
-      .map((requestUrl) => requestUrl.href);
-  }, { cacheName: IMAGE_CACHE_NAME, imageUrl: CONSOLE_E2E_RELATED_BODY_IMAGE_URL });
+  page.evaluate(
+    async ({ cacheName, imageUrl }) => {
+      const cache = await caches.open(cacheName);
+      return (await cache.keys())
+        .map((request) => new URL(request.url))
+        .filter(
+          (requestUrl) =>
+            requestUrl.pathname === '/api/img' &&
+            requestUrl.searchParams.get('url') === imageUrl,
+        )
+        .map((requestUrl) => requestUrl.href);
+    },
+    {
+      cacheName: IMAGE_CACHE_NAME,
+      imageUrl: CONSOLE_E2E_RELATED_BODY_IMAGE_URL,
+    },
+  );
 
 test('stores an image after two online 502 responses so it is shown offline', async ({
   page,
@@ -55,9 +62,13 @@ test('stores an image after two online 502 responses so it is shown offline', as
     const image = page.locator(`img[src*="${IMAGE_MARKER}"]`).first();
     await expect(image).toBeVisible();
     await expect
-      .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth), {
-        timeout: 10_000,
-      })
+      .poll(
+        () =>
+          image.evaluate((element: HTMLImageElement) => element.naturalWidth),
+        {
+          timeout: 10_000,
+        },
+      )
       .toBeGreaterThan(0);
   } finally {
     await page.context().setOffline(false);
