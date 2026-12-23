@@ -18,9 +18,6 @@ const project: InboundIngestProjectConfig = {
   maxNewTasksPer10Minutes: 5,
 };
 
-// Shape of the Google Chat DM that was turned into a new task instead of being
-// recorded on the open investigation task (defect 15). Its subject is empty and
-// its sender display name is null, so only the body carries searchable terms.
 const dmMessage: InboundMessage = {
   messageId: 'MjR9VB9ZY8g',
   channel: 'chat',

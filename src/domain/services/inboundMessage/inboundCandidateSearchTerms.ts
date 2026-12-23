@@ -116,14 +116,9 @@ const counterpartyTermOf = (message: InboundMessage): string | null => {
 
 const DISTINCTIVE_BODY_TERMS_MAX_PER_MESSAGE = 3;
 const DISTINCTIVE_BODY_TERM_MIN_LENGTH = 6;
-// CamelCase words such as product or project names (for example "SurveyBridge").
 const DISTINCTIVE_BODY_TERM_PATTERN =
   /(?<![A-Za-z0-9_-])[A-Z][a-z]+[A-Z][A-Za-z]*(?![A-Za-z0-9_-])/g;
 
-// Chat messages often carry no subject, and a message from a DM or another
-// space does not share the conversation id of the open task that handles it.
-// Their distinctive words (product, project, or key names) are the only
-// remaining link to that task.
 export const distinctiveBodyTermsOf = (message: InboundMessage): string[] => {
   if (message.channel !== 'chat') return [];
   const terms = `${message.subject}\n${message.body}`.match(
