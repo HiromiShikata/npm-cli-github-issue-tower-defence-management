@@ -61,7 +61,6 @@ const isVulnerablePostcssSelectorParserVersion = (version: string): boolean =>
 const bundledAdvisoryIds = {
   glob: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'],
   minimatch: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
-  postcssSelectorParser: ['GHSA-67xj-gfww-g738'],
   tar: [
     'GHSA-25mm-r35j-6hgm',
     'GHSA-343g-5v7x-x325',
@@ -92,8 +91,8 @@ const bundledAdvisoryIds = {
 describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
   const allBundledIds = Object.values(bundledAdvisoryIds).flat();
 
-  it('lists 29 distinct bundled advisory ids', () => {
-    expect(new Set(allBundledIds).size).toBe(29);
+  it('lists 28 distinct bundled advisory ids', () => {
+    expect(new Set(allBundledIds).size).toBe(28);
   });
 
   it.each(allBundledIds)(
@@ -128,6 +127,23 @@ describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
 
       expect(entries).toHaveLength(1);
       expect(entries[0].ignoreUntil).toBe('2026-12-10');
+    },
+  );
+});
+
+describe('osv-scanner.toml ignore for the bundled postcss-selector-parser copy', () => {
+  const postcssSelectorParserAdvisoryIds = ['GHSA-67xj-gfww-g738'];
+
+  it.each(postcssSelectorParserAdvisoryIds)(
+    'ignores %s until 2027-01-06 with a reason naming the bundled npm copy and its first fixed version',
+    (id) => {
+      const entries = readIgnoredVulns().filter((entry) => entry.id === id);
+
+      expect(entries).toHaveLength(1);
+      expect(entries[0].ignoreUntil).toBe('2027-01-06');
+      expect(entries[0].reason).toContain('bundled');
+      expect(entries[0].reason).toContain('npm');
+      expect(entries[0].reason).toContain('7.1.8');
     },
   );
 });
