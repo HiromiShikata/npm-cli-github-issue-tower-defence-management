@@ -88,7 +88,12 @@ const comments = (): ConsoleComment[] => [
 ];
 
 describe('opened item request priority', () => {
-  it('starts opened item reads while background prefetch is still pending', async () => {
+  // The raised detail and image lanes (see consoleRequestPriorityGate.ts) let
+  // background requests fill all six transport slots, which is the browser's
+  // per-host connection cap in production. Opened item reads therefore wait
+  // for one background request to complete, and then must start before any
+  // further background request is admitted.
+  it('starts opened item reads as soon as one background request completes', async () => {
     const gate = createConsoleRequestPriorityGate({
       backgroundLimit: 2,
       visibleBackgroundLimit: 3,
@@ -133,7 +138,9 @@ describe('opened item request priority', () => {
       '![one](https://github.com/user-attachments/assets/one)',
       '![two](https://github.com/user-attachments/assets/two)',
     ]);
-    await Promise.resolve();
+    await waitFor(() => {
+      expect(pending).toHaveLength(6);
+    });
     renderHook(() =>
       useConsoleResource(bodyCache, 'opened-body', '/api/itembody', '', gate),
     );
@@ -157,10 +164,18 @@ describe('opened item request priority', () => {
     );
 
     await waitFor(() => {
-      expect(started).toEqual(
+      expect(transport.mock.calls.map(([url]) => url)).toEqual(
         expect.arrayContaining(['/api/itembody', '/api/comments']),
       );
     });
-    expect(pending.length).toBeGreaterThan(0);
+    const startedBeforeCompletion = started.length;
+    expect(started).not.toContain('/api/itembody');
+
+    pending[0].resolve();
+
+    await waitFor(() => {
+      expect(started).toContain('/api/itembody');
+    });
+    expect(started.slice(startedBeforeCompletion)).toEqual(['/api/itembody']);
   });
 });

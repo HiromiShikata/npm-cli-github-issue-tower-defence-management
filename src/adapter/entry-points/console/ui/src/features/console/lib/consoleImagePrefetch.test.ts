@@ -79,7 +79,7 @@ describe('createImagePrefetcher', () => {
     const fetchImage = jest
       .fn<Promise<void>, [string]>()
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValue(undefined);
     const prefetcher = createImagePrefetcher({
       concurrency: 1,
       buildProxyUrl: (src: string) => src,
@@ -90,7 +90,10 @@ describe('createImagePrefetcher', () => {
       '![two](https://github.com/user-attachments/assets/two)',
     ]);
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    expect(fetchImage).toHaveBeenCalledTimes(2);
+    // Changed from 2 to 3: a successful fetch now re-queues failed images
+    // (retryFailedItems), so the rejected "one" is fetched again after "two"
+    // succeeds. The mock resolves on every call so the retry does not throw.
+    expect(fetchImage).toHaveBeenCalledTimes(3);
     expect(warning).toHaveBeenCalled();
     warning.mockRestore();
   });
