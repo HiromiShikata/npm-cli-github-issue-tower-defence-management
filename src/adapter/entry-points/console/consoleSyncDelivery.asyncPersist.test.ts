@@ -106,6 +106,17 @@ const readResponse = (
   return { revision: result.body.revision };
 };
 
+const flushService = async (
+  service: ReturnType<typeof createConsoleSyncService>,
+): Promise<void> => {
+  const flush = (
+    service as ReturnType<typeof createConsoleSyncService> & {
+      flush?: () => Promise<void>;
+    }
+  ).flush;
+  if (flush !== undefined) await flush.call(service);
+};
+
 describe('console sync delivery asynchronous persistence', () => {
   const projectCode = 'example-project';
   const createTestDirectories = (): {
@@ -144,6 +155,7 @@ describe('console sync delivery asynchronous persistence', () => {
     await waitForPersistedState(path.join(stateDirectory, 'state.json'));
 
     expect(writeFileSyncSpy).not.toHaveBeenCalled();
+    await flushService(service);
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
@@ -163,8 +175,50 @@ describe('console sync delivery asynchronous persistence', () => {
     expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(
       response.revision,
     );
+    await flushService(service);
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
+
+  it.each([
+    ['readLists', 'lists'],
+    ['readDetails', 'details'],
+  ])(
+    'flush resolves after %s persists the latest revision',
+    async (_name, sourceKind) => {
+      const { dataDirectory, stateDirectory } = createTestDirectories();
+      if (sourceKind === 'lists') {
+        createLists(dataDirectory, projectCode);
+      } else {
+        createDetails(dataDirectory, projectCode);
+      }
+      const service = createConsoleSyncService(100, stateDirectory);
+
+      if (sourceKind === 'lists') {
+        service.readLists(dataDirectory, projectCode, null);
+        writeJson(dataDirectory, `${projectCode}/prs/list.json`, {
+          items: [{ projectItemId: 'row-1', title: 'after' }],
+          statusOptions: [{ name: 'Todo' }],
+        });
+        service.readLists(dataDirectory, projectCode, 101);
+      } else {
+        service.readDetails(dataDirectory, projectCode, null, 0, 100);
+        writeJson(dataDirectory, `${projectCode}/prs/detail/item.json`, {
+          projectItemId: 'item',
+          body: 'after',
+        });
+        service.readDetails(dataDirectory, projectCode, 101, 0, 100);
+      }
+
+      await (
+        service as ReturnType<typeof createConsoleSyncService> & {
+          flush: () => Promise<void>;
+        }
+      ).flush();
+      expect(fs.existsSync(path.join(stateDirectory, 'state.json'))).toBe(true);
+      expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(102);
+      fs.rmSync(dataDirectory, { recursive: true, force: true });
+    },
+  );
 
   it('persists the last revision from a burst of five changed reads', async () => {
     const { dataDirectory, stateDirectory } = createTestDirectories();
@@ -210,6 +264,7 @@ describe('console sync delivery asynchronous persistence', () => {
     expect(readRevision(path.join(stateDirectory, 'state.json'))).toBe(
       lastRevision,
     );
+    await flushService(service);
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
@@ -231,6 +286,7 @@ describe('console sync delivery asynchronous persistence', () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(writeFileSpy).not.toHaveBeenCalled();
+    await flushService(service);
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 
@@ -259,6 +315,7 @@ describe('console sync delivery asynchronous persistence', () => {
       }),
     ).toBe(false);
     stringifySpy.mockRestore();
+    await flushService(service);
     fs.rmSync(dataDirectory, { recursive: true, force: true });
   });
 });

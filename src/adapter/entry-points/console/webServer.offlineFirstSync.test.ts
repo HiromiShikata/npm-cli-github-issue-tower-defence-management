@@ -464,4 +464,59 @@ describe('console offline-first sync routes', () => {
       fs.rmSync(restartDirectory, { recursive: true, force: true });
     }
   });
+
+  it('stops after a state-changing request has persisted its sync state', async () => {
+    const stopDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-stop-sync-'),
+    );
+    const stopDataDirectory = path.join(stopDirectory, 'data');
+    const stopUiDistDirectory = path.join(stopDirectory, 'ui-dist');
+    fs.mkdirSync(stopDataDirectory, { recursive: true });
+    writeJson(stopDataDirectory, 'acme/prs/list.json', {
+      items: [{ projectItemId: 'item-1', title: 'Initial item' }],
+    });
+    writeUiDist(stopUiDistDirectory);
+    const stopServer = await startWebServer({
+      accessToken,
+      uiDistDir: stopUiDistDirectory,
+      consoleDataOutputDir: stopDataDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    let releaseRename: (() => void) | null = null;
+    const renameStarted = new Promise<void>((resolve) => {
+      jest.spyOn(fs.promises, 'rename').mockImplementation(async () => {
+        resolve();
+        await new Promise<void>((renameResolve) => {
+          releaseRename = renameResolve;
+        });
+      });
+    });
+    try {
+      await requestServer(stopServer, '/projects/acme/lists');
+      await renameStarted;
+      const stopping = stopWebServer(stopServer);
+      let stopSettled = false;
+      void stopping.then(() => {
+        stopSettled = true;
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(stopSettled).toBe(false);
+      const release = releaseRename as unknown as () => void;
+      release();
+      await stopping;
+      expect(
+        fs.existsSync(
+          path.join(stopDataDirectory, 'console-sync-state', 'state.json'),
+        ),
+      ).toBe(true);
+    } finally {
+      jest.restoreAllMocks();
+      if (stopServer.listening) await stopWebServer(stopServer);
+      fs.rmSync(stopDirectory, { recursive: true, force: true });
+    }
+  });
 });
