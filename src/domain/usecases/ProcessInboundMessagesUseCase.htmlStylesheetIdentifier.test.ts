@@ -23,6 +23,10 @@ const unrelatedColourTask: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/102',
   title: 'UI colour reference',
 };
+const digestTask: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/104',
+  title: 'Inbound digest',
+};
 const transactionTask: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/103',
   title: 'Transaction follow-up',
@@ -45,13 +49,29 @@ const inboundFormReply = (): InboundMessage =>
     },
   });
 
+const inboundPlainTextWithoutCandidates = (): InboundMessage =>
+  gmailMessageToInboundMessage({
+    id: 'plain-text-without-candidates',
+    threadId: 'thread-plain-text-without-candidates',
+    internalDate: '1734048000000',
+    labelIds: ['INBOX'],
+    payload: {
+      mimeType: 'text/plain',
+      body: {
+        data: Buffer.from('No candidate task is mentioned.').toString(
+          'base64url',
+        ),
+      },
+    },
+  });
+
 const runWithTriageCategory = async (
   category: 'record' | 'ignore',
   options: {
     inbound?: InboundMessage;
     candidateIssueUrl?: string | null;
-    search: jest.Mock;
-  } = { search: jest.fn(async () => [unrelatedColourTask]) },
+    search?: jest.Mock;
+  } = {},
 ): Promise<{
   comment: jest.Mock;
   triage: jest.Mock;
@@ -59,6 +79,11 @@ const runWithTriageCategory = async (
   result: Awaited<ReturnType<ProcessInboundMessagesUseCase['execute']>>;
 }> => {
   const inbound = options.inbound ?? inboundFormReply();
+  const search =
+    options.search ??
+    jest.fn(async (_repository: string, term: string) =>
+      term === '525252' || term === 'e27730' ? [unrelatedColourTask] : [],
+    );
   const comment = jest.fn(async () => undefined);
   let triagePrompt = '';
   const triage = jest.fn(async (request: { model: string; prompt: string }) => {
@@ -80,12 +105,12 @@ const runWithTriageCategory = async (
     };
   });
   const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: options.search,
+    searchOpenTasksMentioning: search,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: comment,
-    createTask: jest.fn(async () => unrelatedColourTask),
+    createTask: jest.fn(async () => digestTask),
   };
   const triageRepository: InboundTriageRepository = { runTriage: triage };
   const processedStateRepository: InboundProcessedStateRepository = {
@@ -109,7 +134,7 @@ const runWithTriageCategory = async (
 
 describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
   it.each([
-    ['record with no destination', 'record', 'recordedWithoutDestination'],
+    ['record with no destination', 'record', 'recordedToDigest'],
     ['ignore', 'ignore', 'ignored'],
   ] as const)(
     'does not record a stylesheet colour for triage %s',
@@ -129,6 +154,18 @@ describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
       expect(triagePrompt).not.toContain('hidden -->');
     },
   );
+
+  it('records plain text with no destination without commenting on unrelated tasks', async () => {
+    const { comment, result } = await runWithTriageCategory('record', {
+      inbound: inboundPlainTextWithoutCandidates(),
+    });
+
+    expect(comment).not.toHaveBeenCalledWith(
+      unrelatedColourTask.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes[0]?.outcome).toBe('recordedToDigest');
+  });
 
   it('routes a real labelled transaction number to the task holding it', async () => {
     const search = jest.fn(async (_repository: string, term: string) =>
