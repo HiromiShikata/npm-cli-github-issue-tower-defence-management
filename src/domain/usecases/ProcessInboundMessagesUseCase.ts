@@ -40,6 +40,7 @@ import {
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   candidateSearchTermsOf,
+  distinctiveBodyTermsOf,
   isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
   subjectPlatformIdentifierTermsOf,
@@ -598,6 +599,28 @@ export class ProcessInboundMessagesUseCase {
         ),
       );
     };
+    const distinctiveBodyTermMatches = async (): Promise<CandidateTask[]> => {
+      const bodyTerms = distinctiveBodyTermsOf(message);
+      if (isDeliveryFailure || bodyTerms.length === 0) return [];
+      const taskRepository = this.dependencies.taskRepository;
+      return taskRepository.searchOpenTasksMentioningAny === undefined
+        ? (
+            await Promise.all(
+              bodyTerms.map((term) =>
+                taskRepository.searchOpenTasksMentioning(
+                  project.taskRepository,
+                  term,
+                  { includeTitle: true },
+                ),
+              ),
+            )
+          ).flat()
+        : taskRepository.searchOpenTasksMentioningAny(
+            project.taskRepository,
+            bodyTerms,
+            { includeTitle: true },
+          );
+    };
     const counterpartyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || terms.counterpartyTerm === null
         ? []
@@ -883,6 +906,13 @@ export class ProcessInboundMessagesUseCase {
             await conversationScopedCandidatesOf(
               occurrenceDateCandidatesOf(await extraTermMatches()),
             ),
+          ),
+        ),
+      async () =>
+        excludeUntrustedThreadMatches(
+          eligibleCandidatesOf(
+            trackerKey,
+            occurrenceDateCandidatesOf(await distinctiveBodyTermMatches()),
           ),
         ),
     ];
