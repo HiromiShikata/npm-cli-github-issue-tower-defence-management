@@ -5,6 +5,7 @@ export type InboundTaskSearchOptions = {
   includeTitle?: boolean;
   includeComments?: boolean;
   includeInboundWrittenComments?: boolean;
+  matchAsCounterpartyName?: boolean;
 };
 
 export interface InboundTaskRepository {
@@ -21,6 +22,10 @@ export interface InboundTaskRepository {
   searchOpenTasksRecordingConversation(
     taskRepository: string,
     conversationId: string,
+  ): Promise<CandidateTask[]>;
+  searchOpenTasksRecordingSender?(
+    taskRepository: string,
+    senderAddress: string,
   ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningSentMessages?(
     taskRepository: string,

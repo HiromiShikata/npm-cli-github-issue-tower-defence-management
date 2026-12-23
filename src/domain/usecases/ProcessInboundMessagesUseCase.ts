@@ -42,6 +42,8 @@ import {
   candidateSearchTermsOf,
   isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
+  namedSubjectCounterpartyTermsOf,
+  senderFollowUpSearchTermsOf,
   subjectPlatformIdentifierTermsOf,
   trackerKeyOf,
 } from '../services/inboundMessage/inboundCandidateSearchTerms';
@@ -748,6 +750,87 @@ export class ProcessInboundMessagesUseCase {
           matchingTasks.push(task);
       return matchingTasks;
     };
+    const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
+      const taskRepository = this.dependencies.taskRepository;
+      const nextActionRepository = this.dependencies.nextActionRepository;
+      if (nextActionRepository?.findIssueUrlsWithNextActionSet === undefined)
+        return [];
+      try {
+        const senderSearchTerms = senderFollowUpSearchTermsOf(message);
+        const senderTaskGroups: CandidateTask[][] = [];
+        if (
+          taskRepository.searchOpenTasksRecordingSender !== undefined &&
+          message.senderAddress.trim() !== ''
+        )
+          senderTaskGroups.push(
+            await taskRepository.searchOpenTasksRecordingSender(
+              project.taskRepository,
+              message.senderAddress,
+            ),
+          );
+        senderTaskGroups.push(
+          ...(await Promise.all(
+            senderSearchTerms.map((term) =>
+              taskRepository.searchOpenTasksMentioning(
+                project.taskRepository,
+                term,
+                { includeComments: true },
+              ),
+            ),
+          )),
+        );
+        const senderTasks = mergeCandidateTasks(...senderTaskGroups);
+        const waitingFollowUpTerms = [
+          ...namedSubjectCounterpartyTermsOf(message),
+          ...subjectPlatformIdentifierTermsOf(message),
+        ];
+        const subjectCounterpartyTasks = (
+          await Promise.all(
+            waitingFollowUpTerms.map((term) =>
+              taskRepository.searchOpenTasksMentioning(
+                project.taskRepository,
+                term,
+                {
+                  includeTitle: true,
+                  includeComments: true,
+                  matchAsCounterpartyName: true,
+                },
+              ),
+            ),
+          )
+        ).flat();
+        const subjectCounterpartyIssueUrls = new Set(
+          subjectCounterpartyTasks.map((task) => task.issueUrl),
+        );
+        const followUpTasks = mergeCandidateTasks(
+          senderTasks,
+          subjectCounterpartyTasks,
+        );
+        if (followUpTasks.length === 0) return [];
+        const waitingIssueUrls =
+          await nextActionRepository.findIssueUrlsWithNextActionSet(
+            followUpTasks.map((task) => task.issueUrl),
+          );
+        const waitingIssueUrlsSet = new Set(waitingIssueUrls);
+        const waitingSenderTasks = followUpTasks.filter((task) =>
+          waitingIssueUrlsSet.has(task.issueUrl),
+        );
+        const eligibleWaitingSenderTasks = eligibleCandidatesOf(
+          trackerKey,
+          waitingSenderTasks,
+        );
+        const conversationScopedWaitingSenderTasks =
+          await conversationScopedCandidatesOf(eligibleWaitingSenderTasks);
+        return conversationScopedWaitingSenderTasks.map((task) =>
+          subjectCounterpartyIssueUrls.has(task.issueUrl)
+            ? { ...task, waitsForCounterpartyFollowUp: true }
+            : { ...task, waitsForSenderFollowUp: true },
+        );
+      } catch (error) {
+        this.dependencies.errorSink?.(error);
+        throw error;
+      }
+    };
     const recordingConversationTasks =
       terms.conversationId === null
         ? []
@@ -960,6 +1043,7 @@ export class ProcessInboundMessagesUseCase {
           ),
       );
     const searchGroups: readonly (() => Promise<CandidateTask[]>)[] = [
+      senderFollowUpCandidates,
       async () =>
         excludeUntrustedThreadMatches(
           conversationOccurrenceDateCandidatesOf(

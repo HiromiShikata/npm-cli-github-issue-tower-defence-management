@@ -59,6 +59,23 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
     return true;
   }
 
+  async findIssueUrlsWithNextActionSet(issueUrls: string[]): Promise<string[]> {
+    if (issueUrls.length === 0) return [];
+    const { issues } = await this.loadProjectIssues();
+    const waitingIssueUrls = new Set(
+      issues
+        .filter(
+          (issue) =>
+            (issue.nextActionDate !== null &&
+              issue.nextActionDate !== undefined) ||
+            (issue.nextActionHour !== null &&
+              issue.nextActionHour !== undefined),
+        )
+        .map((issue) => issue.url),
+    );
+    return issueUrls.filter((issueUrl) => waitingIssueUrls.has(issueUrl));
+  }
+
   private async clearProjectField(
     issueRepository: GraphqlProjectRepositories['issueRepository'],
     project: GraphqlProjectSource,

@@ -350,6 +350,69 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('marks a subject-only waiting candidate with the counterparty marker', () => {
+    const subjectCounterpartyCandidate: CandidateTask = {
+      ...taskA,
+      waitsForCounterpartyFollowUp: true,
+    };
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: {
+            ...message('m1'),
+            senderAddress: 'different-sender@example.com',
+            subject: '[Acme] Filing completed',
+          },
+          candidates: [subjectCounterpartyCandidate],
+        },
+      ],
+    });
+
+    expect(prompt).not.toContain(
+      `${taskA.issueUrl} ${taskA.title} [waits for a follow-up from this sender]`,
+    );
+    expect(prompt).toContain(
+      `${taskA.issueUrl} ${taskA.title} [waits for a follow-up from the counterparty named in the subject]`,
+    );
+  });
+
+  it('keeps the sender marker for a sender-route waiting candidate', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: message('m1'),
+          candidates: [{ ...taskA, waitsForSenderFollowUp: true }],
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      `${taskA.issueUrl} ${taskA.title} [waits for a follow-up from this sender]`,
+    );
+  });
+
+  it('marks only candidates waiting for a follow-up from the sender', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: message('m1'),
+          candidates: [{ ...taskA, waitsForSenderFollowUp: true }, taskB],
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      `  - ${taskA.issueUrl} ${taskA.title} [waits for a follow-up from this sender]`,
+    );
+    expect(prompt).toContain(`  - ${taskB.issueUrl} ${taskB.title}`);
+    expect(prompt).not.toContain(
+      `${taskB.issueUrl} ${taskB.title} [waits for a follow-up from this sender]`,
+    );
+  });
+
   it('prints candidate summaries only when they are non-empty', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',
@@ -383,7 +446,7 @@ describe('buildInboundTriagePrompt', () => {
       items,
     });
     expect(prompt).toContain(
-      'Each message lists at most 10 candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.',
+      'Each message lists at most 10 candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task sharing only the sender address is listed only when it waits for a follow-up from that sender, and is marked accordingly; record the message on that task only when it is the follow-up that task waits for, and judge a message about a different matter as if that task were not listed. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.',
     );
   });
 
