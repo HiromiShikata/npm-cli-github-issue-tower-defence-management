@@ -28,7 +28,7 @@ const openItemDetail = async (page: Page, harness: ConsoleE2eHarness) => {
 
 const offlineBar = (page: Page) =>
   page.locator('.console-offline-bar', { hasText: 'Offline' });
-const savedCopyText = (page: Page) =>
+const unexpectedSavedCopyText = (page: Page) =>
   page.getByText('Saved copy shown for', { exact: false });
 const failedLoadText = (page: Page) =>
   page.getByText('Failed to load', { exact: false });
@@ -44,7 +44,7 @@ test('reloading the item detail while offline shows the offline bar and no saved
     await page.reload();
 
     await expect(offlineBar(page)).toBeVisible({ timeout: 5_000 });
-    await expect(savedCopyText(page)).toHaveCount(0);
+    await expect(unexpectedSavedCopyText(page)).toHaveCount(0);
     await expect(failedLoadText(page)).toHaveCount(0);
     if (process.env.SAVED_COPY_SHOT_DIR !== undefined) {
       await page.screenshot({
@@ -65,7 +65,7 @@ test('going offline on an open item detail shows the offline bar and no red text
     await openItemDetail(page, harness);
     await page.context().setOffline(true);
     await expect(offlineBar(page)).toBeVisible({ timeout: 5_000 });
-    await expect(savedCopyText(page)).toHaveCount(0);
+    await expect(unexpectedSavedCopyText(page)).toHaveCount(0);
     await expect(failedLoadText(page)).toHaveCount(0);
   } finally {
     await page.context().setOffline(false);
@@ -118,7 +118,7 @@ test('coming back online clears the offline bar and the detail loads normally', 
       timeout: 90_000,
     });
     await expect(page.locator('.console-detail-title-text')).toBeVisible();
-    await expect(savedCopyText(page)).toHaveCount(0);
+    await expect(unexpectedSavedCopyText(page)).toHaveCount(0);
     await expect(failedLoadText(page)).toHaveCount(0);
   } finally {
     await page.context().setOffline(false);

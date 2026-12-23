@@ -461,9 +461,8 @@ describe('ConsoleItemDetail', () => {
       />,
     );
     expect(container.querySelector('[role=alert]')).toBeNull();
-    expect(
-      container.querySelector('.console-detail-saved-copy'),
-    ).toHaveTextContent('saved copy');
+    expect(container.querySelector('.console-detail-saved-copy')).toBeNull();
+    expect(container.textContent).not.toContain('saved copy');
   });
 
   it('names a related pull request by its number when its own read failed', () => {

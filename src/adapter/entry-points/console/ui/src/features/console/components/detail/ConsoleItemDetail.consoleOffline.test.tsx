@@ -54,7 +54,7 @@ const failureProps = {
 
 describe('ConsoleItemDetail offline fetch failure alert', () => {
   it('does not render body failures or unconfirmed copies while offline', () => {
-    const { queryByRole, queryByText } = render(
+    const { queryByRole, queryByText, getByText } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...failureProps}
@@ -64,7 +64,10 @@ describe('ConsoleItemDetail offline fetch failure alert', () => {
 
     expect(queryByRole('alert')).toBeNull();
     expect(queryByText('saved copy')).toBeNull();
-    expect(queryByText('Not loaded. Fetch failed.')).toBeNull();
+    expect(getByText('Not loaded. Fetch failed.')).toHaveAttribute(
+      'title',
+      descriptionError,
+    );
   });
 
   it('places the failure on the empty description placeholder when online', () => {
