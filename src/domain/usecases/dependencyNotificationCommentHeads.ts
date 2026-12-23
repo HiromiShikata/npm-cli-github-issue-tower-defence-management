@@ -38,3 +38,6 @@ export const DEPENDENCY_NOTIFICATION_COMMENT_HEADS = [
 
 export const BULK_OWNER_OK_APPROVAL_COMMENT_HEAD =
   'オーナーの一括 ok による承認を記録しました:';
+
+export const AGENT_COMMENT_WAKE_COMMENT_HEAD =
+  'Woken to re-evaluate the Status because an agent commented after the last owner action:';

@@ -35,34 +35,33 @@ const createProject = (
     TODO_STATUS_NAME,
   ],
   overrides: Partial<Project> = {},
-): Project =>
-  ({
-    id: 'project-1',
-    url: 'https://github.com/users/example-org/projects/1',
-    databaseId: 1,
-    name: 'Test Project',
-    status: {
-      name: 'Status',
-      fieldId: 'status-field-id',
-      statuses: statusNames.map((name) =>
-        name === AWAITING_WORKSPACE_STATUS_NAME
-          ? option(AWAITING_WORKSPACE_OPTION_ID, name)
-          : option(`${name}-id`, name),
-      ),
-    },
-    nextActionDate: { name: 'Next Action Date', fieldId: 'date-field-id' },
-    nextActionHour: {
-      name: 'Next Action Hour',
-      fieldId: 'hour-field-id',
-      options: [],
-    },
-    story: null,
-    remainingEstimationMinutes: null,
-    dependedIssueUrlSeparatedByComma: null,
-    completionDate50PercentConfidence: null,
-    agent: null,
-    ...overrides,
-  }) as Project;
+): Project => ({
+  id: 'project-1',
+  url: 'https://github.com/users/example-org/projects/1',
+  databaseId: 1,
+  name: 'Test Project',
+  status: {
+    name: 'Status',
+    fieldId: 'status-field-id',
+    statuses: statusNames.map((name) =>
+      name === AWAITING_WORKSPACE_STATUS_NAME
+        ? option(AWAITING_WORKSPACE_OPTION_ID, name)
+        : option(`${name}-id`, name),
+    ),
+  },
+  nextActionDate: { name: 'Next Action Date', fieldId: 'date-field-id' },
+  nextActionHour: {
+    name: 'Next Action Hour',
+    fieldId: 'hour-field-id',
+    options: [],
+  },
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+  ...overrides,
+});
 
 const createIssue = (overrides: Partial<Issue> = {}): Issue => ({
   nameWithOwner: 'example-org/example-repo',
@@ -114,12 +113,12 @@ describe('IssueAgentCommentWakeUseCase', () => {
   let mockIssueRepository: {
     get: jest.Mock;
     removeIssueFromProjectCache: jest.Mock;
-    updateStatus: jest.Mock;
+    updateStatus: jest.Mock<Promise<void>, [Project, Issue, string]>;
     clearProjectField: jest.Mock;
   };
   let mockIssueCommentRepository: {
     getCommentsFromIssue: jest.Mock;
-    createComment: jest.Mock;
+    createComment: jest.Mock<Promise<void>, [Issue, string]>;
   };
   let useCase: IssueAgentCommentWakeUseCase;
 
@@ -127,18 +126,26 @@ describe('IssueAgentCommentWakeUseCase', () => {
     jest.resetAllMocks();
     commentsByIssueUrl = {};
     mockIssueRepository = {
-      get: jest.fn().mockImplementation((issueUrl: string) =>
-        Promise.resolve(createIssue({ url: issueUrl })),
-      ),
+      get: jest
+        .fn()
+        .mockImplementation((issueUrl: string) =>
+          Promise.resolve(createIssue({ url: issueUrl })),
+        ),
       removeIssueFromProjectCache: jest.fn().mockResolvedValue(undefined),
-      updateStatus: jest.fn().mockResolvedValue(undefined),
+      updateStatus: jest
+        .fn<Promise<void>, [Project, Issue, string]>()
+        .mockResolvedValue(undefined),
       clearProjectField: jest.fn().mockResolvedValue(undefined),
     };
     mockIssueCommentRepository = {
-      getCommentsFromIssue: jest.fn().mockImplementation((issue: Issue) =>
-        Promise.resolve(commentsByIssueUrl[issue.url] ?? []),
-      ),
-      createComment: jest.fn().mockResolvedValue(undefined),
+      getCommentsFromIssue: jest
+        .fn()
+        .mockImplementation((issue: Issue) =>
+          Promise.resolve(commentsByIssueUrl[issue.url] ?? []),
+        ),
+      createComment: jest
+        .fn<Promise<void>, [Issue, string]>()
+        .mockResolvedValue(undefined),
     };
     useCase = new IssueAgentCommentWakeUseCase({
       issueRepository: mockIssueRepository,
@@ -198,7 +205,7 @@ describe('IssueAgentCommentWakeUseCase', () => {
   });
 
   it.each([
-    { status: AWAITING_OWNER_STATUS_NAME },
+    { status: AWAITING_QUALITY_CHECK_NAME },
     { status: IN_TMUX_STATUS_NAME },
     { status: AWAITING_WORKSPACE_STATUS_NAME },
   ])('does nothing for an issue in $status', async ({ status }) => {
@@ -211,7 +218,9 @@ describe('IssueAgentCommentWakeUseCase', () => {
       allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
     });
 
-    expect(mockIssueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
+    expect(
+      mockIssueCommentRepository.getCommentsFromIssue,
+    ).not.toHaveBeenCalled();
     expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
   });
@@ -236,7 +245,10 @@ describe('IssueAgentCommentWakeUseCase', () => {
     mockIssueCommentRepository.createComment.mockClear();
 
     await useCase.run({
-      project: createProject([AWAITING_WORKSPACE_STATUS_NAME, TODO_STATUS_NAME]),
+      project: createProject([
+        AWAITING_WORKSPACE_STATUS_NAME,
+        TODO_STATUS_NAME,
+      ]),
       issues: [issue],
       allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
     });

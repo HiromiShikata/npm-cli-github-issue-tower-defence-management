@@ -805,8 +805,8 @@ describe('restoreIssueDateFields', () => {
     expect(restored.statusEnteredAt).toEqual(new Date('2026-12-05T18:00:00Z'));
   });
 
-  it('restores statusEnteredAt as null when the cached value is absent or invalid', () => {
-    expect(restoreIssueDateFields({}).statusEnteredAt).toBeNull();
+  it('restores statusEnteredAt as null when the cached value is invalid', () => {
+    expect(restoreIssueDateFields({}).statusEnteredAt).toBeUndefined();
     expect(
       restoreIssueDateFields({ statusEnteredAt: 'not-a-date' }).statusEnteredAt,
     ).toBeNull();

@@ -45,6 +45,7 @@ export type ProjectItem = {
     name: string;
     value: string | null;
     optionId?: string | null;
+    updatedAt?: string | null;
   }[];
 };
 export type ProjectItemLight = {
@@ -187,6 +188,7 @@ const PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT = `
               ... on ProjectV2ItemFieldSingleSelectValue {
                 name
                 optionId
+                updatedAt
                 field {
                   ... on ProjectV2SingleSelectField {
                     name
@@ -1273,6 +1275,7 @@ query GetOlderIssueComments($owner: String!, $name: String!, $number: Int!, $bef
               field.date ??
               null,
             optionId: field.optionId,
+            updatedAt: field.updatedAt,
           };
         }),
     };

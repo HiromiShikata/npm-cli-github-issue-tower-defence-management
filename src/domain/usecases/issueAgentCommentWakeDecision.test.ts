@@ -160,7 +160,9 @@ describe('agentCommentWakeDecisionOf', () => {
     {
       name: 'skips an issue with a Depended Issue URL',
       issue: {
-        dependedIssueUrls: ['https://github.com/example-org/example-repo/issues/2'],
+        dependedIssueUrls: [
+          'https://github.com/example-org/example-repo/issues/2',
+        ],
       },
       comments: [
         commentOf({ id: '18', content: AGENT_REPORT, createdAt: at(5) }),

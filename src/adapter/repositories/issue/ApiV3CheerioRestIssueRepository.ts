@@ -1391,9 +1391,10 @@ export class ApiV3CheerioRestIssueRepository
     const storyField = item.customFields.find(
       (field) => normalizeFieldName(field.name) === 'story',
     );
-    const status = item.customFields.find(
+    const statusField = item.customFields.find(
       (field) => normalizeFieldName(field.name) === 'status',
-    )?.value;
+    );
+    const status = statusField?.value;
     const agentField = item.customFields.find(
       (field) => normalizeFieldName(field.name) === 'agent',
     );
@@ -1416,6 +1417,9 @@ export class ApiV3CheerioRestIssueRepository
         ? new Date(completionDate50PercentConfidence)
         : null,
       status: status || null,
+      statusEnteredAt: statusField?.updatedAt
+        ? new Date(statusField.updatedAt)
+        : undefined,
       story: storyField?.value || null,
       storyOptionId: storyField?.optionId,
       org: owner,

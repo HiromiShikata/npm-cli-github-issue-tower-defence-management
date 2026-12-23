@@ -151,7 +151,12 @@ const buildStaleItemTestIssue = (itemId: string, url: string): Issue => ({
 describe('ApiV3CheerioRestIssueRepository', () => {
   describe('convertProjectItemToIssue', () => {
     const projectItemWithCustomFields = (
-      customFields: { name: string; value: string | null; optionId?: string | null; updatedAt?: string | null }[],
+      customFields: {
+        name: string;
+        value: string | null;
+        optionId?: string | null;
+        updatedAt?: string | null;
+      }[],
     ) => ({
       id: 'status-entered-1',
       nameWithOwner: 'HiromiShikata/test-repository',
@@ -184,19 +189,17 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           },
         ]),
       );
-      expect(result.statusEnteredAt).toEqual(
-        new Date('2026-12-05T18:00:00Z'),
-      );
+      expect(result.statusEnteredAt).toEqual(new Date('2026-12-05T18:00:00Z'));
     });
 
-    it('sets statusEnteredAt to null when the Status field value carries no updatedAt', () => {
+    it('leaves statusEnteredAt unset when the Status field value carries no updatedAt', () => {
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = repository.convertProjectItemToIssue(
         projectItemWithCustomFields([
           { name: 'Status', value: null, optionId: null },
         ]),
       );
-      expect(result.statusEnteredAt).toBeNull();
+      expect(result.statusEnteredAt).toBeUndefined();
     });
 
     it('passes through comment metadata and converts the last comment timestamp', () => {
