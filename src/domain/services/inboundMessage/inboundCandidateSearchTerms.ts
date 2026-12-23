@@ -31,6 +31,7 @@ const NUMERIC_PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE = 3;
 
 const LABELED_PLATFORM_IDENTIFIER_PATTERN =
   /(?<![A-Za-z])(トークルーム|取引|注文|案件|予約|申込|受付|会話|application(?:[\s_-]*number)?|talk[\s_-]*room|transaction|order|reservation|booking|ID|番号|#)(?:[\s_-]*No\.?)?[\s:：#_-]*(?<!\d)((?:[A-Za-z]{1,3}\d{5,16}|\d{6,16}))(?!\d)/gi;
+const COLOUR_CODE_TERM_PATTERN = /^[0-9a-f]{6}(?:[0-9a-f]{2})?$/i;
 const PLATFORM_URL_PATTERN = /https?:\/\/[^\s<>"')\]\u0080-\uFFFF]+/g;
 const PLATFORM_URL_NUMERIC_SEGMENT_PATTERN = /^\d{6,16}$/;
 const PHONE_NUMBER_LIKE_PATTERN = /^0\d{9,10}$/;
@@ -42,6 +43,30 @@ export const labeledPlatformIdentifiersOf = (text: string): string[] => [
     ),
   ),
 ];
+
+export const isColourCodeOnlyMentionInText = (
+  text: string,
+  term: string,
+): boolean => {
+  if (!COLOUR_CODE_TERM_PATTERN.test(term)) return false;
+  const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const colourAlphaSuffix = term.length === 6 ? '(?:[0-9a-f]{2})?' : '';
+  const hashOccurrences = text.match(
+    new RegExp(`#${escapedTerm}${colourAlphaSuffix}(?![A-Za-z0-9])`, 'gi'),
+  );
+  if (hashOccurrences === null) return false;
+  if (
+    text.match(
+      new RegExp(`(?<![#A-Za-z0-9])${escapedTerm}(?![A-Za-z0-9])`, 'gi'),
+    ) !== null
+  )
+    return false;
+  return !labeledPlatformIdentifierPairsOf(text).some(
+    (identifier) =>
+      identifier.label !== '#' &&
+      identifier.code.toLowerCase() === term.toLowerCase(),
+  );
+};
 
 export type LabeledPlatformIdentifierPair = {
   label: string;

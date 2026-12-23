@@ -15,9 +15,8 @@ export type GmailMessageResource = {
 const dec = (s: string): string => Buffer.from(s, 'base64url').toString('utf8');
 const INBOUND_GMAIL_BODY_MAX_CHARACTERS = 500000;
 const htmlNumericCharacterReferenceToCharacter = (
-  reference: string,
+  numericReference: string,
 ): string => {
-  const numericReference = reference.slice(2, -1);
   const codePoint = numericReference.toLowerCase().startsWith('x')
     ? Number.parseInt(numericReference.slice(1), 16)
     : Number.parseInt(numericReference, 10);
@@ -38,9 +37,8 @@ const htmlToVisibleText = (html: string): string =>
       return href ? ` ${href[1]} ` : ' ';
     })
     .replace(/<[^<>]*>/g, ' ')
-    .replace(
-      /&#(?:x[\da-f]+|\d+);?/gi,
-      htmlNumericCharacterReferenceToCharacter,
+    .replace(/&#(x[\da-f]+|\d+);?/gi, (_reference, numericReference: string) =>
+      htmlNumericCharacterReferenceToCharacter(numericReference),
     )
     .replace(/\s+/g, ' ')
     .trim();
