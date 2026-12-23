@@ -91,6 +91,14 @@ describe('isAuthFailure', () => {
       expected: false,
     },
     {
+      name: 'rate limit message with 403 response',
+      error: {
+        message: 'Rate Limit Exceeded',
+        response: { status: 403 },
+      },
+      expected: false,
+    },
+    {
       name: 'rate limit reason with 403 response',
       error: {
         response: {
