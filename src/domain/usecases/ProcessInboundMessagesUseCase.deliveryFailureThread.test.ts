@@ -173,7 +173,23 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
     const threadIdOfRfcMessageId = jest
       .fn()
       .mockResolvedValue('thread-original-1');
-    const testRun = run({ recordingSearch, threadIdOfRfcMessageId });
+    const testRun = run({
+      recordingSearch,
+      threadIdOfRfcMessageId,
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'bounce-original-header-1',
+              category: 'action',
+              candidateIssueUrl: task.issueUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
 
     const result = await testRun.execute(
       message('bounce-original-header-1', {
