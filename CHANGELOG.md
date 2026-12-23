@@ -1,3 +1,9 @@
+## [2.275.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.5...v2.275.6) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** store every image and every task detail offline at production scale ([#4245](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4245)) ([37ec1d3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/37ec1d3ee5cd65fad6b069b37d7012a0901b2918))
+
 ## [2.275.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.4...v2.275.5) (2026-12-23)
 
 ### Bug Fixes
