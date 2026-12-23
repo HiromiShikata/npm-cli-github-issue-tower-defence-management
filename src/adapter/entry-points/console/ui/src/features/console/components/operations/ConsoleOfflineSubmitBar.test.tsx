@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import {
   ConsoleOfflineSubmitBar,
   type ConsoleOfflineSubmitBarProps,
@@ -253,6 +253,19 @@ describe('ConsoleOfflineSubmitBar', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Retry all' }));
+    expect(onRetryAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onRetryAll once from the expanded failed list, which carries the action at narrow widths', () => {
+    const onRetryAll = jest.fn();
+    render(
+      <ConsoleOfflineSubmitBar
+        {...baseProps({ failed: failedItems, onRetryAll })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /not sent/ }));
+    const list = screen.getByRole('list');
+    fireEvent.click(within(list).getByRole('button', { name: 'Retry all' }));
     expect(onRetryAll).toHaveBeenCalledTimes(1);
   });
 });
