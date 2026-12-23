@@ -527,15 +527,8 @@ export class ProcessInboundMessagesUseCase {
         ),
       ),
     );
-    const filteredMatchesByName = matchesByName.map((matches) =>
-      meetingNameOfInboundMessage(message) === null
-        ? matches
-        : matches.filter((match) =>
-            isConversationCandidateForInboundOccurrenceDate(message, match),
-          ),
-    );
     const sharedNamesByUrl = new Map<string, string[]>();
-    for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
+    for (const [nameIndex, matches] of matchesByName.entries()) {
       for (const match of matches) {
         const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
         if (!sharedNames.includes(names[nameIndex]))
@@ -553,11 +546,11 @@ export class ProcessInboundMessagesUseCase {
       candidates.map((candidate) => candidate.issueUrl),
     );
     const appendedCandidates: CandidateTask[] = [];
-    const matchIndexes = filteredMatchesByName.map(() => 0);
+    const matchIndexes = matchesByName.map(() => 0);
     let added = true;
     while (added) {
       added = false;
-      for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
+      for (const [nameIndex, matches] of matchesByName.entries()) {
         while (
           matchIndexes[nameIndex] < matches.length &&
           addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
