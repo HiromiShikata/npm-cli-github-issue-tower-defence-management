@@ -446,13 +446,12 @@ export const ConsoleItemDetail = ({
               now={now}
             />
           )}
-          {consoleOnline &&
-          (bodyError !== null || (!bodyIsLoading && body.length === 0)) ? (
+          {bodyError !== null ? (
             <p
               className="console-detail-body-notloaded"
-              title={bodyError ?? undefined}
+              title={consoleOnline ? bodyError : undefined}
             >
-              Not loaded. Fetch failed.
+              {consoleOnline ? 'Not loaded. Fetch failed.' : 'Not loaded.'}
             </p>
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
