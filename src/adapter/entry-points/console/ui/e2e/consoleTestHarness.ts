@@ -1559,6 +1559,8 @@ export type ConsoleE2eLoadStats = {
   consoleServerPeakInFlightRequests: number;
   githubImageFetches: number;
   githubPeakInFlightImageFetches: number;
+  githubRepositoryCallsByMethod: Record<string, number>;
+  githubRepositoryPeakInFlightCalls: number;
 };
 
 const createConsoleE2eLoadCounter = () => {
@@ -1568,6 +1570,9 @@ const createConsoleE2eLoadCounter = () => {
   let imageFetches = 0;
   let inFlightImageFetches = 0;
   let peakInFlightImageFetches = 0;
+  const githubRepositoryCallsByMethod: Record<string, number> = {};
+  let inFlightGithubRepositoryCalls = 0;
+  let peakInFlightGithubRepositoryCalls = 0;
   return {
     observeRequest: (request: IncomingMessage, response: ServerResponse) => {
       const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
@@ -1589,14 +1594,63 @@ const createConsoleE2eLoadCounter = () => {
         inFlightImageFetches -= 1;
       };
     },
+    observeGithubCall: (method: string): (() => void) => {
+      githubRepositoryCallsByMethod[method] =
+        (githubRepositoryCallsByMethod[method] ?? 0) + 1;
+      inFlightGithubRepositoryCalls += 1;
+      peakInFlightGithubRepositoryCalls = Math.max(
+        peakInFlightGithubRepositoryCalls,
+        inFlightGithubRepositoryCalls,
+      );
+      return () => {
+        inFlightGithubRepositoryCalls -= 1;
+      };
+    },
     snapshot: (): ConsoleE2eLoadStats => ({
       consoleServerRequestsByPath: { ...requestsByPath },
       consoleServerPeakInFlightRequests: peakInFlightRequests,
       githubImageFetches: imageFetches,
       githubPeakInFlightImageFetches: peakInFlightImageFetches,
+      githubRepositoryCallsByMethod: { ...githubRepositoryCallsByMethod },
+      githubRepositoryPeakInFlightCalls: peakInFlightGithubRepositoryCalls,
     }),
   };
 };
+
+const observeGithubRepositoryCall =
+  <Args extends unknown[], Result>(
+    observeCall: (method: string) => () => void,
+    method: string,
+    call: (...args: Args) => Result,
+  ) =>
+  (...args: Args): Result => {
+    const release = observeCall(method);
+    let result: Result;
+    try {
+      result = call(...args);
+    } catch (error) {
+      release();
+      throw error;
+    }
+    if (result instanceof Promise) {
+      return result.finally(release) as Result;
+    }
+    release();
+    return result;
+  };
+
+const observeGithubRepositoryCalls = <Repository extends object>(
+  observeCall: (method: string) => () => void,
+  repository: Repository,
+): Repository =>
+  Object.fromEntries(
+    Object.entries(repository).map(([name, member]) => [
+      name,
+      typeof member === 'function'
+        ? observeGithubRepositoryCall(observeCall, name, member)
+        : member,
+    ]),
+  ) as Repository;
 
 export type ConsoleE2eHarness = {
   loadStats: () => ConsoleE2eLoadStats;
@@ -1958,7 +2012,7 @@ export const startConsoleE2eHarness = async (options?: {
         }
       : undefined,
     resolveGithubToken: serveImages ? () => 'e2e-token' : undefined,
-    issueRepository: {
+    issueRepository: observeGithubRepositoryCalls(load.observeGithubCall, {
       ...createStubIssueRepository(
         reviewCommentCalls,
         requestChangesCalls,
@@ -1994,7 +2048,7 @@ export const startConsoleE2eHarness = async (options?: {
             },
           }
         : {}),
-    },
+    }),
     resolveProjectRepository: (_projectUrl) => ({
       getProject: async (_projectId) => project,
       updateStoryList: async (_updatedProject, stories) => {
