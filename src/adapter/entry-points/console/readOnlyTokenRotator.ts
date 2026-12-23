@@ -20,10 +20,65 @@ import type { ConsoleGithubTokenByRepositoryResolver } from './consoleGithubToke
 type ReadRemainingQuota = { core: number; graphql: number } | null;
 type ReadQuotaBucket = keyof Omit<NonNullable<ReadRemainingQuota>, never>;
 
-const GRAPHQL_READ_METHOD_NAMES = new Set(['getProjectItemById']);
+type RotatedReadMethodName =
+  | 'getProjectItemById'
+  | 'getIssueByUrl'
+  | 'getIssueBodyByUrl'
+  | 'searchIssue'
+  | 'listIssuesCreatedSince'
+  | 'searchIssues'
+  | 'isRepositoryArchived'
+  | 'getIssueSummariesByLabelAndState'
+  | 'findRelatedOpenPRs'
+  | 'findRelatedOpenPrUrls'
+  | 'getOpenPullRequest'
+  | 'getOpenPullRequestCiStatus'
+  | 'getOpenPullRequests'
+  | 'getPullRequestChangedFilePaths'
+  | 'getIssueOrPullRequestBody'
+  | 'getIssueOrPullRequestComments'
+  | 'listPullRequestReviewComments'
+  | 'getIssueOrPullRequestCrossReferences'
+  | 'getPullRequestDetail'
+  | 'getPullRequestCommits'
+  | 'getIssueOrPullRequestState'
+  | 'getPullRequestSummary'
+  | 'getLatestReopenedEventAt'
+  | 'getIssueBodyEditHistory';
 
-const readQuotaBucketOf = (methodName: string): ReadQuotaBucket =>
-  GRAPHQL_READ_METHOD_NAMES.has(methodName) ? 'graphql' : 'core';
+const READ_QUOTA_BUCKET_BY_METHOD: Record<
+  RotatedReadMethodName,
+  ReadQuotaBucket
+> = {
+  getProjectItemById: 'graphql',
+  getIssueByUrl: 'graphql',
+  getIssueBodyByUrl: 'core',
+  searchIssue: 'core',
+  listIssuesCreatedSince: 'core',
+  searchIssues: 'core',
+  isRepositoryArchived: 'core',
+  getIssueSummariesByLabelAndState: 'core',
+  findRelatedOpenPRs: 'graphql',
+  findRelatedOpenPrUrls: 'graphql',
+  getOpenPullRequest: 'graphql',
+  getOpenPullRequestCiStatus: 'core',
+  getOpenPullRequests: 'graphql',
+  getPullRequestChangedFilePaths: 'core',
+  getIssueOrPullRequestBody: 'core',
+  getIssueOrPullRequestComments: 'core',
+  listPullRequestReviewComments: 'core',
+  getIssueOrPullRequestCrossReferences: 'graphql',
+  getPullRequestDetail: 'core',
+  getPullRequestCommits: 'core',
+  getIssueOrPullRequestState: 'core',
+  getPullRequestSummary: 'core',
+  getLatestReopenedEventAt: 'core',
+  getIssueBodyEditHistory: 'graphql',
+};
+
+const readQuotaBucketOf = (
+  methodName: RotatedReadMethodName,
+): ReadQuotaBucket => READ_QUOTA_BUCKET_BY_METHOD[methodName];
 
 const forbiddenOrNotFoundErrorMessagePattern =
   /\bHTTP 40[34]\b|Resource not accessible by integration|"type":"(?:FORBIDDEN|NOT_FOUND)"/;
@@ -69,7 +124,7 @@ const attemptReadAcrossReadRepositories = async <T>(
   readTokens: string[] | undefined,
   readRemainingQuotaForToken:
     ((token: string) => Promise<ReadRemainingQuota>) | undefined,
-  methodName: string,
+  methodName: RotatedReadMethodName,
   fn: (repo: IssueRepository) => Promise<T>,
   unauthorizedHandling: UnauthorizedHandling,
 ): Promise<RotatedReadAttempt<T>> => {
@@ -159,7 +214,7 @@ const withReadOnlyTokenRotationFallingBackToWriteRepository = async <T>(
   readTokens: string[] | undefined,
   readRemainingQuotaForToken:
     ((token: string) => Promise<ReadRemainingQuota>) | undefined,
-  methodName: string,
+  methodName: RotatedReadMethodName,
   writeRepository: IssueRepository,
   fn: (repo: IssueRepository) => Promise<T>,
 ): Promise<T> => {
@@ -181,7 +236,7 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
     reprovisionableReadRepositories: ReprovisionableReadRepositories,
     readRemainingQuotaForToken:
       ((token: string) => Promise<ReadRemainingQuota>) | undefined,
-    methodName: string,
+    methodName: RotatedReadMethodName,
     writeRepository: IssueRepository,
     fn: (repo: IssueRepository) => Promise<T>,
   ): Promise<T> => {
@@ -233,15 +288,9 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
 ): IssueRepository => {
   const rotate = <T>(
     target: string,
-    methodNameOrFn: string | ((repo: IssueRepository) => Promise<T>),
-    maybeFn?: (repo: IssueRepository) => Promise<T>,
+    methodName: RotatedReadMethodName,
+    fn: (repo: IssueRepository) => Promise<T>,
   ): Promise<T> => {
-    const methodName =
-      typeof methodNameOrFn === 'string' ? methodNameOrFn : 'unknown';
-    const fn = typeof methodNameOrFn === 'string' ? maybeFn : methodNameOrFn;
-    if (fn === undefined) {
-      throw new Error('readOnlyTokenRotator: read function is required');
-    }
     return Array.isArray(readRepositories)
       ? withReadOnlyTokenRotationFallingBackToWriteRepository(
           target,
@@ -278,26 +327,33 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
     removeIssueFromProjectCache: (projectId: Project['id'], issue: Issue) =>
       writeRepository.removeIssueFromProjectCache(projectId, issue),
     getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
-      writeRepository.getIssueByUrl(url, options),
+      readRemainingQuotaForToken === undefined
+        ? writeRepository.getIssueByUrl(url, options)
+        : rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url, options)),
     getIssueByUrlForWritePreRead: (url: string) =>
-      rotate(url, (r) => r.getIssueByUrl(url)),
+      rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url)),
     getIssueBodyByUrl: (url: string) =>
-      rotate(url, (r) => r.getIssueBodyByUrl(url)),
+      rotate(url, 'getIssueBodyByUrl', (r) => r.getIssueBodyByUrl(url)),
     searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
-      rotate(JSON.stringify(query), (r) => r.searchIssue(query)),
+      rotate(JSON.stringify(query), 'searchIssue', (r) => r.searchIssue(query)),
     listIssuesCreatedSince: (
       query: Parameters<IssueRepository['listIssuesCreatedSince']>[0],
-    ) => rotate(JSON.stringify(query), (r) => r.listIssuesCreatedSince(query)),
+    ) =>
+      rotate(JSON.stringify(query), 'listIssuesCreatedSince', (r) =>
+        r.listIssuesCreatedSince(query),
+      ),
     searchIssues: (query: string) =>
-      rotate(query, (r) => r.searchIssues(query)),
+      rotate(query, 'searchIssues', (r) => r.searchIssues(query)),
     isRepositoryArchived: (org: string, repo: string) =>
-      rotate(`${org}/${repo}`, (r) => r.isRepositoryArchived(org, repo)),
+      rotate(`${org}/${repo}`, 'isRepositoryArchived', (r) =>
+        r.isRepositoryArchived(org, repo),
+      ),
     getIssueSummariesByLabelAndState: (
       params: Parameters<
         IssueRepository['getIssueSummariesByLabelAndState']
       >[0],
     ) =>
-      rotate(JSON.stringify(params), (r) =>
+      rotate(JSON.stringify(params), 'getIssueSummariesByLabelAndState', (r) =>
         r.getIssueSummariesByLabelAndState(params),
       ),
     get: (issueUrl: string, project: Project) =>
@@ -311,40 +367,63 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       issueUrl: string,
       options?: { bypassCache?: boolean },
     ) =>
-      rotate(issueUrl, (r) =>
+      rotate(issueUrl, 'findRelatedOpenPRs', (r) =>
         options !== undefined
           ? r.findRelatedOpenPRs(issueUrl, options)
           : r.findRelatedOpenPRs(issueUrl),
       ),
     findRelatedOpenPrUrls: (issueUrls: string[]) =>
-      rotate(issueUrls.join(' '), (r) => r.findRelatedOpenPrUrls(issueUrls)),
+      rotate(issueUrls.join(' '), 'findRelatedOpenPrUrls', (r) =>
+        r.findRelatedOpenPrUrls(issueUrls),
+      ),
     getOpenPullRequest: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getOpenPullRequest(prUrl)),
+      rotate(prUrl, 'getOpenPullRequest', (r) => r.getOpenPullRequest(prUrl)),
     getOpenPullRequestCiStatus: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getOpenPullRequestCiStatus(prUrl)),
+      rotate(prUrl, 'getOpenPullRequestCiStatus', (r) =>
+        r.getOpenPullRequestCiStatus(prUrl),
+      ),
     getOpenPullRequests: (prUrls: string[]) =>
-      rotate(prUrls.join(' '), (r) => r.getOpenPullRequests(prUrls)),
+      rotate(prUrls.join(' '), 'getOpenPullRequests', (r) =>
+        r.getOpenPullRequests(prUrls),
+      ),
     getPullRequestChangedFilePaths: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestChangedFilePaths(prUrl)),
+      rotate(prUrl, 'getPullRequestChangedFilePaths', (r) =>
+        r.getPullRequestChangedFilePaths(prUrl),
+      ),
     getIssueOrPullRequestBody: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestBody(url)),
+      rotate(url, 'getIssueOrPullRequestBody', (r) =>
+        r.getIssueOrPullRequestBody(url),
+      ),
     getIssueOrPullRequestComments: (
       ...args: Parameters<IssueRepository['getIssueOrPullRequestComments']>
-    ) => rotate(args[0], (r) => r.getIssueOrPullRequestComments(...args)),
+    ) =>
+      rotate(args[0], 'getIssueOrPullRequestComments', (r) =>
+        r.getIssueOrPullRequestComments(...args),
+      ),
     listPullRequestReviewComments: (pullRequestUrl: string) =>
-      rotate(pullRequestUrl, (r) =>
+      rotate(pullRequestUrl, 'listPullRequestReviewComments', (r) =>
         r.listPullRequestReviewComments(pullRequestUrl),
       ),
     getIssueOrPullRequestCrossReferences: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestCrossReferences(url)),
+      rotate(url, 'getIssueOrPullRequestCrossReferences', (r) =>
+        r.getIssueOrPullRequestCrossReferences(url),
+      ),
     getPullRequestDetail: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestDetail(prUrl)),
+      rotate(prUrl, 'getPullRequestDetail', (r) =>
+        r.getPullRequestDetail(prUrl),
+      ),
     getPullRequestCommits: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestCommits(prUrl)),
+      rotate(prUrl, 'getPullRequestCommits', (r) =>
+        r.getPullRequestCommits(prUrl),
+      ),
     getIssueOrPullRequestState: (url: string) =>
-      rotate(url, (r) => r.getIssueOrPullRequestState(url)),
+      rotate(url, 'getIssueOrPullRequestState', (r) =>
+        r.getIssueOrPullRequestState(url),
+      ),
     getPullRequestSummary: (prUrl: string) =>
-      rotate(prUrl, (r) => r.getPullRequestSummary(prUrl)),
+      rotate(prUrl, 'getPullRequestSummary', (r) =>
+        r.getPullRequestSummary(prUrl),
+      ),
 
     createNewIssue: (
       org: string,
@@ -459,9 +538,13 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
     reopenIssueByUrl: (issueUrl: string) =>
       writeRepository.reopenIssueByUrl(issueUrl),
     getLatestReopenedEventAt: (issue: Issue) =>
-      rotate(issue.url, (r) => r.getLatestReopenedEventAt(issue)),
+      rotate(issue.url, 'getLatestReopenedEventAt', (r) =>
+        r.getLatestReopenedEventAt(issue),
+      ),
     getIssueBodyEditHistory: (issueUrl: string) =>
-      rotate(issueUrl, (r) => r.getIssueBodyEditHistory(issueUrl)),
+      rotate(issueUrl, 'getIssueBodyEditHistory', (r) =>
+        r.getIssueBodyEditHistory(issueUrl),
+      ),
     deletePullRequestBranch: (prUrl: string, branchName: string) =>
       writeRepository.deletePullRequestBranch(prUrl, branchName),
     createCommentByUrl: (issueOrPrUrl: string, commentBody: string) =>
