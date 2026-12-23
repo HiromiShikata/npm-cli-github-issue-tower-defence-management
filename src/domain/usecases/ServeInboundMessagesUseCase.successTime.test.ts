@@ -208,7 +208,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
   ] as const)(
     'records $key at cycle end when $source defers a message',
     async ({ source, key, deferredOutcome }) => {
-      const { deps, state, processMessages } = dependencies({
+      const { deps, state } = dependencies({
         processMessages: {
           execute: jest.fn().mockResolvedValue({
             outcomes: [
@@ -447,7 +447,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
           delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
         ]);
       else await useCase.handleChatDeliveries([chatDelivery('m1')]);
-      expect(processMessages.execute).not.toHaveBeenCalled();
+      expect(deps.processMessages.execute).not.toHaveBeenCalled();
       expect(
         successWrites(
           state,
