@@ -88,7 +88,7 @@ test('online with the server reachable, a genuine item fetch failure shows the f
     await openItemDetail(page, harness);
     const failedPlaceholder = page.locator('.console-detail-body-notloaded');
     await expect(failedPlaceholder).toHaveText('Not loaded. Fetch failed.');
-    await expect(failedPlaceholder).toHaveAttribute('title', /500/);
+    await expect(failedPlaceholder).toHaveAttribute('title', 'fixture failure');
     await expect(offlineBar(page)).toHaveCount(0);
     if (process.env.SAVED_COPY_SHOT_DIR !== undefined) {
       await page.screenshot({
