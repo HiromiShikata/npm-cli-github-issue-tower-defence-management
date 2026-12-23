@@ -67,7 +67,13 @@ const run = async ({
       ReturnType<InboundTriageRepository['runTriage']>,
       Parameters<InboundTriageRepository['runTriage']>
     >(),
-    search: jest.fn(async () => tasks),
+    search: jest.fn(async (_repository: string, searchText: string) =>
+      tasks.filter((candidate) =>
+        `${candidate.title}\n${candidate.body ?? ''}`
+          .toLocaleLowerCase()
+          .includes(searchText.toLocaleLowerCase()),
+      ),
+    ),
     comment: jest.fn(async () => undefined),
     create: jest.fn(async () => task('99', 'Created task')),
     clearNextAction: jest.fn(async () => true),
@@ -120,10 +126,11 @@ const run = async ({
 };
 
 describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
-  it('offers an undated task containing a distinctive meeting term', async () => {
+  it('offers distinctive-term tasks but excludes general-word-only tasks', async () => {
     const candidate = task('10', 'Prepare Atlas migration');
+    const generalWordOnlyTask = task('11', 'Prepare weekly sync');
     const fakes = await run({
-      tasks: [candidate],
+      tasks: [candidate, generalWordOnlyTask],
       judgement:
         '{"judgements":[{"messageId":"synthetic-notes","category":"ignore"}]}',
     });
@@ -133,27 +140,17 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
       'Atlas',
       expect.anything(),
     );
-    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt).toContain(
-      candidate.issueUrl,
-    );
-  });
-
-  it('does not add a task matching only a general meeting word', async () => {
-    const candidate = task('11', 'Prepare weekly sync');
-    const fakes = await run({
-      tasks: [candidate],
-      judgement:
-        '{"judgements":[{"messageId":"synthetic-notes","category":"ignore"}]}',
-    });
-
+    const triagePrompt = fakes.triage.mock.calls.find(([call]) =>
+      call.prompt.includes(candidate.issueUrl),
+    )?.[0].prompt;
+    expect(triagePrompt).toContain(candidate.issueUrl);
+    expect(triagePrompt).toContain('notes of the meeting');
     expect(fakes.search).not.toHaveBeenCalledWith(
       project.taskRepository,
       'sync',
       expect.anything(),
     );
-    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt).not.toContain(
-      candidate.issueUrl,
-    );
+    expect(triagePrompt).not.toContain(generalWordOnlyTask.issueUrl);
   });
 
   it('does not offer a task whose title has a different date', async () => {
@@ -182,6 +179,11 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(candidate.issueUrl);
     expect(fakes.create).not.toHaveBeenCalled();
+    const secondCheckPrompt = fakes.triage.mock.calls.find(([call]) =>
+      call.prompt.startsWith('Decide whether the inbound message continues'),
+    )?.[0].prompt;
+    expect(secondCheckPrompt).toContain('notes of the meeting');
+    expect(secondCheckPrompt).toContain(candidate.body ?? '');
   });
 
   it('uses the body-aware second check to turn a new-task choice into a record', async () => {

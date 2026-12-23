@@ -115,6 +115,15 @@ describe('inbound distinctive names', () => {
         JSON.stringify({ names: ['Atlas', 'sync', 'unrelated'] }),
         message("Notes: 'Atlas migration sync' 23 Dec 2026", 'body terms'),
       ),
-    ).toEqual(['Atlas', 'sync']);
+    ).toEqual(['Atlas']);
+  });
+
+  it('drops Japanese general meeting words from a synthetic meeting name', () => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['定例', 'Orion', 'planning'] }),
+        message("Notes: '定例 Orion planning' 23 Dec 2026", 'body terms'),
+      ),
+    ).toEqual(['Orion', 'planning']);
   });
 });
