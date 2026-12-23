@@ -380,8 +380,8 @@ describe('ConsoleItemDetail', () => {
     expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
-  it('keeps unconfirmed description and comments visible without inserted saved-copy elements', () => {
-    const { container } = render(
+  it('keeps unconfirmed description and comments visible without inserted saved-copy elements', async () => {
+    const { container, findByText, getByRole } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
@@ -392,8 +392,9 @@ describe('ConsoleItemDetail', () => {
     );
     expect(container.querySelector('.console-detail-saved-copy')).toBeNull();
     expect(container.textContent).not.toContain('saved copy');
-    expect(container).toHaveTextContent('Body heading');
-    expect(container).toHaveTextContent(
+    fireEvent.click(getByRole('button', { name: /description/i }));
+    await findByText('Body heading');
+    await findByText(
       'Please split the token validation into its own tested function.',
     );
   });
