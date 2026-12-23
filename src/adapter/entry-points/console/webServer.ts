@@ -2832,15 +2832,22 @@ const createRequestHandler =
     });
   };
 
-export const createWebServer = (options: WebServerOptions): http.Server => {
+type ConsoleWebServer = http.Server & {
+  consoleSyncService: ConsoleSyncService;
+};
+
+export const createWebServer = (
+  options: WebServerOptions,
+): ConsoleWebServer => {
   const syncStateParent =
     options.consoleActionStoreDir ?? options.consoleDataOutputDir;
-  options.consoleSyncService ??= createConsoleSyncService(
-    Date.now(),
-    syncStateParent === null
-      ? null
-      : path.join(syncStateParent, 'console-sync-state'),
-  );
+  const consoleSyncService = (options.consoleSyncService ??=
+    createConsoleSyncService(
+      Date.now(),
+      syncStateParent === null
+        ? null
+        : path.join(syncStateParent, 'console-sync-state'),
+    ));
   options.imageByteCache ??= createImageByteCache({
     maxTotalBytes: 64 * 1024 * 1024,
     maxEntryBytes: 20 * 1024 * 1024,
@@ -2848,7 +2855,17 @@ export const createWebServer = (options: WebServerOptions): http.Server => {
     mutableTtlMs: 5 * 60 * 1000,
   });
   resolveDuplicateSweeper(options);
-  return http.createServer(createRequestHandler(options, false));
+  const server: ConsoleWebServer = Object.assign(
+    http.createServer(createRequestHandler(options, false)),
+    { consoleSyncService },
+  );
+  webServerResources.set(server, {
+    httpsServer: null,
+    renewalTimer: null,
+    stopConsoleTimeTrackingSelectionSync: null,
+    consoleSyncService: options.consoleSyncService,
+  });
+  return server;
 };
 
 export type StartWebServerOptions = WebServerOptions & {
@@ -2860,6 +2877,7 @@ type WebServerResources = {
   httpsServer: https.Server | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
+  consoleSyncService: ConsoleSyncService;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
@@ -3081,6 +3099,7 @@ export const startWebServer = async (
     httpsServer,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
+    consoleSyncService: server.consoleSyncService,
   });
   return server;
 };
@@ -3101,4 +3120,5 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
       ? []
       : [closeServer(resources.httpsServer)]),
   ]);
+  await resources?.consoleSyncService.flush();
 };

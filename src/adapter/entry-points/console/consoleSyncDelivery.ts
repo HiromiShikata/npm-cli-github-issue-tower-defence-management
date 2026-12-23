@@ -108,6 +108,7 @@ type ProjectSyncState = {
 };
 
 export type ConsoleSyncService = {
+  flush: () => Promise<void>;
   readLists: (
     dataDirectory: string,
     pjcode: string,
@@ -856,7 +857,7 @@ export const createConsoleSyncService = (
   };
   const projects = new Map<string, ProjectSyncState>();
   let pendingPersist: PersistedState | null = null;
-  let persistInFlight = false;
+  let persistInFlight: Promise<void> | null = null;
   let persistSequence = 0;
   const persistedProjectStates = new Map(
     Object.entries(persisted?.projects ?? {}),
@@ -911,13 +912,12 @@ export const createConsoleSyncService = (
     };
     pendingPersist = nextPersist;
     pendingPersistedStates.set(statePath, nextPersist);
-    if (persistInFlight) return;
+    if (persistInFlight !== null) return;
     const persistToWrite = nextPersist;
     const serializedToWrite = serialized;
     pendingPersist = null;
-    persistInFlight = true;
     const temporaryPath = `${statePath}.${process.pid}.${++persistSequence}.tmp`;
-    void fs.promises
+    const persistPromise = fs.promises
       .mkdir(stateDirectory, { recursive: true })
       .then(() => fs.promises.writeFile(temporaryPath, serializedToWrite))
       .then(() => fs.promises.rename(temporaryPath, statePath))
@@ -928,9 +928,16 @@ export const createConsoleSyncService = (
         if (pendingPersistedStates.get(statePath) === persistToWrite) {
           pendingPersistedStates.delete(statePath);
         }
-        persistInFlight = false;
+        persistInFlight = null;
         if (pendingPersist !== null) persist();
       });
+    persistInFlight = persistPromise;
+  };
+  const flush = async (): Promise<void> => {
+    while (persistInFlight !== null) {
+      const currentPersist = persistInFlight;
+      await currentPersist;
+    }
   };
   const stateFor = (
     dataDirectory: string,
@@ -1005,6 +1012,7 @@ export const createConsoleSyncService = (
   };
 
   return {
+    flush,
     readLists: (dataDirectory, pjcode, since) => {
       if (since !== null && !parseNonNegativeInteger(since)) {
         return {

@@ -124,13 +124,18 @@ const expectDeltaRoundTrip = (
 
 describe('console sync delivery with shared story option ids', () => {
   let directory: string;
+  let services: Array<ReturnType<typeof createConsoleSyncService>> = [];
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-shared-'));
     createProject(directory, 'example-project');
   });
 
-  afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+  afterEach(async () => {
+    for (const service of services) await service.flush();
+    fs.rmSync(directory, { recursive: true, force: true });
+    services = [];
+  });
 
   it.each([
     {
@@ -168,6 +173,7 @@ describe('console sync delivery with shared story option ids', () => {
   ])('$name stays small and preserves nested order', ({ mutate }) => {
     const document = createStoriesDocument();
     const service = createConsoleSyncService(100);
+    services.push(service);
     const previous = readListsBody(service, directory, 'example-project', null);
     mutate(document);
     writeJson(directory, 'example-project/stories/list.json', document);
@@ -177,6 +183,7 @@ describe('console sync delivery with shared story option ids', () => {
   it('keeps story rows keyed by their unique story option id', () => {
     const document = createStoriesDocument();
     const service = createConsoleSyncService(100);
+    services.push(service);
     const previous = readListsBody(service, directory, 'example-project', null);
     document.stories['story-a'].title = 'Changed story title';
     writeJson(directory, 'example-project/stories/list.json', document);
