@@ -94,9 +94,6 @@ type CodeRegion = {
   end: number;
 };
 
-// A complete `<img ...>` tag is raw HTML, which takes precedence over a code span
-// that starts inside it, so backticks in its quoted attribute values open no span.
-// Returns the index of the closing `>`, or null when no complete tag starts here.
 const htmlImageTagEndIndex = (
   markdown: string,
   startIndex: number,
