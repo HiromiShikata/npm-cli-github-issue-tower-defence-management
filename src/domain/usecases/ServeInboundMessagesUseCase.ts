@@ -66,6 +66,13 @@ import {
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
 const ONE_HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
+const FREE_MAIL_DOMAINS: readonly string[] = [
+  'gmail.com',
+  'yahoo.co.jp',
+  'outlook.com',
+  'hotmail.com',
+  'icloud.com',
+];
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
@@ -1031,6 +1038,7 @@ export class ServeInboundMessagesUseCase {
       return null;
     const senderDomain = message.senderAddress.split('@').at(-1);
     if (senderDomain === undefined || senderDomain === '') return null;
+    if (FREE_MAIL_DOMAINS.includes(senderDomain.toLowerCase())) return null;
     try {
       const candidates = await taskRepository.searchOpenTasksMentioning(
         this.d.project.taskRepository,
@@ -1191,13 +1199,11 @@ export class ServeInboundMessagesUseCase {
                 }));
               continue;
             }
-            if (rechecked.has(message.messageId)) {
-              const preparationTaskOutcome =
-                await this.preparationTaskOutcomeOf(message);
-              if (preparationTaskOutcome !== null) {
-                precomputedOutcomes.push(preparationTaskOutcome);
-                continue;
-              }
+            const preparationTaskOutcome =
+              await this.preparationTaskOutcomeOf(message);
+            if (preparationTaskOutcome !== null) {
+              precomputedOutcomes.push(preparationTaskOutcome);
+              continue;
             }
           }
         }
