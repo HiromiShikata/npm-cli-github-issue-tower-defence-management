@@ -1,5 +1,6 @@
 import {
   CONSOLE_BACKGROUND_REQUEST_LIMIT,
+  CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT,
   CONSOLE_FOREGROUND_PRIORITY_MS,
   CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   createConsoleRequestPriorityGate,
@@ -31,15 +32,29 @@ describe('createConsoleRequestPriorityGate', () => {
   });
 
   it('uses the visible background limit default', () => {
-    expect(CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(6);
+    expect(CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 2 });
     const releases = Array.from({ length: 7 }, () =>
       gate.tryStartBackground('visible'),
     );
-    expect(releases.filter((release) => release !== null)).toHaveLength(6);
+    expect(releases.filter((release) => release !== null)).toHaveLength(2);
     releases.forEach((release) => {
       release?.();
     });
+  });
+
+  it('pins the REST request budget', () => {
+    const restRequestMedianMilliseconds = 368; // Measured median 368 ms for GET /repos/{owner}/{repo}/issues/N from the console host.
+    const totalBackgroundRequestLimit =
+      CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT +
+      CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT;
+
+    expect(CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT).toBe(3);
+    expect(CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT).toBe(2);
+    expect(totalBackgroundRequestLimit).toBeLessThanOrEqual(5);
+    expect(
+      (totalBackgroundRequestLimit * 60000) / restRequestMedianMilliseconds,
+    ).toBeLessThanOrEqual(900);
   });
 
   it('keeps visible slots independent of speculative slots', () => {
