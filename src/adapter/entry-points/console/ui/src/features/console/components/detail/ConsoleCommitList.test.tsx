@@ -48,7 +48,10 @@ describe('ConsoleCommitList', () => {
         now={now}
       />,
     );
-    expect(getByText('Not loaded.')).toBeInTheDocument();
+    expect(getByText('Not loaded. Fetch failed.')).toHaveAttribute(
+      'title',
+      'HTTP 500',
+    );
     expect(queryByText('No commits.')).toBeNull();
     expect(queryByRole('alert')).toBeNull();
   });

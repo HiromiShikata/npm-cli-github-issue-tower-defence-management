@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
@@ -38,17 +38,15 @@ import { ConsoleCommentList } from './ConsoleCommentList';
 import { ConsoleCommitList } from './ConsoleCommitList';
 import { ConsoleCopyUrlButton } from './ConsoleCopyUrlButton';
 import { ConsoleCrossReferenceList } from './ConsoleCrossReferenceList';
-import type { ConsoleFetchFailure } from './ConsoleFetchFailureAlert';
-import {
-  CONSOLE_UNCONFIRMED_COPY_MESSAGE,
-  ConsoleFetchFailureAlert,
-} from './ConsoleFetchFailureAlert';
 import type { ConsoleAddInlineComment } from './ConsoleFileDiff';
 import { ConsoleItemIcon } from './ConsoleItemIcon';
 import { ConsoleItemTitleEditor } from './ConsoleItemTitleEditor';
 import { ConsolePullRequestDetail } from './ConsolePullRequestDetail';
 import { ConsolePullRequestMergeableChip } from './ConsolePullRequestMergeableChip';
 import { ConsolePullRequestStatusBadges } from './ConsolePullRequestStatusBadges';
+
+export const CONSOLE_UNCONFIRMED_COPY_MESSAGE =
+  'the latest is not confirmed by the server';
 
 export type ConsoleRelatedPullRequestView = {
   pullRequest: ConsoleRelatedPullRequest;
@@ -88,12 +86,12 @@ export type ConsoleItemDetailProps = {
   commitsAreLoading: boolean;
   commitsError: string | null;
   stateError: string | null;
-  unconfirmedSections?: string[];
   pullRequestStatus: ConsolePullRequestStatus | null;
   pullRequestStatusError: string | null;
+  unconfirmedSections?: string[];
+  consoleOnline?: boolean;
   relatedPullRequests: ConsoleRelatedPullRequestView[];
   relatedPullRequestsError: string | null;
-  consoleOnline?: boolean;
   now?: number;
   commentComposer: ReactNode;
   operationBar: ReactNode;
@@ -143,12 +141,10 @@ export const ConsoleItemDetail = ({
   commitsAreLoading,
   commitsError,
   stateError,
-  unconfirmedSections = [],
   pullRequestStatus,
   pullRequestStatusError,
   relatedPullRequests,
   relatedPullRequestsError,
-  consoleOnline = true,
   now,
   commentComposer,
   operationBar,
@@ -199,7 +195,7 @@ export const ConsoleItemDetail = ({
   const commitsCount =
     commitsAreLoading || commitsError !== null ? null : commits.length;
   const descriptionInitiallyCollapsed =
-    commentsError === null && comments.length > 0;
+    commentsError === null && bodyError === null && comments.length > 0;
   const formatReferenceFallbackText = (
     url: string,
     labelPrefix: string,
@@ -219,48 +215,27 @@ export const ConsoleItemDetail = ({
       occurrenceKey: `${url}#${occurrence}`,
     });
   }
-  const fetchFailures: ConsoleFetchFailure[] = [
-    { section: 'item state', message: stateError },
-    {
-      section: 'pull request status',
-      message: item.isPr ? pullRequestStatusError : null,
-    },
-    { section: 'description', message: bodyError },
-    { section: 'comments', message: commentsError },
-    { section: 'cross references', message: crossReferencesError },
-    { section: 'changed files', message: item.isPr ? filesError : null },
-    { section: 'commits', message: item.isPr ? commitsError : null },
-    {
-      section: 'related pull requests',
-      message: item.isPr ? null : relatedPullRequestsError,
-    },
-    ...unconfirmedSections.map((section) => ({
-      section,
-      message: CONSOLE_UNCONFIRMED_COPY_MESSAGE,
-    })),
-    ...relatedPullRequests.flatMap((related) => [
-      {
-        section: `changed files of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message:
-          related.filesError ??
-          (related.filesAreUnconfirmed === true
-            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
-            : null),
-      },
-      {
-        section: `commits of ${relatedPullRequestLabel(related.pullRequest.url)}`,
-        message:
-          related.commitsError ??
-          (related.commitsAreUnconfirmed === true
-            ? CONSOLE_UNCONFIRMED_COPY_MESSAGE
-            : null),
-      },
-    ]),
-  ].flatMap((candidate) =>
-    candidate.message === null
-      ? []
-      : [{ section: candidate.section, message: candidate.message }],
-  );
+  useEffect(() => {
+    [
+      crossReferencesError,
+      stateError,
+      pullRequestStatusError,
+      relatedPullRequestsError,
+      filesError,
+      commitsError,
+    ]
+      .filter((message): message is string => message !== null)
+      .forEach((message) => {
+        console.warn(message);
+      });
+  }, [
+    crossReferencesError,
+    stateError,
+    pullRequestStatusError,
+    relatedPullRequestsError,
+    filesError,
+    commitsError,
+  ]);
   const mergeableChips: {
     url: string;
     mergeableStatus: ConsoleMergeableStatus;
@@ -397,11 +372,21 @@ export const ConsoleItemDetail = ({
           </div>
         )}
 
-        <ConsoleFetchFailureAlert
-          failures={consoleOnline ? fetchFailures : []}
-        />
-
-        <div className="console-detail-subbar">
+        <div
+          className="console-detail-subbar"
+          title={
+            [
+              stateError,
+              crossReferencesError,
+              pullRequestStatusError,
+              relatedPullRequestsError,
+              filesError,
+              commitsError,
+            ]
+              .filter((value): value is string => value !== null)
+              .join('; ') || undefined
+          }
+        >
           <a
             href={item.url}
             className="console-detail-link"
@@ -432,14 +417,16 @@ export const ConsoleItemDetail = ({
           title="Description"
           defaultCollapsed={descriptionInitiallyCollapsed}
           headerAction={
-            <a
-              href={item.url}
-              className="console-panel-open-link"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              open
-            </a>
+            <>
+              <a
+                href={item.url}
+                className="console-panel-open-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                open
+              </a>
+            </>
           }
         >
           {descriptionCrossReferences.length > 0 && (
@@ -450,7 +437,9 @@ export const ConsoleItemDetail = ({
             />
           )}
           {bodyError !== null ? (
-            <p className="console-detail-body-notloaded">Not loaded.</p>
+            <p className="console-detail-body-notloaded" title={bodyError}>
+              Not loaded. Fetch failed.
+            </p>
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
           ) : bodyIsLoading ? (
@@ -523,23 +512,25 @@ export const ConsoleItemDetail = ({
 
         {!item.isPr &&
           relatedPullRequests.map((related) => (
-            <ConsolePullRequestDetail
-              key={related.pullRequest.url}
-              pullRequest={related.pullRequest}
-              body={related.pullRequest.summary?.body ?? ''}
-              bodyIsLoading={false}
-              files={related.files}
-              filesAreLoading={related.filesAreLoading}
-              filesError={related.filesError}
-              commits={related.commits}
-              commitsAreLoading={related.commitsAreLoading}
-              commitsError={related.commitsError}
-              now={now}
-              buildImageProxyUrl={buildImageProxyUrl}
-              renderReferenceLink={renderReferenceLink}
-              onAddInlineComment={onAddInlineComment}
-              mermaidFrameDocument={mermaidFrameDocument}
-            />
+            <div key={`${related.pullRequest.url}-wrapper`}>
+              <ConsolePullRequestDetail
+                key={related.pullRequest.url}
+                pullRequest={related.pullRequest}
+                body={related.pullRequest.summary?.body ?? ''}
+                bodyIsLoading={false}
+                files={related.files}
+                filesAreLoading={related.filesAreLoading}
+                filesError={related.filesError}
+                commits={related.commits}
+                commitsAreLoading={related.commitsAreLoading}
+                commitsError={related.commitsError}
+                now={now}
+                buildImageProxyUrl={buildImageProxyUrl}
+                renderReferenceLink={renderReferenceLink}
+                onAddInlineComment={onAddInlineComment}
+                mermaidFrameDocument={mermaidFrameDocument}
+              />
+            </div>
           ))}
       </div>
 

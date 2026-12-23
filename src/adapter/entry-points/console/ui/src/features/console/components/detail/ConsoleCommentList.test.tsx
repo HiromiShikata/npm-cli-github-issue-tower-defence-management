@@ -243,7 +243,10 @@ describe('ConsoleCommentList', () => {
         now={now}
       />,
     );
-    expect(getByText('Not loaded.')).toBeInTheDocument();
+    expect(getByText('Not loaded. Fetch failed.')).toHaveAttribute(
+      'title',
+      'HTTP 500',
+    );
     expect(queryByText('No comments.')).toBeNull();
     expect(queryByRole('alert')).toBeNull();
   });

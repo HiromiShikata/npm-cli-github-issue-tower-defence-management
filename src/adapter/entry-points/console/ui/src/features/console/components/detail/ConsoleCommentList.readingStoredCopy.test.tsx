@@ -108,7 +108,10 @@ describe('ConsoleCommentList stored copy read state', () => {
       />,
     );
 
-    expect(getByText('Not loaded.')).toBeInTheDocument();
+    expect(getByText('Not loaded. Fetch failed.')).toHaveAttribute(
+      'title',
+      'boom',
+    );
     expect(
       container.querySelector('.console-comment-reading-stored-copy'),
     ).toBeNull();

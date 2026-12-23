@@ -361,21 +361,19 @@ const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
 
 const cacheMissingHashedBundles = async (cache, referencedPathnames) => {
   await Promise.all(
-    Array.from(referencedPathnames)
-      .filter((pathname) => isContentHashedAssetPathname(pathname))
-      .map(async (pathname) => {
-        if ((await cache.match(pathname)) !== undefined) {
-          return;
+    Array.from(referencedPathnames).map(async (pathname) => {
+      if ((await cache.match(pathname)) !== undefined) {
+        return;
+      }
+      try {
+        const bundle = await fetch(pathname, { cache: 'no-store' });
+        if (bundle.ok) {
+          await cache.put(pathname, bundle);
         }
-        try {
-          const bundle = await fetch(pathname, { cache: 'no-store' });
-          if (bundle.ok) {
-            await cache.put(pathname, bundle);
-          }
-        } catch (cause) {
-          console.warn('Shell bundle cache failed:', cause);
-        }
-      }),
+      } catch (cause) {
+        console.warn('Shell bundle cache failed:', cause);
+      }
+    }),
   );
 };
 
@@ -688,10 +686,10 @@ self.addEventListener('fetch', (event) => {
               )
             ) {
               await pruneStaleHashedBundles(cache, bundleUrls);
-              await cacheMissingHashedBundles(cache, bundleUrls);
-              if (isProjectRouteNavigation) {
-                await cache.put(SHELL_DOCUMENT_URL, responseForShellDocument);
-              }
+            }
+            await cacheMissingHashedBundles(cache, bundleUrls);
+            if (isProjectRouteNavigation) {
+              await cache.put(SHELL_DOCUMENT_URL, responseForShellDocument);
             }
           }
         })

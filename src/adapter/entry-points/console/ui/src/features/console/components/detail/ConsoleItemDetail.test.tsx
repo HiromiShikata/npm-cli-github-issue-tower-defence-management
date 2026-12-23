@@ -303,6 +303,62 @@ const dependedIssueUrlCases: DependedIssueUrlCase[] = [
 ];
 
 describe('ConsoleItemDetail', () => {
+  it('does not show a fetch-failed placeholder for an empty successful description', () => {
+    const { queryByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body=""
+        bodyError={null}
+        bodyIsLoading={false}
+      />,
+    );
+
+    expect(queryByText('Not loaded. Fetch failed.')).toBeNull();
+  });
+
+  it.each([
+    ['stateError', { stateError: 'state read failed' }],
+    [
+      'crossReferencesError',
+      { crossReferencesError: 'references read failed' },
+    ],
+    [
+      'pullRequestStatusError',
+      { pullRequestStatusError: 'status read failed' },
+    ],
+    [
+      'relatedPullRequestsError',
+      { relatedPullRequestsError: 'related read failed' },
+    ],
+  ] as const)(
+    'keeps %s observable without adding an error block',
+    (_name, props) => {
+      const warnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const message = Object.values(props)[0];
+      const { container } = render(
+        <ConsoleItemDetail
+          item={issueItem}
+          {...baseProps}
+          {...props}
+          consoleOnline
+        />,
+      );
+
+      const titleMessage = Array.from(
+        container.querySelectorAll('[title]'),
+      ).some((element) => element.getAttribute('title') === message);
+      expect(
+        titleMessage ||
+          warnSpy.mock.calls.some((call) => call.includes(message)),
+      ).toBe(true);
+      expect(container.querySelector('[role=alert]')).toBeNull();
+      warnSpy.mockRestore();
+    },
+  );
+
   it('docks the comment composer with the operation bar so it stays reachable while the body scrolls', () => {
     const { container, getByText } = render(
       <ConsoleItemDetail item={issueItem} {...baseProps} />,
@@ -314,60 +370,63 @@ describe('ConsoleItemDetail', () => {
   });
 
   it('reports a failed related pull request read on an issue item', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
         relatedPullRequestsError="API rate limit already exceeded"
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Failed to load related pull requests: API rate limit already exceeded',
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
-  it('tells that the shown comments are a saved copy the server could not confirm', () => {
-    const { getByRole } = render(
+  it('keeps unconfirmed description and comments visible without inserted saved-copy elements', async () => {
+    const { container, findByText, getByRole } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
+        body="## Body heading"
         comments={consoleCommentsFixture}
-        unconfirmedSections={['comments']}
+        unconfirmedSections={['description', 'comments']}
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Saved copy shown for comments: the latest is not confirmed by the server',
+    expect(container.querySelector('.console-detail-saved-copy')).toBeNull();
+    expect(container.textContent).not.toContain('saved copy');
+    fireEvent.click(getByRole('button', { name: /description/i }));
+    await findByText('Body heading');
+    await findByText(
+      'Please split the token validation into its own tested function.',
     );
   });
 
   it('reports a failed pull request status read on a pull request item', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={prItem}
         {...baseProps}
         pullRequestStatusError="API rate limit already exceeded"
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Failed to load pull request status: API rate limit already exceeded',
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
-  it('reports a failed item state read', () => {
-    const { getByRole } = render(
+  it('places a failed item state read message on the subbar without an alert', () => {
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
         stateError="API rate limit already exceeded"
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      'Failed to load item state: API rate limit already exceeded',
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(container.querySelector('.console-detail-subbar')).toHaveAttribute(
+      'title',
+      'API rate limit already exceeded',
     );
   });
 
-  it('gathers every failed section read into a single alert', () => {
-    const { getAllByRole } = render(
+  it('keeps failed sections free of alert blocks and uses the failure placeholder', () => {
+    const { container, getAllByText } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
@@ -376,15 +435,12 @@ describe('ConsoleItemDetail', () => {
         commentsError="API rate limit already exceeded"
       />,
     );
-    const alerts = getAllByRole('alert');
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent(
-      'Failed to load item state, description and comments: API rate limit already exceeded',
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(getAllByText('Not loaded. Fetch failed.')).toHaveLength(2);
   });
 
   it('tells that the shown related pull request files and commits are a saved copy the server has not confirmed', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
@@ -402,13 +458,13 @@ describe('ConsoleItemDetail', () => {
         )}
       />,
     );
-    expect(getByRole('alert')).toHaveTextContent(
-      /Saved copy shown for changed files of PR #\d+: the latest is not confirmed by the server/,
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(container.querySelector('.console-detail-saved-copy')).toBeNull();
+    expect(container.textContent).not.toContain('saved copy');
   });
 
   it('names a related pull request by its number when its own read failed', () => {
-    const { getByRole } = render(
+    const { container } = render(
       <ConsoleItemDetail
         item={issueItem}
         {...baseProps}
@@ -425,13 +481,7 @@ describe('ConsoleItemDetail', () => {
         )}
       />,
     );
-    const number = Number.parseInt(
-      consoleRelatedPullRequestsFixture[0].url.split('/').slice(-1)[0],
-      10,
-    );
-    expect(getByRole('alert')).toHaveTextContent(
-      `Failed to load changed files of PR #${number} and commits of PR #${number}: HTTP 502`,
-    );
+    expect(container.querySelector('[role=alert]')).toBeNull();
   });
 
   it('marks a section whose read failed as not loaded instead of showing it as empty', () => {
@@ -443,7 +493,7 @@ describe('ConsoleItemDetail', () => {
       />,
     );
     expect(queryByText('No comments.')).toBeNull();
-    expect(getAllByText('Not loaded.').length).toBe(1);
+    expect(getAllByText('Not loaded. Fetch failed.').length).toBe(1);
   });
 
   it('renders the PR title with the PR number, sub bar and counted panels', () => {
@@ -1320,41 +1370,6 @@ describe('ConsoleItemDetail', () => {
       />,
     );
     expect(queryByText('Depended Issue URL')).toBeNull();
-  });
-
-  it('places the Depended Issue URL row between the badge row and the fetch-failure alert', () => {
-    const itemWithDependedIssueUrls = {
-      ...dependedIssueUrlRowIssueItem,
-      dependedIssueUrls: [dependedIssueUrlResolvedOpen],
-    };
-    const { container, getByText } = render(
-      <ConsoleItemDetail
-        item={itemWithDependedIssueUrls}
-        {...baseProps}
-        stateError="API rate limit already exceeded"
-        renderReferenceLink={makeRenderReferenceLink({
-          [dependedIssueUrlResolvedOpen]: null,
-        })}
-      />,
-    );
-    const topline = container.querySelector('.console-detail-topline');
-    const fetchFailureAlert = container.querySelector(
-      '.console-detail-fetch-error',
-    );
-    const dependedIssueUrlLabel = getByText('Depended Issue URL');
-    if (topline === null || fetchFailureAlert === null) {
-      throw new Error(
-        'topline and fetch failure alert must both render for this test to be meaningful',
-      );
-    }
-    expect(
-      topline.compareDocumentPosition(dependedIssueUrlLabel) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      dependedIssueUrlLabel.compareDocumentPosition(fetchFailureAlert) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 
   it('falls back to a plain link built from formatReferenceFallbackText when renderReferenceLink is not supplied', () => {

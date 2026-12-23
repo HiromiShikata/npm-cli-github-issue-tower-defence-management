@@ -790,7 +790,9 @@ it('prunes stale hashed bundles when the shell document is refreshed', async () 
     mode: 'navigate',
   });
   await event.respondWith.mock.calls[0][0];
+  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
   await flushMicrotasks();
+  await new Promise((resolve) => setTimeout(resolve, 50));
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await flushMicrotasks();
 
@@ -888,6 +890,7 @@ it('does not prune hashed bundles for the mermaid frame navigation', async () =>
     mode: 'navigate',
   });
   await event.respondWith.mock.calls[0][0];
+  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
   await flushMicrotasks();
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await flushMicrotasks();
@@ -1146,6 +1149,35 @@ it('keeps both referenced bundles when a later navigation references the same bu
       '/assets/library-TESTHASH.js',
     ]),
   );
+});
+
+it('caches a newly referenced non-eight-character bundle during project navigation', async () => {
+  const html = '<script type="module" src="/assets/index-h38429a.js"></script>';
+  const harness = createSwHarness();
+  harness.mockFetch.mockImplementation((input: unknown) =>
+    Promise.resolve(
+      (typeof input === 'string'
+        ? input
+        : input !== null && typeof input === 'object' && 'url' in input
+          ? String(input.url)
+          : '') === `${ORIGIN}/projects/umino` || input === '/'
+        ? new UndiciResponse(html, { status: 200 })
+        : new UndiciResponse('bundle', { status: 200 }),
+    ),
+  );
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/projects/umino`,
+    mode: 'navigate',
+  });
+  await event.respondWith.mock.calls[0][0];
+  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
+  await flushMicrotasks();
+  expect(
+    harness
+      .getCacheEntry(SHELL_CACHE_NAME)
+      .store.has('/assets/index-h38429a.js'),
+  ).toBe(true);
 });
 
 describe('sw.js fetch listener does not answer bundle requests with the HTML shell', () => {

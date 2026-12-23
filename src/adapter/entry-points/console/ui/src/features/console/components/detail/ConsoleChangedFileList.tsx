@@ -128,7 +128,11 @@ export const ConsoleChangedFileList = ({
   onAddInlineComment,
 }: ConsoleChangedFileListProps) => {
   if (error !== null) {
-    return <p className="console-files-notloaded">Not loaded.</p>;
+    return (
+      <p className="console-files-notloaded" title={error}>
+        Not loaded. Fetch failed.
+      </p>
+    );
   }
 
   if (isLoading) {
