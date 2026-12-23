@@ -174,17 +174,17 @@ describe('console attachment outbox', () => {
       expect(uploadAttachment).toHaveBeenCalledTimes(2);
 
       const backoffs = [
-        30_000, 60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000,
+        60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000, 3_600_000,
         3_600_000, 3_600_000,
       ];
       for (const delay of backoffs) {
+        const callsBeforeDelay = uploadAttachment.mock.calls.length;
         now += delay - 1;
         await outbox.processDue({ uploadAttachment, executeWrite: writes });
-        const callsBeforeDue = uploadAttachment.mock.calls.length;
-        expect(callsBeforeDue).toBeGreaterThan(1);
+        expect(uploadAttachment).toHaveBeenCalledTimes(callsBeforeDelay);
         now += 1;
         await outbox.processDue({ uploadAttachment, executeWrite: writes });
-        expect(uploadAttachment).toHaveBeenCalledTimes(callsBeforeDue + 1);
+        expect(uploadAttachment).toHaveBeenCalledTimes(callsBeforeDelay + 1);
       }
       expect(uploadAttachment).toHaveBeenCalled();
     } finally {
@@ -420,6 +420,118 @@ describe('console attachment outbox', () => {
     } finally {
       resolveFirst?.([]);
       resolveSecond?.([]);
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('does not let an upload that never resolves block another deferred write', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    let resolveFirst!: (result: IssueAttachmentUploadResult[]) => void;
+    try {
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const upload = jest
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+              resolveFirst = resolve;
+            }),
+        )
+        .mockResolvedValueOnce([
+          {
+            fileName: 'second.txt',
+            status: 'uploaded',
+            markdown:
+              '[second.txt](https://github.com/user-attachments/second)',
+          },
+        ]) as jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
+      const context = makeContext(outbox, upload);
+
+      await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'first.txt', contentBase64: 'AQI=' }],
+      });
+      const secondResponse = await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'second.txt', contentBase64: 'AgM=' }],
+      });
+      const secondPlaceholder = (
+        secondResponse.body as { results: [{ markdown: string }] }
+      ).results[0].markdown;
+      await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: `Second ${secondPlaceholder}`,
+      });
+
+      const write = executeWrite();
+      const processing = outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
+      for (
+        let attempt = 0;
+        write.mock.calls.length === 0 && attempt < 30;
+        attempt++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(write).toHaveBeenCalledWith(
+        '/api/comment',
+        expect.objectContaining({
+          body: 'Second [second.txt](https://github.com/user-attachments/second)',
+        }),
+      );
+      resolveFirst([]);
+      await processing;
+    } finally {
+      resolveFirst?.([]);
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('posts a comment immediately when its server attachment id is unknown', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory });
+      const createCommentByUrl = jest.fn().mockResolvedValue({
+        id: 1,
+        author: 'alice',
+        body: 'See server-attachment:unknown',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      });
+      const context = {
+        ...makeContext(outbox, jest.fn()),
+        resolveIssueRepository: () =>
+          ({ createCommentByUrl }) as unknown as ReturnType<
+            ConsoleOperationContext['resolveIssueRepository']
+          >,
+      };
+
+      const response = await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: 'See server-attachment:unknown',
+      });
+
+      expect(response.body).toMatchObject({ ok: true, comment: { id: 1 } });
+      expect(createCommentByUrl).toHaveBeenCalledWith(
+        issueUrl,
+        'See server-attachment:unknown',
+      );
+    } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });
