@@ -371,6 +371,42 @@ describe('serveInboundMessageIngest', () => {
     },
   );
 
+  it('does not stop after repeated non-authentication pull failures and waits five seconds before retrying that pull', async () => {
+    let networkFailures = 0;
+    let otherSourceAuthFailures = 0;
+    const f = fakes(async (name) => {
+      const source = name.endsWith('/gmail') ? 'gmail' : 'chat';
+      if (source === 'gmail') {
+        networkFailures += 1;
+        if (networkFailures <= 6) throw new Error('network down');
+        return [];
+      }
+      if (networkFailures >= 6) {
+        otherSourceAuthFailures += 1;
+        if (otherSourceAuthFailures <= 5)
+          throw Object.assign(new Error('invalid_grant: revoked'), {
+            code: 400,
+          });
+      }
+      return [];
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(networkFailures).toBeGreaterThan(5);
+    expect(f.sleepCalls.slice(0, 6)).toEqual([
+      5000, 5000, 5000, 5000, 5000, 5000,
+    ]);
+  });
+
   it('passes the sent messages of the thread from the Gmail adapter to the sent-record task search', async () => {
     let gmailPulls = 0;
     const sentMessagesInThread = jest.fn(async () => [
