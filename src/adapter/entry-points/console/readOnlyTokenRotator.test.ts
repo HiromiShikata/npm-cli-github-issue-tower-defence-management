@@ -3266,7 +3266,9 @@ describe('read token order by remaining quota', () => {
       call: (repository: IssueRepository) =>
         repository.getOpenPullRequest(issueUrl),
       arrange: (repository: MockProxy<IssueRepository>) => {
-        repository.getOpenPullRequest.mockResolvedValue(mock<RelatedPullRequest>());
+        repository.getOpenPullRequest.mockResolvedValue(
+          mock<RelatedPullRequest>(),
+        );
       },
       calls: (repository: MockProxy<IssueRepository>) =>
         repository.getOpenPullRequest.mock.calls,
@@ -3283,37 +3285,36 @@ describe('read token order by remaining quota', () => {
     },
     {
       name: 'findRelatedOpenPRs',
-      call: (repository: IssueRepository) => repository.findRelatedOpenPRs(issueUrl),
+      call: (repository: IssueRepository) =>
+        repository.findRelatedOpenPRs(issueUrl),
       arrange: (repository: MockProxy<IssueRepository>) => {
         repository.findRelatedOpenPRs.mockResolvedValue([]);
       },
       calls: (repository: MockProxy<IssueRepository>) =>
         repository.findRelatedOpenPRs.mock.calls,
     },
-  ])(
-    'uses the GraphQL quota for $name',
-    async ({ call, arrange, calls }) => {
-      const fixture = await buildResolverFixture(
-        ['token-a', 'token-b'],
-        new Map([
-          ['token-a', { core: 5000, graphql: 10 }],
-          ['token-b', { core: 10, graphql: 5000 }],
-        ]),
-      );
-      arrange(fixture.repositoryForToken('token-a'));
-      arrange(fixture.repositoryForToken('token-b'));
+  ])('uses the GraphQL quota for $name', async ({ call, arrange, calls }) => {
+    const fixture = await buildResolverFixture(
+      ['token-a', 'token-b'],
+      new Map([
+        ['token-a', { core: 5000, graphql: 10 }],
+        ['token-b', { core: 10, graphql: 5000 }],
+      ]),
+    );
+    arrange(fixture.repositoryForToken('token-a'));
+    arrange(fixture.repositoryForToken('token-b'));
 
-      await call(fixture.resolver(issueUrl));
+    await call(fixture.resolver(issueUrl));
 
-      expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(1);
-      expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(0);
-    },
-  );
+    expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(1);
+    expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(0);
+  });
 
   it.each([
     {
       name: 'getIssueBodyByUrl',
-      call: (repository: IssueRepository) => repository.getIssueBodyByUrl(issueUrl),
+      call: (repository: IssueRepository) =>
+        repository.getIssueBodyByUrl(issueUrl),
       arrange: (repository: MockProxy<IssueRepository>) => {
         repository.getIssueBodyByUrl.mockResolvedValue('body');
       },
@@ -3369,7 +3370,8 @@ describe('read token order by remaining quota', () => {
     },
     {
       name: 'getPullRequestDetail',
-      call: (repository: IssueRepository) => repository.getPullRequestDetail(issueUrl),
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestDetail(issueUrl),
       arrange: (repository: MockProxy<IssueRepository>) => {
         repository.getPullRequestDetail.mockResolvedValue(null);
       },
@@ -3378,7 +3380,8 @@ describe('read token order by remaining quota', () => {
     },
     {
       name: 'getPullRequestCommits',
-      call: (repository: IssueRepository) => repository.getPullRequestCommits(issueUrl),
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestCommits(issueUrl),
       arrange: (repository: MockProxy<IssueRepository>) => {
         repository.getPullRequestCommits.mockResolvedValue([]);
       },
@@ -3423,7 +3426,8 @@ describe('read token order by remaining quota', () => {
     },
     {
       name: 'getPullRequestSummary',
-      call: (repository: IssueRepository) => repository.getPullRequestSummary(issueUrl),
+      call: (repository: IssueRepository) =>
+        repository.getPullRequestSummary(issueUrl),
       arrange: (repository: MockProxy<IssueRepository>) => {
         repository.getPullRequestSummary.mockResolvedValue(null);
       },
@@ -3440,25 +3444,22 @@ describe('read token order by remaining quota', () => {
       calls: (repository: MockProxy<IssueRepository>) =>
         repository.getLatestReopenedEventAt.mock.calls,
     },
-  ])(
-    'uses the REST core quota for $name',
-    async ({ call, arrange, calls }) => {
-      const fixture = await buildResolverFixture(
-        ['token-a', 'token-b'],
-        new Map([
-          ['token-a', { core: 5000, graphql: 10 }],
-          ['token-b', { core: 10, graphql: 5000 }],
-        ]),
-      );
-      arrange(fixture.repositoryForToken('token-a'));
-      arrange(fixture.repositoryForToken('token-b'));
+  ])('uses the REST core quota for $name', async ({ call, arrange, calls }) => {
+    const fixture = await buildResolverFixture(
+      ['token-a', 'token-b'],
+      new Map([
+        ['token-a', { core: 5000, graphql: 10 }],
+        ['token-b', { core: 10, graphql: 5000 }],
+      ]),
+    );
+    arrange(fixture.repositoryForToken('token-a'));
+    arrange(fixture.repositoryForToken('token-b'));
 
-      await call(fixture.resolver(issueUrl));
+    await call(fixture.resolver(issueUrl));
 
-      expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(1);
-      expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(0);
-    },
-  );
+    expect(calls(fixture.repositoryForToken('token-a'))).toHaveLength(1);
+    expect(calls(fixture.repositoryForToken('token-b'))).toHaveLength(0);
+  });
 
   it('ranks GraphQL and REST reads by their respective quota buckets', async () => {
     const fixture = await buildResolverFixture(
