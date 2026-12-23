@@ -55,8 +55,7 @@ const isVersionAtLeast = (actual: string, required: string): boolean => {
 };
 
 const isVulnerablePostcssSelectorParserVersion = (version: string): boolean =>
-  (isVersionAtLeast(version, '4.0.0') &&
-    !isVersionAtLeast(version, '6.1.6')) ||
+  (isVersionAtLeast(version, '4.0.0') && !isVersionAtLeast(version, '6.1.6')) ||
   (isVersionAtLeast(version, '7.0.0') && !isVersionAtLeast(version, '7.1.8'));
 
 const bundledAdvisoryIds = {
@@ -143,7 +142,9 @@ describe('lockfiles do not resolve vulnerable postcss-selector-parser versions',
     (lockfile) => {
       const packages = readLockfilePackages(lockfile);
       const vulnerableEntries = Object.keys(packages)
-        .filter((key) => /(^|\/)node_modules\/postcss-selector-parser$/.test(key))
+        .filter((key) =>
+          /(^|\/)node_modules\/postcss-selector-parser$/.test(key),
+        )
         .map((key) => {
           const entry = packages[key];
           const version =
