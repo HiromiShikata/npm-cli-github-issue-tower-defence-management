@@ -68,7 +68,10 @@ ordered by the meeting date in the task title, the whole shared meeting name,
 then the remaining matches. The triage prompt remains limited to 10 tasks at a
 time; body-aware continuation checks process additional shared-name candidates
 in groups of up to 10. Both prompts state the ISO meeting date and treat tasks
-that prepare or follow the meeting equally.
+that prepare or follow the meeting equally, including a task that records its
+outcomes or work taken on in it. The second check prefers that task among
+several candidates and does not reject it when the notice body is short; a task
+that only handles the invitation is not the matter.
 
 ```
 Usage: github-issue-tower-defence-management [command] [options]
