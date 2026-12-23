@@ -395,4 +395,41 @@ describe('ServeInboundMessagesUseCase preparation-task matching', () => {
       expect(result.commentOnTask).not.toHaveBeenCalled();
     },
   );
+
+  it.each([0, 1, 2, 3])(
+    'requires exactly one Preparation task candidate: count=%s',
+    async (candidateCount) => {
+      const candidates = Array.from({ length: candidateCount }, (_, index) => ({
+        issueUrl: `https://github.com/example/tasks/issues/${index + 7}`,
+        title: 'task',
+      }));
+      const searchOpenTasksMentioning = jest.fn().mockResolvedValue(candidates);
+      const result = await runRecheck({
+        domainPresent: candidateCount > 0,
+        status: 'Preparation',
+        searchOpenTasksMentioning,
+      });
+
+      if (candidateCount === 1) {
+        expect(result.processMessages.execute).not.toHaveBeenCalled();
+        expect(result.commentOnTask).toHaveBeenCalledWith(
+          candidates[0].issueUrl,
+          inboundTaskCommentBodyOf(message()),
+        );
+        expect(result.recordIngestResult).toHaveBeenCalledWith(
+          expect.objectContaining({
+            outcomes: [
+              expect.objectContaining({
+                messageKey: 'gmail:m1',
+                outcome: 'preparationTaskCommented',
+              }),
+            ],
+          }),
+        );
+      } else {
+        expect(result.processMessages.execute).toHaveBeenCalledTimes(1);
+        expect(result.commentOnTask).not.toHaveBeenCalled();
+      }
+    },
+  );
 });

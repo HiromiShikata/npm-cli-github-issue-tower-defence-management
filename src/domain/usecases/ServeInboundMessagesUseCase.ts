@@ -1045,21 +1045,25 @@ export class ServeInboundMessagesUseCase {
         senderDomain,
         { includeComments: true },
       );
+      const preparationCandidates = [];
       for (const candidate of candidates) {
         const status = await issueStatusRepository.readIssueStatus(
           candidate.issueUrl,
         );
-        if (status?.status !== 'Preparation') continue;
-        await taskRepository.commentOnTask(
-          candidate.issueUrl,
-          inboundTaskCommentBodyOf(message),
-        );
-        return {
-          messageKey: `gmail:${message.messageId}`,
-          outcome: 'preparationTaskCommented',
-          issueUrl: candidate.issueUrl,
-        };
+        if (status?.status === 'Preparation')
+          preparationCandidates.push(candidate);
       }
+      if (preparationCandidates.length !== 1) return null;
+      const [candidate] = preparationCandidates;
+      await taskRepository.commentOnTask(
+        candidate.issueUrl,
+        inboundTaskCommentBodyOf(message),
+      );
+      return {
+        messageKey: `gmail:${message.messageId}`,
+        outcome: 'preparationTaskCommented',
+        issueUrl: candidate.issueUrl,
+      };
     } catch (error: unknown) {
       return {
         messageKey: `gmail:${message.messageId}`,
