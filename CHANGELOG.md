@@ -1,3 +1,9 @@
+## [2.275.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.4...v2.275.5) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound:** offer tasks sharing meeting name terms for meeting notes ([#4266](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4266)) ([b6ed5fa](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b6ed5fa82f6f059d1c16e9b7132d802cf4b1bba6))
+
 ## [2.275.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.3...v2.275.4) (2026-12-23)
 
 ### Bug Fixes
