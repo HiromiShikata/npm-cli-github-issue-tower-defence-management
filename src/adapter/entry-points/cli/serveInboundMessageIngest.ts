@@ -24,6 +24,10 @@ import {
   isAuthFailure,
   MAX_CONSECUTIVE_AUTH_FAILURES,
 } from '../../../domain/services/inboundMessage/inboundAuthFailure';
+import {
+  INBOUND_API_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS,
+  isInboundApiRateLimit,
+} from '../../../domain/services/inboundMessage/inboundApiRateLimit';
 import { ProcessInboundMessagesUseCase } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { createInboundCriteriaTextLoader } from './inboundCriteriaTextLoader';
 import { ServeInboundMessagesUseCase } from '../../../domain/usecases/ServeInboundMessagesUseCase';
@@ -431,13 +435,13 @@ export const serveInboundMessageIngest = async (
   const guarded = (
     label: string,
     source: 'gmail' | 'chat' | null,
-  ): ((operation: () => Promise<void>) => Promise<boolean>) => {
+  ): ((operation: () => Promise<void>) => Promise<number | null>) => {
     let authFailures = 0;
     return async (operation) => {
       try {
         await operation();
         authFailures = 0;
-        return true;
+        return null;
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
@@ -450,7 +454,9 @@ export const serveInboundMessageIngest = async (
               `inbound serve ${label} stopped after ${authFailures} consecutive authentication failures: ${message}`,
             ),
           );
-        return false;
+        return isInboundApiRateLimit(cause)
+          ? INBOUND_API_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS
+          : PULL_RETRY_MILLISECONDS;
       }
     };
   };
@@ -461,7 +467,8 @@ export const serveInboundMessageIngest = async (
   ): Promise<void> => {
     const run = guarded(label, source);
     while (!stopped) {
-      if (!(await run(pull))) await sleep(PULL_RETRY_MILLISECONDS);
+      const retryWaitMilliseconds = await run(pull);
+      if (retryWaitMilliseconds !== null) await sleep(retryWaitMilliseconds);
     }
   };
   const interval = (

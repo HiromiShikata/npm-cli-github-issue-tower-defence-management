@@ -318,6 +318,96 @@ describe('serveInboundMessageIngest', () => {
     });
   });
 
+  it.each(['gmail', 'chat'] as const)(
+    'does not stop after repeated %s quota failures and waits before retrying that pull',
+    async (rateLimitedSource) => {
+      let rateLimitFailures = 0;
+      let otherSourceAuthFailures = 0;
+      const f = fakes(async (name) => {
+        await nextTurn();
+        const source = name.endsWith('/gmail') ? 'gmail' : 'chat';
+        if (source === rateLimitedSource) {
+          rateLimitFailures += 1;
+          if (rateLimitFailures <= 6)
+            throw Object.assign(
+              new Error('Quota exceeded: rate limit exceeded'),
+              {
+                code: 403,
+                response: {
+                  status: 403,
+                  data: {
+                    error: {
+                      errors: [{ reason: 'rateLimitExceeded' }],
+                    },
+                  },
+                },
+              },
+            );
+          return [];
+        }
+        if (rateLimitFailures >= 6) {
+          otherSourceAuthFailures += 1;
+          if (otherSourceAuthFailures <= 5)
+            throw Object.assign(new Error('invalid_grant: revoked'), {
+              code: 400,
+            });
+        }
+        return [];
+      });
+      await expect(
+        serveInboundMessageIngest(
+          {
+            configFilePath: writeConfig(),
+            projectCode: 'example',
+            dryRun: false,
+          },
+          runner,
+          f.factory,
+        ),
+      ).rejects.toThrow(/consecutive authentication failures/);
+      expect(rateLimitFailures).toBeGreaterThan(5);
+      expect(
+        f.sleepCalls.slice(0, 6).every((milliseconds) => milliseconds >= 60000),
+      ).toBe(true);
+    },
+  );
+
+  it('does not stop after repeated non-authentication pull failures and waits five seconds before retrying that pull', async () => {
+    let networkFailures = 0;
+    let otherSourceAuthFailures = 0;
+    const f = fakes(async (name) => {
+      const source = name.endsWith('/gmail') ? 'gmail' : 'chat';
+      if (source === 'gmail') {
+        networkFailures += 1;
+        if (networkFailures <= 6) throw new Error('network down');
+        return [];
+      }
+      if (networkFailures >= 6) {
+        otherSourceAuthFailures += 1;
+        if (otherSourceAuthFailures <= 5)
+          throw Object.assign(new Error('invalid_grant: revoked'), {
+            code: 400,
+          });
+      }
+      return [];
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(networkFailures).toBeGreaterThan(5);
+    expect(f.sleepCalls.slice(0, 6)).toEqual([
+      5000, 5000, 5000, 5000, 5000, 5000,
+    ]);
+  });
+
   it('passes the sent messages of the thread from the Gmail adapter to the sent-record task search', async () => {
     let gmailPulls = 0;
     const sentMessagesInThread = jest.fn(async () => [
