@@ -49,6 +49,12 @@ describe('GhCliInboundTaskRepository colour-shaped identifier mentions', () => {
       expected: [],
     },
     {
+      name: 'does not return a backticked six-digit colour table entry',
+      body: '| `#525252` |',
+      comment: undefined,
+      expected: [],
+    },
+    {
       name: 'does not return an eight-digit CSS colour entry',
       body: 'color: #525252ff',
       comment: undefined,
@@ -65,6 +71,133 @@ describe('GhCliInboundTaskRepository colour-shaped identifier mentions', () => {
       body: 'No matching identifier in the task body',
       comment: 'Colour reference: #525252',
       expected: [],
+    },
+    {
+      name: 'does not return a colour-named label entry',
+      body: 'カラー: #525252',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'does not return a colour entry in a CSS declaration',
+      body: 'background: #525252',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'does not return a border colour declaration',
+      body: 'border: #525252',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'does not return a fill colour declaration',
+      body: 'fill: #525252',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'does not return a stroke colour declaration',
+      body: 'stroke: #525252',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'does not return a Japanese colour reference label entry',
+      body: '色: #525252',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'does not return a task-tracker comment URL identifier',
+      body: 'https://github.com/example/tasks/issues/1#issuecomment-525252',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'does not return a task-tracker attachment URL identifier',
+      body: 'https://github.com/user-attachments/files/525252/a.csv',
+      comment: undefined,
+      expected: [],
+    },
+    {
+      name: 'returns an identifier also written outside a task-tracker URL',
+      body: 'https://github.com/example/tasks/issues/1#issuecomment-525252\nReference 525252',
+      comment: undefined,
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'https://github.com/example/tasks/issues/1#issuecomment-525252\nReference 525252',
+          summary:
+            'https://github.com/example/tasks/issues/1#issuecomment-525252 Reference 525252',
+        },
+      ],
+    },
+    {
+      name: 'returns an identifier in another site URL path',
+      body: 'https://example.com/talkrooms/525252',
+      comment: undefined,
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'https://example.com/talkrooms/525252',
+          summary: 'https://example.com/talkrooms/525252',
+        },
+      ],
+    },
+    {
+      name: 'returns a reference hash identifier',
+      body: 'Reference #482913 received',
+      comment: undefined,
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Reference #482913 received',
+          summary: 'Reference #482913 received',
+        },
+      ],
+    },
+    {
+      name: 'returns a ticket hash identifier',
+      body: 'Ticket #482913',
+      comment: undefined,
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'Ticket #482913',
+          summary: 'Ticket #482913',
+        },
+      ],
+    },
+    {
+      name: 'returns an inquiry hash identifier',
+      body: 'お問い合わせ #482913',
+      comment: undefined,
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: 'お問い合わせ #482913',
+          summary: 'お問い合わせ #482913',
+        },
+      ],
+    },
+    {
+      name: 'returns a colon-labelled hash identifier',
+      body: '注文番号: #525252',
+      comment: undefined,
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          body: '注文番号: #525252',
+          summary: '注文番号: #525252',
+        },
+      ],
     },
     {
       name: 'returns a labelled identifier with a hash',
