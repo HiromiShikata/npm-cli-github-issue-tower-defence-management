@@ -202,18 +202,34 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       deferredOutcome: 'rateLimited',
     },
     {
+      source: 'gmail',
+      key: 'gmailLastSuccessAtIso',
+      deferredOutcome: 'searchRateLimited',
+    },
+    {
       source: 'chat',
       key: 'chatLastSuccessAtIso',
       deferredOutcome: 'rateLimited',
     },
+    {
+      source: 'chat',
+      key: 'chatLastSuccessAtIso',
+      deferredOutcome: 'searchRateLimited',
+    },
   ] as const)(
-    'records $key at cycle end when $source defers a message',
+    'keeps $key unchanged when $source is deferred before any message succeeds',
     async ({ source, key, deferredOutcome }) => {
       const { deps, state } = dependencies({
         processMessages: {
           execute: jest.fn().mockResolvedValue({
             outcomes: [
-              { messageKey: `${source}:m1`, outcome: deferredOutcome },
+              {
+                messageKey: `${source}:m1`,
+                outcome: deferredOutcome,
+                ...(deferredOutcome === 'searchRateLimited'
+                  ? { reason: 'quota', resetAtEpochSeconds: null }
+                  : {}),
+              },
             ],
             triageUsages: [],
           }),
@@ -225,13 +241,59 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
         await useCase.handleGmailDeliveries([
           delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
         ]);
-        expect(state.state.gmailHistoryId).toBe('h0');
       } else {
         state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
         const useCase = new ServeInboundMessagesUseCase(deps);
         await useCase.handleChatDeliveries([chatDelivery('m1')]);
       }
-      expect(successWrites(state, key)).toEqual(['2026-12-13T00:01:00Z']);
+      expect(state.state[key]).toBe('2026-12-12T23:59:00Z');
+      expect(successWrites(state, key)).toEqual([]);
+      expect(state.state.gmailHistoryId).toBe('h0');
+    },
+  );
+
+  it.each([
+    { source: 'gmail', key: 'gmailLastSuccessAtIso' as const },
+    { source: 'chat', key: 'chatLastSuccessAtIso' as const },
+  ] as const)(
+    'records $key at cycle end when $source succeeds before a later message is deferred',
+    async ({ source, key }) => {
+      const clockIso = '2026-12-13T00:01:00Z';
+      const { deps, state } = dependencies({
+        clock: { nowIso: jest.fn().mockReturnValue(clockIso) },
+        processMessages: {
+          execute: jest.fn().mockResolvedValue({
+            outcomes: [
+              { messageKey: `${source}:m1`, outcome: 'ignored' },
+              { messageKey: `${source}:m2`, outcome: 'rateLimited' },
+            ],
+            triageUsages: [],
+          }),
+        },
+      });
+      if (source === 'gmail') {
+        deps.gmailApi.getMessage.mockImplementation((id: string) =>
+          Promise.resolve(gmailResource(id)),
+        );
+        deps.gmailApi.listHistoryMessageIds.mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+        });
+        const useCase = new ServeInboundMessagesUseCase(deps);
+        await useCase.handleGmailDeliveries([
+          delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+        ]);
+      } else {
+        state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
+        const useCase = new ServeInboundMessagesUseCase(deps);
+        await useCase.handleChatDeliveries([
+          chatDelivery('m1'),
+          chatDelivery('m2'),
+        ]);
+      }
+      expect(successWrites(state, key)).toEqual([clockIso]);
     },
   );
 
