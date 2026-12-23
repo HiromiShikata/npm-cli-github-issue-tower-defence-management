@@ -93,18 +93,16 @@ const runRecheck = async (input: {
   const createTask = jest.fn();
   const searchOpenTasksMentioning =
     input.searchOpenTasksMentioning ??
-    jest
-      .fn()
-      .mockResolvedValue(
-        input.domainPresent
-          ? [
-              {
-                issueUrl: 'https://github.com/example/tasks/issues/7',
-                title: 'task',
-              },
-            ]
-          : [],
-      );
+    jest.fn().mockResolvedValue(
+      input.domainPresent
+        ? [
+            {
+              issueUrl: 'https://github.com/example/tasks/issues/7',
+              title: 'task',
+            },
+          ]
+        : [],
+    );
   const readIssueStatus = jest
     .fn()
     .mockResolvedValue(
