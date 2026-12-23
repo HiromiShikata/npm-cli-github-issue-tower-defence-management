@@ -51,6 +51,7 @@ import {
   buildInboundDistinctiveNamesPrompt,
   parseInboundDistinctiveNames,
 } from '../services/inboundMessage/inboundDistinctiveNames';
+import { meetingNameOfInboundMessage } from '../services/inboundMessage/inboundMeetingNotes';
 import {
   buildInboundMatterContinuationPrompt,
   parseInboundMatterContinuationOutput,
@@ -507,7 +508,11 @@ export class ProcessInboundMessagesUseCase {
     item: InboundTriageBatchItem;
     usage: InboundTriageUsage | null;
   }> {
-    if (message.channel !== 'chat') return { item, usage: null };
+    if (
+      message.channel !== 'chat' &&
+      meetingNameOfInboundMessage(message) === null
+    )
+      return { item, usage: null };
     const extraction = await this.dependencies.triageRepository.runTriage({
       model,
       prompt: buildInboundDistinctiveNamesPrompt(message),
@@ -522,8 +527,15 @@ export class ProcessInboundMessagesUseCase {
         ),
       ),
     );
+    const filteredMatchesByName = matchesByName.map((matches) =>
+      meetingNameOfInboundMessage(message) === null
+        ? matches
+        : matches.filter((match) =>
+            isConversationCandidateForInboundOccurrenceDate(message, match),
+          ),
+    );
     const sharedNamesByUrl = new Map<string, string[]>();
-    for (const [nameIndex, matches] of matchesByName.entries()) {
+    for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
       for (const match of matches) {
         const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
         if (!sharedNames.includes(names[nameIndex]))
@@ -541,11 +553,11 @@ export class ProcessInboundMessagesUseCase {
       candidates.map((candidate) => candidate.issueUrl),
     );
     const appendedCandidates: CandidateTask[] = [];
-    const matchIndexes = matchesByName.map(() => 0);
+    const matchIndexes = filteredMatchesByName.map(() => 0);
     let added = true;
     while (added) {
       added = false;
-      for (const [nameIndex, matches] of matchesByName.entries()) {
+      for (const [nameIndex, matches] of filteredMatchesByName.entries()) {
         while (
           matchIndexes[nameIndex] < matches.length &&
           addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
@@ -1327,7 +1339,12 @@ export class ProcessInboundMessagesUseCase {
     const failedContinuationMessageIds = new Set<string>();
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
-      if (message === undefined || message.channel !== 'chat') continue;
+      if (
+        message === undefined ||
+        (message.channel !== 'chat' &&
+          meetingNameOfInboundMessage(message) === null)
+      )
+        continue;
       const item = aiItems.find(
         (candidateItem) =>
           candidateItem.message.messageId === judgement.messageId,

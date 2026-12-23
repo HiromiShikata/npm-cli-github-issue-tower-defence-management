@@ -6,6 +6,7 @@ import type {
 } from '../../entities/inboundMessage/InboundMessage';
 import { trackerKeyOf } from './inboundCandidateSearchTerms';
 import { eligibleCandidatesOf } from './inboundCandidateTaskMatch';
+import { meetingNameOfInboundMessage } from './inboundMeetingNotes';
 
 export const INBOUND_BODY_EXCERPT_MAX_CHARACTERS = 2000;
 
@@ -89,6 +90,12 @@ export const buildInboundTriagePrompt = (input: {
     '## Messages',
     itemLines.join('\n\n'),
   ];
+  for (const item of input.items) {
+    if (meetingNameOfInboundMessage(item.message) !== null)
+      promptLines.push(
+        'For a meeting-notes notice, record it on a candidate task marked with a shared name only when the notice is the notes of the meeting that task prepares or follows; sharing a term alone is not enough.',
+      );
+  }
   if (input.strict === true) {
     promptLines.unshift(
       'Your previous reply could not be parsed. Reply with only the JSON object: no prose, no code fence.',
