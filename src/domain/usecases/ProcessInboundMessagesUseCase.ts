@@ -50,6 +50,10 @@ import {
   parseInboundDistinctiveNames,
 } from '../services/inboundMessage/inboundDistinctiveNames';
 import {
+  buildInboundMatterContinuationPrompt,
+  parseInboundMatterContinuationOutput,
+} from '../services/inboundMessage/inboundMatterContinuation';
+import {
   isCandidateForInboundOccurrenceDate,
   isConversationCandidateForInboundOccurrenceDate,
 } from '../services/inboundMessage/inboundOccurrenceDate';
@@ -1224,9 +1228,79 @@ export class ProcessInboundMessagesUseCase {
         outcomes,
       );
     }
+    const failedContinuationMessageIds = new Set<string>();
+    for (const judgement of judgements) {
+      const message = messageById.get(judgement.messageId);
+      if (message === undefined || message.channel !== 'chat') continue;
+      const item = aiItems.find(
+        (candidateItem) =>
+          candidateItem.message.messageId === judgement.messageId,
+      );
+      if (item === undefined) continue;
+      const continuationCandidates = eligibleCandidatesOf(
+        trackerKeyOf(message),
+        item.candidates,
+      ).filter(
+        (candidate) =>
+          candidate.sharedNames !== undefined &&
+          candidate.sharedNames.length > 0,
+      );
+      if (continuationCandidates.length === 0) continue;
+      const canContinue =
+        judgement.category === 'ignore' ||
+        judgement.destination.kind === 'newTask' ||
+        judgement.destination.kind === 'withoutDestination';
+      if (!canContinue) continue;
+      try {
+        const continuationRun =
+          await this.dependencies.triageRepository.runTriage({
+            model: input.triageModel,
+            prompt: buildInboundMatterContinuationPrompt(
+              message,
+              continuationCandidates,
+            ),
+          });
+        triageUsages.push({
+          inputTokens: continuationRun.inputTokens,
+          outputTokens: continuationRun.outputTokens,
+        });
+        const continuedTaskUrl = parseInboundMatterContinuationOutput(
+          continuationRun.rawText,
+          continuationCandidates,
+        );
+        if (continuedTaskUrl === null) continue;
+        const judgementIndex = judgements.indexOf(judgement);
+        judgements[judgementIndex] =
+          judgement.category === 'action'
+            ? {
+                messageId: judgement.messageId,
+                category: 'action',
+                destination: {
+                  kind: 'existingTask',
+                  issueUrl: continuedTaskUrl,
+                },
+              }
+            : {
+                messageId: judgement.messageId,
+                category: 'record',
+                destination: {
+                  kind: 'existingTask',
+                  issueUrl: continuedTaskUrl,
+                },
+              };
+      } catch (error) {
+        failedContinuationMessageIds.add(judgement.messageId);
+        outcomes.push({
+          messageKey: inboundMessageKeyOf(message),
+          outcome: 'failed',
+          reason: errorReasonOf(error),
+        });
+      }
+    }
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
       if (message === undefined) continue;
+      if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
         const body = await this.act(
