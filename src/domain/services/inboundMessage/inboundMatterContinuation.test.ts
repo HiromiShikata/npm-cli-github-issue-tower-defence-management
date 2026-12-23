@@ -49,11 +49,15 @@ describe('inbound matter continuation', () => {
     expect(prompt).toContain(message.body);
     expect(prompt).toContain(candidates[0].issueUrl);
     expect(prompt).toContain(candidates[0].title);
-    expect(prompt).toContain(candidates[0].summary as string);
+    expect(prompt).toContain('Investigate API usage');
     expect(prompt).toContain('shared names: SampleBridge, API key');
-    expect(prompt).toContain(candidates[0].body as string);
+    expect(prompt).toContain(
+      'The open matter concerns SampleBridge API usage.',
+    );
     expect(prompt).toContain(candidates[1].issueUrl);
-    expect(prompt).toContain('A shared name alone is not the same matter; return null.');
+    expect(prompt).toContain(
+      'A shared name alone is not the same matter; return null.',
+    );
   });
 
   it('truncates an untrusted message body like triage', () => {
@@ -67,7 +71,11 @@ describe('inbound matter continuation', () => {
   });
 
   it.each([
-    ['listed URL', JSON.stringify({ continuedTaskUrl: candidates[0].issueUrl }), candidates[0].issueUrl],
+    [
+      'listed URL',
+      JSON.stringify({ continuedTaskUrl: candidates[0].issueUrl }),
+      candidates[0].issueUrl,
+    ],
     ['null', '{"continuedTaskUrl":null}', null],
   ])('parses %s output', (_label, rawText, expected) => {
     expect(parseInboundMatterContinuationOutput(rawText, candidates)).toBe(

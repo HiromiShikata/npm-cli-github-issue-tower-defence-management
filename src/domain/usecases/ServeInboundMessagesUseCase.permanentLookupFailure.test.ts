@@ -121,22 +121,24 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failure', () => {
       })),
     };
     const triageRepository: InboundTriageRepository = {
-      runTriage: withDistinctiveNameExtraction(jest.fn(async () => ({
-        rawText: JSON.stringify({
-          judgements: [
-            {
-              messageId: 'spaces/placeholder/messages/permanent',
-              category: 'ignore',
-            },
-            {
-              messageId: 'spaces/placeholder/messages/other',
-              category: 'ignore',
-            },
-          ],
-        }),
-        inputTokens: 1,
-        outputTokens: 1,
-      }))),
+      runTriage: withDistinctiveNameExtraction(
+        jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              {
+                messageId: 'spaces/placeholder/messages/permanent',
+                category: 'ignore',
+              },
+              {
+                messageId: 'spaces/placeholder/messages/other',
+                category: 'ignore',
+              },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      ),
     };
     const processedStateRepository: InboundProcessedStateRepository = {
       isProcessed: async (key) => processed.has(key),
