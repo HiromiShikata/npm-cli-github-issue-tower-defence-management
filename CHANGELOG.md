@@ -1,3 +1,9 @@
+## [2.274.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.3...v2.274.4) (2026-12-23)
+
+### Bug Fixes
+
+* **inbound:** offer tasks sharing distinctive names for chat messages ([#4243](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4243)) ([df59a52](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/df59a522f0b4f944ac031717d8bee8c79040d8b5))
+
 ## [2.274.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.2...v2.274.3) (2026-12-23)
 
 ### Bug Fixes
