@@ -26,10 +26,12 @@ const message: InboundMessage = {
 const candidateWithSummary = (
   issueUrl: string,
   summary: string | undefined,
+  body?: string,
 ): CandidateTask => ({
   issueUrl,
   title: 'owner reply',
   ...(summary === undefined ? {} : { summary }),
+  ...(body === undefined ? {} : { body }),
 });
 
 const ownerReplyBodyNote = 'Owner reply task body note for tests.';
@@ -111,10 +113,39 @@ describe('inboundOwnerReplyTaskOf', () => {
       candidates: [],
       expectedIssueUrl: null,
     },
+    {
+      name: 'returns null when neither the summary nor the body carries the marker of the thread',
+      threadKey: 'thread-1',
+      candidates: [
+        candidateWithSummary(
+          'https://github.com/o/r/issues/11',
+          'Synthetic summary without any marker.',
+          `${inboundOwnerReplyMarkerOf('4242')}\n\nSynthetic body of another thread.`,
+        ),
+      ],
+      expectedIssueUrl: null,
+    },
   ];
   it.each(cases)('$name', ({ threadKey, candidates, expectedIssueUrl }) => {
     const found = inboundOwnerReplyTaskOf(candidates, threadKey);
     expect(found === null ? null : found.issueUrl).toBe(expectedIssueUrl);
+  });
+
+  it('finds the owner-reply task whose body carries the marker when its summary is a goal section without the marker', () => {
+    const candidate = candidateWithSummary(
+      'https://github.com/o/r/issues/10',
+      '- Synthetic goal bullet',
+      [
+        inboundOwnerReplyMarkerOf('thread-1'),
+        '',
+        'Synthetic message text.',
+        '',
+        '## ゴール',
+        '',
+        '- Synthetic goal bullet',
+      ].join('\n'),
+    );
+    expect(inboundOwnerReplyTaskOf([candidate], 'thread-1')).toBe(candidate);
   });
 });
 
