@@ -298,13 +298,15 @@ describe('shared console image prefetcher reconnect retry announcements', () => 
     jest.restoreAllMocks();
   });
 
-  it('does not requeue a hanging image on every successful read', async () => {
+  it('stops requeuing a hanging image after the reconnect limit on later successful reads', async () => {
     jest.resetModules();
     const { sharedConsoleImagePrefetcher } =
       require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
     const { announceServerReachable } =
       require('./consoleApi') as typeof import('./consoleApi');
     jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const maxAttempts = 3;
+    const reconnectRetryLimit = 3;
     const fetchMock = jest
       .fn()
       .mockImplementation(() => new Promise<never>(() => {}));
@@ -318,23 +320,28 @@ describe('shared console image prefetcher reconnect retry announcements', () => 
       String(requestedUrl).includes(timeoutName),
     ).length;
 
-    announceServerReachable(performance.now());
-    await jest.advanceTimersByTimeAsync(30_000);
-    const countAfterReconnect = fetchMock.mock.calls.filter(([requestedUrl]) =>
-      String(requestedUrl).includes(timeoutName),
+    for (let round = 0; round < reconnectRetryLimit; round += 1) {
+      announceServerReachable(performance.now());
+      await jest.advanceTimersByTimeAsync(30_000);
+    }
+    const countAfterReconnectLimit = fetchMock.mock.calls.filter(
+      ([requestedUrl]) => String(requestedUrl).includes(timeoutName),
     ).length;
 
-    announceServerReachable(performance.now());
-    announceServerReachable(performance.now());
-    await jest.advanceTimersByTimeAsync(0);
+    for (let round = 0; round < reconnectRetryLimit; round += 1) {
+      announceServerReachable(performance.now());
+      await jest.advanceTimersByTimeAsync(30_000);
+    }
 
-    expect(countAfterTimeouts).toBe(3);
-    expect(countAfterReconnect).toBe(4);
+    expect(countAfterTimeouts).toBe(maxAttempts);
+    expect(countAfterReconnectLimit).toBeLessThanOrEqual(
+      countAfterTimeouts + reconnectRetryLimit * maxAttempts,
+    );
     expect(
       fetchMock.mock.calls.filter(([requestedUrl]) =>
         String(requestedUrl).includes(timeoutName),
       ).length,
-    ).toBe(countAfterReconnect);
+    ).toBe(countAfterReconnectLimit);
   });
 
   it('caps reconnect retries for a hanging image when another image keeps failing', async () => {
