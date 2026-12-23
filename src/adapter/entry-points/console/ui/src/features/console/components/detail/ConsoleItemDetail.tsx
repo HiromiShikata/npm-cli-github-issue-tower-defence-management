@@ -420,14 +420,6 @@ export const ConsoleItemDetail = ({
           defaultCollapsed={descriptionInitiallyCollapsed}
           headerAction={
             <>
-              {consoleOnline && unconfirmedSections.includes('description') && (
-                <span
-                  className="console-detail-saved-copy"
-                  title={CONSOLE_UNCONFIRMED_COPY_MESSAGE}
-                >
-                  saved copy
-                </span>
-              )}
               <a
                 href={item.url}
                 className="console-panel-open-link"
@@ -447,11 +439,8 @@ export const ConsoleItemDetail = ({
             />
           )}
           {bodyError !== null ? (
-            <p
-              className="console-detail-body-notloaded"
-              title={consoleOnline ? bodyError : undefined}
-            >
-              {consoleOnline ? 'Not loaded. Fetch failed.' : 'Not loaded.'}
+            <p className="console-detail-body-notloaded" title={bodyError}>
+              Not loaded. Fetch failed.
             </p>
           ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
             <div className="console-detail-body-reading-stored-copy" />
@@ -475,13 +464,7 @@ export const ConsoleItemDetail = ({
         </ConsolePanel>
 
         {item.isPr && (
-          <ConsolePanel
-            title="Changed files"
-            count={filesCount}
-            headerAction={
-              filesError !== null ? <span title={filesError}>!</span> : null
-            }
-          >
+          <ConsolePanel title="Changed files" count={filesCount}>
             <ConsoleChangedFileList
               files={files}
               isLoading={filesAreLoading}
@@ -545,15 +528,6 @@ export const ConsoleItemDetail = ({
         {!item.isPr &&
           relatedPullRequests.map((related) => (
             <div key={`${related.pullRequest.url}-wrapper`}>
-              {(related.filesAreUnconfirmed || related.commitsAreUnconfirmed) &&
-                consoleOnline && (
-                  <span
-                    className="console-detail-saved-copy"
-                    title={CONSOLE_UNCONFIRMED_COPY_MESSAGE}
-                  >
-                    saved copy
-                  </span>
-                )}
               <ConsolePullRequestDetail
                 key={related.pullRequest.url}
                 pullRequest={related.pullRequest}
