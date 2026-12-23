@@ -86,7 +86,8 @@ describe('persistentSubmitQueue held upload deferral', () => {
     const delivered: string[] = [];
     let waiting = true;
     const queue = createQueue(storage, async (sent) => {
-      if (sent.id === 'a' && waiting) throw new HeldUploadWaitError('held a waits');
+      if (sent.id === 'a' && waiting)
+        throw new HeldUploadWaitError('held a waits');
       delivered.push(sent.id);
     });
     queue.enqueue(entry('a'));

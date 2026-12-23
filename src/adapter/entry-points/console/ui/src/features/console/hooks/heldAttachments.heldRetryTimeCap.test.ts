@@ -1,6 +1,4 @@
-import {
-  FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS,
-} from '../logic/failedSubmitAutoRetry';
+import { FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS } from '../logic/failedSubmitAutoRetry';
 import { heldRetryTimeFor } from './heldAttachments';
 
 const NOW_EPOCH_MS = 1_798_000_000_000;

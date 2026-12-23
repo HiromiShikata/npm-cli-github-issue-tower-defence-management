@@ -14,7 +14,8 @@ describe('capHeldUploadRetryTime', () => {
     },
     {
       name: 'keeps a retry time exactly at the maximum',
-      retryNotBeforeEpochMs: NOW_EPOCH_MS + FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS,
+      retryNotBeforeEpochMs:
+        NOW_EPOCH_MS + FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS,
       expected: NOW_EPOCH_MS + FAILED_SUBMIT_AUTO_RETRY_MAX_DELAY_MS,
     },
     {
