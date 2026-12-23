@@ -44,6 +44,7 @@ import type {
   ProcessInboundMessagesUseCase,
 } from './ProcessInboundMessagesUseCase';
 import type { InboundMessageOutcome } from './ProcessInboundMessagesUseCase';
+import { inboundTaskCommentBodyOf } from '../services/inboundMessage/inboundTaskComment';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
@@ -56,6 +57,8 @@ import type {
   InboundPendingIngestRecordRepository,
   PendingIngestRecord,
 } from './adapter-interfaces/InboundPendingIngestRecordRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { Clock } from './adapter-interfaces/Clock';
 import {
   newTaskCapWaitMilliseconds,
@@ -94,6 +97,14 @@ export class ServeInboundMessagesUseCase {
         nowIso: string;
       }) => Promise<void>;
       pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
+      taskRepository?: Pick<
+        InboundTaskRepository,
+        'searchOpenTasksMentioning' | 'commentOnTask'
+      >;
+      issueStatusRepository?: Pick<
+        InboundIssueStatusRepository,
+        'readIssueStatus'
+      >;
       triageAvailability?: () => boolean;
       ownerSenderIds?: readonly string[];
     },
@@ -1011,6 +1022,45 @@ export class ServeInboundMessagesUseCase {
       excludedMessageIds,
     };
   }
+  private async preparationTaskOutcomeOf(
+    message: InboundMessage,
+  ): Promise<InboundMessageOutcome | null> {
+    const taskRepository = this.d.taskRepository;
+    const issueStatusRepository = this.d.issueStatusRepository;
+    if (taskRepository === undefined || issueStatusRepository === undefined)
+      return null;
+    const senderDomain = message.senderAddress.split('@').at(-1);
+    if (senderDomain === undefined || senderDomain === '') return null;
+    try {
+      const candidates = await taskRepository.searchOpenTasksMentioning(
+        this.d.project.taskRepository,
+        senderDomain,
+        { includeComments: true },
+      );
+      for (const candidate of candidates) {
+        const status = await issueStatusRepository.readIssueStatus(
+          candidate.issueUrl,
+        );
+        if (status?.status !== 'Preparation') continue;
+        await taskRepository.commentOnTask(
+          candidate.issueUrl,
+          inboundTaskCommentBodyOf(message),
+        );
+        return {
+          messageKey: `gmail:${message.messageId}`,
+          outcome: 'preparationTaskCommented',
+          issueUrl: candidate.issueUrl,
+        };
+      }
+    } catch (error: unknown) {
+      return {
+        messageKey: `gmail:${message.messageId}`,
+        outcome: 'failed',
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+    return null;
+  }
   private async dmarcAllPassOutcomeOf(
     message: InboundMessage,
   ): Promise<InboundMessageOutcome | null> {
@@ -1140,6 +1190,14 @@ export class ServeInboundMessagesUseCase {
                   ],
                 }));
               continue;
+            }
+            if (rechecked.has(message.messageId)) {
+              const preparationTaskOutcome =
+                await this.preparationTaskOutcomeOf(message);
+              if (preparationTaskOutcome !== null) {
+                precomputedOutcomes.push(preparationTaskOutcome);
+                continue;
+              }
             }
           }
         }

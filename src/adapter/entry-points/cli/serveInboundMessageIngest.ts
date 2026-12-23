@@ -383,6 +383,10 @@ export const serveInboundMessageIngest = async (
     dryRun: options.dryRun,
     recordIngestResult: adapters.recordIngestResult,
     pendingIngestRecordRepository: adapters.pendingIngestRecordRepository,
+    ...(options.dryRun ? {} : { taskRepository: adapters.taskRepository }),
+    ...(adapters.issueStatusRepository === undefined
+      ? {}
+      : { issueStatusRepository: adapters.issueStatusRepository }),
     triageAvailability: () => tokenListJsonPath !== null,
     ownerSenderIds: adapters.ownerSenderIds ?? [],
   });

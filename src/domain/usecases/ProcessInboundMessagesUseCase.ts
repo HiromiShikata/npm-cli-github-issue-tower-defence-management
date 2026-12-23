@@ -89,6 +89,7 @@ export type InboundOutcomeBody =
   | { outcome: 'recordedToDigest'; issueUrl: string }
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
+  | { outcome: 'preparationTaskCommented'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
   | { outcome: 'threadMatchedWoken'; issueUrl: string; createdTask: boolean }
   | {

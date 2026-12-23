@@ -5,6 +5,7 @@ export const labelNameForOutcome = (
 ): string | null =>
   outcome === 'recorded' ||
   outcome === 'actionOnExistingTask' ||
+  outcome === 'preparationTaskCommented' ||
   outcome === 'threadMatchedWoken' ||
   outcome === 'threadMatchedNotWoken'
     ? names.recorded

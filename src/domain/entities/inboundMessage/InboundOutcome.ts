@@ -5,6 +5,7 @@ export type InboundOutcome =
   | 'recordedToDigest'
   | 'recorded'
   | 'actionOnExistingTask'
+  | 'preparationTaskCommented'
   | 'taskCreated'
   | 'threadMatchedWoken'
   | 'threadMatchedNotWoken'
