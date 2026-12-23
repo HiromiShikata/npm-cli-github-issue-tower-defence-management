@@ -1,3 +1,5 @@
+import { capHeldUploadRetryTime } from '../logic/failedSubmitAutoRetry';
+
 const HELD_ATTACHMENT_RETRY_TIMES_KEY = 'console-held-attachment-retry-times';
 
 const loadRetryTimes = (): Record<string, number> => {
@@ -44,8 +46,12 @@ export const saveHeldAttachmentRetryTime = (
   saveRetryTimes(retryTimes);
 };
 
-export const loadHeldAttachmentRetryTime = (heldId: string): number | null =>
-  loadRetryTimes()[heldId] ?? null;
+export const loadHeldAttachmentRetryTime = (heldId: string): number | null => {
+  const stored = loadRetryTimes()[heldId];
+  return stored === undefined
+    ? null
+    : capHeldUploadRetryTime(stored, Date.now());
+};
 
 export const clearHeldAttachmentRetryTime = (heldId: string): void => {
   const retryTimes = loadRetryTimes();

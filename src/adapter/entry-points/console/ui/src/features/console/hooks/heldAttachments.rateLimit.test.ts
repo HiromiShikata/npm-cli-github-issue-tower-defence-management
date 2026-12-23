@@ -120,7 +120,8 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
   });
 
   it('does not upload a held image before its stored retry time when it is sent', async () => {
-    const retryTime = Date.now() + 10 * 60 * 1000;
+    // Within the 300 s held-upload cap, so the stored time is not clamped on read.
+    const retryTime = Date.now() + 4 * 60 * 1000;
     const store = heldStore();
     const file = new File(['image'], 'a.png', { type: 'image/png' });
     store.loadAttachments.mockResolvedValue([file]);
@@ -202,7 +203,8 @@ describe('uploadOrHoldAttachments rate-limit handling', () => {
   });
 
   it('stores the reported retry time and refuses to upload again before it when the upload answers with a rate-limited result', async () => {
-    const retryTime = Date.now() + 10 * 60 * 1000;
+    // Within the 300 s held-upload cap, so the stored time is not clamped on read.
+    const retryTime = Date.now() + 4 * 60 * 1000;
     const store = heldStore();
     store.loadAttachments.mockResolvedValue([
       new File(['image'], 'a.png', { type: 'image/png' }),

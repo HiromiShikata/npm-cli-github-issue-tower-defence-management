@@ -15,6 +15,9 @@ export type PersistentSubmitQueueOptions<T extends PersistentSubmitEntry> = {
   isNetworkFailure: (cause: unknown) => boolean;
   describeFailure: (cause: unknown) => string;
   isDefinitiveRefusal?: (cause: unknown) => boolean;
+  // A deferral keeps its entry pending and lets the entries behind it proceed,
+  // so one entry waiting on a timed hold does not block independent entries.
+  isDeferral?: (cause: unknown) => boolean;
 };
 
 export type PersistentSubmitFlushOutcome = 'drained' | 'offline';
@@ -23,6 +26,7 @@ export type PersistentSubmitFailureKind = 'rejected' | 'network';
 
 export type PersistentSubmitFlushOptions<T extends PersistentSubmitEntry> = {
   onDelivered?: (entry: T) => void;
+  onDeferred?: (entry: T, cause: unknown) => void;
   onFailed?: (
     entry: T,
     cause: unknown,
@@ -67,18 +71,29 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
     isNetworkFailure,
     describeFailure,
     isDefinitiveRefusal,
+    isDeferral,
   } = options;
   let activeFlush: Promise<PersistentSubmitFlushOutcome> | null = null;
 
   const runFlush = async (
     listeners: PersistentSubmitFlushOptions<T>,
   ): Promise<PersistentSubmitFlushOutcome> => {
+    const deferredIds = new Set<string>();
     for (;;) {
-      const next = store.load().find(isPending);
+      const next = store
+        .load()
+        .find((entry) => isPending(entry) && !deferredIds.has(entry.id));
+      // Deferred entries stay pending in the store; they are not a reason to
+      // report the queue as not drained for the entries that can go now.
       if (next === undefined) return 'drained';
       try {
         await deliver(next);
       } catch (cause: unknown) {
+        if (isDeferral?.(cause) === true) {
+          deferredIds.add(next.id);
+          listeners.onDeferred?.(next, cause);
+          continue;
+        }
         if (isNetworkFailure(cause)) {
           listeners.onFailed?.(next, cause, 'network');
           return 'offline';

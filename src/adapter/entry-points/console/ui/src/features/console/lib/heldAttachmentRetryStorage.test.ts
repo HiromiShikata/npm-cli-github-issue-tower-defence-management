@@ -4,6 +4,9 @@ import {
   saveHeldAttachmentRetryTime,
 } from './heldAttachmentRetryStorage';
 
+// Within the 300 s held-upload cap, so a read returns the stored value unchanged.
+const NEAR_FUTURE_EPOCH_MS = Date.now() + 60_000;
+
 describe('held attachment retry time storage', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -12,9 +15,10 @@ describe('held attachment retry time storage', () => {
   it.each([
     {
       name: 'round trips a saved retry time',
-      arrange: () => saveHeldAttachmentRetryTime('held-a', 1_800_000_000_000),
+      arrange: () =>
+        saveHeldAttachmentRetryTime('held-a', NEAR_FUTURE_EPOCH_MS),
       read: () => loadHeldAttachmentRetryTime('held-a'),
-      expected: 1_800_000_000_000,
+      expected: NEAR_FUTURE_EPOCH_MS,
     },
     {
       name: 'returns null for an unknown id',
