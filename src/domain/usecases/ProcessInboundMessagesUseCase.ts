@@ -1398,14 +1398,20 @@ export class ProcessInboundMessagesUseCase {
         judgement.destination.kind === 'existingTask'
           ? judgement.destination.issueUrl
           : null;
+      const shownCandidateIssueUrls = new Set(
+        item.candidates
+          .slice(0, INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE * 2)
+          .map((candidate) => candidate.issueUrl),
+      );
       const canContinue =
         judgement.category === 'ignore' ||
         judgement.destination.kind === 'newTask' ||
         judgement.destination.kind === 'withoutDestination' ||
         (isMeetingNotesNotice &&
           selectedIssueUrl !== null &&
-          continuationCandidates.length >
-            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE * 2);
+          continuationCandidates.some(
+            (candidate) => !shownCandidateIssueUrls.has(candidate.issueUrl),
+          ));
       if (!canContinue) continue;
       try {
         const candidatesForContinuation =
