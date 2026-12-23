@@ -3,7 +3,7 @@ import type { InboundMessage } from '../../entities/inboundMessage/InboundMessag
 export const MEETING_NOTES_SUBJECT_PREFIX = 'Notes:';
 
 const meetingNamePattern = new RegExp(
-  `^\\s*${MEETING_NOTES_SUBJECT_PREFIX}\\s*(?:'(.+)'\\s*(?:\\d{1,2}\\s+[A-Za-z]{3}\\s+\\d{4})?|"([^"]+)"|“([^”]+)”|「([^」]+)」)`,
+  `^\\s*${MEETING_NOTES_SUBJECT_PREFIX}\\s*(?:'(.+)'\\s*(?:\\d{1,2}\\s+[A-Za-z]{3}\\s+\\d{4})?|"([^"]+)"|‘([^’]+)’|“([^”]+)”|「([^」]+)」)`,
 );
 
 export const isMeetingNotesInboundMessage = (
