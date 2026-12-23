@@ -105,6 +105,7 @@ const execute = (fakes: Fakes, message: InboundMessage = chatMessage) => {
     taskRepository,
     processedStateRepository,
     triageRepository: { runTriage: fakes.triage },
+    threadIdOfRfcMessageId: jest.fn(async () => null),
   }).execute({
     project,
     triageModel: 'triage-model',
