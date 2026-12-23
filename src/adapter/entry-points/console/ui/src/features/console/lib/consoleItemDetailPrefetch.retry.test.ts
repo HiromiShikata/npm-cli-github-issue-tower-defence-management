@@ -156,9 +156,7 @@ describe('item detail prefetch network resume', () => {
   it.each([
     {
       name: 'retries when the server is reachable again',
-      resume: async (
-        resumeAfterNetworkFailure: () => void,
-      ): Promise<void> => {
+      resume: async (resumeAfterNetworkFailure: () => void): Promise<void> => {
         resumeAfterNetworkFailure();
         await jest.advanceTimersByTimeAsync(0);
       },
