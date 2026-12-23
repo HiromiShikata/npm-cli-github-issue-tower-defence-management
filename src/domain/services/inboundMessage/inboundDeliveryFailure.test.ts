@@ -91,6 +91,31 @@ describe('originalMessageIdOfDeliveryFailure', () => {
       body: 'Message-ID: <>',
       expected: null,
     },
+    {
+      name: 'accepts a dotted local part and subdomain',
+      body: 'Message-ID: <a.b+c=d@mail.example.com>',
+      expected: 'a.b+c=d@mail.example.com',
+    },
+    {
+      name: 'rejects whitespace in a Message-ID token',
+      body: 'Message-ID: <a b@example.com>',
+      expected: null,
+    },
+    {
+      name: 'rejects search operators in a Message-ID token',
+      body: 'Message-ID: <x OR from:y@example.com>',
+      expected: null,
+    },
+    {
+      name: 'rejects parentheses in a Message-ID token',
+      body: 'Message-ID: <(a)@example.com>',
+      expected: null,
+    },
+    {
+      name: 'rejects a token without an at sign',
+      body: 'Message-ID: <no-at-sign>',
+      expected: null,
+    },
   ])('$name', ({ body, expected }) => {
     expect(originalMessageIdOfDeliveryFailure(body)).toBe(expected);
   });

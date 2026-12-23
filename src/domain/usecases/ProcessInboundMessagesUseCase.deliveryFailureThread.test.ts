@@ -165,6 +165,58 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
     expect(threadIdOfRfcMessageId).not.toHaveBeenCalled();
   });
 
+  it('records a delivery failure using the Message-ID in original header text', async () => {
+    const recordingSearch = jest.fn(
+      async (_repository: string, text: string) =>
+        text === 'thread-original-1' ? [task] : [],
+    );
+    const threadIdOfRfcMessageId = jest
+      .fn()
+      .mockResolvedValue('thread-original-1');
+    const testRun = run({ recordingSearch, threadIdOfRfcMessageId });
+
+    const result = await testRun.execute(
+      message('bounce-original-header-1', {
+        conversationId: 'thread-notice-2',
+        body: 'Delivery failed without a Message-ID line',
+        originalHeaderText: 'Message-ID: <original@example.com>',
+      }),
+    );
+
+    expect(threadIdOfRfcMessageId).toHaveBeenCalledWith('original@example.com');
+    expect(recordingSearch).toHaveBeenCalledWith(
+      project.taskRepository,
+      'thread-original-1',
+    );
+    expect(testRun.comment).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(testRun.createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({
+        messageKey: 'gmail:bounce-original-header-1',
+        issueUrl: task.issueUrl,
+        createdTask: false,
+      }),
+    ]);
+  });
+
+  it('does not look up an RFC Message-ID for a rejected Message-ID token', async () => {
+    const threadIdOfRfcMessageId = jest.fn(async () => {
+      throw new Error('must not be called');
+    });
+    const testRun = run({ threadIdOfRfcMessageId });
+
+    await testRun.execute(
+      message('bounce-invalid-message-id', {
+        body: 'Message-ID: <x OR from:y@example.com>',
+      }),
+    );
+
+    expect(threadIdOfRfcMessageId).not.toHaveBeenCalled();
+  });
+
   it('surfaces an RFC Message-ID lookup failure as a failed message outcome', async () => {
     const threadIdOfRfcMessageId = jest
       .fn()
