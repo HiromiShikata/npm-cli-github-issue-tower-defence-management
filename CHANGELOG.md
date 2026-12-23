@@ -1,3 +1,9 @@
+## [2.274.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.274.0...v2.274.1) (2026-12-23)
+
+### Bug Fixes
+
+* **console:** stop read quota exhaustion and keep saved content without layout shift ([#4250](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4250)) ([482ba96](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/482ba960ef91be819d0e8da93c0545ce51f033a4))
+
 # [2.274.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.273.19...v2.274.0) (2026-12-23)
 
 ### Features
