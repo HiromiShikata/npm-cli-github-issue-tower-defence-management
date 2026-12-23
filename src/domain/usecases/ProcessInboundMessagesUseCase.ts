@@ -135,7 +135,7 @@ export type ProcessInboundMessagesDependencies = {
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
-  threadIdOfRfcMessageId: (rfcMessageId: string) => Promise<string | null>;
+  threadIdOfRfcMessageId?: (rfcMessageId: string) => Promise<string | null>;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -762,7 +762,8 @@ export class ProcessInboundMessagesUseCase {
           );
           return originalMessageId === null
             ? null
-            : this.dependencies.threadIdOfRfcMessageId(originalMessageId);
+            : (this.dependencies.threadIdOfRfcMessageId?.(originalMessageId) ??
+                null);
         })()
       : null;
     const originalRecordingConversationTasks =
@@ -1670,7 +1671,11 @@ export class ProcessInboundMessagesUseCase {
       await this.clearNextActionAfterRecord(issueUrl);
     }
     if (judgement.category === 'ignore') {
-      if (threadTaskUrl === null) return { outcome: 'ignored' };
+      if (
+        threadTaskUrl === null ||
+        (!threadMatchIsActual && judgement.connectedTaskUrl !== threadTaskUrl)
+      )
+        return { outcome: 'ignored' };
       await tasks.commentOnTask(
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
@@ -1735,6 +1740,8 @@ export class ProcessInboundMessagesUseCase {
     }
     if (
       threadTaskUrl !== null &&
+      (threadMatchIsActual ||
+        judgement.destination.kind !== 'withoutDestination') &&
       (judgement.category === 'record' ||
         judgement.destination.kind === 'withoutDestination')
     ) {

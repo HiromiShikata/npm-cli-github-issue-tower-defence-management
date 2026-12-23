@@ -80,6 +80,7 @@ export const buildInboundTriagePrompt = (input: {
     `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
     'A task marked with a shared name is listed after the others, even beyond that limit, and is a candidate to record on. When the message continues or supplies material for the matter of that task, record on it instead of creating a new task. A shared name alone is not enough when the matter differs.',
     'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',
+    'For ignore, candidateIssueUrl is the candidate task this message belongs to by sender, case or thread, or null (or none) when it belongs to none; use it only when it is one of the listed candidates.',
     '',
     '## Criteria',
     input.criteriaText,
@@ -128,7 +129,10 @@ const judgementOf = (
   const candidateUrls = candidateUrlsByMessageId.get(messageId);
   if (candidateUrls === undefined) return null;
   if (category === 'ignore') {
-    return { messageId, category: 'ignore' };
+    return typeof candidateIssueUrl === 'string' &&
+      candidateUrls.has(candidateIssueUrl)
+      ? { messageId, category: 'ignore', connectedTaskUrl: candidateIssueUrl }
+      : { messageId, category: 'ignore' };
   }
   if (category === 'action') {
     const destination = destinationOf(
