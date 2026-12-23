@@ -14,7 +14,13 @@ import { serverErrorRetryDelayMs } from './consoleServerErrorRetry';
 const tick = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
 
+let fakeTimersEnabled = false;
+
 const flushAll = async (): Promise<void> => {
+  if (fakeTimersEnabled) {
+    await jest.runOnlyPendingTimersAsync();
+    return;
+  }
   for (let index = 0; index < 100; index += 1) await tick();
 };
 
@@ -66,6 +72,16 @@ const createClient = (
 };
 
 describe('item detail prefetch retries', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    fakeTimersEnabled = true;
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    fakeTimersEnabled = false;
+  });
+
   it.each([
     {
       name: 'ConsoleServerError',
@@ -89,23 +105,21 @@ describe('item detail prefetch retries', () => {
         onNetworkFailure: jest.fn(),
       });
 
-      jest.useFakeTimers();
-      try {
-        await prefetcher.enqueue([target]);
-        await jest.advanceTimersByTimeAsync(0);
-        if (failure instanceof ConsoleServerError) {
-          await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(1));
-          await jest.runOnlyPendingTimersAsync();
-        }
-
-        expect(bodyAttempts()).toBe(2);
-        expect(signatures()[target.url]).toBe(target.signature);
-      } finally {
-        jest.useRealTimers();
+      await prefetcher.enqueue([target]);
+      await jest.advanceTimersByTimeAsync(0);
+      if (failure instanceof ConsoleServerError) {
+        await jest.advanceTimersByTimeAsync(serverErrorRetryDelayMs(1));
+        await jest.runOnlyPendingTimersAsync();
       }
+      await flushAll();
+
+      expect(bodyAttempts()).toBe(2);
+      expect(signatures()[target.url]).toBe(target.signature);
     },
   );
+});
 
+describe('item detail prefetch retry exhaustion', () => {
   it('drops an item after three failed attempts without a fourth attempt', async () => {
     const { store, signatures } = createSignatureStore();
     const { client, bodyAttempts } = createClient(new Error('always fails'), 4);
