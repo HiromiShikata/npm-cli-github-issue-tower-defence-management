@@ -73,7 +73,7 @@ test('going offline on an open item detail shows the offline bar and no red text
   }
 });
 
-test('online with the server reachable, a genuine item fetch failure still shows the red text', async ({
+test('online with the server reachable, a genuine item fetch failure shows the failed placeholder', async ({
   page,
 }) => {
   const harness = await startConsoleE2eHarness();
@@ -86,7 +86,9 @@ test('online with the server reachable, a genuine item fetch failure still shows
       }),
     );
     await openItemDetail(page, harness);
-    await expect(page.getByRole('alert')).toContainText('Failed to load');
+    const failedPlaceholder = page.locator('.console-detail-body-notloaded');
+    await expect(failedPlaceholder).toHaveText('Not loaded. Fetch failed.');
+    await expect(failedPlaceholder).toHaveAttribute('title', /500/);
     await expect(offlineBar(page)).toHaveCount(0);
     if (process.env.SAVED_COPY_SHOT_DIR !== undefined) {
       await page.screenshot({
