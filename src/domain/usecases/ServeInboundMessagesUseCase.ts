@@ -369,6 +369,11 @@ export class ServeInboundMessagesUseCase {
       return;
     }
     const s = this.namedState.load();
+    const initialGmailHistoryId = s.gmailHistoryId;
+    const initialGmailHistoryCursorObtainedAtIso =
+      s.gmailHistoryCursorObtainedAtIso;
+    const initialGmailMessagesListedAtIso = s.gmailMessagesListedAtIso;
+    const initialLastSweepAtIso = s.lastSweepAtIso;
     let chatBaseline = s.chatBaselineAtIso;
     if (
       source === 'chat' &&
@@ -499,6 +504,7 @@ export class ServeInboundMessagesUseCase {
     const ack: string[] = [];
     let rateLimited = false;
     let searchRateLimited = false;
+    let cycleProcessedSuccessfully = false;
     let cycleFailed = pendingFetchFailures.length > 0;
     let firstTriageFailure: { messageKey: string; reason: string } | null =
       null;
@@ -678,6 +684,13 @@ export class ServeInboundMessagesUseCase {
       let unitOk = true;
       for (const o of unitOutcomes) {
         const attemptKey = o.messageKey;
+        if (
+          o.outcome !== 'rateLimited' &&
+          o.outcome !== 'searchRateLimited' &&
+          o.outcome !== 'failed' &&
+          o.outcome !== 'unjudged'
+        )
+          cycleProcessedSuccessfully = true;
         if (o.outcome === 'rateLimited') {
           all = false;
           unitOk = false;
@@ -836,8 +849,14 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
-    if (!this.d.dryRun && all) {
-      const n = cycleFailed ? null : this.d.clock.nowIso();
+    if (
+      !this.d.dryRun &&
+      (all || cycleProcessedSuccessfully || (source === 'gmail' && !all))
+    ) {
+      const n =
+        cycleFailed || (!all && !cycleProcessedSuccessfully)
+          ? null
+          : this.d.clock.nowIso();
       this.namedState.update((current) =>
         source === 'gmail'
           ? (() => {
@@ -846,7 +865,15 @@ export class ServeInboundMessagesUseCase {
                 cursor,
               );
               return {
-                ...(all ? { gmailHistoryId: advancedHistoryId } : {}),
+                ...(all
+                  ? { gmailHistoryId: advancedHistoryId }
+                  : {
+                      gmailHistoryId: initialGmailHistoryId,
+                      gmailHistoryCursorObtainedAtIso:
+                        initialGmailHistoryCursorObtainedAtIso,
+                      gmailMessagesListedAtIso: initialGmailMessagesListedAtIso,
+                      lastSweepAtIso: initialLastSweepAtIso,
+                    }),
                 ...(n === null ? {} : { gmailLastSuccessAtIso: n }),
                 ...(all &&
                 advancedHistoryId !== current.gmailHistoryId &&
