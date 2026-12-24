@@ -507,17 +507,19 @@ describe('console attachment outbox', () => {
         body: `Second ${secondPlaceholder}`,
       });
 
-      const write = executeWrite();
+      let resolveWrite!: () => void;
+      const writeCalled = new Promise<void>((resolve) => {
+        resolveWrite = resolve;
+      });
+      const write = executeWrite().mockImplementation(async () => {
+        resolveWrite();
+        return { statusCode: 200, body: { ok: true } };
+      });
       const processing = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
-      for (
-        let attempt = 0;
-        write.mock.calls.length === 0 && attempt < 30;
-        attempt++
-      )
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      await writeCalled;
       expect(write).toHaveBeenCalledWith(
         '/api/comment',
         expect.objectContaining({
