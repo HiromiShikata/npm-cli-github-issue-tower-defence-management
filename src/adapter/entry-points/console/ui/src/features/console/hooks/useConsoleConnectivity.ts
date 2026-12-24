@@ -5,7 +5,10 @@ import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   type ServerReachableDetail,
 } from '../lib/consoleApi';
-import { connectivityRecheckDelayMs } from '../logic/connectivityCheckSchedule';
+import {
+  CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS,
+  connectivityRecheckDelayMs,
+} from '../logic/connectivityCheckSchedule';
 
 export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
 
@@ -159,14 +162,17 @@ export const useConsoleConnectivity = (options: {
             reason: cause instanceof Error ? cause.message : 'probe failed',
           });
         }
-        failedChecksRef.current += 1;
+        const msSinceBrowserOnline = Date.now() - browserOnlineAtRef.current;
+        if (msSinceBrowserOnline >= CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS) {
+          failedChecksRef.current += 1;
+        }
         isOnlineRef.current = false;
         lastOfflineObservedAtRef.current = performance.now();
         setIsOnline(false);
         scheduleCheck(
           connectivityRecheckDelayMs({
             consecutiveFailedChecks: failedChecksRef.current - 1,
-            msSinceBrowserOnline: Date.now() - browserOnlineAtRef.current,
+            msSinceBrowserOnline,
           }),
         );
         return;
