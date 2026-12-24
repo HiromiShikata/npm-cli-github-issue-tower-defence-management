@@ -6,11 +6,14 @@ import {
 import type { ConsoleChangeLogRepository } from './adapter-interface/consoleChangeLogRepository';
 import type { ConsoleProjectItemRecordRepository } from './adapter-interface/consoleProjectItemRecordRepository';
 import type { ConsoleProjectItemSource } from './adapter-interface/consoleProjectItemSource';
+import type { ConsoleStoryRecordRepository } from './adapter-interface/consoleStoryRecordRepository';
 import { consoleProjectItemChangesCompute } from './consoleProjectItemChangesCompute';
+import { consoleStoryChangesCompute } from './consoleStoryChangesCompute';
 
 export type ConsoleChangeLogAppendDependencies = {
   changeLogRepository: ConsoleChangeLogRepository;
   projectItemRecordRepository: ConsoleProjectItemRecordRepository;
+  storyRecordRepository?: ConsoleStoryRecordRepository;
   projectItemSource: ConsoleProjectItemSource;
 };
 
@@ -41,6 +44,7 @@ export const consoleChangeLogAppendProjectItemChanges =
     if (sourceResult.kind === 'unknownProject') {
       return { kind: 'unknownProject' };
     }
+    const currentStories = 'stories' in sourceResult ? sourceResult.stories : [];
 
     const loadedLog = await dependencies.changeLogRepository.load(projectCode);
     const logExisted = loadedLog !== undefined;
@@ -55,15 +59,23 @@ export const consoleChangeLogAppendProjectItemChanges =
 
     const loadedRecord =
       await dependencies.projectItemRecordRepository.load(projectCode);
-    if (logExisted && loadedRecord === undefined) {
-      return { kind: 'recordedStateMissing' };
-    }
     const recordedProjectItems = loadedRecord ?? [];
+    const storyRecordRepository = dependencies.storyRecordRepository ?? {
+      load: async () => undefined,
+      save: async () => undefined,
+    };
+    const loadedStories = await storyRecordRepository.load(projectCode);
+    const recordedStories = loadedStories ?? [];
     const changes = consoleProjectItemChangesCompute(
       recordedProjectItems,
       sourceResult.projectItems,
     );
-    if (logExisted && changes.length === 0) {
+    const storyChanges = consoleStoryChangesCompute(
+      recordedStories,
+      currentStories,
+    );
+    const allChanges = [...changes, ...storyChanges];
+    if (logExisted && allChanges.length === 0) {
       return {
         kind: 'unchanged',
         latestRevision: log.latestRevision,
@@ -71,16 +83,17 @@ export const consoleChangeLogAppendProjectItemChanges =
       };
     }
 
-    log = consoleChangeLogAppend(log, changes);
+    log = consoleChangeLogAppend(log, allChanges);
     await dependencies.changeLogRepository.save(log);
     await dependencies.projectItemRecordRepository.save(
       projectCode,
       sourceResult.projectItems,
     );
+    await storyRecordRepository.save(projectCode, currentStories);
     return {
       kind: 'appended',
       latestRevision: log.latestRevision,
-      appendedChangeCount: changes.length,
+      appendedChangeCount: allChanges.length,
       projectItems: sourceResult.projectItems,
     };
   };

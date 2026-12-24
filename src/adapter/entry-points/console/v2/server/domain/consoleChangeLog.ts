@@ -1,8 +1,10 @@
 import type { ConsoleProjectItem } from './consoleProjectItem';
+import type { ConsoleStoryChange } from './consoleStoryChange';
 
 export type ConsoleChange =
   | { kind: 'upsert'; projectItem: ConsoleProjectItem }
-  | { kind: 'delete'; projectItemId: string };
+  | { kind: 'delete'; projectItemId: string }
+  | ConsoleStoryChange;
 
 export type ConsoleChangeLogEntry = { revision: number; change: ConsoleChange };
 

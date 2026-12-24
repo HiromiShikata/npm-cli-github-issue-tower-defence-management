@@ -1,6 +1,9 @@
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import type { ConsoleProject } from '../../domain/consoleProject';
+import type { ConsoleStory } from '../../domain/consoleStory';
 
 export type ConsoleProjectItemSourceResult =
+  | { kind: 'found'; project: ConsoleProject; stories: ConsoleStory[]; projectItems: ConsoleProjectItem[] }
   | { kind: 'found'; projectItems: ConsoleProjectItem[] }
   | { kind: 'unknownProject' };
 
