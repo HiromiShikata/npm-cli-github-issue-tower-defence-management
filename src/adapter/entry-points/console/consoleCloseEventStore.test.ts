@@ -9,26 +9,6 @@ import {
 
 describe('consoleCloseEventStore', () => {
   let baseDir: string;
-  const hourMs = 60 * 60 * 1000;
-  const rateWindows = [
-    { key: 'h1', tauHours: 1 },
-    { key: 'h3', tauHours: 3 },
-    { key: 'h5', tauHours: 5 },
-  ] as const;
-
-  const normalizedRates = (eventAgesMs: number[]) =>
-    Object.fromEntries(
-      rateWindows.map(({ key, tauHours }) => [
-        key,
-        Math.round(
-          eventAgesMs.reduce(
-            (sum, ageMs) => sum + Math.exp(-ageMs / (tauHours * hourMs)),
-            0,
-          ) / tauHours,
-        ),
-      ]),
-    );
-
   beforeEach(() => {
     baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'close-events-'));
   });
@@ -155,7 +135,7 @@ describe('consoleCloseEventStore', () => {
         });
       });
 
-      it('returns normalized rates for a steady fifteen-hour stream', () => {
+      it('returns the same 10 per-hour rate in all three columns for a steady stream of 10 closes per hour over fifteen hours', () => {
         const nowMs = 1_000_000_000_000;
         const eventAgesMs = Array.from(
           { length: 150 },
@@ -165,9 +145,11 @@ describe('consoleCloseEventStore', () => {
           appendCloseEvent(baseDir, 'acme', nowMs - ageMs),
         );
 
-        // The 5h kernel loses e^-3 of its mass beyond the 15-hour window, so its rounded steady value is 9 for 10 closes per hour.
-        const expectedRates = { ...normalizedRates(eventAgesMs), h5: 9 };
-        expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual(expectedRates);
+        expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
+          h1: 10,
+          h3: 10,
+          h5: 10,
+        });
       });
     });
   });
