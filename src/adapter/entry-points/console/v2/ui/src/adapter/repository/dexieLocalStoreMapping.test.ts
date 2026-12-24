@@ -424,6 +424,37 @@ describe('dexieLocalStoreMapping', () => {
     for (const row of rows) expectUtcIsoDates(row);
   });
 
+  it('round-trips optional project and item members including absent members', () => {
+    const extendedProject: Project = {
+      ...project,
+      assigneeLogin: 'owner',
+      visibleAssigneeLogins: ['owner', 'reviewer'],
+      workflowBlockerStoryName: 'Blocked',
+      statusOptions: [{ name: 'Awaiting Workspace', color: 'GREEN' }],
+      agentOptions: [{ name: 'agent-a', color: 'BLUE' }],
+    };
+    const extendedItem: ProjectItem = {
+      ...item,
+      repositoryNameWithOwner: 'example/project-a',
+      createdAt: date,
+      executiveSummary: 'Summary',
+      boardPosition: 3,
+    };
+
+    expect(fromProjectRow(toProjectRow(extendedProject))).toEqual(
+      extendedProject,
+    );
+    expect(
+      fromProjectItemRow(toProjectItemRow('project-a', extendedItem)),
+    ).toEqual(extendedItem);
+    expect(fromProjectRow(toProjectRow(project))).not.toHaveProperty(
+      'assigneeLogin',
+    );
+    expect(
+      fromProjectItemRow(toProjectItemRow('project-a', item)),
+    ).not.toHaveProperty('createdAt');
+  });
+
   it('throws when any from mapping receives an unmappable row', () => {
     const malformedRows = [
       () => fromProjectRow({} as Parameters<typeof fromProjectRow>[0]),
