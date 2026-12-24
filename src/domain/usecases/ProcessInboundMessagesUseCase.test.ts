@@ -1774,6 +1774,27 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('excludes the production Google Calendar invitation before triage', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-production-1', {
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Invitation: Weekly team sync @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (Calendar Owner)',
+      }),
+    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.search).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:calendar-production-1']);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-production-1',
+        outcome: 'calendarNotificationExcluded',
+      },
+    ]);
+  });
+
   it.each([
     {
       name: 'accepted reply from the guest address',
@@ -1792,6 +1813,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       senderAddress: 'guest@example.com',
       subject:
         'Tentatively accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
+    },
+    {
+      name: '承諾 reply with a Japanese calendar event shape',
+      senderAddress: 'guest@example.com',
+      subject:
+        '承諾: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
     },
   ])(
     'excludes the $name before triage and marks it processed',

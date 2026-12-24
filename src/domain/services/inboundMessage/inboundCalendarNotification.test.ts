@@ -131,11 +131,117 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: true,
     },
     {
-      name: 'normal domain with the full calendar subject',
+      name: 'normal domain with the full calendar subject is excluded regardless of sender',
       message: {
         ...baseMessage,
         subject:
           'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
+      },
+      expected: true,
+    },
+    {
+      name: 'non-calendar sender invitation whose body asks for a reply is excluded regardless of sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+        body: 'Please reply to confirm whether you can attend.',
+      },
+      expected: true,
+    },
+    {
+      name: 'production invitation subject from a normal sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Invitation: Weekly team sync @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'updated invitation subject from a normal sender with an event structure',
+      message: {
+        ...baseMessage,
+        subject:
+          'Updated invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'new invitation subject from a normal sender with a negative offset',
+      message: {
+        ...baseMessage,
+        subject:
+          'New invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'canceled event subject from a normal sender with a minute offset',
+      message: {
+        ...baseMessage,
+        subject:
+          'Canceled event: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+5:30) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'British canceled event subject from a normal sender with an event structure',
+      message: {
+        ...baseMessage,
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Cancelled event: Sample meeting @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'British canceled event subject from a normal sender without an event structure',
+      message: {
+        ...baseMessage,
+        senderAddress: 'organizer@example.com',
+        subject: 'Cancelled event: Sample meeting without the event structure',
+      },
+      expected: false,
+    },
+    {
+      name: 'Japanese updated invitation subject from a normal sender',
+      message: {
+        ...baseMessage,
+        subject:
+          '更新された招待: 定例 @ 2026年12月30日 15:00 - 15:30 (GMT+9) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'invitation prefix without a calendar suffix from a normal sender',
+      message: {
+        ...baseMessage,
+        subject: 'Invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm',
+      },
+      expected: false,
+    },
+    {
+      name: 'production invitation subject from Slack',
+      message: {
+        ...baseMessage,
+        channel: 'slack' as const,
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Invitation: Weekly team sync @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (Calendar Owner)',
+      },
+      expected: false,
+    },
+    {
+      name: 'production invitation subject from Chat',
+      message: {
+        ...baseMessage,
+        channel: 'chat' as const,
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Invitation: Weekly team sync @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (Calendar Owner)',
       },
       expected: false,
     },
@@ -178,6 +284,45 @@ describe('isCalendarNotificationInboundMessage', () => {
           'Tentatively accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
       },
       expected: true,
+    },
+    {
+      name: '承諾 RSVP reply with a Japanese calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          '承諾: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: '辞退 RSVP reply with a Japanese calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          '辞退: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: '仮承諾 RSVP reply with a Japanese calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          '仮承諾: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'Japanese RSVP prefix without a calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject: '承諾: 資料について',
+      },
+      expected: false,
     },
     {
       name: 'accepted RSVP reply with an offset without minutes',

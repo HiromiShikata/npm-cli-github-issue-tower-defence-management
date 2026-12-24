@@ -9,6 +9,7 @@ const CALENDAR_NOTIFICATION_SUBJECT_PREFIXES = [
   'New invitation',
   'Invitation: ',
   'Canceled event',
+  'Cancelled event',
   '更新された招待',
   '招待状',
   'キャンセルされた予定',
@@ -18,18 +19,19 @@ const GOOGLE_CALENDAR_RSVP_SUBJECT_PREFIXES = [
   'Declined: ',
   'Tentatively accepted: ',
 ] as const;
+const GOOGLE_CALENDAR_JAPANESE_RSVP_SUBJECT_PREFIXES = [
+  '承諾: ',
+  '辞退: ',
+  '仮承諾: ',
+] as const;
 const INBOUND_CALENDAR_SUBJECT_MAX_CHARACTERS = 1000;
 const GOOGLE_CALENDAR_EVENT_SUBJECT_SUFFIX_PATTERN =
   /^\(GMT[+-]\d{1,2}(:\d{2})?\) \([^()]+\)$/;
+const GOOGLE_CALENDAR_JAPANESE_RSVP_SUBJECT_STRUCTURE_PATTERN =
+  / - .+ \(JST\) \([^()]+\)$/;
 
-const isGoogleCalendarRsvpSubject = (subject: string): boolean => {
+const hasGoogleCalendarEventSubjectStructure = (subject: string): boolean => {
   if (subject.length > INBOUND_CALENDAR_SUBJECT_MAX_CHARACTERS) return false;
-  if (
-    !GOOGLE_CALENDAR_RSVP_SUBJECT_PREFIXES.some((prefix) =>
-      subject.startsWith(prefix),
-    )
-  )
-    return false;
   const separatorIndex = subject.lastIndexOf(' @ ');
   const eventSubject = subject.slice(separatorIndex + 3);
   const timezoneIndex = eventSubject.lastIndexOf(' (GMT');
@@ -41,6 +43,22 @@ const isGoogleCalendarRsvpSubject = (subject: string): boolean => {
     )
   );
 };
+
+const isGoogleCalendarRsvpSubject = (subject: string): boolean =>
+  GOOGLE_CALENDAR_RSVP_SUBJECT_PREFIXES.some((prefix) =>
+    subject.startsWith(prefix),
+  ) && hasGoogleCalendarEventSubjectStructure(subject);
+
+const hasGoogleCalendarJapaneseRsvpSubjectStructure = (
+  subject: string,
+): boolean =>
+  subject.length <= INBOUND_CALENDAR_SUBJECT_MAX_CHARACTERS &&
+  GOOGLE_CALENDAR_JAPANESE_RSVP_SUBJECT_STRUCTURE_PATTERN.test(subject);
+
+const isGoogleCalendarJapaneseRsvpSubject = (subject: string): boolean =>
+  GOOGLE_CALENDAR_JAPANESE_RSVP_SUBJECT_PREFIXES.some((prefix) =>
+    subject.startsWith(prefix),
+  ) && hasGoogleCalendarJapaneseRsvpSubjectStructure(subject);
 
 export const isCalendarNotificationInboundMessage = (
   message: InboundMessage,
@@ -57,6 +75,8 @@ export const isCalendarNotificationInboundMessage = (
     message.channel === 'gmail' &&
     (isCalendarSender ||
       isGoogleCalendarRsvpSubject(message.subject) ||
-      (hasCalendarSubjectPrefix && isCalendarSender))
+      isGoogleCalendarJapaneseRsvpSubject(message.subject) ||
+      (hasCalendarSubjectPrefix &&
+        hasGoogleCalendarEventSubjectStructure(message.subject)))
   );
 };
