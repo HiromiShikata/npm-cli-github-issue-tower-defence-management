@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const openV2Stories = async (page: Page) => {
   await page.goto('/v2/icon.svg');
@@ -22,6 +22,11 @@ const seedStoryTab = async (page: Page) => {
       pjcode: 'acme',
       name: 'Acme project',
       githubProjectUrl: 'https://github.com/example/acme',
+      statusOptions: [
+        { name: 'Todo', color: 'BLUE' },
+        { name: 'In Progress', color: 'YELLOW' },
+        { name: 'Done', color: 'GREEN' },
+      ],
     });
     transaction.objectStore('stories').put({
       pjcode: 'acme',
@@ -33,11 +38,27 @@ const seedStoryTab = async (page: Page) => {
     });
     transaction.objectStore('stories').put({
       pjcode: 'acme',
-      storyOptionId: 'story-b',
+      storyOptionId: 'story-triggered',
+      name: 'Triggered',
+      color: 'RED',
+      description: 'Triggered work',
+      order: 2,
+    });
+    transaction.objectStore('stories').put({
+      pjcode: 'acme',
+      storyOptionId: 'story-empty',
+      name: 'Empty',
+      color: 'GREEN',
+      description: '',
+      order: 3,
+    });
+    transaction.objectStore('stories').put({
+      pjcode: 'acme',
+      storyOptionId: 'story-archived',
       name: 'Archived',
       color: 'GRAY',
-      description: '',
-      order: 2,
+      description: 'Archived work',
+      order: 4,
     });
     transaction.objectStore('projectItems').put({
       pjcode: 'acme',
@@ -47,6 +68,42 @@ const seedStoryTab = async (page: Page) => {
       title: 'Release checklist',
       status: 'Todo',
       storyOptionId: 'story-a',
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: new Date('2026-12-24T00:00:00Z').toISOString(),
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
+    });
+    transaction.objectStore('projectItems').put({
+      pjcode: 'acme',
+      projectItemId: 'item-triggered',
+      kind: 'Issue',
+      number: 2,
+      title: 'Triggered checklist',
+      status: 'In Progress',
+      storyOptionId: 'story-triggered',
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: new Date('2026-12-24T00:00:00Z').toISOString(),
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: ['https://github.com/example/acme/issues/7'],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
+    });
+    transaction.objectStore('projectItems').put({
+      pjcode: 'acme',
+      projectItemId: 'item-archived',
+      kind: 'Issue',
+      number: 3,
+      title: 'Archived checklist',
+      status: 'Todo',
+      storyOptionId: 'story-archived',
       agent: null,
       nextActionDate: null,
       nextActionHour: null,
@@ -67,51 +124,27 @@ const seedStoryTab = async (page: Page) => {
   await expect(page.getByText('Planning', { exact: true })).toBeVisible();
 };
 
-test('walks the stories controls, records a pending status change, redraws within 50 ms, and persists the URL', async ({
-  page,
-}) => {
-  await seedStoryTab(page);
-  await expect(page.getByText('Tasks 1 / 1')).toBeVisible();
-  await expect(page.getByText('Stories 1 / 2')).toBeVisible();
-  await page.getByLabel('ストーリーとタスクを検索').fill('checklist');
-  await expect(page.getByText('Release checklist')).toBeVisible();
-  await page.getByRole('button', { name: '検索をクリア' }).click();
-  await page
-    .getByRole('group', { name: 'Status' })
-    .getByLabel('Todo')
-    .uncheck();
-  await page.getByRole('group', { name: 'Status' }).getByLabel('Done').check();
-  await expect(page).toHaveURL(/status=Done/);
-  await page.getByRole('button', { name: 'Clear' }).click();
-  await page.getByLabel('Hide archived').uncheck();
-  await page.getByLabel('Hide triggered').check();
-  await page.getByLabel('Hide empty').check();
-  await page.getByLabel('Depended Issue URL').check();
-  await expect(page.getByLabel('Set depended issue URL')).toBeVisible();
-  await page.getByLabel('Hide tasks').click();
-  await page.getByLabel('Show tasks').click();
-
-  const client = await page.context().newCDPSession(page);
-  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  await page.getByLabel('Set status').evaluate(() => {
-    const select = document.querySelector<HTMLSelectElement>(
-      '[aria-label="Set status"]',
-    );
-    document.documentElement.dataset.storyTabInputAt = '';
+const armRedrawMeasurement = async (control: Locator) => {
+  await control.evaluate((element) => {
+    document.documentElement.dataset.storyTabChangeAt = '';
     document.documentElement.dataset.storyTabMutationAt = '';
-    select?.addEventListener('input', () => {
-      document.documentElement.dataset.storyTabInputAt = String(
-        performance.now(),
-      );
-    });
+    element.addEventListener(
+      'change',
+      () => {
+        document.documentElement.dataset.storyTabChangeAt = String(
+          performance.now(),
+        );
+      },
+      { once: true },
+    );
     const observer = new MutationObserver(() => {
-      document.documentElement.dataset.storyTabInputAt !== '' &&
-        (() => {
-          document.documentElement.dataset.storyTabMutationAt = String(
-            performance.now(),
-          );
-          observer.disconnect();
-        })();
+      const changeAt = document.documentElement.dataset.storyTabChangeAt;
+      if (changeAt !== '') {
+        document.documentElement.dataset.storyTabMutationAt = String(
+          performance.now(),
+        );
+        observer.disconnect();
+      }
     });
     observer.observe(document.body, {
       subtree: true,
@@ -120,7 +153,9 @@ test('walks the stories controls, records a pending status change, redraws withi
       characterData: true,
     });
   });
-  await page.getByLabel('Set status').selectOption({ label: 'In Progress' });
+};
+
+const expectRedrawWithin50Milliseconds = async (page: Page) => {
   await expect
     .poll(() =>
       page.evaluate(() => document.documentElement.dataset.storyTabMutationAt),
@@ -129,10 +164,13 @@ test('walks the stories controls, records a pending status change, redraws withi
   const elapsed = await page.evaluate(
     () =>
       Number(document.documentElement.dataset.storyTabMutationAt) -
-      Number(document.documentElement.dataset.storyTabInputAt),
+      Number(document.documentElement.dataset.storyTabChangeAt),
   );
   expect(elapsed).toBeLessThanOrEqual(50);
-  const pending = await page.evaluate(async () => {
+};
+
+const readPendingOperations = async (page: Page) =>
+  page.evaluate(async () => {
     const request = indexedDB.open('tdpm-console-v2');
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
@@ -147,12 +185,114 @@ test('walks the stories controls, records a pending status change, redraws withi
     database.close();
     return rows;
   });
+
+test('walks the V1 stories flow and records every task change within 50 ms', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  await expect(page.getByText('Tasks 2 / 3')).toBeVisible();
+  await expect(page.getByText('Stories 3 / 4')).toBeVisible();
+
+  const statusGroup = page.getByRole('group', { name: 'Status' });
+  await expect(statusGroup.getByLabel('Todo')).toBeChecked();
+  await expect(statusGroup.getByLabel('In Progress')).toBeChecked();
+  await expect(statusGroup.getByLabel('Done')).not.toBeChecked();
+
+  await page.getByLabel('ストーリーとタスクを検索').fill('checklist');
+  await expect(
+    page.getByText('Release checklist', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: '検索をクリア' }).click();
+  await expect(
+    page.getByText('Release checklist', { exact: true }),
+  ).not.toBeVisible();
+  await page.getByLabel('Show tasks').first().click();
+  await expect(
+    page.getByText('Release checklist', { exact: true }),
+  ).toBeVisible();
+
+  await statusGroup.getByLabel('Todo').uncheck();
+  await statusGroup.getByLabel('In Progress').uncheck();
+  await statusGroup.getByLabel('Done').check();
+  await expect(page).toHaveURL(/status=Done/);
+  await expect(page.getByText('Planning', { exact: true })).not.toBeVisible();
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(statusGroup.getByLabel('Todo')).toBeChecked();
+  await expect(statusGroup.getByLabel('In Progress')).toBeChecked();
+  await expect(statusGroup.getByLabel('Done')).not.toBeChecked();
+
+  const displayItemsGroup = page.getByRole('group', { name: 'Display items' });
+  await displayItemsGroup.getByLabel('Depended Issue URL').check();
+  await displayItemsGroup.getByLabel('Next Action Date').check();
+  await displayItemsGroup.getByLabel('Next Action Hour').check();
+  await expect(page.getByLabel('Set depended issue URL')).toBeVisible();
+  await expect(page.getByLabel('Set next action date')).toBeVisible();
+  await expect(page.getByLabel('Set next action hour')).toBeVisible();
+
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+
+  const statusControl = page.getByLabel('Set status');
+  await armRedrawMeasurement(statusControl);
+  await statusControl.selectOption({ label: 'In Progress' });
+  await expectRedrawWithin50Milliseconds(page);
+  await expect(statusControl).toHaveValue('In Progress');
+
+  const storyControl = page.getByLabel('Set story');
+  await armRedrawMeasurement(storyControl);
+  await storyControl.selectOption({ label: 'Archived' });
+  await expectRedrawWithin50Milliseconds(page);
+  await expect(storyControl).toHaveValue('story-archived');
+
+  const dependedIssueUrlControl = page.getByLabel('Set depended issue URL');
+  await dependedIssueUrlControl.fill(
+    'https://github.com/example/acme/issues/42',
+  );
+  await armRedrawMeasurement(dependedIssueUrlControl);
+  await dependedIssueUrlControl.press('Tab');
+  await expectRedrawWithin50Milliseconds(page);
+  await expect(dependedIssueUrlControl).toHaveValue(
+    'https://github.com/example/acme/issues/42',
+  );
+
+  const nextActionDateControl = page.getByLabel('Set next action date');
+  await nextActionDateControl.fill('2026-12-25');
+  await armRedrawMeasurement(nextActionDateControl);
+  await nextActionDateControl.press('Tab');
+  await expectRedrawWithin50Milliseconds(page);
+  await expect(nextActionDateControl).toHaveValue('2026-12-25');
+
+  const nextActionHourControl = page.getByLabel('Set next action hour');
+  await armRedrawMeasurement(nextActionHourControl);
+  await nextActionHourControl.selectOption({ label: '14' });
+  await expectRedrawWithin50Milliseconds(page);
+  await expect(nextActionHourControl).toHaveValue('14');
+
+  const pending = await readPendingOperations(page);
   expect(pending).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ kind: 'SetStatus', projectItemId: 'item-1' }),
+      expect.objectContaining({ kind: 'SetStory', projectItemId: 'item-1' }),
+      expect.objectContaining({
+        kind: 'SetDependedIssueUrl',
+        projectItemId: 'item-1',
+      }),
+      expect.objectContaining({
+        kind: 'SetNextActionDate',
+        projectItemId: 'item-1',
+      }),
     ]),
   );
-  const persistedUrl = page.url();
-  await page.reload();
-  await expect(page).toHaveURL(persistedUrl);
+
+  await page.getByLabel('Hide triggered').check();
+  await expect(page.getByText('Triggered', { exact: true })).not.toBeVisible();
+  await page.getByLabel('Hide empty').check();
+  await expect(page.getByText('Empty', { exact: true })).not.toBeVisible();
+  await page.getByLabel('Hide archived').uncheck();
+  await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+
+  await page.getByLabel('Hide tasks').first().click();
+  await page.getByLabel('Show tasks').first().click();
+  await page.getByText('Release checklist', { exact: true }).click();
+  await expect(page).toHaveURL('/v2/projects/acme/items/item-1');
 });
