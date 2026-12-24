@@ -1,3 +1,10 @@
+## [2.277.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.2...v2.277.3) (2026-12-24)
+
+### Bug Fixes
+
+* **console:** re-check the connectivity probe soon after the browser comes online ([#4299](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4299)) ([7c5d7b6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/7c5d7b6020885ea5c6f6617e5e17b64fb475e9a1))
+* **inbound:** share one project read across a serve pass ([#4291](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4291)) ([a7e2cd4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a7e2cd487a976cb3ed308ad5b7d7338efa8bf870))
+
 ## [2.277.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.1...v2.277.2) (2026-12-24)
 
 ### Bug Fixes
