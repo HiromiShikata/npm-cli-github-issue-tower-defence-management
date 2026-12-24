@@ -14,10 +14,11 @@ type IsolationCase = {
 
 const temporaryDirectories: string[] = [];
 
-const createFixture = (files: Record<string, string>) => {
+const createFixture = (files: Record<string, string | undefined>) => {
   const fixtureRoot = mkdtempSync(join(tmpdir(), 'console-v1-v2-isolation-'));
   temporaryDirectories.push(fixtureRoot);
   for (const [relativePath, contents] of Object.entries(files)) {
+    if (contents === undefined) continue;
     const filePath = join(fixtureRoot, relativePath);
     mkdirSync(join(filePath, '..'), { recursive: true });
     writeFileSync(filePath, contents);
