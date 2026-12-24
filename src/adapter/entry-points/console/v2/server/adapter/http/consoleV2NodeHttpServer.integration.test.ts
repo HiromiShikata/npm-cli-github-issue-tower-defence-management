@@ -2,7 +2,10 @@ import http from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createConsoleV2NodeHttpServer, consoleV2WaitMilliseconds } from './consoleV2NodeHttpServer';
+import {
+  createConsoleV2NodeHttpServer,
+  consoleV2WaitMilliseconds,
+} from './consoleV2NodeHttpServer';
 import { createNodeFsConsoleDurableFileSystem } from '../repository/nodeFsConsoleDurableFileSystem';
 import { createNodeFsConsoleChangeLogRepository } from '../repository/nodeFsConsoleChangeLogRepository';
 import { createNodeFsConsoleProjectItemRecordRepository } from '../repository/nodeFsConsoleProjectItemRecordRepository';
@@ -14,49 +17,116 @@ import type { ConsoleV2HttpResponse } from './consoleV2HttpRequest';
 const listen = async (server: http.Server): Promise<number> => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('server did not bind to a port');
+  if (address === null || typeof address === 'string')
+    throw new Error('server did not bind to a port');
   return address.port;
 };
 
-const streamUntil = (port: number, pathName: string, headers: Record<string, string>, marker: string): Promise<{ statusCode: number; headers: http.IncomingHttpHeaders; body: string }> => new Promise((resolve, reject) => {
-  const clientRequest = http.request({ host: '127.0.0.1', port, path: pathName, method: 'GET', headers }, (response) => {
-    let body = '';
-    response.setEncoding('utf8');
-    response.on('data', (chunk: string) => {
-      body += chunk;
-      if (body.includes(marker)) {
-        response.destroy();
-        resolve({ statusCode: response.statusCode ?? 0, headers: response.headers, body });
-      }
-    });
-    response.on('error', reject);
-  });
-  clientRequest.on('error', (error) => { if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error); });
-  clientRequest.end();
-});
+const hasErrorCode = (error: unknown, code: string): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  'code' in error &&
+  error.code === code;
 
-const request = (port: number, pathName: string, method = 'GET', headers: Record<string, string> = {}): Promise<{ statusCode: number; headers: http.IncomingHttpHeaders; body: string }> => new Promise((resolve, reject) => {
-  const clientRequest = http.request({ host: '127.0.0.1', port, path: pathName, method, headers }, (response) => {
-    const chunks: Buffer[] = [];
-    response.on('data', (chunk: Buffer) => chunks.push(chunk));
-    response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }));
+const isAsymmetricMatcher = (value: unknown): value is jest.AsymmetricMatcher =>
+  typeof value === 'object' &&
+  value !== null &&
+  'asymmetricMatch' in value &&
+  typeof value.asymmetricMatch === 'function';
+
+const stringContaining = (value: string): jest.AsymmetricMatcher => {
+  const matcher: unknown = expect.stringContaining(value);
+  if (!isAsymmetricMatcher(matcher))
+    throw new Error('expected an asymmetric matcher');
+  return matcher;
+};
+
+const streamUntil = (
+  port: number,
+  pathName: string,
+  headers: Record<string, string>,
+  marker: string,
+): Promise<{
+  statusCode: number;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+}> =>
+  new Promise((resolve, reject) => {
+    const clientRequest = http.request(
+      { host: '127.0.0.1', port, path: pathName, method: 'GET', headers },
+      (response) => {
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk: string) => {
+          body += chunk;
+          if (body.includes(marker)) {
+            response.destroy();
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              headers: response.headers,
+              body,
+            });
+          }
+        });
+        response.on('error', reject);
+      },
+    );
+    clientRequest.on('error', (error) => {
+      if (!hasErrorCode(error, 'ECONNRESET')) reject(error);
+    });
+    clientRequest.end();
   });
-  clientRequest.on('error', reject);
-  clientRequest.end();
-});
+
+const request = (
+  port: number,
+  pathName: string,
+  method = 'GET',
+  headers: Record<string, string> = {},
+): Promise<{
+  statusCode: number;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+}> =>
+  new Promise((resolve, reject) => {
+    const clientRequest = http.request(
+      { host: '127.0.0.1', port, path: pathName, method, headers },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            statusCode: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    clientRequest.on('error', reject);
+    clientRequest.end();
+  });
 
 describe('createConsoleV2NodeHttpServer', () => {
   let server: http.Server;
 
   afterEach(async () => {
-    if (server.listening) await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    if (server.listening)
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
   });
 
   it('writes JSON, text, and event stream responses with the required headers', async () => {
     const responses: ConsoleV2HttpResponse[] = [
       { kind: 'json', statusCode: 200, body: { value: 'example' } },
       { kind: 'text', statusCode: 401, body: 'Unauthorized' },
-      { kind: 'eventStream', statusCode: 200, start: async (write: (chunk: string) => void) => { write('id: 1\nevent: patch\ndata: {}\n\n'); } },
+      {
+        kind: 'eventStream',
+        statusCode: 200,
+        start: async (write: (chunk: string) => void) => {
+          write('id: 1\nevent: patch\ndata: {}\n\n');
+        },
+      },
     ];
     const handle = jest.fn().mockImplementation(async () => responses.shift());
     server = createConsoleV2NodeHttpServer({ handle, logError: jest.fn() });
@@ -64,7 +134,9 @@ describe('createConsoleV2NodeHttpServer', () => {
 
     const json = await request(port, '/json');
     expect(json.statusCode).toBe(200);
-    expect(json.headers['content-type']).toBe('application/json; charset=utf-8');
+    expect(json.headers['content-type']).toBe(
+      'application/json; charset=utf-8',
+    );
     expect(json.headers['cache-control']).toBe('no-store');
     expect(json.body).toBe('{"value":"example"}');
 
@@ -75,7 +147,9 @@ describe('createConsoleV2NodeHttpServer', () => {
 
     const stream = await request(port, '/stream');
     expect(stream.statusCode).toBe(200);
-    expect(stream.headers['content-type']).toBe('text/event-stream; charset=utf-8');
+    expect(stream.headers['content-type']).toBe(
+      'text/event-stream; charset=utf-8',
+    );
     expect(stream.headers['cache-control']).toBe('no-store');
     expect(stream.body).toBe('id: 1\nevent: patch\ndata: {}\n\n');
   });
@@ -83,27 +157,48 @@ describe('createConsoleV2NodeHttpServer', () => {
   it('logs thrown handlers and returns an internal JSON error', async () => {
     const error = new Error('example handler failure');
     const logError = jest.fn();
-    server = createConsoleV2NodeHttpServer({ handle: jest.fn().mockRejectedValue(error), logError });
+    server = createConsoleV2NodeHttpServer({
+      handle: jest.fn().mockRejectedValue(error),
+      logError,
+    });
     const port = await listen(server);
-    await expect(request(port, '/failure')).resolves.toMatchObject({ statusCode: 500, body: '{"error":"internal"}' });
+    await expect(request(port, '/failure')).resolves.toMatchObject({
+      statusCode: 500,
+      body: '{"error":"internal"}',
+    });
     expect(logError).toHaveBeenCalledWith(error);
   });
 
   it('aborts the stream signal when the client closes the connection', async () => {
     let streamSignal: AbortSignal | undefined;
     server = createConsoleV2NodeHttpServer({
-      handle: async () => ({ kind: 'eventStream', statusCode: 200, start: async (_write: (chunk: string) => void, signal: AbortSignal) => {
-        streamSignal = signal;
-        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
-      } }),
+      handle: async () => ({
+        kind: 'eventStream',
+        statusCode: 200,
+        start: async (_write: (chunk: string) => void, signal: AbortSignal) => {
+          streamSignal = signal;
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        },
+      }),
       logError: jest.fn(),
     });
     const port = await listen(server);
     await new Promise<void>((resolve, reject) => {
-      const clientRequest = http.get({ host: '127.0.0.1', port, path: '/stream' }, (response) => {
-        response.once('data', () => { response.destroy(); resolve(); });
-        setTimeout(() => { response.destroy(); resolve(); }, 100);
-      });
+      const clientRequest = http.get(
+        { host: '127.0.0.1', port, path: '/stream' },
+        (response) => {
+          response.once('data', () => {
+            response.destroy();
+            resolve();
+          });
+          setTimeout(() => {
+            response.destroy();
+            resolve();
+          }, 100);
+        },
+      );
       clientRequest.on('error', reject);
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -119,7 +214,9 @@ describe('consoleV2WaitMilliseconds', () => {
 
     const alreadyAborted = new AbortController();
     alreadyAborted.abort();
-    await expect(consoleV2WaitMilliseconds(1000, alreadyAborted.signal)).resolves.toBeUndefined();
+    await expect(
+      consoleV2WaitMilliseconds(1000, alreadyAborted.signal),
+    ).resolves.toBeUndefined();
 
     const abortDuringWait = new AbortController();
     const promise = consoleV2WaitMilliseconds(1000, abortDuringWait.signal);
@@ -133,50 +230,156 @@ describe('real file-backed console V2 HTTP integration', () => {
   let server: http.Server;
 
   beforeEach(async () => {
-    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'console-v2-http-'));
+    temporaryDirectory = await mkdtemp(
+      path.join(os.tmpdir(), 'console-v2-http-'),
+    );
   });
 
   afterEach(async () => {
-    if (server?.listening) await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    if (server?.listening)
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
     await rm(temporaryDirectory, { recursive: true, force: true });
   });
 
   it('serves snapshots, changes, patches, reconnects, resyncs, and rejects unauthenticated requests', async () => {
-    const fakeItems = [{ projectItemId: 'item-1', kind: 'Issue' as const, number: 1, title: 'Example item', status: 'Todo', storyOptionId: null, agent: null, nextActionDate: null, nextActionHour: null, updatedAt: '2026-12-24T00:00:00.000Z' }];
+    const fakeItems = [
+      {
+        projectItemId: 'item-1',
+        kind: 'Issue' as const,
+        number: 1,
+        title: 'Example item',
+        status: 'Todo',
+        storyOptionId: null,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ];
     const fileSystem = createNodeFsConsoleDurableFileSystem();
-    const changeLogRepository = createNodeFsConsoleChangeLogRepository({ baseDirectory: temporaryDirectory, fileSystem });
-    const projectItemRecordRepository = createNodeFsConsoleProjectItemRecordRepository({ baseDirectory: temporaryDirectory, fileSystem });
-    const projectItemSource = { readCurrent: jest.fn().mockResolvedValue({ kind: 'found' as const, projectItems: fakeItems }) };
-    const append = consoleChangeLogAppendProjectItemChanges({ changeLogRepository, projectItemRecordRepository, projectItemSource }, 2);
-    const readFullSnapshot = consoleChangeLogReadFullSnapshot({ changeLogRepository, projectItemRecordRepository, projectItemSource }, 2);
-    const readChangesAfter = consoleChangeLogReadChangesAfter({ changeLogRepository });
-    const { createConsoleV2HttpHandler } = await import('./consoleV2HttpHandler');
-    const handler = createConsoleV2HttpHandler({ accessToken: 'secret-token', readChangesAfter, readFullSnapshot, streamPollIntervalMilliseconds: 10, waitMilliseconds: consoleV2WaitMilliseconds, logError: jest.fn() });
-    server = createConsoleV2NodeHttpServer({ handle: handler, logError: jest.fn() });
+    const changeLogRepository = createNodeFsConsoleChangeLogRepository({
+      baseDirectory: temporaryDirectory,
+      fileSystem,
+    });
+    const projectItemRecordRepository =
+      createNodeFsConsoleProjectItemRecordRepository({
+        baseDirectory: temporaryDirectory,
+        fileSystem,
+      });
+    const projectItemSource = {
+      readCurrent: jest
+        .fn()
+        .mockResolvedValue({ kind: 'found' as const, projectItems: fakeItems }),
+    };
+    const append = consoleChangeLogAppendProjectItemChanges(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      2,
+    );
+    const readFullSnapshot = consoleChangeLogReadFullSnapshot(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      2,
+    );
+    const readChangesAfter = consoleChangeLogReadChangesAfter({
+      changeLogRepository,
+    });
+    const { createConsoleV2HttpHandler } =
+      await import('./consoleV2HttpHandler');
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter,
+      readFullSnapshot,
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: consoleV2WaitMilliseconds,
+      logError: jest.fn(),
+    });
+    server = createConsoleV2NodeHttpServer({
+      handle: handler,
+      logError: jest.fn(),
+    });
     const port = await listen(server);
     const token = '&k=secret-token';
 
-    await expect(request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`)).resolves.toMatchObject({ statusCode: 200, body: '{"revision":1,"projectItems":[{"projectItemId":"item-1","kind":"Issue","number":1,"title":"Example item","status":"Todo","storyOptionId":null,"agent":null,"nextActionDate":null,"nextActionHour":null,"updatedAt":"2026-12-24T00:00:00.000Z"}]}' });
-    await expect(request(port, `/v2/api/projects/example-project/changes?cursor=0${token}`)).resolves.toMatchObject({ statusCode: 200, body: expect.stringContaining('"revision":1') });
+    await expect(
+      request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: '{"revision":1,"projectItems":[{"projectItemId":"item-1","kind":"Issue","number":1,"title":"Example item","status":"Todo","storyOptionId":null,"agent":null,"nextActionDate":null,"nextActionHour":null,"updatedAt":"2026-12-24T00:00:00.000Z"}]}',
+    });
+    await expect(
+      request(
+        port,
+        `/v2/api/projects/example-project/changes?cursor=0${token}`,
+      ),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: stringContaining('"revision":1'),
+    });
 
-    const firstStream = await streamUntil(port, `/v2/api/projects/example-project/stream?cursor=0${token}`, {}, 'id: 1\nevent: patch');
+    const firstStream = await streamUntil(
+      port,
+      `/v2/api/projects/example-project/stream?cursor=0${token}`,
+      {},
+      'id: 1\nevent: patch',
+    );
     expect(firstStream.body).toContain('id: 1\nevent: patch\n');
 
-    fakeItems[0] = { ...fakeItems[0], status: 'Done', updatedAt: '2026-12-24T01:00:00.000Z' };
-    await expect(request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`)).resolves.toMatchObject({ statusCode: 200, body: expect.stringContaining('"revision":2') });
-    const secondStream = await streamUntil(port, '/v2/api/projects/example-project/stream?k=secret-token', { 'last-event-id': '1' }, 'id: 2\nevent: patch');
+    fakeItems[0] = {
+      ...fakeItems[0],
+      status: 'Done',
+      updatedAt: '2026-12-24T01:00:00.000Z',
+    };
+    await expect(
+      request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: stringContaining('"revision":2'),
+    });
+    const secondStream = await streamUntil(
+      port,
+      '/v2/api/projects/example-project/stream?k=secret-token',
+      { 'last-event-id': '1' },
+      'id: 2\nevent: patch',
+    );
     expect(secondStream.body).toContain('id: 2\nevent: patch\n');
-    const laterChanges = await request(port, `/v2/api/projects/example-project/changes?cursor=1${token}`);
+    const laterChanges = await request(
+      port,
+      `/v2/api/projects/example-project/changes?cursor=1${token}`,
+    );
     expect(laterChanges.body).toContain('"revision":2');
 
-    fakeItems[0] = { ...fakeItems[0], status: 'Review', updatedAt: '2026-12-24T02:00:00.000Z' };
-    await request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`);
-    fakeItems[0] = { ...fakeItems[0], status: 'Closed', updatedAt: '2026-12-24T03:00:00.000Z' };
-    await request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`);
-    const resync = await streamUntil(port, `/v2/api/projects/example-project/stream?cursor=0${token}`, {}, 'event: resync');
-    expect(resync.body).toContain('event: resync\ndata: {"latestRevision":4,"reason":"cursorOlderThanRetainedRange"}\n\n');
+    fakeItems[0] = {
+      ...fakeItems[0],
+      status: 'Review',
+      updatedAt: '2026-12-24T02:00:00.000Z',
+    };
+    await request(
+      port,
+      `/v2/api/projects/example-project/snapshot?k=secret-token`,
+    );
+    fakeItems[0] = {
+      ...fakeItems[0],
+      status: 'Closed',
+      updatedAt: '2026-12-24T03:00:00.000Z',
+    };
+    await request(
+      port,
+      `/v2/api/projects/example-project/snapshot?k=secret-token`,
+    );
+    const resync = await streamUntil(
+      port,
+      `/v2/api/projects/example-project/stream?cursor=0${token}`,
+      {},
+      'event: resync',
+    );
+    expect(resync.body).toContain(
+      'event: resync\ndata: {"latestRevision":4,"reason":"cursorOlderThanRetainedRange"}\n\n',
+    );
 
-    await expect(request(port, '/v2/api/projects/example-project/snapshot')).resolves.toMatchObject({ statusCode: 401, body: 'Unauthorized' });
+    await expect(
+      request(port, '/v2/api/projects/example-project/snapshot'),
+    ).resolves.toMatchObject({ statusCode: 401, body: 'Unauthorized' });
     await append('example-project');
   });
 });

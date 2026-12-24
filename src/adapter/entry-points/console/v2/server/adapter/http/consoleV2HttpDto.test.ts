@@ -46,7 +46,13 @@ describe('consoleV2ChangeEntryDtoOf', () => {
     ];
 
     expect(cases.map(consoleV2ChangeEntryDtoOf)).toEqual([
-      { revision: 2, change: { kind: 'upsert', projectItem: consoleV2ProjectItemDtoOf(projectItem) } },
+      {
+        revision: 2,
+        change: {
+          kind: 'upsert',
+          projectItem: consoleV2ProjectItemDtoOf(projectItem),
+        },
+      },
       { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
     ]);
   });
@@ -55,12 +61,44 @@ describe('consoleV2ChangeEntryDtoOf', () => {
 describe('consoleV2ChangesBodyOf', () => {
   it('maps every valid change log result', () => {
     const cases = [
-      { input: { kind: 'upToDate' as const, latestRevision: 4 }, expected: { kind: 'upToDate', latestRevision: 4 } },
       {
-        input: { kind: 'changes' as const, latestRevision: 4, entries: [{ revision: 4, change: { kind: 'delete' as const, projectItemId: 'item-2' } }] },
-        expected: { kind: 'changes', latestRevision: 4, entries: [{ revision: 4, change: { kind: 'delete', projectItemId: 'item-2' } }] },
+        input: { kind: 'upToDate' as const, latestRevision: 4 },
+        expected: { kind: 'upToDate', latestRevision: 4 },
       },
-      { input: { kind: 'fullResyncRequired' as const, latestRevision: 8, reason: 'cursorOlderThanRetainedRange' as const }, expected: { kind: 'fullResyncRequired', latestRevision: 8, reason: 'cursorOlderThanRetainedRange' } },
+      {
+        input: {
+          kind: 'changes' as const,
+          latestRevision: 4,
+          entries: [
+            {
+              revision: 4,
+              change: { kind: 'delete' as const, projectItemId: 'item-2' },
+            },
+          ],
+        },
+        expected: {
+          kind: 'changes',
+          latestRevision: 4,
+          entries: [
+            {
+              revision: 4,
+              change: { kind: 'delete', projectItemId: 'item-2' },
+            },
+          ],
+        },
+      },
+      {
+        input: {
+          kind: 'fullResyncRequired' as const,
+          latestRevision: 8,
+          reason: 'cursorOlderThanRetainedRange' as const,
+        },
+        expected: {
+          kind: 'fullResyncRequired',
+          latestRevision: 8,
+          reason: 'cursorOlderThanRetainedRange',
+        },
+      },
     ];
 
     for (const testCase of cases) {
@@ -71,7 +109,12 @@ describe('consoleV2ChangesBodyOf', () => {
 
 describe('consoleV2SnapshotBodyOf', () => {
   it('maps the revision and project item DTOs', () => {
-    expect(consoleV2SnapshotBodyOf({ latestRevision: 5, projectItems: [projectItem] })).toEqual({
+    expect(
+      consoleV2SnapshotBodyOf({
+        latestRevision: 5,
+        projectItems: [projectItem],
+      }),
+    ).toEqual({
       revision: 5,
       projectItems: [consoleV2ProjectItemDtoOf(projectItem)],
     });

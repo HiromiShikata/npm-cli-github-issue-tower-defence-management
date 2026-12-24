@@ -1,14 +1,43 @@
 import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
-import type { ConsoleV2HttpRequest, ConsoleV2HttpResponse } from './consoleV2HttpRequest';
+import type {
+  ConsoleV2HttpRequest,
+  ConsoleV2HttpResponse,
+} from './consoleV2HttpRequest';
 import { createConsoleV2HttpHandler } from './consoleV2HttpHandler';
 
-const requestOf = (url: string, headers: Record<string, string | undefined> = {}, method = 'GET'): ConsoleV2HttpRequest => ({ method, url: new URL(url), headers });
-const jsonResponse = (statusCode: number, body: unknown): ConsoleV2HttpResponse => ({ kind: 'json', statusCode, body });
-const item = { projectItemId: 'item-1', kind: 'Issue' as const, number: 1, title: 'Example item', status: 'Todo', storyOptionId: null, agent: null, nextActionDate: null, nextActionHour: null, updatedAt: '2026-12-24T00:00:00.000Z' };
-const handlerOf = (overrides: Partial<Parameters<typeof createConsoleV2HttpHandler>[0]> = {}) => {
+const requestOf = (
+  url: string,
+  headers: Record<string, string | undefined> = {},
+  method = 'GET',
+): ConsoleV2HttpRequest => ({ method, url: new URL(url), headers });
+const jsonResponse = (
+  statusCode: number,
+  body: unknown,
+): ConsoleV2HttpResponse => ({ kind: 'json', statusCode, body });
+const item = {
+  projectItemId: 'item-1',
+  kind: 'Issue' as const,
+  number: 1,
+  title: 'Example item',
+  status: 'Todo',
+  storyOptionId: null,
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  updatedAt: '2026-12-24T00:00:00.000Z',
+};
+const handlerOf = (
+  overrides: Partial<Parameters<typeof createConsoleV2HttpHandler>[0]> = {},
+) => {
   const logError = jest.fn();
-  const readChangesAfter = jest.fn().mockResolvedValue({ kind: 'upToDate', latestRevision: 3 });
-  const readFullSnapshot = jest.fn().mockResolvedValue({ kind: 'snapshot', latestRevision: 3, projectItems: [item] });
+  const readChangesAfter = jest
+    .fn()
+    .mockResolvedValue({ kind: 'upToDate', latestRevision: 3 });
+  const readFullSnapshot = jest.fn().mockResolvedValue({
+    kind: 'snapshot',
+    latestRevision: 3,
+    projectItems: [item],
+  });
   const handler = createConsoleV2HttpHandler({
     accessToken: 'secret-token',
     readChangesAfter,
@@ -24,51 +53,141 @@ const handlerOf = (overrides: Partial<Parameters<typeof createConsoleV2HttpHandl
 describe('createConsoleV2HttpHandler authentication and routing', () => {
   it('applies authentication before route matching and maps route methods', async () => {
     const cases = [
-      { request: requestOf('http://example.test/v2/api/unknown', {}), expected: jsonResponse(401, 'Unauthorized') },
-      { request: requestOf('http://example.test/v2/api/unknown', { 'x-pv-token': 'wrong' }), expected: jsonResponse(401, 'Unauthorized') },
-      { request: requestOf('http://example.test/v2/api/unknown', { 'x-pv-token': 'secret-token' }), expected: jsonResponse(404, { error: 'notFound' }) },
-      { request: requestOf('http://example.test/v2/api/projects/example-project/snapshot', { 'x-pv-token': 'secret-token' }, 'POST'), expected: jsonResponse(405, { error: 'methodNotAllowed' }) },
-      { request: requestOf('http://example.test/v2/api/projects/example-project/unknown?x=1', { 'x-pv-token': 'secret-token' }), expected: jsonResponse(404, { error: 'notFound' }) },
+      {
+        request: requestOf('http://example.test/v2/api/unknown', {}),
+        expected: jsonResponse(401, 'Unauthorized'),
+      },
+      {
+        request: requestOf('http://example.test/v2/api/unknown', {
+          'x-pv-token': 'wrong',
+        }),
+        expected: jsonResponse(401, 'Unauthorized'),
+      },
+      {
+        request: requestOf('http://example.test/v2/api/unknown', {
+          'x-pv-token': 'secret-token',
+        }),
+        expected: jsonResponse(404, { error: 'notFound' }),
+      },
+      {
+        request: requestOf(
+          'http://example.test/v2/api/projects/example-project/snapshot',
+          { 'x-pv-token': 'secret-token' },
+          'POST',
+        ),
+        expected: jsonResponse(405, { error: 'methodNotAllowed' }),
+      },
+      {
+        request: requestOf(
+          'http://example.test/v2/api/projects/example-project/unknown?x=1',
+          { 'x-pv-token': 'secret-token' },
+        ),
+        expected: jsonResponse(404, { error: 'notFound' }),
+      },
     ];
     const { handler } = handlerOf();
 
     for (const testCase of cases) {
-      await expect(handler(testCase.request)).resolves.toEqual(testCase.expected);
+      await expect(handler(testCase.request)).resolves.toEqual(
+        testCase.expected,
+      );
     }
   });
 
   it('refuses every protected request when the configured token is empty', async () => {
     const { handler } = handlerOf({ accessToken: '' });
-    await expect(handler(requestOf('http://example.test/v2/api/projects/example-project/snapshot', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(jsonResponse(401, 'Unauthorized'));
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/snapshot',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(401, 'Unauthorized'));
   });
 });
 
 describe('createConsoleV2HttpHandler changes route', () => {
   it('maps cursor validation, use case results, project code errors, and unexpected errors', async () => {
     const cases = [
-      { result: { kind: 'upToDate', latestRevision: 3 }, expected: jsonResponse(200, { kind: 'upToDate', latestRevision: 3 }) },
-      { result: { kind: 'changes', latestRevision: 3, entries: [] }, expected: jsonResponse(200, { kind: 'changes', latestRevision: 3, entries: [] }) },
-      { result: { kind: 'fullResyncRequired', latestRevision: 3, reason: 'cursorAheadOfLatestRevision' as const }, expected: jsonResponse(200, { kind: 'fullResyncRequired', latestRevision: 3, reason: 'cursorAheadOfLatestRevision' }) },
-      { result: { kind: 'invalidCursorRevision' }, expected: jsonResponse(400, { error: 'invalidCursor' }) },
-      { result: { kind: 'unknownProject' }, expected: jsonResponse(404, { error: 'unknownProject' }) },
+      {
+        result: { kind: 'upToDate', latestRevision: 3 },
+        expected: jsonResponse(200, { kind: 'upToDate', latestRevision: 3 }),
+      },
+      {
+        result: { kind: 'changes', latestRevision: 3, entries: [] },
+        expected: jsonResponse(200, {
+          kind: 'changes',
+          latestRevision: 3,
+          entries: [],
+        }),
+      },
+      {
+        result: {
+          kind: 'fullResyncRequired',
+          latestRevision: 3,
+          reason: 'cursorAheadOfLatestRevision' as const,
+        },
+        expected: jsonResponse(200, {
+          kind: 'fullResyncRequired',
+          latestRevision: 3,
+          reason: 'cursorAheadOfLatestRevision',
+        }),
+      },
+      {
+        result: { kind: 'invalidCursorRevision' },
+        expected: jsonResponse(400, { error: 'invalidCursor' }),
+      },
+      {
+        result: { kind: 'unknownProject' },
+        expected: jsonResponse(404, { error: 'unknownProject' }),
+      },
     ];
     const { handler, readChangesAfter } = handlerOf();
 
     for (const testCase of cases) {
       readChangesAfter.mockResolvedValueOnce(testCase.result);
-      await expect(handler(requestOf('http://example.test/v2/api/projects/example-project/changes?cursor=2', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(testCase.expected);
+      await expect(
+        handler(
+          requestOf(
+            'http://example.test/v2/api/projects/example-project/changes?cursor=2',
+            { 'x-pv-token': 'secret-token' },
+          ),
+        ),
+      ).resolves.toEqual(testCase.expected);
     }
     expect(readChangesAfter).toHaveBeenCalledWith('example-project', 2);
 
     const invalidCodeError = new ConsoleV2InvalidProjectCodeError('../example');
     readChangesAfter.mockRejectedValueOnce(invalidCodeError);
-    await expect(handler(requestOf('http://example.test/v2/api/projects/../example/changes?cursor=2', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(jsonResponse(400, { error: 'invalidProjectCode' }));
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/../example/changes?cursor=2',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(400, { error: 'invalidProjectCode' }));
 
     const unexpectedError = new Error('example failure');
     readChangesAfter.mockRejectedValueOnce(unexpectedError);
     const { logError } = handlerOf();
-    const failingHandler = createConsoleV2HttpHandler({ accessToken: 'secret-token', readChangesAfter: jest.fn().mockRejectedValue(unexpectedError), readFullSnapshot: jest.fn(), streamPollIntervalMilliseconds: 10, waitMilliseconds: jest.fn(), logError });
-    await expect(failingHandler(requestOf('http://example.test/v2/api/projects/example-project/changes?cursor=2', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(jsonResponse(500, { error: 'internal' }));
+    const failingHandler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn().mockRejectedValue(unexpectedError),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: jest.fn(),
+      logError,
+    });
+    await expect(
+      failingHandler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/changes?cursor=2',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(500, { error: 'internal' }));
     expect(logError).toHaveBeenCalledTimes(1);
     expect(logError).toHaveBeenCalledWith(unexpectedError);
   });
@@ -77,9 +196,23 @@ describe('createConsoleV2HttpHandler changes route', () => {
     const { handler, readChangesAfter } = handlerOf();
     const cases = ['', '01', '-1', '1.0', 'bad'];
     for (const cursor of cases) {
-      await expect(handler(requestOf(`http://example.test/v2/api/projects/example-project/changes?cursor=${cursor}`, { 'x-pv-token': 'secret-token' }))).resolves.toEqual(jsonResponse(400, { error: 'invalidCursor' }));
+      await expect(
+        handler(
+          requestOf(
+            `http://example.test/v2/api/projects/example-project/changes?cursor=${cursor}`,
+            { 'x-pv-token': 'secret-token' },
+          ),
+        ),
+      ).resolves.toEqual(jsonResponse(400, { error: 'invalidCursor' }));
     }
-    await expect(handler(requestOf('http://example.test/v2/api/projects/example-project/changes', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(jsonResponse(400, { error: 'invalidCursor' }));
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/changes',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(400, { error: 'invalidCursor' }));
     expect(readChangesAfter).not.toHaveBeenCalled();
   });
 });
@@ -87,17 +220,42 @@ describe('createConsoleV2HttpHandler changes route', () => {
 describe('createConsoleV2HttpHandler snapshot route', () => {
   it('maps snapshot results and errors', async () => {
     const { handler, readFullSnapshot, logError } = handlerOf();
-    await expect(handler(requestOf('http://example.test/v2/api/projects/example-project/snapshot', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(jsonResponse(200, { revision: 3, projectItems: [item] }));
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/snapshot',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(
+      jsonResponse(200, { revision: 3, projectItems: [item] }),
+    );
     expect(readFullSnapshot).toHaveBeenCalledWith('example-project');
 
     const cases = [
-      { result: { kind: 'unknownProject' }, expected: jsonResponse(404, { error: 'unknownProject' }) },
-      { result: { kind: 'invalidRetainedEntryLimit' }, expected: jsonResponse(500, { error: 'internal' }) },
-      { result: { kind: 'recordedStateMissing' }, expected: jsonResponse(500, { error: 'internal' }) },
+      {
+        result: { kind: 'unknownProject' },
+        expected: jsonResponse(404, { error: 'unknownProject' }),
+      },
+      {
+        result: { kind: 'invalidRetainedEntryLimit' },
+        expected: jsonResponse(500, { error: 'internal' }),
+      },
+      {
+        result: { kind: 'recordedStateMissing' },
+        expected: jsonResponse(500, { error: 'internal' }),
+      },
     ];
     for (const testCase of cases) {
       readFullSnapshot.mockResolvedValueOnce(testCase.result);
-      await expect(handler(requestOf('http://example.test/v2/api/projects/example-project/snapshot', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(testCase.expected);
+      await expect(
+        handler(
+          requestOf(
+            'http://example.test/v2/api/projects/example-project/snapshot',
+            { 'x-pv-token': 'secret-token' },
+          ),
+        ),
+      ).resolves.toEqual(testCase.expected);
     }
     expect(logError).toHaveBeenCalledTimes(2);
   });
@@ -106,8 +264,15 @@ describe('createConsoleV2HttpHandler snapshot route', () => {
 describe('createConsoleV2HttpHandler stream route', () => {
   it('returns an internal error when the initial change read fails unexpectedly', async () => {
     const streamOpenError = new Error('stream open failure');
-    const { handler, logError } = handlerOf({ readChangesAfter: jest.fn().mockRejectedValue(streamOpenError) });
-    const response = await handler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=0', { 'x-pv-token': 'secret-token' }));
+    const { handler, logError } = handlerOf({
+      readChangesAfter: jest.fn().mockRejectedValue(streamOpenError),
+    });
+    const response = await handler(
+      requestOf(
+        'http://example.test/v2/api/projects/example-project/stream?cursor=0',
+        { 'x-pv-token': 'secret-token' },
+      ),
+    );
     expect(response).toEqual(jsonResponse(500, { error: 'internal' }));
     expect(logError).toHaveBeenCalledTimes(1);
     expect(logError).toHaveBeenCalledWith(streamOpenError);
@@ -115,9 +280,15 @@ describe('createConsoleV2HttpHandler stream route', () => {
 
   it('selects Last-Event-ID over the query cursor and starts an event stream', async () => {
     const { handler, readChangesAfter } = handlerOf();
-    const response = await handler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=1', { 'x-pv-token': 'secret-token', 'last-event-id': '2' }));
+    const response = await handler(
+      requestOf(
+        'http://example.test/v2/api/projects/example-project/stream?cursor=1',
+        { 'x-pv-token': 'secret-token', 'last-event-id': '2' },
+      ),
+    );
     expect(response).toMatchObject({ kind: 'eventStream', statusCode: 200 });
-    if (response.kind !== 'eventStream') throw new Error('expected event stream');
+    if (response.kind !== 'eventStream')
+      throw new Error('expected event stream');
     const controller = new AbortController();
     controller.abort();
     await response.start(jest.fn(), controller.signal);
@@ -127,42 +298,131 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('rejects invalid stream cursors and unknown projects before starting', async () => {
     const { handler, readChangesAfter } = handlerOf();
     const cases = [
-      { headers: { 'x-pv-token': 'secret-token', 'last-event-id': '01' }, url: 'http://example.test/v2/api/projects/example-project/stream?cursor=0', expected: jsonResponse(400, { error: 'invalidCursor' }) },
-      { headers: { 'x-pv-token': 'secret-token' }, url: 'http://example.test/v2/api/projects/example-project/stream', expected: jsonResponse(400, { error: 'invalidCursor' }) },
+      {
+        headers: { 'x-pv-token': 'secret-token', 'last-event-id': '01' },
+        url: 'http://example.test/v2/api/projects/example-project/stream?cursor=0',
+        expected: jsonResponse(400, { error: 'invalidCursor' }),
+      },
+      {
+        headers: { 'x-pv-token': 'secret-token' },
+        url: 'http://example.test/v2/api/projects/example-project/stream',
+        expected: jsonResponse(400, { error: 'invalidCursor' }),
+      },
     ];
     for (const testCase of cases) {
-      await expect(handler(requestOf(testCase.url, testCase.headers))).resolves.toEqual(testCase.expected);
+      await expect(
+        handler(requestOf(testCase.url, testCase.headers)),
+      ).resolves.toEqual(testCase.expected);
     }
     readChangesAfter.mockResolvedValueOnce({ kind: 'unknownProject' });
-    await expect(handler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=0', { 'x-pv-token': 'secret-token' }))).resolves.toEqual(jsonResponse(404, { error: 'unknownProject' }));
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/stream?cursor=0',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(404, { error: 'unknownProject' }));
   });
 
   it('writes patches, resyncs, polls, waits, aborts, and logs loop errors', async () => {
-    const entry = { revision: 2, change: { kind: 'delete' as const, projectItemId: 'item-2' } };
+    const entry = {
+      revision: 2,
+      change: { kind: 'delete' as const, projectItemId: 'item-2' },
+    };
     const controller = new AbortController();
     const writes: string[] = [];
-    const waitMilliseconds = jest.fn().mockImplementation(async (_milliseconds: number, signal: AbortSignal) => { controller.abort(); expect(signal.aborted).toBe(true); });
-    const readChangesAfter = jest.fn().mockResolvedValue({ kind: 'changes', latestRevision: 2, entries: [entry] });
-    const handler = createConsoleV2HttpHandler({ accessToken: 'secret-token', readChangesAfter, readFullSnapshot: jest.fn(), streamPollIntervalMilliseconds: 25, waitMilliseconds, logError: jest.fn() });
-    const response = await handler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=1', { 'x-pv-token': 'secret-token' }));
-    if (response.kind !== 'eventStream') throw new Error('expected event stream');
-    await response.start((chunk: string) => writes.push(chunk), controller.signal);
-    expect(writes).toEqual(['id: 2\nevent: patch\ndata: {"revision":2,"change":{"kind":"delete","projectItemId":"item-2"}}\n\n']);
+    const waitMilliseconds = jest
+      .fn()
+      .mockImplementation(
+        async (_milliseconds: number, signal: AbortSignal) => {
+          controller.abort();
+          expect(signal.aborted).toBe(true);
+        },
+      );
+    const readChangesAfter = jest.fn().mockResolvedValue({
+      kind: 'changes',
+      latestRevision: 2,
+      entries: [entry],
+    });
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter,
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 25,
+      waitMilliseconds,
+      logError: jest.fn(),
+    });
+    const response = await handler(
+      requestOf(
+        'http://example.test/v2/api/projects/example-project/stream?cursor=1',
+        { 'x-pv-token': 'secret-token' },
+      ),
+    );
+    if (response.kind !== 'eventStream')
+      throw new Error('expected event stream');
+    await response.start(
+      (chunk: string) => writes.push(chunk),
+      controller.signal,
+    );
+    expect(writes).toEqual([
+      'id: 2\nevent: patch\ndata: {"revision":2,"change":{"kind":"delete","projectItemId":"item-2"}}\n\n',
+    ]);
     expect(waitMilliseconds).toHaveBeenCalledWith(25, controller.signal);
 
     const resyncWrites: string[] = [];
-    const resyncHandler = createConsoleV2HttpHandler({ accessToken: 'secret-token', readChangesAfter: jest.fn().mockResolvedValue({ kind: 'fullResyncRequired', latestRevision: 8, reason: 'cursorOlderThanRetainedRange' }), readFullSnapshot: jest.fn(), streamPollIntervalMilliseconds: 25, waitMilliseconds: jest.fn(), logError: jest.fn() });
-    const resyncResponse = await resyncHandler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=0', { 'x-pv-token': 'secret-token' }));
-    if (resyncResponse.kind !== 'eventStream') throw new Error('expected event stream');
-    await resyncResponse.start((chunk: string) => resyncWrites.push(chunk), new AbortController().signal);
-    expect(resyncWrites).toEqual(['event: resync\ndata: {"latestRevision":8,"reason":"cursorOlderThanRetainedRange"}\n\n']);
+    const resyncHandler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn().mockResolvedValue({
+        kind: 'fullResyncRequired',
+        latestRevision: 8,
+        reason: 'cursorOlderThanRetainedRange',
+      }),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 25,
+      waitMilliseconds: jest.fn(),
+      logError: jest.fn(),
+    });
+    const resyncResponse = await resyncHandler(
+      requestOf(
+        'http://example.test/v2/api/projects/example-project/stream?cursor=0',
+        { 'x-pv-token': 'secret-token' },
+      ),
+    );
+    if (resyncResponse.kind !== 'eventStream')
+      throw new Error('expected event stream');
+    await resyncResponse.start(
+      (chunk: string) => resyncWrites.push(chunk),
+      new AbortController().signal,
+    );
+    expect(resyncWrites).toEqual([
+      'event: resync\ndata: {"latestRevision":8,"reason":"cursorOlderThanRetainedRange"}\n\n',
+    ]);
 
     const loggedError = new Error('stream failure');
     const loopLogError = jest.fn();
-    const loopHandler = createConsoleV2HttpHandler({ accessToken: 'secret-token', readChangesAfter: jest.fn().mockResolvedValueOnce({ kind: 'upToDate', latestRevision: 0 }).mockRejectedValueOnce(loggedError), readFullSnapshot: jest.fn(), streamPollIntervalMilliseconds: 25, waitMilliseconds: jest.fn(), logError: loopLogError });
-    const loopResponse = await loopHandler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=0', { 'x-pv-token': 'secret-token' }));
-    if (loopResponse.kind !== 'eventStream') throw new Error('expected event stream');
-    await expect(loopResponse.start(jest.fn(), new AbortController().signal)).resolves.toBeUndefined();
+    const loopHandler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest
+        .fn()
+        .mockResolvedValueOnce({ kind: 'upToDate', latestRevision: 0 })
+        .mockRejectedValueOnce(loggedError),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 25,
+      waitMilliseconds: jest.fn(),
+      logError: loopLogError,
+    });
+    const loopResponse = await loopHandler(
+      requestOf(
+        'http://example.test/v2/api/projects/example-project/stream?cursor=0',
+        { 'x-pv-token': 'secret-token' },
+      ),
+    );
+    if (loopResponse.kind !== 'eventStream')
+      throw new Error('expected event stream');
+    await expect(
+      loopResponse.start(jest.fn(), new AbortController().signal),
+    ).resolves.toBeUndefined();
     expect(loopLogError).toHaveBeenCalledWith(loggedError);
   });
 });

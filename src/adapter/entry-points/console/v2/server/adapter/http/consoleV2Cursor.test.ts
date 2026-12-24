@@ -5,7 +5,10 @@ describe('consoleV2CursorParse', () => {
     const cases = [
       { input: '0', expected: { kind: 'parsed', revision: 0 } },
       { input: '7', expected: { kind: 'parsed', revision: 7 } },
-      { input: String(Number.MAX_SAFE_INTEGER), expected: { kind: 'parsed', revision: Number.MAX_SAFE_INTEGER } },
+      {
+        input: String(Number.MAX_SAFE_INTEGER),
+        expected: { kind: 'parsed', revision: Number.MAX_SAFE_INTEGER },
+      },
       { input: null, expected: { kind: 'invalid' } },
       { input: undefined, expected: { kind: 'invalid' } },
       { input: '', expected: { kind: 'invalid' } },
@@ -16,7 +19,10 @@ describe('consoleV2CursorParse', () => {
       { input: ' 1', expected: { kind: 'invalid' } },
       { input: '1 ', expected: { kind: 'invalid' } },
       { input: '1a', expected: { kind: 'invalid' } },
-      { input: String(Number.MAX_SAFE_INTEGER + 1), expected: { kind: 'invalid' } },
+      {
+        input: String(Number.MAX_SAFE_INTEGER + 1),
+        expected: { kind: 'invalid' },
+      },
     ];
 
     for (const testCase of cases) {
