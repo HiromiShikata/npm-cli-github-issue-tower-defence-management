@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useParams } from '@tanstack/react-router';
+import { Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import {
   readStoredConsoleVersionValue,
@@ -18,6 +18,7 @@ export const AppShell = () => {
   };
   const pjcode = params.pjcode ?? '';
   const screenUrl = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
   const parsedTabName = parseProjectTabName(params.tabSegment ?? '');
   const tabName = parsedTabName ?? 'TodoByHuman';
   const isKnownTab = params.tabSegment === undefined || parsedTabName !== null;
@@ -26,8 +27,15 @@ export const AppShell = () => {
   );
   const rejectedOperationCount = useRejectedOperationCount(pjcode, screenUrl);
 
+  const handleOpenSettings = () => {
+    void navigate({
+      to: '/projects/$pjcode/settings',
+      params: { pjcode },
+    });
+  };
+
   useEffect(() => {
-    if (!isKnownTab || pjcode === '') return;
+    if (!isKnownTab) return;
     const redirectPath = decideConsoleVersionStartupRedirect({
       storedValue: readStoredConsoleVersionValue(),
       pjcode,
@@ -56,6 +64,7 @@ export const AppShell = () => {
         selectedVersion={selectedVersion}
         rejectedOperationCount={rejectedOperationCount}
         onSelectVersion={handleSelectVersion}
+        onOpenSettings={handleOpenSettings}
       />
       <main className="flex-1 p-4 text-[#e6edf3]">
         <Outlet />
