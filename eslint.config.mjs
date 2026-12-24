@@ -13,6 +13,7 @@ export default tseslint.config(
     ignores: [
       ...gitignoreLines,
       'src/adapter/entry-points/console/ui/**',
+      'src/adapter/entry-points/console/v2/ui/**',
       'src/adapter/entry-points/console/ui-dist/**',
     ],
   },
