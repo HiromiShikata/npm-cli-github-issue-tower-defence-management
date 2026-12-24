@@ -12,6 +12,8 @@ export type GraphqlProjectSource = {
 };
 
 export type GraphqlProjectIssueSource = {
+  projectId?: string;
+  itemId?: string;
   url: string;
   status: string | null;
   isClosed: boolean;
@@ -28,6 +30,10 @@ export type GraphqlProjectRepositories = {
     getAllIssues(
       projectId: string,
     ): Promise<{ issues: GraphqlProjectIssueSource[] }>;
+    getIssueByUrl(
+      issueUrl: string,
+      options?: { bypassCache?: boolean },
+    ): Promise<GraphqlProjectIssueSource | null>;
     updateStatus(
       project: GraphqlProjectSource,
       issue: GraphqlProjectIssueSource,
@@ -52,27 +58,26 @@ export class GraphqlProjectInboundIssueStatusRepository implements InboundIssueS
   async readIssueStatus(
     issueUrl: string,
   ): Promise<InboundIssueStatusSnapshot | null> {
-    const { issues } = await this.loadProjectIssues();
-    const issue = issues.find((item) => item.url === issueUrl);
-    return issue === undefined
+    const { issue } = await this.loadProjectIssue(issueUrl);
+    return issue === null
       ? null
       : { status: issue.status, isClosed: issue.isClosed };
   }
 
   async updateIssueStatus(issueUrl: string, statusName: string): Promise<void> {
-    const { project, issueRepository, issues } = await this.loadProjectIssues();
+    const { project, issueRepository, issue } =
+      await this.loadProjectIssue(issueUrl);
     const statusOption = project.status.statuses.find(
       (status) => status.name === statusName,
     );
     if (statusOption === undefined)
       throw new Error(`project has no ${statusName} status option`);
-    const issue = issues.find((item) => item.url === issueUrl);
-    if (issue === undefined)
+    if (issue === null)
       throw new Error(`issue is not in the project: ${issueUrl}`);
     await issueRepository.updateStatus(project, issue, statusOption.id);
   }
 
-  private async loadProjectIssues() {
+  private async loadProject() {
     const { projectRepository, issueRepository } =
       this.dependencies.githubRepositories();
     const projectId = await projectRepository.findProjectIdByUrl(
@@ -83,7 +88,18 @@ export class GraphqlProjectInboundIssueStatusRepository implements InboundIssueS
     const project = await projectRepository.getProject(projectId);
     if (project === null)
       throw new Error(`project not found: ${this.dependencies.projectUrl}`);
-    const { issues } = await issueRepository.getAllIssues(projectId);
-    return { project, issueRepository, issues };
+    return { project, issueRepository, projectId };
+  }
+
+  private async loadProjectIssue(issueUrl: string) {
+    const loaded = await this.loadProject();
+    const issue = await loaded.issueRepository.getIssueByUrl(issueUrl, {
+      bypassCache: true,
+    });
+    return {
+      ...loaded,
+      issue:
+        issue !== null && issue.projectId === loaded.projectId ? issue : null,
+    };
   }
 }

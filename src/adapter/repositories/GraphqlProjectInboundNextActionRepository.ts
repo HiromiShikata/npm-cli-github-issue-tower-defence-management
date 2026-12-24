@@ -14,9 +14,9 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
   ) {}
 
   async clearNextActionIfSet(issueUrl: string): Promise<boolean> {
-    const { project, issueRepository, issues } = await this.loadProjectIssues();
-    const issue = issues.find((item) => item.url === issueUrl);
-    if (issue === undefined) return false;
+    const { project, issueRepository, projectId, issue } =
+      await this.loadProjectIssue(issueUrl);
+    if (issue === null) return false;
     const dateSet =
       issue.nextActionDate !== null && issue.nextActionDate !== undefined;
     const hourSet =
@@ -44,10 +44,12 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
         project.nextActionHour.fieldId,
         issue,
       );
-    const reloaded = await this.loadProjectIssues();
-    const reloadedIssue = reloaded.issues.find((item) => item.url === issueUrl);
+    const reloadedIssue = await issueRepository.getIssueByUrl(issueUrl, {
+      bypassCache: true,
+    });
     if (
-      reloadedIssue !== undefined &&
+      reloadedIssue !== null &&
+      reloadedIssue.projectId === projectId &&
       ((dateSet &&
         reloadedIssue.nextActionDate !== null &&
         reloadedIssue.nextActionDate !== undefined) ||
@@ -61,19 +63,22 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
 
   async findIssueUrlsWithNextActionSet(issueUrls: string[]): Promise<string[]> {
     if (issueUrls.length === 0) return [];
-    const { issues } = await this.loadProjectIssues();
-    const waitingIssueUrls = new Set(
-      issues
-        .filter(
-          (issue) =>
-            (issue.nextActionDate !== null &&
-              issue.nextActionDate !== undefined) ||
-            (issue.nextActionHour !== null &&
-              issue.nextActionHour !== undefined),
-        )
-        .map((issue) => issue.url),
+    const { issueRepository, projectId } = await this.loadProject();
+    const issues = await Promise.all(
+      issueUrls.map((issueUrl) =>
+        issueRepository.getIssueByUrl(issueUrl, { bypassCache: true }),
+      ),
     );
-    return issueUrls.filter((issueUrl) => waitingIssueUrls.has(issueUrl));
+    return issueUrls.filter((issueUrl, index) => {
+      const issue = issues[index];
+      return (
+        issue !== null &&
+        issue.projectId === projectId &&
+        ((issue.nextActionDate !== null &&
+          issue.nextActionDate !== undefined) ||
+          (issue.nextActionHour !== null && issue.nextActionHour !== undefined))
+      );
+    });
   }
 
   private async clearProjectField(
@@ -87,10 +92,10 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
     await issueRepository.clearProjectField(project, fieldId, issue);
   }
 
-  private async loadProjectIssues(): Promise<{
+  private async loadProject(): Promise<{
     project: GraphqlProjectSource;
     issueRepository: GraphqlProjectRepositories['issueRepository'];
-    issues: GraphqlProjectIssueSource[];
+    projectId: string;
   }> {
     const { projectRepository, issueRepository } =
       this.dependencies.githubRepositories();
@@ -102,7 +107,23 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
     const project = await projectRepository.getProject(projectId);
     if (project === null)
       throw new Error(`project not found: ${this.dependencies.projectUrl}`);
-    const { issues } = await issueRepository.getAllIssues(projectId);
-    return { project, issueRepository, issues };
+    return { project, issueRepository, projectId };
+  }
+
+  private async loadProjectIssue(issueUrl: string): Promise<{
+    project: GraphqlProjectSource;
+    issueRepository: GraphqlProjectRepositories['issueRepository'];
+    projectId: string;
+    issue: GraphqlProjectIssueSource | null;
+  }> {
+    const loaded = await this.loadProject();
+    const issue = await loaded.issueRepository.getIssueByUrl(issueUrl, {
+      bypassCache: true,
+    });
+    return {
+      ...loaded,
+      issue:
+        issue !== null && issue.projectId === loaded.projectId ? issue : null,
+    };
   }
 }
