@@ -16,6 +16,9 @@ import {
   type ServeInboundMessageAdapterFactory,
 } from './serveInboundMessageIngest';
 import { withDistinctiveNameExtraction } from '../../../domain/usecases/inboundTriageTestHelper';
+import * as githubAppTokenMinter from './githubAppTokenMinter';
+import * as inboundOperations from './inboundOperations';
+import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-'));
 const originalTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -29,9 +32,21 @@ afterAll(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-const writeConfig = (tokenListJsonPath?: string): string => {
+const writeConfig = (
+  tokenListJsonPath?: string,
+  githubAppPrivateKeyPaths?: string[],
+): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
+  const oauthFile = path.join(directory, 'oauth.json');
+  fs.writeFileSync(
+    oauthFile,
+    JSON.stringify({
+      client_id: 'client',
+      client_secret: 'secret',
+      refresh_token: 'refresh',
+    }),
+  );
   const file = path.join(directory, 'config.yaml');
   fs.writeFileSync(
     file,
@@ -39,12 +54,19 @@ const writeConfig = (tokenListJsonPath?: string): string => {
       ...(tokenListJsonPath === undefined
         ? {}
         : { claudeCodeOauthTokenListJsonPath: tokenListJsonPath }),
+      ...(githubAppPrivateKeyPaths === undefined
+        ? {}
+        : { githubAppPrivateKeyPaths }),
+      manager: 'example-manager',
       inboundMessageIngest: {
         stateFilePath: path.join(directory, 'processed.json'),
+        stateDirectoryPath: directory,
+        opusCheck: { model: 'model', rulesFilePath: criteria },
         triage: { model: 'model' },
         projects: [
           {
             projectCode: 'example',
+            projectUrl: 'https://github.com/orgs/example/projects/1',
             taskRepository: 'example/tasks',
             criteriaFilePath: criteria,
             skipLabelIds: [],
@@ -61,7 +83,7 @@ const writeConfig = (tokenListJsonPath?: string): string => {
             topicName: 'projects/example/topics/gmail',
             subscriptionName: 'projects/example/subscriptions/gmail',
             serviceAccountKeyFilePath: '/tmp/key',
-            userOAuthCredentialsFilePath: '/tmp/oauth',
+            userOAuthCredentialsFilePath: oauthFile,
             receivedLabelNames: {
               recorded: 'recorded',
               newTask: 'new-task',
@@ -76,7 +98,7 @@ const writeConfig = (tokenListJsonPath?: string): string => {
             notificationTopicName: 'projects/example/topics/chat',
             subscriptionPullName: 'projects/example/subscriptions/chat',
             serviceAccountKeyFilePath: '/tmp/key',
-            userOAuthCredentialsFilePath: '/tmp/oauth',
+            userOAuthCredentialsFilePath: oauthFile,
           },
         },
       },
@@ -784,5 +806,81 @@ describe('serveInboundMessageIngest', () => {
       else
         process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH = previousTokenPath;
     }
+  });
+
+  describe('daemon read token source', () => {
+    const appPrivateKeyPaths = [
+      '/keys/app-a-private-key.pem',
+      '/keys/app-b-private-key.pem',
+    ];
+    const stoppedBeforeGithubRead = 'stopped before any GitHub read';
+    let mintSpy: jest.SpyInstance;
+    let issueStatusSpy: jest.SpyInstance;
+    let nextActionSpy: jest.SpyInstance;
+    let pullSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      mintSpy = jest
+        .spyOn(githubAppTokenMinter, 'mintReadOnlyTokensFromKeyPaths')
+        .mockResolvedValue([]);
+      issueStatusSpy = jest.spyOn(inboundOperations, 'issueStatusRepositoryOf');
+      nextActionSpy = jest.spyOn(inboundOperations, 'nextActionRepositoryOf');
+      pullSpy = jest
+        .spyOn(GooglePubSubInboundPushSubscription.prototype, 'pull')
+        .mockRejectedValue(new Error(stoppedBeforeGithubRead));
+    });
+
+    afterEach(() => {
+      mintSpy.mockRestore();
+      issueStatusSpy.mockRestore();
+      nextActionSpy.mockRestore();
+      pullSpy.mockRestore();
+    });
+
+    const runDryCycle = (githubAppPrivateKeyPaths?: string[]) =>
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(undefined, githubAppPrivateKeyPaths),
+          projectCode: 'example',
+          dryRun: true,
+        },
+        runner,
+      );
+
+    it('hands the issue status and next action repositories a read token source that yields the App tokens in quota order', async () => {
+      mintSpy.mockResolvedValue([
+        'app-most-core-quota',
+        'app-less-core-quota',
+      ]);
+
+      await expect(runDryCycle(appPrivateKeyPaths)).rejects.toThrow(
+        stoppedBeforeGithubRead,
+      );
+
+      expect(issueStatusSpy).toHaveBeenCalledTimes(1);
+      expect(nextActionSpy).toHaveBeenCalledTimes(1);
+      for (const spy of [issueStatusSpy, nextActionSpy]) {
+        const readTokenSource = spy.mock.calls[0]?.[1];
+        expect(await readTokenSource?.()).toEqual([
+          'app-most-core-quota',
+          'app-less-core-quota',
+        ]);
+      }
+      expect(mintSpy).toHaveBeenCalledWith(appPrivateKeyPaths);
+    });
+
+    it('gives the issue status and next action repositories no read token and mints nothing when no App key path is configured', async () => {
+      await expect(runDryCycle()).rejects.toThrow(stoppedBeforeGithubRead);
+
+      expect(issueStatusSpy).toHaveBeenCalledTimes(1);
+      expect(nextActionSpy).toHaveBeenCalledTimes(1);
+      for (const spy of [issueStatusSpy, nextActionSpy]) {
+        const readTokenSource = spy.mock.calls[0]?.[1];
+        expect(
+          readTokenSource === undefined ? [] : await readTokenSource(),
+        ).toEqual([]);
+      }
+      expect(mintSpy).not.toHaveBeenCalled();
+    });
   });
 });
