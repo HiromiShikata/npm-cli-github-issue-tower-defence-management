@@ -188,6 +188,25 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: true,
     },
     {
+      name: 'British canceled event subject from a normal sender with an event structure',
+      message: {
+        ...baseMessage,
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Cancelled event: Sample meeting @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'British canceled event subject from a normal sender without an event structure',
+      message: {
+        ...baseMessage,
+        senderAddress: 'organizer@example.com',
+        subject: 'Cancelled event: Sample meeting without the event structure',
+      },
+      expected: false,
+    },
+    {
       name: 'Japanese updated invitation subject from a normal sender',
       message: {
         ...baseMessage,
