@@ -236,6 +236,9 @@ export const consoleOperationCreate = (input: {
       case 'Agent':
         return { field: 'agentOptionId', value: input.value.agentOptionId };
       case 'DependedIssue':
+        if (input.value.replaceExisting) {
+          return null;
+        }
         return {
           field: 'dependedIssueUrl',
           value: input.value.dependedIssueUrl,
