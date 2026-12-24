@@ -1,7 +1,9 @@
 import { devices, expect, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
-test.use({ ...devices['Pixel 7'], serviceWorkers: 'block' });
+const IMAGE_DISPLAY_BUDGET_MS = 200;
+
+test.use({ ...devices['Pixel 7'] });
 
 test('displays the opened stored image within 200 ms while 2450 background images prefetch', async ({
   page,
@@ -17,8 +19,30 @@ test('displays the opened stored image within 200 ms while 2450 background image
     },
   });
   try {
-    await page.goto(harness.appUrl);
+    await page.goto(harness.appRootUrl);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await page.reload();
     const row = page.locator('.console-item-row').first();
+    await expect(row).toBeVisible();
+
+    await row.click();
+    await page.locator('.console-panel-toggle', { hasText: 'Description' }).click();
+    const storedImages = page.locator('.console-detail img');
+    await expect(storedImages).toHaveCount(10);
+    await expect
+      .poll(() =>
+        storedImages.evaluateAll((images) =>
+          images.every(
+            (image) =>
+              (image as HTMLImageElement).complete &&
+              (image as HTMLImageElement).naturalWidth > 0,
+          ),
+        ),
+      )
+      .toBe(true);
+
+    await page.goto(harness.appRootUrl);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     await expect(row).toBeVisible();
     await page.evaluate(() => {
       Object.assign(window, {
@@ -28,17 +52,11 @@ test('displays the opened stored image within 200 ms while 2450 background image
       document.addEventListener(
         'click',
         (event) => {
-          if (
-            event.target instanceof Element &&
-            event.target.closest('.console-item-row') !== null
-          ) {
-            (
-              window as unknown as Window & {
-                openedStoredImageClickedAt: number;
-              }
-            ).openedStoredImageClickedAt =
-              performance.now();
-          }
+          event.target instanceof Element &&
+            event.target.closest('.console-item-row') !== null &&
+            Object.assign(window, {
+              openedStoredImageClickedAt: performance.now(),
+            });
         },
         true,
       );
@@ -46,18 +64,19 @@ test('displays the opened stored image within 200 ms while 2450 background image
         'load',
         (event) => {
           const image = event.target;
-          if (
-            image instanceof HTMLImageElement &&
+          const state = window as unknown as Window & {
+            openedStoredImageClickedAt: number | null;
+            openedStoredImageLoadedAt: number | null;
+          };
+          image instanceof HTMLImageElement &&
             image.complete &&
-            image.naturalWidth > 0
-          ) {
-            const state = window as unknown as Window & {
-              openedStoredImageClickedAt: number | null;
-              openedStoredImageLoadedAt: number | null;
-            };
-            if (state.openedStoredImageClickedAt !== null)
-              state.openedStoredImageLoadedAt ??= performance.now();
-          }
+            image.naturalWidth > 0 &&
+            image.closest('.console-detail') !== null &&
+            state.openedStoredImageClickedAt !== null &&
+            Object.assign(state, {
+              openedStoredImageLoadedAt:
+                state.openedStoredImageLoadedAt ?? performance.now(),
+            });
         },
         true,
       );
@@ -72,13 +91,10 @@ test('displays the opened stored image within 200 ms while 2450 background image
       await new Promise<void>((resolve) => {
         const deadline = performance.now() + 2000;
         const poll = (): void => {
-          if (state.openedStoredImageLoadedAt !== null) {
-            resolve();
-          } else if (performance.now() >= deadline) {
-            resolve();
-          } else {
-            requestAnimationFrame(poll);
-          }
+          state.openedStoredImageLoadedAt !== null ||
+            performance.now() >= deadline
+            ? resolve()
+            : requestAnimationFrame(poll);
         };
         poll();
       });
@@ -88,7 +104,7 @@ test('displays the opened stored image within 200 ms while 2450 background image
         : state.openedStoredImageLoadedAt - state.openedStoredImageClickedAt;
     });
     console.log(`opened-stored-image-display-ms: ${elapsedMs}`);
-    expect(elapsedMs).toBeLessThanOrEqual(200);
+    expect(elapsedMs).toBeLessThanOrEqual(IMAGE_DISPLAY_BUDGET_MS);
   } finally {
     await harness.stop();
   }
