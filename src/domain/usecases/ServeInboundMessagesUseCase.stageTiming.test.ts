@@ -2,10 +2,7 @@ import type { GmailMessageResource } from '../services/inboundMessage/inboundGma
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
-import type {
-  CandidateTask,
-  InboundMessage,
-} from '../entities/inboundMessage/InboundMessage';
+import type { CandidateTask } from '../entities/inboundMessage/InboundMessage';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
 import type {
@@ -245,9 +242,42 @@ const harness = (
   return { useCase, deps, lines, logs, timestamps, processMessages };
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const parseJsonRecord = (line: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(line);
+  if (!isRecord(value)) throw new Error('Expected a JSON object');
+  return value;
+};
+
+const isInboundStageTimingInput = (
+  value: Record<string, unknown>,
+): value is InboundStageTimingInput =>
+  (value.source === 'gmail' || value.source === 'chat') &&
+  typeof value.messageId === 'string' &&
+  typeof value.publishTimeIso === 'string' &&
+  typeof value.receivedAtIso === 'string' &&
+  (value.historyFetchedAtIso === null ||
+    typeof value.historyFetchedAtIso === 'string') &&
+  (value.triageStartedAtIso === null ||
+    typeof value.triageStartedAtIso === 'string') &&
+  (value.triageEndedAtIso === null ||
+    typeof value.triageEndedAtIso === 'string') &&
+  (value.githubWrittenAtIso === null ||
+    typeof value.githubWrittenAtIso === 'string') &&
+  typeof value.outcome === 'string' &&
+  typeof value.dryRun === 'boolean';
+
 const parsedLine = (lines: string[]): InboundStageTimingInput => {
   expect(lines).toHaveLength(1);
-  return JSON.parse(lines[0]) as InboundStageTimingInput;
+  const line = lines[0];
+  if (line === undefined) throw new Error('Expected one stage timing line');
+  const value = parseJsonRecord(line);
+  if (!isInboundStageTimingInput(value)) {
+    throw new Error('Expected an inbound stage timing input');
+  }
+  return value;
 };
 
 describe('ServeInboundMessagesUseCase stage timing', () => {
@@ -260,11 +290,11 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
         source: 'gmail',
         messageId: 'm1',
         publishTimeIso: '2026-12-24T02:59:00Z',
-        historyFetchedAtIso: expect.any(String),
-        triageStartedAtIso: expect.any(String),
-        triageEndedAtIso: expect.any(String),
       }),
     );
+    expect(typeof line.historyFetchedAtIso).toBe('string');
+    expect(typeof line.triageStartedAtIso).toBe('string');
+    expect(typeof line.triageEndedAtIso).toBe('string');
     const ordered = [
       line.receivedAtIso,
       line.historyFetchedAtIso,
@@ -294,7 +324,10 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     const line = parsedLine(fakes.lines);
     if (githubWritten) {
       expect(line.githubWrittenAtIso).not.toBeNull();
-      expect(line.githubWrittenAtIso! >= line.triageEndedAtIso!).toBe(true);
+      if (line.githubWrittenAtIso === null || line.triageEndedAtIso === null) {
+        throw new Error('Expected completed stage timings');
+      }
+      expect(line.githubWrittenAtIso >= line.triageEndedAtIso).toBe(true);
     } else {
       expect(line.githubWrittenAtIso).toBeNull();
       expect(line.dryRun).toBe(true);
@@ -321,26 +354,29 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
       ...fakes.deps,
       stageTimingWriter,
     });
-    await expect(useCase.handleGmailDeliveries([gmailDelivery()])).resolves.toBe(
-      undefined,
-    );
+    await expect(
+      useCase.handleGmailDeliveries([gmailDelivery()]),
+    ).resolves.toBe(undefined);
     const failureLines = fakes.logs
-      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .map(parseJsonRecord)
       .filter((line) => line.outcome === 'stageTimingWriteFailed');
     expect(failureLines).toHaveLength(1);
     expect(
       fakes.logs
-        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .map(parseJsonRecord)
         .filter((line) => line.outcome !== 'stageTimingWriteFailed'),
     ).toHaveLength(1);
-    expect(failureLines[0]).toEqual(
+    const failureLine = failureLines[0];
+    if (failureLine === undefined) throw new Error('Expected a failure log');
+    expect(failureLine).toEqual(
       expect.objectContaining({
         outcome: 'stageTimingWriteFailed',
         messageId: 'm1',
         source: 'gmail',
-        reason: expect.stringContaining(error.message),
       }),
     );
+    expect(typeof failureLine.reason).toBe('string');
+    expect(failureLine.reason).toContain(error.message);
   });
 
   it('keeps task repository class instance methods when processing a message', async () => {
@@ -409,7 +445,9 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     await fakes.useCase.handleGmailDeliveries([gmailDelivery()]);
 
     expect(fakes.logs).toEqual(
-      expect.arrayContaining([expect.stringContaining('"outcome":"taskCreated"')]),
+      expect.arrayContaining([
+        expect.stringContaining('"outcome":"taskCreated"'),
+      ]),
     );
     const line = parsedLine(fakes.lines);
     expect(line.outcome).toBe('taskCreated');
