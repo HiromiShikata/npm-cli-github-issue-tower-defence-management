@@ -172,6 +172,21 @@ describe('RestProjectRepository', () => {
       );
     });
 
+    it('should authenticate Projects v2 reads with the manager token', async () => {
+      mockGet.mockReturnValueOnce(mockJsonResponse([]));
+
+      await repository.listFieldDefinitions(location);
+
+      expect(mockGet).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'token dummy-token',
+          }),
+        }),
+      );
+    });
+
     it('should pass the request timeout to ky', async () => {
       mockGet.mockReturnValueOnce(mockJsonResponse([]));
 
