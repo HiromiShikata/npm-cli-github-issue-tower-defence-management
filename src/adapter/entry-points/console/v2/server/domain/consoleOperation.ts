@@ -64,20 +64,25 @@ export const consoleOperationKinds: readonly [
 
 export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
 
-export type ConsoleOperationValue =
+type CanonicalConsoleOperationValue =
   | { kind: 'Status'; statusName: string; commentBody: string | null }
-  | { kind: 'Story'; storyOptionId: string }
+  | { kind: 'Story'; storyOptionId: string | null }
   | { kind: 'DeleteStory'; storyOptionId: string }
   | { kind: 'Agent'; agentOptionId: string }
   | { kind: 'NextActionDate'; nextActionDate: string | null }
   | { kind: 'NextActionHour'; nextActionHour: number | null }
   | {
       kind: 'DependedIssue';
-      dependedIssueUrl: string;
+      dependedIssueUrls: string[];
       replaceExisting: boolean;
     }
   | { kind: 'InTmuxByHuman' }
-  | { kind: 'Close'; closeReason: 'completed' | 'notPlanned' }
+  | {
+      kind: 'Close';
+      isClosed: true;
+      closeReason: 'completed' | 'notPlanned';
+    }
+  | { kind: 'Close'; isClosed: false; closeReason?: never }
   | {
       kind: 'Review';
       reviewAction: 'approveAndMerge' | 'requestChanges';
@@ -149,6 +154,8 @@ export type ConsoleOperationValue =
       maximumPreparingIssuesCount: number;
     };
 
+export type ConsoleOperationValue = CanonicalConsoleOperationValue;
+
 export const consoleOperationValueFieldNames: Record<
   ConsoleOperationKind,
   readonly string[]
@@ -159,9 +166,9 @@ export const consoleOperationValueFieldNames: Record<
   Agent: ['agentOptionId'],
   NextActionDate: ['nextActionDate'],
   NextActionHour: ['nextActionHour'],
-  DependedIssue: ['dependedIssueUrl', 'replaceExisting'],
+  DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
   InTmuxByHuman: [],
-  Close: ['closeReason'],
+  Close: ['isClosed', 'closeReason'],
   Review: ['reviewAction', 'commentBody'],
   Triage: ['triageAction', 'commentBody'],
   Comment: ['commentBody'],
@@ -226,70 +233,101 @@ export const consoleOperationCreate = (input: {
   if (input.projectItemId.trim() === '') {
     return { kind: 'emptyProjectItemId' };
   }
+  const canonicalValue = input.value;
   const requiredValueField = (() => {
-    switch (input.value.kind) {
+    switch (canonicalValue.kind) {
       case 'Status':
-        return { field: 'statusName', value: input.value.statusName };
+        return { field: 'statusName', value: canonicalValue.statusName };
       case 'Story':
       case 'DeleteStory':
-        return { field: 'storyOptionId', value: input.value.storyOptionId };
+        return { field: 'storyOptionId', value: canonicalValue.storyOptionId };
       case 'Agent':
-        return { field: 'agentOptionId', value: input.value.agentOptionId };
+        return { field: 'agentOptionId', value: canonicalValue.agentOptionId };
       case 'DependedIssue':
-        if (input.value.replaceExisting) {
-          return null;
+        if (
+          canonicalValue.dependedIssueUrls.some(
+            (dependedIssueUrl) => dependedIssueUrl.trim() === '',
+          ) ||
+          (!canonicalValue.replaceExisting &&
+            canonicalValue.dependedIssueUrls.length === 0)
+        ) {
+          return { field: 'dependedIssueUrls', value: '' };
         }
-        return {
-          field: 'dependedIssueUrl',
-          value: input.value.dependedIssueUrl,
-        };
+        return null;
+      case 'Close':
+        if (
+          canonicalValue.isClosed &&
+          canonicalValue.closeReason === undefined
+        ) {
+          return { field: 'closeReason', value: '' };
+        }
+        if (
+          !canonicalValue.isClosed &&
+          canonicalValue.closeReason !== undefined
+        ) {
+          return { field: 'closeReason', value: '' };
+        }
+        return null;
       case 'Comment':
-        return { field: 'commentBody', value: input.value.commentBody };
+        return { field: 'commentBody', value: canonicalValue.commentBody };
       case 'IssueRename':
-        return { field: 'newTitle', value: input.value.newTitle };
+        return { field: 'newTitle', value: canonicalValue.newTitle };
       case 'IssueCommentBodyUpdate':
-        return { field: 'commentId', value: input.value.commentId };
+        return { field: 'commentId', value: canonicalValue.commentId };
       case 'ReviewComment':
-        return { field: 'path', value: input.value.path };
+        return { field: 'path', value: canonicalValue.path };
       case 'AttachmentUpload':
-        return { field: 'fileName', value: input.value.fileName };
+        return { field: 'fileName', value: canonicalValue.fileName };
       case 'StoryAdd':
-        return { field: 'storyName', value: input.value.storyName };
+        return { field: 'storyName', value: canonicalValue.storyName };
       case 'StoryRename':
-        return { field: 'newName', value: input.value.newName };
+        return { field: 'newName', value: canonicalValue.newName };
       case 'StoryColor':
       case 'StoryDescription':
       case 'StoryReorder':
-        return { field: 'storyOptionId', value: input.value.storyOptionId };
+        return { field: 'storyOptionId', value: canonicalValue.storyOptionId };
       case 'CreateIssue':
-        if (input.value.nameWithOwner.trim() === '') {
-          return { field: 'nameWithOwner', value: input.value.nameWithOwner };
+        if (canonicalValue.nameWithOwner.trim() === '') {
+          return {
+            field: 'nameWithOwner',
+            value: canonicalValue.nameWithOwner,
+          };
         }
-        return { field: 'title', value: input.value.title };
+        return { field: 'title', value: canonicalValue.title };
       case 'CreateWorkflowIssue':
-        if (input.value.nameWithOwner.trim() === '') {
-          return { field: 'nameWithOwner', value: input.value.nameWithOwner };
+        if (canonicalValue.nameWithOwner.trim() === '') {
+          return {
+            field: 'nameWithOwner',
+            value: canonicalValue.nameWithOwner,
+          };
         }
-        return { field: 'title', value: input.value.title };
+        return { field: 'title', value: canonicalValue.title };
       case 'CreateTaskStatus':
-        if (input.value.nameWithOwner.trim() === '') {
-          return { field: 'nameWithOwner', value: input.value.nameWithOwner };
+        if (canonicalValue.nameWithOwner.trim() === '') {
+          return {
+            field: 'nameWithOwner',
+            value: canonicalValue.nameWithOwner,
+          };
         }
-        return { field: 'title', value: input.value.title };
+        return { field: 'title', value: canonicalValue.title };
       default:
         return null;
     }
   })();
-  if (requiredValueField !== null && requiredValueField.value.trim() === '') {
+  if (
+    requiredValueField !== null &&
+    requiredValueField.value !== null &&
+    requiredValueField.value.trim() === ''
+  ) {
     return { kind: 'emptyValueField', field: requiredValueField.field };
   }
   return {
     kind: 'created',
     operation: {
       operationId: input.operationId,
-      kind: input.value.kind,
+      kind: canonicalValue.kind,
       projectItemId: input.projectItemId,
-      value: input.value,
+      value: canonicalValue,
     },
   };
 };

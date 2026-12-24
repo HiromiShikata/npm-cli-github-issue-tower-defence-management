@@ -77,6 +77,23 @@ describe('consoleOperation shared contract', () => {
     }
   });
 
+  it('declares the client-compatible value fields for changed operation shapes', () => {
+    expect(contract.kinds).toEqual(
+      expect.arrayContaining([
+        { kind: 'Story', valueFields: ['storyOptionId'] },
+        {
+          kind: 'DeleteStory',
+          valueFields: ['storyOptionId'],
+        },
+        {
+          kind: 'DependedIssue',
+          valueFields: ['dependedIssueUrls', 'replaceExisting'],
+        },
+        { kind: 'Close', valueFields: ['isClosed', 'closeReason'] },
+      ]),
+    );
+  });
+
   it('exports exactly the canonical kinds as field-name record keys', () => {
     expect(Object.keys(consoleOperationValueFieldNames)).toEqual(contractKinds);
   });

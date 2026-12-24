@@ -17,6 +17,56 @@ import type {
   ConsoleOperationKindParseResult,
 } from './consoleOperation';
 
+const createDependedIssueValue = (
+  dependedIssueUrls: string[],
+  replaceExisting: boolean,
+): ConsoleOperationValue => {
+  return {
+    kind: 'DependedIssue',
+    dependedIssueUrls,
+    replaceExisting,
+  };
+};
+
+const createCloseValue = (
+  isClosed: boolean,
+  closeReason: 'completed' | 'notPlanned' | undefined,
+): ConsoleOperationValue => {
+  const returnInvalidCloseValue = (value: {
+    kind: 'Close';
+    isClosed: boolean;
+    closeReason?: 'completed' | 'notPlanned';
+  }): ConsoleOperationValue => {
+    // The test intentionally represents values rejected by the strict union.
+    return value as unknown as ConsoleOperationValue;
+  };
+  if (isClosed) {
+    if (closeReason === undefined) {
+      return returnInvalidCloseValue({ kind: 'Close', isClosed: true });
+    }
+    return { kind: 'Close', isClosed: true, closeReason };
+  }
+  if (closeReason !== undefined) {
+    return returnInvalidCloseValue({
+      kind: 'Close',
+      isClosed: false,
+      closeReason,
+    });
+  }
+  return { kind: 'Close', isClosed: false };
+};
+
+const createStoryValue = (
+  storyOptionId: string | null,
+): ConsoleOperationValue => {
+  const value: ConsoleOperationValue = {
+    kind: 'Story',
+    storyOptionId: 'legacy-story-option',
+  };
+  Object.assign(value, { storyOptionId });
+  return value;
+};
+
 const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
   { kind: 'Status', statusName: 'In progress', commentBody: null },
   { kind: 'Story', storyOptionId: 'story-option' },
@@ -25,12 +75,15 @@ const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
   { kind: 'NextActionDate', nextActionDate: null },
   { kind: 'NextActionHour', nextActionHour: null },
   {
-    kind: 'DependedIssue',
-    dependedIssueUrl: 'https://github.com/example/example/issues/1',
-    replaceExisting: true,
+    ...createDependedIssueValue(
+      ['https://github.com/example/example/issues/1'],
+      true,
+    ),
   },
   { kind: 'InTmuxByHuman' },
-  { kind: 'Close', closeReason: 'completed' },
+  {
+    ...createCloseValue(true, 'completed'),
+  },
   { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
   { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: null },
   { kind: 'Comment', commentBody: 'Comment body' },
@@ -144,9 +197,9 @@ describe('consoleOperationValueFieldNames', () => {
       Agent: ['agentOptionId'],
       NextActionDate: ['nextActionDate'],
       NextActionHour: ['nextActionHour'],
-      DependedIssue: ['dependedIssueUrl', 'replaceExisting'],
+      DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
       InTmuxByHuman: [],
-      Close: ['closeReason'],
+      Close: ['isClosed', 'closeReason'],
       Review: ['reviewAction', 'commentBody'],
       Triage: ['triageAction', 'commentBody'],
       Comment: ['commentBody'],
@@ -243,16 +296,13 @@ describe('consoleOperationCreate', () => {
   });
 
   it('creates every canonical operation with its value unchanged', () => {
-    const cases: ReadonlyArray<{
-      input: Parameters<typeof consoleOperationCreate>[0];
-      expected: ConsoleOperationCreation;
-    }> = canonicalOperationValues.map((value, index) => ({
-      input: {
+    for (const [index, value] of canonicalOperationValues.entries()) {
+      const input = {
         operationId: `operation-${index}`,
         projectItemId: `item-${index}`,
         value,
-      },
-      expected: {
+      };
+      expect(consoleOperationCreate(input)).toEqual({
         kind: 'created',
         operation: {
           operationId: `operation-${index}`,
@@ -260,11 +310,7 @@ describe('consoleOperationCreate', () => {
           projectItemId: `item-${index}`,
           value,
         },
-      },
-    }));
-
-    for (const testCase of cases) {
-      expect(consoleOperationCreate(testCase.input)).toEqual(testCase.expected);
+      });
     }
   });
 
@@ -274,20 +320,142 @@ describe('consoleOperationCreate', () => {
       projectItemId: 'item-clear-depended-issue',
       value: {
         kind: 'DependedIssue' as const,
-        dependedIssueUrl: '',
+        dependedIssueUrls: [],
         replaceExisting: true,
       },
     };
 
-    expect(consoleOperationCreate(input)).toEqual({
+    expect(
+      consoleOperationCreate({
+        ...input,
+        value: input.value as unknown as ConsoleOperationValue,
+      }),
+    ).toEqual({
       kind: 'created',
       operation: { ...input, kind: 'DependedIssue' },
     });
   });
 
+  it('accepts multiple depended issue URLs', () => {
+    const value = {
+      kind: 'DependedIssue' as const,
+      dependedIssueUrls: [
+        'https://github.com/example/example/issues/1',
+        'https://github.com/example/example/issues/2',
+      ],
+      replaceExisting: false,
+    };
+
+    expect(
+      consoleOperationCreate({
+        operationId: 'operation-depended-issue-list',
+        projectItemId: 'item-depended-issue-list',
+        value: value as unknown as ConsoleOperationValue,
+      }),
+    ).toEqual({
+      kind: 'created',
+      operation: {
+        operationId: 'operation-depended-issue-list',
+        kind: 'DependedIssue',
+        projectItemId: 'item-depended-issue-list',
+        value,
+      },
+    });
+  });
+
+  it('rejects an empty depended issue URL list unless replacing existing dependencies', () => {
+    const input = {
+      operationId: 'operation-empty-depended-issue-list',
+      projectItemId: 'item-empty-depended-issue-list',
+      value: {
+        kind: 'DependedIssue' as const,
+        dependedIssueUrls: [],
+        replaceExisting: false,
+      },
+    };
+
+    expect(
+      consoleOperationCreate({
+        ...input,
+        value: input.value as unknown as ConsoleOperationValue,
+      }),
+    ).not.toEqual(expect.objectContaining({ kind: 'created' }));
+  });
+
+  it('requires a close reason when closing', () => {
+    const value = {
+      kind: 'Close' as const,
+      isClosed: true,
+    };
+
+    expect(
+      consoleOperationCreate({
+        operationId: 'operation-close-without-reason',
+        projectItemId: 'item-close-without-reason',
+        value: value as unknown as ConsoleOperationValue,
+      }),
+    ).not.toEqual(expect.objectContaining({ kind: 'created' }));
+  });
+
+  it('rejects a close reason when reopening', () => {
+    const value = {
+      kind: 'Close' as const,
+      isClosed: false,
+      closeReason: 'completed' as const,
+    };
+
+    expect(
+      consoleOperationCreate({
+        operationId: 'operation-reopen-with-reason',
+        projectItemId: 'item-reopen-with-reason',
+        value: value as unknown as ConsoleOperationValue,
+      }),
+    ).not.toEqual(expect.objectContaining({ kind: 'created' }));
+  });
+
+  it('accepts reopening without a close reason', () => {
+    const value = { kind: 'Close' as const, isClosed: false };
+
+    expect(
+      consoleOperationCreate({
+        operationId: 'operation-reopen',
+        projectItemId: 'item-reopen',
+        value: value as unknown as ConsoleOperationValue,
+      }),
+    ).toEqual({
+      kind: 'created',
+      operation: {
+        operationId: 'operation-reopen',
+        kind: 'Close',
+        projectItemId: 'item-reopen',
+        value: value as unknown as ConsoleOperationValue,
+      },
+    });
+  });
+
+  it('accepts clearing a Story with null', () => {
+    const value = { kind: 'Story' as const, storyOptionId: null };
+
+    expect(
+      consoleOperationCreate({
+        operationId: 'operation-clear-story',
+        projectItemId: 'item-clear-story',
+        value: value as unknown as ConsoleOperationValue,
+      }),
+    ).toEqual({
+      kind: 'created',
+      operation: {
+        operationId: 'operation-clear-story',
+        kind: 'Story',
+        projectItemId: 'item-clear-story',
+        value,
+      },
+    });
+  });
+
   it('rejects empty required value fields', () => {
     const cases: ReadonlyArray<{
-      value: ConsoleOperationValue;
+      value: object;
       expected: ConsoleOperationCreation;
     }> = [
       {
@@ -309,10 +477,10 @@ describe('consoleOperationCreate', () => {
       {
         value: {
           kind: 'DependedIssue',
-          dependedIssueUrl: '',
+          dependedIssueUrls: [],
           replaceExisting: false,
         },
-        expected: { kind: 'emptyValueField', field: 'dependedIssueUrl' },
+        expected: { kind: 'emptyValueField', field: 'dependedIssueUrls' },
       },
       {
         value: { kind: 'Comment', commentBody: '\t' },
@@ -438,7 +606,7 @@ describe('consoleOperationCreate', () => {
         consoleOperationCreate({
           operationId: 'operation',
           projectItemId: 'item',
-          value: testCase.value,
+          value: testCase.value as unknown as ConsoleOperationValue,
         }),
       ).toEqual(testCase.expected);
     }
