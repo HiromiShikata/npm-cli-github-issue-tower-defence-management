@@ -375,10 +375,18 @@ describe('HandleScheduledEventUseCaseHandler', () => {
     for (const MockedClass of [
       MockedApiV3IssueRepository,
       MockedRestIssueRepository,
-      MockedGraphqlProjectItemRepository,
     ]) {
-      expect(MockedClass).toHaveBeenCalledWith(expect.anything(), 'test-token');
+      expect(MockedClass).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-token',
+        expect.any(Function),
+      );
     }
+
+    expect(MockedGraphqlProjectItemRepository).toHaveBeenCalledWith(
+      expect.anything(),
+      'test-token',
+    );
 
     expect(MockedGraphqlProjectRepository).toHaveBeenCalledWith(
       expect.anything(),
@@ -395,6 +403,8 @@ describe('HandleScheduledEventUseCaseHandler', () => {
       expect.anything(),
       expect.anything(),
       'test-token',
+      undefined,
+      expect.any(Function),
     );
   });
 

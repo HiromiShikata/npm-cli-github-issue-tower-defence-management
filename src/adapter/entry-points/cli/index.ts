@@ -42,6 +42,7 @@ import {
   runInboundInterimReplyTimer,
   runWakeInboundRecordedIssues,
   inboundGithubRepositories,
+  inboundReadTokenSourceOf,
 } from './inboundOperations';
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
@@ -2641,7 +2642,9 @@ const inboundOperationCommand = (name: string) =>
 
 inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {
-    const repositories = inboundGithubRepositories();
+    const repositories = inboundGithubRepositories(
+      inboundReadTokenSourceOf(options),
+    );
     const nowIso = new Date().toISOString();
     const result = await runWakeInboundRecordedIssues(
       { ...options, nowIso },

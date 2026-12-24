@@ -59,6 +59,8 @@ import {
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 import { loadConfigFile } from './projectConfig';
+import { createGithubAppReadTokenSource } from './githubAppTokenMinter';
+import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import { parseInboundOwnerSenderIds } from '../../../domain/services/inboundMessage/inboundOwnerSenderIdsParse';
 import {
@@ -130,30 +132,37 @@ const inboundIssueCycleSnapshots = new Map<
 
 export const cycleSnapshotOf = (
   projectUrl: string,
+  readTokenSource?: ReadTokenSource,
 ): GraphqlProjectInboundIssueCycleSnapshot => {
   let snapshot = inboundIssueCycleSnapshots.get(projectUrl);
   if (snapshot === undefined) {
     snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
       projectUrl,
-      githubRepositories: inboundGithubRepositories,
+      githubRepositories: () => inboundGithubRepositories(readTokenSource),
     });
     inboundIssueCycleSnapshots.set(projectUrl, snapshot);
   }
   return snapshot;
 };
 
-export const issueStatusRepositoryOf = (projectUrl: string) =>
+export const issueStatusRepositoryOf = (
+  projectUrl: string,
+  readTokenSource?: ReadTokenSource,
+) =>
   new GraphqlProjectInboundIssueStatusRepository({
     projectUrl,
-    githubRepositories: inboundGithubRepositories,
-    snapshot: cycleSnapshotOf(projectUrl),
+    githubRepositories: () => inboundGithubRepositories(readTokenSource),
+    snapshot: cycleSnapshotOf(projectUrl, readTokenSource),
   });
 
-export const nextActionRepositoryOf = (projectUrl: string) =>
+export const nextActionRepositoryOf = (
+  projectUrl: string,
+  readTokenSource?: ReadTokenSource,
+) =>
   new GraphqlProjectInboundNextActionRepository({
     projectUrl,
-    githubRepositories: inboundGithubRepositories,
-    snapshot: cycleSnapshotOf(projectUrl),
+    githubRepositories: () => inboundGithubRepositories(readTokenSource),
+    snapshot: cycleSnapshotOf(projectUrl, readTokenSource),
   });
 
 const lazyChatSpaceRepositoryOf = (
@@ -206,7 +215,21 @@ const lazyChatSpaceRepositoryOf = (
   };
 };
 
-export const inboundGithubRepositories = () => {
+export const inboundReadTokenSourceOf = (options: {
+  configFilePath: string;
+  tokenConfigFilePath?: string;
+}): ReadTokenSource | undefined => {
+  const githubAppPrivateKeyPaths =
+    loadConfigFile(options.tokenConfigFilePath ?? options.configFilePath)
+      .githubAppPrivateKeyPaths ?? [];
+  return githubAppPrivateKeyPaths.length === 0
+    ? undefined
+    : createGithubAppReadTokenSource(githubAppPrivateKeyPaths);
+};
+
+export const inboundGithubRepositories = (
+  readTokenSource?: ReadTokenSource,
+) => {
   const token = process.env.GH_TOKEN;
   if (!token) throw new Error('GH_TOKEN environment variable is required');
   const localStorageRepository = new LocalStorageRepository();
@@ -214,6 +237,8 @@ export const inboundGithubRepositories = () => {
     localStorageRepository,
     projectCacheDirectory('default'),
   );
+  const readTokenArguments: [] | [ReadTokenSource] =
+    readTokenSource === undefined ? [] : [readTokenSource];
   const projectRepository = new GraphqlProjectRepository(
     localStorageRepository,
     token,
@@ -222,10 +247,12 @@ export const inboundGithubRepositories = () => {
   const apiV3IssueRepository = new ApiV3IssueRepository(
     localStorageRepository,
     token,
+    ...readTokenArguments,
   );
   const restIssueRepository = new RestIssueRepository(
     localStorageRepository,
     token,
+    ...readTokenArguments,
   );
   const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
     localStorageRepository,
@@ -240,6 +267,8 @@ export const inboundGithubRepositories = () => {
     new SystemDateRepository(),
     localStorageRepository,
     token,
+    undefined,
+    readTokenSource,
   );
   return { issueRepository, projectRepository };
 };
@@ -250,6 +279,7 @@ export const runInboundInterimReplyTimer = async (
     projectCode: string;
     dryRun: boolean;
     nowIso: string;
+    tokenConfigFilePath?: string;
   },
   deps: {
     taskRepository: Pick<InboundTaskRepository, 'commentOnTask'>;
@@ -268,7 +298,10 @@ export const runInboundInterimReplyTimer = async (
     ...(chatSpaceRepository === undefined ? {} : { chatSpaceRepository }),
     issueStatusRepository:
       deps.issueStatusRepository ??
-      issueStatusRepositoryOf(operations.projectUrl),
+      issueStatusRepositoryOf(
+        operations.projectUrl,
+        inboundReadTokenSourceOf(options),
+      ),
     taskRepository: deps.taskRepository,
     dueCommentTemplate: config.interimReplyDueCommentTemplate,
     errorSink: (error: unknown) => {
@@ -624,11 +657,13 @@ export const runIngestSlackInboundMessages = async (
       : deferredProcessedStateRepository,
     issueStatusRepository: issueStatusRepositoryOf(
       projectOf(config, options.projectCode).operations.projectUrl,
+      inboundReadTokenSourceOf(options),
     ),
     nextActionRepository:
       deps.nextActionRepository ??
       nextActionRepositoryOf(
         projectOf(config, options.projectCode).operations.projectUrl,
+        inboundReadTokenSourceOf(options),
       ),
     ...(options.dryRun
       ? {}
