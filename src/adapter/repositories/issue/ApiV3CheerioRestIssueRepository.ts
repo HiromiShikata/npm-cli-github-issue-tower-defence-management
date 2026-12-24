@@ -1298,7 +1298,6 @@ export class ApiV3CheerioRestIssueRepository
   private fetchReadWithRateLimitRetry = (
     request: (token: string) => Promise<Response>,
     requestInfo: GithubRestRequestInfo = {},
-    rotateOnAnyFailure = false,
   ): Promise<Response> =>
     this.withReadToken('core', async (token) => {
       const response = await this.fetchWithRateLimitRetry(
@@ -1308,9 +1307,7 @@ export class ApiV3CheerioRestIssueRepository
       if (
         token !== this.ghToken &&
         response.status !== 304 &&
-        (rotateOnAnyFailure
-          ? !response.ok
-          : await isExhaustedReadTokenResponse(response))
+        (await isExhaustedReadTokenResponse(response))
       ) {
         throw new GitHubRateLimitError(
           `HTTP ${response.status} from a GitHub App read token for ${requestInfo.path ?? 'a GitHub REST read'}`,
@@ -1318,18 +1315,6 @@ export class ApiV3CheerioRestIssueRepository
       }
       return response;
     });
-
-  /**
-   * Commit check-run and commit status reads. An App token may be refused for
-   * these endpoints without a rate-limit signal (the App may not hold the
-   * permission), so any non-OK App response moves the read to the next token
-   * and finally to the owner token.
-   */
-  private fetchCommitReadWithRotation = (
-    request: (token: string) => Promise<Response>,
-    requestInfo: GithubRestRequestInfo = {},
-  ): Promise<Response> =>
-    this.fetchReadWithRateLimitRetry(request, requestInfo, true);
 
   private fetchWithRateLimitRetryForWrite = (
     request: () => Promise<Response>,
@@ -3235,7 +3220,7 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const page1Url = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-runs?per_page=100&page=1`;
-    const page1Response = await this.fetchCommitReadWithRotation(
+    const page1Response = await this.fetchReadWithRateLimitRetry(
       (token) =>
         fetch(page1Url, {
           method: 'GET',
@@ -3335,7 +3320,7 @@ export class ApiV3CheerioRestIssueRepository
 
     while (hasMore) {
       const pageUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-runs?per_page=${perPage}&page=${page}`;
-      const pageResponse = await this.fetchCommitReadWithRotation(
+      const pageResponse = await this.fetchReadWithRateLimitRetry(
         (token) =>
           fetch(pageUrl, {
             method: 'GET',
@@ -3417,7 +3402,7 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const combinedStatusUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/status?per_page=100`;
-    const combinedStatusResponse = await this.fetchCommitReadWithRotation(
+    const combinedStatusResponse = await this.fetchReadWithRateLimitRetry(
       (token) =>
         fetch(combinedStatusUrl, {
           method: 'GET',

@@ -31,13 +31,23 @@ const isHttpResponseLike = (value: unknown): value is HttpResponseLike =>
   'clone' in value &&
   typeof value.clone === 'function';
 
+/**
+ * A refusal by a GitHub App read token moves the read to the next token. A 401,
+ * 403 or 404 can mean the App lacks a permission or is not installed on the
+ * repository, which the owner token may still serve.
+ */
 export const isExhaustedReadTokenResponse = async (
   response: unknown,
 ): Promise<boolean> => {
   if (!isHttpResponseLike(response)) {
     return false;
   }
-  if (response.status === 401 || response.status === 429) {
+  if (
+    response.status === 401 ||
+    response.status === 403 ||
+    response.status === 404 ||
+    response.status === 429
+  ) {
     return true;
   }
   const bodyText = await response
