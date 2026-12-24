@@ -149,7 +149,7 @@ describe('ProjectItemAction', () => {
           },
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-25T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -162,7 +162,7 @@ describe('ProjectItemAction', () => {
           },
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-25T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -175,7 +175,7 @@ describe('ProjectItemAction', () => {
           },
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-25T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -184,7 +184,7 @@ describe('ProjectItemAction', () => {
         expected: [
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-25T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -193,7 +193,7 @@ describe('ProjectItemAction', () => {
         expected: [
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-26T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-26' },
           },
         ],
       },
@@ -202,7 +202,7 @@ describe('ProjectItemAction', () => {
         expected: [
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-27T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-27' },
           },
         ],
       },
@@ -211,7 +211,7 @@ describe('ProjectItemAction', () => {
         expected: [
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-29T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-29' },
           },
         ],
       },
@@ -220,7 +220,7 @@ describe('ProjectItemAction', () => {
         expected: [
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2026-12-31T00:00:00.000Z' },
+            value: { nextActionDate: '2026-12-31' },
           },
         ],
       },
@@ -229,7 +229,7 @@ describe('ProjectItemAction', () => {
         expected: [
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: '2027-01-24T00:00:00.000Z' },
+            value: { nextActionDate: '2027-01-24' },
           },
         ],
       },
@@ -250,7 +250,7 @@ describe('ProjectItemAction', () => {
     ).toEqual([
       {
         kind: 'NextActionDate',
-        value: { nextActionDate: '2026-02-28T00:00:00.000Z' },
+        value: { nextActionDate: '2026-02-28' },
       },
     ]);
   });
@@ -348,7 +348,7 @@ describe('ProjectItemAction', () => {
           },
           {
             kind: 'NextActionDate',
-            value: { nextActionDate: date.toISOString() },
+            value: { nextActionDate: date.toISOString().slice(0, 10) },
           },
           {
             kind: 'NextActionHour',
