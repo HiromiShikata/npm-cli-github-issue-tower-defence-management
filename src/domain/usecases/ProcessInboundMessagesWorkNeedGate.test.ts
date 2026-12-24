@@ -322,4 +322,36 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     await run(fakes, true, [message('m1'), message('m2'), message('m3')]);
     expect(fakes.gate).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    {
+      name: 'is sent by the mailbox',
+      inboundMessage: { ...message('m1'), isSentByMailbox: true },
+      ownerSenderIds: [],
+    },
+    {
+      name: 'has an owner sender address',
+      inboundMessage: { ...message('m1'), senderAddress: 'owner@example.com' },
+      ownerSenderIds: ['owner@example.com'],
+    },
+  ])(
+    'processes an owner-side message without the work-need gate when $name',
+    async ({ inboundMessage, ownerSenderIds }) => {
+      const baselineFakes = fakesWith();
+      const gatedFakes = fakesWith();
+      const input = {
+        project,
+        triageModel: 'claude-haiku-5-5',
+        criteriaText: 'criteria',
+        messages: [inboundMessage],
+        reserveNewTask: () => true,
+        ownerSenderIds,
+      };
+      const baseline = await useCaseWith(baselineFakes, false).execute(input);
+      const gated = await useCaseWith(gatedFakes, true).execute(input);
+      expect(gatedFakes.gate).not.toHaveBeenCalled();
+      expect(gatedFakes.skippedRecords).toHaveLength(0);
+      expect(gated.outcomes).toEqual(baseline.outcomes);
+    },
+  );
 });
