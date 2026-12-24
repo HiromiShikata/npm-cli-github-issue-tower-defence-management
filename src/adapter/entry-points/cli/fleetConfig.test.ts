@@ -305,9 +305,7 @@ describe('loadPreparationWorkerSettings', () => {
   it('uses 100 when maxConcurrentWorkers is absent from the fleet config', () => {
     expect(loadPreparationWorkerSettings(null).maxConcurrentWorkers).toBe(100);
 
-    const fleetConfigFilePath = writeFleetConfig(
-      'inTmuxLauncherCommand: cl\n',
-    );
+    const fleetConfigFilePath = writeFleetConfig('inTmuxLauncherCommand: cl\n');
 
     expect(
       loadPreparationWorkerSettings(fleetConfigFilePath).maxConcurrentWorkers,
