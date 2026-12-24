@@ -350,20 +350,48 @@ export class ServeInboundMessagesUseCase {
         : { chatLastSuccessAtIso: nowIso },
     );
   }
+  private setHeldDeliveriesPending(
+    source: 'gmail' | 'chat',
+    pending: boolean,
+  ): void {
+    if (this.d.dryRun) return;
+    const current = this.namedState.load();
+    const currentPending =
+      source === 'gmail'
+        ? current.gmailHeldDeliveriesPending
+        : current.chatHeldDeliveriesPending;
+    if (currentPending === pending) return;
+    this.namedState.update(() =>
+      source === 'gmail'
+        ? { gmailHeldDeliveriesPending: pending }
+        : { chatHeldDeliveriesPending: pending },
+    );
+  }
   private async processExclusiveCycle(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
   ): Promise<void> {
-    const emptyCycle = deliveries.length === 0 && !sweep;
+    const state = this.namedState.load();
+    const heldDeliveriesPending =
+      source === 'gmail'
+        ? state.gmailHeldDeliveriesPending === true
+        : state.chatHeldDeliveriesPending === true;
+    const emptyCycle =
+      deliveries.length === 0 && !sweep && !heldDeliveriesPending;
     if (this.d.triageAvailability?.() === false) {
       if (emptyCycle) {
         this.recordEmptyCycleSuccess(source);
         return;
       }
+      if (deliveries.length > 0) this.setHeldDeliveriesPending(source, true);
       this.d.logWriter.write(
         'inbound triage is unavailable; messages are left pending',
       );
+      if (heldDeliveriesPending && deliveries.length === 0)
+        this.d.logWriter.write(
+          `inbound ${source} serve holding ${deliveries.length} delivery(ies) while triage is unavailable`,
+        );
       return;
     }
     const capWaitMilliseconds = this.newTaskCapWaitMilliseconds();
@@ -372,6 +400,7 @@ export class ServeInboundMessagesUseCase {
         this.recordEmptyCycleSuccess(source);
         return;
       }
+      if (deliveries.length > 0) this.setHeldDeliveriesPending(source, true);
       const freesAt = new Date(
         Date.parse(this.d.clock.nowIso()) + capWaitMilliseconds,
       ).toISOString();
@@ -386,6 +415,7 @@ export class ServeInboundMessagesUseCase {
         this.recordEmptyCycleSuccess(source);
         return;
       }
+      if (deliveries.length > 0) this.setHeldDeliveriesPending(source, true);
       this.d.logWriter.write(
         `inbound ${source} serve holding ${deliveries.length} delivery(ies) for ${searchWaitMilliseconds} ms until the search rate limit resets`,
       );
@@ -861,6 +891,12 @@ export class ServeInboundMessagesUseCase {
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
+    if (
+      deliveries.length > 0 &&
+      (rateLimited || searchRateLimited) &&
+      !this.d.dryRun
+    )
+      this.setHeldDeliveriesPending(source, true);
     if (source === 'gmail' && !this.d.dryRun)
       labelFailures.push(
         ...(await this.retryPendingGmailLabels(
@@ -883,6 +919,14 @@ export class ServeInboundMessagesUseCase {
       !this.d.dryRun &&
       (all || (!cycleFailed && cycleProcessedSuccessfully))
     ) {
+      if (
+        all &&
+        deliveries.length > 0 &&
+        (source === 'gmail'
+          ? this.namedState.load().gmailHeldDeliveriesPending === true
+          : this.namedState.load().chatHeldDeliveriesPending === true)
+      )
+        this.setHeldDeliveriesPending(source, false);
       const n = !cycleFailed ? this.d.clock.nowIso() : null;
       this.namedState.update((current) =>
         source === 'gmail'
