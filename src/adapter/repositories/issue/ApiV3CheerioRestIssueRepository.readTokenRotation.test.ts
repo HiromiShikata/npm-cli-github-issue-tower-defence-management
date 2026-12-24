@@ -29,6 +29,8 @@ jest.mock('./githubSecondaryRateLimitBreaker', () => ({
 
 import { ApiV3CheerioRestIssueRepository } from './ApiV3CheerioRestIssueRepository';
 import { mock } from 'jest-mock-extended';
+import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
+import { GitHubAppReadRefusedError } from './githubRateLimitRetry';
 import type { ApiV3IssueRepository } from './ApiV3IssueRepository';
 import type { RestIssueRepository } from './RestIssueRepository';
 import type { GraphqlProjectItemRepository } from './GraphqlProjectItemRepository';
@@ -184,7 +186,48 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
 
     await expect(
       repository.getPullRequestChangedFilePaths(prUrl),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(GitHubAppReadRefusedError);
+    expect(requestedTokens).toEqual(['app-b']);
+  });
+
+  it('does not report an App token 404 on an issue state read as a confirmed not-found', async () => {
+    const requestedTokens: string[] = [];
+    mockKyGet.mockImplementation(
+      (_url: string, options: { headers: { Authorization: string } }) => ({
+        json: async () => ({
+          resources: {
+            core: {
+              remaining: options.headers.Authorization.includes('app-b')
+                ? 4000
+                : 100,
+            },
+            graphql: { remaining: 0 },
+          },
+        }),
+      }),
+    );
+    Object.defineProperty(globalThis, 'fetch', {
+      value: jest.fn(async (_url: string, init?: RequestInit) => {
+        requestedTokens.push(bearerTokenOf(init));
+        return new Response(JSON.stringify({ message: 'Not Found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+      writable: true,
+      configurable: true,
+    });
+    const repository = createRepository(async () => ['app-b']);
+
+    const error: unknown = await repository
+      .getIssueOrPullRequestState(prUrl)
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+
+    expect(error).toBeInstanceOf(GitHubAppReadRefusedError);
+    expect(error).not.toBeInstanceOf(GitHubConfirmedNotFoundError);
     expect(requestedTokens).toEqual(['app-b']);
   });
 
