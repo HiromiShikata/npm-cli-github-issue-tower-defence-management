@@ -38,41 +38,43 @@ test('displays a stored comment image within 200 ms after opening an item', asyn
         image.evaluate((element) => (element as HTMLImageElement).naturalWidth),
       )
       .toBeGreaterThan(0);
+    await expect
+      .poll(() => harness.loadStats().githubImageFetches)
+      .toBeGreaterThan(0);
 
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-tab', { hasText: 'Queued' }).click();
     await expect(row).toBeVisible();
 
-    await page.route('**/api/media**', (route) => route.abort());
+    const imageFetchesBeforeReopen = harness.loadStats().githubImageFetches;
+    await page.route('**/api/img**', (route) => route.abort());
     await page.evaluate(() => {
       const state = { elapsedMs: Number.NaN };
       Object.assign(window, { storedImageDisplayTiming: state });
-      document
-        .querySelector('.console-item-row')
-        ?.addEventListener(
-          'click',
-          (event) => {
-            const clickedAt = event.timeStamp;
-            const record = () => {
-              const storedImage = document.querySelector<HTMLImageElement>(
-                '.console-comment img',
-              );
-              storedImage?.complete &&
-                storedImage.naturalWidth > 0 &&
-                Object.assign(state, {
-                  elapsedMs: performance.now() - clickedAt,
-                });
-            };
-            document.addEventListener('load', record, true);
-            new MutationObserver(record).observe(document, {
-              childList: true,
-              subtree: true,
-              attributes: true,
-            });
-            record();
-          },
-          { once: true },
-        );
+      document.querySelector('.console-item-row')?.addEventListener(
+        'click',
+        (event) => {
+          const clickedAt = event.timeStamp;
+          const record = () => {
+            const storedImage = document.querySelector<HTMLImageElement>(
+              '.console-comment img',
+            );
+            storedImage?.complete &&
+              storedImage.naturalWidth > 0 &&
+              Object.assign(state, {
+                elapsedMs: performance.now() - clickedAt,
+              });
+          };
+          document.addEventListener('load', record, true);
+          new MutationObserver(record).observe(document, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+          });
+          record();
+        },
+        { once: true },
+      );
     });
 
     await row.click();
@@ -87,6 +89,9 @@ test('displays a stored comment image within 200 ms after opening an item', asyn
     const elapsedMs = Number(await timingHandle.jsonValue());
     console.log(`stored-image-display-after-click-ms: ${elapsedMs}`);
     expect(elapsedMs).toBeLessThanOrEqual(IMAGE_DISPLAY_BUDGET_MS);
+    expect(harness.loadStats().githubImageFetches).toBe(
+      imageFetchesBeforeReopen,
+    );
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await harness.stop();
