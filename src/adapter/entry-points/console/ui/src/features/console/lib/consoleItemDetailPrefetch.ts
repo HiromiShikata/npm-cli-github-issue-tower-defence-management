@@ -816,7 +816,12 @@ const sharedPrefetcher = createItemDetailPrefetcher({
       collectBareAttachmentUrls(source),
     );
     void prefetchAttachmentKinds(itemUrl, attachmentUrls);
-    void prefetchAttachmentVideos(itemUrl, attachmentUrls);
+    void prefetchAttachmentVideos(
+      itemUrl,
+      attachmentUrls,
+      undefined,
+      sharedConsoleRequestPriorityGate,
+    );
   },
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),
