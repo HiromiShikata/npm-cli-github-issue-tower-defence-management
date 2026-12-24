@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Comment } from './Comment';
-import type { PendingOperation } from './PendingOperation';
 import { overlayCommentsWithPendingOperations } from './CommentOverlay';
+import type { PendingOperation } from './PendingOperation';
 
 const comments: Comment[] = [
   {
@@ -51,11 +51,9 @@ describe('overlayCommentsWithPendingOperations', () => {
 
     for (const state of cases) {
       expect(
-        overlayCommentsWithPendingOperations(
-          'item-1',
-          comments,
-          [deleteAllCommentsOperation(state, 'item-1')],
-        ),
+        overlayCommentsWithPendingOperations('item-1', comments, [
+          deleteAllCommentsOperation(state, 'item-1'),
+        ]),
       ).toEqual([]);
     }
   });
