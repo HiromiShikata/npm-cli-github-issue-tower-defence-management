@@ -374,6 +374,72 @@ export class ConsoleAttachmentOutbox {
       );
     return value;
   }
+  private replacePostedCommentPlaceholders(
+    body: string,
+    byId: Map<string, AttachmentRecord>,
+  ): string {
+    const replaceMarkdownTargets = (line: string): string => {
+      let result = '';
+      let position = 0;
+      while (position < line.length) {
+        if (line[position] !== '`') {
+          const nextBacktick = line.indexOf('`', position);
+          const plainEnd = nextBacktick === -1 ? line.length : nextBacktick;
+          result += line
+            .slice(position, plainEnd)
+            .replace(
+              /(!?\[[^\]]*\]\(\s*)server-attachment:([0-9a-f-]+)([^)]*\))/g,
+              (match, prefix: string, id: string, suffix: string) => {
+                const markdown = byId.get(id)?.markdown;
+                if (markdown === undefined || markdown === null) return match;
+                if (markdown.startsWith('(attachment upload failed:'))
+                  return markdown;
+                const url = markdown.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
+                return `${prefix}${url}${suffix}`;
+              },
+            );
+          position = plainEnd;
+          continue;
+        }
+        let runLength = 1;
+        while (line[position + runLength] === '`') runLength += 1;
+        const delimiter = '`'.repeat(runLength);
+        const closing = line.indexOf(delimiter, position + runLength);
+        if (closing === -1) {
+          result += line.slice(position);
+          break;
+        }
+        const end = closing + runLength;
+        result += line.slice(position, end);
+        position = end;
+      }
+      return result;
+    };
+    const parts = body.split(/(\r\n|\n|\r)/);
+    let fencedCode: { character: '`' | '~'; length: number } | null = null;
+    let result = '';
+    for (let index = 0; index < parts.length; index += 2) {
+      const line = parts[index];
+      if (fencedCode === null) {
+        const opening = /^( {0,3})(`{3,}|~{3,})/.exec(line);
+        if (opening !== null) {
+          fencedCode = {
+            character: opening[2].startsWith('`') ? '`' : '~',
+            length: opening[2].length,
+          };
+          result += line;
+        } else result += replaceMarkdownTargets(line);
+      } else {
+        const closing = new RegExp(
+          `^ {0,3}${fencedCode.character}{${fencedCode.length},}\\s*$`,
+        );
+        result += line;
+        if (closing.test(line)) fencedCode = null;
+      }
+      if (index + 1 < parts.length) result += parts[index + 1];
+    }
+    return result;
+  }
   private async processWrite(
     write: DeferredWrite,
     byId: Map<string, AttachmentRecord>,
@@ -482,13 +548,12 @@ export class ConsoleAttachmentOutbox {
             );
             if (comments === undefined) return;
             const byId = new Map([[attachment.id, attachment]]);
-            const matchingComments = comments.filter((comment) => {
-              placeholderPattern.lastIndex = 0;
-              return placeholderPattern.test(comment.body);
-            });
-            for (const comment of matchingComments) {
-              const body = this.replacePlaceholders(comment.body, byId);
-              if (typeof body !== 'string' || body === comment.body) continue;
+            for (const comment of comments) {
+              const body = this.replacePostedCommentPlaceholders(
+                comment.body,
+                byId,
+              );
+              if (body === comment.body) continue;
               const response = await dependencies.executeWrite(
                 '/api/issuecommentbody',
                 {
