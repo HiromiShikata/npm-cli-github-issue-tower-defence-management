@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectTabName } from './ProjectTab';
 import {
   buildV1ProjectTabPath,
   buildV2ProjectItemDetailPath,
   buildV2ProjectSettingsPath,
   buildV2ProjectTabPath,
 } from './ConsoleRoutePath';
+import type { ProjectTabName } from './ProjectTab';
 
 describe('ConsoleRoutePath', () => {
   it('builds the versioned project paths from project codes and tab names', () => {

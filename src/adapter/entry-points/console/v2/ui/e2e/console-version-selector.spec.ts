@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const setStoredVersion = async (page: Page, value: 'v1' | 'v2') => {
   await page.goto('/v2/');
@@ -7,7 +7,9 @@ const setStoredVersion = async (page: Page, value: 'v1' | 'v2') => {
   }, value);
 };
 
-test('redirects a V2 tab to V1 when the stored version is v1', async ({ page }) => {
+test('redirects a V2 tab to V1 when the stored version is v1', async ({
+  page,
+}) => {
   await setStoredVersion(page, 'v1');
   await page.goto('/v2/projects/acme/queued');
   await page.waitForURL(/\/projects\/acme\/queued$/);
@@ -21,20 +23,28 @@ test('keeps a V2 tab when the stored version is v2', async ({ page }) => {
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/queued$/);
 });
 
-test('switches from V2 to V1 through the version selector', async ({ page }) => {
+test('switches from V2 to V1 through the version selector', async ({
+  page,
+}) => {
   await setStoredVersion(page, 'v2');
   await page.goto('/v2/projects/acme/queued');
-  await page.getByRole('combobox', { name: 'Console version' }).selectOption('v1');
+  await page
+    .getByRole('combobox', { name: 'Console version' })
+    .selectOption('v1');
   await page.waitForURL(/\/projects\/acme\/queued$/);
   await expect(page).toHaveURL(/\/projects\/acme\/queued$/);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('tdpm-console-version'))).toBe('v1');
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem('tdpm-console-version')),
+    )
+    .toBe('v1');
 });
 
 test('shows the rejected operation count in the header', async ({ page }) => {
   await setStoredVersion(page, 'v2');
   await page.goto('/v2/projects/acme/queued');
   await page.evaluate(async () => {
-    const databaseRequest = indexedDB.open('tdpm-console-v2', 1);
+    const databaseRequest = indexedDB.open('tdpm-console-v2');
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       databaseRequest.onsuccess = () => resolve(databaseRequest.result);
       databaseRequest.onerror = () => reject(databaseRequest.error);
