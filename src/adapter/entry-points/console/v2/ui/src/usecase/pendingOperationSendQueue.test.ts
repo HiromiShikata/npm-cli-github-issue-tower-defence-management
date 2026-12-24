@@ -13,7 +13,11 @@ const canonicalOperationValues = [
   { kind: 'Agent', agentOptionId: 'agent-option' },
   { kind: 'NextActionDate', nextActionDate: '2026-12-24' },
   { kind: 'NextActionHour', nextActionHour: 9 },
-  { kind: 'DependedIssue', dependedIssueUrls: ['https://example.com/issue'] },
+  {
+    kind: 'DependedIssue',
+    dependedIssueUrls: ['https://example.com/issue'],
+    replaceExisting: false,
+  },
   { kind: 'InTmuxByHuman' },
   { kind: 'Close', isClosed: false },
   { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
