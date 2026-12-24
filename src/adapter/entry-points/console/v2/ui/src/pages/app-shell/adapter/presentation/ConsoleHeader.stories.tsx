@@ -1,5 +1,31 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterContextProvider,
+} from '@tanstack/react-router';
+import type { ComponentProps } from 'react';
 import { ConsoleHeader } from './ConsoleHeader';
+
+const rootRoute = createRootRoute();
+const projectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$pjcode',
+});
+const projectTabRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: '$tabSegment',
+});
+const router = createRouter({
+  routeTree: rootRoute.addChildren([
+    projectRoute.addChildren([projectTabRoute]),
+  ]),
+  history: createMemoryHistory({
+    initialEntries: ['/projects/acme/todo-by-human'],
+  }),
+});
 
 const meta = {
   title: 'Console/ConsoleHeader',
@@ -15,4 +41,9 @@ export const Default: Story = {
     rejectedOperationCount: 2,
     onSelectVersion: () => undefined,
   },
+  render: (args: ComponentProps<typeof ConsoleHeader>) => (
+    <RouterContextProvider router={router}>
+      <ConsoleHeader {...args} />
+    </RouterContextProvider>
+  ),
 };
