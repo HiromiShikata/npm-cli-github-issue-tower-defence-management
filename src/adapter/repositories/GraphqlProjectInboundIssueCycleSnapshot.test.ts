@@ -197,6 +197,109 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
     }
   });
 
+  it('reads the current status live after the cycle snapshot is loaded', async () => {
+    const fake = fakeProjectWith();
+    const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: () => fake.repositories,
+    });
+    const { status } = repositoriesWith(fake.repositories, snapshot);
+    status.beginCycle();
+
+    await expect(status.readIssueStatus(issueUrls[0])).resolves.toMatchObject({
+      status: 'Todo',
+    });
+    fake.getIssueByUrl.mockImplementation(async (issueUrl: string) =>
+      issueUrl === issueUrls[0]
+        ? { ...issue(issueUrl), status: 'In Progress' }
+        : null,
+    );
+
+    await expect(status.readIssueStatus(issueUrls[0])).resolves.toMatchObject({
+      status: 'In Progress',
+    });
+
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
+      bypassCache: true,
+    });
+    status.endCycle();
+  });
+
+  it('does not clear a next action that the live read shows as absent', async () => {
+    const fake = fakeProjectWith();
+    const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: () => fake.repositories,
+    });
+    const repositories = repositoriesWith(fake.repositories, snapshot);
+    repositories.status.beginCycle();
+    repositories.nextAction.beginCycle();
+
+    await repositories.status.readIssueStatus(issueUrls[0]);
+    fake.getIssueByUrl.mockImplementation(async (issueUrl: string) =>
+      issueUrl === issueUrls[0]
+        ? {
+            ...issue(issueUrl),
+            nextActionDate: null,
+            nextActionHour: null,
+          }
+        : null,
+    );
+
+    await expect(
+      repositories.nextAction.clearNextActionIfSet(issueUrls[0]),
+    ).resolves.toBe(false);
+
+    expect(fake.clearProjectField).not.toHaveBeenCalled();
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
+      bypassCache: true,
+    });
+    repositories.nextAction.endCycle();
+    repositories.status.endCycle();
+  });
+
+  it('finds next actions from live reads in the requested order', async () => {
+    const fake = fakeProjectWith();
+    const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: () => fake.repositories,
+    });
+    const repositories = repositoriesWith(fake.repositories, snapshot);
+    repositories.status.beginCycle();
+    repositories.nextAction.beginCycle();
+
+    await repositories.status.readIssueStatus(issueUrls[0]);
+    fake.getIssueByUrl.mockImplementation(async (issueUrl: string) => {
+      if (issueUrl === issueUrls[0])
+        return {
+          ...issue(issueUrl),
+          nextActionDate: null,
+          nextActionHour: null,
+        };
+      if (issueUrl === issueUrls[1]) return issue(issueUrl);
+      return null;
+    });
+
+    await expect(
+      repositories.nextAction.findIssueUrlsWithNextActionSet([
+        issueUrls[0],
+        issueUrls[1],
+      ]),
+    ).resolves.toEqual([issueUrls[1]]);
+
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
+      bypassCache: true,
+    });
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[1], {
+      bypassCache: true,
+    });
+    repositories.nextAction.endCycle();
+    repositories.status.endCycle();
+  });
+
   it('reflects cleared values in later reads during the same cycle', async () => {
     const fake = fakeProjectWith();
     const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
