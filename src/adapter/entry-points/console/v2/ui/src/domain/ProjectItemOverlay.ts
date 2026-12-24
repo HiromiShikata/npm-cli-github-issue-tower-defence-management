@@ -21,6 +21,10 @@ export const applyProjectItemFieldChange = (
       return { ...item, nextActionHour: change.nextActionHour };
     case 'isClosed':
       return { ...item, isClosed: change.isClosed };
+    case 'dependedIssueUrls':
+      return { ...item, dependedIssueUrls: change.dependedIssueUrls };
+    case 'none':
+      return item;
   }
 };
 
@@ -29,7 +33,11 @@ export const overlayProjectItemWithPendingOperations = (
   pendingOperations: PendingOperation[],
 ): ProjectItem =>
   pendingOperations
-    .filter((operation) => operation.projectItemId === serverItem.projectItemId)
+    .filter(
+      (operation) =>
+        operation.projectItemId === serverItem.projectItemId &&
+        (operation.state === 'Queued' || operation.state === 'Sending'),
+    )
     .reduce(
       (item, operation) => applyProjectItemFieldChange(item, operation.change),
       serverItem,

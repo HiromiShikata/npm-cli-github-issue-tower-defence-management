@@ -48,11 +48,7 @@ const hasWorkflowBlockerStory = (
   const story = context.stories.find(
     (candidate) => candidate.storyOptionId === item.storyOptionId,
   );
-  return (
-    target !== '' &&
-    (item.title.toLowerCase() === target ||
-      (story != null && story.name.toLowerCase() === target))
-  );
+  return target !== '' && story != null && story.name.toLowerCase() === target;
 };
 
 export const isProjectItemInTab = (
