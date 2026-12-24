@@ -112,6 +112,28 @@ test('opens, edits, saves, and closes max settings from a project screen', async
       visibility: JSON.stringify({ showExecutiveSummaryAndActionButton: true }),
     });
 
+  await page.getByRole('link', { name: 'Awaiting Owner' }).click();
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/prs$/);
+  await page.getByRole('button', { name: 'Open max settings' }).click();
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/settings$/);
+  await page.getByRole('button', { name: 'Close max settings' }).click();
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/prs$/);
+  await page.goBack();
+  await expect(
+    page.getByRole('dialog', { name: 'Max settings' }),
+  ).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Awaiting Owner' }).click();
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/prs$/);
+  await page.getByRole('button', { name: 'Open max settings' }).click();
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/settings$/);
+  await page.getByRole('button', { name: 'Save max settings' }).click();
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/prs$/);
+  await page.goBack();
+  await expect(
+    page.getByRole('dialog', { name: 'Max settings' }),
+  ).toHaveCount(0);
+
   await openProject(page);
   await dialog.getByRole('spinbutton', { name: 'Oldest' }).fill('99');
   await page.keyboard.press('Escape');
