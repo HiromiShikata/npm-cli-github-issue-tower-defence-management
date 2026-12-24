@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectItem } from './ProjectItem';
 import type { Story } from './Story';
-import {
-  groupProjectItemsByStory,
-  projectItemsArrangeByStory,
-} from './Story';
+import { groupProjectItemsByStory, projectItemsArrangeByStory } from './Story';
 
 const item = (
   projectItemId: string,
@@ -75,7 +72,11 @@ describe('Story', () => {
   });
 
   it('arranges project items by story and board position', () => {
-    const stories = [story('story-b', 2), story('story-a', 1), story('story-empty', 3)];
+    const stories = [
+      story('story-b', 2),
+      story('story-a', 1),
+      story('story-empty', 3),
+    ];
     const items = [
       itemWithBoardPosition('item-b-without-position', 'story-b'),
       itemWithBoardPosition('item-unmatched', 'story-missing', 0),
