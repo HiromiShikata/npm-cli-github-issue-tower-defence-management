@@ -1,3 +1,11 @@
+## [2.277.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.1...v2.277.2) (2026-12-24)
+
+### Bug Fixes
+
+* **inbound:** accept every execute input field in the use case wrapper ([#4298](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4298)) ([ee73fa0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ee73fa06a8be88f79bc333bc0d800834dadcc86c))
+* **inbound:** process pending Gmail retries and record owed labels before committing processed keys ([#4292](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4292)) ([341ce11](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/341ce1127b7ec7fe125db6cbf2804910c90ed61e))
+* **inbound:** reuse one project read per ingest cycle ([#4290](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4290)) ([1f545d0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f545d05b893049d31b85e5ce1f452175cd7ff13))
+
 ## [2.277.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.0...v2.277.1) (2026-12-24)
 
 ### Bug Fixes
