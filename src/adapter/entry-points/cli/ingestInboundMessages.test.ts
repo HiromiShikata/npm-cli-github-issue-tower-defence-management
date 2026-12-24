@@ -416,7 +416,10 @@ describe('ingestInboundMessages', () => {
     return repository;
   };
 
-  const commandRunnerForNewTasks = (messageIds: string[]) => ({
+  const commandRunnerForNewTasks = (
+    messageIds: string[],
+    category: 'action' | 'ignore' = 'action',
+  ) => ({
     runCommand: jest.fn(async (command: string, args: string[]) => {
       if (command === 'gh' && args[0] === 'issue')
         return {
@@ -448,7 +451,7 @@ describe('ingestInboundMessages', () => {
             result: JSON.stringify({
               judgements: messageIds.map((messageId) => ({
                 messageId,
-                category: 'action',
+                category,
                 candidateIssueUrl: 'new',
               })),
             }),
@@ -512,14 +515,7 @@ describe('ingestInboundMessages', () => {
     ]);
     const serveStateFilePath = path.join(directory, 'serve-state.json');
     addServeSection(configFilePath, serveStateFilePath);
-    const runCommand = jest.fn().mockResolvedValue({
-      exitCode: 0,
-      stdout: JSON.stringify({
-        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
-        usage: {},
-      }),
-      stderr: '',
-    });
+    fs.writeFileSync(serveStateFilePath, JSON.stringify(emptyServeState()));
     const processed = new Set<string>();
     const processedStateRepository: InboundProcessedStateRepository = {
       isProcessed: async (key) => processed.has(key),
@@ -528,7 +524,7 @@ describe('ingestInboundMessages', () => {
 
     const result = await ingestInboundMessages(
       { configFilePath, projectCode: 'example', messagesFilePath },
-      { runCommand, spawnInteractive: () => undefined },
+      commandRunnerForNewTasks(['m1'], 'ignore'),
       processedStateRepository,
     );
 
