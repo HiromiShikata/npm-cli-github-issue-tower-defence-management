@@ -37,8 +37,8 @@ type FakeProject = {
 
 const fakeProjectWith = (
   extraIssue?: GraphqlProjectIssueSource,
+  projectIssues: GraphqlProjectIssueSource[] = issueUrls.map(issue),
 ): FakeProject => {
-  const projectIssues = issueUrls.map(issue);
   const singleIssues = new Map(projectIssues.map((item) => [item.url, item]));
   if (extraIssue !== undefined) singleIssues.set(extraIssue.url, extraIssue);
   const getAllIssues = jest.fn(async () => ({ issues: projectIssues }));
@@ -91,6 +91,78 @@ const repositoriesWith = (
 });
 
 describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
+  it('finds next-action URLs with one cycle read and preserves no-cycle results', async () => {
+    const mixedIssues = issueUrls.map(issue);
+    mixedIssues[1].nextActionDate = null;
+    mixedIssues[1].nextActionHour = null;
+    const cases = [
+      { label: 'with a cycle', useCycle: true, expectedScans: 1 },
+      { label: 'without a cycle', useCycle: false, expectedScans: 2 },
+    ];
+    const findInputs = [
+      [issueUrls[0], issueUrls[1]],
+      [],
+      [
+        issueUrls[1],
+        'https://github.com/o/r/issues/not-in-project',
+        issueUrls[2],
+      ],
+    ];
+
+    for (const testCase of cases) {
+      const fake = fakeProjectWith(
+        undefined,
+        mixedIssues.map((item) => ({ ...item })),
+      );
+      const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+        projectUrl,
+        githubRepositories: () => fake.repositories,
+      });
+      const repositories = repositoriesWith(
+        fake.repositories,
+        testCase.useCycle ? snapshot : undefined,
+      );
+      const standaloneFake = fakeProjectWith(
+        undefined,
+        mixedIssues.map((item) => ({ ...item })),
+      );
+      const standaloneNextAction = repositoriesWith(
+        standaloneFake.repositories,
+      ).nextAction;
+      const expectedResults = [];
+      for (const [inputIndex, input] of findInputs.entries()) {
+        expectedResults.push(
+          await standaloneNextAction.findIssueUrlsWithNextActionSet(input),
+        );
+        expect(standaloneFake.getAllIssues).toHaveBeenCalledTimes(
+          [1, 1, 2][inputIndex],
+        );
+      }
+
+      if (testCase.useCycle) {
+        repositories.status.beginCycle();
+        repositories.nextAction.beginCycle();
+      }
+
+      const actualResults = [];
+      for (const input of findInputs) {
+        actualResults.push(
+          await repositories.nextAction.findIssueUrlsWithNextActionSet(input),
+        );
+      }
+      expect(actualResults).toEqual(expectedResults);
+
+      if (testCase.useCycle) {
+        await repositories.nextAction.clearNextActionIfSet(issueUrls[0]);
+        await repositories.status.readIssueStatus(issueUrls[1]);
+        repositories.status.endCycle();
+        repositories.nextAction.endCycle();
+      }
+      expect(fake.getAllIssues).toHaveBeenCalledTimes(testCase.expectedScans);
+      expect(standaloneFake.getAllIssues).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it('scans once for several repository reads in a cycle and preserves the no-cycle baseline', async () => {
     const cases = [
       { label: 'with a cycle', useCycle: true, expectedScans: 1 },

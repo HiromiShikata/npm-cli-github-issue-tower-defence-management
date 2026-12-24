@@ -67,16 +67,20 @@ const executeWith = (
 
 describe('ProcessInboundMessagesUseCase cycle wrapper', () => {
   it('begins and ends one cycle for each repository per successful execute', async () => {
+    const issueStatusBeginCycle = jest.fn();
+    const issueStatusEndCycle = jest.fn();
+    const nextActionBeginCycle = jest.fn();
+    const nextActionEndCycle = jest.fn();
     const issueStatusRepository: InboundIssueStatusRepository = {
       readIssueStatus: jest.fn(async () => null),
       updateIssueStatus: jest.fn(async () => undefined),
-      beginCycle: jest.fn(),
-      endCycle: jest.fn(),
+      beginCycle: issueStatusBeginCycle,
+      endCycle: issueStatusEndCycle,
     };
     const nextActionRepository: InboundNextActionRepository = {
       clearNextActionIfSet: jest.fn(async () => false),
-      beginCycle: jest.fn(),
-      endCycle: jest.fn(),
+      beginCycle: nextActionBeginCycle,
+      endCycle: nextActionEndCycle,
     };
     const processedStateRepository = {
       isProcessed: jest.fn(async () => true),
@@ -89,23 +93,25 @@ describe('ProcessInboundMessagesUseCase cycle wrapper', () => {
       processedStateRepository,
     );
 
-    expect(issueStatusRepository.beginCycle).toHaveBeenCalledTimes(1);
-    expect(issueStatusRepository.endCycle).toHaveBeenCalledTimes(1);
-    expect(nextActionRepository.beginCycle).toHaveBeenCalledTimes(1);
-    expect(nextActionRepository.endCycle).toHaveBeenCalledTimes(1);
+    expect(issueStatusBeginCycle).toHaveBeenCalledTimes(1);
+    expect(issueStatusEndCycle).toHaveBeenCalledTimes(1);
+    expect(nextActionBeginCycle).toHaveBeenCalledTimes(1);
+    expect(nextActionEndCycle).toHaveBeenCalledTimes(1);
   });
 
   it('ends both cycles when execute rejects', async () => {
+    const issueStatusEndCycle = jest.fn();
+    const nextActionEndCycle = jest.fn();
     const issueStatusRepository: InboundIssueStatusRepository = {
       readIssueStatus: jest.fn(async () => null),
       updateIssueStatus: jest.fn(async () => undefined),
       beginCycle: jest.fn(),
-      endCycle: jest.fn(),
+      endCycle: issueStatusEndCycle,
     };
     const nextActionRepository: InboundNextActionRepository = {
       clearNextActionIfSet: jest.fn(async () => false),
       beginCycle: jest.fn(),
-      endCycle: jest.fn(),
+      endCycle: nextActionEndCycle,
     };
     const processedStateRepository = {
       isProcessed: jest.fn(async () => {
@@ -121,7 +127,7 @@ describe('ProcessInboundMessagesUseCase cycle wrapper', () => {
         processedStateRepository,
       ),
     ).rejects.toThrow('processing failed');
-    expect(issueStatusRepository.endCycle).toHaveBeenCalledTimes(1);
-    expect(nextActionRepository.endCycle).toHaveBeenCalledTimes(1);
+    expect(issueStatusEndCycle).toHaveBeenCalledTimes(1);
+    expect(nextActionEndCycle).toHaveBeenCalledTimes(1);
   });
 });
