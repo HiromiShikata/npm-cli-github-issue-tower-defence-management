@@ -281,7 +281,7 @@ describe('consoleOperationCreate', () => {
 
     expect(consoleOperationCreate(input)).toEqual({
       kind: 'created',
-      operation: input,
+      operation: { ...input, kind: 'DependedIssue' },
     });
   });
 
