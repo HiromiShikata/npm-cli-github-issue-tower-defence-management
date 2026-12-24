@@ -10,7 +10,7 @@ describe('inbound work-need gate prompt builders', () => {
   it('builds the exact system prompt', () => {
     const duties = 'Duty text';
     expect(buildInboundWorkNeedGateSystemPrompt(duties)).toBe(
-      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）: \n${duties}`,
+      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\nCompany duties:\n${duties}`,
     );
   });
 

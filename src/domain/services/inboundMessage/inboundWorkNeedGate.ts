@@ -13,7 +13,7 @@ export type InboundWorkNeedGateReply =
   | { ok: false; error: string };
 
 export const buildInboundWorkNeedGateSystemPrompt = (duties: string): string =>
-  `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）: \n${duties}`;
+  `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\nCompany duties:\n${duties}`;
 
 export const buildInboundWorkNeedGateUserPrompt = (
   template: string,
