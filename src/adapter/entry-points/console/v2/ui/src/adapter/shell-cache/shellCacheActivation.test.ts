@@ -14,6 +14,7 @@ describe('shell-cache-activation.js', () => {
       requesterId: 'requester',
       clients: [{ id: 'requester', type: 'window' }],
       expectedSkipWaitingCalls: 1,
+      expectedMatchAllOptions: { type: 'window', includeUncontrolled: true },
     },
     {
       name: 'the requester and another window client are listed',
@@ -23,18 +24,21 @@ describe('shell-cache-activation.js', () => {
         { id: 'other-window', type: 'window' },
       ],
       expectedSkipWaitingCalls: 0,
+      expectedMatchAllOptions: { type: 'window', includeUncontrolled: true },
     },
     {
       name: 'another window client only is listed',
       requesterId: 'requester',
       clients: [{ id: 'other-window', type: 'window' }],
       expectedSkipWaitingCalls: 0,
+      expectedMatchAllOptions: { type: 'window', includeUncontrolled: true },
     },
     {
       name: 'a non-window client only is listed',
       requesterId: 'requester',
       clients: [{ id: 'worker-client', type: 'worker' }],
       expectedSkipWaitingCalls: 1,
+      expectedMatchAllOptions: { type: 'window', includeUncontrolled: true },
     },
     {
       name: 'an unrelated message is received',
@@ -51,13 +55,10 @@ describe('shell-cache-activation.js', () => {
     async ({
       requesterId,
       clients,
-      messageType = 'SKIP_WAITING',
+      messageType = 'ACTIVATE_WAITING_WORKER_IF_NO_OPEN_PAGE',
       expectedSkipWaitingCalls,
       expectedMatchAllCalls = 1,
-      expectedMatchAllOptions = {
-        type: 'window',
-        includeUncontrolled: true,
-      },
+      expectedMatchAllOptions,
       expectedWaitUntilCalls = 1,
     }) => {
       const listeners: Record<string, (event: unknown) => void> = {};

@@ -30,7 +30,7 @@ describe('registerV2ShellCache', () => {
       name: 'waiting worker',
       waiting: { postMessage: vi.fn() },
       expectedPostMessageCalls: 1,
-      expectedPostMessage: { type: 'SKIP_WAITING' },
+      expectedPostMessage: { type: 'ACTIVATE_WAITING_WORKER_IF_NO_OPEN_PAGE' },
     },
     {
       name: 'no waiting worker',
