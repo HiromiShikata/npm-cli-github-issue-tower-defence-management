@@ -3964,10 +3964,23 @@ body {
 
 .console-story-filter-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+.console-story-search-input {
+  display: flex;
+  align-items: center;
+  flex: 1 1 160px;
+  min-width: 160px;
+  gap: 4px;
+}
+
+.console-story-search-input input {
+  min-width: 0;
+  width: 100%;
 }
 
 .console-story-task-row {

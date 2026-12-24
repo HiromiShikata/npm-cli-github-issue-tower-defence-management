@@ -230,6 +230,8 @@ const meta: Meta<typeof ConsoleStoryList> = {
   title: 'Console/ConsoleStoryList',
   component: ConsoleStoryList,
   args: {
+    searchQuery: '',
+    onSearchQueryChange: () => undefined,
     hideArchived: true,
     showDone: false,
     onCreateIssue: () => Promise.resolve(),
@@ -273,6 +275,15 @@ export const WithStories: Story = {
     stories: storiesWithoutUrl,
     isLoading: false,
     error: null,
+  },
+};
+
+export const SearchByTaskTitle: Story = {
+  args: {
+    stories: storiesWithoutUrl,
+    isLoading: false,
+    error: null,
+    searchQuery: 'release',
   },
 };
 

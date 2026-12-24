@@ -159,6 +159,10 @@ import {
   toggleConsoleStoryRowField,
 } from '../logic/consoleStoryRowFields';
 import {
+  readConsoleStorySearchQueryFromSearch,
+  writeConsoleStorySearchQueryIntoSearch,
+} from '../logic/consoleStorySearch';
+import {
   displayedConsoleStoryStatusSelection,
   formatConsoleStoryStatusSelectionIntoSearch,
   hasLegacyConsoleStoryStatusSelection,
@@ -1943,6 +1947,21 @@ export const ConsolePage = () => {
   const [selectedStoryStatuses, setSelectedStoryStatuses] = useState<
     string[] | null
   >(resolveStoryStatusSelectionFromLocation);
+  const [storySearchQuery, setStorySearchQuery] = useState(() =>
+    readConsoleStorySearchQueryFromSearch(window.location.search),
+  );
+  const handleStorySearchQueryChange = useCallback((query: string): void => {
+    setStorySearchQuery(query);
+    const search = writeConsoleStorySearchQueryIntoSearch(
+      window.location.search,
+      query,
+    );
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${search}${window.location.hash}`,
+    );
+  }, []);
   const storedStoryStatuses = useMemo(
     () =>
       normalizeConsoleStoryStatusSelection(
@@ -2039,6 +2058,9 @@ export const ConsolePage = () => {
       const statusesFromLocation = resolveStoryStatusSelectionFromLocation();
       statusesFromPopStateRef.current = statusesFromLocation;
       setSelectedStoryStatuses(statusesFromLocation);
+      setStorySearchQuery(
+        readConsoleStorySearchQueryFromSearch(window.location.search),
+      );
     };
     window.addEventListener('popstate', handlePopState);
     return () => {
@@ -3489,6 +3511,8 @@ export const ConsolePage = () => {
               onSetNextActionDate: handleSetTaskNextActionDate,
               onSetNextActionHour: handleSetTaskNextActionHour,
             }}
+            searchQuery={storySearchQuery}
+            onSearchQueryChange={handleStorySearchQueryChange}
           />
         </div>
       ) : selectedItem === null || pjcode === null ? (
