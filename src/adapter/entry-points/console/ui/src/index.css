@@ -3973,15 +3973,41 @@ body {
 .console-story-search-input {
   display: flex;
   align-items: center;
-  flex: 1 1 160px;
-  min-width: 160px;
+  position: relative;
+  flex: 0 1 410px;
+  width: 410px;
+  max-width: 100%;
+  min-width: 0;
   margin-left: auto;
   gap: 4px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #0d1117;
+  padding: 0 4px;
 }
 
 .console-story-search-input input {
   min-width: 0;
   width: 100%;
+  background: transparent;
+  border: none;
+  color: inherit;
+  outline: none;
+}
+
+.console-story-search-input input[type='search']::-webkit-search-cancel-button,
+.console-story-search-input input[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.console-story-search-input button {
+  background: none;
+  border: none;
+  color: #8b949e;
+  cursor: pointer;
+  padding: 0 6px;
 }
 
 .console-story-task-row {
@@ -4055,7 +4081,7 @@ body {
 
 .console-story-filter-bar:has(.console-story-search-input)
   .console-story-row-field-toggles {
-  flex-basis: calc(100% - 176px);
+  flex-basis: calc(100% - 426px);
 }
 
 .console-story-task-row .console-story-select,
