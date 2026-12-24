@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type RejectedOperationCountState,
   unavailable,
@@ -13,28 +13,30 @@ export const useRejectedOperationCount = (
   const [count, setCount] = useState<RejectedOperationCountState>(() =>
     unavailable('loading'),
   );
+  const previousPjcode = useRef(pjcode);
 
   useEffect(() => {
-    let stop: (() => void) | undefined;
+    if (previousPjcode.current !== pjcode) {
+      previousPjcode.current = pjcode;
+      setCount(unavailable('loading'));
+    }
     let active = true;
+    let stop: (() => void) | undefined;
+    let store: Awaited<ReturnType<typeof dexieOpenLocalStore>> | undefined;
     void dexieOpenLocalStore()
-      .then((store) => {
+      .then((openedStore) => {
         if (!active) {
-          store.close();
+          openedStore.close();
           return;
         }
+        store = openedStore;
         stop = rejectedOperationCountWatch({
-          localStore: store.repositories,
+          localStore: openedStore.repositories,
           clock: { now: () => new Date() },
           pjcode,
           screenUrl,
           onChange: setCount,
         });
-        const originalStop = stop;
-        stop = () => {
-          originalStop();
-          store.close();
-        };
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -44,6 +46,7 @@ export const useRejectedOperationCount = (
     return () => {
       active = false;
       stop?.();
+      store?.close();
     };
   }, [pjcode, screenUrl]);
 

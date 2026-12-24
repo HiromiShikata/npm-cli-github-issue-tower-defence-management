@@ -217,12 +217,8 @@ export const dexieOpenLocalStore = async (
         return row === undefined ? undefined : fromScreenSnapshotRow(row);
       },
       save: async (screen) => {
-        const screenData =
-          'rejectedOperationCount' in screen
-            ? screen
-            : { ...screen, rejectedOperationCount: 0 };
-        await database.screenSnapshots.put(toScreenSnapshotRow(screenData));
-        screenSnapshotSaveNotify(screenData);
+        await database.screenSnapshots.put(toScreenSnapshotRow(screen));
+        screenSnapshotSaveNotify(screen);
       },
     },
   };

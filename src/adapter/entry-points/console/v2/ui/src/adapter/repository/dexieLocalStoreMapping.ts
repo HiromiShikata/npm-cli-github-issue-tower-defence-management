@@ -15,7 +15,6 @@ import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { ScreenSnapshot } from '../../domain/ScreenSnapshot';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
-import type { ScreenDataSnapshot } from '../../usecase/adapter-interface/localScreenSnapshotRepository';
 import type { ScreenData } from '../../usecase/screenData';
 
 export type ProjectRow = Project;
@@ -56,10 +55,6 @@ export type ScreenSnapshotRow = {
   itemDetail?: ScreenItemDetailRow;
   [key: string]: unknown;
 };
-type LegacyScreenSnapshotRow = Omit<
-  ScreenSnapshotRow,
-  'rejectedOperationCount'
->;
 export const rememberProjectItemRows = (
   _items: ProjectItem[],
   _rows: ProjectItemRow[],
@@ -255,9 +250,7 @@ export const fromSyncCursorRow = (row: SyncCursorRow): SyncCursor => {
   };
 };
 
-export const toScreenSnapshotRow = (
-  screen: ScreenDataSnapshot,
-): ScreenSnapshotRow => {
+export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
   const stories = new Array<StoryRow>(screen.stories.length);
   for (let index = 0; index < screen.stories.length; index += 1)
     stories[index] = toStoryRow(screen.project.pjcode, screen.stories[index]);
@@ -266,8 +259,7 @@ export const toScreenSnapshotRow = (
     items[index] = toProjectItemRow(screen.project.pjcode, screen.items[index]);
   const row: ScreenSnapshotRow = {
     screenUrl: screen.snapshot.screenUrl,
-    rejectedOperationCount:
-      'rejectedOperationCount' in screen ? screen.rejectedOperationCount : 0,
+    rejectedOperationCount: screen.rejectedOperationCount,
     snapshot: {
       ...screen.snapshot,
       pinnedAt: dateToIso(screen.snapshot.pinnedAt),
@@ -287,9 +279,7 @@ export const toScreenSnapshotRow = (
     };
   return row;
 };
-export const fromScreenSnapshotRow = (
-  row: ScreenSnapshotRow | LegacyScreenSnapshotRow,
-): ScreenData => {
+export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
   const value = record(row);
   const snapshot = record(value.snapshot);
   const stories = value.stories;
@@ -307,7 +297,7 @@ export const fromScreenSnapshotRow = (
     items: items.map((entry) =>
       fromProjectItemRow(record(entry) as ProjectItemRow),
     ),
-    rejectedOperationCount: number(value.rejectedOperationCount ?? 0),
+    rejectedOperationCount: number(value.rejectedOperationCount),
   };
   if (value.itemDetail !== undefined) {
     const itemDetail = record(value.itemDetail);

@@ -23,11 +23,9 @@ export const rejectedOperationCountWatch = ({
   onChange: (state: RejectedOperationCountState) => void;
 }): (() => void) => {
   let active = true;
-  let starting = true;
   const unsubscribe = screenSnapshotSaveSubscribe((screen) => {
     if (
       active &&
-      !starting &&
       screen.snapshot.screenUrl === screenUrl &&
       screen.project.pjcode === pjcode
     )
@@ -41,11 +39,7 @@ export const rejectedOperationCountWatch = ({
         screenUrl,
       });
       if (!active) return;
-      starting = false;
-      if (result.kind === 'reloaded') {
-        onChange(counted(result.screen.rejectedOperationCount));
-        return;
-      }
+      if (result.kind === 'reloaded') return;
       onChange(
         counted(
           await pendingOperationRejectedCountRead({ localStore })(pjcode),
@@ -53,7 +47,6 @@ export const rejectedOperationCountWatch = ({
       );
     } catch (error: unknown) {
       if (!active) return;
-      starting = false;
       console.error(error);
       onChange(unavailable(error));
     }
