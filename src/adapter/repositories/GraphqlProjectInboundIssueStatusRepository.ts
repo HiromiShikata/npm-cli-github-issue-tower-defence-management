@@ -95,10 +95,11 @@ export class GraphqlProjectInboundIssueStatusRepository implements InboundIssueS
     );
     if (statusOption === undefined)
       throw new Error(`project has no ${statusName} status option`);
-    let issue = issues.find((item) => item.url === issueUrl);
-    if (issue === undefined && snapshot?.isActive() === true)
-      issue = (await snapshot.refreshIssue(issueUrl)) ?? undefined;
-    if (issue === undefined)
+    const issue =
+      snapshot?.isActive() === true
+        ? await snapshot.refreshIssue(issueUrl)
+        : issues.find((item) => item.url === issueUrl);
+    if (issue === null || issue === undefined)
       throw new Error(`issue is not in the project: ${issueUrl}`);
     await issueRepository.updateStatus(project, issue, statusOption.id);
     if (snapshot?.isActive() === true) await snapshot.refreshIssue(issueUrl);
