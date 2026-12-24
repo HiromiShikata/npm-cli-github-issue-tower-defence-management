@@ -155,16 +155,29 @@ const openTab = async (
   await expect(page.getByTestId('story-group')).toContainText(storyName);
 };
 
+const expectNoOkAndAwaitingWorkspaceButton = async (page: Page) => {
+  await expect(
+    page.getByRole('button', { name: 'ok & Awaiting Workspace' }),
+  ).toHaveCount(0);
+};
+
 test('lists all item tabs, pins the drawn screen, and redraws ok and undo within 50ms', async ({
   page,
 }) => {
   await seedDatabase(page);
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Todo by human', 'todo', 'Alpha Delivery Story');
+  await expectNoOkAndAwaitingWorkspaceButton(page);
   await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
+  await expect(
+    page.getByRole('button', { name: 'ok & Awaiting Workspace' }),
+  ).toHaveCount(40);
   await openTab(page, 'Failed Preparation', 'failed', 'Alpha Delivery Story');
+  await expectNoOkAndAwaitingWorkspaceButton(page);
   await openTab(page, 'Workflow Blocker', 'blocker', 'Workflow Blocker Story');
+  await expectNoOkAndAwaitingWorkspaceButton(page);
   await openTab(page, 'Queued', 'queued', 'Beta Operations Story');
+  await expectNoOkAndAwaitingWorkspaceButton(page);
   await page.getByRole('link', { name: 'Todo by human' }).click();
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   await page
@@ -200,6 +213,8 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.getByRole('link', { name: 'Awaiting Owner' }).click();
+  await expect(page.getByTestId('item-row')).toHaveCount(40);
   const okElapsed = await page.evaluate(() => {
     const clickElement = (selector: string) => {
       const element = document.querySelector(selector);
@@ -211,37 +226,36 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
     const start = performance.now();
     return new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
-        if (!document.querySelector('[data-item-id="item-todo-00"]')) {
+        if (!document.querySelector('[data-item-id="item-awaiting-00"]')) {
           observer.disconnect();
           resolve(performance.now() - start);
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
       clickElement(
-        '[data-item-id="item-todo-00"] button[aria-label="ok & Awaiting Workspace"]',
+        '[data-item-id="item-awaiting-00"] button[aria-label="ok & Awaiting Workspace"]',
       );
     });
   });
   expect(okElapsed).toBeLessThanOrEqual(50);
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   const undoElapsed = await page.evaluate(() => {
-    const clickElement = (selector: string) => {
-      const element = document.querySelector(selector);
-      if (!(element instanceof HTMLElement)) {
-        throw new Error(`Expected an HTMLElement for selector: ${selector}`);
-      }
-      element.click();
-    };
     const start = performance.now();
     return new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
-        if (document.querySelector('[data-item-id="item-todo-00"]')) {
+        if (document.querySelector('[data-item-id="item-awaiting-00"]')) {
           observer.disconnect();
           resolve(performance.now() - start);
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
-      clickElement('button[aria-label="Undo"]');
+      const undoButton = Array.from(document.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Undo',
+      );
+      if (!(undoButton instanceof HTMLElement)) {
+        throw new Error('Expected the Undo button');
+      }
+      undoButton.click();
     });
   });
   expect(undoElapsed).toBeLessThanOrEqual(50);
