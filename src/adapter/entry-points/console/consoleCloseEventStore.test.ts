@@ -147,8 +147,7 @@ describe('consoleCloseEventStore', () => {
           const nowMs = 1_000_000_000_000;
           const eventAgesMs = Array.from(
             { length: 15 * closesPerHour },
-            (_, slot) =>
-              (slot + 0.5) * (60 / closesPerHour) * 60 * 1000,
+            (_, slot) => (slot + 0.5) * (60 / closesPerHour) * 60 * 1000,
           );
           eventAgesMs.forEach((ageMs) =>
             appendCloseEvent(baseDir, 'acme', nowMs - ageMs),
