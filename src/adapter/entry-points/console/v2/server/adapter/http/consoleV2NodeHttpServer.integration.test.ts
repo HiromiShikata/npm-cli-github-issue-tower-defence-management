@@ -290,14 +290,12 @@ describe('real file-backed console V2 HTTP integration', () => {
         fileSystem,
       });
     const projectItemSource = {
-      readCurrent: jest
-        .fn()
-        .mockResolvedValue({
-          kind: 'found' as const,
-          project,
-          stories,
-          projectItems: fakeItems,
-        }),
+      readCurrent: jest.fn().mockResolvedValue({
+        kind: 'found' as const,
+        project,
+        stories,
+        projectItems: fakeItems,
+      }),
     };
     const append = consoleChangeLogAppendProjectItemChanges(
       {
