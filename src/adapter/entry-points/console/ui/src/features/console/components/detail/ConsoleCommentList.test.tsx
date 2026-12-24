@@ -1,9 +1,65 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+} from '@testing-library/react';
+import { useLayoutEffect, useRef } from 'react';
 import { ConsoleCommentList } from './ConsoleCommentList';
 
 const now = Date.parse('2026-06-19T12:00:00.000Z');
 
+const LayoutObservationParent = ({
+  comment,
+  observations,
+}: {
+  comment: {
+    id: number;
+    author: string;
+    body: string;
+    createdAt: string;
+  };
+  observations: boolean[];
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    observations.push(
+      containerRef.current?.querySelector('.console-comment-body-expanded') !==
+        null,
+    );
+  }, [observations]);
+  return (
+    <div ref={containerRef}>
+      <ConsoleCommentList
+        comments={[comment]}
+        isLoading={false}
+        error={null}
+        now={now}
+      />
+    </div>
+  );
+};
+
 describe('ConsoleCommentList', () => {
+  it('has the latest comment expanded when the parent layout effect observes the first paint', () => {
+    const comment = {
+      id: 1,
+      author: 'agent',
+      body: 'Latest comment',
+      createdAt: '2026-09-01T10:00:00.000Z',
+    };
+    const observations: boolean[] = [];
+
+    render(
+      <LayoutObservationParent
+        comment={comment}
+        observations={observations}
+      />,
+    );
+
+    expect(observations).toEqual([true]);
+  });
+
   it('auto-expands the latest comment on initial render', () => {
     const comment = {
       id: 1,

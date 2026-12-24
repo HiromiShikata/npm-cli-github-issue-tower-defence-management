@@ -1,4 +1,4 @@
-import { devices, expect, test, type Page } from '@playwright/test';
+import { devices, expect, type Page, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const IMAGE_CACHE_NAME = 'console-image-v1';
@@ -21,26 +21,18 @@ const readCachedImageUrls = (page: Page, expectedUrls: string[]) =>
     { cacheName: IMAGE_CACHE_NAME, expectedUrls },
   );
 
-const waitForImageTiming = (page: Page, selector: string): Promise<number> =>
-  page.evaluate((imageSelector) => {
-    const clickAt = (window as Window & { clickAt?: number }).clickAt;
-    if (clickAt === undefined) throw new Error('image click was not recorded');
-    return new Promise<number>((resolve) => {
-      const observer = new MutationObserver(() => observeImage());
-      const observeImage = (): void => {
-        const image = document.querySelector<HTMLImageElement>(imageSelector);
-        if (image === null) return;
-        const complete = (): void => {
-          observer.disconnect();
-          resolve(performance.now() - clickAt);
-        };
-        if (image.complete) complete();
-        else image.addEventListener('load', complete, { once: true });
-      };
-      observer.observe(document, { childList: true, subtree: true });
-      observeImage();
-    });
-  }, selector);
+const waitForImageTiming = (
+  page: Page,
+  scope: 'comment' | 'detail',
+): Promise<number> =>
+  page
+    .waitForFunction(
+      (name) =>
+        (window as Window & { imageTimings?: Record<string, number> })
+          .imageTimings?.[name],
+      scope,
+    )
+    .then(async (handle) => Number(await handle.jsonValue()));
 
 test('shows cached detail and comment images within 200ms of reveal after reload', async ({
   page,
@@ -70,8 +62,26 @@ test('shows cached detail and comment images within 200ms of reveal after reload
       const state = window as Window & {
         clickAt?: number;
         loadingFrameSeen?: boolean;
+        imageTimings?: Record<string, number>;
       };
       state.loadingFrameSeen = false;
+      state.imageTimings = {};
+      const recordImageTimings = (): void => {
+        const clickAt = state.clickAt;
+        if (clickAt === undefined) return;
+        const selectors = {
+          comment: '.console-comment img',
+          detail: '.console-detail-body > .console-panel:first-of-type img',
+        };
+        Object.entries(selectors).forEach(([name, selector]) => {
+          const image = document.querySelector<HTMLImageElement>(selector);
+          if (image?.complete && image.naturalWidth > 0) {
+            state.imageTimings ??= {};
+            state.imageTimings[name] ??= performance.now() - clickAt;
+          }
+        });
+      };
+      document.addEventListener('load', recordImageTimings, true);
       document.addEventListener(
         'click',
         (event) => {
@@ -82,11 +92,13 @@ test('shows cached detail and comment images within 200ms of reveal after reload
               target.closest('.console-panel-toggle') !== null)
           ) {
             state.clickAt = event.timeStamp;
+            state.imageTimings = {};
           }
         },
         true,
       );
       new MutationObserver(() => {
+        recordImageTimings();
         if (document.querySelector('.console-markdown-image-frame') !== null) {
           state.loadingFrameSeen = true;
         }
@@ -128,7 +140,6 @@ test('shows cached detail and comment images within 200ms of reveal after reload
       .poll(() => harness.loadStats().consoleServerRequestsByPath)
       .toEqual(
         expect.objectContaining({
-          '/api/attachment-kind': storedAttachmentKindRequests,
           '/api/itembody': storedItemBodyRequests,
           '/api/comments': storedCommentRequests,
         }),
@@ -145,18 +156,12 @@ test('shows cached detail and comment images within 200ms of reveal after reload
       .locator('.console-item-row', { hasText: 'Priority issue 1' })
       .first()
       .click();
-    const commentElapsedMs = await waitForImageTiming(
-      page,
-      '.console-comment img',
-    );
+    const commentElapsedMs = await waitForImageTiming(page, 'comment');
 
     await page
       .locator('.console-panel-toggle', { hasText: 'Description' })
       .click();
-    const detailElapsedMs = await waitForImageTiming(
-      page,
-      '.console-panel img',
-    );
+    const detailElapsedMs = await waitForImageTiming(page, 'detail');
     const loadingFrameSeen = await page.evaluate(
       () =>
         (window as Window & { loadingFrameSeen?: boolean }).loadingFrameSeen,

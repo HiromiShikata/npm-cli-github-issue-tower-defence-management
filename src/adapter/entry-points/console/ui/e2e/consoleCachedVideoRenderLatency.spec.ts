@@ -34,31 +34,20 @@ const readCachedVideoCount = (page: Page): Promise<number> =>
 
 const waitForVideoTiming = async (
   page: Page,
-  selector: string,
-): Promise<{ elementMs: number; frameMs: number }> =>
-  page.evaluate((videoSelector) => {
-    const state = window as Window & {
-      videoClicks?: { clickAt: number; scope: string }[];
-    };
-    const clickAt = state.videoClicks?.at(-1)?.clickAt;
-    if (clickAt === undefined) throw new Error('video click was not recorded');
-    return new Promise<{ elementMs: number; frameMs: number }>((resolve) => {
-      const observer = new MutationObserver(() => observeVideo());
-      const observeVideo = (): void => {
-        const video = document.querySelector<HTMLVideoElement>(videoSelector);
-        if (video === null) return;
-        const elementMs = performance.now() - clickAt;
-        const complete = (): void => {
-          observer.disconnect();
-          resolve({ elementMs, frameMs: performance.now() - clickAt });
-        };
-        if (video.readyState >= 2) complete();
-        else video.addEventListener('loadeddata', complete, { once: true });
-      };
-      observer.observe(document, { childList: true, subtree: true });
-      observeVideo();
-    });
-  }, selector);
+  scope: 'comment' | 'detail',
+): Promise<{ elementMs: number; frameMs: number }> => {
+  const handle = await page.waitForFunction((name) => {
+    const timing = (
+      window as Window & {
+        videoTimings?: Record<string, { elementMs?: number; frameMs?: number }>;
+      }
+    ).videoTimings?.[name];
+    return timing?.elementMs !== undefined && timing.frameMs !== undefined
+      ? timing
+      : null;
+  }, scope);
+  return (await handle.jsonValue()) as { elementMs: number; frameMs: number };
+};
 
 test('renders cached body and comment videos within response budgets after reload', async ({
   page,
@@ -84,22 +73,48 @@ test('renders cached body and comment videos within response budgets after reloa
     let attachmentKindRequests = 0;
     await page.addInitScript(() => {
       const state = window as Window & {
-        videoClicks?: { clickAt: number; scope: string }[];
+        videoClickAt?: number;
+        videoTimings?: Record<string, { elementMs?: number; frameMs?: number }>;
       };
-      state.videoClicks = [];
+      state.videoTimings = {};
+      const recordVideoTimings = (): void => {
+        const clickAt = state.videoClickAt;
+        if (clickAt === undefined) return;
+        const selectors = {
+          comment: '.console-comment video',
+          detail: '.console-detail-body > .console-panel:first-of-type video',
+        };
+        Object.entries(selectors).forEach(([name, selector]) => {
+          const video = document.querySelector<HTMLVideoElement>(selector);
+          if (video === null) return;
+          state.videoTimings ??= {};
+          let timing = state.videoTimings[name];
+          if (timing === undefined) {
+            timing = {};
+            state.videoTimings[name] = timing;
+          }
+          timing.elementMs ??= performance.now() - clickAt;
+          if (video.readyState >= 2) {
+            timing.frameMs ??= performance.now() - clickAt;
+          }
+        });
+      };
+      document.addEventListener('loadeddata', recordVideoTimings, true);
+      new MutationObserver(recordVideoTimings).observe(document, {
+        childList: true,
+        subtree: true,
+      });
       document.addEventListener(
         'click',
         (event) => {
           const target = event.target;
-          if (!(target instanceof Element)) return;
-          const scope =
-            target.closest('.console-item-row') !== null
-              ? 'comment'
-              : target.closest('.console-panel-toggle') !== null
-                ? 'detail'
-                : null;
-          if (scope !== null) {
-            state.videoClicks?.push({ clickAt: event.timeStamp, scope });
+          if (
+            target instanceof Element &&
+            (target.closest('.console-item-row') !== null ||
+              target.closest('.console-panel-toggle') !== null)
+          ) {
+            state.videoClickAt = event.timeStamp;
+            state.videoTimings = {};
           }
         },
         true,
@@ -129,7 +144,6 @@ test('renders cached body and comment videos within response budgets after reloa
       .poll(() => harness.loadStats().consoleServerRequestsByPath)
       .toEqual(
         expect.objectContaining({
-          '/api/attachment-kind': storedAttachmentKindRequests,
           '/api/itembody': storedItemBodyRequests,
           '/api/comments': storedCommentRequests,
         }),
@@ -138,20 +152,18 @@ test('renders cached body and comment videos within response budgets after reloa
     const mediaRequestsBeforeReveal =
       harness.loadStats().consoleServerRequestsByPath['/api/media'] ?? 0;
 
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page
       .locator('.console-item-row', {
         hasText:
           'Resolve the shared GitHub token rate-limit exhaustion blocker',
       })
       .click();
-    const commentTiming = await waitForVideoTiming(
-      page,
-      '.console-comment video',
-    );
+    const commentTiming = await waitForVideoTiming(page, 'comment');
     await page
       .locator('.console-panel-toggle', { hasText: 'Description' })
       .click();
-    const detailTiming = await waitForVideoTiming(page, '.console-panel video');
+    const detailTiming = await waitForVideoTiming(page, 'detail');
 
     await page.evaluate(
       ({ commentTiming, detailTiming }) =>

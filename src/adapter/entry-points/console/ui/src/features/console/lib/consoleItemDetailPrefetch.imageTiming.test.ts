@@ -2,6 +2,7 @@ import type { ConsoleApiClient } from './consoleApi';
 
 const SIMULATED_LATENCY_MS = 100;
 const ITEM_COUNT = 40;
+const PRIORITY_ORDER_ITEM_COUNT = 60;
 const REPOSITORY_URL = 'https://github.com/o/r';
 
 type ImageSource = 'body' | 'comment';
@@ -124,4 +125,40 @@ describe('item image prefetch timing through the shared prefetch wiring', () => 
       });
     },
   );
+
+  it('preloads the priority-ordered image beyond the first 50 entries before selection', async () => {
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      blob: async () => new Blob(),
+    }));
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      writable: true,
+      value: fetchMock,
+    });
+    const stateRequestedUrls: string[] = [];
+    const enqueue = loadSharedPrefetchWiring('body', stateRequestedUrls);
+
+    enqueue(
+      {
+        items: Array.from(
+          { length: PRIORITY_ORDER_ITEM_COUNT },
+          (_, index) => ({
+            url: itemUrlAt(index),
+            isPr: false,
+            updatedAt: '2026-12-08T00:00:00Z',
+          }),
+        ),
+      },
+      'todo-by-human',
+    );
+    await jest.advanceTimersByTimeAsync(SIMULATED_LATENCY_MS * 100);
+
+    const requestedUrls = fetchMock.mock.calls.map(
+      (call) => (call as unknown[])[0],
+    );
+    expect(requestedUrls).toContain(
+      proxyUrlAt(PRIORITY_ORDER_ITEM_COUNT - 1),
+    );
+  });
 });
