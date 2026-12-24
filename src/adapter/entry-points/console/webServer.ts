@@ -134,6 +134,7 @@ import {
   resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
+import { createProjectIssuesCacheRepositoryResolver } from './consoleProjectResolver';
 import {
   handleComments,
   handleCrossReferences,
@@ -631,6 +632,9 @@ export type WebServerOptions = {
   consoleDataOutputDir: string | null;
   consoleSyncService?: ConsoleSyncService;
   projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
+  projectIssuesCacheRepositoryResolver?: (
+    pjcode: string,
+  ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleActionStoreDir?: string | null;
   attachmentOutbox?: ConsoleAttachmentOutbox;
@@ -2832,14 +2836,31 @@ const createRequestHandler = (
   secure: boolean,
   redirectQueryToken = true,
 ) => {
+  const defaultProjectIssuesCacheRepository = new ProjectIssuesCacheRepository(
+    new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      projectCacheDirectory(options.dashboardProjectNames[0] ?? 'default'),
+    ),
+  );
   const projectIssuesCacheRepository =
-    options.projectIssuesCacheRepository ??
-    new ProjectIssuesCacheRepository(
-      new LocalStorageCacheRepository(
-        new LocalStorageRepository(),
-        projectCacheDirectory(options.dashboardProjectNames[0] ?? 'default'),
-      ),
+    options.projectIssuesCacheRepository ?? defaultProjectIssuesCacheRepository;
+  const defaultProjectIssuesCacheRepositoryResolver =
+    createProjectIssuesCacheRepositoryResolver(
+      options.dashboardProjectNames[0] ?? 'default',
+      defaultProjectIssuesCacheRepository,
+      (pjcode) =>
+        new ProjectIssuesCacheRepository(
+          new LocalStorageCacheRepository(
+            new LocalStorageRepository(),
+            projectCacheDirectory(pjcode),
+          ),
+        ),
     );
+  const projectIssuesCacheRepositoryResolver =
+    options.projectIssuesCacheRepositoryResolver ??
+    (options.projectIssuesCacheRepository === undefined
+      ? (pjcode) => defaultProjectIssuesCacheRepositoryResolver(pjcode)
+      : () => projectIssuesCacheRepository);
   const handleV1: ConsoleHttpRequestListener = (request, response) => {
     applyConsoleSecurityHeaders(response, options.uiDistDir);
     if (secure) {
@@ -2891,6 +2912,7 @@ const createRequestHandler = (
         path.join(path.dirname(options.uiDistDir), 'v2-ui-dist'),
       logError: (error) => console.error('console v2 request failed', error),
       projectIssuesCacheRepository,
+      projectIssuesCacheRepositoryResolver,
       resolveProjectId:
         options.resolveProject === null || options.resolveProject === undefined
           ? undefined

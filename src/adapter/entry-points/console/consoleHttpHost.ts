@@ -24,7 +24,10 @@ export const consoleHttpRequestPathIsV2 = (pathname: string): boolean =>
 
 type ConsoleV2HostInput = {
   handleV1?: ConsoleHttpRequestListener;
-  projectIssuesCacheRepository: Pick<ProjectIssuesCacheRepository, 'read'>;
+  projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
+  projectIssuesCacheRepositoryResolver?: (
+    pjcode: string,
+  ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   v2: {
     accessToken: string;
     changeLogBaseDirectory: string | null;
@@ -37,6 +40,11 @@ type ConsoleV2HostInput = {
 export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
   input: ConsoleV2HostInput,
 ): ConsoleHttpRequestListener => {
+  const projectIssuesCacheRepositoryByProjectId = new Map<
+    string,
+    Pick<ProjectIssuesCacheRepository, 'read'>
+  >();
+  const resolveProjectId = input.v2.resolveProjectId ?? (async () => null);
   const changeLogRepository =
     input.v2.changeLogBaseDirectory === null
       ? null
@@ -66,8 +74,14 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
             projectItemSource: createLocalStorageCacheConsoleProjectItemSource({
               projectIssuesCacheReader: {
                 read: async (projectId) => {
+                  const projectIssuesCacheRepository =
+                    projectIssuesCacheRepositoryByProjectId.get(projectId) ??
+                    input.projectIssuesCacheRepository;
+                  if (projectIssuesCacheRepository === undefined) {
+                    return null;
+                  }
                   const cached =
-                    await input.projectIssuesCacheRepository.read(projectId);
+                    await projectIssuesCacheRepository.read(projectId);
                   if (cached === null) return null;
                   const itemUpdatedAtByItemId = {
                     ...cached.itemUpdatedAtByItemId,
@@ -79,7 +93,19 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
                   return { ...cached, itemUpdatedAtByItemId };
                 },
               },
-              resolveProjectId: input.v2.resolveProjectId ?? (async () => null),
+              resolveProjectId: async (projectCode) => {
+                const projectId = await resolveProjectId(projectCode);
+                if (
+                  projectId !== null &&
+                  input.projectIssuesCacheRepositoryResolver !== undefined
+                ) {
+                  projectIssuesCacheRepositoryByProjectId.set(
+                    projectId,
+                    input.projectIssuesCacheRepositoryResolver(projectCode),
+                  );
+                }
+                return projectId;
+              },
             }),
           },
           1000,
@@ -151,10 +177,16 @@ export const createConsoleHttpRequestListener = (input: {
     uiDistDir: string;
     logError: (error: unknown) => void;
     projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
+    projectIssuesCacheRepositoryResolver?: (
+      pjcode: string,
+    ) => Pick<ProjectIssuesCacheRepository, 'read'>;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
   };
 }): ConsoleHttpRequestListener => {
-  if (input.v2.projectIssuesCacheRepository === undefined) {
+  if (
+    input.v2.projectIssuesCacheRepository === undefined &&
+    input.v2.projectIssuesCacheRepositoryResolver === undefined
+  ) {
     return createConsoleHttpRequestListenerCore({
       handleV1: input.handleV1,
       v2Handler: createHandler({
@@ -174,6 +206,8 @@ export const createConsoleHttpRequestListener = (input: {
   return createConsoleHttpRequestListenerWithProjectIssuesCache({
     handleV1: input.handleV1,
     projectIssuesCacheRepository: input.v2.projectIssuesCacheRepository,
+    projectIssuesCacheRepositoryResolver:
+      input.v2.projectIssuesCacheRepositoryResolver,
     v2: input.v2,
   });
 };
