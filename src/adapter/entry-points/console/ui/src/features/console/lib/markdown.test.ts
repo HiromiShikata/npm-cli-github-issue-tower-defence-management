@@ -67,11 +67,11 @@ describe('renderMarkdownToSafeHtml', () => {
 
   it('links a bare #N reference to the provided repo issues path', () => {
     const html = renderMarkdownToSafeHtml('close #127', {
-      owner: 'alice',
+      owner: 'HiromiShikata',
       repo: 'npm-cli-github-issue-tower-defence-management',
     });
     expect(html).toContain(
-      '<a href="https://github.com/alice/npm-cli-github-issue-tower-defence-management/issues/127" target="_blank" rel="noopener noreferrer">#127</a>',
+      '<a href="https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/127" target="_blank" rel="noopener noreferrer">#127</a>',
     );
   });
 
@@ -83,14 +83,14 @@ describe('renderMarkdownToSafeHtml', () => {
 
   it('keeps a full GitHub URL as a rendered link', () => {
     const html = renderMarkdownToSafeHtml(
-      'see https://github.com/alice/npm-cli-github-issue-tower-defence-management/issues/42',
+      'see https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/42',
       {
-        owner: 'alice',
+        owner: 'HiromiShikata',
         repo: 'npm-cli-github-issue-tower-defence-management',
       },
     );
     expect(html).toContain(
-      'href="https://github.com/alice/npm-cli-github-issue-tower-defence-management/issues/42"',
+      'href="https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/42"',
     );
   });
 
