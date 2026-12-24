@@ -29,7 +29,7 @@ const frozen = {
   project: { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
   stories: [],
   items: [],
-  rejectedOperationCount: 1,
+  rejectedOperationCount: 0,
 };
 
 describe('pendingOperationUpdate', () => {
@@ -46,16 +46,17 @@ describe('pendingOperationUpdate', () => {
       revision: 1,
       lastFullSyncAt: null,
     });
-    await localStore.screenSnapshotRepository.save(frozen);
-    const result = await pendingOperationUpdate({ localStore, clock })({
-      pjcode: 'p',
-      operationId: 'operation-1',
-      screenUrl: '/p',
+    await localStore.screenSnapshotRepository.save({
+      ...frozen,
+      rejectedOperationCount: 1,
     });
-    expect(result).toEqual({
-      kind: 'resent',
-      screen: { ...frozen, rejectedOperationCount: 0 },
-    });
+    expect(
+      await pendingOperationUpdate({ localStore, clock })({
+        pjcode: 'p',
+        operationId: 'operation-1',
+        screenUrl: '/p',
+      }),
+    ).toEqual({ kind: 'resent' });
     expect(
       await localStore.pendingOperationRepository.find('p', 'operation-1'),
     ).toMatchObject({
@@ -63,10 +64,13 @@ describe('pendingOperationUpdate', () => {
       rejectionReason: null,
       attemptCount: 2,
     });
-    expect(await localStore.screenSnapshotRepository.load('/p')).toEqual({
-      ...frozen,
-      rejectedOperationCount: 0,
-    });
+    expect(await localStore.screenSnapshotRepository.load('/p')).toEqual(
+      frozen,
+    );
+    expect(
+      (await localStore.screenSnapshotRepository.load('/p'))
+        ?.rejectedOperationCount,
+    ).toBe(0);
   });
 
   it('returns notFound without saving a screen', async () => {
@@ -126,6 +130,9 @@ describe('pendingOperationUpdate', () => {
           screenUrl: '/p',
         }),
       ).toEqual({ kind: 'refused', from: state });
+      expect(
+        await localStore.pendingOperationRepository.find('p', 'operation-1'),
+      ).toMatchObject({ state });
       expect(await localStore.screenSnapshotRepository.load('/p')).toEqual(
         frozen,
       );

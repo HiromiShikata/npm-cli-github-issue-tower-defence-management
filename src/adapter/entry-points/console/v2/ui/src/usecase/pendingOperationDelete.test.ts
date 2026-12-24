@@ -29,7 +29,7 @@ const frozen = {
   project: { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
   stories: [],
   items: [],
-  rejectedOperationCount: 1,
+  rejectedOperationCount: 0,
 };
 
 describe('pendingOperationDelete', () => {
@@ -46,23 +46,27 @@ describe('pendingOperationDelete', () => {
       revision: 1,
       lastFullSyncAt: null,
     });
-    await localStore.screenSnapshotRepository.save(frozen);
-    const result = await pendingOperationDelete({ localStore, clock })({
-      pjcode: 'p',
-      operationId: 'operation-1',
-      screenUrl: '/p',
+    await localStore.screenSnapshotRepository.save({
+      ...frozen,
+      rejectedOperationCount: 1,
     });
-    expect(result).toEqual({
-      kind: 'deleted',
-      screen: { ...frozen, rejectedOperationCount: 0 },
-    });
+    expect(
+      await pendingOperationDelete({ localStore, clock })({
+        pjcode: 'p',
+        operationId: 'operation-1',
+        screenUrl: '/p',
+      }),
+    ).toEqual({ kind: 'deleted' });
     expect(
       await localStore.pendingOperationRepository.find('p', 'operation-1'),
     ).toBeUndefined();
-    expect(await localStore.screenSnapshotRepository.load('/p')).toEqual({
-      ...frozen,
-      rejectedOperationCount: 0,
-    });
+    expect(await localStore.screenSnapshotRepository.load('/p')).toEqual(
+      frozen,
+    );
+    expect(
+      (await localStore.screenSnapshotRepository.load('/p'))
+        ?.rejectedOperationCount,
+    ).toBe(0);
   });
 
   it('returns notFound without saving a screen', async () => {
@@ -122,6 +126,9 @@ describe('pendingOperationDelete', () => {
           screenUrl: '/p',
         }),
       ).toEqual({ kind: 'refused', from: state });
+      expect(
+        await localStore.pendingOperationRepository.find('p', 'operation-1'),
+      ).toMatchObject({ state });
       expect(await localStore.screenSnapshotRepository.load('/p')).toEqual(
         frozen,
       );
