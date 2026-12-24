@@ -500,6 +500,67 @@ describe('consoleOperationCreate', () => {
 });
 
 describe('consoleOperationKindParse', () => {
+  it('parses every client and server operation name from the contract', () => {
+    const operationKindNames = [
+      'Review',
+      'SetNextActionDate',
+      'SetStory',
+      'SetAgent',
+      'SetStatus',
+      'SetInTmuxByHuman',
+      'Close',
+      'OkAndAwaitingWorkspace',
+      'DeleteAllComments',
+      'DeleteStory',
+      'SetDependedIssueUrl',
+      'Status',
+      'Story',
+      'Triage',
+      'Comment',
+      'Agent',
+      'NextActionDate',
+      'NextActionHour',
+      'DependedIssue',
+      'InTmuxByHuman',
+      'DeleteComment',
+    ] as const;
+
+    for (const operationKindName of operationKindNames) {
+      expect(consoleOperationKindParse(operationKindName)).not.toEqual({
+        kind: 'unknownOperationKind',
+      });
+    }
+  });
+
+  it('returns the ambiguous candidates for SetNextActionDate', () => {
+    expect(consoleOperationKindParse('SetNextActionDate')).toEqual({
+      kind: 'ambiguousOperationKind',
+      candidates: ['NextActionDate', 'NextActionHour'],
+    });
+  });
+
+  it('parses aliases to their canonical operation kinds', () => {
+    const cases: ReadonlyArray<{
+      value: string;
+      expected: ConsoleOperationKindParseResult;
+    }> = [
+      {
+        value: 'OkAndAwaitingWorkspace',
+        expected: { kind: 'parsed', operationKind: 'Status' },
+      },
+      {
+        value: 'DeleteComment',
+        expected: { kind: 'parsed', operationKind: 'DeleteAllComments' },
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(consoleOperationKindParse(testCase.value)).toEqual(
+        testCase.expected,
+      );
+    }
+  });
+
   it('parses exactly the enumerated operation kinds', () => {
     const parsedExpected = (
       operationKind: ConsoleOperationKind,
@@ -521,7 +582,7 @@ describe('consoleOperationKindParse', () => {
       { value: '', expected: unknownExpected },
       { value: 'status', expected: unknownExpected },
       { value: 'Unknown', expected: unknownExpected },
-      { value: 'DeleteComment', expected: unknownExpected },
+      { value: 'UnknownOperationKind', expected: unknownExpected },
     ];
 
     for (const testCase of cases) {

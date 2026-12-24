@@ -1,16 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  consoleOperationKindParse,
   consoleOperationKinds,
   consoleOperationValueFieldNames,
 } from './consoleOperation';
-import type { ConsoleOperationKind } from './consoleOperation';
+import type {
+  ConsoleOperationKind,
+  ConsoleOperationKindParseResult,
+} from './consoleOperation';
+
+type ExpectedOperationKindParseResult =
+  | ConsoleOperationKindParseResult
+  | { kind: 'ambiguousOperationKind'; candidates: ConsoleOperationKind[] };
 
 type OperationContract = {
   kinds: Array<{
     kind: ConsoleOperationKind;
     valueFields: string[];
   }>;
+  aliases: Array<
+    | { alias: string; kind: ConsoleOperationKind }
+    | { alias: string; kinds: ConsoleOperationKind[] }
+  >;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -31,6 +43,15 @@ const isOperationContract = (value: unknown): value is OperationContract =>
       isConsoleOperationKind(kind.kind) &&
       Array.isArray(kind.valueFields) &&
       kind.valueFields.every((field) => typeof field === 'string'),
+  ) &&
+  Array.isArray(value.aliases) &&
+  value.aliases.every(
+    (alias): alias is Record<string, unknown> =>
+      isRecord(alias) &&
+      typeof alias.alias === 'string' &&
+      (isConsoleOperationKind(alias.kind) ||
+        (Array.isArray(alias.kinds) &&
+          alias.kinds.every(isConsoleOperationKind))),
   );
 
 const contractJson: unknown = JSON.parse(
@@ -58,5 +79,23 @@ describe('consoleOperation shared contract', () => {
 
   it('exports exactly the canonical kinds as field-name record keys', () => {
     expect(Object.keys(consoleOperationValueFieldNames)).toEqual(contractKinds);
+  });
+
+  it('defines aliases only for canonical kinds and parses each alias as contracted', () => {
+    const canonicalKindSet = new Set(contractKinds);
+
+    for (const alias of contract.aliases) {
+      expect(contractKinds).not.toContain(alias.alias);
+      const operationKinds = 'kind' in alias ? [alias.kind] : alias.kinds;
+      for (const operationKind of operationKinds) {
+        expect(canonicalKindSet.has(operationKind)).toBe(true);
+      }
+
+      const expected: ExpectedOperationKindParseResult =
+        'kind' in alias
+          ? { kind: 'parsed', operationKind: alias.kind }
+          : { kind: 'ambiguousOperationKind', candidates: alias.kinds };
+      expect(consoleOperationKindParse(alias.alias)).toEqual(expected);
+    }
   });
 });

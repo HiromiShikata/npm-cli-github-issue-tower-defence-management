@@ -127,5 +127,18 @@
       "kind": "ProjectMaximumPreparingIssues",
       "valueFields": ["maximumPreparingIssuesCount"]
     }
+  ],
+  "aliases": [
+    { "alias": "SetStatus", "kind": "Status" },
+    { "alias": "SetStory", "kind": "Story" },
+    { "alias": "SetAgent", "kind": "Agent" },
+    {
+      "alias": "SetNextActionDate",
+      "kinds": ["NextActionDate", "NextActionHour"]
+    },
+    { "alias": "SetInTmuxByHuman", "kind": "InTmuxByHuman" },
+    { "alias": "SetDependedIssueUrl", "kind": "DependedIssue" },
+    { "alias": "OkAndAwaitingWorkspace", "kind": "Status" },
+    { "alias": "DeleteComment", "kind": "DeleteAllComments" }
   ]
 }
