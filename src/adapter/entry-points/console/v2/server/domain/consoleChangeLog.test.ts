@@ -68,6 +68,7 @@ describe('consoleChangeLogCreate', () => {
 
 describe('consoleChangeLogAppend', () => {
   it('appends ordered revisions, retains newest entries, and preserves the input log', () => {
+    const changes: ConsoleChange[] = [];
     const cases = [
       {
         log: {
@@ -76,7 +77,7 @@ describe('consoleChangeLogAppend', () => {
           latestRevision: 4,
           entries: [],
         },
-        changes: [] as ConsoleChange[],
+        changes,
         expected: {
           projectCode: 'project',
           retainedEntryLimit: 3,
@@ -126,7 +127,7 @@ describe('consoleChangeLogAppend', () => {
     ];
 
     for (const testCase of cases) {
-      const inputLog = structuredClone(testCase.log) as ConsoleChangeLog;
+      const inputLog: ConsoleChangeLog = structuredClone(testCase.log);
       const originalLog = structuredClone(inputLog);
       expect(consoleChangeLogAppend(inputLog, testCase.changes)).toEqual(
         testCase.expected,
