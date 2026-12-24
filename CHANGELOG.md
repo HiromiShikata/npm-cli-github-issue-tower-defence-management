@@ -1,3 +1,9 @@
+# [2.276.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.10...v2.276.0) (2026-12-24)
+
+### Features
+
+* **cli:** raise default maxConcurrentWorkers to 100 ([#4277](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4277)) ([597a672](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/597a6724247ce9d5af08cc756cf3ae34b79506e5))
+
 ## [2.275.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.9...v2.275.10) (2026-12-24)
 
 ### Bug Fixes
