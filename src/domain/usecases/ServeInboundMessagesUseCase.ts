@@ -350,21 +350,22 @@ export class ServeInboundMessagesUseCase {
         : { chatLastSuccessAtIso: nowIso },
     );
   }
-  private setHeldDeliveriesPending(
-    source: 'gmail' | 'chat',
-    pending: boolean,
-  ): void {
+  private setHeldDeliveryKeys(source: 'gmail' | 'chat', keys: string[]): void {
     if (this.d.dryRun) return;
     const current = this.namedState.load();
-    const currentPending =
+    const currentKeys =
       source === 'gmail'
-        ? current.gmailHeldDeliveriesPending
-        : current.chatHeldDeliveriesPending;
-    if (currentPending === pending) return;
+        ? (current.gmailHeldDeliveryKeys ?? [])
+        : (current.chatHeldDeliveryKeys ?? []);
+    if (
+      currentKeys.length === keys.length &&
+      currentKeys.every((key, index) => key === keys[index])
+    )
+      return;
     this.namedState.update(() =>
       source === 'gmail'
-        ? { gmailHeldDeliveriesPending: pending }
-        : { chatHeldDeliveriesPending: pending },
+        ? { gmailHeldDeliveryKeys: keys }
+        : { chatHeldDeliveryKeys: keys },
     );
   }
   private async processExclusiveCycle(
@@ -373,10 +374,11 @@ export class ServeInboundMessagesUseCase {
     sweep: boolean,
   ): Promise<void> {
     const state = this.namedState.load();
-    const heldDeliveriesPending =
+    const heldDeliveryKeysAtStart =
       source === 'gmail'
-        ? state.gmailHeldDeliveriesPending === true
-        : state.chatHeldDeliveriesPending === true;
+        ? (state.gmailHeldDeliveryKeys ?? [])
+        : (state.chatHeldDeliveryKeys ?? []);
+    const heldDeliveriesPending = heldDeliveryKeysAtStart.length > 0;
     const emptyCycle =
       deliveries.length === 0 && !sweep && !heldDeliveriesPending;
     if (this.d.triageAvailability?.() === false) {
@@ -384,7 +386,13 @@ export class ServeInboundMessagesUseCase {
         this.recordEmptyCycleSuccess(source);
         return;
       }
-      if (deliveries.length > 0) this.setHeldDeliveriesPending(source, true);
+      if (deliveries.length > 0)
+        this.setHeldDeliveryKeys(source, [
+          ...new Set([
+            ...heldDeliveryKeysAtStart,
+            ...deliveries.map(heldDeliveryKey),
+          ]),
+        ]);
       this.d.logWriter.write(
         'inbound triage is unavailable; messages are left pending',
       );
@@ -396,7 +404,13 @@ export class ServeInboundMessagesUseCase {
         this.recordEmptyCycleSuccess(source);
         return;
       }
-      if (deliveries.length > 0) this.setHeldDeliveriesPending(source, true);
+      if (deliveries.length > 0)
+        this.setHeldDeliveryKeys(source, [
+          ...new Set([
+            ...heldDeliveryKeysAtStart,
+            ...deliveries.map(heldDeliveryKey),
+          ]),
+        ]);
       const freesAt = new Date(
         Date.parse(this.d.clock.nowIso()) + capWaitMilliseconds,
       ).toISOString();
@@ -411,7 +425,13 @@ export class ServeInboundMessagesUseCase {
         this.recordEmptyCycleSuccess(source);
         return;
       }
-      if (deliveries.length > 0) this.setHeldDeliveriesPending(source, true);
+      if (deliveries.length > 0)
+        this.setHeldDeliveryKeys(source, [
+          ...new Set([
+            ...heldDeliveryKeysAtStart,
+            ...deliveries.map(heldDeliveryKey),
+          ]),
+        ]);
       this.d.logWriter.write(
         `inbound ${source} serve holding ${deliveries.length} delivery(ies) for ${searchWaitMilliseconds} ms until the search rate limit resets`,
       );
@@ -887,12 +907,17 @@ export class ServeInboundMessagesUseCase {
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
-    if (
-      deliveries.length > 0 &&
-      (rateLimited || searchRateLimited) &&
-      !this.d.dryRun
-    )
-      this.setHeldDeliveriesPending(source, true);
+    if (deliveries.length > 0 && (rateLimited || searchRateLimited))
+      this.setHeldDeliveryKeys(source, [
+        ...new Set([
+          ...(source === 'gmail'
+            ? (this.namedState.load().gmailHeldDeliveryKeys ?? [])
+            : (this.namedState.load().chatHeldDeliveryKeys ?? [])),
+          ...deliveries
+            .filter((delivery) => !ack.includes(delivery.ackId))
+            .map(heldDeliveryKey),
+        ]),
+      ]);
     if (source === 'gmail' && !this.d.dryRun)
       labelFailures.push(
         ...(await this.retryPendingGmailLabels(
@@ -902,7 +927,7 @@ export class ServeInboundMessagesUseCase {
       );
     if (labelFailures.length > 0) markCycleFailed();
     const ackIds = ack.filter((id) => id.length > 0);
-    if (!this.d.dryRun && ackIds.length > 0)
+    if (!this.d.dryRun && ackIds.length > 0) {
       await withInboundOperation('Pub/Sub acknowledge', null, () =>
         this.d.pushSubscription.acknowledge(
           source === 'gmail'
@@ -911,12 +936,26 @@ export class ServeInboundMessagesUseCase {
           ackIds,
         ),
       );
+      const currentHeldDeliveryKeys =
+        source === 'gmail'
+          ? (this.namedState.load().gmailHeldDeliveryKeys ?? [])
+          : (this.namedState.load().chatHeldDeliveryKeys ?? []);
+      const acknowledgedDeliveryKeys = new Set(
+        deliveries
+          .filter((delivery) => ackIds.includes(delivery.ackId))
+          .map(heldDeliveryKey),
+      );
+      this.setHeldDeliveryKeys(
+        source,
+        currentHeldDeliveryKeys.filter(
+          (key) => !acknowledgedDeliveryKeys.has(key),
+        ),
+      );
+    }
     if (
       !this.d.dryRun &&
       (all || (!cycleFailed && cycleProcessedSuccessfully))
     ) {
-      if (all && deliveries.length > 0 && heldDeliveriesPending)
-        this.setHeldDeliveriesPending(source, false);
       const n =
         !cycleFailed &&
         !(deliveries.length === 0 && !sweep && heldDeliveriesPending)
@@ -1502,6 +1541,8 @@ type GmailCycle = {
   cursorObtainedAtIso: string | null;
   baselineCursorObtainedAtIso: string | null;
 };
+const heldDeliveryKey = (delivery: InboundPushDelivery): string =>
+  `${delivery.publishTimeIso}|${delivery.dataBase64}`;
 const emptyGmailCycle = (
   cursor: string | null,
   listed: boolean,

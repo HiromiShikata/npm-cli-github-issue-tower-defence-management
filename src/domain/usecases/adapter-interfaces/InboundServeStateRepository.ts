@@ -12,8 +12,8 @@ export type InboundServeState = {
   recentNewTaskCreatedAtIso: string[];
   gmailListFloorIso?: string | null;
   gmailHistoryCursorObtainedAtIso?: string | null;
-  gmailHeldDeliveriesPending?: boolean;
-  chatHeldDeliveriesPending?: boolean;
+  gmailHeldDeliveryKeys?: string[];
+  chatHeldDeliveryKeys?: string[];
   consumedCodeHolds?: { messageId: string; dueAtIso: string }[];
   gmailGoneMessageIds?: string[];
   gmailPendingRetries?: { messageId: string; firstFailedAtIso: string }[];
