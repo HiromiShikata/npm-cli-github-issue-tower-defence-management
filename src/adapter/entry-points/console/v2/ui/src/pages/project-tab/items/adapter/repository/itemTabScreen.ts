@@ -79,7 +79,15 @@ export const itemTabScreenUndo =
         pjcode: input.pjcode,
         operationId: input.operationId,
       });
-      if (result.kind === 'refused') return result;
+      if (result.kind === 'refused') {
+        const loaded = await screenDataReadLatest({ localStore, clock })({
+          pjcode: input.pjcode,
+          screenUrl: input.screenUrl,
+        });
+        return loaded.kind === 'read'
+          ? { ...result, screen: loaded.screen }
+          : result;
+      }
     }
     const loaded = await screenDataReadLatest({ localStore, clock })({
       pjcode: input.pjcode,

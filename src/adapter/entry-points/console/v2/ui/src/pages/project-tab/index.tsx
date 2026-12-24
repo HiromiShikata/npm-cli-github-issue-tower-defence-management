@@ -1,5 +1,5 @@
 import { useParams } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { dexieOpenLocalStore } from '../../adapter/repository/dexieLocalStore';
 import { parseProjectTabName } from '../../domain/ProjectTabUrlSegment';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
@@ -41,6 +41,8 @@ export const ItemTabPage = ({
     message: string;
     remainingSeconds: number;
   }>();
+  const requestVersion = useRef(0);
+  const screensBeforeOperation = useRef(new Map<string, ScreenData>());
   const clock = useMemo(() => createInMemoryClock(), []);
   useEffect(() => {
     let active = true;
@@ -72,17 +74,23 @@ export const ItemTabPage = ({
       active = false;
     };
   }, [clock, pjcode, screenUrl, tabName]);
+  const list = useMemo(
+    () =>
+      state.screen
+        ? buildItemTabList({
+            tabName,
+            project: state.screen.project,
+            stories: state.screen.stories,
+            items: state.screen.items,
+            now: clock.now(),
+            agentFilter,
+          })
+        : null,
+    [agentFilter, clock, state.screen, tabName],
+  );
   if (state.error)
     return <p role="alert">Failed to load list: {state.error}</p>;
-  if (!state.screen || !store) return <p>Loading list...</p>;
-  const list = buildItemTabList({
-    tabName,
-    project: state.screen.project,
-    stories: state.screen.stories,
-    items: state.screen.items,
-    now: clock.now(),
-    agentFilter,
-  });
+  if (!state.screen || !store || !list) return <p>Loading list...</p>;
   const submit = async (projectItemId: string) => {
     const item = state.screen?.items.find(
       (candidate) => candidate.projectItemId === projectItemId,
@@ -91,6 +99,8 @@ export const ItemTabPage = ({
     const operationId = crypto.randomUUID();
     const currentScreen = state.screen;
     if (!currentScreen) return;
+    const version = ++requestVersion.current;
+    screensBeforeOperation.current.set(operationId, currentScreen);
     setState((current) =>
       current.screen
         ? {
@@ -122,6 +132,10 @@ export const ItemTabPage = ({
       operationId,
       awaitingWorkspaceStatus,
     });
+    if (version !== requestVersion.current) {
+      screensBeforeOperation.current.delete(operationId);
+      return;
+    }
     if ('screen' in result) {
       setState({ screen: result.screen });
       setToast({
@@ -129,10 +143,17 @@ export const ItemTabPage = ({
         message: `ok → Awaiting Workspace — ${item.kind === 'PullRequest' ? 'PR ' : ''}${item.repositoryNameWithOwner ?? ''}#${item.number}`,
         remainingSeconds: 5,
       });
-    }
+    } else screensBeforeOperation.current.delete(operationId);
   };
   const undo = async () => {
     if (!toast || !store) return;
+    const currentToast = toast;
+    const previousScreen = screensBeforeOperation.current.get(
+      currentToast.operationId,
+    );
+    const version = ++requestVersion.current;
+    if (previousScreen) setState({ screen: previousScreen });
+    setToast(undefined);
     const result = await itemTabScreenUndo({
       localStore: store.repositories,
       clock,
@@ -141,9 +162,10 @@ export const ItemTabPage = ({
       screenUrl,
       tabName,
       agentFilter,
-      operationId: toast.operationId,
+      operationId: currentToast.operationId,
     });
-    setToast(undefined);
+    screensBeforeOperation.current.delete(currentToast.operationId);
+    if (version !== requestVersion.current) return;
     if ('screen' in result) setState({ screen: result.screen });
   };
   return (
