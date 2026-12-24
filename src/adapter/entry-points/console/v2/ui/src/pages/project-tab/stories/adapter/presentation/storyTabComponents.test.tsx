@@ -218,6 +218,104 @@ describe('StoryTabList', () => {
 });
 
 describe('StoryTabList controls', () => {
+  it('selects the V1 placeholder when a task value is null or unavailable', () => {
+    const cases: {
+      field: 'story' | 'status' | 'nextActionHour' | 'agent';
+      ariaLabel: string;
+      placeholder: string;
+      task: ProjectItem;
+      stories?: { storyOptionId: string; name: string }[];
+      statuses?: string[];
+      agents?: string[];
+    }[] = [
+      {
+        field: 'story',
+        ariaLabel: 'Set story',
+        placeholder: '— story —',
+        task: item('story-null', 'Story null', { storyOptionId: null }),
+        stories: [{ storyOptionId: 'story-a', name: 'Alpha Story' }],
+      },
+      {
+        field: 'story',
+        ariaLabel: 'Set story',
+        placeholder: '— story —',
+        task: item('story-unavailable', 'Story unavailable', {
+          storyOptionId: 'story-missing',
+        }),
+        stories: [{ storyOptionId: 'story-a', name: 'Alpha Story' }],
+      },
+      {
+        field: 'status',
+        ariaLabel: 'Set status',
+        placeholder: '— status —',
+        task: item('status-null', 'Status null', { status: null }),
+        statuses: ['Todo', 'Done'],
+      },
+      {
+        field: 'status',
+        ariaLabel: 'Set status',
+        placeholder: '— status —',
+        task: item('status-unavailable', 'Status unavailable', {
+          status: 'Missing status',
+        }),
+        statuses: ['Todo', 'Done'],
+      },
+      {
+        field: 'nextActionHour',
+        ariaLabel: 'Set next action hour',
+        placeholder: '— hour —',
+        task: item('hour-null', 'Hour null', { nextActionHour: null }),
+      },
+      {
+        field: 'nextActionHour',
+        ariaLabel: 'Set next action hour',
+        placeholder: '— hour —',
+        task: item('hour-unavailable', 'Hour unavailable', {
+          nextActionHour: 24,
+        }),
+      },
+      {
+        field: 'agent',
+        ariaLabel: 'Set agent',
+        placeholder: '— agent —',
+        task: item('agent-null', 'Agent null', { agent: null }),
+        agents: ['Agent A'],
+      },
+      {
+        field: 'agent',
+        ariaLabel: 'Set agent',
+        placeholder: '— agent —',
+        task: item('agent-unavailable', 'Agent unavailable', {
+          agent: 'Missing agent',
+        }),
+        agents: ['Agent A'],
+      },
+    ];
+
+    for (const testCase of cases) {
+      const markup = renderToStaticMarkup(
+        createElement(StoryTabRowView, {
+          row: row({ items: [testCase.task], badgeCount: 1 }),
+          isExpanded: true,
+          shownRowFields: [testCase.field],
+          statusOptionNames: testCase.statuses ?? [],
+          agentNames: testCase.agents ?? [],
+          storyOptions: testCase.stories ?? [],
+          onToggle: () => undefined,
+        }),
+      );
+
+      const selectMarkup = markup.match(
+        new RegExp(
+          `<select[^>]*aria-label="${testCase.ariaLabel}"[^>]*>[\\s\\S]*?</select>`,
+        ),
+      );
+      expect(selectMarkup?.[0]).toContain(
+        `<option value="" selected="">${testCase.placeholder}</option>`,
+      );
+    }
+  });
+
   it('renders the V1-compatible search, filters, row fields, and task controls', () => {
     const markup = renderToStaticMarkup(
       createElement(StoryTabList, {
