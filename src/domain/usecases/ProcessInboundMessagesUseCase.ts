@@ -197,6 +197,16 @@ const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
   return [];
 };
 
+const completedBodyRetryOutcomeOf = (
+  messageKey: string,
+  succeededIssueUrls: readonly string[],
+): InboundMessageOutcome => {
+  const [issueUrl] = succeededIssueUrls;
+  return issueUrl === undefined
+    ? { messageKey, outcome: 'recordedWithoutDestination' }
+    : { messageKey, outcome: 'recorded', issueUrl };
+};
+
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -237,6 +247,7 @@ export class ProcessInboundMessagesUseCase {
     reserveNewTask: () => boolean;
     releaseNewTaskReservation?: () => void;
     ownerSenderIds?: readonly string[];
+    pendingRetryMessageKeys?: ReadonlySet<string>;
     onMessageSucceeded?: (messageKey: string) => void;
     onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
     onTriageStarted?: (messageKeys: string[]) => void;
@@ -254,6 +265,8 @@ export class ProcessInboundMessagesUseCase {
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const deferredProcessedMessageKeys = new Set<string>();
+    const pendingRetryMessageKeys =
+      input.pendingRetryMessageKeys ?? new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
     const state = this.dependencies.processedStateRepository;
     const notifyMessageSucceeded = (messageKey: string): void => {
@@ -268,7 +281,11 @@ export class ProcessInboundMessagesUseCase {
       const aiItems: InboundTriageBatchItem[] = [];
       for (const message of messageBatch) {
         const messageKey = inboundMessageKeyOf(message);
-        if (await state.isProcessed(messageKey)) continue;
+        if (
+          !pendingRetryMessageKeys.has(messageKey) &&
+          (await state.isProcessed(messageKey))
+        )
+          continue;
         const bodyDoneKey = `inbound-body-done:${messageKey}`;
         if (await this.isRetryMarkerProcessed(bodyDoneKey)) {
           try {
@@ -295,6 +312,13 @@ export class ProcessInboundMessagesUseCase {
               !retrySentRecordResult.rateLimited &&
               retrySentRecordResult.failures.length === 0
             ) {
+              if (retrySentRecordResult.outcomes.length === 0)
+                outcomes.push(
+                  completedBodyRetryOutcomeOf(
+                    messageKey,
+                    retrySentRecordResult.succeededIssueUrls,
+                  ),
+                );
               await state.markProcessed([messageKey]);
               notifyMessageSucceeded(messageKey);
             } else {
@@ -1216,6 +1240,7 @@ export class ProcessInboundMessagesUseCase {
       project: InboundIngestProjectConfig;
       triageModel: string;
       criteriaText: string;
+      pendingRetryMessageKeys?: ReadonlySet<string>;
     },
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],
@@ -1288,6 +1313,11 @@ export class ProcessInboundMessagesUseCase {
           unjudgedMessageIds.includes(item.message.messageId) &&
           !deferredProcessedMessageKeys.has(
             inboundMessageKeyOf(item.message),
+          ) &&
+          !(
+            input.pendingRetryMessageKeys?.has(
+              inboundMessageKeyOf(item.message),
+            ) ?? false
           ) &&
           !(await state.isProcessed(inboundMessageKeyOf(item.message)))
         )

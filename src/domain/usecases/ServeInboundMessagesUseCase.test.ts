@@ -2788,6 +2788,10 @@ describe('ServeInboundMessagesUseCase', () => {
         ...dependencies().deps.gmailApi,
         listHistoryMessageIds,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        ensureLabelIds: jest.fn().mockResolvedValue({
+          'new-task': 'label-new-task',
+          'no-action': 'label-no-action',
+        }),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);

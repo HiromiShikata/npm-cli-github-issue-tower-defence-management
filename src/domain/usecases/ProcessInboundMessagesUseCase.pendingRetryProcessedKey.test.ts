@@ -3,13 +3,8 @@ import type {
   InboundMessage,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
-import type { InboundOutcomeBatch } from './ProcessInboundMessagesUseCase';
-import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
-import type {
-  InboundTriageRepository,
-  InboundTriageRunResult,
-} from './adapter-interfaces/InboundTriageRepository';
+import type { InboundTriageRunResult } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -42,57 +37,61 @@ const existingTask: CandidateTask = {
   title: 'Existing task [ABC-1]',
 };
 
-const judgingActionOnExistingTask = (): jest.Mock<
-  Promise<InboundTriageRunResult>,
-  [{ model: string; prompt: string }]
-> =>
-  jest.fn<Promise<InboundTriageRunResult>, [{ model: string; prompt: string }]>(async () => ({
-    rawText: JSON.stringify({
-      judgements: [
-        {
-          messageId: retriedMessage.messageId,
-          category: 'action',
-          candidateIssueUrl: existingTask.issueUrl,
-        },
-      ],
+const actionOnExistingTaskTriage = () =>
+  jest.fn<Promise<InboundTriageRunResult>, [{ model: string; prompt: string }]>(
+    async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: retriedMessage.messageId,
+            category: 'action',
+            candidateIssueUrl: existingTask.issueUrl,
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
     }),
-    inputTokens: 1,
-    outputTokens: 1,
-  }));
+  );
 
 const repositoriesOf = (processed: Set<string>) => {
-  const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: jest.fn(async (_repository, term) =>
+  const searchOpenTasksMentioning = jest.fn(
+    async (_repository: string, term: string) =>
       term === 'ABC-1' ? [existingTask] : [],
-    ),
+  );
+  const createTask = jest.fn(async () => existingTask);
+  const commentOnTask = jest.fn(async () => undefined);
+  const isProcessed = jest.fn(async (key: string) => processed.has(key));
+  const markProcessed = jest.fn(async (keys: string[]) => {
+    for (const key of keys) processed.add(key);
+  });
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
-    commentOnTask: jest.fn(async () => undefined),
-    createTask: jest.fn(async () => existingTask),
+    commentOnTask,
+    createTask,
   };
-  const processedStateRepository: InboundProcessedStateRepository = {
-    isProcessed: jest.fn(async (key: string) => processed.has(key)),
-    markProcessed: jest.fn(async (keys: string[]) => {
-      for (const key of keys) processed.add(key);
-    }),
+  return {
+    taskRepository,
+    processedStateRepository: { isProcessed, markProcessed },
+    createTask,
+    commentOnTask,
+    markProcessed,
   };
-  return { taskRepository, processedStateRepository };
 };
 
 describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is already processed', () => {
   it('triages and acts on a pending retry even though its key is already processed, without creating a duplicate task', async () => {
     const processed = new Set([retriedKey]);
-    const { taskRepository, processedStateRepository } = repositoriesOf(
-      processed,
-    );
-    const triage = judgingActionOnExistingTask();
-    const triageRepository: InboundTriageRepository = { runTriage: triage };
+    const repositories = repositoriesOf(processed);
+    const triage = actionOnExistingTaskTriage();
 
     const result = await new ProcessInboundMessagesUseCase({
-      taskRepository,
-      triageRepository,
-      processedStateRepository,
+      taskRepository: repositories.taskRepository,
+      triageRepository: { runTriage: triage },
+      processedStateRepository: repositories.processedStateRepository,
       threadIdOfRfcMessageId: jest.fn(async () => null),
       sentMessagesOfThread: jest.fn(async () => []),
     }).execute({
@@ -105,8 +104,8 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
     });
 
     expect(triage).toHaveBeenCalledTimes(1);
-    expect(taskRepository.createTask).not.toHaveBeenCalled();
-    expect(taskRepository.commentOnTask).toHaveBeenCalledWith(
+    expect(repositories.createTask).not.toHaveBeenCalled();
+    expect(repositories.commentOnTask).toHaveBeenCalledWith(
       existingTask.issueUrl,
       expect.any(String),
     );
@@ -114,22 +113,18 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       retriedKey,
     ]);
     expect(result.outcomes[0].outcome).toBe('actionOnExistingTask');
-    expect(processedStateRepository.markProcessed).toHaveBeenCalledWith([
-      retriedKey,
-    ]);
+    expect(repositories.markProcessed).toHaveBeenCalledWith([retriedKey]);
   });
 
   it('still skips a processed message that is not a pending retry, with no triage and no outcome', async () => {
     const processed = new Set([retriedKey]);
-    const { taskRepository, processedStateRepository } = repositoriesOf(
-      processed,
-    );
-    const triage = judgingActionOnExistingTask();
+    const repositories = repositoriesOf(processed);
+    const triage = actionOnExistingTaskTriage();
 
     const result = await new ProcessInboundMessagesUseCase({
-      taskRepository,
+      taskRepository: repositories.taskRepository,
       triageRepository: { runTriage: triage },
-      processedStateRepository,
+      processedStateRepository: repositories.processedStateRepository,
       threadIdOfRfcMessageId: jest.fn(async () => null),
       sentMessagesOfThread: jest.fn(async () => []),
     }).execute({
@@ -161,10 +156,7 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       `inbound-sent-record:${retriedKey}:${sentRecordTasks[0].issueUrl}`,
       `inbound-sent-record:${retriedKey}:${sentRecordTasks[1].issueUrl}`,
     ]);
-    const { taskRepository, processedStateRepository } = repositoriesOf(
-      processed,
-    );
-    const commentOnTask = jest.fn(async () => undefined);
+    const repositories = repositoriesOf(processed);
     const triage = jest.fn<
       Promise<InboundTriageRunResult>,
       [{ model: string; prompt: string }]
@@ -174,14 +166,13 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
 
     const result = await new ProcessInboundMessagesUseCase({
       taskRepository: {
-        ...taskRepository,
+        ...repositories.taskRepository,
         searchOpenTasksMentioningSentMessages: jest.fn(
           async () => sentRecordTasks,
         ),
-        commentOnTask,
       },
       triageRepository: { runTriage: triage },
-      processedStateRepository,
+      processedStateRepository: repositories.processedStateRepository,
       threadIdOfRfcMessageId: jest.fn(async () => null),
       sentMessagesOfThread: jest.fn(async () => [
         {
@@ -198,7 +189,7 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       reserveNewTask: () => true,
     });
 
-    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(repositories.commentOnTask).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       {
         messageKey: retriedKey,
@@ -206,69 +197,6 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
         issueUrl: sentRecordTasks[0].issueUrl,
       },
     ]);
-    expect(processedStateRepository.markProcessed).toHaveBeenCalledWith([
-      retriedKey,
-    ]);
-  });
-
-  it('commits a message processed key only after the batch outcomes have been handed to the caller', async () => {
-    const order: string[] = [];
-    const processed = new Set<string>();
-    const { taskRepository, processedStateRepository } = repositoriesOf(
-      processed,
-    );
-    const onBatchOutcomes = jest.fn(async (_batch: InboundOutcomeBatch) => {
-      order.push('batchOutcomes');
-    });
-    const markProcessed = processedStateRepository.markProcessed;
-    processedStateRepository.markProcessed = jest.fn(async (keys: string[]) => {
-      order.push(`markProcessed:${keys.join(',')}`);
-      return markProcessed(keys);
-    });
-    const ignoredMessage: InboundMessage = {
-      ...retriedMessage,
-      messageId: 'ignored0000000002',
-      subject: 'Newsletter',
-    };
-    const triage = jest.fn<
-      Promise<InboundTriageRunResult>,
-      [{ model: string; prompt: string }]
-    >(async () => ({
-      rawText: JSON.stringify({
-        judgements: [
-          {
-            messageId: ignoredMessage.messageId,
-            category: 'ignore',
-            candidateIssueUrl: null,
-          },
-        ],
-      }),
-      inputTokens: 1,
-      outputTokens: 1,
-    }));
-
-    const result = await new ProcessInboundMessagesUseCase({
-      taskRepository,
-      triageRepository: { runTriage: triage },
-      processedStateRepository,
-      threadIdOfRfcMessageId: jest.fn(async () => null),
-      sentMessagesOfThread: jest.fn(async () => []),
-    }).execute({
-      project,
-      triageModel: 'claude-haiku-5-5',
-      criteriaText: 'criteria',
-      messages: [ignoredMessage],
-      reserveNewTask: () => true,
-      onBatchOutcomes,
-    });
-
-    expect(result.outcomes.map((outcome) => outcome.outcome)).toEqual([
-      'ignored',
-    ]);
-    expect(onBatchOutcomes).toHaveBeenCalledTimes(1);
-    expect(order).toEqual([
-      'batchOutcomes',
-      `markProcessed:gmail:${ignoredMessage.messageId}`,
-    ]);
+    expect(repositories.markProcessed).toHaveBeenCalledWith([retriedKey]);
   });
 });

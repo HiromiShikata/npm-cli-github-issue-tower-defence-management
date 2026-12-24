@@ -434,4 +434,44 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
       }),
     );
   });
+
+  it('applies the outcome label on the redelivered pass when the ingest record persistence failed before labelling', async () => {
+    const test = setup({
+      processMessages: {
+        execute: jest
+          .fn()
+          .mockResolvedValueOnce({
+            outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+            triageUsages: [],
+          })
+          .mockResolvedValue({ outcomes: [], triageUsages: [] }),
+      },
+      recordIngestResult: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('record store unavailable'))
+        .mockResolvedValue(undefined),
+      gmailApi: {
+        ...setup().gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1'],
+        }),
+        ensureLabelIds: jest.fn(async (names: string[]) =>
+          Object.fromEntries(names.map((name) => [name, `id-${name}`])),
+        ),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await expect(useCase.handleGmailDeliveries([delivery()])).rejects.toThrow(
+      'record store unavailable',
+    );
+    expect(test.gmailApi.addLabel).not.toHaveBeenCalled();
+    expect(test.state.gmailPendingLabels).toEqual([
+      expect.objectContaining({ messageId: 'm1', labelName: 'no-action' }),
+    ]);
+    await useCase.handleGmailDeliveries([delivery()]);
+    expect(test.gmailApi.addLabel).toHaveBeenCalledWith('m1', 'id-no-action');
+    expect(test.state.gmailPendingLabels).toEqual([]);
+  });
 });

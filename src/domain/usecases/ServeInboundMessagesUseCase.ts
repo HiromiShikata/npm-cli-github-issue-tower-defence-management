@@ -634,6 +634,13 @@ export class ServeInboundMessagesUseCase {
     const labelFailures: GmailLabelFailure[] = [];
     const pendingLabelsAtPassStart =
       source === 'gmail' ? (s.gmailPendingLabels ?? []) : [];
+    const pendingRetryMessageKeys = new Set(
+      source === 'gmail'
+        ? (s.gmailPendingRetries ?? []).map(
+            (retry) => `gmail:${retry.messageId}`,
+          )
+        : [],
+    );
     const reserveNewTask = (): boolean => {
       const now = this.d.clock.nowIso();
       if (this.d.dryRun) {
@@ -817,6 +824,15 @@ export class ServeInboundMessagesUseCase {
           } catch (error) {
             this.pendingIngestRecords.push(ingestRecord);
             await this.savePendingIngestRecords();
+            for (const o of unitOutcomes) {
+              if (!o.messageKey.startsWith('gmail:')) continue;
+              const labelName = this.gmailLabelNameOf(o.outcome);
+              if (labelName === null) continue;
+              this.markGmailLabelPending({
+                messageId: o.messageKey.slice('gmail:'.length),
+                labelName,
+              });
+            }
             throw error;
           }
         }
@@ -887,15 +903,7 @@ export class ServeInboundMessagesUseCase {
             });
           }
           const name =
-            o.outcome !== 'rateLimited' &&
-            o.outcome !== 'searchRateLimited' &&
-            o.outcome !== 'skipped' &&
-            source === 'gmail'
-              ? labelNameForOutcome(
-                  o.outcome,
-                  this.d.config.gmail.receivedLabelNames,
-                )
-              : null;
+            source === 'gmail' ? this.gmailLabelNameOf(o.outcome) : null;
           if (name && !this.d.dryRun) {
             let attemptedLabelId: string | null = null;
             try {
@@ -997,6 +1005,7 @@ export class ServeInboundMessagesUseCase {
             triageModel: this.d.triageModel,
             criteriaText: this.d.loadCriteriaText(),
             messages: processable,
+            pendingRetryMessageKeys,
             reserveNewTask,
             releaseNewTaskReservation,
             onMessageSucceeded: () => {
@@ -1176,7 +1185,16 @@ export class ServeInboundMessagesUseCase {
       ),
     }));
   }
-  private markGmailLabelPending(failure: GmailLabelFailure): void {
+  private gmailLabelNameOf(
+    outcome: InboundMessageOutcome['outcome'],
+  ): string | null {
+    return outcome !== 'rateLimited' &&
+      outcome !== 'searchRateLimited' &&
+      outcome !== 'skipped'
+      ? labelNameForOutcome(outcome, this.d.config.gmail.receivedLabelNames)
+      : null;
+  }
+  private markGmailLabelPending(failure: PendingGmailLabel): void {
     this.namedState.update((current) => {
       const pending = (current.gmailPendingLabels ?? []).filter(
         (entry) =>
