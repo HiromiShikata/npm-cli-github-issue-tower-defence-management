@@ -160,4 +160,55 @@ describe('item tab screen repository functions', () => {
     if (!('screen' in result)) throw new Error('Expected undo screen');
     expect(result.screen.items).toEqual([item]);
   });
+
+  it('refuses undo for a Sending operation and returns the latest screen', async () => {
+    const localStore = await prepareLocalStore();
+    const clock = createInMemoryClock();
+    await itemTabScreenOk({
+      localStore,
+      clock,
+      randomUUID: () => 'operation-a',
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/prs',
+      tabName: 'Awaiting Owner',
+      agentFilter: null,
+      projectItemId: item.projectItemId,
+      projectItemKind: item.kind,
+      repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+      number: item.number,
+    });
+    const operation = await localStore.pendingOperationRepository.find(
+      'project-a',
+      'operation-a',
+    );
+    if (!operation) throw new Error('Expected pending operation');
+    await localStore.pendingOperationRepository.save('project-a', {
+      ...operation,
+      state: 'Sending',
+    });
+
+    const result = await itemTabScreenUndo({ localStore, clock })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/prs',
+      tabName: 'Awaiting Owner',
+      agentFilter: null,
+      operationId: 'operation-a',
+    });
+
+    expect(result).toMatchObject({ kind: 'refused', from: 'Sending' });
+    if (!('screen' in result)) throw new Error('Expected latest screen');
+    expect(result.screen.items).toEqual([
+      expect.objectContaining({
+        projectItemId: item.projectItemId,
+        status: 'Awaiting Workspace',
+      }),
+    ]);
+    expect(
+      await localStore.pendingOperationRepository.find(
+        'project-a',
+        'operation-a',
+      ),
+    ).toMatchObject({ state: 'Sending' });
+  });
 });
