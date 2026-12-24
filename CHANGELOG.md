@@ -1,3 +1,9 @@
+# [2.277.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.276.2...v2.277.0) (2026-12-24)
+
+### Features
+
+* **inbound:** append per-message stage timing lines to a state file ([#4276](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4276)) ([961f7fc](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/961f7fc08135ae899a6070828bc16e4da6031d12))
+
 ## [2.276.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.276.1...v2.276.2) (2026-12-24)
 
 ### Bug Fixes
