@@ -264,9 +264,41 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
         change: { kind: 'upsertStory', story: currentStories[0] },
       },
     ]);
+    expect(fakes.savedRecords).toEqual([]);
     expect(fakes.savedStories).toEqual([
       { projectCode: 'project', stories: currentStories },
     ]);
+  });
+
+  it('returns unchanged without saving when the recorded state matches', async () => {
+    const currentItems = [projectItem('item-1')];
+    const log: ConsoleChangeLog = {
+      projectCode: 'project',
+      retainedEntryLimit: 5,
+      latestRevision: 4,
+      entries: [],
+    };
+    const fakes = createFakes({
+      loadedLog: log,
+      loadedRecord: currentItems,
+      loadedStories: stories,
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories,
+        projectItems: currentItems,
+      },
+    });
+
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
+    ).resolves.toEqual({
+      kind: 'unchanged',
+      latestRevision: 4,
+      projectItems: currentItems,
+    });
+    expect(fakes.savedLogs).toEqual([]);
+    expect(fakes.savedRecords).toEqual([]);
   });
 
   it('saves both unchanged records without adding a log entry on the second append', async () => {
@@ -306,12 +338,8 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       projectItems: currentItems,
     });
     expect(fakes.savedLogs).toEqual([]);
-    expect(fakes.savedRecords).toEqual([
-      { projectCode: 'project', projectItems: currentItems },
-    ]);
-    expect(fakes.savedStories).toEqual([
-      { projectCode: 'project', stories: currentStories },
-    ]);
+    expect(fakes.savedRecords).toEqual([]);
+    expect(fakes.savedStories).toEqual([]);
   });
 
   it('appends exactly one upsertStory when a current story name changes', async () => {
@@ -364,6 +392,7 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
         change: { kind: 'upsertStory', story: currentStories[0] },
       },
     ]);
+    expect(fakes.savedRecords).toEqual([]);
   });
 
   it('records changed, new, and removed items with ordered revisions', async () => {
