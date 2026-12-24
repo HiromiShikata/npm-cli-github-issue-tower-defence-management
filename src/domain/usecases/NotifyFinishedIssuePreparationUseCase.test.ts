@@ -10,6 +10,8 @@ import {
   INVALID_DEPENDED_ISSUE_URL_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE_HEAD,
   BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
   OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
+  OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
 } from './dependencyNotificationCommentHeads';
 import { StoryObjectMap } from '../entities/StoryObjectMap';
 import {
@@ -9802,6 +9804,177 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         'awaiting-workspace-id',
       );
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('owner-decision holds after the reactivation trigger is no longer pending', () => {
+    const issueUrl = 'https://github.com/user/repo/issues/1';
+    const ownerConfirmationReport =
+      'From: :robot: chore (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```';
+    const triggerBody = `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n${OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE}`;
+
+    const runHeldCase = async (
+      flags: Record<string, boolean> = {},
+    ): Promise<void> => {
+      const issue = createMockIssue({
+        url: issueUrl,
+        status: 'Preparation',
+        agent: 'chore',
+        nextActionDate: new Date('2020-01-01T00:00:00Z'),
+        nextActionHour: null,
+      });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createMockComment({
+          author: 'test-user',
+          content: ownerConfirmationReport,
+          createdAt: new Date('2020-01-01T00:00:00Z'),
+        }),
+        createMockComment({
+          author: 'test-user',
+          content: triggerBody,
+          createdAt: new Date('2020-01-01T01:00:00Z'),
+        }),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        dispatchStartedAt: new Date('2020-01-02T00:00:00Z'),
+        ...flags,
+      });
+    };
+
+    it('returns a no-report dispatch to Awaiting Workspace and posts its rejection comment', async () => {
+      await runHeldCase();
+
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.anything(),
+        'awaiting-owner-id',
+      );
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Workspace' }),
+        'awaiting-workspace-id',
+      );
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({ url: issueUrl }),
+        expect.stringContaining('NO_REPORT_FROM_AGENT_BOT'),
+      );
+    });
+
+    it.each([
+      ['transient failure', { deferPreparation: true }],
+      ['rate limit rejection', { rateLimitRejected: true }],
+      ['prompt too long on resume', { promptTooLongOnResume: true }],
+    ])(
+      'returns a held issue to Awaiting Workspace for %s',
+      async (_name, flags) => {
+        await runHeldCase(flags);
+
+        expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+          mockProject,
+          expect.anything(),
+          'awaiting-owner-id',
+        );
+        expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+          mockProject,
+          expect.objectContaining({ status: 'Awaiting Workspace' }),
+          'awaiting-workspace-id',
+        );
+      },
+    );
+
+    it.each([
+      ['no-report', {}],
+      ['transient failure', { deferPreparation: true }],
+      ['rate limit rejection', { rateLimitRejected: true }],
+      ['prompt too long on resume', { promptTooLongOnResume: true }],
+    ])(
+      'keeps an unanswered owner confirmation request in Awaiting Owner without an owner-decision line for %s',
+      async (_name, flags) => {
+        const issue = createMockIssue({
+          url: issueUrl,
+          status: 'Preparation',
+          agent: 'chore',
+          nextActionDate: new Date('2020-01-01T00:00:00Z'),
+          nextActionHour: null,
+        });
+        mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+        mockIssueRepository.get.mockResolvedValue(issue);
+        mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+          createMockComment({
+            author: 'test-user',
+            content: ownerConfirmationReport,
+            createdAt: new Date('2020-01-01T00:00:00Z'),
+          }),
+        ]);
+
+        await useCase.run({
+          projectUrl: 'https://github.com/users/user/projects/1',
+          issueUrl,
+          thresholdForAutoReject: 3,
+          workflowBlockerResolvedWebhookUrl: null,
+          allowedIssueAuthors: ['test-user'],
+          dispatchStartedAt: new Date('2020-01-02T00:00:00Z'),
+          ...flags,
+        });
+
+        expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+          mockProject,
+          expect.objectContaining({ status: 'Awaiting Owner' }),
+          'awaiting-owner-id',
+        );
+      },
+    );
+
+    it('recognises the Moved owner-decision line in the held trigger setup', async () => {
+      const issue = createMockIssue({
+        url: issueUrl,
+        status: 'Preparation',
+        agent: 'chore',
+        nextActionDate: new Date('2020-01-01T00:00:00Z'),
+        nextActionHour: null,
+      });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createMockComment({
+          author: 'test-user',
+          content: ownerConfirmationReport,
+          createdAt: new Date('2020-01-01T00:00:00Z'),
+        }),
+        createMockComment({
+          author: 'test-user',
+          content: `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n${OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE}`,
+          createdAt: new Date('2020-01-01T01:00:00Z'),
+        }),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        dispatchStartedAt: new Date('2020-01-02T00:00:00Z'),
+      });
+
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        expect.anything(),
+        'awaiting-owner-id',
+      );
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Workspace' }),
+        'awaiting-workspace-id',
+      );
     });
   });
 });

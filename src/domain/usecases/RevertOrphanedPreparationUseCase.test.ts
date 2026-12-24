@@ -7,6 +7,11 @@ import { Issue } from '../entities/Issue';
 import { Project } from '../entities/Project';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../adapter/repositories/issue/githubRateLimitRetry';
+import {
+  OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
+  OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+} from './dependencyNotificationCommentHeads';
 
 type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
 
@@ -4272,5 +4277,109 @@ describe('RevertOrphanedPreparationUseCase', () => {
         targetIssues.map((issue) => [mockProject, issue, '1']),
       );
     });
+  });
+
+  it.each([
+    [
+      'the Kept owner-decision line',
+      OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
+    ],
+    ['the Moved owner-decision line', OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE],
+  ])(
+    'returns an orphaned owner-decision hold to Awaiting Workspace for %s',
+    async (_lineName, ownerDecisionLine) => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/10',
+        status: 'Preparation',
+        agent: 'chore',
+        nextActionDate: new Date('2020-01-01T00:00:00Z'),
+        nextActionHour: null,
+      });
+      mockIssueRepository.getAllIssues.mockResolvedValue({
+        project: mockProject,
+        issues: [issue],
+        cacheUsed: false,
+      });
+      mockLocalCommandRunner.runCommand.mockResolvedValue({
+        stdout: '',
+        stderr: '',
+        exitCode: 1,
+      });
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        {
+          author: 'agent-bot',
+          content:
+            'From: :robot: chore (model)\n\nWaiting for the owner.\n\n```json\n{ "needOwnerConfirmationOrApproval": true }\n```',
+          createdAt: new Date('2020-01-01T00:00:00Z'),
+          updatedAt: new Date('2020-01-01T00:00:00Z'),
+        },
+        {
+          author: 'agent-bot',
+          content: `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n${ownerDecisionLine}`,
+          createdAt: new Date('2020-01-01T01:00:00Z'),
+          updatedAt: new Date('2020-01-01T01:00:00Z'),
+        },
+      ]);
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+        thresholdForAutoReject: 3,
+        allowedIssueAuthors: ['agent-bot'],
+      });
+
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        mockProject,
+        issue,
+        '4',
+      );
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        issue,
+        '1',
+      );
+    },
+  );
+
+  it('keeps an unanswered owner confirmation request without an owner-decision line in Awaiting Owner', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/10',
+      status: 'Preparation',
+      agent: 'chore',
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [issue],
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockResolvedValue({
+      stdout: '',
+      stderr: '',
+      exitCode: 1,
+    });
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      {
+        author: 'agent-bot',
+        content:
+          'From: :robot: chore (model)\n\nWaiting for the owner.\n\n```json\n{ "needOwnerConfirmationOrApproval": true }\n```',
+        createdAt: new Date('2020-01-01T00:00:00Z'),
+        updatedAt: new Date('2020-01-01T00:00:00Z'),
+      },
+    ]);
+    mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/user/repo',
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+      allowedIssueAuthors: ['agent-bot'],
+    });
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      mockProject,
+      issue,
+      '4',
+    );
   });
 });
