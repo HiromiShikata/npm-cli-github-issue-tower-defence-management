@@ -64,6 +64,29 @@ export const consoleOperationKinds: readonly [
 
 export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
 
+export const consoleOperationKindTargetsProject = (
+  kind: ConsoleOperationKind,
+): boolean => {
+  switch (kind) {
+    case 'DeleteStory':
+    case 'StoryAdd':
+    case 'StoryRename':
+    case 'StoryColor':
+    case 'StoryDescription':
+    case 'StoryReorder':
+    case 'StorySortByColor':
+    case 'CreateIssue':
+    case 'CreateWorkflowIssue':
+    case 'CreateTaskStatus':
+    case 'Timer':
+    case 'TimerSettings':
+    case 'ProjectMaximumPreparingIssues':
+      return true;
+    default:
+      return false;
+  }
+};
+
 type CanonicalConsoleOperationValue =
   | { kind: 'Status'; statusName: string; commentBody: string | null }
   | { kind: 'Story'; storyOptionId: string | null }
@@ -202,7 +225,7 @@ export const consoleOperationValueFieldNames: Record<
 export type ConsoleOperation = {
   operationId: string;
   kind: ConsoleOperationKind;
-  projectItemId: string;
+  projectItemId: string | null;
   value?: ConsoleOperationValue;
 };
 
@@ -595,20 +618,23 @@ export const consoleOperationValueParse = (
 
 export const consoleOperationCreate = (input: {
   operationId: string;
-  projectItemId: string;
+  projectItemId: string | null;
   value: unknown;
 }): ConsoleOperationCreation => {
   if (input.operationId.trim() === '') {
     return { kind: 'emptyOperationId' };
-  }
-  if (input.projectItemId.trim() === '') {
-    return { kind: 'emptyProjectItemId' };
   }
   const parsedValue = consoleOperationValueParse(input.value);
   if (parsedValue.kind === 'invalid') {
     return { kind: 'emptyValueField', field: 'value' };
   }
   const canonicalValue = parsedValue.value;
+  if (
+    !consoleOperationKindTargetsProject(canonicalValue.kind) &&
+    (input.projectItemId === null || input.projectItemId.trim() === '')
+  ) {
+    return { kind: 'emptyProjectItemId' };
+  }
   const requiredValueField = (() => {
     switch (canonicalValue.kind) {
       case 'Status':
@@ -695,7 +721,9 @@ export const consoleOperationCreate = (input: {
     operation: {
       operationId: input.operationId,
       kind: canonicalValue.kind,
-      projectItemId: input.projectItemId,
+      projectItemId: consoleOperationKindTargetsProject(canonicalValue.kind)
+        ? null
+        : input.projectItemId,
       value: canonicalValue,
     },
   };
