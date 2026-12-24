@@ -414,4 +414,24 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
     ]);
     expect(test.logs.join('\n')).toContain('network down');
   });
+
+  it('hands the pending retry message keys to the process use case so a retry whose key is already processed is not skipped', async () => {
+    const test = setup({
+      gmailApi: {
+        ...setup().gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: [] }),
+      },
+    });
+    test.state.gmailPendingRetries = [
+      { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ];
+    await new ServeInboundMessagesUseCase(test.deps).sweepGmail();
+    expect(test.processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pendingRetryMessageKeys: new Set(['gmail:m1']),
+      }),
+    );
+  });
 });
