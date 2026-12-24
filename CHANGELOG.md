@@ -1,3 +1,9 @@
+## [2.277.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.0...v2.277.1) (2026-12-24)
+
+### Bug Fixes
+
+* **inbound:** pace GitHub search and wait out search rate limits ([#4289](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4289)) ([80d5bd5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/80d5bd56adcf36ea0a1da2f64e8ea3020680d9cb))
+
 # [2.277.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.276.2...v2.277.0) (2026-12-24)
 
 ### Features
