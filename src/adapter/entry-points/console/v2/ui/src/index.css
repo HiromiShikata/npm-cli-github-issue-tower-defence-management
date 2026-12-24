@@ -131,6 +131,7 @@ body {
   flex-wrap: wrap;
   gap: 8px 16px;
   margin-left: auto;
+  justify-content: flex-end;
 }
 
 .console-story-visibility-toggle {
@@ -300,6 +301,7 @@ body {
 
 .console-story-task-ops select,
 .console-story-task-ops input {
+  width: 150px;
   max-width: 100%;
   padding: 4px 8px;
   border: 1px solid #30363d;
@@ -307,16 +309,17 @@ body {
   background: #21262d;
   color: #e6edf3;
   font-size: 0.75rem;
+  font-weight: 400;
 }
 
 .console-story-chevron {
   flex-shrink: 0;
-  padding: 2px 4px;
+  padding: 2px 3px;
   border: 0;
   background: transparent;
   color: #8b949e;
   cursor: pointer;
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   line-height: 1;
 }
 

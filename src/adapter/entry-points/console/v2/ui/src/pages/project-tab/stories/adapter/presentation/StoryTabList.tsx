@@ -76,9 +76,27 @@ const TaskControls = ({
   shownRowFields: StoryTabRowField[];
   onChange?: (id: string, change: ChangeType) => void;
 }) => {
-  const [selectedStoryOptionId, setSelectedStoryOptionId] = useState(
-    item.storyOptionId ?? '',
+  const availableStoryOptionIds = new Set(
+    stories.map((story) => story.storyOptionId),
   );
+  const [selectedStoryOptionId, setSelectedStoryOptionId] = useState(() =>
+    item.storyOptionId !== null &&
+    availableStoryOptionIds.has(item.storyOptionId)
+      ? item.storyOptionId
+      : '',
+  );
+  const availableAgents =
+    agents.length === 0 ? (item.agent === null ? [] : [item.agent]) : agents;
+  const selectedStatus =
+    item.status !== null && statuses.includes(item.status) ? item.status : '';
+  const selectedHour =
+    item.nextActionHour !== null && hours.includes(item.nextActionHour)
+      ? String(item.nextActionHour)
+      : '';
+  const selectedAgent =
+    item.agent !== null && availableAgents.includes(item.agent)
+      ? item.agent
+      : '';
   const emit = (change: ChangeType) => onChange?.(item.projectItemId, change);
   return (
     <div className="console-story-task-ops">
@@ -104,11 +122,12 @@ const TaskControls = ({
       <select
         hidden={!shownRowFields.includes('status')}
         aria-label="Set status"
-        defaultValue={item.status ?? ''}
+        value={selectedStatus}
         onChange={(event) =>
           emit({ field: 'status', status: event.target.value })
         }
       >
+        <option value="">— status —</option>
         {statuses.map((name) => (
           <option key={name} value={name}>
             {name}
@@ -152,7 +171,7 @@ const TaskControls = ({
           type="date"
           aria-label="Set next action date"
           defaultValue={item.nextActionDate?.toISOString().slice(0, 10) ?? ''}
-          onChange={(event) =>
+          onBlur={(event) =>
             emit({
               field: 'nextActionDate',
               nextActionDate:
@@ -161,6 +180,17 @@ const TaskControls = ({
                   : new Date(`${event.target.value}T00:00:00Z`),
             })
           }
+          onKeyDown={(event) => {
+            if (event.key === 'Tab') {
+              emit({
+                field: 'nextActionDate',
+                nextActionDate:
+                  event.currentTarget.value === ''
+                    ? null
+                    : new Date(`${event.currentTarget.value}T00:00:00Z`),
+              });
+            }
+          }}
         />
         {
           <button
@@ -177,7 +207,7 @@ const TaskControls = ({
       <select
         hidden={!shownRowFields.includes('nextActionHour')}
         aria-label="Set next action hour"
-        value={item.nextActionHour === null ? '' : String(item.nextActionHour)}
+        value={selectedHour}
         onChange={(event) =>
           emit({
             field: 'nextActionHour',
@@ -196,19 +226,13 @@ const TaskControls = ({
       <select
         hidden={!shownRowFields.includes('agent')}
         aria-label="Set agent"
-        defaultValue={item.agent ?? ''}
+        value={selectedAgent}
         onChange={(event) =>
           emit({ field: 'agent', agent: event.target.value || null })
         }
       >
         <option value="">— agent —</option>
-        {[
-          ...new Set(
-            [item.agent, ...agents].filter(
-              (value): value is string => value !== null,
-            ),
-          ),
-        ].map((name) => (
+        {[...new Set(availableAgents)].map((name) => (
           <option key={name} value={name}>
             {name}
           </option>
