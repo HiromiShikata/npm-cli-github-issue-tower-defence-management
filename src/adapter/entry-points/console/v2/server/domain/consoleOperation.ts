@@ -222,10 +222,365 @@ export type ConsoleOperationCreation =
   | { kind: 'emptyProjectItemId' }
   | { kind: 'emptyValueField'; field: string };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isString = (value: unknown): value is string => typeof value === 'string';
+
+const isNullableString = (value: unknown): value is string | null =>
+  value === null || isString(value);
+
+const isNumber = (value: unknown): value is number => typeof value === 'number';
+
+const isBoolean = (value: unknown): value is boolean =>
+  typeof value === 'boolean';
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every(isString);
+
+const isProjectMinutes = (value: unknown): value is Record<string, number> =>
+  isRecord(value) &&
+  !Array.isArray(value) &&
+  Object.values(value).every(isNumber);
+
+type ConsoleOperationTriageAction = Extract<
+  ConsoleOperationValue,
+  { kind: 'Triage' }
+>['triageAction'];
+
+const isTriageAction = (
+  value: unknown,
+): value is ConsoleOperationTriageAction => {
+  switch (value) {
+    case 'unnecessary':
+    case 'snooze1Hour':
+    case 'snooze3Hours':
+    case 'snooze6Hours':
+    case 'snooze1Day':
+    case 'snooze2Days':
+    case 'snooze3Days':
+    case 'snooze5Days':
+    case 'snooze1Week':
+    case 'snooze1Month':
+      return true;
+    default:
+      return false;
+  }
+};
+
+export const consoleOperationValueParse = (
+  raw: unknown,
+): { kind: 'parsed'; value: ConsoleOperationValue } | { kind: 'invalid' } => {
+  if (!isRecord(raw) || !isString(raw.kind)) {
+    return { kind: 'invalid' };
+  }
+  switch (raw.kind) {
+    case 'Status':
+      return isString(raw.statusName) && isNullableString(raw.commentBody)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'Status',
+              statusName: raw.statusName,
+              commentBody: raw.commentBody,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'Story':
+      return isNullableString(raw.storyOptionId)
+        ? {
+            kind: 'parsed',
+            value: { kind: 'Story', storyOptionId: raw.storyOptionId },
+          }
+        : { kind: 'invalid' };
+    case 'DeleteStory':
+      return isString(raw.storyOptionId)
+        ? {
+            kind: 'parsed',
+            value: { kind: 'DeleteStory', storyOptionId: raw.storyOptionId },
+          }
+        : { kind: 'invalid' };
+    case 'Agent':
+      return isString(raw.agentOptionId)
+        ? {
+            kind: 'parsed',
+            value: { kind: 'Agent', agentOptionId: raw.agentOptionId },
+          }
+        : { kind: 'invalid' };
+    case 'NextActionDate':
+      return isNullableString(raw.nextActionDate)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'NextActionDate',
+              nextActionDate: raw.nextActionDate,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'NextActionHour':
+      return raw.nextActionHour === null || isNumber(raw.nextActionHour)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'NextActionHour',
+              nextActionHour: raw.nextActionHour,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'DependedIssue':
+      return isStringArray(raw.dependedIssueUrls) &&
+        isBoolean(raw.replaceExisting)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'DependedIssue',
+              dependedIssueUrls: raw.dependedIssueUrls,
+              replaceExisting: raw.replaceExisting,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'InTmuxByHuman':
+      return { kind: 'parsed', value: { kind: 'InTmuxByHuman' } };
+    case 'Close':
+      if (raw.isClosed === false && raw.closeReason === undefined) {
+        return { kind: 'parsed', value: { kind: 'Close', isClosed: false } };
+      }
+      return raw.isClosed === true &&
+        (raw.closeReason === 'completed' || raw.closeReason === 'notPlanned')
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'Close',
+              isClosed: true,
+              closeReason: raw.closeReason,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'Review':
+      return (raw.reviewAction === 'approveAndMerge' ||
+        raw.reviewAction === 'requestChanges') &&
+        isNullableString(raw.commentBody)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'Review',
+              reviewAction: raw.reviewAction,
+              commentBody: raw.commentBody,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'Triage':
+      return isTriageAction(raw.triageAction) &&
+        isNullableString(raw.commentBody)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'Triage',
+              triageAction: raw.triageAction,
+              commentBody: raw.commentBody,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'Comment':
+      return isString(raw.commentBody)
+        ? {
+            kind: 'parsed',
+            value: { kind: 'Comment', commentBody: raw.commentBody },
+          }
+        : { kind: 'invalid' };
+    case 'DeleteAllComments':
+      return { kind: 'parsed', value: { kind: 'DeleteAllComments' } };
+    case 'IssueRename':
+      return isString(raw.newTitle)
+        ? {
+            kind: 'parsed',
+            value: { kind: 'IssueRename', newTitle: raw.newTitle },
+          }
+        : { kind: 'invalid' };
+    case 'IssueBodyUpdate':
+      return isString(raw.body)
+        ? { kind: 'parsed', value: { kind: 'IssueBodyUpdate', body: raw.body } }
+        : { kind: 'invalid' };
+    case 'IssueCommentBodyUpdate':
+      return isString(raw.commentId) && isString(raw.body)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'IssueCommentBodyUpdate',
+              commentId: raw.commentId,
+              body: raw.body,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'ReviewComment':
+      return isString(raw.path) &&
+        isNumber(raw.line) &&
+        (raw.side === 'LEFT' || raw.side === 'RIGHT') &&
+        isString(raw.body)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'ReviewComment',
+              path: raw.path,
+              line: raw.line,
+              side: raw.side,
+              body: raw.body,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'AttachmentUpload':
+      return isString(raw.fileName) && isString(raw.contentBase64)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'AttachmentUpload',
+              fileName: raw.fileName,
+              contentBase64: raw.contentBase64,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'StoryAdd':
+      return isString(raw.storyName) && isString(raw.color)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'StoryAdd',
+              storyName: raw.storyName,
+              color: raw.color,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'StoryRename':
+      return isString(raw.storyOptionId) && isString(raw.newName)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'StoryRename',
+              storyOptionId: raw.storyOptionId,
+              newName: raw.newName,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'StoryColor':
+      return isString(raw.storyOptionId) && isString(raw.newColor)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'StoryColor',
+              storyOptionId: raw.storyOptionId,
+              newColor: raw.newColor,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'StoryDescription':
+      return isString(raw.storyOptionId) && isString(raw.description)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'StoryDescription',
+              storyOptionId: raw.storyOptionId,
+              description: raw.description,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'StoryReorder':
+      return isString(raw.storyOptionId) &&
+        (raw.direction === 'up' || raw.direction === 'down') &&
+        isNullableString(raw.targetStoryOptionId)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'StoryReorder',
+              storyOptionId: raw.storyOptionId,
+              direction: raw.direction,
+              targetStoryOptionId: raw.targetStoryOptionId,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'StorySortByColor':
+      return { kind: 'parsed', value: { kind: 'StorySortByColor' } };
+    case 'CreateIssue':
+      return isString(raw.nameWithOwner) &&
+        isString(raw.title) &&
+        isString(raw.body) &&
+        isNullableString(raw.storyName) &&
+        isNullableString(raw.agentOptionId) &&
+        isNullableString(raw.referenceUrl)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'CreateIssue',
+              nameWithOwner: raw.nameWithOwner,
+              title: raw.title,
+              body: raw.body,
+              storyName: raw.storyName,
+              agentOptionId: raw.agentOptionId,
+              referenceUrl: raw.referenceUrl,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'CreateWorkflowIssue':
+      return isString(raw.nameWithOwner) &&
+        isString(raw.title) &&
+        isString(raw.body)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'CreateWorkflowIssue',
+              nameWithOwner: raw.nameWithOwner,
+              title: raw.title,
+              body: raw.body,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'CreateTaskStatus':
+      return isString(raw.nameWithOwner) && isString(raw.title)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'CreateTaskStatus',
+              nameWithOwner: raw.nameWithOwner,
+              title: raw.title,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'Timer':
+      return raw.durationSeconds === null || isNumber(raw.durationSeconds)
+        ? {
+            kind: 'parsed',
+            value: { kind: 'Timer', durationSeconds: raw.durationSeconds },
+          }
+        : { kind: 'invalid' };
+    case 'TimerSettings':
+      return isBoolean(raw.timerMode) && isProjectMinutes(raw.projectMinutes)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'TimerSettings',
+              timerMode: raw.timerMode,
+              projectMinutes: raw.projectMinutes,
+            },
+          }
+        : { kind: 'invalid' };
+    case 'ProjectMaximumPreparingIssues':
+      return isNumber(raw.maximumPreparingIssuesCount)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'ProjectMaximumPreparingIssues',
+              maximumPreparingIssuesCount: raw.maximumPreparingIssuesCount,
+            },
+          }
+        : { kind: 'invalid' };
+    default:
+      return { kind: 'invalid' };
+  }
+};
+
 export const consoleOperationCreate = (input: {
   operationId: string;
   projectItemId: string;
-  value: ConsoleOperationValue;
+  value: unknown;
 }): ConsoleOperationCreation => {
   if (input.operationId.trim() === '') {
     return { kind: 'emptyOperationId' };
@@ -233,7 +588,11 @@ export const consoleOperationCreate = (input: {
   if (input.projectItemId.trim() === '') {
     return { kind: 'emptyProjectItemId' };
   }
-  const canonicalValue = input.value;
+  const parsedValue = consoleOperationValueParse(input.value);
+  if (parsedValue.kind === 'invalid') {
+    return { kind: 'emptyValueField', field: 'value' };
+  }
+  const canonicalValue = parsedValue.value;
   const requiredValueField = (() => {
     switch (canonicalValue.kind) {
       case 'Status':

@@ -28,45 +28,6 @@ const createDependedIssueValue = (
   };
 };
 
-const createCloseValue = (
-  isClosed: boolean,
-  closeReason: 'completed' | 'notPlanned' | undefined,
-): ConsoleOperationValue => {
-  const returnInvalidCloseValue = (value: {
-    kind: 'Close';
-    isClosed: boolean;
-    closeReason?: 'completed' | 'notPlanned';
-  }): ConsoleOperationValue => {
-    // The test intentionally represents values rejected by the strict union.
-    return value as unknown as ConsoleOperationValue;
-  };
-  if (isClosed) {
-    if (closeReason === undefined) {
-      return returnInvalidCloseValue({ kind: 'Close', isClosed: true });
-    }
-    return { kind: 'Close', isClosed: true, closeReason };
-  }
-  if (closeReason !== undefined) {
-    return returnInvalidCloseValue({
-      kind: 'Close',
-      isClosed: false,
-      closeReason,
-    });
-  }
-  return { kind: 'Close', isClosed: false };
-};
-
-const createStoryValue = (
-  storyOptionId: string | null,
-): ConsoleOperationValue => {
-  const value: ConsoleOperationValue = {
-    kind: 'Story',
-    storyOptionId: 'legacy-story-option',
-  };
-  Object.assign(value, { storyOptionId });
-  return value;
-};
-
 const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
   { kind: 'Status', statusName: 'In progress', commentBody: null },
   { kind: 'Story', storyOptionId: 'story-option' },
@@ -81,9 +42,7 @@ const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
     ),
   },
   { kind: 'InTmuxByHuman' },
-  {
-    ...createCloseValue(true, 'completed'),
-  },
+  { kind: 'Close', isClosed: true, closeReason: 'completed' },
   { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
   { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: null },
   { kind: 'Comment', commentBody: 'Comment body' },
@@ -328,7 +287,7 @@ describe('consoleOperationCreate', () => {
     expect(
       consoleOperationCreate({
         ...input,
-        value: input.value as unknown as ConsoleOperationValue,
+        value: input.value,
       }),
     ).toEqual({
       kind: 'created',
@@ -350,7 +309,7 @@ describe('consoleOperationCreate', () => {
       consoleOperationCreate({
         operationId: 'operation-depended-issue-list',
         projectItemId: 'item-depended-issue-list',
-        value: value as unknown as ConsoleOperationValue,
+        value,
       }),
     ).toEqual({
       kind: 'created',
@@ -377,7 +336,7 @@ describe('consoleOperationCreate', () => {
     expect(
       consoleOperationCreate({
         ...input,
-        value: input.value as unknown as ConsoleOperationValue,
+        value: input.value,
       }),
     ).not.toEqual(expect.objectContaining({ kind: 'created' }));
   });
@@ -392,7 +351,7 @@ describe('consoleOperationCreate', () => {
       consoleOperationCreate({
         operationId: 'operation-close-without-reason',
         projectItemId: 'item-close-without-reason',
-        value: value as unknown as ConsoleOperationValue,
+        value,
       }),
     ).not.toEqual(expect.objectContaining({ kind: 'created' }));
   });
@@ -408,7 +367,7 @@ describe('consoleOperationCreate', () => {
       consoleOperationCreate({
         operationId: 'operation-reopen-with-reason',
         projectItemId: 'item-reopen-with-reason',
-        value: value as unknown as ConsoleOperationValue,
+        value,
       }),
     ).not.toEqual(expect.objectContaining({ kind: 'created' }));
   });
@@ -420,7 +379,7 @@ describe('consoleOperationCreate', () => {
       consoleOperationCreate({
         operationId: 'operation-reopen',
         projectItemId: 'item-reopen',
-        value: value as unknown as ConsoleOperationValue,
+        value,
       }),
     ).toEqual({
       kind: 'created',
@@ -428,7 +387,7 @@ describe('consoleOperationCreate', () => {
         operationId: 'operation-reopen',
         kind: 'Close',
         projectItemId: 'item-reopen',
-        value: value as unknown as ConsoleOperationValue,
+        value,
       },
     });
   });
@@ -440,7 +399,7 @@ describe('consoleOperationCreate', () => {
       consoleOperationCreate({
         operationId: 'operation-clear-story',
         projectItemId: 'item-clear-story',
-        value: value as unknown as ConsoleOperationValue,
+        value,
       }),
     ).toEqual({
       kind: 'created',
@@ -606,7 +565,7 @@ describe('consoleOperationCreate', () => {
         consoleOperationCreate({
           operationId: 'operation',
           projectItemId: 'item',
-          value: testCase.value as unknown as ConsoleOperationValue,
+          value: testCase.value,
         }),
       ).toEqual(testCase.expected);
     }
