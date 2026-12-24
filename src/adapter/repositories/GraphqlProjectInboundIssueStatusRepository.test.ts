@@ -47,12 +47,23 @@ const fakeRepositories = (overrides: {
   });
   const getIssueByUrl = jest.fn<
     Promise<GraphqlProjectIssueSource | null>,
-    [string]
-  >(async (url: string): Promise<GraphqlProjectIssueSource | null> => {
-    if (overrides.issuesError) throw overrides.issuesError;
-    if (overrides.issue !== undefined) return overrides.issue;
-    return issues.find((issue) => issue.url === url) ?? null;
-  });
+    [string, { bypassCache?: boolean; projectId?: string }?]
+  >(
+    async (
+      url: string,
+      options?: { bypassCache?: boolean; projectId?: string },
+    ): Promise<GraphqlProjectIssueSource | null> => {
+      if (overrides.issuesError) throw overrides.issuesError;
+      const result =
+        overrides.issue !== undefined
+          ? overrides.issue
+          : (issues.find((issue) => issue.url === url) ?? null);
+      const requestedProjectId = options?.projectId ?? 'P1';
+      return result !== null && result.projectId === requestedProjectId
+        ? result
+        : null;
+    },
+  );
   const repositories: GraphqlProjectRepositories = {
     projectRepository: {
       findProjectIdByUrl: async () =>
@@ -102,6 +113,38 @@ describe('GraphqlProjectInboundIssueStatusRepository readIssueStatus', () => {
       adapterWith(repositories).readIssueStatus(issueUrl),
     ).resolves.toBeNull();
   });
+
+  it.each([
+    [
+      'readIssueStatus',
+      (adapter: GraphqlProjectInboundIssueStatusRepository) =>
+        adapter.readIssueStatus(issueUrl),
+    ],
+    [
+      'updateIssueStatus',
+      (adapter: GraphqlProjectInboundIssueStatusRepository) =>
+        adapter.updateIssueStatus(issueUrl, 'Awaiting Workspace'),
+    ],
+  ])(
+    'treats an item returned for another project as outside the project in %s',
+    async (_name, run) => {
+      const { repositories, getIssueByUrl } = fakeRepositories({
+        issue: { ...issues[0], projectId: 'P2' },
+      });
+      const result = run(adapterWith(repositories));
+      if (_name === 'readIssueStatus') {
+        await expect(result).resolves.toBeNull();
+      } else {
+        await expect(result).rejects.toThrow(
+          `issue is not in the project: ${issueUrl}`,
+        );
+      }
+      expect(getIssueByUrl).toHaveBeenCalledWith(issueUrl, {
+        bypassCache: true,
+        projectId: 'P1',
+      });
+    },
+  );
 
   it('fails with the project URL when the project is not found', async () => {
     const { repositories } = fakeRepositories({ projectId: null });

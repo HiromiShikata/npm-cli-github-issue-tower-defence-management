@@ -18851,6 +18851,23 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(localStorageRepository.listFiles).not.toHaveBeenCalled();
     });
 
+    it('returns null when a bypassed project-scoped lookup finds no item in the project', async () => {
+      const { repository, graphqlProjectItemRepository } =
+        createApiV3CheerioRestIssueRepository();
+      const issueUrl = 'https://github.com/o/r/issues/1';
+      const options = Object.assign({ bypassCache: true }, { projectId: 'P1' });
+      graphqlProjectItemRepository.fetchProjectItemByUrl.mockResolvedValue(
+        null,
+      );
+
+      await expect(
+        repository.getIssueByUrl(issueUrl, options),
+      ).resolves.toBeNull();
+      expect(
+        graphqlProjectItemRepository.fetchProjectItemByUrl,
+      ).toHaveBeenCalledWith(issueUrl, 'P1');
+    });
+
     it('falls back to fetchProjectItemByUrl when the matching cache entry is stale', async () => {
       const {
         repository,

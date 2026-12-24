@@ -32,15 +32,22 @@ const adapterWith = (
 ) => {
   const getIssueByUrl = jest.fn<
     Promise<GraphqlProjectIssueSource | null>,
-    [string]
-  >(async (url: string): Promise<GraphqlProjectIssueSource | null> => {
-    const result = await readIssues();
-    return (
-      result.issues.find(
-        (readIssue: GraphqlProjectIssueSource) => readIssue.url === url,
-      ) ?? null
-    );
-  });
+    [string, { bypassCache?: boolean; projectId?: string }?]
+  >(
+    async (
+      url: string,
+      options?: { bypassCache?: boolean; projectId?: string },
+    ): Promise<GraphqlProjectIssueSource | null> => {
+      const result = await readIssues();
+      const requestedProjectId = options?.projectId ?? 'project-1';
+      return (
+        result.issues.find(
+          (readIssue: GraphqlProjectIssueSource & { projectId?: string }) =>
+            readIssue.url === url && readIssue.projectId === requestedProjectId,
+        ) ?? null
+      );
+    },
+  );
   const adapter = new GraphqlProjectInboundNextActionRepository({
     projectUrl,
     githubRepositories: (): GraphqlProjectRepositories => ({
@@ -174,6 +181,37 @@ describe('GraphqlProjectInboundNextActionRepository', () => {
     ).resolves.toBe(false);
     expect(clearProjectField).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      'clearNextActionIfSet',
+      (adapter: GraphqlProjectInboundNextActionRepository) =>
+        adapter.clearNextActionIfSet(issueUrl),
+    ],
+    [
+      'findIssueUrlsWithNextActionSet',
+      (adapter: GraphqlProjectInboundNextActionRepository) =>
+        adapter.findIssueUrlsWithNextActionSet([issueUrl]),
+    ],
+  ])(
+    'treats an item returned for another project as outside the project in %s',
+    async (_name, run) => {
+      const readIssues = jest.fn(async () => ({
+        issues: [{ ...issue, projectId: 'project-2' }],
+      }));
+      const { adapter, getIssueByUrl } = adapterWith(readIssues, jest.fn());
+      const result = run(adapter);
+      if (_name === 'clearNextActionIfSet') {
+        await expect(result).resolves.toBe(false);
+      } else {
+        await expect(result).resolves.toEqual([]);
+      }
+      expect(getIssueByUrl).toHaveBeenCalledWith(issueUrl, {
+        bypassCache: true,
+        projectId: 'project-1',
+      });
+    },
+  );
 
   it('throws the current error when read-back still shows a Next Action value', async () => {
     const readIssues = jest
