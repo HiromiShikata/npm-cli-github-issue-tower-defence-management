@@ -107,9 +107,7 @@ describe('statusLabelTargetNameOf', () => {
           testCase.issue,
           testCase.statuses,
         ]),
-      ).toBe(
-        testCase.expected,
-      );
+      ).toBe(testCase.expected);
     }
   });
 });
