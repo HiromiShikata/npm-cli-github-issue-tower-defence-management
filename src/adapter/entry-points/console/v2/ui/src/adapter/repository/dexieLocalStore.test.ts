@@ -548,9 +548,8 @@ describe('dexieLocalStore', () => {
       });
       return { loadedStories, loadedItems, loadedOperations };
     };
-    await submitPath();
+    let result = await submitPath();
     const durations = [];
-    let result: Awaited<ReturnType<typeof submitPath>>;
     for (let index = 0; index < 5; index += 1) {
       const startedAt = performance.now();
       result = await submitPath();
