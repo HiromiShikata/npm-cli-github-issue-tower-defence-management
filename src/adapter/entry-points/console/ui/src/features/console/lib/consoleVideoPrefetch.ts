@@ -177,9 +177,7 @@ export const takeRetainedStoredVideo = (
   proxyUrl: string,
 ): HTMLVideoElement | null => {
   const video = retainedStoredVideos.get(proxyUrl) ?? null;
-  if (video !== null && video.readyState < 2) {
-    retainedStoredVideos.delete(proxyUrl);
-  }
+  if (video !== null) retainedStoredVideos.delete(proxyUrl);
   return video;
 };
 
@@ -187,9 +185,7 @@ export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
   const retainedVideo = retainedStoredVideos.get(proxyUrl);
   if (retainedVideo !== undefined) return retainedVideo;
   if (retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT) {
-    const oldestUrl = [...retainedStoredVideos.entries()].find(
-      ([, video]) => video.readyState < 2,
-    )?.[0];
+    const oldestUrl = retainedStoredVideos.keys().next().value;
     if (oldestUrl !== undefined) {
       const oldestVideo = retainedStoredVideos.get(oldestUrl);
       retainedStoredVideos.delete(oldestUrl);
