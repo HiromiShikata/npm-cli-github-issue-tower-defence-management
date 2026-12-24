@@ -1,3 +1,9 @@
+## [2.282.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.282.0...v2.282.1) (2026-12-24)
+
+### Bug Fixes
+
+* **console:** match approved search box design in the Stories tab ([#4314](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4314)) ([4595376](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/45953768136a35ff079538671920d7d0ee0ae293))
+
 # [2.282.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.281.1...v2.282.0) (2026-12-24)
 
 ### Bug Fixes
