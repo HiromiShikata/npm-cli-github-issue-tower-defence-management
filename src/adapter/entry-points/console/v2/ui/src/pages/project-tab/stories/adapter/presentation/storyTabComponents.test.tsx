@@ -10,8 +10,6 @@ import { StoryTabList, StoryTabRowView, StoryTabSummary } from './StoryTabList';
 
 type StoryTabSummaryValue = ReturnType<typeof buildStoryTabSummary>;
 
-const stripTags = (markup: string): string => markup.replace(/<[^>]+>/g, '');
-
 const item = (projectItemId: string, title: string): ProjectItem => ({
   projectItemId,
   kind: 'Issue',
@@ -67,7 +65,7 @@ describe('StoryTabSummary', () => {
       const markup = renderToStaticMarkup(
         createElement(StoryTabSummary, { summary: testCase.summary }),
       );
-      const text = stripTags(markup);
+      const text = markup;
       for (const expectedText of testCase.expected) {
         expect(text, expectedText).toContain(expectedText);
       }
@@ -84,7 +82,7 @@ describe('StoryTabRowView', () => {
         onToggle: () => undefined,
       }),
     );
-    const text = stripTags(markup);
+    const text = markup;
 
     expect(text).toContain('Gamma Story');
     expect(text).toContain('12');
@@ -105,7 +103,7 @@ describe('StoryTabRowView', () => {
           onToggle: () => undefined,
         }),
       );
-      expect(stripTags(markup).includes(sentinel), testCase.description).toBe(
+      expect(markup.includes(sentinel), testCase.description).toBe(
         testCase.isRendered,
       );
     }
@@ -163,7 +161,7 @@ describe('StoryTabRowView', () => {
         onToggle: () => undefined,
       }),
     );
-    const text = stripTags(markup);
+    const text = markup;
 
     expect(text).toContain('Expanded task first');
     expect(text).toContain('Expanded task second');
@@ -216,5 +214,67 @@ describe('StoryTabList', () => {
       expect(index).toBeGreaterThanOrEqual(0);
     }
     expect(indexes).toEqual([...indexes].sort((left, right) => left - right));
+  });
+});
+
+describe('StoryTabList controls', () => {
+  it('renders the V1-compatible search, filters, row fields, and task controls', () => {
+    const markup = renderToStaticMarkup(
+      createElement(StoryTabList, {
+        rows: [row({ items: [item('item-1', 'Task')], badgeCount: 1 })],
+        summary: {
+          visibleStoryCount: 1,
+          totalStoryCount: 1,
+          visibleTaskCount: 1,
+          totalTaskCount: 1,
+        },
+        filter: {
+          searchQuery: '',
+          selectedStatuses: null,
+          hideArchived: true,
+          hideTriggered: false,
+          hideEmpty: false,
+        },
+        shownRowFields: ['story', 'status'],
+        statusOptionNames: ['Todo', 'Done'],
+        agentNames: [],
+        storyOptions: [{ storyOptionId: 'story-a', name: 'Alpha Story' }],
+        expandedStoryIds: ['story-a'],
+        now: new Date('2026-12-24T00:00:00Z'),
+        onToggleStory: () => undefined,
+        onFilterChange: () => undefined,
+        onShownRowFieldsChange: () => undefined,
+        onTaskChange: () => undefined,
+        onOpenItem: () => undefined,
+      }),
+    );
+    const labels = [
+      'ストーリーとタスクを検索',
+      '検索をクリア',
+      'Status',
+      'Clear',
+      'Display items',
+      'Story',
+      'Status',
+      'Depended Issue URL',
+      'Next Action Date',
+      'Next Action Hour',
+      'Agent',
+      'Hide archived',
+      'Hide triggered',
+      'Hide empty',
+      'Hide tasks',
+      'Set story',
+      'Set status',
+      'Set depended issue URL',
+      'Set next action date',
+      'Clear next action date',
+      'Set next action hour',
+      'Set agent',
+    ];
+    for (const label of labels) expect(markup).toContain(label);
+    expect(markup.indexOf('Tasks 1 / 1')).toBeLessThan(
+      markup.indexOf('Stories 1 / 1'),
+    );
   });
 });
