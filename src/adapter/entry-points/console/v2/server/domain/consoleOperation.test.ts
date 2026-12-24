@@ -1,18 +1,23 @@
-import * as consoleOperationModule from './consoleOperation';
 import {
   consoleOperationCreate,
   consoleOperationKindParse,
   consoleOperationKinds,
   consoleOperationLedgerRecord,
   consoleOperationOutcomeDecide,
+  consoleOperationValueFieldNames,
 } from './consoleOperation';
 import type {
   ConsoleOperation,
+  ConsoleOperationCreation,
   ConsoleOperationLedger,
   ConsoleOperationOutcome,
+  ConsoleOperationValue,
+  ConsoleProjectItemAvailability,
+  ConsoleOperationKind,
+  ConsoleOperationKindParseResult,
 } from './consoleOperation';
 
-const canonicalOperationValues = [
+const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
   { kind: 'Status', statusName: 'In progress' },
   { kind: 'Story', storyOptionId: 'story-option' },
   { kind: 'DeleteStory', storyOptionId: 'story-option' },
@@ -30,7 +35,7 @@ const canonicalOperationValues = [
   },
   { kind: 'InTmuxByHuman' },
   { kind: 'DeleteAllComments' },
-] as const;
+];
 
 describe('consoleOperationKinds', () => {
   it('lists the canonical operation kinds in protocol order', () => {
@@ -52,31 +57,6 @@ describe('consoleOperationKinds', () => {
   });
 });
 
-describe('consoleOperationKindParse', () => {
-  it('parses canonical kinds and rejects unknown names', () => {
-    const cases = [
-      ...consoleOperationKinds.map((operationKind) => ({
-        value: operationKind,
-        expected: { kind: 'parsed', operationKind },
-      })),
-      {
-        value: 'DeleteStory',
-        expected: { kind: 'parsed', operationKind: 'DeleteStory' },
-      },
-      { value: '', expected: { kind: 'unknownOperationKind' } },
-      { value: 'status', expected: { kind: 'unknownOperationKind' } },
-      { value: 'Unknown', expected: { kind: 'unknownOperationKind' } },
-      { value: 'DeleteComment', expected: { kind: 'unknownOperationKind' } },
-    ];
-
-    for (const testCase of cases) {
-      expect(consoleOperationKindParse(testCase.value)).toEqual(
-        testCase.expected,
-      );
-    }
-  });
-});
-
 describe('consoleOperationValueFieldNames', () => {
   it('lists value fields without the discriminating kind field', () => {
     const expected = {
@@ -95,16 +75,68 @@ describe('consoleOperationValueFieldNames', () => {
       DeleteAllComments: [],
     };
 
-    expect(
-      (consoleOperationModule as unknown as Record<string, unknown>)
-        .consoleOperationValueFieldNames,
-    ).toEqual(expected);
+    expect(consoleOperationValueFieldNames).toEqual(expected);
   });
 });
 
 describe('consoleOperationCreate', () => {
+  it('rejects empty identifiers before creating an operation', () => {
+    const cases: ReadonlyArray<{
+      input: Parameters<typeof consoleOperationCreate>[0];
+      expected: ConsoleOperationCreation;
+    }> = [
+      {
+        input: {
+          operationId: '',
+          projectItemId: '',
+          value: { kind: 'Status', statusName: '' },
+        },
+        expected: { kind: 'emptyOperationId' },
+      },
+      {
+        input: {
+          operationId: '  ',
+          projectItemId: 'item',
+          value: { kind: 'Status', statusName: '' },
+        },
+        expected: { kind: 'emptyOperationId' },
+      },
+      {
+        input: {
+          operationId: 'operation',
+          projectItemId: ' ',
+          value: { kind: 'Status', statusName: '' },
+        },
+        expected: { kind: 'emptyProjectItemId' },
+      },
+      {
+        input: {
+          operationId: 'operation',
+          projectItemId: 'item',
+          value: { kind: 'Status', statusName: 'Status value' },
+        },
+        expected: {
+          kind: 'created',
+          operation: {
+            operationId: 'operation',
+            kind: 'Status',
+            projectItemId: 'item',
+            value: { kind: 'Status', statusName: 'Status value' },
+          },
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(consoleOperationCreate(testCase.input)).toEqual(testCase.expected);
+    }
+  });
+
   it('creates every canonical operation with its value unchanged', () => {
-    const cases = canonicalOperationValues.map((value, index) => ({
+    const cases: ReadonlyArray<{
+      input: Parameters<typeof consoleOperationCreate>[0];
+      expected: ConsoleOperationCreation;
+    }> = canonicalOperationValues.map((value, index) => ({
       input: {
         operationId: `operation-${index}`,
         projectItemId: `item-${index}`,
@@ -122,14 +154,15 @@ describe('consoleOperationCreate', () => {
     }));
 
     for (const testCase of cases) {
-      expect(consoleOperationCreate(testCase.input as never)).toEqual(
-        testCase.expected,
-      );
+      expect(consoleOperationCreate(testCase.input)).toEqual(testCase.expected);
     }
   });
 
   it('rejects empty required value fields', () => {
-    const cases = [
+    const cases: ReadonlyArray<{
+      value: ConsoleOperationValue;
+      expected: ConsoleOperationCreation;
+    }> = [
       {
         value: { kind: 'Status', statusName: ' ' },
         expected: { kind: 'emptyValueField', field: 'statusName' },
@@ -166,41 +199,43 @@ describe('consoleOperationCreate', () => {
           operationId: 'operation',
           projectItemId: 'item',
           value: testCase.value,
-        } as never),
+        }),
       ).toEqual(testCase.expected);
     }
   });
+});
 
-  it('checks operation and project identifiers before the value', () => {
-    const cases = [
+describe('consoleOperationKindParse', () => {
+  it('parses exactly the enumerated operation kinds', () => {
+    const parsedExpected = (
+      operationKind: ConsoleOperationKind,
+    ): ConsoleOperationKindParseResult => ({
+      kind: 'parsed',
+      operationKind,
+    });
+    const unknownExpected: ConsoleOperationKindParseResult = {
+      kind: 'unknownOperationKind',
+    };
+    const cases: ReadonlyArray<{
+      value: string;
+      expected: ConsoleOperationKindParseResult;
+    }> = [
+      ...consoleOperationKinds.map((operationKind) => ({
+        value: operationKind,
+        expected: parsedExpected(operationKind),
+      })),
       {
-        input: {
-          operationId: '',
-          projectItemId: '',
-          value: { kind: 'Status', statusName: '' },
-        },
-        expected: { kind: 'emptyOperationId' },
+        value: 'DeleteStory',
+        expected: parsedExpected('DeleteStory'),
       },
-      {
-        input: {
-          operationId: '  ',
-          projectItemId: 'item',
-          value: { kind: 'Status', statusName: '' },
-        },
-        expected: { kind: 'emptyOperationId' },
-      },
-      {
-        input: {
-          operationId: 'operation',
-          projectItemId: ' ',
-          value: { kind: 'Status', statusName: '' },
-        },
-        expected: { kind: 'emptyProjectItemId' },
-      },
+      { value: '', expected: unknownExpected },
+      { value: 'status', expected: unknownExpected },
+      { value: 'Unknown', expected: unknownExpected },
+      { value: 'DeleteComment', expected: unknownExpected },
     ];
 
     for (const testCase of cases) {
-      expect(consoleOperationCreate(testCase.input as never)).toEqual(
+      expect(consoleOperationKindParse(testCase.value)).toEqual(
         testCase.expected,
       );
     }
@@ -209,14 +244,17 @@ describe('consoleOperationCreate', () => {
 
 describe('consoleOperationOutcomeDecide', () => {
   it('maps every availability to its outcome', () => {
-    const cases = [
-      { availability: 'available' as const, expected: { kind: 'applied' } },
+    const cases: ReadonlyArray<{
+      availability: ConsoleProjectItemAvailability;
+      expected: ConsoleOperationOutcome;
+    }> = [
+      { availability: 'available', expected: { kind: 'applied' } },
       {
-        availability: 'closedElsewhere' as const,
+        availability: 'closedElsewhere',
         expected: { kind: 'rejected', reason: 'projectItemClosedElsewhere' },
       },
       {
-        availability: 'notFound' as const,
+        availability: 'notFound',
         expected: { kind: 'rejected', reason: 'projectItemNotFound' },
       },
     ];
@@ -262,7 +300,7 @@ describe('consoleOperationLedgerRecord', () => {
     const ledger: ConsoleOperationLedger = { entries: [storedEntry] };
     const originalLedger = structuredClone(ledger);
     const sameOperation = { ...operation };
-    const conflictingKind = { ...operation, kind: 'Comment' as const };
+    const conflictingKind: ConsoleOperation = { ...operation, kind: 'Comment' };
     const conflictingItem = { ...operation, projectItemId: 'item-2' };
     const cases = [
       {
