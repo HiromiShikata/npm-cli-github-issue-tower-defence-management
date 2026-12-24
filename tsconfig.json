@@ -20,6 +20,7 @@
     "node_modules",
     "**/__tests__/*",
     "src/adapter/entry-points/console/ui/**",
+    "src/adapter/entry-points/console/v2/ui/**",
     "src/adapter/entry-points/console/ui-dist/**"
   ]
 }

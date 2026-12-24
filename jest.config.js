@@ -40,6 +40,7 @@ module.exports = {
         '/bin/',
         '/dist/',
         '/src/adapter/entry-points/console/ui/',
+        '/src/adapter/entry-points/console/v2/ui/',
         '/scripts/typescript/',
         '/src/adapter/repositories/issue/GraphqlProjectItemRepository.integration.test.ts',
       ],
