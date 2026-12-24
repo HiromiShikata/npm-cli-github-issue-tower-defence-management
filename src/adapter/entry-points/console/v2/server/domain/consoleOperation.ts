@@ -35,17 +35,14 @@ export type ConsoleOperation = {
 };
 
 export type ConsoleOperationRejectionReason =
-  | 'projectItemClosedElsewhere'
-  | 'projectItemNotFound';
+  'projectItemClosedElsewhere' | 'projectItemNotFound';
 
 export type ConsoleOperationOutcome =
   | { kind: 'applied' }
   | { kind: 'rejected'; reason: ConsoleOperationRejectionReason };
 
 export type ConsoleProjectItemAvailability =
-  | 'available'
-  | 'closedElsewhere'
-  | 'notFound';
+  'available' | 'closedElsewhere' | 'notFound';
 
 export type ConsoleOperationCreation =
   | { kind: 'created'; operation: ConsoleOperation }

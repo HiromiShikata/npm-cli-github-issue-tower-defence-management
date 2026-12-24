@@ -63,9 +63,7 @@ export type ConsoleChangeLogReadResult =
   | {
       kind: 'fullResyncRequired';
       latestRevision: number;
-      reason:
-        | 'cursorOlderThanRetainedRange'
-        | 'cursorAheadOfLatestRevision';
+      reason: 'cursorOlderThanRetainedRange' | 'cursorAheadOfLatestRevision';
     }
   | { kind: 'invalidCursorRevision' };
 
@@ -89,20 +87,14 @@ export const consoleChangeLogReadAfter = (
 
   const firstRetainedRevision =
     log.entries[0]?.revision ?? log.latestRevision + 1;
-  if (
-    log.entries.length > 0 &&
-    cursorRevision + 1 < firstRetainedRevision
-  ) {
+  if (log.entries.length > 0 && cursorRevision + 1 < firstRetainedRevision) {
     return {
       kind: 'fullResyncRequired',
       latestRevision: log.latestRevision,
       reason: 'cursorOlderThanRetainedRange',
     };
   }
-  if (
-    log.entries.length === 0 &&
-    cursorRevision + 1 < log.latestRevision
-  ) {
+  if (log.entries.length === 0 && cursorRevision + 1 < log.latestRevision) {
     return {
       kind: 'fullResyncRequired',
       latestRevision: log.latestRevision,
