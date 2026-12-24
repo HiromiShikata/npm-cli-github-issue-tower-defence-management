@@ -5,6 +5,7 @@ import {
 } from '../lib/attachmentMedia';
 
 const attachmentKindCache = new Map<string, AttachmentKind>();
+const attachmentKindNetworkRefreshKeys = new Set<string>();
 const ATTACHMENT_KIND_STORAGE_KEY = 'console-attachment-kinds-v1';
 const pendingAttachmentKinds = new Set<string>();
 const attachmentKindPromises = new Map<string, Promise<void>>();
@@ -50,6 +51,9 @@ const persistAttachmentKind = (key: string, kind: AttachmentKind): void => {
 };
 
 export const resetAttachmentKindCacheForTests = (): void => {
+  attachmentKindCache.forEach((_kind, key) => {
+    attachmentKindNetworkRefreshKeys.add(key);
+  });
   attachmentKindCache.clear();
   pendingAttachmentKinds.clear();
   attachmentKindAttempts.clear();
@@ -58,11 +62,6 @@ export const resetAttachmentKindCacheForTests = (): void => {
     clearTimeout(timer);
   });
   attachmentKindRetryTimers.clear();
-  try {
-    localStorage.removeItem(ATTACHMENT_KIND_STORAGE_KEY);
-  } catch {
-    return;
-  }
 };
 
 const isAttachmentKind = (value: unknown): value is AttachmentKind =>
@@ -122,6 +121,7 @@ export const useAttachmentKinds = (
   urls: readonly string[],
   itemUrl: string | undefined,
 ): ReadonlyMap<string, AttachmentKind> => {
+  readStoredAttachmentKinds();
   const [retryVersion, rerender] = useReducer(
     (version: number) => version + 1,
     0,
@@ -151,7 +151,11 @@ export const useAttachmentKinds = (
     };
     const uncachedUrls = effectUrls.filter((url) => {
       const key = `${effectItemUrl}\n${url}`;
-      if (attachmentKindCache.has(key) || pendingAttachmentKinds.has(key)) {
+      if (
+        (attachmentKindCache.has(key) &&
+          !attachmentKindNetworkRefreshKeys.has(key)) ||
+        pendingAttachmentKinds.has(key)
+      ) {
         return false;
       }
       const failureTime = attachmentKindFailureTimes.get(key);
@@ -190,6 +194,7 @@ export const useAttachmentKinds = (
         })
         .then((kind) => {
           attachmentKindCache.set(key, kind);
+          attachmentKindNetworkRefreshKeys.delete(key);
           persistAttachmentKind(key, kind);
           attachmentKindFailureTimes.delete(key);
           transientFailureKinds.current.delete(key);
@@ -197,6 +202,9 @@ export const useAttachmentKinds = (
           rerender();
         })
         .catch(() => {
+          if (attachmentKindNetworkRefreshKeys.has(key)) {
+            attachmentKindCache.delete(key);
+          }
           if ((attachmentKindAttempts.get(key) ?? 0) >= 2) {
             attachmentKindFailureTimes.set(key, Date.now());
             transientFailureKinds.current.set(key, 'other');
@@ -228,8 +236,8 @@ export const useAttachmentKinds = (
       const failedKind = transientFailureKinds.current.get(
         `${itemUrl}\n${url}`,
       );
-      if (kind !== undefined) result.set(url, kind);
-      else if (failedKind !== undefined) result.set(url, failedKind);
+      if (failedKind !== undefined) result.set(url, failedKind);
+      else if (kind !== undefined) result.set(url, kind);
     });
     return result;
   }, [itemUrl, urlsKey, cachedValuesKey, retryVersion]);
