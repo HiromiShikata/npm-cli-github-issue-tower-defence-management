@@ -19,3 +19,32 @@ export const hasStatusLabelMismatch = (issue: {
         ) !==
         UpdateIssueStatusByLabelUseCase.normalizeStatus(issue.status ?? ''),
     );
+
+export const statusLabelTargetNameOf = (
+  issue: { status: string | null; labels: string[] },
+  statuses: readonly { name: string }[],
+): string | null => {
+  if (!hasStatusLabelMismatch(issue)) {
+    return null;
+  }
+
+  const statusLabel = issue.labels.find((label) =>
+    label
+      .toLowerCase()
+      .startsWith(UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX),
+  );
+  if (!statusLabel) {
+    return null;
+  }
+
+  const targetStatusName = statusLabel.slice(
+    UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX.length,
+  );
+  return (
+    statuses.find(
+      (status) =>
+        UpdateIssueStatusByLabelUseCase.normalizeStatus(status.name) ===
+        UpdateIssueStatusByLabelUseCase.normalizeStatus(targetStatusName),
+    )?.name ?? null
+  );
+};
