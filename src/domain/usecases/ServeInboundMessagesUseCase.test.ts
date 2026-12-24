@@ -273,13 +273,23 @@ class FakeState {
     lastSweepAtIso: null,
     chatBaselineAtIso: null,
     recentNewTaskCreatedAtIso: [],
+    ...Object.assign(
+      {},
+      {
+        gmailHeldDeliveriesPending: false,
+        chatHeldDeliveriesPending: false,
+      },
+    ),
   };
   writes = 0;
+  changes: Array<Partial<InboundServeState>> = [];
   load() {
     return this.state;
   }
   update(change: (current: typeof this.state) => Partial<typeof this.state>) {
-    this.state = { ...this.state, ...change(this.state) };
+    const next = change(this.state);
+    this.changes.push(next);
+    this.state = { ...this.state, ...next };
     this.writes += 1;
     return this.state;
   }
@@ -3541,7 +3551,12 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(deps.gmailApi.listHistoryMessageIds).not.toHaveBeenCalled();
     expect(deps.gmailApi.getMessage).not.toHaveBeenCalled();
     expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
-    expect(state.writes).toBe(0);
+    expect(state.changes).toHaveLength(1);
+    expect(Object.keys(state.changes[0])).toEqual(['gmailHeldDeliveryKeys']);
+    const heldDeliveryKeys = Object.values(state.changes[0])[0];
+    expect(Array.isArray(heldDeliveryKeys)).toBe(true);
+    if (Array.isArray(heldDeliveryKeys))
+      expect(heldDeliveryKeys).toHaveLength(1);
     expect(logs.some((line) => /serve holding 1 delivery/.test(line))).toBe(
       true,
     );
