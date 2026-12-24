@@ -1,21 +1,39 @@
 import type { InboundNextActionRepository } from '../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
+import type { GraphqlProjectInboundIssueCycleSnapshot } from './GraphqlProjectInboundIssueCycleSnapshot';
 import type {
   GraphqlProjectIssueSource,
   GraphqlProjectRepositories,
   GraphqlProjectSource,
 } from './GraphqlProjectInboundIssueStatusRepository';
+import { loadGraphqlProjectInboundIssues } from './GraphqlProjectInboundIssueCycleSnapshot';
 
 export class GraphqlProjectInboundNextActionRepository implements InboundNextActionRepository {
   constructor(
     private readonly dependencies: {
       projectUrl: string;
       githubRepositories: () => GraphqlProjectRepositories;
+      snapshot?: GraphqlProjectInboundIssueCycleSnapshot;
     },
   ) {}
 
+  beginCycle(): void {
+    this.dependencies.snapshot?.beginCycle();
+  }
+
+  endCycle(): void {
+    this.dependencies.snapshot?.endCycle();
+  }
+
   async clearNextActionIfSet(issueUrl: string): Promise<boolean> {
-    const { project, issueRepository, issues } = await this.loadProjectIssues();
-    const issue = issues.find((item) => item.url === issueUrl);
+    const snapshot = this.dependencies.snapshot;
+    const loaded =
+      snapshot?.isActive() === true
+        ? await snapshot.loadProjectIssues()
+        : await this.loadProjectIssues();
+    const { project, issueRepository, issues } = loaded;
+    let issue = issues.find((item) => item.url === issueUrl);
+    if (issue === undefined && snapshot?.isActive() === true)
+      issue = (await snapshot.refreshIssue(issueUrl)) ?? undefined;
     if (issue === undefined) return false;
     const dateSet =
       issue.nextActionDate !== null && issue.nextActionDate !== undefined;
@@ -44,10 +62,17 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
         project.nextActionHour.fieldId,
         issue,
       );
-    const reloaded = await this.loadProjectIssues();
-    const reloadedIssue = reloaded.issues.find((item) => item.url === issueUrl);
+    const reloaded =
+      snapshot?.isActive() === true
+        ? { issues: [await snapshot.refreshIssue(issueUrl)] }
+        : await this.loadProjectIssues();
+    const reloadedIssue = reloaded.issues.find(
+      (item): item is GraphqlProjectIssueSource =>
+        item !== null && item !== undefined,
+    );
     if (
       reloadedIssue !== undefined &&
+      reloadedIssue !== null &&
       ((dateSet &&
         reloadedIssue.nextActionDate !== null &&
         reloadedIssue.nextActionDate !== undefined) ||
@@ -87,22 +112,7 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
     await issueRepository.clearProjectField(project, fieldId, issue);
   }
 
-  private async loadProjectIssues(): Promise<{
-    project: GraphqlProjectSource;
-    issueRepository: GraphqlProjectRepositories['issueRepository'];
-    issues: GraphqlProjectIssueSource[];
-  }> {
-    const { projectRepository, issueRepository } =
-      this.dependencies.githubRepositories();
-    const projectId = await projectRepository.findProjectIdByUrl(
-      this.dependencies.projectUrl,
-    );
-    if (projectId === null)
-      throw new Error(`project not found: ${this.dependencies.projectUrl}`);
-    const project = await projectRepository.getProject(projectId);
-    if (project === null)
-      throw new Error(`project not found: ${this.dependencies.projectUrl}`);
-    const { issues } = await issueRepository.getAllIssues(projectId);
-    return { project, issueRepository, issues };
+  private loadProjectIssues() {
+    return loadGraphqlProjectInboundIssues(this.dependencies);
   }
 }

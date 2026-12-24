@@ -78,6 +78,7 @@ import { googleServiceAccountClient } from './googleServiceAccountClient';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import { GraphqlProjectInboundIssueStatusRepository } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
 import { GraphqlProjectInboundNextActionRepository } from '../../repositories/GraphqlProjectInboundNextActionRepository';
+import { GraphqlProjectInboundIssueCycleSnapshot } from '../../repositories/GraphqlProjectInboundIssueCycleSnapshot';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
@@ -122,16 +123,35 @@ export const threadAnswerRepositoryOf = (stateDirectoryPath: string) =>
     path.join(stateDirectoryPath, 'thread-answers.json'),
   );
 
+const inboundIssueCycleSnapshots = new Map<
+  string,
+  GraphqlProjectInboundIssueCycleSnapshot
+>();
+
+const inboundIssueCycleSnapshotOf = (projectUrl: string) => {
+  let snapshot = inboundIssueCycleSnapshots.get(projectUrl);
+  if (snapshot === undefined) {
+    snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: inboundGithubRepositories,
+    });
+    inboundIssueCycleSnapshots.set(projectUrl, snapshot);
+  }
+  return snapshot;
+};
+
 export const issueStatusRepositoryOf = (projectUrl: string) =>
   new GraphqlProjectInboundIssueStatusRepository({
     projectUrl,
     githubRepositories: inboundGithubRepositories,
+    snapshot: inboundIssueCycleSnapshotOf(projectUrl),
   });
 
 export const nextActionRepositoryOf = (projectUrl: string) =>
   new GraphqlProjectInboundNextActionRepository({
     projectUrl,
     githubRepositories: inboundGithubRepositories,
+    snapshot: inboundIssueCycleSnapshotOf(projectUrl),
   });
 
 const lazyChatSpaceRepositoryOf = (
@@ -219,7 +239,28 @@ export const inboundGithubRepositories = () => {
     localStorageRepository,
     token,
   );
-  return { issueRepository, projectRepository };
+  function getIssueByUrl(
+    issueUrl: string,
+    project: Parameters<typeof issueRepository.get>[1],
+  ): ReturnType<typeof issueRepository.get>;
+  function getIssueByUrl(
+    issueUrl: string,
+    options?: Parameters<typeof issueRepository.getIssueByUrl>[1],
+  ): ReturnType<typeof issueRepository.getIssueByUrl>;
+  function getIssueByUrl(
+    issueUrl: string,
+    second?:
+      | Parameters<typeof issueRepository.get>[1]
+      | Parameters<typeof issueRepository.getIssueByUrl>[1],
+  ): ReturnType<typeof issueRepository.getIssueByUrl> {
+    if (second !== undefined && 'id' in second)
+      return issueRepository.get(issueUrl, second);
+    return issueRepository.getIssueByUrl(issueUrl, second);
+  }
+  return {
+    issueRepository: { ...issueRepository, getIssueByUrl },
+    projectRepository,
+  };
 };
 
 export const runInboundInterimReplyTimer = async (

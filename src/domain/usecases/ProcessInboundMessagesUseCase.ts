@@ -229,7 +229,7 @@ export class ProcessInboundMessagesUseCase {
       : message;
   }
 
-  async execute(input: {
+  private async executeWithinCycle(input: {
     project: InboundIngestProjectConfig;
     triageModel: string;
     criteriaText: string;
@@ -534,6 +534,36 @@ export class ProcessInboundMessagesUseCase {
       outcomes,
       triageUsages,
     };
+  }
+
+  async execute(input: {
+    project: InboundIngestProjectConfig;
+    triageModel: string;
+    criteriaText: string;
+    messages: InboundMessage[];
+    reserveNewTask: () => boolean;
+    releaseNewTaskReservation?: () => void;
+    ownerSenderIds?: readonly string[];
+    onMessageSucceeded?: (messageKey: string) => void;
+    onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
+    onTriageStarted?: (messageKeys: string[]) => void;
+    onTriageEnded?: (messageKeys: string[]) => void;
+    onGithubWritten?: (messageKey: string) => void;
+  }): Promise<ProcessInboundMessagesResult> {
+    const issueStatusRepository = this.dependencies.issueStatusRepository;
+    const nextActionRepository = this.dependencies.nextActionRepository;
+    if (issueStatusRepository?.beginCycle !== undefined)
+      issueStatusRepository.beginCycle();
+    if (nextActionRepository?.beginCycle !== undefined)
+      nextActionRepository.beginCycle();
+    try {
+      return await this.executeWithinCycle(input);
+    } finally {
+      if (issueStatusRepository?.endCycle !== undefined)
+        issueStatusRepository.endCycle();
+      if (nextActionRepository?.endCycle !== undefined)
+        nextActionRepository.endCycle();
+    }
   }
 
   private async appendDistinctiveNameCandidates(
