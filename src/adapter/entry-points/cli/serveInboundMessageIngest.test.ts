@@ -815,8 +815,14 @@ describe('serveInboundMessageIngest', () => {
     ];
     const stoppedBeforeGithubRead = 'stopped before any GitHub read';
     let mintSpy: jest.SpyInstance;
-    let issueStatusSpy: jest.SpyInstance;
-    let nextActionSpy: jest.SpyInstance;
+    let issueStatusSpy: jest.SpyInstance<
+      ReturnType<typeof inboundOperations.issueStatusRepositoryOf>,
+      Parameters<typeof inboundOperations.issueStatusRepositoryOf>
+    >;
+    let nextActionSpy: jest.SpyInstance<
+      ReturnType<typeof inboundOperations.nextActionRepositoryOf>,
+      Parameters<typeof inboundOperations.nextActionRepositoryOf>
+    >;
     let pullSpy: jest.SpyInstance;
 
     beforeEach(() => {
@@ -848,10 +854,7 @@ describe('serveInboundMessageIngest', () => {
       );
 
     it('hands the issue status and next action repositories a read token source that yields the App tokens in quota order', async () => {
-      mintSpy.mockResolvedValue([
-        'app-most-core-quota',
-        'app-less-core-quota',
-      ]);
+      mintSpy.mockResolvedValue(['app-most-core-quota', 'app-less-core-quota']);
 
       await expect(runDryCycle(appPrivateKeyPaths)).rejects.toThrow(
         stoppedBeforeGithubRead,

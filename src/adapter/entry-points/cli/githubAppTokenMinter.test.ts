@@ -8,6 +8,21 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { inspect } from 'util';
 
+const isTokenRequestBody = (
+  value: unknown,
+): value is { permissions?: Record<string, string> } => {
+  if (typeof value !== 'object' || value === null) return false;
+  if (!('permissions' in value)) return true;
+  const { permissions } = value;
+  return (
+    typeof permissions === 'object' &&
+    permissions !== null &&
+    Object.values(permissions).every(
+      (level: unknown) => typeof level === 'string',
+    )
+  );
+};
+
 describe('mintTokenFromKeyPath', () => {
   let errorSpy: jest.SpyInstance;
   beforeEach(() => {
@@ -222,7 +237,8 @@ describe('mintTokenFromKeyPath administration permission request', () => {
           );
         }
         if (request.url.endsWith('/app/installations/5/access_tokens')) {
-          captured.body = await request.json();
+          const body: unknown = JSON.parse(await request.text());
+          captured.body = isTokenRequestBody(body) ? body : null;
           return new Response(JSON.stringify({ token: 'minted-token' }), {
             status: 201,
             headers: { 'Content-Type': 'application/json' },
