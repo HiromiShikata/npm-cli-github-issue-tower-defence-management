@@ -166,6 +166,57 @@ describe('findConsoleV1V2Violations', () => {
     ]);
   });
 
+  it.each([
+    {
+      name: 'allows a V1 file to import the bridge when the bridge imports V2',
+      files: {
+        'console/ui/entry.ts': `import '../consoleHttpHost';\n`,
+        'console/consoleHttpHost.ts': `import './v2/inside';\n`,
+        'console/v2/inside.ts': 'export const inside = true\n',
+      },
+      expected: [],
+    },
+    {
+      name: 'rejects a V2 file importing the bridge',
+      files: {
+        'console/v2/entry.ts': `import '../consoleHttpHost';\n`,
+        'console/consoleHttpHost.ts': `import './v2/inside';\n`,
+        'console/v2/inside.ts': 'export const inside = true\n',
+      },
+      expected: [
+        {
+          kind: 'v2-imports-v1',
+          from: 'console/v2/entry.ts',
+          to: 'console/consoleHttpHost.ts',
+        },
+      ],
+    },
+    {
+      name: 'rejects a V1 file importing a V2 file',
+      files: {
+        'console/ui/entry.ts': `import '../v2/inside';\n`,
+        'console/v2/inside.ts': 'export const inside = true\n',
+      },
+      expected: [
+        {
+          kind: 'v1-imports-v2',
+          from: 'console/ui/entry.ts',
+          to: 'console/v2/inside.ts',
+        },
+      ],
+    },
+  ])('$name', ({ files, expected }) => {
+    const { consoleDir, fixtureRoot } = createFixture(files);
+    const actual = findConsoleV1V2Violations({ consoleDir });
+    expect(
+      actual.map((violation) => ({
+        kind: violation.kind,
+        from: violation.from.slice(fixtureRoot.length + 1),
+        to: violation.to.slice(fixtureRoot.length + 1),
+      })),
+    ).toEqual(expected);
+  });
+
   it('reports no V1/V2 violation for the repository console directory', () => {
     const consoleDir = join(process.cwd(), '../../..');
 
