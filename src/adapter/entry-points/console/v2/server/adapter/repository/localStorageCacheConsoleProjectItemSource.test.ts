@@ -191,7 +191,9 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
   it('returns no stories for a story-less project', async () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',
-      projectIssuesCacheReader: { read: async () => cached([], {}) },
+      projectIssuesCacheReader: {
+        read: async () => cached([], {}, { ...project, story: null }),
+      },
     });
 
     await expect(source.readCurrent('UMINO-1')).resolves.toMatchObject({
@@ -204,7 +206,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     const mismatchedIssue = createIssue({
       itemId: 'mismatched',
       status: 'Done',
-      labels: ['Todo'],
+      labels: ['status:Todo'],
       assignees: ['alice'],
       dependedIssueUrls: ['https://github.com/owner/repo/issues/2'],
       isClosed: true,
@@ -212,7 +214,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     const matchingIssue = createIssue({
       itemId: 'matching',
       status: 'Done',
-      labels: ['Done'],
+      labels: [],
     });
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',
@@ -224,7 +226,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     const result = await source.readCurrent('UMINO-1');
     if (result.kind !== 'found') throw new Error('expected found project');
     expect(result.projectItems).toEqual(expect.arrayContaining([
-      expect.objectContaining({ projectItemId: 'mismatched', isClosed: true, assigneeLogins: ['alice'], dependedIssueUrls: ['https://github.com/owner/repo/issues/2'], statusLabelTargetStatus: 'Done', hasStatusLabelMismatch: true }),
+      expect.objectContaining({ projectItemId: 'mismatched', isClosed: true, assigneeLogins: ['alice'], dependedIssueUrls: ['https://github.com/owner/repo/issues/2'], statusLabelTargetStatus: 'Todo', hasStatusLabelMismatch: true }),
       expect.objectContaining({ projectItemId: 'matching', statusLabelTargetStatus: null, hasStatusLabelMismatch: false }),
     ]));
   });

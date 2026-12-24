@@ -60,7 +60,7 @@ describe('consoleChangeLogReadFullSnapshot', () => {
       consoleChangeLogReadFullSnapshot(dependencies(source), 3)('project'),
     ).resolves.toEqual({
       kind: 'snapshot',
-      latestRevision: 1,
+      latestRevision: 1 + stories.length,
       project,
       stories,
       projectItems: [item],

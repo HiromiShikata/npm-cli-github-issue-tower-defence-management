@@ -17,6 +17,11 @@ const projectItem: ConsoleProjectItem = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00Z',
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
 
 const upsertChange: ConsoleChange = { kind: 'upsert', projectItem };

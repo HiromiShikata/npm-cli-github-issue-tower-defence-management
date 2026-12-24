@@ -343,7 +343,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`),
     ).resolves.toMatchObject({
       statusCode: 200,
-      body: stringContaining('"revision":2'),
+      body: stringContaining('"latestRevision":3'),
     });
     const secondStream = await streamUntil(
       port,
@@ -384,7 +384,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'event: resync',
     );
     expect(resync.body).toContain(
-      'event: resync\ndata: {"latestRevision":5,"reason":"cursorOlderThanRetainedRange"}\n\n',
+      'event: resync\ndata: {"latestRevision":7,"reason":"cursorOlderThanRetainedRange"}\n\n',
     );
 
     await expect(

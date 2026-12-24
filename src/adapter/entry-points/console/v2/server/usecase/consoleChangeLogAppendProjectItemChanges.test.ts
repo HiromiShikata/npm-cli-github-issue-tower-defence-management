@@ -168,6 +168,26 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
     expect(fakes.savedStories).toEqual([{ projectCode: 'project', stories: currentStories }]);
   });
 
+  it('treats a missing story baseline as empty and records current stories', async () => {
+    const currentItems = [projectItem('item-1')];
+    const currentStories: ConsoleStory[] = [
+      { storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 },
+    ];
+    const fakes = createFakes({
+      loadedLog: { projectCode: 'project', retainedEntryLimit: 5, latestRevision: 0, entries: [] },
+      loadedRecord: currentItems,
+      sourceResult: { kind: 'found', project, stories: currentStories, projectItems: currentItems },
+    });
+
+    await expect(consoleChangeLogAppendProjectItemChanges(fakes, 5)('project')).resolves.toEqual({
+      kind: 'appended', latestRevision: 1, appendedChangeCount: 1, projectItems: currentItems,
+    });
+    expect(fakes.savedLogs[0].entries).toEqual([
+      { revision: 1, change: { kind: 'upsertStory', story: currentStories[0] } },
+    ]);
+    expect(fakes.savedStories).toEqual([{ projectCode: 'project', stories: currentStories }]);
+  });
+
   it('returns unchanged without saving when the recorded state matches', async () => {
     const currentItems = [projectItem('item-1')];
     const log: ConsoleChangeLog = {
