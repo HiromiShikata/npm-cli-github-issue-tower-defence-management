@@ -413,8 +413,8 @@ export type ConsoleStoryListProps = {
   taskActions: ConsoleStoryTaskActions;
   storyWriteInFlight?: boolean;
   now?: number;
-  searchQuery: string;
-  onSearchQueryChange: (query: string) => void;
+  searchQuery?: string;
+  onSearchQueryChange?: (query: string) => void;
 };
 
 type StoryDeleteState = {
@@ -458,7 +458,7 @@ export const ConsoleStoryList = ({
   taskActions,
   storyWriteInFlight = false,
   now,
-  searchQuery,
+  searchQuery = '',
   onSearchQueryChange,
 }: ConsoleStoryListProps) => {
   const [taskCreateDialogId, setTaskCreateDialogId] = useState<string | null>(
@@ -606,9 +606,11 @@ export const ConsoleStoryList = ({
     hideTriggered,
     hideEmptyStories,
   });
+  const effectiveSearchQuery =
+    onSearchQueryChange === undefined ? '' : searchQuery;
   const visibleStories = searchConsoleStoryRenderEntries({
     entries: filteredStories,
-    query: searchQuery,
+    query: effectiveSearchQuery,
     hideEmptyStories,
   });
 
@@ -671,10 +673,12 @@ export const ConsoleStoryList = ({
           hiddenFields={hiddenRowFields}
           onToggle={onToggleRowField}
         />
-        <ConsoleStorySearchInput
-          value={searchQuery}
-          onChange={onSearchQueryChange}
-        />
+        {onSearchQueryChange !== undefined && (
+          <ConsoleStorySearchInput
+            value={searchQuery}
+            onChange={onSearchQueryChange}
+          />
+        )}
       </div>
       <div
         style={{
@@ -741,24 +745,26 @@ export const ConsoleStoryList = ({
               const isFirst = index === 0;
               const isLast = index === visibleStories.length - 1;
               const searchOverride =
-                manualSearchExpansion.query === searchQuery
+                manualSearchExpansion.query === effectiveSearchQuery
                   ? manualSearchExpansion.overrides[entry.storyOptionId]
                   : undefined;
               const isTasksExpanded =
-                searchQuery === ''
+                effectiveSearchQuery === ''
                   ? expandedTasksOptionId === entry.storyOptionId
                   : (searchOverride ?? expandedBySearch);
               const toggleTasks = () => {
-                if (searchQuery === '') {
+                if (effectiveSearchQuery === '') {
                   setExpandedTasksOptionId(
                     isTasksExpanded ? null : entry.storyOptionId,
                   );
                   return;
                 }
                 setManualSearchExpansion((current) => ({
-                  query: searchQuery,
+                  query: effectiveSearchQuery,
                   overrides: {
-                    ...(current.query === searchQuery ? current.overrides : {}),
+                    ...(current.query === effectiveSearchQuery
+                      ? current.overrides
+                      : {}),
                     [entry.storyOptionId]: !isTasksExpanded,
                   },
                 }));
