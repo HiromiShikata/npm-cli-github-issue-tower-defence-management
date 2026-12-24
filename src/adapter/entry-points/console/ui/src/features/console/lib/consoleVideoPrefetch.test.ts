@@ -4,10 +4,7 @@ const itemUrl = 'https://github.com/owner/repo/issues/1';
 const videoSource = 'https://github.com/user-attachments/assets/clip-1';
 const imageSource = 'https://github.com/user-attachments/assets/diagram-1';
 
-const fakeResponse = (
-  body: unknown,
-  status = 200,
-): Response =>
+const fakeResponse = (body: unknown, status = 200): Response =>
   ({
     ok: status >= 200 && status < 300,
     status,
@@ -29,7 +26,11 @@ describe('prefetchAttachmentVideos', () => {
       return fakeResponse(null);
     });
 
-    await prefetchAttachmentVideos(itemUrl, [imageSource, videoSource], fetchUrl);
+    await prefetchAttachmentVideos(
+      itemUrl,
+      [imageSource, videoSource],
+      fetchUrl,
+    );
 
     const mediaRequests = requested.filter((url) =>
       url.startsWith('/api/media?'),

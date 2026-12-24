@@ -112,7 +112,9 @@ const dispatchGet = async (
       method: 'GET',
       mode: 'no-cors',
       url,
-      headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },
+      headers: {
+        get: (name: string) => headers.get(name.toLowerCase()) ?? null,
+      },
     },
     respondWith: (promise) => {
       responsePromise = promise;

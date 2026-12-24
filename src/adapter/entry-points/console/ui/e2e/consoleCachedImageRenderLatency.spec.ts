@@ -77,7 +77,11 @@ test('shows cached detail images without a loading frame on open after reload', 
         if (document.querySelector('.console-markdown-image-frame') !== null) {
           frameWindow.loadingFrameSeen = true;
         }
-      }).observe(document, { childList: true, subtree: true, attributes: true });
+      }).observe(document, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+      });
     });
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);

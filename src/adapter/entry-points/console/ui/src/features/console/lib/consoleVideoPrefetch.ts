@@ -47,7 +47,8 @@ export const prefetchAttachmentVideos = async (
   }
 };
 
-const MEDIA_REPOSITORY_PATTERN = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/;
+const MEDIA_REPOSITORY_PATTERN =
+  /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/;
 
 export const storedMediaCacheKeyOf = (proxyUrl: string): string | null => {
   const params = new URL(proxyUrl, window.location.href).searchParams;
@@ -59,7 +60,9 @@ export const storedMediaCacheKeyOf = (proxyUrl: string): string | null => {
   return `/api/media?url=${encodeURIComponent(mediaUrl)}&repo=${encodeURIComponent(`${match[1]}/${match[2]}`)}`;
 };
 
-export const hasStoredMediaCopy = async (proxyUrl: string): Promise<boolean> => {
+export const hasStoredMediaCopy = async (
+  proxyUrl: string,
+): Promise<boolean> => {
   try {
     if (typeof caches === 'undefined') return false;
     const cacheKey = storedMediaCacheKeyOf(proxyUrl);

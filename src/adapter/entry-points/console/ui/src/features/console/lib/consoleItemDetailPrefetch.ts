@@ -433,12 +433,7 @@ export const createItemDetailPrefetcher = (options: {
         await yieldToMainThread();
         return;
       }
-      await fetchItemRemainder(
-        client,
-        target,
-        deliverMarkdown(target),
-        signal,
-      );
+      await fetchItemRemainder(client, target, deliverMarkdown(target), signal);
       networkRetryFailures = 0;
       networkFailureCounts.delete(target.url);
       reconnectRetryCounts.delete(target.url);

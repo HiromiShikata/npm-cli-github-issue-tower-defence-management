@@ -106,10 +106,9 @@ describe('ConsoleMarkdownImage', () => {
       act(() => {
         jest.advanceTimersByTime(1);
       });
-      expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
-        'data-status',
-        'loading',
-      );
+      expect(
+        screen.getByTestId('console-markdown-image-frame'),
+      ).toHaveAttribute('data-status', 'loading');
       expect(container.querySelector('img')).toHaveAttribute('hidden', '');
     });
   });
