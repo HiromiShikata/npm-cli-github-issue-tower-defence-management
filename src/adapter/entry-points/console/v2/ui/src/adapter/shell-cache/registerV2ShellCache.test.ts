@@ -52,6 +52,76 @@ describe('registerV2ShellCache', () => {
     },
   );
 
+  it.each([
+    {
+      name: 'installing worker reaches installed',
+      installingState: 'installed' as ServiceWorkerState,
+      expectedPostMessageCalls: 1,
+      waitingAfterStateChange: true,
+    },
+    {
+      name: 'installing worker becomes redundant',
+      installingState: 'redundant' as ServiceWorkerState,
+      expectedPostMessageCalls: 0,
+      waitingAfterStateChange: false,
+    },
+    {
+      name: 'no installing or waiting worker',
+      installingState: null,
+      expectedPostMessageCalls: 0,
+      waitingAfterStateChange: false,
+    },
+  ])(
+    'handles a $name on page load according to the activation contract',
+    async ({
+      installingState,
+      expectedPostMessageCalls,
+      waitingAfterStateChange,
+    }) => {
+      let stateChangeHandler: (() => void) | undefined;
+      const postMessage = vi.fn();
+      const waitingWorker = { postMessage };
+      const installingWorker = installingState
+        ? {
+            state: 'installing' as ServiceWorkerState,
+            addEventListener: vi.fn(
+              (_type: 'statechange', handler: () => void) => {
+                stateChangeHandler = handler;
+              },
+            ),
+          }
+        : null;
+      const registration = {
+        installing: installingWorker,
+        waiting: null as typeof waitingWorker | null,
+      };
+      const register = vi
+        .fn()
+        .mockResolvedValue(
+          registration as unknown as ServiceWorkerRegistration,
+        );
+
+      const outcomePromise = registerV2ShellCache({ register });
+      if (installingState !== null && installingWorker) {
+        await Promise.resolve();
+        installingWorker.state = installingState;
+        if (waitingAfterStateChange) {
+          registration.waiting = waitingWorker;
+        }
+        stateChangeHandler?.();
+      }
+      const outcome = await outcomePromise;
+
+      expect(outcome).toEqual({ kind: 'registered', scope: V2_BASE_PATH });
+      expect(postMessage).toHaveBeenCalledTimes(expectedPostMessageCalls);
+      expect(postMessage.mock.calls[0]?.[0]).toEqual(
+        expectedPostMessageCalls === 1
+          ? { type: 'ACTIVATE_WAITING_WORKER_IF_NO_OPEN_PAGE' }
+          : undefined,
+      );
+    },
+  );
+
   it('registers the V2 service worker with the V2 scope', async () => {
     const register = vi.fn().mockResolvedValue(undefined);
     const container = { register };

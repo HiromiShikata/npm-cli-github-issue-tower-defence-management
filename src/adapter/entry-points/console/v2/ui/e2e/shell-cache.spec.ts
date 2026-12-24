@@ -160,6 +160,30 @@ test('a changed service worker takes effect on reload of the only open V2 page',
   }
 });
 
+test('a changed service worker that is still installing takes effect on a reload that happens during install', async ({
+  page,
+}) => {
+  const originalServiceWorkerBytes = await readFile('dist/sw.js');
+  const versionBServiceWorkerBytes = Buffer.concat([
+    originalServiceWorkerBytes,
+    Buffer.from(versionBServiceWorker),
+  ]);
+  try {
+    await waitForControlledPage(page);
+    await writeFile('dist/sw.js', versionBServiceWorkerBytes);
+    await page.evaluate(async () => {
+      const currentRegistration = await navigator.serviceWorker.ready;
+      void currentRegistration.update();
+    });
+    await page.reload();
+    await expect
+      .poll(() => pingServiceWorker(page, 'active'), { timeout: 3000 })
+      .toBe('version-b');
+  } finally {
+    await writeFile('dist/sw.js', originalServiceWorkerBytes);
+  }
+});
+
 test('a changed service worker takes effect when all V2 pages are closed and reopened', async ({
   context,
   page,
