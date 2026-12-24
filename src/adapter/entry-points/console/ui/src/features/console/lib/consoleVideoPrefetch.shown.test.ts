@@ -1,5 +1,6 @@
 import { recordClientDiagnostic } from './clientDiagnostics';
 import { recordVideoShownWhenLoaded } from './consoleVideoPrefetch';
+import { waitFor } from '@testing-library/react';
 
 jest.mock('./clientDiagnostics', () => ({
   recordClientDiagnostic: jest.fn(),
@@ -38,5 +39,29 @@ describe('recordVideoShownWhenLoaded', () => {
     video.dispatchEvent(new Event('loadeddata'));
 
     expect(recorded).not.toHaveBeenCalled();
+  });
+
+  it('records a cache hit for a video whose device copy is already stored', async () => {
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: {
+        open: async () => ({ match: async () => new Response('video') }),
+      },
+    });
+    const video = document.createElement('video');
+    video.setAttribute('src', proxySrc);
+
+    recordVideoShownWhenLoaded(video);
+    video.dispatchEvent(new Event('loadeddata'));
+
+    await waitFor(() => {
+      expect(recorded).toHaveBeenCalledTimes(1);
+    });
+    expect(recorded.mock.calls[0][0]).toMatchObject({
+      type: 'media_shown',
+      mediaKind: 'video',
+      cacheHit: true,
+      elapsedMs: expect.any(Number),
+    });
   });
 });

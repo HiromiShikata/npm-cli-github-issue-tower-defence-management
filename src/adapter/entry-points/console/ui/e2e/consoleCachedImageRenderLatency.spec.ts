@@ -3,11 +3,13 @@ import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const IMAGE_CACHE_NAME = 'console-image-v1';
 const ITEM_COUNT = 3;
-const IMAGES_PER_ITEM = 10;
+const IMAGES_PER_ITEM = 2;
 const OPENED_ITEM_NUMBER = 4000;
-const BODY_DELAY_MS = 700;
-const COMMENT_DELAY_MS = 600;
+const BODY_DELAY_MS = 3000;
+const COMMENT_DELAY_MS = 3000;
 const CACHE_STABLE_FOR_MS = 4000;
+const COMMENT_IMAGE_URL =
+  'https://github.com/user-attachments/assets/comment-4000-0';
 
 test.use({ ...devices['Pixel 7'] });
 
@@ -55,7 +57,7 @@ const waitForImageCacheToSettle = async (
   throw new Error('the image cache did not settle');
 };
 
-test('shows cached detail images without a loading frame on open after reload', async ({
+test('shows cached detail and comment images within 200ms of reveal after reload', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -68,11 +70,36 @@ test('shows cached detail images without a loading frame on open after reload', 
       imagesPerItem: IMAGES_PER_ITEM,
       imageDelayMs: 5,
     },
+    getIssueOrPullRequestComments: async () => [
+      {
+        id: 1,
+        author: 'fixture',
+        body: `![comment](<${COMMENT_IMAGE_URL}>)`,
+        createdAt: new Date('2026-06-18T00:00:00.000Z'),
+      },
+    ],
   });
   try {
     await page.addInitScript(() => {
-      const frameWindow = window as Window & { loadingFrameSeen?: boolean };
+      const frameWindow = window as Window & {
+        loadingFrameSeen?: boolean;
+        mediaRevealAt?: number;
+      };
       frameWindow.loadingFrameSeen = false;
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target;
+          if (
+            target instanceof Element &&
+            (target.closest('.console-detail button') !== null ||
+              target.closest('.console-comment') !== null)
+          ) {
+            frameWindow.mediaRevealAt = performance.now();
+          }
+        },
+        true,
+      );
       new MutationObserver(() => {
         if (document.querySelector('.console-markdown-image-frame') !== null) {
           frameWindow.loadingFrameSeen = true;
@@ -91,7 +118,10 @@ test('shows cached detail images without a loading frame on open after reload', 
       (_, imageIndex) =>
         `https://github.com/user-attachments/assets/priority-${OPENED_ITEM_NUMBER}-${imageIndex}`,
     );
-    await waitForImageCacheToSettle(page, itemImageUrls);
+    await waitForImageCacheToSettle(page, [
+      ...itemImageUrls,
+      COMMENT_IMAGE_URL,
+    ]);
 
     await page.reload();
     await waitForServiceWorkerControl(page);
@@ -101,7 +131,6 @@ test('shows cached detail images without a loading frame on open after reload', 
       (window as Window & { loadingFrameSeen?: boolean }).loadingFrameSeen =
         false;
     });
-    const startedAt = Date.now();
     await page
       .locator('.console-item-row', { hasText: 'Priority issue 1' })
       .first()
@@ -112,29 +141,65 @@ test('shows cached detail images without a loading frame on open after reload', 
       .click();
     await page.waitForFunction(
       (expectedImageCount) => {
+        const state = window as Window & {
+          mediaRevealAt?: number;
+          mediaRevealElapsedMs?: number;
+          loadingFrameSeen?: boolean;
+        };
         const images = Array.from(
           document.querySelectorAll<HTMLImageElement>('.console-detail img'),
         );
-        return (
+        if (
           images.length >= expectedImageCount &&
           images.every((image) => image.complete && image.naturalWidth > 0) &&
-          document.querySelectorAll('.console-markdown-image-frame').length ===
-            0
-        );
+          state.mediaRevealAt !== undefined
+        ) {
+          state.mediaRevealElapsedMs = performance.now() - state.mediaRevealAt;
+          return true;
+        }
+        return false;
       },
       IMAGES_PER_ITEM,
       { timeout: 15_000 },
     );
-    const elapsedMs = Date.now() - startedAt;
-    const loadingFrameSeen = await page.evaluate(
+    const detailElapsedMs = await page.evaluate(
       () =>
-        (window as Window & { loadingFrameSeen?: boolean }).loadingFrameSeen ===
-        true,
+        (window as Window & { mediaRevealElapsedMs?: number })
+          .mediaRevealElapsedMs,
     );
-    console.log(`DETAIL_IMAGES_VISIBLE_MS=${elapsedMs}`);
-    console.log(`DETAIL_LOADING_FRAME_SEEN=${loadingFrameSeen}`);
-    expect(loadingFrameSeen).toBe(false);
-    expect(elapsedMs).toBeLessThan(2000);
+    await page.locator('.console-comment').first().click();
+    await page.waitForFunction(() => {
+      const state = window as Window & {
+        mediaRevealAt?: number;
+        mediaRevealElapsedMs?: number;
+      };
+      const image = document.querySelector<HTMLImageElement>(
+        '.console-comment-body-expanded img',
+      );
+      if (
+        image !== null &&
+        image.complete &&
+        image.naturalWidth > 0 &&
+        state.mediaRevealAt !== undefined
+      ) {
+        state.mediaRevealElapsedMs = performance.now() - state.mediaRevealAt;
+        return true;
+      }
+      return false;
+    });
+    const commentElapsedMs = await page.evaluate(() => {
+      const state = window as Window & {
+        mediaRevealElapsedMs?: number;
+        loadingFrameSeen?: boolean;
+      };
+      return {
+        elapsedMs: state.mediaRevealElapsedMs,
+        loadingFrameSeen: state.loadingFrameSeen === true,
+      };
+    });
+    expect(commentElapsedMs.loadingFrameSeen).toBe(false);
+    expect(detailElapsedMs).toBeLessThanOrEqual(200);
+    expect(commentElapsedMs.elapsedMs).toBeLessThanOrEqual(200);
   } finally {
     await harness.stop();
   }
