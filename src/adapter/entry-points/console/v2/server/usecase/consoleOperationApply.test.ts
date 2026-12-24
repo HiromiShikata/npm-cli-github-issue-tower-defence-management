@@ -52,12 +52,12 @@ const createFakes = (input: {
     savedLedgers,
     dependencies: {
       operationApplier: {
-        apply:
-          input.apply ??
-          (async (_projectCode, currentOperation) => {
-            applierCalls.push(currentOperation);
-            return outcome;
-          }),
+        apply: async (projectCode, currentOperation) => {
+          applierCalls.push(currentOperation);
+          return input.apply
+            ? input.apply(projectCode, currentOperation)
+            : outcome;
+        },
       },
       operationLedgerRepository: {
         load: input.load ?? (async () => input.ledger ?? { entries: [] }),

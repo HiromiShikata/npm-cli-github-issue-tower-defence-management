@@ -66,14 +66,19 @@ const createFakes = (input: {
     savedRecords,
     changeLogRepository: {
       load: input.loadLog ?? (async () => input.loadedLog),
-      save: input.saveLog ?? (async (log) => savedLogs.push(log)),
+      save:
+        input.saveLog ??
+        (async (log) => {
+          savedLogs.push(log);
+        }),
     },
     projectItemRecordRepository: {
       load: input.loadRecord ?? (async () => input.loadedRecord),
       save:
         input.saveRecord ??
-        (async (projectCode, projectItems) =>
-          savedRecords.push({ projectCode, projectItems })),
+        (async (projectCode, projectItems) => {
+          savedRecords.push({ projectCode, projectItems });
+        }),
     },
     projectItemSource: {
       readCurrent:
