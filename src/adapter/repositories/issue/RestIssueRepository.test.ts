@@ -2516,3 +2516,119 @@ describe('RestIssueRepository', () => {
     });
   });
 });
+
+describe('RestIssueRepository read token rotation', () => {
+  const issueUrl = 'https://github.com/HiromiShikata/repo/issues/1';
+  const issueResponse = {
+    labels: [],
+    assignees: [],
+    title: 'title',
+    body: 'body',
+    number: 1,
+    state: 'open',
+    created_at: '2026-01-01T00:00:00Z',
+  };
+
+  beforeEach(() => {
+    mockGet.mockReset();
+  });
+
+  const stubGitHub = (
+    coreRemainingByAppToken: Record<string, number>,
+    rateLimitedAppTokens: string[],
+  ): string[] => {
+    const requestedTokens: string[] = [];
+    mockGet.mockImplementation(
+      (url: string, options: { headers: { Authorization: string } }) => ({
+        json: async () => {
+          if (url === 'https://api.github.com/rate_limit') {
+            const token = options.headers.Authorization.replace('Bearer ', '');
+            return {
+              resources: {
+                core: { remaining: coreRemainingByAppToken[token] },
+                graphql: { remaining: 0 },
+              },
+            };
+          }
+          const token = options.headers.Authorization.replace('token ', '');
+          requestedTokens.push(token);
+          if (rateLimitedAppTokens.includes(token)) {
+            throw new MockHTTPError({
+              status: 403,
+              statusText: 'Forbidden',
+              headers: new Headers({ 'x-ratelimit-remaining': '0' }),
+              clone: () => ({
+                text: async () => '{"message":"API rate limit exceeded"}',
+              }),
+            });
+          }
+          return issueResponse;
+        },
+      }),
+    );
+    return requestedTokens;
+  };
+
+  it('reads the issue with the App token that has the most core quota', async () => {
+    const requestedTokens = stubGitHub(
+      { 'app-a': 100, 'app-b': 4000 },
+      [],
+    );
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a', 'app-b'],
+    );
+
+    await repository.getIssue(issueUrl);
+
+    expect(requestedTokens).toEqual(['app-b']);
+  });
+
+  it('moves to the next App token when the first one is rate-limited', async () => {
+    const requestedTokens = stubGitHub(
+      { 'app-a': 100, 'app-b': 4000 },
+      ['app-b'],
+    );
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a', 'app-b'],
+    );
+
+    const issue = await repository.getIssue(issueUrl);
+
+    expect(issue.title).toBe('title');
+    expect(requestedTokens).toEqual(['app-b', 'app-a']);
+  });
+
+  it('falls back to the owner token after every App token is rate-limited', async () => {
+    const requestedTokens = stubGitHub(
+      { 'app-a': 100, 'app-b': 4000 },
+      ['app-a', 'app-b'],
+    );
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a', 'app-b'],
+    );
+
+    await repository.getIssue(issueUrl);
+
+    expect(requestedTokens).toEqual(['app-b', 'app-a', 'owner-token']);
+  });
+
+  it('uses the owner token and makes no quota request when no App token is configured', async () => {
+    const requestedTokens = stubGitHub({}, []);
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => [],
+    );
+
+    await repository.getIssue(issueUrl);
+
+    expect(requestedTokens).toEqual(['owner-token']);
+    expect(mockGet).toHaveBeenCalledTimes(1);
+  });
+});
