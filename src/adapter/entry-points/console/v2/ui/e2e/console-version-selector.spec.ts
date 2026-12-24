@@ -7,6 +7,22 @@ const setStoredVersion = async (page: Page, value: 'v1' | 'v2') => {
   }, value);
 };
 
+const makeIndexedDbOpenFailure = async (page: Page) => {
+  await page.addInitScript(() => {
+    window.indexedDB.open = (() => {
+      const request = {
+        error: null as DOMException | null,
+        onerror: null as ((event: Event) => void) | null,
+      };
+      setTimeout(() => {
+        request.error = new DOMException('blocked', 'UnknownError');
+        request.onerror?.(new Event('error'));
+      }, 0);
+      return request as unknown as IDBOpenDBRequest;
+    }) as typeof window.indexedDB.open;
+  });
+};
+
 test('redirects a V2 tab to V1 when the stored version is v1', async ({
   page,
 }) => {
@@ -104,4 +120,35 @@ test('keeps the V2 root when the stored version is v2', async ({ page }) => {
   await setStoredVersion(page, 'v2');
   await page.goto('/v2/');
   await expect.poll(() => new URL(page.url()).pathname).toBe('/v2/');
+});
+
+test('redirects a V2 tab to V1 when IndexedDB cannot open', async ({
+  page,
+}) => {
+  await makeIndexedDbOpenFailure(page);
+  await page.goto('/v2/');
+  await page.evaluate(() => {
+    localStorage.setItem('tdpm-console-version', 'v1');
+  });
+  await page.goto('/v2/projects/acme/queued');
+  await expect
+    .poll(() => new URL(page.url()).pathname)
+    .toBe('/projects/acme/queued');
+});
+
+test('shows the rejected count as unavailable, not zero, when the store cannot be read', async ({
+  page,
+}) => {
+  await makeIndexedDbOpenFailure(page);
+  await page.goto('/v2/');
+  await page.evaluate(() => {
+    localStorage.setItem('tdpm-console-version', 'v2');
+  });
+  await page.goto('/v2/projects/acme/queued');
+  const rejectedOperationCount = page.getByTestId('rejected-operation-count');
+  await expect(rejectedOperationCount).toHaveText('?');
+  await expect(rejectedOperationCount).toHaveAttribute(
+    'aria-label',
+    'Rejected operations unavailable',
+  );
 });
