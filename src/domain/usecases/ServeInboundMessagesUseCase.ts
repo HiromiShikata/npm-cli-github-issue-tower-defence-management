@@ -79,6 +79,8 @@ type ServeInboundMessagesDependencies = {
     execute: (
       input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
     ) => Promise<ProcessInboundMessagesResult>;
+    beginCycle?: () => void;
+    endCycle?: () => void;
   };
   project: InboundIngestProjectConfig;
   triageModel: string;
@@ -439,728 +441,741 @@ export class ServeInboundMessagesUseCase {
     sweep: boolean,
     receivedAtIso: string,
   ): Promise<void> {
-    const state = this.namedState.load();
-    const heldDeliveryKeysAtStart =
-      source === 'gmail'
-        ? (state.gmailHeldDeliveryKeys ?? [])
-        : (state.chatHeldDeliveryKeys ?? []);
-    const heldDeliveriesPending = heldDeliveryKeysAtStart.length > 0;
-    const emptyCycle =
-      deliveries.length === 0 && !sweep && !heldDeliveriesPending;
-    if (this.d.triageAvailability?.() === false) {
-      if (emptyCycle) {
-        this.recordEmptyCycleSuccess(source);
-        return;
-      }
-      if (deliveries.length > 0)
-        this.setHeldDeliveryKeys(source, [
-          ...new Set([
-            ...heldDeliveryKeysAtStart,
-            ...deliveries.map(heldDeliveryKey),
-          ]),
-        ]);
-      this.d.logWriter.write(
-        'inbound triage is unavailable; messages are left pending',
-      );
-      return;
-    }
-    const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
-    if (searchWaitMilliseconds > 0) {
-      if (emptyCycle) {
-        this.recordEmptyCycleSuccess(source);
-        return;
-      }
-      if (deliveries.length > 0)
-        this.setHeldDeliveryKeys(source, [
-          ...new Set([
-            ...heldDeliveryKeysAtStart,
-            ...deliveries.map(heldDeliveryKey),
-          ]),
-        ]);
-      this.d.logWriter.write(
-        `inbound ${source} serve holding ${deliveries.length} delivery(ies) for ${searchWaitMilliseconds} ms until the search rate limit resets`,
-      );
-      return;
-    }
-    const s = this.namedState.load();
-    const initialSuccessTime =
-      source === 'gmail' ? s.gmailLastSuccessAtIso : s.chatLastSuccessAtIso;
-    let chatBaseline = s.chatBaselineAtIso;
-    if (
-      source === 'chat' &&
-      chatBaseline === null &&
-      s.chatLastSuccessAtIso === null
-    ) {
-      chatBaseline = this.chatConstructionTimeIso;
-      if (!this.d.dryRun)
-        this.namedState.update(() => ({
-          chatBaselineAtIso: chatBaseline,
-        }));
-    }
-    let units: Unit[];
-    let cursor: string | null = null;
-    let listed = false;
-    let gmailBaseline: string | null = null;
-    let gmailHistoryCursorObtainedAtIso: string | null = null;
-    const pendingFetchFailures: { messageId: string; reason: string }[] = [];
-    if (source === 'gmail') {
-      const consumedCodeHolds = s.consumedCodeHolds ?? [];
-      const pendingRetries = s.gmailPendingRetries ?? [];
-      const rechecked =
+    this.d.processMessages.beginCycle?.();
+    try {
+      const state = this.namedState.load();
+      const heldDeliveryKeysAtStart =
         source === 'gmail'
-          ? await this.recheckConsumedCodeHolds(consumedCodeHolds)
-          : { units: [], excludedMessageIds: new Set<string>() };
-      const excludedMessageIds = new Set([
-        ...rechecked.excludedMessageIds,
-        ...pendingRetries.map((retry) => retry.messageId),
-      ]);
-      const cycle = await this.gmailCycle(
-        s,
-        deliveries,
-        sweep,
-        excludedMessageIds,
-      );
-      units = [...cycle.units, ...rechecked.units];
-      const pendingMessages: InboundMessage[] = [];
-      for (const retry of pendingRetries) {
-        let raw: GmailMessageResource | null;
-        try {
-          raw = await withInboundOperation(
-            'Gmail message get',
-            retry.messageId,
-            () => this.d.gmailApi.getMessage(retry.messageId),
-          );
-        } catch (error: unknown) {
-          const reason = error instanceof Error ? error.message : String(error);
-          this.d.logWriter.write(
-            `Gmail message get failed for pending message ${retry.messageId}: ${redactInboundReason(reason)}`,
-          );
-          pendingFetchFailures.push({ messageId: retry.messageId, reason });
-          continue;
+          ? (state.gmailHeldDeliveryKeys ?? [])
+          : (state.chatHeldDeliveryKeys ?? []);
+      const heldDeliveriesPending = heldDeliveryKeysAtStart.length > 0;
+      const emptyCycle =
+        deliveries.length === 0 && !sweep && !heldDeliveriesPending;
+      if (this.d.triageAvailability?.() === false) {
+        if (emptyCycle) {
+          this.recordEmptyCycleSuccess(source);
+          return;
         }
-        if (raw === null) {
-          this.d.logWriter.write(
-            `skipped Gmail message ${retry.messageId}: no longer in the mailbox`,
-          );
-          if (!this.d.dryRun)
-            this.namedState.update((current) => ({
-              gmailPendingRetries: (current.gmailPendingRetries ?? []).filter(
-                (currentRetry) => currentRetry.messageId !== retry.messageId,
-              ),
-            }));
-        } else
-          pendingMessages.push(
-            gmailMessageToInboundMessageWithThreadHeaders(raw),
-          );
-      }
-      if (pendingMessages.length > 0) {
-        const deliveryUnitIndex = units
-          .map((unit) => unit.ackIds.length > 0)
-          .lastIndexOf(true);
-        const index =
-          deliveryUnitIndex === -1 ? units.length - 1 : deliveryUnitIndex;
-        units =
-          units.length === 0
-            ? [
-                {
-                  ackIds: [],
-                  publishTimeIso: this.d.clock.nowIso(),
-                  messages: pendingMessages,
-                },
-              ]
-            : units.map((unit, unitIndex) =>
-                unitIndex === index
-                  ? {
-                      ...unit,
-                      messages: [...pendingMessages, ...unit.messages],
-                    }
-                  : unit,
-              );
-      }
-      cursor = cycle.cursor;
-      listed = cycle.listed;
-      gmailBaseline = cycle.baseline;
-      gmailHistoryCursorObtainedAtIso = cycle.cursorObtainedAtIso;
-      if (gmailBaseline !== null && !this.d.dryRun)
-        this.namedState.update(() => ({
-          gmailHistoryId: gmailBaseline,
-          gmailHistoryCursorObtainedAtIso: cycle.baselineCursorObtainedAtIso,
-        }));
-    } else {
-      units = this.chatCycle(deliveries, chatBaseline);
-    }
-    let gmailLabelIds: Record<string, string> | null = null;
-    if (
-      source === 'gmail' &&
-      (this.d.config.gmail.consumedCodeNotice !== undefined ||
-        this.d.config.gmail.dmarcAggregateAllPassSkip) &&
-      units.some((unit) => unit.messages.length > 0) &&
-      !this.d.dryRun
-    ) {
-      const names = [
-        ...(this.d.config.gmail.consumedCodeNotice === undefined
-          ? []
-          : [this.d.config.gmail.consumedCodeNotice.labelName]),
-        ...Object.values(this.d.config.gmail.receivedLabelNames),
-      ];
-      gmailLabelIds = await withInboundOperation(
-        'Gmail label ensure',
-        null,
-        () => this.d.gmailApi.ensureLabelIds([...new Set(names)]),
-      );
-    }
-    if (source === 'gmail')
-      units = await this.prepareGmailUnits(units, gmailLabelIds);
-    let all = true;
-    const ack: string[] = [];
-    let rateLimited = false;
-    let searchRateLimited = false;
-    let cycleProcessedSuccessfully = false;
-    let cycleFailed = pendingFetchFailures.length > 0;
-    const markCycleFailed = (): void => {
-      if (cycleFailed) return;
-      cycleFailed = true;
-      if (!this.d.dryRun)
-        this.namedState.update(() =>
-          source === 'gmail'
-            ? { gmailLastSuccessAtIso: initialSuccessTime }
-            : { chatLastSuccessAtIso: initialSuccessTime },
-        );
-    };
-    const triageFailure: {
-      first: { messageKey: string; reason: string } | null;
-    } = { first: null };
-    const reservations: string[] = [];
-    const labelFailures: GmailLabelFailure[] = [];
-    const pendingLabelsAtPassStart =
-      source === 'gmail' ? (s.gmailPendingLabels ?? []) : [];
-    const pendingRetryMessageKeys = new Set(
-      source === 'gmail'
-        ? (s.gmailPendingRetries ?? []).map(
-            (retry) => `gmail:${retry.messageId}`,
-          )
-        : [],
-    );
-    const reserveNewTask = (): boolean => {
-      const now = this.d.clock.nowIso();
-      if (this.d.dryRun) {
-        const result = reserveNewTaskSlot(
-          this.dryRunReservations,
-          now,
-          this.d.project.maxNewTasksPer10Minutes ?? 5,
-        );
-        if (!result.reserved) return false;
-        reservations.push(now);
-        this.dryRunReservations.splice(
-          0,
-          this.dryRunReservations.length,
-          ...result.reservations,
-        );
-        return true;
-      }
-      let reserved = false;
-      this.namedState.update((current) => {
-        const result = reserveNewTaskSlot(
-          current.recentNewTaskCreatedAtIso,
-          now,
-          this.d.project.maxNewTasksPer10Minutes ?? 5,
-        );
-        reserved = result.reserved;
-        return { recentNewTaskCreatedAtIso: result.reservations };
-      });
-      if (!reserved) return false;
-      reservations.push(now);
-      return true;
-    };
-    const releaseNewTaskReservation = (): void => {
-      const reservation = reservations.pop();
-      if (reservation === undefined) return;
-      if (this.d.dryRun) {
-        this.dryRunReservations.splice(
-          0,
-          this.dryRunReservations.length,
-          ...releaseNewTaskSlot(this.dryRunReservations, reservation),
+        if (deliveries.length > 0)
+          this.setHeldDeliveryKeys(source, [
+            ...new Set([
+              ...heldDeliveryKeysAtStart,
+              ...deliveries.map(heldDeliveryKey),
+            ]),
+          ]);
+        this.d.logWriter.write(
+          'inbound triage is unavailable; messages are left pending',
         );
         return;
       }
-      this.namedState.update((current) => {
-        const recent = releaseNewTaskSlot(
-          current.recentNewTaskCreatedAtIso,
-          reservation,
-        );
-        return recent === current.recentNewTaskCreatedAtIso
-          ? {}
-          : { recentNewTaskCreatedAtIso: recent };
-      });
-    };
-    if (!this.d.dryRun && !this.pendingIngestRecordsLoaded) {
-      if (this.pendingIngestRecordsLoadPromise === null) {
-        this.pendingIngestRecordsLoadPromise = withInboundOperation(
-          'Ingest record persistence',
-          null,
-          () => this.d.pendingIngestRecordRepository.load(),
-        );
-      }
-      try {
-        const records = await this.pendingIngestRecordsLoadPromise;
-        if (!this.pendingIngestRecordsLoaded) {
-          this.pendingIngestRecords.push(...records);
-          this.pendingIngestRecordsLoaded = true;
+      const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
+      if (searchWaitMilliseconds > 0) {
+        if (emptyCycle) {
+          this.recordEmptyCycleSuccess(source);
+          return;
         }
-      } catch (error) {
-        this.pendingIngestRecordsLoadPromise = null;
-        throw error;
+        if (deliveries.length > 0)
+          this.setHeldDeliveryKeys(source, [
+            ...new Set([
+              ...heldDeliveryKeysAtStart,
+              ...deliveries.map(heldDeliveryKey),
+            ]),
+          ]);
+        this.d.logWriter.write(
+          `inbound ${source} serve holding ${deliveries.length} delivery(ies) for ${searchWaitMilliseconds} ms until the search rate limit resets`,
+        );
+        return;
       }
-    }
-    if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
-      const pending = [...this.pendingIngestRecords];
-      this.pendingIngestRecords.length = 0;
-      for (let index = 0; index < pending.length; index += 1) {
+      const s = this.namedState.load();
+      const initialSuccessTime =
+        source === 'gmail' ? s.gmailLastSuccessAtIso : s.chatLastSuccessAtIso;
+      let chatBaseline = s.chatBaselineAtIso;
+      if (
+        source === 'chat' &&
+        chatBaseline === null &&
+        s.chatLastSuccessAtIso === null
+      ) {
+        chatBaseline = this.chatConstructionTimeIso;
+        if (!this.d.dryRun)
+          this.namedState.update(() => ({
+            chatBaselineAtIso: chatBaseline,
+          }));
+      }
+      let units: Unit[];
+      let cursor: string | null = null;
+      let listed = false;
+      let gmailBaseline: string | null = null;
+      let gmailHistoryCursorObtainedAtIso: string | null = null;
+      const pendingFetchFailures: { messageId: string; reason: string }[] = [];
+      if (source === 'gmail') {
+        const consumedCodeHolds = s.consumedCodeHolds ?? [];
+        const pendingRetries = s.gmailPendingRetries ?? [];
+        const rechecked =
+          source === 'gmail'
+            ? await this.recheckConsumedCodeHolds(consumedCodeHolds)
+            : { units: [], excludedMessageIds: new Set<string>() };
+        const excludedMessageIds = new Set([
+          ...rechecked.excludedMessageIds,
+          ...pendingRetries.map((retry) => retry.messageId),
+        ]);
+        const cycle = await this.gmailCycle(
+          s,
+          deliveries,
+          sweep,
+          excludedMessageIds,
+        );
+        units = [...cycle.units, ...rechecked.units];
+        const pendingMessages: InboundMessage[] = [];
+        for (const retry of pendingRetries) {
+          let raw: GmailMessageResource | null;
+          try {
+            raw = await withInboundOperation(
+              'Gmail message get',
+              retry.messageId,
+              () => this.d.gmailApi.getMessage(retry.messageId),
+            );
+          } catch (error: unknown) {
+            const reason =
+              error instanceof Error ? error.message : String(error);
+            this.d.logWriter.write(
+              `Gmail message get failed for pending message ${retry.messageId}: ${redactInboundReason(reason)}`,
+            );
+            pendingFetchFailures.push({ messageId: retry.messageId, reason });
+            continue;
+          }
+          if (raw === null) {
+            this.d.logWriter.write(
+              `skipped Gmail message ${retry.messageId}: no longer in the mailbox`,
+            );
+            if (!this.d.dryRun)
+              this.namedState.update((current) => ({
+                gmailPendingRetries: (current.gmailPendingRetries ?? []).filter(
+                  (currentRetry) => currentRetry.messageId !== retry.messageId,
+                ),
+              }));
+          } else
+            pendingMessages.push(
+              gmailMessageToInboundMessageWithThreadHeaders(raw),
+            );
+        }
+        if (pendingMessages.length > 0) {
+          const deliveryUnitIndex = units
+            .map((unit) => unit.ackIds.length > 0)
+            .lastIndexOf(true);
+          const index =
+            deliveryUnitIndex === -1 ? units.length - 1 : deliveryUnitIndex;
+          units =
+            units.length === 0
+              ? [
+                  {
+                    ackIds: [],
+                    publishTimeIso: this.d.clock.nowIso(),
+                    messages: pendingMessages,
+                  },
+                ]
+              : units.map((unit, unitIndex) =>
+                  unitIndex === index
+                    ? {
+                        ...unit,
+                        messages: [...pendingMessages, ...unit.messages],
+                      }
+                    : unit,
+                );
+        }
+        cursor = cycle.cursor;
+        listed = cycle.listed;
+        gmailBaseline = cycle.baseline;
+        gmailHistoryCursorObtainedAtIso = cycle.cursorObtainedAtIso;
+        if (gmailBaseline !== null && !this.d.dryRun)
+          this.namedState.update(() => ({
+            gmailHistoryId: gmailBaseline,
+            gmailHistoryCursorObtainedAtIso: cycle.baselineCursorObtainedAtIso,
+          }));
+      } else {
+        units = this.chatCycle(deliveries, chatBaseline);
+      }
+      let gmailLabelIds: Record<string, string> | null = null;
+      if (
+        source === 'gmail' &&
+        (this.d.config.gmail.consumedCodeNotice !== undefined ||
+          this.d.config.gmail.dmarcAggregateAllPassSkip) &&
+        units.some((unit) => unit.messages.length > 0) &&
+        !this.d.dryRun
+      ) {
+        const names = [
+          ...(this.d.config.gmail.consumedCodeNotice === undefined
+            ? []
+            : [this.d.config.gmail.consumedCodeNotice.labelName]),
+          ...Object.values(this.d.config.gmail.receivedLabelNames),
+        ];
+        gmailLabelIds = await withInboundOperation(
+          'Gmail label ensure',
+          null,
+          () => this.d.gmailApi.ensureLabelIds([...new Set(names)]),
+        );
+      }
+      if (source === 'gmail')
+        units = await this.prepareGmailUnits(units, gmailLabelIds);
+      let all = true;
+      const ack: string[] = [];
+      let rateLimited = false;
+      let searchRateLimited = false;
+      let cycleProcessedSuccessfully = false;
+      let cycleFailed = pendingFetchFailures.length > 0;
+      const markCycleFailed = (): void => {
+        if (cycleFailed) return;
+        cycleFailed = true;
+        if (!this.d.dryRun)
+          this.namedState.update(() =>
+            source === 'gmail'
+              ? { gmailLastSuccessAtIso: initialSuccessTime }
+              : { chatLastSuccessAtIso: initialSuccessTime },
+          );
+      };
+      const triageFailure: {
+        first: { messageKey: string; reason: string } | null;
+      } = { first: null };
+      const reservations: string[] = [];
+      const labelFailures: GmailLabelFailure[] = [];
+      const pendingLabelsAtPassStart =
+        source === 'gmail' ? (s.gmailPendingLabels ?? []) : [];
+      const pendingRetryMessageKeys = new Set(
+        source === 'gmail'
+          ? (s.gmailPendingRetries ?? []).map(
+              (retry) => `gmail:${retry.messageId}`,
+            )
+          : [],
+      );
+      const reserveNewTask = (): boolean => {
+        const now = this.d.clock.nowIso();
+        if (this.d.dryRun) {
+          const result = reserveNewTaskSlot(
+            this.dryRunReservations,
+            now,
+            this.d.project.maxNewTasksPer10Minutes ?? 5,
+          );
+          if (!result.reserved) return false;
+          reservations.push(now);
+          this.dryRunReservations.splice(
+            0,
+            this.dryRunReservations.length,
+            ...result.reservations,
+          );
+          return true;
+        }
+        let reserved = false;
+        this.namedState.update((current) => {
+          const result = reserveNewTaskSlot(
+            current.recentNewTaskCreatedAtIso,
+            now,
+            this.d.project.maxNewTasksPer10Minutes ?? 5,
+          );
+          reserved = result.reserved;
+          return { recentNewTaskCreatedAtIso: result.reservations };
+        });
+        if (!reserved) return false;
+        reservations.push(now);
+        return true;
+      };
+      const releaseNewTaskReservation = (): void => {
+        const reservation = reservations.pop();
+        if (reservation === undefined) return;
+        if (this.d.dryRun) {
+          this.dryRunReservations.splice(
+            0,
+            this.dryRunReservations.length,
+            ...releaseNewTaskSlot(this.dryRunReservations, reservation),
+          );
+          return;
+        }
+        this.namedState.update((current) => {
+          const recent = releaseNewTaskSlot(
+            current.recentNewTaskCreatedAtIso,
+            reservation,
+          );
+          return recent === current.recentNewTaskCreatedAtIso
+            ? {}
+            : { recentNewTaskCreatedAtIso: recent };
+        });
+      };
+      if (!this.d.dryRun && !this.pendingIngestRecordsLoaded) {
+        if (this.pendingIngestRecordsLoadPromise === null) {
+          this.pendingIngestRecordsLoadPromise = withInboundOperation(
+            'Ingest record persistence',
+            null,
+            () => this.d.pendingIngestRecordRepository.load(),
+          );
+        }
         try {
-          await this.persistIngestRecord(pending[index]);
+          const records = await this.pendingIngestRecordsLoadPromise;
+          if (!this.pendingIngestRecordsLoaded) {
+            this.pendingIngestRecords.push(...records);
+            this.pendingIngestRecordsLoaded = true;
+          }
         } catch (error) {
-          this.pendingIngestRecords.push(...pending.slice(index));
-          await this.savePendingIngestRecords();
+          this.pendingIngestRecordsLoadPromise = null;
           throw error;
         }
       }
-      await this.savePendingIngestRecords();
-    }
-    for (const unit of units) {
-      for (const message of unit.messages) {
-        const skipReason = inboundMessageSkipReason(
-          message,
-          this.d.project.skipLabelIds,
-        );
-        if (skipReason !== null && !this.isOwnerAnswer(message))
-          this.d.logWriter.write(
-            inboundSkipLogLine({
-              source: 'gmail',
-              messageId: message.messageId,
-              reason: skipReason,
-              dryRun: this.d.dryRun,
-            }),
-          );
-      }
-      const processable = unit.messages.filter(
-        (m) =>
-          !isSkippedInboundMessage(m, this.d.project.skipLabelIds) ||
-          this.isOwnerAnswer(m),
-      );
-      if (processable.length === 0) {
-        for (const message of unit.messages) {
-          this.writeStageTiming({
-            source,
-            messageId: message.messageId,
-            line: inboundStageTimingLine({
-              source,
-              messageId: message.messageId,
-              publishTimeIso: unit.publishTimeIso,
-              receivedAtIso,
-              historyFetchedAtIso:
-                source === 'gmail' ? this.lastHistoryFetchedAtIso : null,
-              triageStartedAtIso: null,
-              triageEndedAtIso: null,
-              githubWrittenAtIso: null,
-              outcome: 'skipped',
-              dryRun: this.d.dryRun,
-            }),
-          });
-        }
-        ack.push(...unit.ackIds);
-        if (!this.d.dryRun && unit.messages.length > 0) {
-          const messageIds = new Set(
-            unit.messages.map((message) => message.messageId),
-          );
-          this.namedState.update((current) => ({
-            consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
-              (hold) => !messageIds.has(hold.messageId),
-            ),
-            ...(source === 'gmail'
-              ? {
-                  gmailPendingRetries: (
-                    current.gmailPendingRetries ?? []
-                  ).filter((retry) => !messageIds.has(retry.messageId)),
-                }
-              : {}),
-          }));
-        }
-        continue;
-      }
-      let unitOk = true;
-      const appliedOutcomes = new Set<InboundMessageOutcome>();
-      const stageTimingByMessageKey = new Map<string, InboundStageTimingState>(
-        processable.map((message): [string, InboundStageTimingState] => [
-          `${message.channel}:${message.messageId}`,
-          {
-            triageStartedAtIso: null,
-            triageEndedAtIso: null,
-            githubWrittenAtIso: null,
-          },
-        ]),
-      );
-      const applyBatchOutcomes = async (
-        batch: InboundOutcomeBatch,
-      ): Promise<void> => {
-        for (const outcome of batch.outcomes) appliedOutcomes.add(outcome);
-        const unitOutcomes =
-          source === 'chat'
-            ? batch.outcomes.filter((outcome) =>
-                unit.messages.some(
-                  (message) =>
-                    `${message.channel}:${message.messageId}` ===
-                    outcome.messageKey,
-                ),
-              )
-            : batch.outcomes;
-        if (!this.d.dryRun && unitOutcomes.length > 0) {
-          const ingestRecord = {
-            outcomes: unitOutcomes,
-            messages: batch.messages,
-            nowIso: this.d.clock.nowIso(),
-          };
+      if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
+        const pending = [...this.pendingIngestRecords];
+        this.pendingIngestRecords.length = 0;
+        for (let index = 0; index < pending.length; index += 1) {
           try {
-            await this.persistIngestRecord(ingestRecord);
+            await this.persistIngestRecord(pending[index]);
           } catch (error) {
-            this.pendingIngestRecords.push(ingestRecord);
+            this.pendingIngestRecords.push(...pending.slice(index));
             await this.savePendingIngestRecords();
             throw error;
           }
         }
-        for (const o of unitOutcomes) {
-          const attemptKey = o.messageKey;
-          if (
-            o.outcome !== 'rateLimited' &&
-            o.outcome !== 'searchRateLimited' &&
-            o.outcome !== 'failed' &&
-            o.outcome !== 'unjudged'
-          )
-            cycleProcessedSuccessfully = true;
-          if (o.outcome === 'rateLimited') {
-            all = false;
-            unitOk = false;
-            rateLimited = true;
-          } else if (o.outcome === 'searchRateLimited') {
-            all = false;
-            unitOk = false;
-            searchRateLimited = true;
-            this.noteSearchRateLimit(o.resetAtEpochSeconds);
-          } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
-            unitOk = false;
-            markCycleFailed();
-            triageFailure.first ??= {
-              messageKey: attemptKey,
-              reason:
-                o.outcome === 'failed'
-                  ? o.reason
-                  : 'triage returned no judgement for this message',
-            };
-          }
-          const msg = unit.messages.find(
-            (x) => `${x.channel}:${x.messageId}` === o.messageKey,
+        await this.savePendingIngestRecords();
+      }
+      for (const unit of units) {
+        for (const message of unit.messages) {
+          const skipReason = inboundMessageSkipReason(
+            message,
+            this.d.project.skipLabelIds,
           );
-          if (!msg) continue;
-          if (
-            !this.d.dryRun &&
-            source === 'gmail' &&
-            o.messageKey.startsWith('gmail:')
-          ) {
-            const messageId = o.messageKey.slice('gmail:'.length);
-            this.namedState.update((current) => {
-              const pending = current.gmailPendingRetries ?? [];
-              if (o.outcome === 'failed' || o.outcome === 'unjudged') {
-                if (pending.some((retry) => retry.messageId === messageId))
-                  return {};
-                return {
-                  gmailPendingRetries: [
-                    ...pending,
-                    {
-                      messageId,
-                      firstFailedAtIso: this.d.clock.nowIso(),
-                    },
-                  ],
-                };
-              }
-              if (
-                o.outcome === 'rateLimited' ||
-                o.outcome === 'searchRateLimited'
-              )
-                return {};
-              return {
-                gmailPendingRetries: pending.filter(
-                  (retry) => retry.messageId !== messageId,
-                ),
-              };
-            });
-          }
-          const name =
-            source === 'gmail' ? this.gmailLabelNameOf(o.outcome) : null;
-          if (name && !this.d.dryRun) {
-            let attemptedLabelId: string | null = null;
-            try {
-              const labelIds = await withInboundOperation(
-                'Gmail label ensure',
-                msg.messageId,
-                () =>
-                  gmailLabelIds === null || gmailLabelIds[name] === undefined
-                    ? this.d.gmailApi.ensureLabelIds([name])
-                    : Promise.resolve(gmailLabelIds),
-              );
-              const appliedLabelId: string | undefined = labelIds[name];
-              if (appliedLabelId) {
-                attemptedLabelId = appliedLabelId;
-                await withInboundOperation(
-                  'Gmail label modify',
-                  msg.messageId,
-                  () => this.d.gmailApi.addLabel(msg.messageId, appliedLabelId),
-                );
-                this.clearGmailPendingLabel(msg.messageId, name);
-              }
-            } catch (error: unknown) {
-              unitOk = false;
-              markCycleFailed();
-              const failure = this.logGmailLabelFailure(error, {
-                messageId: msg.messageId,
-                labelName: name,
-                labelId: attemptedLabelId,
-              });
-              labelFailures.push(failure);
-              this.markGmailLabelPending(failure);
-            }
-          }
-          this.d.logWriter.write(
-            inboundServeLogLine({
-              source,
-              messageId: msg.messageId,
-              receivedAtIso: msg.sentAtIso,
-              publishTimeIso: unit.publishTimeIso,
-              processedAtIso: this.d.clock.nowIso(),
-              outcome: o.outcome,
-              ...(o.outcome === 'failed' ||
-              o.outcome === 'unjudged' ||
-              o.outcome === 'searchRateLimited'
-                ? { reason: o.reason }
-                : {}),
-              triageInputTokens: batch.triageUsages[0]?.inputTokens ?? 0,
-              triageOutputTokens: batch.triageUsages[0]?.outputTokens ?? 0,
-              dryRun: this.d.dryRun,
-            }),
-          );
-          const timingMessage = processable.find(
-            (message) =>
-              `${message.channel}:${message.messageId}` === o.messageKey,
-          );
-          const timing = stageTimingByMessageKey.get(o.messageKey);
-          if (timingMessage !== undefined && timing !== undefined)
+          if (skipReason !== null && !this.isOwnerAnswer(message))
+            this.d.logWriter.write(
+              inboundSkipLogLine({
+                source: 'gmail',
+                messageId: message.messageId,
+                reason: skipReason,
+                dryRun: this.d.dryRun,
+              }),
+            );
+        }
+        const processable = unit.messages.filter(
+          (m) =>
+            !isSkippedInboundMessage(m, this.d.project.skipLabelIds) ||
+            this.isOwnerAnswer(m),
+        );
+        if (processable.length === 0) {
+          for (const message of unit.messages) {
             this.writeStageTiming({
               source,
-              messageId: timingMessage.messageId,
+              messageId: message.messageId,
               line: inboundStageTimingLine({
                 source,
-                messageId: timingMessage.messageId,
+                messageId: message.messageId,
                 publishTimeIso: unit.publishTimeIso,
                 receivedAtIso,
                 historyFetchedAtIso:
                   source === 'gmail' ? this.lastHistoryFetchedAtIso : null,
-                triageStartedAtIso: timing.triageStartedAtIso,
-                triageEndedAtIso: timing.triageEndedAtIso,
-                githubWrittenAtIso: timing.githubWrittenAtIso,
-                outcome: o.outcome,
+                triageStartedAtIso: null,
+                triageEndedAtIso: null,
+                githubWrittenAtIso: null,
+                outcome: 'skipped',
                 dryRun: this.d.dryRun,
               }),
             });
-          if (
-            !this.d.dryRun &&
-            o.outcome !== 'rateLimited' &&
-            o.outcome !== 'searchRateLimited' &&
-            o.outcome !== 'failed' &&
-            o.outcome !== 'unjudged' &&
-            o.messageKey.startsWith('gmail:') &&
-            (unit.releasedHoldMessageIds ?? []).includes(
-              o.messageKey.slice('gmail:'.length),
-            )
-          ) {
-            const messageId = o.messageKey.slice('gmail:'.length);
+          }
+          ack.push(...unit.ackIds);
+          if (!this.d.dryRun && unit.messages.length > 0) {
+            const messageIds = new Set(
+              unit.messages.map((message) => message.messageId),
+            );
             this.namedState.update((current) => ({
               consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
-                (hold) => hold.messageId !== messageId,
+                (hold) => !messageIds.has(hold.messageId),
               ),
+              ...(source === 'gmail'
+                ? {
+                    gmailPendingRetries: (
+                      current.gmailPendingRetries ?? []
+                    ).filter((retry) => !messageIds.has(retry.messageId)),
+                  }
+                : {}),
             }));
           }
+          continue;
         }
-      };
-      const result = unit.precomputedOutcomes
-        ? { outcomes: unit.precomputedOutcomes, triageUsages: [] }
-        : await this.processInbound({
-            project: this.d.project,
-            triageModel: this.d.triageModel,
-            criteriaText: this.d.loadCriteriaText(),
-            messages: processable,
-            pendingRetryMessageKeys,
-            onBeforeProcessedMark: (messageKey, messageOutcomes) => {
-              if (this.d.dryRun || !messageKey.startsWith('gmail:')) return;
-              for (const outcome of messageOutcomes) {
-                const labelName = this.gmailLabelNameOf(outcome.outcome);
-                if (labelName === null) continue;
-                this.markGmailLabelPending({
-                  messageId: messageKey.slice('gmail:'.length),
-                  labelName,
-                });
-              }
+        let unitOk = true;
+        const appliedOutcomes = new Set<InboundMessageOutcome>();
+        const stageTimingByMessageKey = new Map<
+          string,
+          InboundStageTimingState
+        >(
+          processable.map((message): [string, InboundStageTimingState] => [
+            `${message.channel}:${message.messageId}`,
+            {
+              triageStartedAtIso: null,
+              triageEndedAtIso: null,
+              githubWrittenAtIso: null,
             },
-            reserveNewTask,
-            releaseNewTaskReservation,
-            onMessageSucceeded: () => {
-              if (!this.d.dryRun && !cycleFailed)
-                this.namedState.update(() =>
-                  source === 'gmail'
-                    ? { gmailLastSuccessAtIso: this.d.clock.nowIso() }
-                    : { chatLastSuccessAtIso: this.d.clock.nowIso() },
+          ]),
+        );
+        const applyBatchOutcomes = async (
+          batch: InboundOutcomeBatch,
+        ): Promise<void> => {
+          for (const outcome of batch.outcomes) appliedOutcomes.add(outcome);
+          const unitOutcomes =
+            source === 'chat'
+              ? batch.outcomes.filter((outcome) =>
+                  unit.messages.some(
+                    (message) =>
+                      `${message.channel}:${message.messageId}` ===
+                      outcome.messageKey,
+                  ),
+                )
+              : batch.outcomes;
+          if (!this.d.dryRun && unitOutcomes.length > 0) {
+            const ingestRecord = {
+              outcomes: unitOutcomes,
+              messages: batch.messages,
+              nowIso: this.d.clock.nowIso(),
+            };
+            try {
+              await this.persistIngestRecord(ingestRecord);
+            } catch (error) {
+              this.pendingIngestRecords.push(ingestRecord);
+              await this.savePendingIngestRecords();
+              throw error;
+            }
+          }
+          for (const o of unitOutcomes) {
+            const attemptKey = o.messageKey;
+            if (
+              o.outcome !== 'rateLimited' &&
+              o.outcome !== 'searchRateLimited' &&
+              o.outcome !== 'failed' &&
+              o.outcome !== 'unjudged'
+            )
+              cycleProcessedSuccessfully = true;
+            if (o.outcome === 'rateLimited') {
+              all = false;
+              unitOk = false;
+              rateLimited = true;
+            } else if (o.outcome === 'searchRateLimited') {
+              all = false;
+              unitOk = false;
+              searchRateLimited = true;
+              this.noteSearchRateLimit(o.resetAtEpochSeconds);
+            } else if (o.outcome === 'failed' || o.outcome === 'unjudged') {
+              unitOk = false;
+              markCycleFailed();
+              triageFailure.first ??= {
+                messageKey: attemptKey,
+                reason:
+                  o.outcome === 'failed'
+                    ? o.reason
+                    : 'triage returned no judgement for this message',
+              };
+            }
+            const msg = unit.messages.find(
+              (x) => `${x.channel}:${x.messageId}` === o.messageKey,
+            );
+            if (!msg) continue;
+            if (
+              !this.d.dryRun &&
+              source === 'gmail' &&
+              o.messageKey.startsWith('gmail:')
+            ) {
+              const messageId = o.messageKey.slice('gmail:'.length);
+              this.namedState.update((current) => {
+                const pending = current.gmailPendingRetries ?? [];
+                if (o.outcome === 'failed' || o.outcome === 'unjudged') {
+                  if (pending.some((retry) => retry.messageId === messageId))
+                    return {};
+                  return {
+                    gmailPendingRetries: [
+                      ...pending,
+                      {
+                        messageId,
+                        firstFailedAtIso: this.d.clock.nowIso(),
+                      },
+                    ],
+                  };
+                }
+                if (
+                  o.outcome === 'rateLimited' ||
+                  o.outcome === 'searchRateLimited'
+                )
+                  return {};
+                return {
+                  gmailPendingRetries: pending.filter(
+                    (retry) => retry.messageId !== messageId,
+                  ),
+                };
+              });
+            }
+            const name =
+              source === 'gmail' ? this.gmailLabelNameOf(o.outcome) : null;
+            if (name && !this.d.dryRun) {
+              let attemptedLabelId: string | null = null;
+              try {
+                const labelIds = await withInboundOperation(
+                  'Gmail label ensure',
+                  msg.messageId,
+                  () =>
+                    gmailLabelIds === null || gmailLabelIds[name] === undefined
+                      ? this.d.gmailApi.ensureLabelIds([name])
+                      : Promise.resolve(gmailLabelIds),
                 );
-            },
-            onTriageStarted: (messageKeys) => {
-              for (const messageKey of messageKeys) {
-                const timing = stageTimingByMessageKey.get(messageKey);
-                if (timing !== undefined && timing.triageStartedAtIso === null)
-                  timing.triageStartedAtIso = this.d.clock.nowIso();
+                const appliedLabelId: string | undefined = labelIds[name];
+                if (appliedLabelId) {
+                  attemptedLabelId = appliedLabelId;
+                  await withInboundOperation(
+                    'Gmail label modify',
+                    msg.messageId,
+                    () =>
+                      this.d.gmailApi.addLabel(msg.messageId, appliedLabelId),
+                  );
+                  this.clearGmailPendingLabel(msg.messageId, name);
+                }
+              } catch (error: unknown) {
+                unitOk = false;
+                markCycleFailed();
+                const failure = this.logGmailLabelFailure(error, {
+                  messageId: msg.messageId,
+                  labelName: name,
+                  labelId: attemptedLabelId,
+                });
+                labelFailures.push(failure);
+                this.markGmailLabelPending(failure);
               }
-            },
-            onTriageEnded: (messageKeys) => {
-              for (const messageKey of messageKeys) {
+            }
+            this.d.logWriter.write(
+              inboundServeLogLine({
+                source,
+                messageId: msg.messageId,
+                receivedAtIso: msg.sentAtIso,
+                publishTimeIso: unit.publishTimeIso,
+                processedAtIso: this.d.clock.nowIso(),
+                outcome: o.outcome,
+                ...(o.outcome === 'failed' ||
+                o.outcome === 'unjudged' ||
+                o.outcome === 'searchRateLimited'
+                  ? { reason: o.reason }
+                  : {}),
+                triageInputTokens: batch.triageUsages[0]?.inputTokens ?? 0,
+                triageOutputTokens: batch.triageUsages[0]?.outputTokens ?? 0,
+                dryRun: this.d.dryRun,
+              }),
+            );
+            const timingMessage = processable.find(
+              (message) =>
+                `${message.channel}:${message.messageId}` === o.messageKey,
+            );
+            const timing = stageTimingByMessageKey.get(o.messageKey);
+            if (timingMessage !== undefined && timing !== undefined)
+              this.writeStageTiming({
+                source,
+                messageId: timingMessage.messageId,
+                line: inboundStageTimingLine({
+                  source,
+                  messageId: timingMessage.messageId,
+                  publishTimeIso: unit.publishTimeIso,
+                  receivedAtIso,
+                  historyFetchedAtIso:
+                    source === 'gmail' ? this.lastHistoryFetchedAtIso : null,
+                  triageStartedAtIso: timing.triageStartedAtIso,
+                  triageEndedAtIso: timing.triageEndedAtIso,
+                  githubWrittenAtIso: timing.githubWrittenAtIso,
+                  outcome: o.outcome,
+                  dryRun: this.d.dryRun,
+                }),
+              });
+            if (
+              !this.d.dryRun &&
+              o.outcome !== 'rateLimited' &&
+              o.outcome !== 'searchRateLimited' &&
+              o.outcome !== 'failed' &&
+              o.outcome !== 'unjudged' &&
+              o.messageKey.startsWith('gmail:') &&
+              (unit.releasedHoldMessageIds ?? []).includes(
+                o.messageKey.slice('gmail:'.length),
+              )
+            ) {
+              const messageId = o.messageKey.slice('gmail:'.length);
+              this.namedState.update((current) => ({
+                consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
+                  (hold) => hold.messageId !== messageId,
+                ),
+              }));
+            }
+          }
+        };
+        const result = unit.precomputedOutcomes
+          ? { outcomes: unit.precomputedOutcomes, triageUsages: [] }
+          : await this.processInbound({
+              project: this.d.project,
+              triageModel: this.d.triageModel,
+              criteriaText: this.d.loadCriteriaText(),
+              messages: processable,
+              pendingRetryMessageKeys,
+              onBeforeProcessedMark: (messageKey, messageOutcomes) => {
+                if (this.d.dryRun || !messageKey.startsWith('gmail:')) return;
+                for (const outcome of messageOutcomes) {
+                  const labelName = this.gmailLabelNameOf(outcome.outcome);
+                  if (labelName === null) continue;
+                  this.markGmailLabelPending({
+                    messageId: messageKey.slice('gmail:'.length),
+                    labelName,
+                  });
+                }
+              },
+              reserveNewTask,
+              releaseNewTaskReservation,
+              onMessageSucceeded: () => {
+                if (!this.d.dryRun && !cycleFailed)
+                  this.namedState.update(() =>
+                    source === 'gmail'
+                      ? { gmailLastSuccessAtIso: this.d.clock.nowIso() }
+                      : { chatLastSuccessAtIso: this.d.clock.nowIso() },
+                  );
+              },
+              onTriageStarted: (messageKeys) => {
+                for (const messageKey of messageKeys) {
+                  const timing = stageTimingByMessageKey.get(messageKey);
+                  if (
+                    timing !== undefined &&
+                    timing.triageStartedAtIso === null
+                  )
+                    timing.triageStartedAtIso = this.d.clock.nowIso();
+                }
+              },
+              onTriageEnded: (messageKeys) => {
+                for (const messageKey of messageKeys) {
+                  const timing = stageTimingByMessageKey.get(messageKey);
+                  if (timing !== undefined)
+                    timing.triageEndedAtIso = this.d.clock.nowIso();
+                }
+              },
+              onGithubWritten: (messageKey) => {
+                if (this.d.dryRun) return;
                 const timing = stageTimingByMessageKey.get(messageKey);
                 if (timing !== undefined)
-                  timing.triageEndedAtIso = this.d.clock.nowIso();
-              }
-            },
-            onGithubWritten: (messageKey) => {
-              if (this.d.dryRun) return;
-              const timing = stageTimingByMessageKey.get(messageKey);
-              if (timing !== undefined)
-                timing.githubWrittenAtIso = this.d.clock.nowIso();
-            },
-            onBatchOutcomes: applyBatchOutcomes,
-          });
-      await applyBatchOutcomes({
-        messages: processable,
-        outcomes: result.outcomes.filter(
-          (outcome) => !appliedOutcomes.has(outcome),
-        ),
-        triageUsages: result.triageUsages,
-      });
-      if (searchRateLimited && !this.d.dryRun) break;
-      if (unitOk) ack.push(...unit.ackIds);
-    }
-    if (source === 'gmail' && !this.d.dryRun)
-      labelFailures.push(
-        ...(await this.retryPendingGmailLabels(
-          pendingLabelsAtPassStart,
-          labelFailures,
-        )),
-      );
-    if (labelFailures.length > 0) markCycleFailed();
-    const ackIds = ack.filter((id) => id.length > 0);
-    if (!this.d.dryRun && ackIds.length > 0) {
-      await withInboundOperation('Pub/Sub acknowledge', null, () =>
-        this.d.pushSubscription.acknowledge(
-          source === 'gmail'
-            ? this.d.config.gmail.subscriptionName
-            : this.d.config.chat.subscriptionPullName,
-          ackIds,
-        ),
-      );
-      const currentHeldDeliveryKeys =
-        source === 'gmail'
-          ? (this.namedState.load().gmailHeldDeliveryKeys ?? [])
-          : (this.namedState.load().chatHeldDeliveryKeys ?? []);
-      const acknowledgedDeliveryKeys = new Set(
-        deliveries
-          .filter((delivery) => ackIds.includes(delivery.ackId))
-          .map(heldDeliveryKey),
-      );
-      this.setHeldDeliveryKeys(
-        source,
-        currentHeldDeliveryKeys.filter(
-          (key) => !acknowledgedDeliveryKeys.has(key),
-        ),
-      );
-    }
-    if (
-      !this.d.dryRun &&
-      (all || (!cycleFailed && cycleProcessedSuccessfully))
-    ) {
-      const n =
-        !cycleFailed &&
-        !(deliveries.length === 0 && !sweep && heldDeliveriesPending)
-          ? this.d.clock.nowIso()
-          : null;
-      this.namedState.update((current) =>
-        source === 'gmail'
-          ? (() => {
-              const advancedHistoryId = advanceHistoryId(
-                current.gmailHistoryId,
-                cursor,
-              );
-              return {
-                ...(all ? { gmailHistoryId: advancedHistoryId } : {}),
-                ...(n === null ? {} : { gmailLastSuccessAtIso: n }),
-                ...(all &&
-                advancedHistoryId !== current.gmailHistoryId &&
-                gmailHistoryCursorObtainedAtIso !== null
-                  ? { gmailHistoryCursorObtainedAtIso }
-                  : {}),
-                ...(all
-                  ? {
-                      ...(listed
-                        ? { gmailMessagesListedAtIso: this.d.clock.nowIso() }
-                        : {}),
-                      ...(sweep
-                        ? { lastSweepAtIso: this.d.clock.nowIso() }
-                        : {}),
-                    }
-                  : {}),
-              };
-            })()
-          : {
-              ...(n === null ? {} : { chatLastSuccessAtIso: n }),
-            },
-      );
-      this.lastErrors[source] = null;
-    }
-    if (rateLimited) {
-      if (!this.d.dryRun) {
-        await this.reportRateLimit();
+                  timing.githubWrittenAtIso = this.d.clock.nowIso();
+              },
+              onBatchOutcomes: applyBatchOutcomes,
+            });
+        await applyBatchOutcomes({
+          messages: processable,
+          outcomes: result.outcomes.filter(
+            (outcome) => !appliedOutcomes.has(outcome),
+          ),
+          triageUsages: result.triageUsages,
+        });
+        if (searchRateLimited && !this.d.dryRun) break;
+        if (unitOk) ack.push(...unit.ackIds);
       }
-      this.d.logWriter.write('dryRun inbound message rate limit exceeded');
-    }
-    if (triageFailure.first !== null && !this.d.dryRun)
-      throw new Error(
-        `triage failed for message ${triageFailure.first.messageKey}: ${redactInboundReason(triageFailure.first.reason)}`,
-      );
-    const [firstPendingFetchFailure] = pendingFetchFailures;
-    if (firstPendingFetchFailure !== undefined && !this.d.dryRun)
-      throw new Error(
-        `Gmail message get failed for pending message ${pendingFetchFailures.map((failure) => failure.messageId).join(', ')}: ${redactInboundReason(firstPendingFetchFailure.reason)}`,
-      );
-    const [firstLabelFailure] = labelFailures;
-    if (firstLabelFailure !== undefined && !this.d.dryRun) {
-      const authenticationFailure = labelFailures.find((failure) =>
-        isAuthFailure(inboundOperationCause(failure.error)),
-      );
-      const cause = inboundOperationCause(
-        (authenticationFailure ?? firstLabelFailure).error,
-      );
-      const message = `Gmail label failed for ${labelFailures.length} message(s): ${labelFailures
-        .map(
-          (failure) =>
-            `${failure.messageId} (label ${failure.labelName}, label ID ${failure.labelId ?? 'unresolved'}): ${redactInboundReason(failure.reason)}`,
-        )
-        .join('; ')}`;
-      throw new InboundOperationError(
-        'Gmail label failure',
-        null,
-        cause,
-        message,
-      );
+      if (source === 'gmail' && !this.d.dryRun)
+        labelFailures.push(
+          ...(await this.retryPendingGmailLabels(
+            pendingLabelsAtPassStart,
+            labelFailures,
+          )),
+        );
+      if (labelFailures.length > 0) markCycleFailed();
+      const ackIds = ack.filter((id) => id.length > 0);
+      if (!this.d.dryRun && ackIds.length > 0) {
+        await withInboundOperation('Pub/Sub acknowledge', null, () =>
+          this.d.pushSubscription.acknowledge(
+            source === 'gmail'
+              ? this.d.config.gmail.subscriptionName
+              : this.d.config.chat.subscriptionPullName,
+            ackIds,
+          ),
+        );
+        const currentHeldDeliveryKeys =
+          source === 'gmail'
+            ? (this.namedState.load().gmailHeldDeliveryKeys ?? [])
+            : (this.namedState.load().chatHeldDeliveryKeys ?? []);
+        const acknowledgedDeliveryKeys = new Set(
+          deliveries
+            .filter((delivery) => ackIds.includes(delivery.ackId))
+            .map(heldDeliveryKey),
+        );
+        this.setHeldDeliveryKeys(
+          source,
+          currentHeldDeliveryKeys.filter(
+            (key) => !acknowledgedDeliveryKeys.has(key),
+          ),
+        );
+      }
+      if (
+        !this.d.dryRun &&
+        (all || (!cycleFailed && cycleProcessedSuccessfully))
+      ) {
+        const n =
+          !cycleFailed &&
+          !(deliveries.length === 0 && !sweep && heldDeliveriesPending)
+            ? this.d.clock.nowIso()
+            : null;
+        this.namedState.update((current) =>
+          source === 'gmail'
+            ? (() => {
+                const advancedHistoryId = advanceHistoryId(
+                  current.gmailHistoryId,
+                  cursor,
+                );
+                return {
+                  ...(all ? { gmailHistoryId: advancedHistoryId } : {}),
+                  ...(n === null ? {} : { gmailLastSuccessAtIso: n }),
+                  ...(all &&
+                  advancedHistoryId !== current.gmailHistoryId &&
+                  gmailHistoryCursorObtainedAtIso !== null
+                    ? { gmailHistoryCursorObtainedAtIso }
+                    : {}),
+                  ...(all
+                    ? {
+                        ...(listed
+                          ? { gmailMessagesListedAtIso: this.d.clock.nowIso() }
+                          : {}),
+                        ...(sweep
+                          ? { lastSweepAtIso: this.d.clock.nowIso() }
+                          : {}),
+                      }
+                    : {}),
+                };
+              })()
+            : {
+                ...(n === null ? {} : { chatLastSuccessAtIso: n }),
+              },
+        );
+        this.lastErrors[source] = null;
+      }
+      if (rateLimited) {
+        if (!this.d.dryRun) {
+          await this.reportRateLimit();
+        }
+        this.d.logWriter.write('dryRun inbound message rate limit exceeded');
+      }
+      if (triageFailure.first !== null && !this.d.dryRun)
+        throw new Error(
+          `triage failed for message ${triageFailure.first.messageKey}: ${redactInboundReason(triageFailure.first.reason)}`,
+        );
+      const [firstPendingFetchFailure] = pendingFetchFailures;
+      if (firstPendingFetchFailure !== undefined && !this.d.dryRun)
+        throw new Error(
+          `Gmail message get failed for pending message ${pendingFetchFailures.map((failure) => failure.messageId).join(', ')}: ${redactInboundReason(firstPendingFetchFailure.reason)}`,
+        );
+      const [firstLabelFailure] = labelFailures;
+      if (firstLabelFailure !== undefined && !this.d.dryRun) {
+        const authenticationFailure = labelFailures.find((failure) =>
+          isAuthFailure(inboundOperationCause(failure.error)),
+        );
+        const cause = inboundOperationCause(
+          (authenticationFailure ?? firstLabelFailure).error,
+        );
+        const message = `Gmail label failed for ${labelFailures.length} message(s): ${labelFailures
+          .map(
+            (failure) =>
+              `${failure.messageId} (label ${failure.labelName}, label ID ${failure.labelId ?? 'unresolved'}): ${redactInboundReason(failure.reason)}`,
+          )
+          .join('; ')}`;
+        throw new InboundOperationError(
+          'Gmail label failure',
+          null,
+          cause,
+          message,
+        );
+      }
+    } finally {
+      this.d.processMessages.endCycle?.();
     }
   }
   private logGmailLabelFailure(

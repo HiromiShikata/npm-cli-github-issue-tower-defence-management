@@ -53,6 +53,7 @@ import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories
 import { NodeFileInboundStageTimingWriter } from '../../repositories/NodeFileInboundStageTimingWriter';
 import {
   createServeIngestRecorder,
+  cycleSnapshotOf,
   issueStatusRepositoryOf,
   nextActionRepositoryOf,
   projectOf,
@@ -96,6 +97,10 @@ type ServeAdapters = {
   threadAnswerRepository?: InboundThreadAnswerRepository;
   ownerReplyTask?: { bodyNote: string };
   ownerSenderIds?: string[];
+  cycleSnapshot?: {
+    beginCycle(): void;
+    endCycle(): void;
+  };
 };
 export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
@@ -218,6 +223,9 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   const managerLogin = inboundAssigneeLoginOf(
     loadConfigFile(configFilePath).manager,
   );
+  const projectUrl = projectOf(operationsConfig, projectCode).operations
+    .projectUrl;
+  const cycleSnapshot = cycleSnapshotOf(projectUrl);
   return {
     pushSubscription: new GooglePubSubInboundPushSubscription(
       google.pubsub({ version: 'v1', auth: pubsubAuth }),
@@ -264,12 +272,8 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
         'inbound-stage-timing.jsonl',
       ),
     ),
-    issueStatusRepository: issueStatusRepositoryOf(
-      projectOf(operationsConfig, projectCode).operations.projectUrl,
-    ),
-    nextActionRepository: nextActionRepositoryOf(
-      projectOf(operationsConfig, projectCode).operations.projectUrl,
-    ),
+    issueStatusRepository: issueStatusRepositoryOf(projectUrl),
+    nextActionRepository: nextActionRepositoryOf(projectUrl),
     threadAnswerRepository: threadAnswerRepositoryOf(
       operationsConfig.operations.stateDirectoryPath,
     ),
@@ -278,6 +282,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
         ? undefined
         : { bodyNote: operationsConfig.ownerReplyTaskBodyNote },
     ownerSenderIds: operationsConfig.ownerSenderIds,
+    cycleSnapshot,
   };
 };
 export const serveInboundMessageIngest = async (
@@ -369,6 +374,8 @@ export const serveInboundMessageIngest = async (
     },
   });
   const processMessages = {
+    beginCycle: () => adapters.cycleSnapshot?.beginCycle(),
+    endCycle: () => adapters.cycleSnapshot?.endCycle(),
     execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
       processUseCase.execute({
         ...input,
