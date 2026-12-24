@@ -3964,7 +3964,7 @@ body {
 
 .console-story-filter-bar {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -3973,13 +3973,14 @@ body {
 .console-story-search-input {
   display: flex;
   align-items: center;
-  flex: 1 1 96px;
-  min-width: 96px;
+  flex: 1 1 160px;
+  min-width: 160px;
+  margin-left: auto;
   gap: 4px;
 }
 
 .console-story-search-input input {
-  min-width: 96px;
+  min-width: 0;
   width: 100%;
 }
 
@@ -4049,6 +4050,12 @@ body {
 .console-story-row-field-toggles {
   font-size: 0.75rem;
   min-width: 0;
+  flex: 0 1 auto;
+}
+
+.console-story-filter-bar:has(.console-story-search-input)
+  .console-story-row-field-toggles {
+  flex-basis: calc(100% - 176px);
 }
 
 .console-story-task-row .console-story-select,
