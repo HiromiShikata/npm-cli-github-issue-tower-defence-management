@@ -1,3 +1,5 @@
+import type { InboundWorkNeedGateConfig } from './InboundWorkNeedGateConfig';
+
 export type InboundNewTaskLabelRule = {
   titleIncludesAny: string[];
   labelNames: string[];
@@ -17,4 +19,5 @@ export type InboundIngestConfig = {
   stateFilePath: string;
   triageModel: string;
   projects: InboundIngestProjectConfig[];
+  workNeedGate?: InboundWorkNeedGateConfig;
 };

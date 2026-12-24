@@ -17,6 +17,9 @@ import {
   type ProcessInboundMessagesResult,
 } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
+import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
+import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
@@ -141,6 +144,14 @@ export const ingestInboundMessages = async (
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
+    ...(config.workNeedGate === undefined ? {} : {
+      workNeedGate: {
+        repository: new ClaudeCliInboundWorkNeedGateRepository(commandRunner, new OauthTokenSelectForTriage(tokenListJsonPath)),
+        config: { ...config.workNeedGate, dutiesText: fs.readFileSync(config.workNeedGate.dutiesFilePath, 'utf8'), userPromptTemplateText: fs.readFileSync(config.workNeedGate.userPromptTemplateFilePath, 'utf8') },
+        decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(config.stateFilePath),
+        skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(config.stateFilePath),
+      },
+    }),
     threadIdOfRfcMessageId: async () => {
       throw new Error('RFC Message-ID thread lookup is unavailable');
     },

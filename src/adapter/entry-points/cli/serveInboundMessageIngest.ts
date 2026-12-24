@@ -36,6 +36,9 @@ import {
   withInboundOperation,
 } from '../../../domain/services/inboundMessage/inboundOperationError';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
+import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
+import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
@@ -349,6 +352,14 @@ export const serveInboundMessageIngest = async (
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
     triageRepository: adapters.triageRepository,
+    ...(ingest.workNeedGate === undefined ? {} : {
+      workNeedGate: {
+        repository: new ClaudeCliInboundWorkNeedGateRepository(runner, new OauthTokenSelectForTriage(tokenListJsonPath)),
+        config: { ...ingest.workNeedGate, dutiesText: fs.readFileSync(ingest.workNeedGate.dutiesFilePath, 'utf8'), userPromptTemplateText: fs.readFileSync(ingest.workNeedGate.userPromptTemplateFilePath, 'utf8') },
+        decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(ingest.stateFilePath),
+        skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(ingest.stateFilePath),
+      },
+    }),
     taskRepository: options.dryRun
       ? dryTaskRepository(adapters.logWriter)
       : adapters.taskRepository,

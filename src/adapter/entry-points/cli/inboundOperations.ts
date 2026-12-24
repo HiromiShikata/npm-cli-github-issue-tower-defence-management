@@ -37,6 +37,9 @@ import {
   SLACK_MENTIONS_CURSOR_KEY,
 } from '../../../domain/usecases/PollSlackInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
+import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
+import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
@@ -396,6 +399,14 @@ export const runInboundTriageCheck = async (
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
     ),
+    ...(config.ingest.workNeedGate === undefined ? {} : {
+      workNeedGate: {
+        repository: new ClaudeCliInboundWorkNeedGateRepository(deps.commandRunner, new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options))),
+        config: { ...config.ingest.workNeedGate, dutiesText: fs.readFileSync(config.ingest.workNeedGate.dutiesFilePath, 'utf8'), userPromptTemplateText: fs.readFileSync(config.ingest.workNeedGate.userPromptTemplateFilePath, 'utf8') },
+        decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(config.ingest.stateFilePath),
+        skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(config.ingest.stateFilePath),
+      },
+    }),
     taskRepository,
   }).execute({
     nowIso: options.nowIso,
@@ -651,6 +662,14 @@ export const runIngestSlackInboundMessages = async (
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
     ),
+    ...(config.ingest.workNeedGate === undefined ? {} : {
+      workNeedGate: {
+        repository: new ClaudeCliInboundWorkNeedGateRepository(deps.commandRunner, new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options))),
+        config: { ...config.ingest.workNeedGate, dutiesText: fs.readFileSync(config.ingest.workNeedGate.dutiesFilePath, 'utf8'), userPromptTemplateText: fs.readFileSync(config.ingest.workNeedGate.userPromptTemplateFilePath, 'utf8') },
+        decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(config.ingest.stateFilePath),
+        skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(config.ingest.stateFilePath),
+      },
+    }),
     taskRepository: tasks,
     processedStateRepository: options.dryRun
       ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)

@@ -28,6 +28,10 @@ inboundMessageIngest:
   stateDirectoryPath: /path/to/inbound-state
   triage:
     model: claude-haiku-5-5
+  workNeedGate:
+    model: claude-opus-5-5
+    dutiesFilePath: /path/to/duties.txt
+    userPromptTemplateFilePath: /path/to/template.txt
   opusCheck:
     model: claude-opus-5-5
     rulesFilePath: /path/to/rules.md
