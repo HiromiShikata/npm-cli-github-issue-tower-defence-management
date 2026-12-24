@@ -85,7 +85,9 @@ describe('projectSyncWorkerStart', () => {
       serverChangeStream,
       signalSource: firstSignals,
       timer: firstTimer,
-      runProjectSync: async (pjcode) => calls.push(`first-${pjcode}`),
+      runProjectSync: async (pjcode) => {
+        calls.push(`first-${pjcode}`);
+      },
     });
     const second = startWorker({
       pjcode: 'p',
@@ -93,7 +95,9 @@ describe('projectSyncWorkerStart', () => {
       serverChangeStream,
       signalSource: secondSignals,
       timer: secondTimer,
-      runProjectSync: async (pjcode) => calls.push(`second-${pjcode}`),
+      runProjectSync: async (pjcode) => {
+        calls.push(`second-${pjcode}`);
+      },
     });
     const other = startWorker({
       pjcode: 'q',
@@ -101,7 +105,9 @@ describe('projectSyncWorkerStart', () => {
       serverChangeStream,
       signalSource: createSignalSource(),
       timer: createTimer(),
-      runProjectSync: async (pjcode) => calls.push(`other-${pjcode}`),
+      runProjectSync: async (pjcode) => {
+        calls.push(`other-${pjcode}`);
+      },
     });
     await settle();
     expect(calls).toEqual(['first-p', 'other-q']);
