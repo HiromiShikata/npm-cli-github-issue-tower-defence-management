@@ -237,13 +237,17 @@ const ConsoleMarkdownHtmlBlock = ({
   attachmentKinds,
 }: ConsoleMarkdownHtmlBlockProps) => {
   const kindsSignature = attachmentKindsSignature(attachmentKinds);
+  const repoOwner = repoContext?.owner;
+  const repoName = repoContext?.repo;
   const attachmentKindsRef = useRef(attachmentKinds);
   attachmentKindsRef.current = attachmentKinds;
   const html = useMemo(() => {
     void kindsSignature;
     const safeHtml = renderMarkdownToSafeHtml(
       source,
-      repoContext,
+      repoOwner === undefined || repoName === undefined
+        ? undefined
+        : { owner: repoOwner, repo: repoName },
       checkboxIndexOffset,
       itemUrl === undefined || attachmentKindsRef.current === undefined
         ? undefined
@@ -256,7 +260,8 @@ const ConsoleMarkdownHtmlBlock = ({
   }, [
     source,
     buildImageProxyUrl,
-    repoContext,
+    repoOwner,
+    repoName,
     checkboxIndexOffset,
     itemUrl,
     kindsSignature,

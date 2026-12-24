@@ -1567,7 +1567,9 @@ export type ConsoleE2eLoadStats = {
 };
 
 const createConsoleE2eLoadCounter = () => {
-  const requestsByPath: Record<string, number> = {};
+  const requestsByPath: Record<string, number> = {
+    '/api/attachment-kind': 0,
+  };
   let inFlightRequests = 0;
   let peakInFlightRequests = 0;
   let imageFetches = 0;

@@ -22,6 +22,7 @@ export const useConsoleResource = <T>(
   fallback: T,
   priorityGate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
   reuseInMemoryCopy: boolean = false,
+  onSuccess?: (value: T) => void,
 ): ConsoleResourceState<T> => {
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
@@ -61,12 +62,15 @@ export const useConsoleResource = <T>(
     let stopped = false;
     let networkSettled = false;
     let localCopyShown = false;
+    let localReadSettled = false;
+    let networkFailure: unknown;
     let refreshFailed = false;
     let refreshFailedOnServer = false;
     const unsubscribeFromSeed = cache.subscribeToRefreshed((changedKey) => {
       if (changedKey !== key) return;
       const seeded = cache.peek(key);
       if (seeded === undefined) return;
+      localCopyShown = true;
       setData(seeded);
       setIsLoading(false);
       setIsReadingStoredCopy(false);
@@ -77,8 +81,19 @@ export const useConsoleResource = <T>(
         if (stopped) {
           return;
         }
+        localReadSettled = true;
         setIsReadingStoredCopy(false);
-        if (networkSettled || localCopy === undefined) {
+        if (networkSettled) {
+          return;
+        }
+        if (localCopy === undefined) {
+          if (networkFailure !== undefined) {
+            setError(
+              networkFailure instanceof Error
+                ? networkFailure.message
+                : String(networkFailure),
+            );
+          }
           return;
         }
         localCopyShown = true;
@@ -86,6 +101,10 @@ export const useConsoleResource = <T>(
         setError(null);
         setIsUnconfirmedCopy(refreshFailed);
         setIsLoading(false);
+        if (networkFailure !== undefined) {
+          setIsUnconfirmedCopy(true);
+          setError(null);
+        }
         if (refreshFailedOnServer) {
           retrying.retryAfterFailure();
         }
@@ -111,9 +130,11 @@ export const useConsoleResource = <T>(
         setError(null);
         setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
         setIsLoading(false);
+        onSuccess?.(value);
       },
       onFailure: (cause) => {
         refreshFailed = true;
+        networkFailure = cause;
         setIsReadingStoredCopy(false);
         refreshFailedOnServer = isConsoleServerSideFailure(cause);
         if (existing !== undefined) {
@@ -125,8 +146,9 @@ export const useConsoleResource = <T>(
             'Failed to refresh a resource; the stored copy stays shown:',
             cause,
           );
+          setError(null);
           setIsUnconfirmedCopy(true);
-        } else {
+        } else if (localReadSettled) {
           setError(cause instanceof Error ? cause.message : String(cause));
         }
         setIsLoading(false);
@@ -137,7 +159,7 @@ export const useConsoleResource = <T>(
       unsubscribeFromSeed();
       retrying.stop();
     };
-  }, [cache, key, url, priorityGate, reuseInMemoryCopy]);
+  }, [cache, key, url, priorityGate, reuseInMemoryCopy, onSuccess]);
 
   return { data, isLoading, isReadingStoredCopy, error, isUnconfirmedCopy };
 };

@@ -1,4 +1,3 @@
-import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
 import { collectBareAttachmentUrls } from './attachmentMedia';
 import {
@@ -9,6 +8,7 @@ import {
   createConsoleApiClient,
   hasLocalItemDetailCopy,
   hasLocalItemEssentialsCopy,
+  readLocalItemDetailCopies,
   readLocalItemMarkdownSources,
   storeLocalItemDetailCopies,
 } from './consoleApi';
@@ -669,6 +669,14 @@ export const createItemDetailPrefetcher = (options: {
           seedConsoleItemDetailBodyMemory(target.url, body);
         deliverMarkdown(target)(target.url, markdownSources);
       }
+      const storedDetail = await readLocalItemDetailCopies(target.url);
+      if (storedDetail !== null) {
+        seedConsoleItemDetailMemory(
+          target.url,
+          storedDetail.body,
+          storedDetail.comments,
+        );
+      }
       return true;
     } catch (cause: unknown) {
       console.warn(`Failed to prefetch images for ${target.url}:`, cause);
@@ -833,3 +841,4 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', flushWhenHidden);
   window.addEventListener('pagehide', () => sharedPrefetcher.flush());
 }
+import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
