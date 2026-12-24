@@ -5,6 +5,7 @@ import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
 } from './consoleImageProtection';
+import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -1370,10 +1371,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   fetchImage: async (proxyUrl, signal) => {
     let response: Response;
     try {
-      response = await fetch(proxyUrl, {
-        credentials: 'same-origin',
-        signal,
-      });
+      response = await fetchConsolePrefetch(proxyUrl, signal);
     } catch (cause: unknown) {
       throw new ConsoleImageNetworkError(cause);
     }

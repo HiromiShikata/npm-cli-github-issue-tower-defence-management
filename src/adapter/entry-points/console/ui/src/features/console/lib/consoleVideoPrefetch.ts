@@ -5,6 +5,7 @@ import {
 import { buildAttachmentMediaUrl } from './attachmentMedia';
 import { recordClientDiagnostic } from './clientDiagnostics';
 import { CONSOLE_IMAGE_CACHE_NAME } from './consoleImagePrefetch';
+import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -15,8 +16,7 @@ export type ConsoleMediaFetch = (
   signal?: AbortSignal,
 ) => Promise<Response>;
 
-const fetchSameOrigin: ConsoleMediaFetch = (url, signal) =>
-  fetch(url, { credentials: 'same-origin', signal });
+const fetchSameOrigin: ConsoleMediaFetch = fetchConsolePrefetch;
 
 const waitForBackgroundSlot = async (
   gate: ConsoleRequestPriorityGate,
@@ -54,7 +54,7 @@ const downloadVideo = async (
     });
     try {
       const response = await fetchUrl(proxyUrl, controller.signal);
-      await response.body?.cancel();
+      await response.blob();
     } catch (cause: unknown) {
       if (!foregroundStarted) {
         console.warn('Failed to prefetch an attachment video:', cause);
