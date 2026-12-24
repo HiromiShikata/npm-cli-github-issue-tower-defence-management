@@ -2564,9 +2564,10 @@ describe('RestIssueRepository label read token', () => {
     expect(mockPost).toHaveBeenCalledWith(
       'https://api.github.com/repos/HiromiShikata/repo/labels',
       expect.objectContaining({
-        headers: expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
           Authorization: 'token owner-token',
-        }),
+        },
       }),
     );
   });

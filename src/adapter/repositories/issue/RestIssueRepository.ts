@@ -614,9 +614,11 @@ export class RestIssueRepository
     repo: string,
     labelName: string,
   ): Promise<void> => {
+    let labelReadToken = this.ghToken;
     try {
-      await this.withReadToken('core', (token) =>
-        ky.get(
+      await this.withReadToken('core', (token) => {
+        labelReadToken = token;
+        return ky.get(
           `https://api.github.com/repos/${org}/${repo}/labels/${encodeURIComponent(labelName)}`,
           {
             headers: {
@@ -624,10 +626,16 @@ export class RestIssueRepository
               Accept: 'application/vnd.github.v3+json',
             },
           },
-        ),
-      );
+        );
+      });
     } catch (e) {
-      if (e instanceof HTTPError && e.response.status === 404) {
+      // Only the manager token can confirm that a label is absent. A 404 from a
+      // GitHub App read token is a refusal, so the error is raised instead.
+      if (
+        e instanceof HTTPError &&
+        e.response.status === 404 &&
+        labelReadToken === this.ghToken
+      ) {
         this.checkBreakerOrThrow();
         try {
           await ky.post(`https://api.github.com/repos/${org}/${repo}/labels`, {
