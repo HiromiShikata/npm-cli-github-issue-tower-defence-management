@@ -10,8 +10,13 @@ import {
   hasLocalItemDetailCopy,
   hasLocalItemEssentialsCopy,
   readLocalItemMarkdownSources,
+  storeLocalItemDetailCopies,
 } from './consoleApi';
 import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
+import {
+  seedConsoleItemDetailBodyMemory,
+  seedConsoleItemDetailMemory,
+} from './consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources';
 import {
   type ConsoleRequestPriorityGate,
@@ -171,6 +176,8 @@ const fetchItemEssentials = async (
       ? client.fetchComments(target.url)
       : client.fetchComments(target.url, signal),
   ]);
+  await storeLocalItemDetailCopies(target.url, body, comments);
+  seedConsoleItemDetailMemory(target.url, body, comments);
   if (onMarkdownFetched !== undefined) {
     try {
       onMarkdownFetched(target.url, [
@@ -657,6 +664,9 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
+        const body = markdownSources[0];
+        if (body !== undefined)
+          seedConsoleItemDetailBodyMemory(target.url, body);
         deliverMarkdown(target)(target.url, markdownSources);
       }
       return true;

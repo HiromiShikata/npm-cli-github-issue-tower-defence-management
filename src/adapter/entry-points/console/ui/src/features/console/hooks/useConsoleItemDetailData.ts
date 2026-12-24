@@ -3,6 +3,7 @@ import type { ConsoleRelatedPullRequestView } from '../components/detail/Console
 import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
+import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
@@ -78,17 +79,18 @@ export const useConsoleItemDetailData = (
   const key = item !== null ? `${item.repo}#${item.number}` : null;
   const url = item !== null ? item.url : null;
   const isPr = item?.isPr ?? false;
-  const [storedDetailReady, setStoredDetailReady] = useState(
-    item === null ||
-      typeof item.projectItemId !== 'string' ||
-      (key !== null &&
-        caches.body.peek(key) !== undefined &&
-        caches.comments.peek(key) !== undefined),
-  );
-  const resourceKey =
-    pjcode !== null && pjcode !== undefined && !storedDetailReady ? null : key;
-  const commentsResourceKey =
-    key !== null && caches.comments.peek(key) !== undefined ? key : resourceKey;
+  const resourceKey = key;
+  const commentsResourceKey = key;
+  const memory = url === null ? undefined : readConsoleItemDetailMemory(url);
+  if (key !== null && memory !== undefined) {
+    if (memory.body !== undefined && caches.body.peek(key) === undefined)
+      caches.body.seed(key, memory.body);
+    if (
+      memory.comments !== undefined &&
+      caches.comments.peek(key) === undefined
+    )
+      caches.comments.seed(key, memory.comments);
+  }
 
   useEffect(() => {
     if (
@@ -104,12 +106,10 @@ export const useConsoleItemDetailData = (
       caches.body.peek(key) !== undefined &&
       caches.comments.peek(key) !== undefined
     ) {
-      setStoredDetailReady(true);
       return () => {
         active = false;
       };
     }
-    setStoredDetailReady(false);
     void readStoredConsoleDetail(pjcode, item.projectItemId)
       .then((record: unknown) => {
         if (!active || record === null || typeof record !== 'object') return;
@@ -147,10 +147,7 @@ export const useConsoleItemDetailData = (
       })
       .catch((error: unknown) =>
         console.error('Failed to read stored detail', error),
-      )
-      .finally(() => {
-        if (active) setStoredDetailReady(true);
-      });
+      );
     return () => {
       active = false;
     };

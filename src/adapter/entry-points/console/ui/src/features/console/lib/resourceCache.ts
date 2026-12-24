@@ -204,6 +204,9 @@ export class ResourceCache<T> {
 
   seed(key: string, value: T): void {
     storeWithinBound(this.cache, key, value);
+    for (const listener of this.listeners) {
+      listener(key);
+    }
   }
 
   invalidate = (key: string): void => {

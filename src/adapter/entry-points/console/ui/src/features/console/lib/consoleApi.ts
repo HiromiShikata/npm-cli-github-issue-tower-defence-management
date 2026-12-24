@@ -332,6 +332,22 @@ const storeLocalCopyJson = async (
   }
 };
 
+export const storeLocalItemDetailCopies = async (
+  itemUrl: string,
+  body: string,
+  comments: unknown,
+): Promise<void> => {
+  await Promise.all([
+    storeLocalCopyJson(consoleItemDetailCacheKey('/api/itembody', itemUrl), {
+      body,
+    }),
+    storeLocalCopyJson(
+      consoleItemDetailCacheKey('/api/comments', itemUrl),
+      comments,
+    ),
+  ]);
+};
+
 export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';
 
 export type ServerReachableDetail = {

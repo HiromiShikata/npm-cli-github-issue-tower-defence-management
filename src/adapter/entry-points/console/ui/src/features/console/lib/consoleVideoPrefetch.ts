@@ -40,6 +40,15 @@ export const prefetchAttachmentVideos = async (
       const kind = await readAttachmentKind(src, itemUrl, fetchUrl);
       if (kind !== 'video') continue;
       const response = await fetchUrl(buildAttachmentMediaUrl(src, itemUrl));
+      if (response.ok && typeof caches !== 'undefined') {
+        const cacheKey = storedMediaCacheKeyOf(
+          buildAttachmentMediaUrl(src, itemUrl),
+        );
+        if (cacheKey !== null) {
+          const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+          await cache.put(cacheKey, response.clone());
+        }
+      }
       await response.body?.cancel();
     } catch (cause: unknown) {
       console.warn('Failed to prefetch an attachment video:', cause);
