@@ -78,6 +78,7 @@ import { googleServiceAccountClient } from './googleServiceAccountClient';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import { GraphqlProjectInboundIssueStatusRepository } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
 import { GraphqlProjectInboundNextActionRepository } from '../../repositories/GraphqlProjectInboundNextActionRepository';
+import { GraphqlProjectInboundIssueCycleSnapshot } from '../../repositories/GraphqlProjectInboundIssueCycleSnapshot';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
@@ -122,16 +123,37 @@ export const threadAnswerRepositoryOf = (stateDirectoryPath: string) =>
     path.join(stateDirectoryPath, 'thread-answers.json'),
   );
 
+const inboundIssueCycleSnapshots = new Map<
+  string,
+  GraphqlProjectInboundIssueCycleSnapshot
+>();
+
+export const cycleSnapshotOf = (
+  projectUrl: string,
+): GraphqlProjectInboundIssueCycleSnapshot => {
+  let snapshot = inboundIssueCycleSnapshots.get(projectUrl);
+  if (snapshot === undefined) {
+    snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: inboundGithubRepositories,
+    });
+    inboundIssueCycleSnapshots.set(projectUrl, snapshot);
+  }
+  return snapshot;
+};
+
 export const issueStatusRepositoryOf = (projectUrl: string) =>
   new GraphqlProjectInboundIssueStatusRepository({
     projectUrl,
     githubRepositories: inboundGithubRepositories,
+    snapshot: cycleSnapshotOf(projectUrl),
   });
 
 export const nextActionRepositoryOf = (projectUrl: string) =>
   new GraphqlProjectInboundNextActionRepository({
     projectUrl,
     githubRepositories: inboundGithubRepositories,
+    snapshot: cycleSnapshotOf(projectUrl),
   });
 
 const lazyChatSpaceRepositoryOf = (

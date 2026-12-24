@@ -4,6 +4,8 @@ export type InboundIssueStatusSnapshot = {
 };
 
 export interface InboundIssueStatusRepository {
+  beginCycle?(): void;
+  endCycle?(): void;
   readIssueStatus(issueUrl: string): Promise<InboundIssueStatusSnapshot | null>;
   updateIssueStatus(issueUrl: string, statusName: string): Promise<void>;
 }
