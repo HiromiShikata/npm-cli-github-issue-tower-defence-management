@@ -39,6 +39,23 @@ export const ConsoleHeader = ({
         <strong className="ml-16 rounded-[4px] px-[4px] py-[2px] text-[0.8125rem] font-semibold leading-none">
           {pjcode}
         </strong>
+        <button
+          type="button"
+          aria-label="Open max settings"
+          className="console-tab-settings-button"
+          onClick={() => {
+            sessionStorage.setItem(
+              'tdpm-settings-return',
+              PROJECT_TAB_URL_SEGMENTS[tabName],
+            );
+            void navigate({
+              to: '/projects/$pjcode/settings',
+              params: { pjcode },
+            });
+          }}
+        >
+          ⚙
+        </button>
         <div className="ml-auto flex items-center gap-3">
           <span
             data-testid="rejected-operation-count"
@@ -79,23 +96,6 @@ export const ConsoleHeader = ({
             {TAB_LABELS[name]}
           </Link>
         ))}
-        <button
-          type="button"
-          aria-label="Open max settings"
-          className="console-tab-settings-button"
-          onClick={() => {
-            sessionStorage.setItem(
-              'tdpm-settings-return',
-              PROJECT_TAB_URL_SEGMENTS[tabName],
-            );
-            void navigate({
-              to: '/projects/$pjcode/settings',
-              params: { pjcode },
-            });
-          }}
-        >
-          ⚙
-        </button>
       </nav>
     </header>
   );
