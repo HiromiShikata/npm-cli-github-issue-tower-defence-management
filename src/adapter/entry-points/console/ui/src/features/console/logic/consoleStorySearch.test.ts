@@ -72,14 +72,24 @@ describe('console story search URL helpers', () => {
     {
       search: '?status=Open&view=stories',
       query: '日本語 / A&B',
-      expected: '?status=Open&view=stories&q=%E6%97%A5%E6%9C%AC%E8%AA%9E%20%2F%20A%26B',
+      expected:
+        '?status=Open&view=stories&q=%E6%97%A5%E6%9C%AC%E8%AA%9E%20%2F%20A%26B',
     },
-    { search: '?status=Open&q=old&view=stories', query: 'new', expected: '?status=Open&q=new&view=stories' },
+    {
+      search: '?status=Open&q=old&view=stories',
+      query: 'new',
+      expected: '?status=Open&q=new&view=stories',
+    },
     { search: '?status=Open&q=old', query: '', expected: '?status=Open' },
     { search: '?q=old', query: '', expected: '' },
-  ])('writes q while preserving other parameters for $search', ({ search, query, expected }) => {
-    expect(writeConsoleStorySearchQueryIntoSearch(search, query)).toBe(expected);
-  });
+  ])(
+    'writes q while preserving other parameters for $search',
+    ({ search, query, expected }) => {
+      expect(writeConsoleStorySearchQueryIntoSearch(search, query)).toBe(
+        expected,
+      );
+    },
+  );
 });
 
 describe('matchesConsoleStorySearchQuery', () => {
@@ -97,8 +107,14 @@ describe('matchesConsoleStorySearchQuery', () => {
 });
 
 describe('searchConsoleStoryRenderEntries', () => {
-  const nameMatchItems = [makeItem(1, 'Unrelated task'), makeItem(2, 'Second task')];
-  const taskMatchItems = [makeItem(3, 'Prepare report'), makeItem(4, 'Other work')];
+  const nameMatchItems = [
+    makeItem(1, 'Unrelated task'),
+    makeItem(2, 'Second task'),
+  ];
+  const taskMatchItems = [
+    makeItem(3, 'Prepare report'),
+    makeItem(4, 'Other work'),
+  ];
   const entries = [
     makeRenderEntry('Road map', 'Planning details', nameMatchItems),
     makeRenderEntry('Operations', 'Road map description', []),
@@ -107,9 +123,13 @@ describe('searchConsoleStoryRenderEntries', () => {
   ];
 
   it('returns all entries unchanged and collapsed for an empty query', () => {
-    expect(searchConsoleStoryRenderEntries({ entries, query: '', hideEmptyStories: true })).toEqual(
-      entries.map((entry) => ({ ...entry, expandedBySearch: false })),
-    );
+    expect(
+      searchConsoleStoryRenderEntries({
+        entries,
+        query: '',
+        hideEmptyStories: true,
+      }),
+    ).toEqual(entries.map((entry) => ({ ...entry, expandedBySearch: false })));
   });
 
   it.each([
@@ -118,7 +138,11 @@ describe('searchConsoleStoryRenderEntries', () => {
       query: 'ROAD MAP',
       hideEmptyStories: true,
       expected: [
-        { story: 'Road map', items: ['Unrelated task', 'Second task'], expanded: false },
+        {
+          story: 'Road map',
+          items: ['Unrelated task', 'Second task'],
+          expanded: false,
+        },
         { story: 'Operations', items: [], expanded: false },
       ],
     },
@@ -126,15 +150,23 @@ describe('searchConsoleStoryRenderEntries', () => {
       name: 'task match keeps only matching tasks and expands every matching story',
       query: 'prepare',
       hideEmptyStories: false,
-      expected: [{ story: 'Operations work', items: ['Prepare report'], expanded: true }],
+      expected: [
+        { story: 'Operations work', items: ['Prepare report'], expanded: true },
+      ],
     },
   ])('$name', ({ query, hideEmptyStories, expected }) => {
-    const result = searchConsoleStoryRenderEntries({ entries, query, hideEmptyStories });
-    expect(result.map(({ entry, visibleItems, expandedBySearch }) => ({
-      story: entry.storyName,
-      items: visibleItems.map((item) => item.title),
-      expanded: expandedBySearch,
-    }))).toEqual(expected);
+    const result = searchConsoleStoryRenderEntries({
+      entries,
+      query,
+      hideEmptyStories,
+    });
+    expect(
+      result.map(({ entry, visibleItems, expandedBySearch }) => ({
+        story: entry.storyName,
+        items: visibleItems.map((item) => item.title),
+        expanded: expandedBySearch,
+      })),
+    ).toEqual(expected);
   });
 
   it('drops a no-match story regardless of hideEmptyStories and drops an empty name match when hideEmptyStories is on', () => {
@@ -152,7 +184,9 @@ describe('searchConsoleStoryRenderEntries', () => {
       query: 'road',
       hideEmptyStories: false,
     });
-    expect(result.map(({ entry, badgeCount }) => [entry.storyName, badgeCount])).toEqual([
+    expect(
+      result.map(({ entry, badgeCount }) => [entry.storyName, badgeCount]),
+    ).toEqual([
       ['Road map', 2],
       ['Operations', 0],
     ]);

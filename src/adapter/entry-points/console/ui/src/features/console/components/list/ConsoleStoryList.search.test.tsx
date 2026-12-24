@@ -1,6 +1,9 @@
 import { fireEvent, render } from '@testing-library/react';
 import type { ConsoleListItem, ConsoleStoryEntry } from '../../logic/types';
-import { ConsoleStoryList, type ConsoleStoryListProps } from './ConsoleStoryList';
+import {
+  ConsoleStoryList,
+  type ConsoleStoryListProps,
+} from './ConsoleStoryList';
 
 const makeItem = (number: number, title: string): ConsoleListItem => ({
   number,
@@ -90,17 +93,28 @@ describe('ConsoleStoryList story search', () => {
   it('renders the search input, filters task matches, expands them, and updates counts', () => {
     const onSearchQueryChange = jest.fn();
     const { container, getByTestId } = render(
-      <ConsoleStoryList {...baseProps} onSearchQueryChange={onSearchQueryChange} />,
+      <ConsoleStoryList
+        {...baseProps}
+        onSearchQueryChange={onSearchQueryChange}
+      />,
     );
     expect(getByTestId('console-story-search-input')).toHaveValue('prepare');
     fireEvent.change(getByTestId('console-story-search-input'), {
       target: { value: 'report' },
     });
     expect(onSearchQueryChange).toHaveBeenCalledWith('report');
-    expect(container.querySelectorAll('.console-story-list-row')).toHaveLength(1);
-    expect(container.querySelector('.console-story-list-row')).toHaveTextContent('Road map');
-    expect(container.querySelector('.console-story-task-list')).toHaveTextContent('Prepare report');
-    expect(container.querySelector('.console-story-task-list')).not.toHaveTextContent('Unrelated task');
+    expect(container.querySelectorAll('.console-story-list-row')).toHaveLength(
+      1,
+    );
+    expect(
+      container.querySelector('.console-story-list-row'),
+    ).toHaveTextContent('Road map');
+    expect(
+      container.querySelector('.console-story-task-list'),
+    ).toHaveTextContent('Prepare report');
+    expect(
+      container.querySelector('.console-story-task-list'),
+    ).not.toHaveTextContent('Unrelated task');
     expect(summaryText(container)).toContain('Tasks 1 / 3');
     expect(summaryText(container)).toContain('Stories 1 / 2');
   });
@@ -111,10 +125,14 @@ describe('ConsoleStoryList story search', () => {
     );
     expect(container.querySelector('.console-story-task-list')).toBeNull();
     fireEvent.click(getByRole('button', { name: 'Show tasks' }));
-    expect(container.querySelector('.console-story-task-list')).toBeInTheDocument();
+    expect(
+      container.querySelector('.console-story-task-list'),
+    ).toBeInTheDocument();
     fireEvent.click(getByRole('button', { name: 'Hide tasks' }));
     expect(container.querySelector('.console-story-task-list')).toBeNull();
     rerender(<ConsoleStoryList {...baseProps} searchQuery="report" />);
-    expect(container.querySelector('.console-story-task-list')).toBeInTheDocument();
+    expect(
+      container.querySelector('.console-story-task-list'),
+    ).toBeInTheDocument();
   });
 });
