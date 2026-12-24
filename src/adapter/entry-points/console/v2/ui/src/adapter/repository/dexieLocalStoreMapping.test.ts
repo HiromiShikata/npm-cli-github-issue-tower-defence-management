@@ -2,13 +2,13 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { isConsoleOperationLedger } from '../../../../server/adapter/repository/consoleV2StoredRecord';
 import type { Comment } from '../../domain/Comment';
-import type { PendingOperation } from '../../domain/PendingOperation';
 import { PENDING_OPERATION_VALUE_KINDS } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import type { ScreenData } from '../../usecase/screenData';
 import {
   fromCommentRow,
@@ -86,7 +86,7 @@ const screen: ScreenData = {
 
 const pendingOperationForKind = (
   kind: (typeof PENDING_OPERATION_VALUE_KINDS)[number],
-): PendingOperation => {
+): PendingOperationValueOperation => {
   const values = {
     Status: { statusName: 'Preparation', commentBody: null },
     Story: { storyOptionId: 'story-a' },
@@ -139,16 +139,136 @@ const pendingOperationForKind = (
     TimerSettings: { timerMode: true, projectMinutes: { project: 1 } },
     ProjectMaximumPreparingIssues: { maximumPreparingIssuesCount: 3 },
   } satisfies Record<(typeof PENDING_OPERATION_VALUE_KINDS)[number], object>;
-  return {
+  const base = {
     operationId: `operation-${kind}`,
-    kind,
     projectItemId: 'item-a',
-    value: values[kind],
-    state: 'Queued',
+    state: 'Queued' as const,
     attemptCount: 2,
     rejectionReason: null,
     createdAt: date,
-  } as PendingOperation;
+  };
+  const operations = {
+    Status: { ...base, kind: 'Status' as const, value: values.Status },
+    Story: { ...base, kind: 'Story' as const, value: values.Story },
+    DeleteStory: {
+      ...base,
+      kind: 'DeleteStory' as const,
+      value: values.DeleteStory,
+    },
+    Agent: { ...base, kind: 'Agent' as const, value: values.Agent },
+    NextActionDate: {
+      ...base,
+      kind: 'NextActionDate' as const,
+      value: values.NextActionDate,
+    },
+    NextActionHour: {
+      ...base,
+      kind: 'NextActionHour' as const,
+      value: values.NextActionHour,
+    },
+    DependedIssue: {
+      ...base,
+      kind: 'DependedIssue' as const,
+      value: values.DependedIssue,
+    },
+    InTmuxByHuman: {
+      ...base,
+      kind: 'InTmuxByHuman' as const,
+      value: values.InTmuxByHuman,
+    },
+    Close: { ...base, kind: 'Close' as const, value: values.Close },
+    Review: { ...base, kind: 'Review' as const, value: values.Review },
+    Triage: { ...base, kind: 'Triage' as const, value: values.Triage },
+    Comment: { ...base, kind: 'Comment' as const, value: values.Comment },
+    DeleteAllComments: {
+      ...base,
+      kind: 'DeleteAllComments' as const,
+      value: values.DeleteAllComments,
+    },
+    IssueRename: {
+      ...base,
+      kind: 'IssueRename' as const,
+      value: values.IssueRename,
+    },
+    IssueBodyUpdate: {
+      ...base,
+      kind: 'IssueBodyUpdate' as const,
+      value: values.IssueBodyUpdate,
+    },
+    IssueCommentBodyUpdate: {
+      ...base,
+      kind: 'IssueCommentBodyUpdate' as const,
+      value: values.IssueCommentBodyUpdate,
+    },
+    ReviewComment: {
+      ...base,
+      kind: 'ReviewComment' as const,
+      value: values.ReviewComment,
+    },
+    AttachmentUpload: {
+      ...base,
+      kind: 'AttachmentUpload' as const,
+      value: values.AttachmentUpload,
+    },
+    StoryAdd: { ...base, kind: 'StoryAdd' as const, value: values.StoryAdd },
+    StoryRename: {
+      ...base,
+      kind: 'StoryRename' as const,
+      value: values.StoryRename,
+    },
+    StoryColor: {
+      ...base,
+      kind: 'StoryColor' as const,
+      value: values.StoryColor,
+    },
+    StoryDescription: {
+      ...base,
+      kind: 'StoryDescription' as const,
+      value: values.StoryDescription,
+    },
+    StoryReorder: {
+      ...base,
+      kind: 'StoryReorder' as const,
+      value: values.StoryReorder,
+    },
+    StorySortByColor: {
+      ...base,
+      kind: 'StorySortByColor' as const,
+      value: values.StorySortByColor,
+    },
+    CreateIssue: {
+      ...base,
+      kind: 'CreateIssue' as const,
+      value: values.CreateIssue,
+    },
+    CreateWorkflowIssue: {
+      ...base,
+      kind: 'CreateWorkflowIssue' as const,
+      value: values.CreateWorkflowIssue,
+    },
+    CreateTaskStatus: {
+      ...base,
+      kind: 'CreateTaskStatus' as const,
+      value: values.CreateTaskStatus,
+    },
+    Timer: { ...base, kind: 'Timer' as const, value: values.Timer },
+    TimerSettings: {
+      ...base,
+      kind: 'TimerSettings' as const,
+      value: values.TimerSettings,
+    },
+    ProjectMaximumPreparingIssues: {
+      ...base,
+      kind: 'ProjectMaximumPreparingIssues' as const,
+      value: values.ProjectMaximumPreparingIssues,
+    },
+  } satisfies {
+    [Kind in (typeof PENDING_OPERATION_VALUE_KINDS)[number]]: Extract<
+      PendingOperationValueOperation,
+      { kind: Kind }
+    >;
+  };
+  return operations[kind];
 };
 
 const expectUtcIsoDates = (value: unknown, key = ''): void => {
