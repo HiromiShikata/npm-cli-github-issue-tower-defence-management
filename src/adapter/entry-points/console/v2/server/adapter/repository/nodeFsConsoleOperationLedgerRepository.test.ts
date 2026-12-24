@@ -1,0 +1,127 @@
+import type { ConsoleOperationLedger } from '../../domain/consoleOperation';
+import type { ConsoleV2DurableFileSystem } from './consoleV2DurableFileSystem';
+import { ConsoleV2InvalidProjectCodeError } from './consoleV2ProjectStorePath';
+import { ConsoleV2StoredRecordError } from './consoleV2StoredRecord';
+import { createNodeFsConsoleOperationLedgerRepository } from './nodeFsConsoleOperationLedgerRepository';
+
+const ledger: ConsoleOperationLedger = {
+  entries: [
+    {
+      operation: {
+        operationId: 'operation-1',
+        kind: 'Status',
+        projectItemId: 'item-1',
+      },
+      outcome: { kind: 'rejected', reason: 'projectItemClosedElsewhere' },
+    },
+  ],
+};
+
+const createFileSystem = (
+  readTextIfExists: ConsoleV2DurableFileSystem['readTextIfExists'],
+) => {
+  const calls: string[] = [];
+  return {
+    calls,
+    fileSystem: {
+      ensureDirectory: async (directoryPath: string) => {
+        calls.push(`ensure:${directoryPath}`);
+      },
+      readTextIfExists,
+      writeText: async (filePath: string, text: string) => {
+        calls.push(`write:${filePath}:${text}`);
+      },
+      syncFile: async (filePath: string) => {
+        calls.push(`sync-file:${filePath}`);
+      },
+      renameFile: async (fromPath: string, toPath: string) => {
+        calls.push(`rename:${fromPath}:${toPath}`);
+      },
+      syncDirectory: async (directoryPath: string) => {
+        calls.push(`sync-directory:${directoryPath}`);
+      },
+    } satisfies ConsoleV2DurableFileSystem,
+  };
+};
+
+describe('createNodeFsConsoleOperationLedgerRepository', () => {
+  it('loads an empty ledger when the file is missing and round-trips a saved ledger', async () => {
+    let storedText: string | undefined;
+    const fileSystem = createFileSystem(async () => storedText);
+    fileSystem.fileSystem.writeText = async (_filePath, text) => {
+      storedText = text;
+    };
+    const repository = createNodeFsConsoleOperationLedgerRepository({
+      baseDirectory: '/base',
+      fileSystem: fileSystem.fileSystem,
+    });
+
+    await expect(repository.load('UMINO-1')).resolves.toEqual({ entries: [] });
+    await repository.save('UMINO-1', ledger);
+    expect(
+      await createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: '/base',
+        fileSystem: createFileSystem(async () => storedText).fileSystem,
+      }).load('UMINO-1'),
+    ).toEqual(ledger);
+  });
+
+  it('rejects invalid JSON, unknown operation kinds, and unknown rejection reasons', async () => {
+    const cases = [
+      '{',
+      JSON.stringify({
+        entries: [
+          {
+            operation: {
+              operationId: 'id',
+              kind: 'Unknown',
+              projectItemId: 'item',
+            },
+            outcome: { kind: 'applied' },
+          },
+        ],
+      }),
+      JSON.stringify({
+        entries: [
+          {
+            operation: ledger.entries[0].operation,
+            outcome: { kind: 'rejected', reason: 'Unknown' },
+          },
+        ],
+      }),
+    ];
+
+    for (const text of cases) {
+      const repository = createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: '/base',
+        fileSystem: createFileSystem(async () => text).fileSystem,
+      });
+      await expect(repository.load('UMINO-1')).rejects.toBeInstanceOf(
+        ConsoleV2StoredRecordError,
+      );
+    }
+  });
+
+  it('treats ENOENT as an empty ledger and guards the project code before reading', async () => {
+    const enoent = Object.assign(new Error('missing'), { code: 'ENOENT' });
+    const missing = createFileSystem(async () => {
+      throw enoent;
+    });
+    const repository = createNodeFsConsoleOperationLedgerRepository({
+      baseDirectory: '/base',
+      fileSystem: missing.fileSystem,
+    });
+
+    await expect(repository.load('UMINO-1')).resolves.toEqual({ entries: [] });
+    expect(missing.calls).toEqual([]);
+
+    const invalid = createFileSystem(async () => undefined);
+    await expect(
+      createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: '/base',
+        fileSystem: invalid.fileSystem,
+      }).load('../x'),
+    ).rejects.toBeInstanceOf(ConsoleV2InvalidProjectCodeError);
+    expect(invalid.calls).toEqual([]);
+  });
+});
