@@ -3975,7 +3975,7 @@ body {
   display: flex;
   align-items: center;
   position: relative;
-  flex: 0 1 410px;
+  flex: 0 0 410px;
   width: 410px;
   max-width: 100%;
   min-width: 0;
@@ -4084,8 +4084,13 @@ body {
 }
 
 .console-story-filter-bar:has(.console-story-search-input)
+  .console-story-status-filter {
+  flex: 0 1 100%;
+}
+
+.console-story-filter-bar:has(.console-story-search-input)
   .console-story-row-field-toggles {
-  flex-basis: calc(100% - 418px);
+  flex: 1 1 0;
 }
 
 .console-story-task-row .console-story-select,
