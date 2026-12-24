@@ -8,6 +8,7 @@ const RETENTION_MS = 15 * 60 * 60 * 1000;
 const H1_TAU_MS = 1 * 60 * 60 * 1000;
 const H3_TAU_MS = 3 * 60 * 60 * 1000;
 const H5_TAU_MS = 5 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
 const closeEventsFilePath = (
   consoleDataOutputDir: string,
@@ -93,8 +94,8 @@ export const countCloseEvents = (
     h5 += Math.exp(-elapsedMs / H5_TAU_MS);
   }
   return {
-    h1: Math.round(h1),
-    h3: Math.round(h3),
-    h5: Math.round(h5),
+    h1: Math.round(h1 / (H1_TAU_MS / HOUR_MS)),
+    h3: Math.round(h3 / (H3_TAU_MS / HOUR_MS)),
+    h5: Math.round(h5 / (H5_TAU_MS / HOUR_MS)),
   };
 };
