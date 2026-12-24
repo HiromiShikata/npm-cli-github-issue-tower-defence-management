@@ -68,6 +68,84 @@ describe('projectItemApplyPatch', () => {
       lastFullSyncAt: null,
     });
   });
+  it('applies one patch through the sync patch repository', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectItemRepository.replaceAll('p', [item('old')]);
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 4,
+          entries: [
+            {
+              revision: 3,
+              change: { kind: 'upsert', projectItem: item('new') },
+            },
+            { revision: 4, change: { kind: 'delete', projectItemId: 'old' } },
+          ],
+        },
+      ],
+    });
+    const originalApplySyncPatch =
+      localStore.syncPatchRepository.applySyncPatch;
+    let applySyncPatchCallCount = 0;
+    localStore.syncPatchRepository.applySyncPatch = async (...args) => {
+      applySyncPatchCallCount += 1;
+      return originalApplySyncPatch(...args);
+    };
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 4,
+      upsertedCount: 1,
+      deletedCount: 1,
+    });
+    expect(await localStore.projectItemRepository.listByProject('p')).toEqual([
+      item('new'),
+    ]);
+    expect(await localStore.syncCursorRepository.load('p')).toEqual({
+      pjcode: 'p',
+      revision: 4,
+      lastFullSyncAt: null,
+    });
+    expect(applySyncPatchCallCount).toBe(1);
+  });
+  it('keeps the previous cursor when applying a patch fails', async () => {
+    const localStore = createInMemoryLocalStore();
+    const previousCursor = {
+      pjcode: 'p',
+      revision: 2,
+      lastFullSyncAt: null,
+    } as const;
+    await localStore.syncCursorRepository.save(previousCursor);
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 3,
+          entries: [
+            {
+              revision: 3,
+              change: { kind: 'upsert', projectItem: item('new') },
+            },
+          ],
+        },
+      ],
+    });
+    const applyError = new Error('apply failed');
+    localStore.syncPatchRepository.applySyncPatch = async () => {
+      throw applyError;
+    };
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).rejects.toBe(applyError);
+    await expect(localStore.syncCursorRepository.load('p')).resolves.toEqual(
+      previousCursor,
+    );
+  });
   it('returns upToDate with the server revision and saves nothing', async () => {
     const localStore = createInMemoryLocalStore();
     const gateway = createInMemoryServerGateway({

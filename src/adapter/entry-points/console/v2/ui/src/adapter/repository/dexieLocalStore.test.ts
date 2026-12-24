@@ -162,6 +162,77 @@ describe('dexieLocalStore', () => {
       store.repositories.projectItemRepository.listByProject('project-a'),
     ).resolves.toContainEqual({ ...item('a1'), title: 'Updated' });
   });
+  it('applies a sync patch to items and its project cursor atomically', async () => {
+    await store.repositories.projectItemRepository.replaceAll('project-a', [
+      item('a1'),
+      item('a2'),
+    ]);
+    await store.repositories.projectItemRepository.replaceAll('project-b', [
+      item('a2', 'project-b'),
+    ]);
+    const patchCursor = {
+      pjcode: 'project-a',
+      revision: 8,
+      lastFullSyncAt: date('2026-12-25T00:00:00Z'),
+    };
+    await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
+      upserts: [{ ...item('a1'), title: 'Updated' }, item('a3')],
+      deletedProjectItemIds: ['a2', 'missing'],
+      cursor: patchCursor,
+    });
+
+    await expect(
+      store.repositories.projectItemRepository.listByProject('project-a'),
+    ).resolves.toEqual([{ ...item('a1'), title: 'Updated' }, item('a3')]);
+    await expect(
+      store.repositories.projectItemRepository.listByProject('project-b'),
+    ).resolves.toEqual([item('a2', 'project-b')]);
+    await expect(
+      store.repositories.syncCursorRepository.load('project-a'),
+    ).resolves.toEqual(patchCursor);
+  });
+  it('keeps items and cursor unchanged when a sync patch item cannot be mapped', async () => {
+    const previousItems = [item('original')];
+    const previousCursor = cursor('project-a');
+    await store.repositories.projectItemRepository.replaceAll(
+      'project-a',
+      previousItems,
+    );
+    await store.repositories.syncCursorRepository.save(previousCursor);
+    await expect(
+      store.repositories.syncPatchRepository.applySyncPatch('project-a', {
+        upserts: [
+          item('replacement'),
+          { ...item('invalid'), updatedAt: new Date('invalid') },
+        ],
+        deletedProjectItemIds: ['original'],
+        cursor: { ...previousCursor, revision: 8 },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      store.repositories.projectItemRepository.listByProject('project-a'),
+    ).resolves.toEqual(previousItems);
+    await expect(
+      store.repositories.syncCursorRepository.load('project-a'),
+    ).resolves.toEqual(previousCursor);
+  });
+  it('stores the cursor for an empty sync patch', async () => {
+    const patchCursor = {
+      pjcode: 'project-a',
+      revision: 8,
+      lastFullSyncAt: null,
+    };
+    await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
+      upserts: [],
+      deletedProjectItemIds: [],
+      cursor: patchCursor,
+    });
+
+    await expect(
+      store.repositories.syncCursorRepository.load('project-a'),
+    ).resolves.toEqual(patchCursor);
+  });
 
   it('finds and saves project item details', async () => {
     expect(
