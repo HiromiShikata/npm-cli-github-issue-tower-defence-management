@@ -9,22 +9,17 @@ self.addEventListener('fetch', (event) => event.respondWith(fetch(event.request)
 `;
 
 const waitForControlledPage = async (page: Page) => {
+  await page.goto('./');
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
-    await new Promise<void>((resolve) => {
-      if (navigator.serviceWorker.controller) {
-        resolve();
-        return;
-      }
-      navigator.serviceWorker.addEventListener(
-        'controllerchange',
-        () => resolve(),
-        {
-          once: true,
-        },
-      );
-    });
   });
+  await page.reload();
+  await expect
+    .poll(
+      () => page.evaluate(() => navigator.serviceWorker.controller !== null),
+      { timeout: 3000 },
+    )
+    .toBe(true);
 };
 
 const pingServiceWorker = async (
@@ -62,7 +57,6 @@ test('loads the V2 shell offline after its first online visit', async ({
   context,
   page,
 }) => {
-  await page.goto('./');
   await waitForControlledPage(page);
   const serviceWorkerPaths = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
@@ -88,7 +82,6 @@ test('waits for a changed service worker until the page reloads', async ({
   context,
   page,
 }) => {
-  await page.goto('./');
   await waitForControlledPage(page);
   expect(await pingServiceWorker(page, 'controller')).not.toBe('version-b');
   await page.evaluate(() => {
