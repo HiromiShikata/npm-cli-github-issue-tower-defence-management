@@ -112,7 +112,9 @@ const TaskControls = ({
           });
         }}
       >
-        <option value="">— story —</option>
+        <option value="" disabled={item.storyOptionId !== null}>
+          — story —
+        </option>
         {stories.map((story) => (
           <option key={story.storyOptionId} value={story.storyOptionId}>
             {story.name}
@@ -127,7 +129,9 @@ const TaskControls = ({
           emit({ field: 'status', status: event.target.value })
         }
       >
-        <option value="">— status —</option>
+        <option value="" disabled={item.status !== null}>
+          — status —
+        </option>
         {statuses.map((name) => (
           <option key={name} value={name}>
             {name}
@@ -216,7 +220,9 @@ const TaskControls = ({
           })
         }
       >
-        <option value="">— hour —</option>
+        <option value="" disabled={item.nextActionHour !== null}>
+          — hour —
+        </option>
         {hours.map((hour) => (
           <option key={hour} value={hour}>
             {hour}
@@ -231,7 +237,9 @@ const TaskControls = ({
           emit({ field: 'agent', agent: event.target.value || null })
         }
       >
-        <option value="">— agent —</option>
+        <option value="" disabled={item.agent !== null}>
+          — agent —
+        </option>
         {[...new Set(availableAgents)].map((name) => (
           <option key={name} value={name}>
             {name}
@@ -402,8 +410,8 @@ export const StoryTabList = ({
           ))}
           <button
             type="button"
-            disabled={current.selectedStatuses === null}
-            onClick={() => update({ ...current, selectedStatuses: null })}
+            disabled={statuses.length === 0}
+            onClick={() => update({ ...current, selectedStatuses: [] })}
           >
             Clear
           </button>

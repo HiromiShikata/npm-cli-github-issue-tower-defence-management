@@ -62,6 +62,7 @@ const itemsOfStory = (
       return false;
     if (
       filter.selectedStatuses !== null &&
+      filter.selectedStatuses.length > 0 &&
       !filter.selectedStatuses.includes(item.status ?? '')
     )
       return false;
@@ -83,6 +84,9 @@ export const buildStoryTabRows = ({
     )
     .map((story) => {
       const allStoryItems = itemsOfStory(story, items, filter);
+      const hasOpenStoryItems = items.some(
+        (item) => isItemOfStory(item, story) && !item.isClosed,
+      );
       const storyMatches =
         matches(filter.searchQuery, story.name) ||
         matches(filter.searchQuery, story.description);
@@ -92,7 +96,10 @@ export const buildStoryTabRows = ({
             matches(filter.searchQuery, item.title),
           );
       if (
-        (filter.hideEmpty || filter.selectedStatuses !== null) &&
+        (filter.hideEmpty ||
+          (filter.hideTriggered && hasOpenStoryItems) ||
+          (filter.selectedStatuses !== null &&
+            filter.selectedStatuses.length > 0)) &&
         storyItems.length === 0
       )
         return null;
