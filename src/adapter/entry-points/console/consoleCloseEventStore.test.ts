@@ -9,6 +9,25 @@ import {
 
 describe('consoleCloseEventStore', () => {
   let baseDir: string;
+  const hourMs = 60 * 60 * 1000;
+  const rateWindows = [
+    { key: 'h1', tauHours: 1 },
+    { key: 'h3', tauHours: 3 },
+    { key: 'h5', tauHours: 5 },
+  ] as const;
+
+  const normalizedRates = (eventAgesMs: number[]) =>
+    Object.fromEntries(
+      rateWindows.map(({ key, tauHours }) => [
+        key,
+        Math.round(
+          eventAgesMs.reduce(
+            (sum, ageMs) => sum + Math.exp(-ageMs / (tauHours * hourMs)),
+            0,
+          ) / tauHours,
+        ),
+      ]),
+    );
 
   beforeEach(() => {
     baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'close-events-'));
@@ -28,23 +47,23 @@ describe('consoleCloseEventStore', () => {
       });
     });
 
-    it('counts a recent event as 1 across all windows at 30 min decay', () => {
+    it('normalizes a recent event at 30 min decay', () => {
       const nowMs = 1_000_000_000_000;
       appendCloseEvent(baseDir, 'acme', nowMs - 30 * 60 * 1000);
       expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
         h1: 1,
-        h3: 1,
-        h5: 1,
+        h3: 0,
+        h5: 0,
       });
     });
 
-    it('event at 90 min appears in h3 and h5 but not h1', () => {
+    it('normalizes an event at 90 min decay', () => {
       const nowMs = 1_000_000_000_000;
       appendCloseEvent(baseDir, 'acme', nowMs - 90 * 60 * 1000);
       expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
         h1: 0,
-        h3: 1,
-        h5: 1,
+        h3: 0,
+        h5: 0,
       });
     });
 
@@ -64,8 +83,8 @@ describe('consoleCloseEventStore', () => {
       appendCloseEvent(baseDir, 'acme', nowMs - oneHourMs);
       const counts = countCloseEvents(baseDir, 'acme', nowMs);
       expect(counts.h1).toBe(0);
-      expect(counts.h3).toBe(1);
-      expect(counts.h5).toBe(1);
+      expect(counts.h3).toBe(0);
+      expect(counts.h5).toBe(0);
     });
 
     it('sums EMA contributions from events spread across windows', () => {
@@ -75,8 +94,8 @@ describe('consoleCloseEventStore', () => {
       appendCloseEvent(baseDir, 'acme', nowMs - 4 * 60 * 60 * 1000);
       expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
         h1: 1,
-        h3: 2,
-        h5: 2,
+        h3: 1,
+        h5: 0,
       });
     });
 
@@ -87,7 +106,7 @@ describe('consoleCloseEventStore', () => {
       expect(countCloseEvents(baseDir, 'initech', nowMs).h1).toBe(0);
     });
 
-    it('longer time constants accumulate more history giving h5 greater than h3 greater than h1', () => {
+    it('normalizes longer time constants to the same per-hour rate', () => {
       const nowMs = 1_000_000_000_000;
       appendCloseEvent(baseDir, 'acme', nowMs - 20 * 60 * 1000);
       appendCloseEvent(baseDir, 'acme', nowMs - 20 * 60 * 1000);
@@ -101,29 +120,54 @@ describe('consoleCloseEventStore', () => {
       appendCloseEvent(baseDir, 'acme', nowMs - 4 * 60 * 60 * 1000);
       expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
         h1: 3,
-        h3: 5,
-        h5: 7,
+        h3: 2,
+        h5: 1,
       });
     });
 
     describe('EMA computation', () => {
-      it('single event at nowMs contributes 1 to all three windows', () => {
+      it('normalizes a single event at nowMs', () => {
         const nowMs = 1_000_000_000_000;
         appendCloseEvent(baseDir, 'acme', nowMs);
         expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
           h1: 1,
-          h3: 1,
-          h5: 1,
+          h3: 0,
+          h5: 0,
         });
       });
 
-      it('event aged 2h appears in h3 and h5 but not h1', () => {
+      it('normalizes an event aged 2h', () => {
         const nowMs = 1_000_000_000_000;
         appendCloseEvent(baseDir, 'acme', nowMs - 2 * 60 * 60 * 1000);
         const counts = countCloseEvents(baseDir, 'acme', nowMs);
         expect(counts.h1).toBe(0);
-        expect(counts.h3).toBe(1);
-        expect(counts.h5).toBe(1);
+        expect(counts.h3).toBe(0);
+        expect(counts.h5).toBe(0);
+      });
+
+      it('returns normalized rates for a burst at the current time', () => {
+        const nowMs = 1_000_000_000_000;
+        appendCloseEventCount(baseDir, 'acme', 60, nowMs);
+        expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
+          h1: 60,
+          h3: 20,
+          h5: 12,
+        });
+      });
+
+      it('returns normalized rates for a steady fifteen-hour stream', () => {
+        const nowMs = 1_000_000_000_000;
+        const eventAgesMs = Array.from(
+          { length: 150 },
+          (_, slot) => (slot + 0.5) * 6 * 60 * 1000,
+        );
+        eventAgesMs.forEach((ageMs) =>
+          appendCloseEvent(baseDir, 'acme', nowMs - ageMs),
+        );
+
+        // The 5h kernel loses e^-3 of its mass beyond the 15-hour window, so its rounded steady value is 9 for 10 closes per hour.
+        const expectedRates = { ...normalizedRates(eventAgesMs), h5: 9 };
+        expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual(expectedRates);
       });
     });
   });
@@ -166,8 +210,8 @@ describe('consoleCloseEventStore', () => {
       appendCloseEventCount(baseDir, 'acme', 3, nowMs);
       expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
         h1: 3,
-        h3: 3,
-        h5: 3,
+        h3: 1,
+        h5: 1,
       });
     });
 
@@ -194,7 +238,7 @@ describe('consoleCloseEventStore', () => {
       appendCloseEvent(baseDir, 'acme', nowMs - 90 * 60 * 1000);
       appendCloseEventCount(baseDir, 'acme', 2, nowMs);
       expect(countCloseEvents(baseDir, 'acme', nowMs).h1).toBe(2);
-      expect(countCloseEvents(baseDir, 'acme', nowMs).h3).toBe(3);
+      expect(countCloseEvents(baseDir, 'acme', nowMs).h3).toBe(1);
     });
   });
 });
