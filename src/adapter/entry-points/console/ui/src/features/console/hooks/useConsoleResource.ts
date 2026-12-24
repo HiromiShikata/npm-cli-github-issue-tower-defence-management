@@ -34,6 +34,24 @@ export const useConsoleResource = <T>(
   );
   const [error, setError] = useState<string | null>(null);
   const [isUnconfirmedCopy, setIsUnconfirmedCopy] = useState<boolean>(false);
+  const [previousResource, setPreviousResource] = useState<{
+    cache: ResourceCache<T>;
+    key: string | null;
+    url: string | null;
+  }>({ cache, key, url });
+  const resourceChanged =
+    previousResource.cache !== cache ||
+    previousResource.key !== key ||
+    previousResource.url !== url;
+  if (resourceChanged) {
+    setPreviousResource({ cache, key, url });
+    const nextCached = key !== null ? cache.peek(key) : undefined;
+    setData(nextCached ?? fallback);
+    setIsLoading(key !== null && nextCached === undefined);
+    setIsReadingStoredCopy(key !== null && nextCached === undefined);
+    setError(null);
+    setIsUnconfirmedCopy(false);
+  }
 
   useEffect(() => {
     if (key === null || url === null) {

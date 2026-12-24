@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
+import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
@@ -78,6 +79,22 @@ export const useConsoleItemDetailData = (
   const key = item !== null ? `${item.repo}#${item.number}` : null;
   const url = item !== null ? item.url : null;
   const isPr = item?.isPr ?? false;
+  const memoryDetail =
+    url === null ? undefined : readConsoleItemDetailMemory(url);
+  if (key !== null && memoryDetail !== undefined) {
+    if (
+      memoryDetail.body !== undefined &&
+      caches.body.peek(key) === undefined
+    ) {
+      caches.body.seed(key, memoryDetail.body);
+    }
+    if (
+      memoryDetail.comments !== undefined &&
+      caches.comments.peek(key) === undefined
+    ) {
+      caches.comments.seed(key, memoryDetail.comments);
+    }
+  }
   const [storedDetailReady, setStoredDetailReady] = useState(
     item === null || typeof item.projectItemId !== 'string',
   );
