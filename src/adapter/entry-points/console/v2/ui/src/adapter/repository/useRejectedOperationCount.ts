@@ -1,39 +1,51 @@
-import { liveQuery } from 'dexie';
 import { useEffect, useState } from 'react';
 import {
-  counted,
   type RejectedOperationCountState,
   unavailable,
 } from '../../usecase/rejectedOperationCountState';
-import { DexieLocalStoreDatabase } from './dexieLocalStoreDatabase';
+import { dexieOpenLocalStore } from './dexieLocalStore';
+import { rejectedOperationCountWatch } from './rejectedOperationCountWatch';
 
 export const useRejectedOperationCount = (
   pjcode: string,
+  screenUrl: string,
 ): RejectedOperationCountState => {
   const [count, setCount] = useState<RejectedOperationCountState>(() =>
     unavailable('loading'),
   );
 
   useEffect(() => {
-    const database = new DexieLocalStoreDatabase(window.indexedDB);
-    const subscription = liveQuery(async () => {
-      const rows = await database.pendingOperations
-        .where('pjcode')
-        .equals(pjcode)
-        .toArray();
-      return rows.filter((row) => row.state === 'Rejected').length;
-    }).subscribe({
-      next: (value) => setCount(counted(value)),
-      error: (error) => {
+    let stop: (() => void) | undefined;
+    let active = true;
+    void dexieOpenLocalStore()
+      .then((store) => {
+        if (!active) {
+          store.close();
+          return;
+        }
+        stop = rejectedOperationCountWatch({
+          localStore: store.repositories,
+          clock: { now: () => new Date() },
+          pjcode,
+          screenUrl,
+          onChange: setCount,
+        });
+        const originalStop = stop;
+        stop = () => {
+          originalStop();
+          store.close();
+        };
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
         console.error(error);
         setCount(unavailable(error));
-      },
-    });
+      });
     return () => {
-      subscription.unsubscribe();
-      database.close();
+      active = false;
+      stop?.();
     };
-  }, [pjcode]);
+  }, [pjcode, screenUrl]);
 
   return count;
 };

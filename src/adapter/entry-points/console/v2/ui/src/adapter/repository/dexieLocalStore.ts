@@ -22,6 +22,7 @@ import {
   toStoryRow,
   toSyncCursorRow,
 } from './dexieLocalStoreMapping';
+import { screenSnapshotSaveNotify } from './screenSnapshotSaveEvents';
 
 export type DexieLocalStore = {
   repositories: LocalStoreRepositories;
@@ -216,7 +217,12 @@ export const dexieOpenLocalStore = async (
         return row === undefined ? undefined : fromScreenSnapshotRow(row);
       },
       save: async (screen) => {
-        await database.screenSnapshots.put(toScreenSnapshotRow(screen));
+        const screenData =
+          'rejectedOperationCount' in screen
+            ? screen
+            : { ...screen, rejectedOperationCount: 0 };
+        await database.screenSnapshots.put(toScreenSnapshotRow(screenData));
+        screenSnapshotSaveNotify(screenData);
       },
     },
   };

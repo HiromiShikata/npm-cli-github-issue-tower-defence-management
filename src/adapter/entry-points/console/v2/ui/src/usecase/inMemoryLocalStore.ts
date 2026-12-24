@@ -5,6 +5,7 @@ import type { ProjectItem } from '../domain/ProjectItem';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
 import type { Story } from '../domain/Story';
 import type { SyncCursor } from '../domain/SyncCursor';
+import type { ScreenDataSnapshot } from './adapter-interface/localScreenSnapshotRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type { ScreenData } from './screenData';
 export const createInMemoryLocalStore = (): LocalStoreRepositories => {
@@ -122,8 +123,14 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
     },
     screenSnapshotRepository: {
       load: async (url) => screens.get(url),
-      save: async (screen) => {
-        screens.set(screen.snapshot.screenUrl, screen);
+      save: async (screen: ScreenDataSnapshot) => {
+        screens.set(screen.snapshot.screenUrl, {
+          ...screen,
+          rejectedOperationCount:
+            'rejectedOperationCount' in screen
+              ? screen.rejectedOperationCount
+              : 0,
+        });
       },
     },
   };
