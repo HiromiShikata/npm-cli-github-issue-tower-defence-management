@@ -199,4 +199,54 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
     ]);
     expect(repositories.markProcessed).toHaveBeenCalledWith([retriedKey]);
   });
+
+  it('hands each message its outcomes through onBeforeProcessedMark before committing the message processed key', async () => {
+    const processed = new Set<string>();
+    const repositories = repositoriesOf(processed);
+    const ignoredMessage: InboundMessage = {
+      ...retriedMessage,
+      messageId: 'ignored0000000002',
+      subject: 'Newsletter',
+    };
+    const triage = jest.fn<
+      Promise<InboundTriageRunResult>,
+      [{ model: string; prompt: string }]
+    >(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: ignoredMessage.messageId,
+            category: 'ignore',
+            candidateIssueUrl: null,
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const onBeforeProcessedMark = jest.fn();
+
+    await new ProcessInboundMessagesUseCase({
+      taskRepository: repositories.taskRepository,
+      triageRepository: { runTriage: triage },
+      processedStateRepository: repositories.processedStateRepository,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => []),
+    }).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [ignoredMessage],
+      reserveNewTask: () => true,
+      onBeforeProcessedMark,
+    });
+
+    const key = `gmail:${ignoredMessage.messageId}`;
+    expect(onBeforeProcessedMark).toHaveBeenCalledWith(key, [
+      { messageKey: key, outcome: 'ignored' },
+    ]);
+    expect(onBeforeProcessedMark.mock.invocationCallOrder[0]).toBeLessThan(
+      repositories.markProcessed.mock.invocationCallOrder[0],
+    );
+  });
 });

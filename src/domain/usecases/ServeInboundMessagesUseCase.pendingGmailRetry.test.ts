@@ -474,4 +474,43 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
     expect(test.gmailApi.addLabel).toHaveBeenCalledWith('m1', 'id-no-action');
     expect(test.state.gmailPendingLabels).toEqual([]);
   });
+
+  it('keeps the outcome label owed when the process stops after committing the processed key', async () => {
+    const test = setup({
+      processMessages: {
+        execute: jest
+          .fn()
+          .mockImplementationOnce(async (input) => {
+            input.onBeforeProcessedMark?.('gmail:m1', [
+              { messageKey: 'gmail:m1', outcome: 'ignored' },
+            ]);
+            throw new Error('process stopped');
+          })
+          .mockResolvedValue({ outcomes: [], triageUsages: [] }),
+      },
+      gmailApi: {
+        ...setup().gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1'],
+          }),
+        ensureLabelIds: jest.fn(async (names: string[]) =>
+          Object.fromEntries(names.map((name) => [name, `id-${name}`])),
+        ),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await expect(useCase.handleGmailDeliveries([delivery()])).rejects.toThrow(
+      'process stopped',
+    );
+    expect(test.state.gmailPendingLabels).toEqual([
+      expect.objectContaining({ messageId: 'm1', labelName: 'no-action' }),
+    ]);
+    await useCase.handleGmailDeliveries([delivery()]);
+    expect(test.gmailApi.addLabel).toHaveBeenCalledWith('m1', 'id-no-action');
+    expect(test.state.gmailPendingLabels).toEqual([]);
+  });
 });
