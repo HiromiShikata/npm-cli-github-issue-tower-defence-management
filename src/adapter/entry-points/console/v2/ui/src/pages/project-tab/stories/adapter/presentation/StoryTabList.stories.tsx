@@ -13,7 +13,8 @@ const rows = [
     storyOptionId: 'story-a',
     name: 'Workflow blocker',
     color: 'RED',
-    description: 'Items waiting for a fix',
+    description:
+      'Coordinates the release checklist, review queue, and deployment follow-up work',
     badgeCount: 2,
     isSearchExpanded: false,
     items: [
@@ -21,7 +22,7 @@ const rows = [
         projectItemId: 'item-1',
         kind: 'Issue' as const,
         number: 101,
-        title: 'Fix the blocked preparation',
+        title: 'Serve the committed console UI bundle from serveConsole',
         status: 'In Progress',
         storyOptionId: 'story-a',
         agent: null,
@@ -38,7 +39,8 @@ const rows = [
         projectItemId: 'item-2',
         kind: 'PullRequest' as const,
         number: 102,
-        title: 'Retry the failed merge',
+        title:
+          'Auto-advance to the next non-empty console tab when one empties',
         status: 'Awaiting Owner',
         storyOptionId: 'story-a',
         agent: null,
@@ -57,7 +59,7 @@ const rows = [
     storyOptionId: 'story-b',
     name: 'Regular work',
     color: 'BLUE',
-    description: '',
+    description: 'Routine workflow improvements and maintenance tasks',
     badgeCount: 0,
     isSearchExpanded: false,
     items: [],

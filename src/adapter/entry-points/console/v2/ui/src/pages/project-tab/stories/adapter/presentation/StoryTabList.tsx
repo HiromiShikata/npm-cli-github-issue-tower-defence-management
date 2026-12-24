@@ -341,23 +341,6 @@ export const StoryTabList = ({
       data-story-tab-revision={revision}
     >
       <div className="console-story-filter-bar">
-        <div className="console-story-search-input">
-          <input
-            type="search"
-            aria-label="ストーリーとタスクを検索"
-            value={current.searchQuery}
-            onChange={(event) =>
-              update({ ...current, searchQuery: event.target.value })
-            }
-          />
-          <button
-            type="button"
-            aria-label="検索をクリア"
-            onClick={() => update({ ...current, searchQuery: '' })}
-          >
-            ×
-          </button>
-        </div>
         <fieldset className="console-story-status-filter">
           <legend>Status</legend>
           {statusOptionNames.map((name) => (
@@ -400,33 +383,54 @@ export const StoryTabList = ({
             </label>
           ))}
         </fieldset>
-        {(['hideArchived', 'hideTriggered', 'hideEmpty'] as const).map(
-          (field) => (
-            <label key={field}>
-              <input
-                type="checkbox"
-                aria-label={
-                  field === 'hideArchived'
-                    ? 'Hide archived'
-                    : field === 'hideTriggered'
-                      ? 'Hide triggered'
-                      : 'Hide empty'
-                }
-                checked={current[field]}
-                onChange={() =>
-                  update({ ...current, [field]: !current[field] })
-                }
-              />
-              {field === 'hideArchived'
-                ? 'Hide archived'
-                : field === 'hideTriggered'
-                  ? 'Hide triggered'
-                  : 'Hide empty'}
-            </label>
-          ),
-        )}
+        <div className="console-story-search-input">
+          <input
+            type="search"
+            aria-label="ストーリーとタスクを検索"
+            value={current.searchQuery}
+            onChange={(event) =>
+              update({ ...current, searchQuery: event.target.value })
+            }
+          />
+          <button
+            type="button"
+            aria-label="検索をクリア"
+            onClick={() => update({ ...current, searchQuery: '' })}
+          >
+            ×
+          </button>
+        </div>
       </div>
-      <StoryTabSummary summary={summary} />
+      <div className="console-story-counts-and-toggles">
+        <StoryTabSummary summary={summary} />
+        <div className="console-story-visibility-toggles">
+          {(['hideArchived', 'hideTriggered', 'hideEmpty'] as const).map(
+            (field) => (
+              <label key={field}>
+                <input
+                  type="checkbox"
+                  aria-label={
+                    field === 'hideArchived'
+                      ? 'Hide archived'
+                      : field === 'hideTriggered'
+                        ? 'Hide triggered'
+                        : 'Hide empty'
+                  }
+                  checked={current[field]}
+                  onChange={() =>
+                    update({ ...current, [field]: !current[field] })
+                  }
+                />
+                {field === 'hideArchived'
+                  ? 'Hide archived'
+                  : field === 'hideTriggered'
+                    ? 'Hide triggered'
+                    : 'Hide empty'}
+              </label>
+            ),
+          )}
+        </div>
+      </div>
       <ul className="console-story-list">
         {rows.map((row) => (
           <StoryTabRowView
