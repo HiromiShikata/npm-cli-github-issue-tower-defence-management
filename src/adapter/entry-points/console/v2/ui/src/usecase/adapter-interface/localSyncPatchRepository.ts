@@ -1,0 +1,12 @@
+import type { ProjectItem } from '../../domain/ProjectItem';
+import type { SyncCursor } from '../../domain/SyncCursor';
+
+export type LocalSyncPatch = {
+  upserts: ProjectItem[];
+  deletedProjectItemIds: string[];
+  cursor: SyncCursor;
+};
+
+export type LocalSyncPatchRepository = {
+  applySyncPatch: (pjcode: string, patch: LocalSyncPatch) => Promise<void>;
+};

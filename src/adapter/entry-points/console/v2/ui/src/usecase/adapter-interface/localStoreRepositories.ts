@@ -6,6 +6,7 @@ import type { LocalProjectRepository } from './localProjectRepository';
 import type { LocalScreenSnapshotRepository } from './localScreenSnapshotRepository';
 import type { LocalStoryRepository } from './localStoryRepository';
 import type { LocalSyncCursorRepository } from './localSyncCursorRepository';
+import type { LocalSyncPatchRepository } from './localSyncPatchRepository';
 export type LocalStoreRepositories = {
   projectRepository: LocalProjectRepository;
   storyRepository: LocalStoryRepository;
@@ -14,5 +15,6 @@ export type LocalStoreRepositories = {
   commentRepository: LocalCommentRepository;
   pendingOperationRepository: LocalPendingOperationRepository;
   syncCursorRepository: LocalSyncCursorRepository;
+  syncPatchRepository: LocalSyncPatchRepository;
   screenSnapshotRepository: LocalScreenSnapshotRepository;
 };

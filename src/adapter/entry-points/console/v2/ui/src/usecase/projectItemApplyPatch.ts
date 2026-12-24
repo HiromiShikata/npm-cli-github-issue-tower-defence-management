@@ -57,22 +57,22 @@ export const projectItemApplyPatch =
     const upsertedItems = result.entries.flatMap((entry) =>
       entry.change.kind === 'upsert' ? [entry.change.projectItem] : [],
     );
-    const deletedItemIds = result.entries.flatMap((entry) =>
+    const deletedProjectItemIds = result.entries.flatMap((entry) =>
       entry.change.kind === 'delete' ? [entry.change.projectItemId] : [],
     );
-    if (upsertedItems.length > 0)
-      await localStore.projectItemRepository.upsertMany(pjcode, upsertedItems);
-    if (deletedItemIds.length > 0)
-      await localStore.projectItemRepository.deleteMany(pjcode, deletedItemIds);
-    await localStore.syncCursorRepository.save({
-      pjcode,
-      revision: result.latestRevision,
-      lastFullSyncAt: cursor?.lastFullSyncAt ?? null,
+    await localStore.syncPatchRepository.applySyncPatch(pjcode, {
+      upserts: upsertedItems,
+      deletedProjectItemIds,
+      cursor: {
+        pjcode,
+        revision: result.latestRevision,
+        lastFullSyncAt: cursor?.lastFullSyncAt ?? null,
+      },
     });
     return {
       kind: 'applied',
       revision: result.latestRevision,
       upsertedCount: upsertedItems.length,
-      deletedCount: deletedItemIds.length,
+      deletedCount: deletedProjectItemIds.length,
     };
   };
