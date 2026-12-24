@@ -765,6 +765,7 @@ export const createItemDetailPrefetcher = (options: {
       for (const target of orderedTargets) {
         await rememberLocalMarkdownSources(target);
       }
+      await videoWarmupTail;
     },
     pause: (): void => {
       paused = true;
@@ -872,9 +873,14 @@ const retainStoredItemVideosForImmediateDisplay = async (
   itemUrl: string,
   markdownSources: string[],
 ): Promise<void> => {
-  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
-    const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
-    if (!(await hasStoredVideoCopy(proxyUrl))) continue;
+  const proxyUrls = await Promise.all(
+    markdownSources.flatMap(collectBareAttachmentUrls).map(async (source) => {
+      const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
+      return (await hasStoredVideoCopy(proxyUrl)) ? proxyUrl : null;
+    }),
+  );
+  for (const proxyUrl of proxyUrls) {
+    if (proxyUrl === null) continue;
     retainStoredVideo(proxyUrl);
   }
 };
