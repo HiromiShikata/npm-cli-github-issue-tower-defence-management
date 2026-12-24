@@ -18,10 +18,6 @@ type AttachmentRecord = {
   markdown: string | null;
   permanent: boolean;
   results?: IssueAttachmentUploadResult[];
-  postedCommentsHandled?: boolean;
-  postedCommentsAttempt?: number;
-  postedCommentsNextAttemptAt?: number;
-  removeAfterPostedComments?: boolean;
 };
 type DeferredWrite = {
   id: string;
@@ -38,11 +34,7 @@ type Dependencies = {
     path: string,
     body: Record<string, unknown>,
   ) => Promise<ConsoleOperationResponse>;
-  listPostedComments?: (
-    issueOrPullRequestUrl: string,
-  ) => Promise<PostedComment[]>;
 };
-type PostedComment = { commentId: number; body: string };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const errorCodeOf = (error: unknown): string | undefined =>
@@ -89,7 +81,6 @@ export class ConsoleAttachmentOutbox {
   >();
   private readonly backgroundUploads = new Set<Promise<unknown>>();
   private readonly writeInFlight = new Set<string>();
-  private readonly postedCommentRewriteInFlight = new Set<string>();
   private processing: Promise<void> | null = null;
   private rerunRequested = false;
   private retryDependencies: Dependencies | null = null;
@@ -374,72 +365,6 @@ export class ConsoleAttachmentOutbox {
       );
     return value;
   }
-  private replacePostedCommentPlaceholders(
-    body: string,
-    byId: Map<string, AttachmentRecord>,
-  ): string {
-    const replaceMarkdownTargets = (line: string): string => {
-      let result = '';
-      let position = 0;
-      while (position < line.length) {
-        if (line[position] !== '`') {
-          const nextBacktick = line.indexOf('`', position);
-          const plainEnd = nextBacktick === -1 ? line.length : nextBacktick;
-          result += line
-            .slice(position, plainEnd)
-            .replace(
-              /(!?\[[^\]]*\]\(\s*)server-attachment:([0-9a-f-]+)([^)]*\))/g,
-              (match, prefix: string, id: string, suffix: string) => {
-                const markdown = byId.get(id)?.markdown;
-                if (markdown === undefined || markdown === null) return match;
-                if (markdown.startsWith('(attachment upload failed:'))
-                  return markdown;
-                const url = markdown.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
-                return `${prefix}${url}${suffix}`;
-              },
-            );
-          position = plainEnd;
-          continue;
-        }
-        let runLength = 1;
-        while (line[position + runLength] === '`') runLength += 1;
-        const delimiter = '`'.repeat(runLength);
-        const closing = line.indexOf(delimiter, position + runLength);
-        if (closing === -1) {
-          result += line.slice(position);
-          break;
-        }
-        const end = closing + runLength;
-        result += line.slice(position, end);
-        position = end;
-      }
-      return result;
-    };
-    const parts = body.split(/(\r\n|\n|\r)/);
-    let fencedCode: { character: '`' | '~'; length: number } | null = null;
-    let result = '';
-    for (let index = 0; index < parts.length; index += 2) {
-      const line = parts[index];
-      if (fencedCode === null) {
-        const opening = /^( {0,3})(`{3,}|~{3,})/.exec(line);
-        if (opening !== null) {
-          fencedCode = {
-            character: opening[2].startsWith('`') ? '`' : '~',
-            length: opening[2].length,
-          };
-          result += line;
-        } else result += replaceMarkdownTargets(line);
-      } else {
-        const closing = new RegExp(
-          `^ {0,3}${fencedCode.character}{${fencedCode.length},}\\s*$`,
-        );
-        result += line;
-        if (closing.test(line)) fencedCode = null;
-      }
-      if (index + 1 < parts.length) result += parts[index + 1];
-    }
-    return result;
-  }
   private async processWrite(
     write: DeferredWrite,
     byId: Map<string, AttachmentRecord>,
@@ -460,16 +385,7 @@ export class ConsoleAttachmentOutbox {
         for (const id of write.attachmentIds) {
           const attachment = byId.get(id);
           if (attachment && !attachment.permanent && !remaining.includes(id))
-            if (
-              dependencies.listPostedComments !== undefined &&
-              attachment.postedCommentsHandled !== true
-            ) {
-              attachment.removeAfterPostedComments = true;
-              await this.atomicWrite(
-                this.attachmentPath(attachment.id),
-                attachment,
-              );
-            } else await this.removeAttachment(attachment);
+            await this.removeAttachment(attachment);
         }
         return;
       }
@@ -490,16 +406,7 @@ export class ConsoleAttachmentOutbox {
         for (const id of write.attachmentIds) {
           const attachment = byId.get(id);
           if (attachment && !attachment.permanent && !remaining.includes(id))
-            if (
-              dependencies.listPostedComments !== undefined &&
-              attachment.postedCommentsHandled !== true
-            ) {
-              attachment.removeAfterPostedComments = true;
-              await this.atomicWrite(
-                this.attachmentPath(attachment.id),
-                attachment,
-              );
-            } else await this.removeAttachment(attachment);
+            await this.removeAttachment(attachment);
         }
       } else {
         write.attempt += 1;
@@ -525,80 +432,6 @@ export class ConsoleAttachmentOutbox {
     } finally {
       this.writeInFlight.delete(write.id);
     }
-  }
-  private async rewritePostedComments(
-    attachments: AttachmentRecord[],
-    dependencies: Dependencies,
-  ): Promise<void> {
-    if (dependencies.listPostedComments === undefined) return;
-    await Promise.all(
-      attachments
-        .filter(
-          (attachment) =>
-            attachment.markdown !== null &&
-            attachment.postedCommentsHandled !== true &&
-            (attachment.postedCommentsNextAttemptAt ?? 0) <= this.now(),
-        )
-        .map(async (attachment) => {
-          if (this.postedCommentRewriteInFlight.has(attachment.id)) return;
-          this.postedCommentRewriteInFlight.add(attachment.id);
-          try {
-            const comments = await dependencies.listPostedComments?.(
-              attachment.issueOrPullRequestUrl,
-            );
-            if (comments === undefined) return;
-            const byId = new Map([[attachment.id, attachment]]);
-            for (const comment of comments) {
-              const body = this.replacePostedCommentPlaceholders(
-                comment.body,
-                byId,
-              );
-              if (body === comment.body) continue;
-              const response = await dependencies.executeWrite(
-                '/api/issuecommentbody',
-                {
-                  issueUrl: attachment.issueOrPullRequestUrl,
-                  commentId: comment.commentId,
-                  body,
-                },
-              );
-              if (!isSuccess(response)) {
-                throw new Error(
-                  `posted comment rewrite returned status ${response.statusCode}`,
-                );
-              }
-            }
-            attachment.postedCommentsHandled = true;
-            await this.atomicWrite(
-              this.attachmentPath(attachment.id),
-              attachment,
-            );
-            if (attachment.removeAfterPostedComments === true) {
-              const remaining = (await this.writes()).flatMap(
-                (candidate) => candidate.attachmentIds,
-              );
-              if (!remaining.includes(attachment.id))
-                await this.removeAttachment(attachment);
-            }
-          } catch (error) {
-            const attempt = (attachment.postedCommentsAttempt ?? 0) + 1;
-            attachment.postedCommentsAttempt = attempt;
-            attachment.postedCommentsNextAttemptAt =
-              this.now() + backoffMs(attempt);
-            await this.atomicWrite(
-              this.attachmentPath(attachment.id),
-              attachment,
-            );
-            console.error(
-              '[console-attachment-outbox] posted comment rewrite failed:',
-              { id: attachment.id, issueUrl: attachment.issueOrPullRequestUrl },
-              error,
-            );
-          } finally {
-            this.postedCommentRewriteInFlight.delete(attachment.id);
-          }
-        }),
-    );
   }
   public processDue(dependencies: Dependencies): Promise<void> {
     this.retryDependencies = dependencies;
@@ -633,15 +466,10 @@ export class ConsoleAttachmentOutbox {
         );
       };
       await processReadyWrites();
-      await this.rewritePostedComments(await this.attachments(), dependencies);
       await Promise.all(
         uploads.map(async (upload) => {
           await upload;
           await processReadyWrites();
-          await this.rewritePostedComments(
-            await this.attachments(),
-            dependencies,
-          );
         }),
       );
     })().finally(() => {
