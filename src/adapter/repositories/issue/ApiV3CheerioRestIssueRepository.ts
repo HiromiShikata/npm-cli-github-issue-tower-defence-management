@@ -78,6 +78,7 @@ import {
   GithubRestRequestInfo,
   computeRateLimitResetIso,
   hasRateLimitSignals,
+  GitHubAppReadRefusedError,
   GitHubRateLimitError,
 } from './githubRateLimitRetry';
 import { sanitizeRestPath } from '../githubRestClient';
@@ -1311,6 +1312,12 @@ export class ApiV3CheerioRestIssueRepository
       ) {
         throw new GitHubRateLimitError(
           `HTTP ${response.status} from a GitHub App read token for ${requestInfo.path ?? 'a GitHub REST read'}`,
+        );
+      }
+      if (token !== this.ghToken && response.status !== 304 && !response.ok) {
+        throw new GitHubAppReadRefusedError(
+          response.status,
+          requestInfo.path ?? 'a GitHub REST read',
         );
       }
       return response;
