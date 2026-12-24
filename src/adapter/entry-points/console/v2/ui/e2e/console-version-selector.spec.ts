@@ -1,0 +1,66 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const setStoredVersion = async (page: Page, value: 'v1' | 'v2') => {
+  await page.goto('/v2/');
+  await page.evaluate((storedValue) => {
+    localStorage.setItem('tdpm-console-version', storedValue);
+  }, value);
+};
+
+test('redirects a V2 tab to V1 when the stored version is v1', async ({ page }) => {
+  await setStoredVersion(page, 'v1');
+  await page.goto('/v2/projects/acme/queued');
+  await page.waitForURL(/\/projects\/acme\/queued$/);
+  await expect(page).toHaveURL(/\/projects\/acme\/queued$/);
+});
+
+test('keeps a V2 tab when the stored version is v2', async ({ page }) => {
+  await setStoredVersion(page, 'v2');
+  await page.goto('/v2/projects/acme/queued');
+  await page.waitForURL(/\/v2\/projects\/acme\/queued$/);
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/queued$/);
+});
+
+test('switches from V2 to V1 through the version selector', async ({ page }) => {
+  await setStoredVersion(page, 'v2');
+  await page.goto('/v2/projects/acme/queued');
+  await page.getByRole('combobox', { name: 'Console version' }).selectOption('v1');
+  await page.waitForURL(/\/projects\/acme\/queued$/);
+  await expect(page).toHaveURL(/\/projects\/acme\/queued$/);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('tdpm-console-version'))).toBe('v1');
+});
+
+test('shows the rejected operation count in the header', async ({ page }) => {
+  await setStoredVersion(page, 'v2');
+  await page.goto('/v2/projects/acme/queued');
+  await page.evaluate(async () => {
+    const databaseRequest = indexedDB.open('tdpm-console-v2', 1);
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      databaseRequest.onsuccess = () => resolve(databaseRequest.result);
+      databaseRequest.onerror = () => reject(databaseRequest.error);
+    });
+    const transaction = database.transaction('pendingOperations', 'readwrite');
+    const store = transaction.objectStore('pendingOperations');
+    const row = (operationId: string, state: 'Rejected' | 'Queued') => ({
+      pjcode: 'acme',
+      operationId,
+      kind: 'SetStatus',
+      projectItemId: `item-${operationId}`,
+      changeJson: JSON.stringify({ field: 'status', status: 'Preparation' }),
+      state,
+      attemptCount: 0,
+      rejectionReason: state === 'Rejected' ? 'invalid' : null,
+      createdAt: new Date('2026-12-24T00:00:00Z').toISOString(),
+    });
+    store.put(row('rejected-1', 'Rejected'));
+    store.put(row('rejected-2', 'Rejected'));
+    store.put(row('queued-1', 'Queued'));
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  });
+  await page.reload();
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('2');
+});
