@@ -24,11 +24,38 @@ describe('resolveScheduleMaxConcurrentWorkers', () => {
   });
 
   it.each([
-    [null, { maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS, source: 'built-in default' }],
-    ['fleetName: example\n', { maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS, source: 'built-in default' }],
-    ['preparationWorker:\n  otherSetting: true\n', { maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS, source: 'built-in default' }],
-    ['preparationWorker:\n  maxConcurrentWorkers: null\n', { maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS, source: 'built-in default' }],
-    ['preparationWorker:\n  maxConcurrentWorkers: 37\n', { maxConcurrentWorkers: 37, source: 'fleetConfig' }],
+    [
+      null,
+      {
+        maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS,
+        source: 'built-in default',
+      },
+    ],
+    [
+      'fleetName: example\n',
+      {
+        maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS,
+        source: 'built-in default',
+      },
+    ],
+    [
+      'preparationWorker:\n  otherSetting: true\n',
+      {
+        maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS,
+        source: 'built-in default',
+      },
+    ],
+    [
+      'preparationWorker:\n  maxConcurrentWorkers: null\n',
+      {
+        maxConcurrentWorkers: DEFAULT_MAX_CONCURRENT_WORKERS,
+        source: 'built-in default',
+      },
+    ],
+    [
+      'preparationWorker:\n  maxConcurrentWorkers: 37\n',
+      { maxConcurrentWorkers: 37, source: 'fleetConfig' },
+    ],
   ])('returns the contracted result for %p', (yamlText, expectedResult) => {
     const fleetConfigFilePath =
       yamlText === null ? null : writeFleetConfig(yamlText);
@@ -38,20 +65,16 @@ describe('resolveScheduleMaxConcurrentWorkers', () => {
     );
   });
 
-  it.each([
-    ['0'],
-    ['-3'],
-    ['2.5'],
-    ['"abc"'],
-    ['true'],
-  ])(
+  it.each([['0'], ['-3'], ['2.5'], ['"abc"'], ['true']])(
     'throws when maxConcurrentWorkers is %p',
     (yamlValue) => {
       const fleetConfigFilePath = writeFleetConfig(
         `preparationWorker:\n  maxConcurrentWorkers: ${yamlValue}\n`,
       );
 
-      expect(() => resolveScheduleMaxConcurrentWorkers(fleetConfigFilePath)).toThrow(
+      expect(() =>
+        resolveScheduleMaxConcurrentWorkers(fleetConfigFilePath),
+      ).toThrow(
         new RegExp(
           `(?=.*${fleetConfigFilePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=.*preparationWorker\\.maxConcurrentWorkers)(?=.*integer of at least 1)`,
         ),
@@ -62,8 +85,8 @@ describe('resolveScheduleMaxConcurrentWorkers', () => {
   it('throws with the path when the fleet config file does not exist', () => {
     const fleetConfigFilePath = path.join(tempDir, 'missing.yaml');
 
-    expect(() => resolveScheduleMaxConcurrentWorkers(fleetConfigFilePath)).toThrow(
-      fleetConfigFilePath,
-    );
+    expect(() =>
+      resolveScheduleMaxConcurrentWorkers(fleetConfigFilePath),
+    ).toThrow(fleetConfigFilePath);
   });
 });

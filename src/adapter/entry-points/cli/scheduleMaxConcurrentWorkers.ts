@@ -4,8 +4,7 @@ import YAML from 'yaml';
 export const DEFAULT_MAX_CONCURRENT_WORKERS = 100;
 
 export type ScheduleMaxConcurrentWorkersSource =
-  | 'fleetConfig'
-  | 'built-in default';
+  'fleetConfig' | 'built-in default';
 
 export type ScheduleMaxConcurrentWorkers = {
   maxConcurrentWorkers: number;
