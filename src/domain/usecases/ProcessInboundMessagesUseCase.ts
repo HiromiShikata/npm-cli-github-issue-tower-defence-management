@@ -498,6 +498,7 @@ export class ProcessInboundMessagesUseCase {
       }
       const retryableOutcomes = new Set([
         'failed',
+        'rateLimited',
         'searchRateLimited',
         'unjudged',
       ]);
