@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Comment } from '../../domain/Comment';
@@ -269,6 +270,28 @@ describe('dexieLocalStore', () => {
         '/projects/project-a/TodoByHuman',
       ),
     ).resolves.toEqual(screen());
+  });
+
+  it('persists in-place item edits when saving a screen snapshot', async () => {
+    await store.repositories.projectItemRepository.replaceAll('project-a', [
+      item('item-a'),
+    ]);
+    const items =
+      await store.repositories.projectItemRepository.listByProject('project-a');
+    items[0].status = 'Done';
+
+    await store.repositories.screenSnapshotRepository.save({
+      ...screen(),
+      items,
+    });
+
+    await expect(
+      store.repositories.screenSnapshotRepository.load(
+        '/projects/project-a/TodoByHuman',
+      ),
+    ).resolves.toMatchObject({
+      items: [expect.objectContaining({ status: 'Done' })],
+    });
   });
 
   it('keeps stories unchanged when replaceAll receives an invalid date row', async () => {

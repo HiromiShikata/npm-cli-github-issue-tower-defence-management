@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import type { Comment } from '../../domain/Comment';
 import type { PendingOperation } from '../../domain/PendingOperation';
@@ -17,6 +18,7 @@ import {
   fromScreenSnapshotRow,
   fromStoryRow,
   fromSyncCursorRow,
+  rememberProjectItemRows,
   toCommentRow,
   toPendingOperationRow,
   toProjectItemDetailRow,
@@ -160,6 +162,19 @@ describe('dexieLocalStoreMapping', () => {
     ] as const;
     for (const [, roundTrip, expected] of cases)
       expect(roundTrip()).toEqual(expected);
+  });
+
+  it('maps in-place item edits after an earlier screen snapshot mapping', () => {
+    const testScreen: ScreenData = { ...screen, items: [{ ...item }] };
+    rememberProjectItemRows(testScreen.items, [
+      toProjectItemRow('project-a', testScreen.items[0]),
+    ]);
+    toScreenSnapshotRow(testScreen);
+    testScreen.items[0].status = 'Done';
+
+    const restored = fromScreenSnapshotRow(toScreenSnapshotRow(testScreen));
+
+    expect(restored.items[0].status).toBe('Done');
   });
 
   it('round-trips every pending operation kind with Date fields preserved', () => {
