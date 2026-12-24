@@ -5,9 +5,13 @@ import type { Story } from '../../domain/Story';
 export type ServerProjectItemChange =
   | { kind: 'upsert'; projectItem: ProjectItem }
   | { kind: 'delete'; projectItemId: string };
+export type ServerStoryChange =
+  | { kind: 'upsertStory'; story: Story }
+  | { kind: 'deleteStory'; storyOptionId: string };
+export type ServerChange = ServerProjectItemChange | ServerStoryChange;
 export type ServerChangeEntry = {
   revision: number;
-  change: ServerProjectItemChange;
+  change: ServerChange;
 };
 export type ServerChangesReadResult =
   | { kind: 'upToDate'; latestRevision: number }
