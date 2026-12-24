@@ -159,7 +159,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
 
     const loggedError = new Error('stream failure');
     const loopLogError = jest.fn();
-    const loopHandler = createConsoleV2HttpHandler({ accessToken: 'secret-token', readChangesAfter: jest.fn().mockRejectedValue(loggedError), readFullSnapshot: jest.fn(), streamPollIntervalMilliseconds: 25, waitMilliseconds: jest.fn(), logError: loopLogError });
+    const loopHandler = createConsoleV2HttpHandler({ accessToken: 'secret-token', readChangesAfter: jest.fn().mockResolvedValueOnce({ kind: 'upToDate', latestRevision: 0 }).mockRejectedValueOnce(loggedError), readFullSnapshot: jest.fn(), streamPollIntervalMilliseconds: 25, waitMilliseconds: jest.fn(), logError: loopLogError });
     const loopResponse = await loopHandler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=0', { 'x-pv-token': 'secret-token' }));
     if (loopResponse.kind !== 'eventStream') throw new Error('expected event stream');
     await expect(loopResponse.start(jest.fn(), new AbortController().signal)).resolves.toBeUndefined();
