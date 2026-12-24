@@ -1,5 +1,6 @@
 import {
   GraphqlProjectInboundIssueStatusRepository,
+  type GraphqlProjectIssueSource,
   type GraphqlProjectRepositories,
   type GraphqlProjectSource,
 } from './GraphqlProjectInboundIssueStatusRepository';
@@ -14,17 +15,44 @@ const project: GraphqlProjectSource = {
     ],
   },
 };
-const issues = [
-  { url: issueUrl, status: 'Awaiting Owner', isClosed: false },
-  { url: 'https://github.com/o/r/issues/13', status: 'Done', isClosed: true },
+type TestIssue = GraphqlProjectIssueSource & { projectId: string };
+const issues: TestIssue[] = [
+  {
+    projectId: 'P1',
+    url: issueUrl,
+    status: 'Awaiting Owner',
+    isClosed: false,
+  },
+  {
+    projectId: 'P1',
+    url: 'https://github.com/o/r/issues/13',
+    status: 'Done',
+    isClosed: true,
+  },
 ];
 
 const fakeRepositories = (overrides: {
   projectId?: string | null;
   project?: GraphqlProjectSource | null;
   issuesError?: Error;
+  issue?: TestIssue | null;
 }) => {
   const updateStatus = jest.fn(async () => undefined);
+  const getAllIssues = jest.fn<
+    Promise<{ issues: GraphqlProjectIssueSource[] }>,
+    [string]
+  >(async () => {
+    if (overrides.issuesError) throw overrides.issuesError;
+    return { issues };
+  });
+  const getIssueByUrl = jest.fn<
+    Promise<GraphqlProjectIssueSource | null>,
+    [string]
+  >(async (url: string): Promise<GraphqlProjectIssueSource | null> => {
+    if (overrides.issuesError) throw overrides.issuesError;
+    if (overrides.issue !== undefined) return overrides.issue;
+    return issues.find((issue) => issue.url === url) ?? null;
+  });
   const repositories: GraphqlProjectRepositories = {
     projectRepository: {
       findProjectIdByUrl: async () =>
@@ -33,14 +61,12 @@ const fakeRepositories = (overrides: {
         overrides.project === undefined ? project : overrides.project,
     },
     issueRepository: {
-      getAllIssues: async () => {
-        if (overrides.issuesError) throw overrides.issuesError;
-        return { issues };
-      },
+      getAllIssues,
       updateStatus,
+      getIssueByUrl,
     },
   };
-  return { repositories, updateStatus };
+  return { repositories, updateStatus, getIssueByUrl, getAllIssues };
 };
 
 const adapterWith = (repositories: GraphqlProjectRepositories) =>
@@ -66,6 +92,15 @@ describe('GraphqlProjectInboundIssueStatusRepository readIssueStatus', () => {
     await expect(
       adapterWith(repositories).readIssueStatus(url),
     ).resolves.toEqual(expected);
+  });
+
+  it('returns null for an issue in another project', async () => {
+    const { repositories } = fakeRepositories({
+      issue: { ...issues[0], projectId: 'P2' },
+    });
+    await expect(
+      adapterWith(repositories).readIssueStatus(issueUrl),
+    ).resolves.toBeNull();
   });
 
   it('fails with the project URL when the project is not found', async () => {
@@ -95,6 +130,27 @@ describe('GraphqlProjectInboundIssueStatusRepository updateIssueStatus', () => {
     expect(updateStatus).toHaveBeenCalledWith(project, issues[0], 'S-AWAITING');
   });
 
+  it('rejects a status option the project does not have with its status name', async () => {
+    const { repositories, updateStatus } = fakeRepositories({});
+    await expect(
+      adapterWith(repositories).updateIssueStatus(issueUrl, 'Nonexistent'),
+    ).rejects.toThrow('project has no Nonexistent status option');
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('rejects an issue outside the project with its URL', async () => {
+    const { repositories, updateStatus } = fakeRepositories({
+      issue: { ...issues[0], projectId: 'P2' },
+    });
+    await expect(
+      adapterWith(repositories).updateIssueStatus(
+        issueUrl,
+        'Awaiting Workspace',
+      ),
+    ).rejects.toThrow(`issue is not in the project: ${issueUrl}`);
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a status option the project does not have', issueUrl, 'Nonexistent'],
     [
@@ -108,5 +164,30 @@ describe('GraphqlProjectInboundIssueStatusRepository updateIssueStatus', () => {
       adapterWith(repositories).updateIssueStatus(url, statusName),
     ).rejects.toThrow();
     expect(updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('counts URL lookups without whole-project listings for each public method', async () => {
+    const cases = [
+      {
+        name: 'readIssueStatus',
+        run: (adapter: GraphqlProjectInboundIssueStatusRepository) =>
+          adapter.readIssueStatus(issueUrl),
+        expectedLookups: 1,
+      },
+      {
+        name: 'updateIssueStatus',
+        run: (adapter: GraphqlProjectInboundIssueStatusRepository) =>
+          adapter.updateIssueStatus(issueUrl, 'Awaiting Workspace'),
+        expectedLookups: 1,
+      },
+    ];
+    for (const testCase of cases) {
+      const { repositories, getIssueByUrl, getAllIssues } = fakeRepositories(
+        {},
+      );
+      await testCase.run(adapterWith(repositories));
+      expect(getAllIssues).toHaveBeenCalledTimes(0);
+      expect(getIssueByUrl).toHaveBeenCalledTimes(testCase.expectedLookups);
+    }
   });
 });
