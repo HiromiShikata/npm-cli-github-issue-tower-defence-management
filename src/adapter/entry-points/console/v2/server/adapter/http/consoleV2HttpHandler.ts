@@ -164,13 +164,7 @@ export const createConsoleV2HttpHandler =
       } catch (error) {
         if (error instanceof ConsoleV2InvalidProjectCodeError)
           return consoleV2Error('invalidProjectCode', 400);
-        return {
-          kind: 'eventStream',
-          statusCode: 200,
-          start: async () => {
-            dependencies.logError(error);
-          },
-        };
+        return consoleV2InternalError(dependencies, error);
       }
       const initialError = consoleV2ResultError(initialResult);
       if (initialError !== null) return initialError;
