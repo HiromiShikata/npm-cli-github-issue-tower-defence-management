@@ -543,7 +543,7 @@ describe('serveInboundMessageIngest', () => {
     );
   });
 
-  it('sleeps until a reservation expires once the new-task cap is full', async () => {
+  it('retries a cap-full pull after one minute instead of waiting for the reservation to expire', async () => {
     let gmailPulls = 0;
     const f = fakes(
       async (name) => {
@@ -569,9 +569,10 @@ describe('serveInboundMessageIngest', () => {
         f.factory,
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
-    expect(f.triageRun).not.toHaveBeenCalled();
-    expect(f.acked).toEqual([]);
-    expect(f.sleepCalls).toContain(541000);
+    expect(f.triageRun).toHaveBeenCalled();
+    expect(f.acked).toEqual([expect.objectContaining({ ids: ['ack-h1'] })]);
+    expect(f.sleepCalls).toContain(61000);
+    expect(f.sleepCalls).not.toContain(541000);
   });
 
   it('sleeps at least 60 seconds without acking or advancing the cursor when the search rate limit is hit', async () => {

@@ -513,7 +513,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 
     expect(state.state.gmailHistoryId).toBe('h-next');
     expect(gmailHistoryCursorObtainedAtIsoOf(state.state)).toBe(
-      '2026-12-21T06:50:00.000Z',
+      '2026-12-21T06:00:00.000Z',
     );
   });
 
@@ -544,7 +544,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 
     expect(state.state.gmailHistoryId).toBe('h-baseline');
     expect(gmailHistoryCursorObtainedAtIsoOf(state.state)).toBe(
-      '2026-12-21T06:40:00.000Z',
+      '2026-12-21T06:00:00.000Z',
     );
   });
 
@@ -1764,7 +1764,7 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('keeps a held sibling when a rate limit stops the batch before the sibling outcome', async () => {
+  it('applies a sibling outcome that creates no task after a rate limit in the same cycle', async () => {
     const appliedLabels: string[] = [];
     let getMessageCall = 0;
     const { deps, state, logs } = dependencies({
@@ -1818,15 +1818,13 @@ describe('ServeInboundMessagesUseCase', () => {
       );
       expect(holdExists || outcomeWasWritten).toBe(true);
     }
-    expect(appliedLabels).not.toContain('no-action-id');
-    expect(holds).toEqual(
-      expect.arrayContaining([
-        { messageId: 'm2', dueAtIso: '2026-12-13T00:05:00.000Z' },
-      ]),
-    );
+    expect(appliedLabels).toContain('no-action-id');
+    expect(holds).toEqual([
+      { messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' },
+    ]);
   });
 
-  it('keeps a due hold when a rate limit stops the cycle before its unit is processed', async () => {
+  it('processes a due hold in the same cycle after a rate limit on an earlier unit', async () => {
     const processMessages = {
       execute: jest
         .fn()
@@ -1882,9 +1880,8 @@ describe('ServeInboundMessagesUseCase', () => {
 
     await useCase.sweepGmail();
 
-    expect(consumedCodeHoldsOf(state.state)).toEqual([
-      { messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' },
-    ]);
+    expect(deps.processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(consumedCodeHoldsOf(state.state)).toEqual([]);
 
     await useCase.sweepGmail();
 
@@ -4033,7 +4030,18 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
 
     expect(createTask).toHaveBeenCalledTimes(10);
-    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+    const stallIssueTitles =
+      deps.stallIssueRepository.createStallIssue.mock.calls.map(
+        (call: unknown[]) => {
+          const [issue] = call;
+          return isRecord(issue) ? issue.title : undefined;
+        },
+      );
+    expect(
+      stallIssueTitles.every(
+        (title) => title === 'inbound-message ingest rate limit exceeded',
+      ),
+    ).toBe(true);
   });
 
   it('persists the first Gmail baseline before a later triage failure', async () => {

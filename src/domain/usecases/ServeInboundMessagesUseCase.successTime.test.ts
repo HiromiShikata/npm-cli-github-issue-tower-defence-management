@@ -1214,9 +1214,15 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     { source: 'gmail', wait: 'new-task cap' },
     { source: 'chat', wait: 'new-task cap' },
   ])(
-    'records no success time and no Gmail history change while waiting on the $wait for $source',
+    'records no success time and no Gmail history change when the $wait defers the only message for $source',
     async ({ source }) => {
       const { deps, state } = dependencies({
+        processMessages: {
+          execute: jest.fn().mockResolvedValue({
+            outcomes: [{ messageKey: `${source}:m1`, outcome: 'rateLimited' }],
+            triageUsages: [],
+          }),
+        },
         project: {
           projectCode: 'example',
           taskRepository: 'example/tasks',
@@ -1234,7 +1240,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
           delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
         ]);
       else await useCase.handleChatDeliveries([chatDelivery('m1')]);
-      expect(deps.processMessages.execute).not.toHaveBeenCalled();
+      expect(deps.processMessages.execute).toHaveBeenCalledTimes(1);
       expect(
         successWrites(
           state,
