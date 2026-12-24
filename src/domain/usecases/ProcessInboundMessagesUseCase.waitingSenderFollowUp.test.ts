@@ -392,8 +392,57 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     );
   });
 
-  it('does not search a display name without a corporate form', async () => {
-    const termSearch = jest.fn(async (): Promise<CandidateTask[]> => []);
+  it('finds a waiting task by a display name without a corporate form, matched with whitespace removed', async () => {
+    const task = {
+      ...waitingTask,
+      title: 'Inquiry follow-up',
+      body: 'Waiting task comment writes the name without a space.',
+    };
+    const termSearch = jest.fn(
+      async (_repository: string, term: string): Promise<CandidateTask[]> =>
+        term === 'サンプルハウジング' ? [task] : [],
+    );
+    const fakes = fakesWith(
+      'action',
+      jest.fn(async () => []),
+      jest.fn(async () => [task.issueUrl]),
+    );
+    fakes.mentionSearch = termSearch;
+    fakes.mentionAnySearch = termSearch;
+
+    const result = await useCaseWith(
+      fakes,
+      {},
+      {
+        ...message,
+        senderAddress: 'relay@example.com',
+        senderDisplayName: 'サンプル ハウジング',
+        subject: 'お問い合わせの続報',
+      },
+    );
+
+    expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
+    expect(termSearch).toHaveBeenCalledWith(
+      project.taskRepository,
+      'サンプル ハウジング',
+      expect.objectContaining({ includeComments: true }),
+    );
+    expect(termSearch).toHaveBeenCalledWith(
+      project.taskRepository,
+      'サンプルハウジング',
+      expect.objectContaining({ includeComments: true }),
+    );
+  });
+
+  it('does not search a generic display name equal to the sender address', async () => {
+    const termSearch = jest.fn(
+      async (
+        _repository: string,
+        _term: string,
+        _options?: { includeComments?: boolean },
+      ): Promise<CandidateTask[]> => [],
+    );
     const fakes = fakesWith(
       'action',
       jest.fn(async () => []),
@@ -415,23 +464,21 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       outputTokens: 1,
     }));
 
-    const result = await useCaseWith(
+    await useCaseWith(
       fakes,
       {},
       {
         ...message,
         senderAddress: 'relay@example.com',
-        senderDisplayName: 'サンプルハウジング',
+        senderDisplayName: 'relay@example.com',
         subject: 'お問い合わせの続報',
       },
     );
 
-    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
-    expect(termSearch).not.toHaveBeenCalledWith(
-      expect.anything(),
-      'サンプルハウジング',
-      expect.anything(),
-    );
+    const sentCommentSearchTerms = termSearch.mock.calls
+      .filter(([, , options]) => options?.includeComments === true)
+      .map(([, term]) => term);
+    expect(sentCommentSearchTerms).toEqual(['relay@example.com']);
   });
 
   it.each([

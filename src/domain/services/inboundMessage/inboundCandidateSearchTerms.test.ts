@@ -3,6 +3,7 @@ import {
   candidateSearchTermsOf,
   labeledPlatformIdentifiersOf,
   platformIdentifierTermsOf,
+  senderFollowUpSearchTermsOf,
   namedSubjectCounterpartyTermsOf,
   trackerKeyOf,
 } from './inboundCandidateSearchTerms';
@@ -435,5 +436,53 @@ describe('labeled platform identifiers', () => {
     );
 
     expect(terms).toContain('S10001');
+  });
+});
+
+describe('senderFollowUpSearchTermsOf', () => {
+  it.each([
+    {
+      name: 'display name without a corporate form, with whitespace removed too',
+      inbound: messageWith({
+        senderAddress: 'relay@example.com',
+        senderDisplayName: 'ABCD ハウス',
+      }),
+      expected: ['relay@example.com', 'ABCD ハウス', 'ABCDハウス'],
+    },
+    {
+      name: 'expanded corporate display name',
+      inbound: messageWith({
+        senderAddress: 'relay@example.com',
+        senderDisplayName: '(株)サンプル商事',
+      }),
+      expected: ['relay@example.com', '株式会社サンプル商事'],
+    },
+    {
+      name: 'display name equal to the sender address is excluded',
+      inbound: messageWith({
+        senderAddress: 'relay@example.com',
+        senderDisplayName: 'relay@example.com',
+      }),
+      expected: ['relay@example.com'],
+    },
+    {
+      name: 'display name shorter than 2 characters is excluded',
+      inbound: messageWith({
+        senderAddress: 'relay@example.com',
+        senderDisplayName: 'T',
+      }),
+      expected: ['relay@example.com'],
+    },
+    {
+      name: 'non-gmail message has no sender follow-up terms',
+      inbound: messageWith({
+        channel: 'chat',
+        senderAddress: 'relay@example.com',
+        senderDisplayName: 'ABCD ハウス',
+      }),
+      expected: [],
+    },
+  ])('returns terms for $name', ({ inbound, expected }) => {
+    expect(senderFollowUpSearchTermsOf(inbound)).toEqual(expected);
   });
 });
