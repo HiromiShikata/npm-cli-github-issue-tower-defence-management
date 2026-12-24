@@ -39,6 +39,7 @@ export const ConsoleMarkdownImage = ({
   const [insideLink, setInsideLink] = useState(false);
   const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
   const [foregroundMediaReady, setForegroundMediaReady] = useState(false);
+  const foregroundMediaReleaseRef = useRef<(() => void) | null>(null);
   const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(() =>
     hasStoredImageCopySynchronously(src) ? true : null,
   );
@@ -122,7 +123,7 @@ export const ConsoleMarkdownImage = ({
   }, [startAttempt]);
 
   useLayoutEffect(() => {
-    const releaseMediaHold =
+    foregroundMediaReleaseRef.current =
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
     setForegroundMediaReady(true);
     const image = imageRef.current;
@@ -130,8 +131,16 @@ export const ConsoleMarkdownImage = ({
       setStatus('loaded');
     }
     setInsideLink(anchorRef.current?.parentElement?.closest('a') != null);
-    return releaseMediaHold;
+    return () => {
+      foregroundMediaReleaseRef.current?.();
+      foregroundMediaReleaseRef.current = null;
+    };
   }, []);
+
+  const releaseForegroundMedia = (): void => {
+    foregroundMediaReleaseRef.current?.();
+    foregroundMediaReleaseRef.current = null;
+  };
 
   const opensInNewTab = status === 'loaded' && !insideLink;
   const requestedSrc =
@@ -167,8 +176,14 @@ export const ConsoleMarkdownImage = ({
           fetchPriority="high"
           loading="eager"
           hidden={status !== 'loaded'}
-          onLoad={() => setStatus('loaded')}
-          onError={() => setStatus('failed')}
+          onLoad={() => {
+            releaseForegroundMedia();
+            setStatus('loaded');
+          }}
+          onError={() => {
+            releaseForegroundMedia();
+            setStatus('failed');
+          }}
         />
       </a>
     </>
