@@ -3227,8 +3227,12 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const page1Url = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-runs?per_page=100&page=1`;
-    const page1Response = await this.fetchWithRateLimitRetry(
-      () => fetch(page1Url, { method: 'GET', headers: page1Headers }),
+    const page1Response = await this.fetchReadWithRateLimitRetry(
+      (token) =>
+        fetch(page1Url, {
+          method: 'GET',
+          headers: { ...page1Headers, Authorization: `Bearer ${token}` },
+        }),
       { method: 'GET', path: sanitizeRestPath(page1Url) },
     );
 
@@ -3323,12 +3327,12 @@ export class ApiV3CheerioRestIssueRepository
 
     while (hasMore) {
       const pageUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-runs?per_page=${perPage}&page=${page}`;
-      const pageResponse = await this.fetchWithRateLimitRetry(
-        () =>
+      const pageResponse = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(pageUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
