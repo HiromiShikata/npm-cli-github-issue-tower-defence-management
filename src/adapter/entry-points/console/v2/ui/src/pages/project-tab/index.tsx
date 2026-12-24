@@ -16,11 +16,13 @@ export const ProjectTabPage = () => {
     pjcode?: string;
   };
   const tabName = itemTabs[tabSegment ?? ''];
-  if (tabName)
+  if (tabName && !pjcode)
+    return <p className="console-list-message">Loading list...</p>;
+  if (tabName && pjcode)
     return (
       <ItemTabPage
-        pjcode={pjcode ?? 'unknown'}
-        screenUrl={`/projects/${pjcode ?? 'unknown'}/${tabSegment}`}
+        pjcode={pjcode ?? ''}
+        screenUrl={`/projects/${pjcode ?? ''}/${tabSegment}`}
         tabName={tabName}
       />
     );
