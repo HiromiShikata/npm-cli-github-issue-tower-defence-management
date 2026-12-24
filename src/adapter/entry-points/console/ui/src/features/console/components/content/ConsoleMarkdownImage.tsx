@@ -6,7 +6,13 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { recordClientDiagnostic } from '../../lib/clientDiagnostics';
+import {
+  hasStoredImageCopy,
+  hasStoredImageCopySynchronously,
+} from '../../lib/consoleImagePrefetch';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
+import { CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS } from '../../lib/consoleTimings';
 import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 
 export type ConsoleMarkdownImageProps = {
