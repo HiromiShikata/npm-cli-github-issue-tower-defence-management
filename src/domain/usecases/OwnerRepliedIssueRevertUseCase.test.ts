@@ -4,6 +4,7 @@ import {
   DEPENDED_ISSUE_URL_RESTORED_COMMENT_HEAD,
   BULK_OWNER_OK_APPROVAL_COMMENT_HEAD,
   INVALID_DEPENDED_ISSUE_URL_TRIGGER_COMMENT_LINE_HEAD,
+  OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
   OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
   REACTIVATION_TRIGGER_COMMENT_HEAD,
 } from './dependencyNotificationCommentHeads';
@@ -1126,6 +1127,57 @@ describe('OwnerRepliedIssueRevertUseCase', () => {
       });
 
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases an Awaiting Owner issue with the Kept owner-decision line', async () => {
+      const issue = createMockIssue({
+        nextActionDate: new Date('2026-12-07T00:00:00Z'),
+      });
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentReport,
+        triggerCommentAt(
+          `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n${OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE}`,
+        ),
+      ]);
+
+      await useCase.run({
+        project,
+        issues: [issue],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        project,
+        expect.objectContaining({ url: issue.url }),
+        AWAITING_WORKSPACE_OPTION_ID,
+      );
+    });
+
+    it('does not release an owner-decision hold after a trusted agent comment', async () => {
+      const issue = createMockIssue({
+        nextActionDate: new Date('2026-12-07T00:00:00Z'),
+      });
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        agentReport,
+        triggerCommentAt(
+          `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n${OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE}`,
+        ),
+        createComment({
+          author: OWNER_LOGIN,
+          content: AGENT_REPORT_BODY,
+          createdAt: new Date('2026-12-08T01:00:00Z'),
+        }),
+      ]);
+
+      await useCase.run({
+        project,
+        issues: [issue],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+        evaluatedAt: new Date('2026-12-08T03:00:00Z'),
+      });
+
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
     });
   });
 });
