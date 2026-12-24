@@ -2971,12 +2971,12 @@ export class ApiV3CheerioRestIssueRepository
     const requiredCheckNamesSet = new Set<string>();
 
     const rulesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/rules/branches/${branchSegment}?per_page=100`;
-    const rulesResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const rulesResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(rulesUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -3008,12 +3008,12 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const branchUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/branches/${branchSegment}`;
-    const branchResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const branchResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(branchUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),

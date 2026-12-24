@@ -82,6 +82,7 @@ export const mintTokenFromKeyPath = async (
           },
           json: {
             permissions: {
+              administration: 'read',
               checks: 'read',
               contents: 'read',
               issues: 'read',
