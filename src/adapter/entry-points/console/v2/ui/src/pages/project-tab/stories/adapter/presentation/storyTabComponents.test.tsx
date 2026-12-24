@@ -232,6 +232,7 @@ describe('StoryTabList controls', () => {
       stories?: { storyOptionId: string; name: string }[];
       statuses?: string[];
       agents?: string[];
+      placeholderDisabled?: boolean;
     }[] = [
       {
         field: 'story',
@@ -239,6 +240,7 @@ describe('StoryTabList controls', () => {
         placeholder: '— story —',
         task: item('story-null', 'Story null', { storyOptionId: null }),
         stories: [{ storyOptionId: 'story-a', name: 'Alpha Story' }],
+        placeholderDisabled: false,
       },
       {
         field: 'story',
@@ -248,6 +250,7 @@ describe('StoryTabList controls', () => {
           storyOptionId: 'story-missing',
         }),
         stories: [{ storyOptionId: 'story-a', name: 'Alpha Story' }],
+        placeholderDisabled: true,
       },
       {
         field: 'status',
@@ -255,6 +258,7 @@ describe('StoryTabList controls', () => {
         placeholder: '— status —',
         task: item('status-null', 'Status null', { status: null }),
         statuses: ['Todo', 'Done'],
+        placeholderDisabled: false,
       },
       {
         field: 'status',
@@ -264,12 +268,14 @@ describe('StoryTabList controls', () => {
           status: 'Missing status',
         }),
         statuses: ['Todo', 'Done'],
+        placeholderDisabled: true,
       },
       {
         field: 'nextActionHour',
         ariaLabel: 'Set next action hour',
         placeholder: '— hour —',
         task: item('hour-null', 'Hour null', { nextActionHour: null }),
+        placeholderDisabled: false,
       },
       {
         field: 'nextActionHour',
@@ -278,6 +284,7 @@ describe('StoryTabList controls', () => {
         task: item('hour-unavailable', 'Hour unavailable', {
           nextActionHour: 24,
         }),
+        placeholderDisabled: true,
       },
       {
         field: 'agent',
@@ -285,6 +292,7 @@ describe('StoryTabList controls', () => {
         placeholder: '— agent —',
         task: item('agent-null', 'Agent null', { agent: null }),
         agents: ['Agent A'],
+        placeholderDisabled: false,
       },
       {
         field: 'agent',
@@ -294,6 +302,7 @@ describe('StoryTabList controls', () => {
           agent: 'Missing agent',
         }),
         agents: ['Agent A'],
+        placeholderDisabled: true,
       },
     ];
 
@@ -316,7 +325,64 @@ describe('StoryTabList controls', () => {
         ),
       );
       expect(selectMarkup?.[0]).toContain(
-        `<option value="" selected="">${testCase.placeholder}</option>`,
+        `<option value=""${testCase.placeholderDisabled ? ' disabled=""' : ''} selected="">${testCase.placeholder}</option>`,
+      );
+    }
+  });
+
+  it('does not allow clearing a recorded task value with its placeholder', () => {
+    const cases: {
+      field: 'story' | 'status' | 'nextActionHour' | 'agent';
+      ariaLabel: string;
+      task: ProjectItem;
+      stories?: { storyOptionId: string; name: string }[];
+      statuses?: string[];
+      agents?: string[];
+    }[] = [
+      {
+        field: 'story',
+        ariaLabel: 'Set story',
+        task: item('story-set', 'Story set'),
+        stories: [{ storyOptionId: 'story-a', name: 'Alpha Story' }],
+      },
+      {
+        field: 'status',
+        ariaLabel: 'Set status',
+        task: item('status-set', 'Status set'),
+        statuses: ['In Progress'],
+      },
+      {
+        field: 'nextActionHour',
+        ariaLabel: 'Set next action hour',
+        task: item('hour-set', 'Hour set', { nextActionHour: 9 }),
+      },
+      {
+        field: 'agent',
+        ariaLabel: 'Set agent',
+        task: item('agent-set', 'Agent set', { agent: 'Agent A' }),
+        agents: ['Agent A'],
+      },
+    ];
+
+    for (const testCase of cases) {
+      const markup = renderToStaticMarkup(
+        createElement(StoryTabRowView, {
+          row: row({ items: [testCase.task], badgeCount: 1 }),
+          isExpanded: true,
+          shownRowFields: [testCase.field],
+          statusOptionNames: testCase.statuses ?? [],
+          agentNames: testCase.agents ?? [],
+          storyOptions: testCase.stories ?? [],
+          onToggle: () => undefined,
+        }),
+      );
+      const selectMarkup = markup.match(
+        new RegExp(
+          `<select[^>]*aria-label="${testCase.ariaLabel}"[^>]*>[\\s\\S]*?</select>`,
+        ),
+      );
+      expect(selectMarkup?.[0], testCase.field).toContain(
+        '<option value="" disabled="">',
       );
     }
   });

@@ -67,26 +67,65 @@ describe('buildStoryTabRows', () => {
   });
 
   it('filters statuses, triggered tasks, and empty stories in a table of filters', () => {
-    const stories = [story('story-a', 1), story('story-b', 2)];
+    const stories = [
+      story('story-active', 1),
+      story('story-done', 2),
+      story('story-empty', 3),
+      story('story-archived', 4, { color: 'GRAY' }),
+    ];
     const items = [
-      item('active', { status: 'In Progress' }),
-      item('done', { status: 'Done' }),
+      item('active', { storyOptionId: 'story-active', status: 'In Progress' }),
+      item('done', { storyOptionId: 'story-done', status: 'Done' }),
+      item('closed', {
+        storyOptionId: 'story-active',
+        status: 'Todo',
+        isClosed: true,
+      }),
       item('triggered', {
+        storyOptionId: 'story-active',
         dependedIssueUrls: ['https://example.invalid/issue'],
       }),
     ];
     const cases = [
       {
+        name: 'default status selection',
+        filter: DEFAULT_STORY_TAB_FILTER,
+        rows: ['story-active', 'story-done', 'story-empty'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 2 },
+      },
+      {
+        name: 'empty status selection shows Done and empty stories',
+        filter: { ...DEFAULT_STORY_TAB_FILTER, selectedStatuses: [] },
+        rows: ['story-active', 'story-done', 'story-empty'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 3 },
+      },
+      {
+        name: 'selected Done status hides empty stories',
         filter: { ...DEFAULT_STORY_TAB_FILTER, selectedStatuses: ['Done'] },
-        rows: ['story-a'],
+        rows: ['story-done'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 1 },
       },
       {
+        name: 'empty status selection respects hide empty',
+        filter: {
+          ...DEFAULT_STORY_TAB_FILTER,
+          selectedStatuses: [],
+          hideEmpty: true,
+        },
+        rows: ['story-active', 'story-done'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 3 },
+      },
+      {
+        name: 'hide triggered',
         filter: { ...DEFAULT_STORY_TAB_FILTER, hideTriggered: true },
-        rows: ['story-a', 'story-b'],
+        rows: ['story-active', 'story-empty'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 1 },
       },
       {
+        name: 'hide empty',
         filter: { ...DEFAULT_STORY_TAB_FILTER, hideEmpty: true },
-        rows: ['story-a'],
+        rows: ['story-active'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 2 },
       },
     ];
 
@@ -98,8 +137,16 @@ describe('buildStoryTabRows', () => {
       });
       expect(
         rows.map((row) => row.storyOptionId),
-        JSON.stringify(testCase.filter),
+        testCase.name,
       ).toEqual(testCase.rows);
+      expect(
+        buildStoryTabSummary({ stories, items, filter: testCase.filter }),
+        testCase.name,
+      ).toMatchObject({
+        ...testCase.summary,
+        totalStoryCount: 4,
+        totalTaskCount: 4,
+      });
     }
   });
 

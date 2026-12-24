@@ -98,6 +98,24 @@ const seedStoryTab = async (page: Page) => {
     });
     transaction.objectStore('projectItems').put({
       pjcode: 'acme',
+      projectItemId: 'item-done',
+      kind: 'Issue',
+      number: 4,
+      title: 'Done checklist',
+      status: 'Done',
+      storyOptionId: 'story-a',
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: new Date('2026-12-24T00:00:00Z').toISOString(),
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
+    });
+    transaction.objectStore('projectItems').put({
+      pjcode: 'acme',
       projectItemId: 'item-archived',
       kind: 'Issue',
       number: 3,
@@ -190,7 +208,7 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   page,
 }) => {
   await seedStoryTab(page);
-  await expect(page.getByText('Tasks 2 / 3')).toBeVisible();
+  await expect(page.getByText('Tasks 2 / 4')).toBeVisible();
   await expect(page.getByText('Stories 3 / 4')).toBeVisible();
 
   const statusGroup = page.getByRole('group', { name: 'Status' });
@@ -215,11 +233,12 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   await statusGroup.getByLabel('In Progress').uncheck();
   await statusGroup.getByLabel('Done').check();
   await expect(page).toHaveURL(/status=Done/);
-  await expect(page.getByText('Planning', { exact: true })).not.toBeVisible();
   await page.getByRole('button', { name: 'Clear' }).click();
-  await expect(statusGroup.getByLabel('Todo')).toBeChecked();
-  await expect(statusGroup.getByLabel('In Progress')).toBeChecked();
+  await expect(page).toHaveURL(/status=$/);
+  await expect(statusGroup.getByLabel('Todo')).not.toBeChecked();
+  await expect(statusGroup.getByLabel('In Progress')).not.toBeChecked();
   await expect(statusGroup.getByLabel('Done')).not.toBeChecked();
+  await expect(page.getByText('Done checklist', { exact: true })).toBeVisible();
 
   const displayItemsGroup = page.getByRole('group', { name: 'Display items' });
   await displayItemsGroup.getByLabel('Depended Issue URL').check();
