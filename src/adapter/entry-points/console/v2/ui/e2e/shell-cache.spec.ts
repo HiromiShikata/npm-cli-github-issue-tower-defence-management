@@ -1,3 +1,4 @@
+import { readFile, writeFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 
 const versionBServiceWorker = `
@@ -79,100 +80,65 @@ test('loads the V2 shell offline after its first online visit', async ({
 });
 
 test('waits for a changed service worker until the page reloads', async ({
-  context,
   page,
 }) => {
-  await waitForControlledPage(page);
-  expect(await pingServiceWorker(page, 'controller')).not.toBe('version-b');
-  await page.evaluate(() => {
-    (window as Window & { __openedMarker?: string }).__openedMarker =
-      'same-document';
-  });
-  let versionBRouteHit = false;
-  let versionBAlternativeHit = false;
-  await context.route('**/v2/sw.js', async (route) => {
-    versionBRouteHit = true;
-    await route.fulfill({
-      body: versionBServiceWorker,
-      contentType: 'application/javascript',
+  const originalServiceWorkerBytes = await readFile('dist/sw.js');
+  const versionBServiceWorkerBytes = Buffer.concat([
+    originalServiceWorkerBytes,
+    Buffer.from(versionBServiceWorker),
+  ]);
+  try {
+    await waitForControlledPage(page);
+    expect(await pingServiceWorker(page, 'controller')).not.toBe('version-b');
+    await page.evaluate(() => {
+      (window as Window & { __openedMarker?: string }).__openedMarker =
+        'same-document';
     });
-  });
+    await writeFile('dist/sw.js', versionBServiceWorkerBytes);
 
-  await page.evaluate(async () => {
-    const currentRegistration = await navigator.serviceWorker.ready;
-    await currentRegistration.update();
-  });
-  await page.waitForTimeout(1000);
-  if (!versionBRouteHit) {
-    await context.unroute('**/v2/sw.js');
-    const cdpSession = await context.newCDPSession(page);
-    await cdpSession.send('Fetch.enable', {
-      patterns: [
-        {
-          requestStage: 'Response',
-          urlPattern: '*://*/v2/sw.js',
-        },
-      ],
-    });
-    cdpSession.on('Fetch.requestPaused', async (event) => {
-      if (event.request.url.endsWith('/v2/sw.js')) {
-        versionBAlternativeHit = true;
-        await cdpSession.send('Fetch.fulfillRequest', {
-          body: Buffer.from(versionBServiceWorker).toString('base64'),
-          responseCode: 200,
-          responseHeaders: [
-            { name: 'Content-Type', value: 'application/javascript' },
-          ],
-          requestId: event.requestId,
-        });
-        return;
-      }
-      await cdpSession.send('Fetch.continueRequest', {
-        requestId: event.requestId,
-      });
-    });
     await page.evaluate(async () => {
       const currentRegistration = await navigator.serviceWorker.ready;
       await currentRegistration.update();
     });
+    await page.waitForTimeout(1000);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            Boolean(navigator.serviceWorker.controller?.scriptURL),
+          ),
+        { timeout: 3000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const currentRegistration = await navigator.serviceWorker.ready;
+            return Boolean(
+              currentRegistration.waiting ?? currentRegistration.installing,
+            );
+          }),
+        { timeout: 3000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(() => pingServiceWorker(page, 'waiting-or-installing'), {
+        timeout: 3000,
+      })
+      .toBe('version-b');
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __openedMarker?: string }).__openedMarker,
+      ),
+    ).toBe('same-document');
+    await page.reload();
+    await expect
+      .poll(() => pingServiceWorker(page, 'active'), {
+        timeout: 3000,
+      })
+      .toBe('version-b');
+  } finally {
+    await writeFile('dist/sw.js', originalServiceWorkerBytes);
   }
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() =>
-          Boolean(navigator.serviceWorker.controller?.scriptURL),
-        ),
-      { timeout: 3000 },
-    )
-    .toBe(true);
-  expect(versionBRouteHit || versionBAlternativeHit).toBe(true);
-  await expect
-    .poll(() => pingServiceWorker(page, 'waiting-or-installing'), {
-      timeout: 3000,
-    })
-    .toBe('version-b');
-  expect(
-    await page.evaluate(
-      () => (window as Window & { __openedMarker?: string }).__openedMarker,
-    ),
-  ).toBe('same-document');
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () => {
-          const currentRegistration = await navigator.serviceWorker.ready;
-          return Boolean(
-            currentRegistration.waiting ?? currentRegistration.installing,
-          );
-        }),
-      { timeout: 3000 },
-    )
-    .toBe(true);
-
-  await page.reload();
-  await expect
-    .poll(() => pingServiceWorker(page, 'active'), {
-      timeout: 3000,
-    })
-    .toBe('version-b');
 });
