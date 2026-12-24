@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { createInMemoryServerGateway } from './inMemoryServerGateway';
 import { projectItemApplyPatch } from './projectItemApplyPatch';
+import type {
+  SyncCursorFullSyncInput,
+  SyncCursorFullSyncResult,
+} from './syncCursorFullSync';
 
 const item = (id: string) => ({
   projectItemId: id,
@@ -23,7 +27,9 @@ const item = (id: string) => ({
 const deps = (
   localStore: ReturnType<typeof createInMemoryLocalStore>,
   gateway: ReturnType<typeof createInMemoryServerGateway>,
-  syncCursorFullSync = async () => ({
+  syncCursorFullSync = async (
+    _input: SyncCursorFullSyncInput,
+  ): Promise<SyncCursorFullSyncResult> => ({
     kind: 'synced' as const,
     revision: 2,
     projectItemCount: 0,
@@ -32,7 +38,8 @@ const deps = (
   localStore,
   serverGateway: gateway,
   clock: { now: () => new Date('2026-12-24T00:00:00Z') },
-  syncCursorFullSync,
+  syncCursorFullSync: (input?: SyncCursorFullSyncInput) =>
+    syncCursorFullSync(input as SyncCursorFullSyncInput),
 });
 describe('projectItemApplyPatch', () => {
   it('applies ordered changes, stores raw values, and saves the latest cursor', async () => {
@@ -95,7 +102,9 @@ describe('projectItemApplyPatch', () => {
       const gateway = createInMemoryServerGateway({
         changes: [{ kind: 'fullResyncRequired', latestRevision: 2, reason }],
       });
-      const fullSync = async (input: { pjcode: string; trigger: 'forced' }) => {
+      const fullSync = async (
+        input: SyncCursorFullSyncInput,
+      ): Promise<SyncCursorFullSyncResult> => {
         expect(input).toEqual({ pjcode: 'p', trigger: 'forced' });
         return { kind: 'synced' as const, revision: 2, projectItemCount: 1 };
       };
