@@ -1,3 +1,13 @@
+# [2.283.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.282.1...v2.283.0) (2026-12-24)
+
+### Bug Fixes
+
+* **console-v2-ui:** override glob to 14.0.9 to resolve glob and minimatch alerts ([#4327](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4327)) ([ebae8f0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ebae8f0ba91a47deb658fcf3357316bf3e46dac3))
+
+### Features
+
+* **console-v2:** implement the Dexie local store for the V2 UI ([#4324](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4324)) ([aba0b04](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aba0b0461b74168d80594d16924e374daa4f560b))
+
 ## [2.282.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.282.0...v2.282.1) (2026-12-24)
 
 ### Bug Fixes
