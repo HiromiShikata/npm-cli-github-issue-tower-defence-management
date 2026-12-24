@@ -526,40 +526,28 @@ describe('dexieLocalStore', () => {
         'project-a',
         operation(`pending-${index}`, `2026-12-24T00:00:0${index}Z`),
       );
-    const submitPath = async () => {
-      const loadedStories =
-        await store.repositories.storyRepository.listByProject('project-a');
-      const loadedItems =
-        await store.repositories.projectItemRepository.listByProject(
-          'project-a',
-        );
-      const loadedOperations =
-        await store.repositories.pendingOperationRepository.listByProject(
-          'project-a',
-        );
-      await store.repositories.pendingOperationRepository.save(
+    const startedAt = performance.now();
+    const loadedStories =
+      await store.repositories.storyRepository.listByProject('project-a');
+    const loadedItems =
+      await store.repositories.projectItemRepository.listByProject('project-a');
+    const loadedOperations =
+      await store.repositories.pendingOperationRepository.listByProject(
         'project-a',
-        operation('submit-operation', '2026-12-24T00:00:09Z'),
       );
-      await store.repositories.screenSnapshotRepository.save({
-        ...screen(),
-        stories: loadedStories,
-        items: loadedItems,
-      });
-      return { loadedStories, loadedItems, loadedOperations };
-    };
-    let result = await submitPath();
-    const durations = [];
-    for (let index = 0; index < 5; index += 1) {
-      const startedAt = performance.now();
-      result = await submitPath();
-      durations.push(performance.now() - startedAt);
-    }
-    const { loadedStories, loadedItems, loadedOperations } = result;
-    const median = [...durations].sort((a, b) => a - b)[2];
+    await store.repositories.pendingOperationRepository.save(
+      'project-a',
+      operation('submit-operation', '2026-12-24T00:00:09Z'),
+    );
+    await store.repositories.screenSnapshotRepository.save({
+      ...screen(),
+      stories: loadedStories,
+      items: loadedItems,
+    });
+    const elapsedMs = performance.now() - startedAt;
     expect(loadedStories).toHaveLength(65);
     expect(loadedItems).toHaveLength(1347);
-    expect(loadedOperations).toHaveLength(9);
-    expect(median).toBeLessThan(50);
+    expect(loadedOperations).toHaveLength(8);
+    expect(elapsedMs).toBeLessThan(50);
   });
 });
