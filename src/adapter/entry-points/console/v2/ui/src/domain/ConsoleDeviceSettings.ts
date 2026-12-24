@@ -7,11 +7,6 @@ export type ConsoleAwaitingOwnerListVisibilitySettings = {
   showExecutiveSummaryAndActionButton: boolean;
 };
 
-export type ConsoleDeviceSettings = {
-  commentFold: ConsoleCommentFoldSettings;
-  awaitingOwnerListVisibility: ConsoleAwaitingOwnerListVisibilitySettings;
-};
-
 export type ParsedConsoleDeviceSettings<Settings> = {
   settings: Settings;
   isStoredValueUnreadable: boolean;
