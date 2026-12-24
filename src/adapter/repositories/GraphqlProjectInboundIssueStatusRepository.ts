@@ -70,13 +70,14 @@ export class GraphqlProjectInboundIssueStatusRepository implements InboundIssueS
     issueUrl: string,
   ): Promise<InboundIssueStatusSnapshot | null> {
     const snapshot = this.dependencies.snapshot;
-    const loaded =
-      snapshot?.isActive() === true
-        ? await snapshot.loadProjectIssues()
-        : await this.loadProjectIssues();
-    let issue = loaded.issues.find((item) => item.url === issueUrl);
-    if (issue === undefined && snapshot?.isActive() === true)
-      issue = (await snapshot.refreshIssue(issueUrl)) ?? undefined;
+    if (snapshot?.isActive() === true) {
+      const issue = await snapshot.refreshIssue(issueUrl);
+      return issue === null
+        ? null
+        : { status: issue.status, isClosed: issue.isClosed };
+    }
+    const loaded = await this.loadProjectIssues();
+    const issue = loaded.issues.find((item) => item.url === issueUrl);
     return issue === undefined
       ? null
       : { status: issue.status, isClosed: issue.isClosed };

@@ -31,10 +31,11 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
         ? await snapshot.loadProjectIssues()
         : await this.loadProjectIssues();
     const { project, issueRepository, issues } = loaded;
-    let issue = issues.find((item) => item.url === issueUrl);
-    if (issue === undefined && snapshot?.isActive() === true)
-      issue = (await snapshot.refreshIssue(issueUrl)) ?? undefined;
-    if (issue === undefined) return false;
+    const issue =
+      snapshot?.isActive() === true
+        ? await snapshot.refreshIssue(issueUrl)
+        : (issues.find((item) => item.url === issueUrl) ?? null);
+    if (issue === null) return false;
     const dateSet =
       issue.nextActionDate !== null && issue.nextActionDate !== undefined;
     const hourSet =
@@ -83,10 +84,23 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
 
   async findIssueUrlsWithNextActionSet(issueUrls: string[]): Promise<string[]> {
     if (issueUrls.length === 0) return [];
-    const { issues } =
-      this.dependencies.snapshot?.isActive() === true
-        ? await this.dependencies.snapshot.loadProjectIssues()
-        : await this.loadProjectIssues();
+    const snapshot = this.dependencies.snapshot;
+    if (snapshot?.isActive() === true) {
+      const waitingIssueUrls: string[] = [];
+      for (const issueUrl of issueUrls) {
+        const issue = await snapshot.refreshIssue(issueUrl);
+        if (
+          issue !== null &&
+          ((issue.nextActionDate !== null &&
+            issue.nextActionDate !== undefined) ||
+            (issue.nextActionHour !== null &&
+              issue.nextActionHour !== undefined))
+        )
+          waitingIssueUrls.push(issueUrl);
+      }
+      return waitingIssueUrls;
+    }
+    const { issues } = await this.loadProjectIssues();
     const waitingIssueUrls = new Set(
       issues
         .filter(
