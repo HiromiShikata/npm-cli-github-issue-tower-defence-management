@@ -27,7 +27,26 @@ const openProject = async (page: Page) => {
 test('opens, edits, saves, and closes max settings from a project screen', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 412, height: 800 });
   await prepareStoredVersion(page);
+  await page.goto('/v2/projects/acme/todo-by-human');
+  const openSettingsButton = page.getByRole('button', {
+    name: 'Open max settings',
+  });
+  await expect(openSettingsButton).toBeVisible();
+  const openSettingsButtonBox = await openSettingsButton.boundingBox();
+  const consoleTabsBox = await page
+    .getByRole('navigation', { name: 'Console tabs' })
+    .boundingBox();
+  if (!openSettingsButtonBox || !consoleTabsBox) {
+    throw new Error(
+      'Could not measure the max settings button and Console tabs',
+    );
+  }
+  expect(openSettingsButtonBox.y).toBeGreaterThanOrEqual(0);
+  expect(
+    openSettingsButtonBox.y + openSettingsButtonBox.height,
+  ).toBeLessThanOrEqual(consoleTabsBox.y);
   await openProject(page);
 
   const dialog = page.getByRole('dialog', { name: 'Max settings' });
@@ -119,9 +138,9 @@ test('opens, edits, saves, and closes max settings from a project screen', async
   await page.getByRole('button', { name: 'Close max settings' }).click();
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/prs$/);
   await page.goBack();
-  await expect(
-    page.getByRole('dialog', { name: 'Max settings' }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Max settings' })).toHaveCount(
+    0,
+  );
 
   await page.getByRole('link', { name: 'Awaiting Owner' }).click();
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/prs$/);
@@ -130,9 +149,9 @@ test('opens, edits, saves, and closes max settings from a project screen', async
   await page.getByRole('button', { name: 'Save max settings' }).click();
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/prs$/);
   await page.goBack();
-  await expect(
-    page.getByRole('dialog', { name: 'Max settings' }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Max settings' })).toHaveCount(
+    0,
+  );
 
   await openProject(page);
   await dialog.getByRole('spinbutton', { name: 'Oldest' }).fill('99');
