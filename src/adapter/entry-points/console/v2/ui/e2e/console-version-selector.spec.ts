@@ -1,10 +1,49 @@
 import { expect, type Page, test } from '@playwright/test';
 
-const setStoredVersion = async (page: Page, value: 'v1' | 'v2') => {
-  await page.goto('/v2/');
+const prepareStoredVersion = async (page: Page, value: 'v1' | 'v2') => {
+  await page.goto('/v2/icon.svg');
   await page.evaluate((storedValue) => {
     localStorage.setItem('tdpm-console-version', storedValue);
   }, value);
+};
+
+const setStoredVersion = async (page: Page, value: 'v1' | 'v2') => {
+  await prepareStoredVersion(page, value);
+};
+
+const openTabTolerantly = async (page: Page, url: string) => {
+  let committed = false;
+  try {
+    await page.goto(url, { waitUntil: 'commit' });
+    committed = true;
+  } catch (error: unknown) {
+    if (
+      !(error instanceof Error) ||
+      !error.message.includes('net::ERR_ABORTED')
+    ) {
+      throw error;
+    }
+  }
+  if (committed) await page.waitForLoadState('load');
+};
+
+const waitForLocalDatabase = async (page: Page) => {
+  await page.waitForFunction(async () => {
+    const databases = await indexedDB.databases();
+    if (!databases.some(({ name }) => name === 'tdpm-console-v2')) return false;
+    return new Promise<boolean>((resolve) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onsuccess = () => {
+        const database = request.result;
+        const hasPendingOperations =
+          database.objectStoreNames.contains('pendingOperations');
+        database.close();
+        resolve(hasPendingOperations);
+      };
+      request.onerror = () => resolve(false);
+      request.onblocked = () => resolve(false);
+    });
+  });
 };
 
 const makeIndexedDbOpenFailure = async (page: Page) => {
@@ -27,14 +66,14 @@ test('redirects a V2 tab to V1 when the stored version is v1', async ({
   page,
 }) => {
   await setStoredVersion(page, 'v1');
-  await page.goto('/v2/projects/acme/queued');
+  await openTabTolerantly(page, '/v2/projects/acme/queued');
   await page.waitForURL(/\/projects\/acme\/queued$/);
   await expect(page).toHaveURL(/\/projects\/acme\/queued$/);
 });
 
 test('keeps a V2 tab when the stored version is v2', async ({ page }) => {
   await setStoredVersion(page, 'v2');
-  await page.goto('/v2/projects/acme/queued');
+  await openTabTolerantly(page, '/v2/projects/acme/queued');
   await page.waitForURL(/\/v2\/projects\/acme\/queued$/);
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/queued$/);
 });
@@ -43,7 +82,7 @@ test('switches from V2 to V1 through the version selector', async ({
   page,
 }) => {
   await setStoredVersion(page, 'v2');
-  await page.goto('/v2/projects/acme/queued');
+  await openTabTolerantly(page, '/v2/projects/acme/queued');
   await page
     .getByRole('combobox', { name: 'Console version' })
     .selectOption('v1');
@@ -58,7 +97,8 @@ test('switches from V2 to V1 through the version selector', async ({
 
 test('shows the rejected operation count in the header', async ({ page }) => {
   await setStoredVersion(page, 'v2');
-  await page.goto('/v2/projects/acme/queued');
+  await openTabTolerantly(page, '/v2/projects/acme/queued');
+  await waitForLocalDatabase(page);
   await page.evaluate(async () => {
     const databaseRequest = indexedDB.open('tdpm-console-v2');
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -104,21 +144,14 @@ test('redirects the V2 root to the V1 root when the stored version is v1', async
         body: '<!doctype html><title>V1 root</title>',
       }),
   );
-  const navigation = page.goto('/v2/').catch((error: unknown) => {
-    if (
-      !(error instanceof Error) ||
-      !error.message.includes('net::ERR_ABORTED')
-    ) {
-      throw error;
-    }
-  });
+  const navigation = openTabTolerantly(page, '/v2/');
   await expect.poll(() => new URL(page.url()).pathname).toBe('/');
   await navigation;
 });
 
 test('keeps the V2 root when the stored version is v2', async ({ page }) => {
   await setStoredVersion(page, 'v2');
-  await page.goto('/v2/');
+  await openTabTolerantly(page, '/v2/');
   await expect.poll(() => new URL(page.url()).pathname).toBe('/v2/');
 });
 
@@ -126,11 +159,8 @@ test('redirects a V2 tab to V1 when IndexedDB cannot open', async ({
   page,
 }) => {
   await makeIndexedDbOpenFailure(page);
-  await page.goto('/v2/');
-  await page.evaluate(() => {
-    localStorage.setItem('tdpm-console-version', 'v1');
-  });
-  await page.goto('/v2/projects/acme/queued');
+  await prepareStoredVersion(page, 'v1');
+  await openTabTolerantly(page, '/v2/projects/acme/queued');
   await expect
     .poll(() => new URL(page.url()).pathname)
     .toBe('/projects/acme/queued');
@@ -140,11 +170,8 @@ test('shows the rejected count as unavailable, not zero, when the store cannot b
   page,
 }) => {
   await makeIndexedDbOpenFailure(page);
-  await page.goto('/v2/');
-  await page.evaluate(() => {
-    localStorage.setItem('tdpm-console-version', 'v2');
-  });
-  await page.goto('/v2/projects/acme/queued');
+  await prepareStoredVersion(page, 'v2');
+  await openTabTolerantly(page, '/v2/projects/acme/queued');
   const rejectedOperationCount = page.getByTestId('rejected-operation-count');
   await expect(rejectedOperationCount).toHaveText('?');
   await expect(rejectedOperationCount).toHaveAttribute(
