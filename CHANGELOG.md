@@ -1,3 +1,9 @@
+# [2.284.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.283.0...v2.284.0) (2026-12-24)
+
+### Features
+
+* **console-v2:** store a sync patch in one transaction ([#4329](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4329)) ([b056c99](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b056c99e622cc6f43e4584a78212b30580d5cb5b))
+
 # [2.283.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.282.1...v2.283.0) (2026-12-24)
 
 ### Bug Fixes
