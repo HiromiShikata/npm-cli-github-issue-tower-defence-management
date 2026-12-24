@@ -15,6 +15,7 @@ import type {
 const canonicalOperationValues = [
   { kind: 'Status', statusName: 'In progress' },
   { kind: 'Story', storyOptionId: 'story-option' },
+  { kind: 'DeleteStory', storyOptionId: 'story-option' },
   { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
   { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: 'Later' },
   { kind: 'Comment', commentBody: 'Comment body' },
@@ -36,6 +37,7 @@ describe('consoleOperationKinds', () => {
     expect(consoleOperationKinds).toEqual([
       'Status',
       'Story',
+      'DeleteStory',
       'Review',
       'Triage',
       'Comment',
@@ -57,6 +59,10 @@ describe('consoleOperationKindParse', () => {
         value: operationKind,
         expected: { kind: 'parsed', operationKind },
       })),
+      {
+        value: 'DeleteStory',
+        expected: { kind: 'parsed', operationKind: 'DeleteStory' },
+      },
       { value: '', expected: { kind: 'unknownOperationKind' } },
       { value: 'status', expected: { kind: 'unknownOperationKind' } },
       { value: 'Unknown', expected: { kind: 'unknownOperationKind' } },
@@ -76,6 +82,7 @@ describe('consoleOperationValueFieldNames', () => {
     const expected = {
       Status: ['statusName'],
       Story: ['storyOptionId'],
+      DeleteStory: ['storyOptionId'],
       Agent: ['agentOptionId'],
       NextActionDate: ['nextActionDate'],
       NextActionHour: ['nextActionHour'],
@@ -129,6 +136,10 @@ describe('consoleOperationCreate', () => {
       },
       {
         value: { kind: 'Story', storyOptionId: '' },
+        expected: { kind: 'emptyValueField', field: 'storyOptionId' },
+      },
+      {
+        value: { kind: 'DeleteStory', storyOptionId: '' },
         expected: { kind: 'emptyValueField', field: 'storyOptionId' },
       },
       {
