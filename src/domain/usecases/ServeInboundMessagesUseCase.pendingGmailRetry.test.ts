@@ -1,4 +1,5 @@
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
+import type { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
@@ -440,10 +441,19 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
       processMessages: {
         execute: jest
           .fn()
-          .mockResolvedValueOnce({
-            outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
-            triageUsages: [],
-          })
+          .mockImplementationOnce(
+            async (
+              input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+            ) => {
+              input.onBeforeProcessedMark?.('gmail:m1', [
+                { messageKey: 'gmail:m1', outcome: 'ignored' },
+              ]);
+              return {
+                outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
+                triageUsages: [],
+              };
+            },
+          )
           .mockResolvedValue({ outcomes: [], triageUsages: [] }),
       },
       recordIngestResult: jest
@@ -480,23 +490,25 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
       processMessages: {
         execute: jest
           .fn()
-          .mockImplementationOnce(async (input) => {
-            input.onBeforeProcessedMark?.('gmail:m1', [
-              { messageKey: 'gmail:m1', outcome: 'ignored' },
-            ]);
-            throw new Error('process stopped');
-          })
+          .mockImplementationOnce(
+            async (
+              input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+            ) => {
+              input.onBeforeProcessedMark?.('gmail:m1', [
+                { messageKey: 'gmail:m1', outcome: 'ignored' },
+              ]);
+              throw new Error('process stopped');
+            },
+          )
           .mockResolvedValue({ outcomes: [], triageUsages: [] }),
       },
       gmailApi: {
         ...setup().gmailApi,
-        listHistoryMessageIds: jest
-          .fn()
-          .mockResolvedValue({
-            kind: 'ok',
-            historyId: 'h1',
-            messageIds: ['m1'],
-          }),
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1'],
+        }),
         ensureLabelIds: jest.fn(async (names: string[]) =>
           Object.fromEntries(names.map((name) => [name, `id-${name}`])),
         ),

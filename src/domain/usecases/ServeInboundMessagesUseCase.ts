@@ -824,15 +824,6 @@ export class ServeInboundMessagesUseCase {
           } catch (error) {
             this.pendingIngestRecords.push(ingestRecord);
             await this.savePendingIngestRecords();
-            for (const o of unitOutcomes) {
-              if (!o.messageKey.startsWith('gmail:')) continue;
-              const labelName = this.gmailLabelNameOf(o.outcome);
-              if (labelName === null) continue;
-              this.markGmailLabelPending({
-                messageId: o.messageKey.slice('gmail:'.length),
-                labelName,
-              });
-            }
             throw error;
           }
         }
@@ -1006,6 +997,17 @@ export class ServeInboundMessagesUseCase {
             criteriaText: this.d.loadCriteriaText(),
             messages: processable,
             pendingRetryMessageKeys,
+            onBeforeProcessedMark: (messageKey, messageOutcomes) => {
+              if (this.d.dryRun || !messageKey.startsWith('gmail:')) return;
+              for (const outcome of messageOutcomes) {
+                const labelName = this.gmailLabelNameOf(outcome.outcome);
+                if (labelName === null) continue;
+                this.markGmailLabelPending({
+                  messageId: messageKey.slice('gmail:'.length),
+                  labelName,
+                });
+              }
+            },
             reserveNewTask,
             releaseNewTaskReservation,
             onMessageSucceeded: () => {
