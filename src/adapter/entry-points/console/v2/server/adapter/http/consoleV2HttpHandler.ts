@@ -202,8 +202,12 @@ export const createConsoleV2HttpHandler =
               if (
                 result.kind === 'unknownProject' ||
                 result.kind === 'invalidCursorRevision'
-              )
+              ) {
+                dependencies.logError(
+                  new Error(`console V2 change stream stopped: ${result.kind}`),
+                );
                 return;
+              }
             }
           } catch (error) {
             dependencies.logError(error);
