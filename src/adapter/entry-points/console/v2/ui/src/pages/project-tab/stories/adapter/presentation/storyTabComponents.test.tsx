@@ -10,7 +10,11 @@ import { StoryTabList, StoryTabRowView, StoryTabSummary } from './StoryTabList';
 
 type StoryTabSummaryValue = ReturnType<typeof buildStoryTabSummary>;
 
-const item = (projectItemId: string, title: string): ProjectItem => ({
+const item = (
+  projectItemId: string,
+  title: string,
+  overrides: Partial<ProjectItem> = {},
+): ProjectItem => ({
   projectItemId,
   kind: 'Issue',
   number: 1,
@@ -26,6 +30,7 @@ const item = (projectItemId: string, title: string): ProjectItem => ({
   dependedIssueUrls: [],
   statusLabelTargetStatus: null,
   hasStatusLabelMismatch: false,
+  ...overrides,
 });
 
 const row = (overrides: Partial<StoryTabRow> = {}): StoryTabRow => ({
