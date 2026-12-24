@@ -131,7 +131,7 @@ export const ConsoleMarkdownImage = ({
     <>
       {(status === 'failed' ||
         (status === 'loading' &&
-          (hasStoredCopy === false ||
+          (hasStoredCopy !== true ||
             (hasStoredCopy === true && isPlaceholderDue)))) && (
         <ConsoleMarkdownImageFrame
           status={status}

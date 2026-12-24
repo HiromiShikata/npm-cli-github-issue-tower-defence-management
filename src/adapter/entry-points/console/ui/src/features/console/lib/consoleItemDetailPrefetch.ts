@@ -147,6 +147,7 @@ export type ItemDetailSignatureStore = {
 
 export type ItemDetailPrefetcher = {
   enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
+  warmStored: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
   pause: () => void;
   resume: () => void;
   resumeAfterNetworkFailure: () => void;
@@ -747,6 +748,16 @@ export const createItemDetailPrefetcher = (options: {
         if (completedSinceSave > 0) saveSignatures();
       }
     },
+    warmStored: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      const orderedTargets = [...targets].sort(
+        (left, right) =>
+          (left.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) -
+          (right.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN),
+      );
+      for (const target of orderedTargets) {
+        await rememberLocalMarkdownSources(target);
+      }
+    },
     pause: (): void => {
       paused = true;
       if (completedSinceSave > 0) saveSignatures();
@@ -863,6 +874,15 @@ export const enqueueConsoleItemDetailPrefetch = (
     .catch((cause: unknown) => {
       console.warn('Failed to queue the item detail prefetch:', cause);
     });
+};
+
+export const warmStoredConsoleItemDetails = async (
+  listPayload: unknown,
+  tab: ConsoleTabName,
+): Promise<void> => {
+  await sharedPrefetcher.warmStored(
+    itemDetailTargetsFromListPayload(listPayload, tab),
+  );
 };
 
 export const resumeConsoleItemDetailPrefetch = (): void => {

@@ -62,7 +62,6 @@ export const useConsoleResource = <T>(
     let stopped = false;
     let networkSettled = false;
     let localCopyShown = false;
-    let localReadSettled = false;
     let networkFailure: unknown;
     let refreshFailed = false;
     let refreshFailedOnServer = false;
@@ -81,7 +80,6 @@ export const useConsoleResource = <T>(
         if (stopped) {
           return;
         }
-        localReadSettled = true;
         setIsReadingStoredCopy(false);
         if (networkSettled) {
           return;
@@ -148,7 +146,7 @@ export const useConsoleResource = <T>(
           );
           setError(null);
           setIsUnconfirmedCopy(true);
-        } else if (localReadSettled) {
+        } else {
           setError(cause instanceof Error ? cause.message : String(cause));
         }
         setIsLoading(false);
