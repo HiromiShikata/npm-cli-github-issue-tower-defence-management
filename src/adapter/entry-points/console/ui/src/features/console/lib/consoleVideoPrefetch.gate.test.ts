@@ -1,7 +1,7 @@
 import { resetAttachmentKindCacheForTests } from '../hooks/useAttachmentKinds';
 import {
-  createConsoleRequestPriorityGate,
   type ConsoleRequestPriorityGate,
+  createConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 import {
   type ConsoleMediaFetch,

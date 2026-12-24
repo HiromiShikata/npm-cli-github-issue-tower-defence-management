@@ -118,7 +118,8 @@ describe('console prefetch abort messages', () => {
       dispatchFetch(harness, createFetchRequest(endpoint, 'prefetch-a'));
       await flushMicrotasks();
 
-      const signal = harness.mockFetch.mock.calls[0]?.[1]?.signal as AbortSignal;
+      const signal = harness.mockFetch.mock.calls[0]?.[1]
+        ?.signal as AbortSignal;
       harness.listeners.message?.({
         data: { type: 'abort-console-prefetch', id: 'prefetch-a' },
         waitUntil: jest.fn(),

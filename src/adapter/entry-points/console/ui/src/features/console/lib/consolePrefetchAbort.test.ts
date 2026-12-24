@@ -68,7 +68,10 @@ describe('fetchConsolePrefetch', () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(response);
     const abortController = new AbortController();
 
-    await fetchConsolePrefetch('/api/media?url=fixture', abortController.signal);
+    await fetchConsolePrefetch(
+      '/api/media?url=fixture',
+      abortController.signal,
+    );
 
     expect(() => abortController.abort()).not.toThrow();
   });
@@ -94,7 +97,8 @@ describe('video prefetch response consumption', () => {
       blob,
     } as unknown as Response;
     const mediaFetch = jest.fn(async (url: string) => {
-      if (url.startsWith('/api/attachment-kind')) return attachmentKindResponse();
+      if (url.startsWith('/api/attachment-kind'))
+        return attachmentKindResponse();
       return mediaResponse;
     });
 
@@ -104,7 +108,11 @@ describe('video prefetch response consumption', () => {
       mediaFetch,
       gate,
     );
-    for (let attempt = 0; attempt < 10 && blob.mock.calls.length === 0; attempt += 1) {
+    for (
+      let attempt = 0;
+      attempt < 10 && blob.mock.calls.length === 0;
+      attempt += 1
+    ) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
