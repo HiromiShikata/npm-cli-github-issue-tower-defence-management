@@ -21,6 +21,7 @@ export type ProjectItem = {
   repositoryNameWithOwner?: string;
   createdAt?: Date;
   executiveSummary?: string | null;
+  boardPosition?: number;
 };
 
 export const restrictProjectItemsToVisibleAssignees = (

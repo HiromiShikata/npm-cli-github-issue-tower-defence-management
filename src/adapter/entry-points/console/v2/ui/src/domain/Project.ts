@@ -6,9 +6,15 @@ export type Project = {
   visibleAssigneeLogins?: string[];
   workflowBlockerStoryName?: string | null;
   statusOptions?: ProjectStatusOption[];
+  agentOptions?: ProjectAgentOption[];
 };
 
 export type ProjectStatusOption = {
+  name: string;
+  color: string;
+};
+
+export type ProjectAgentOption = {
   name: string;
   color: string;
 };
