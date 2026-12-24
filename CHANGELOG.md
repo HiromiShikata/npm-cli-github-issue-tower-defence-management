@@ -1,3 +1,10 @@
+## [2.280.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.280.0...v2.280.1) (2026-12-24)
+
+### Bug Fixes
+
+* **console:** show cached detail images without a loading frame and cache videos ([#4285](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4285)) ([c481741](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c481741b904eb4188dde9dbe42290dfd3ccc76c5))
+* **owner-decision-hold:** keep released owner-decision holds out of Awaiting Owner ([#4312](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4312)) ([4d36a58](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4d36a5804e80af98e8363ab797c382a02eb0c19f))
+
 # [2.280.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.279.0...v2.280.0) (2026-12-24)
 
 ### Bug Fixes
