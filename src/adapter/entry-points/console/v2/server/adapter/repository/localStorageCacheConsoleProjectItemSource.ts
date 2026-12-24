@@ -1,5 +1,8 @@
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
-import { hasStatusLabelMismatch, statusLabelTargetNameOf } from '../../../../../../../domain/usecases/statusLabelMismatch';
+import {
+  hasStatusLabelMismatch,
+  statusLabelTargetNameOf,
+} from '../../../../../../../domain/usecases/statusLabelMismatch';
 import type { ProjectIssuesCacheRepository } from '../../../../../../repositories/ProjectIssuesCacheRepository';
 import type { ConsoleProjectItemSource } from '../../usecase/adapter-interface/consoleProjectItemSource';
 
@@ -44,13 +47,15 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
         }),
       };
     });
-    const stories = (cached.project.story?.stories ?? []).map((story, order) => ({
-      storyOptionId: story.id,
-      name: story.name,
-      color: story.color,
-      description: story.description,
-      order,
-    }));
+    const stories = (cached.project.story?.stories ?? []).map(
+      (story, order) => ({
+        storyOptionId: story.id,
+        name: story.name,
+        color: story.color,
+        description: story.description,
+        order,
+      }),
+    );
     return {
       kind: 'found',
       project: {

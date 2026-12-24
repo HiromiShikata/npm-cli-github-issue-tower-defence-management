@@ -44,7 +44,8 @@ export const consoleChangeLogAppendProjectItemChanges =
     if (sourceResult.kind === 'unknownProject') {
       return { kind: 'unknownProject' };
     }
-    const currentStories = 'stories' in sourceResult ? sourceResult.stories : [];
+    const currentStories =
+      'stories' in sourceResult ? sourceResult.stories : [];
 
     const loadedLog = await dependencies.changeLogRepository.load(projectCode);
     const logExisted = loadedLog !== undefined;

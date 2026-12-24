@@ -19,11 +19,11 @@ const projectItem = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00.000Z',
-        isClosed: false,
-        assigneeLogins: [],
-        dependedIssueUrls: [],
-        statusLabelTargetStatus: null,
-        hasStatusLabelMismatch: false,
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
 
 const initialLog: ConsoleChangeLog = {
@@ -94,8 +94,23 @@ describe('createNodeFsConsoleChangeLogRepository', () => {
       ...initialLog,
       latestRevision: 3,
       entries: [
-        { revision: 2, change: { kind: 'upsertStory', story: { storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 } } },
-        { revision: 3, change: { kind: 'deleteStory', storyOptionId: 'story-2' } },
+        {
+          revision: 2,
+          change: {
+            kind: 'upsertStory',
+            story: {
+              storyOptionId: 'story-1',
+              name: 'Story',
+              color: 'RED',
+              description: 'Description',
+              order: 0,
+            },
+          },
+        },
+        {
+          revision: 3,
+          change: { kind: 'deleteStory', storyOptionId: 'story-2' },
+        },
       ],
     };
     let storedText = JSON.stringify(log);

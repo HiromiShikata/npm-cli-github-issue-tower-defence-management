@@ -49,11 +49,14 @@ const isProjectItem = (value: unknown): value is ConsoleProjectItem => {
     (typeof value.nextActionHour === 'number' ||
       value.nextActionHour === null) &&
     (value.nextActionHour === null || Number.isInteger(value.nextActionHour)) &&
-    typeof value.updatedAt === 'string'
-    && typeof value.isClosed === 'boolean' &&
-    Array.isArray(value.assigneeLogins) && value.assigneeLogins.every((login) => typeof login === 'string') &&
-    Array.isArray(value.dependedIssueUrls) && value.dependedIssueUrls.every((url) => typeof url === 'string') &&
-    (typeof value.statusLabelTargetStatus === 'string' || value.statusLabelTargetStatus === null) &&
+    typeof value.updatedAt === 'string' &&
+    typeof value.isClosed === 'boolean' &&
+    Array.isArray(value.assigneeLogins) &&
+    value.assigneeLogins.every((login) => typeof login === 'string') &&
+    Array.isArray(value.dependedIssueUrls) &&
+    value.dependedIssueUrls.every((url) => typeof url === 'string') &&
+    (typeof value.statusLabelTargetStatus === 'string' ||
+      value.statusLabelTargetStatus === null) &&
     typeof value.hasStatusLabelMismatch === 'boolean'
   );
 };
@@ -132,6 +135,5 @@ export const isConsoleProjectItemList = (
 ): value is ConsoleProjectItem[] =>
   Array.isArray(value) && value.every(isProjectItem);
 
-export const isConsoleStoryList = (
-  value: unknown,
-): value is ConsoleStory[] => Array.isArray(value) && value.every(isStory);
+export const isConsoleStoryList = (value: unknown): value is ConsoleStory[] =>
+  Array.isArray(value) && value.every(isStory);

@@ -54,8 +54,18 @@ const project: Project = {
     fieldId: 'story-field-id',
     databaseId: 2,
     stories: [
-      { id: 'story-1', name: 'First', color: 'RED', description: 'First story' },
-      { id: 'story-2', name: 'Second', color: 'BLUE', description: 'Second story' },
+      {
+        id: 'story-1',
+        name: 'First',
+        color: 'RED',
+        description: 'First story',
+      },
+      {
+        id: 'story-2',
+        name: 'Second',
+        color: 'BLUE',
+        description: 'Second story',
+      },
     ],
     workflowManagementStory: { id: 'workflow', name: 'Workflow' },
   },
@@ -146,8 +156,20 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
         githubProjectUrl: 'https://github.com/users/owner/projects/1',
       },
       stories: [
-        { storyOptionId: 'story-1', name: 'First', color: 'RED', description: 'First story', order: 0 },
-        { storyOptionId: 'story-2', name: 'Second', color: 'BLUE', description: 'Second story', order: 1 },
+        {
+          storyOptionId: 'story-1',
+          name: 'First',
+          color: 'RED',
+          description: 'First story',
+          order: 0,
+        },
+        {
+          storyOptionId: 'story-2',
+          name: 'Second',
+          color: 'BLUE',
+          description: 'Second story',
+          order: 1,
+        },
       ],
       projectItems: [
         {
@@ -219,16 +241,33 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',
       projectIssuesCacheReader: {
-        read: async () => cached([mismatchedIssue, matchingIssue], { mismatched: '2026-12-24T00:00:00.000Z', matching: '2026-12-24T00:00:00.000Z' }),
+        read: async () =>
+          cached([mismatchedIssue, matchingIssue], {
+            mismatched: '2026-12-24T00:00:00.000Z',
+            matching: '2026-12-24T00:00:00.000Z',
+          }),
       },
     });
 
     const result = await source.readCurrent('UMINO-1');
     if (result.kind !== 'found') throw new Error('expected found project');
-    expect(result.projectItems).toEqual(expect.arrayContaining([
-      expect.objectContaining({ projectItemId: 'mismatched', isClosed: true, assigneeLogins: ['alice'], dependedIssueUrls: ['https://github.com/owner/repo/issues/2'], statusLabelTargetStatus: 'Todo', hasStatusLabelMismatch: true }),
-      expect.objectContaining({ projectItemId: 'matching', statusLabelTargetStatus: null, hasStatusLabelMismatch: false }),
-    ]));
+    expect(result.projectItems).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          projectItemId: 'mismatched',
+          isClosed: true,
+          assigneeLogins: ['alice'],
+          dependedIssueUrls: ['https://github.com/owner/repo/issues/2'],
+          statusLabelTargetStatus: 'Todo',
+          hasStatusLabelMismatch: true,
+        }),
+        expect.objectContaining({
+          projectItemId: 'matching',
+          statusLabelTargetStatus: null,
+          hasStatusLabelMismatch: false,
+        }),
+      ]),
+    );
   });
 
   it('rejects when an issue has no updatedAt cache entry', async () => {

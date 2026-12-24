@@ -18,11 +18,11 @@ const projectItem: ConsoleProjectItem & { extra: string } = {
   nextActionDate: '2026-12-24',
   nextActionHour: 9,
   updatedAt: '2026-12-24T00:00:00.000Z',
-        isClosed: false,
-        assigneeLogins: [],
-        dependedIssueUrls: [],
-        statusLabelTargetStatus: null,
-        hasStatusLabelMismatch: false,
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
   extra: 'not transported',
 };
 
@@ -39,11 +39,11 @@ describe('consoleV2ProjectItemDtoOf', () => {
       nextActionDate: '2026-12-24',
       nextActionHour: 9,
       updatedAt: '2026-12-24T00:00:00.000Z',
-        isClosed: false,
-        assigneeLogins: [],
-        dependedIssueUrls: [],
-        statusLabelTargetStatus: null,
-        hasStatusLabelMismatch: false,
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
     });
   });
 });
@@ -53,8 +53,23 @@ describe('consoleV2ChangeEntryDtoOf', () => {
     const cases: ConsoleChangeLogEntry[] = [
       { revision: 2, change: { kind: 'upsert', projectItem } },
       { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
-      { revision: 4, change: { kind: 'upsertStory', story: { storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 } } },
-      { revision: 5, change: { kind: 'deleteStory', storyOptionId: 'story-2' } },
+      {
+        revision: 4,
+        change: {
+          kind: 'upsertStory',
+          story: {
+            storyOptionId: 'story-1',
+            name: 'Story',
+            color: 'RED',
+            description: 'Description',
+            order: 0,
+          },
+        },
+      },
+      {
+        revision: 5,
+        change: { kind: 'deleteStory', storyOptionId: 'story-2' },
+      },
     ];
 
     expect(cases.map(consoleV2ChangeEntryDtoOf)).toEqual([
@@ -66,8 +81,23 @@ describe('consoleV2ChangeEntryDtoOf', () => {
         },
       },
       { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
-      { revision: 4, change: { kind: 'upsertStory', story: { storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 } } },
-      { revision: 5, change: { kind: 'deleteStory', storyOptionId: 'story-2' } },
+      {
+        revision: 4,
+        change: {
+          kind: 'upsertStory',
+          story: {
+            storyOptionId: 'story-1',
+            name: 'Story',
+            color: 'RED',
+            description: 'Description',
+            order: 0,
+          },
+        },
+      },
+      {
+        revision: 5,
+        change: { kind: 'deleteStory', storyOptionId: 'story-2' },
+      },
     ]);
   });
 });
@@ -126,14 +156,38 @@ describe('consoleV2SnapshotBodyOf', () => {
     expect(
       consoleV2SnapshotBodyOf({
         latestRevision: 5,
-        project: { pjcode: 'UMINO-1', name: 'Project', githubProjectUrl: 'https://github.com/users/owner/projects/1' },
-        stories: [{ storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 }],
+        project: {
+          pjcode: 'UMINO-1',
+          name: 'Project',
+          githubProjectUrl: 'https://github.com/users/owner/projects/1',
+        },
+        stories: [
+          {
+            storyOptionId: 'story-1',
+            name: 'Story',
+            color: 'RED',
+            description: 'Description',
+            order: 0,
+          },
+        ],
         projectItems: [projectItem],
       }),
     ).toEqual({
       latestRevision: 5,
-      project: { pjcode: 'UMINO-1', name: 'Project', githubProjectUrl: 'https://github.com/users/owner/projects/1' },
-      stories: [{ storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 }],
+      project: {
+        pjcode: 'UMINO-1',
+        name: 'Project',
+        githubProjectUrl: 'https://github.com/users/owner/projects/1',
+      },
+      stories: [
+        {
+          storyOptionId: 'story-1',
+          name: 'Story',
+          color: 'RED',
+          description: 'Description',
+          order: 0,
+        },
+      ],
       projectItems: [consoleV2ProjectItemDtoOf(projectItem)],
     });
   });

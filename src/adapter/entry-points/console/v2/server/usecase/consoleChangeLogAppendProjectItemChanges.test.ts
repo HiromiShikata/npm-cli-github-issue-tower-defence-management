@@ -10,7 +10,11 @@ import type {
 } from './adapter-interface/consoleProjectItemSource';
 import { consoleChangeLogAppendProjectItemChanges } from './consoleChangeLogAppendProjectItemChanges';
 
-const project = { pjcode: 'project', name: 'Project', githubProjectUrl: 'https://github.com/users/owner/projects/1' };
+const project = {
+  pjcode: 'project',
+  name: 'Project',
+  githubProjectUrl: 'https://github.com/users/owner/projects/1',
+};
 const stories: ConsoleStory[] = [];
 
 const projectItem = (
@@ -69,7 +73,8 @@ const createFakes = (input: {
   ) => Promise<ConsoleProjectItemSourceResult>;
 }): AppendFakes => {
   const savedLogs: ConsoleChangeLog[] = [];
-  const savedStories: Array<{ projectCode: string; stories: ConsoleStory[] }> = [];
+  const savedStories: Array<{ projectCode: string; stories: ConsoleStory[] }> =
+    [];
   const savedRecords: Array<{
     projectCode: string;
     projectItems: ConsoleProjectItem[];
@@ -78,7 +83,12 @@ const createFakes = (input: {
     loadedLog: input.loadedLog,
     loadedRecord: input.loadedRecord,
     loadedStories: input.loadedStories,
-    sourceResult: input.sourceResult ?? { kind: 'found', project, stories, projectItems: [] },
+    sourceResult: input.sourceResult ?? {
+      kind: 'found',
+      project,
+      stories,
+      projectItems: [],
+    },
     savedLogs,
     savedStories,
     savedRecords,
@@ -100,12 +110,22 @@ const createFakes = (input: {
     },
     storyRecordRepository: {
       load: async () => input.loadedStories,
-      save: input.saveStories ?? (async (projectCode, currentStories) => { savedStories.push({ projectCode, stories: currentStories }); }),
+      save:
+        input.saveStories ??
+        (async (projectCode, currentStories) => {
+          savedStories.push({ projectCode, stories: currentStories });
+        }),
     },
     projectItemSource: {
       readCurrent:
         input.readCurrent ??
-        (async () => input.sourceResult ?? { kind: 'found', project, stories, projectItems: [] }),
+        (async () =>
+          input.sourceResult ?? {
+            kind: 'found',
+            project,
+            stories,
+            projectItems: [],
+          }),
     },
   };
 };
@@ -114,7 +134,12 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
   it('creates a log and records every current item on the first run', async () => {
     const currentItems = [projectItem('item-1'), projectItem('item-2')];
     const fakes = createFakes({
-      sourceResult: { kind: 'found', project, stories, projectItems: currentItems },
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories,
+        projectItems: currentItems,
+      },
     });
 
     await expect(
@@ -149,43 +174,99 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
 
   it('appends item changes before story changes and saves both current records', async () => {
     const currentItems = [projectItem('item-1', 'Changed')];
-    const currentStories: ConsoleStory[] = [{ storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 }];
+    const currentStories: ConsoleStory[] = [
+      {
+        storyOptionId: 'story-1',
+        name: 'Story',
+        color: 'RED',
+        description: 'Description',
+        order: 0,
+      },
+    ];
     const fakes = createFakes({
-      loadedLog: { projectCode: 'project', retainedEntryLimit: 5, latestRevision: 7, entries: [] },
+      loadedLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 5,
+        latestRevision: 7,
+        entries: [],
+      },
       loadedRecord: [projectItem('item-1')],
       loadedStories: [],
-      sourceResult: { kind: 'found', project, stories: currentStories, projectItems: currentItems },
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories: currentStories,
+        projectItems: currentItems,
+      },
     });
 
-    await expect(consoleChangeLogAppendProjectItemChanges(fakes, 5)('project')).resolves.toEqual({
-      kind: 'appended', latestRevision: 9, appendedChangeCount: 2, projectItems: currentItems,
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
+    ).resolves.toEqual({
+      kind: 'appended',
+      latestRevision: 9,
+      appendedChangeCount: 2,
+      projectItems: currentItems,
     });
     expect(fakes.savedLogs[0].entries).toEqual([
       { revision: 8, change: { kind: 'upsert', projectItem: currentItems[0] } },
-      { revision: 9, change: { kind: 'upsertStory', story: currentStories[0] } },
+      {
+        revision: 9,
+        change: { kind: 'upsertStory', story: currentStories[0] },
+      },
     ]);
-    expect(fakes.savedRecords).toEqual([{ projectCode: 'project', projectItems: currentItems }]);
-    expect(fakes.savedStories).toEqual([{ projectCode: 'project', stories: currentStories }]);
+    expect(fakes.savedRecords).toEqual([
+      { projectCode: 'project', projectItems: currentItems },
+    ]);
+    expect(fakes.savedStories).toEqual([
+      { projectCode: 'project', stories: currentStories },
+    ]);
   });
 
   it('treats a missing story baseline as empty and records current stories', async () => {
     const currentItems = [projectItem('item-1')];
     const currentStories: ConsoleStory[] = [
-      { storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 },
+      {
+        storyOptionId: 'story-1',
+        name: 'Story',
+        color: 'RED',
+        description: 'Description',
+        order: 0,
+      },
     ];
     const fakes = createFakes({
-      loadedLog: { projectCode: 'project', retainedEntryLimit: 5, latestRevision: 0, entries: [] },
+      loadedLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 5,
+        latestRevision: 0,
+        entries: [],
+      },
       loadedRecord: currentItems,
-      sourceResult: { kind: 'found', project, stories: currentStories, projectItems: currentItems },
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories: currentStories,
+        projectItems: currentItems,
+      },
     });
 
-    await expect(consoleChangeLogAppendProjectItemChanges(fakes, 5)('project')).resolves.toEqual({
-      kind: 'appended', latestRevision: 1, appendedChangeCount: 1, projectItems: currentItems,
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
+    ).resolves.toEqual({
+      kind: 'appended',
+      latestRevision: 1,
+      appendedChangeCount: 1,
+      projectItems: currentItems,
     });
     expect(fakes.savedLogs[0].entries).toEqual([
-      { revision: 1, change: { kind: 'upsertStory', story: currentStories[0] } },
+      {
+        revision: 1,
+        change: { kind: 'upsertStory', story: currentStories[0] },
+      },
     ]);
-    expect(fakes.savedStories).toEqual([{ projectCode: 'project', stories: currentStories }]);
+    expect(fakes.savedStories).toEqual([
+      { projectCode: 'project', stories: currentStories },
+    ]);
   });
 
   it('returns unchanged without saving when the recorded state matches', async () => {
@@ -199,7 +280,12 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
     const fakes = createFakes({
       loadedLog: log,
       loadedRecord: currentItems,
-      sourceResult: { kind: 'found', project, stories, projectItems: currentItems },
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories,
+        projectItems: currentItems,
+      },
     });
 
     await expect(
@@ -227,7 +313,12 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
         entries: [],
       },
       loadedRecord: recordedItems,
-      sourceResult: { kind: 'found', project, stories, projectItems: currentItems },
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories,
+        projectItems: currentItems,
+      },
     });
 
     await expect(
@@ -258,7 +349,12 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
         ],
       },
       loadedRecord: [],
-      sourceResult: { kind: 'found', project, stories, projectItems: currentItems },
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories,
+        projectItems: currentItems,
+      },
       saveLog: async (log) => {
         writes.push('log');
         fakes.savedLogs.push(log);

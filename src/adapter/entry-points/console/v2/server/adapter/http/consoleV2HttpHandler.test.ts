@@ -14,8 +14,20 @@ const jsonResponse = (
   statusCode: number,
   body: unknown,
 ): ConsoleV2HttpResponse => ({ kind: 'json', statusCode, body });
-const project = { pjcode: 'example-project', name: 'Project', githubProjectUrl: 'https://github.com/users/owner/projects/1' };
-const stories = [{ storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 }];
+const project = {
+  pjcode: 'example-project',
+  name: 'Project',
+  githubProjectUrl: 'https://github.com/users/owner/projects/1',
+};
+const stories = [
+  {
+    storyOptionId: 'story-1',
+    name: 'Story',
+    color: 'RED',
+    description: 'Description',
+    order: 0,
+  },
+];
 const item = {
   projectItemId: 'item-1',
   kind: 'Issue' as const,
@@ -27,11 +39,11 @@ const item = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00.000Z',
-        isClosed: false,
-        assigneeLogins: [],
-        dependedIssueUrls: [],
-        statusLabelTargetStatus: null,
-        hasStatusLabelMismatch: false,
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
 const handlerOf = (
   overrides: Partial<Parameters<typeof createConsoleV2HttpHandler>[0]> = {},
@@ -237,7 +249,12 @@ describe('createConsoleV2HttpHandler snapshot route', () => {
         ),
       ),
     ).resolves.toEqual(
-      jsonResponse(200, { latestRevision: 3, project, stories, projectItems: [item] }),
+      jsonResponse(200, {
+        latestRevision: 3,
+        project,
+        stories,
+        projectItems: [item],
+      }),
     );
     expect(readFullSnapshot).toHaveBeenCalledWith('example-project');
 

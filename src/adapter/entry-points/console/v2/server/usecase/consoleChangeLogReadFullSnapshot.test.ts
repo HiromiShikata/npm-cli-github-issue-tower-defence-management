@@ -25,8 +25,20 @@ const item: ConsoleProjectItem = {
   hasStatusLabelMismatch: false,
 };
 
-const project = { pjcode: 'project', name: 'Project', githubProjectUrl: 'https://github.com/users/owner/projects/1' };
-const stories: ConsoleStory[] = [{ storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 }];
+const project = {
+  pjcode: 'project',
+  name: 'Project',
+  githubProjectUrl: 'https://github.com/users/owner/projects/1',
+};
+const stories: ConsoleStory[] = [
+  {
+    storyOptionId: 'story-1',
+    name: 'Story',
+    color: 'RED',
+    description: 'Description',
+    order: 0,
+  },
+];
 
 const dependencies = (
   source: ConsoleProjectItemSource,
@@ -38,7 +50,10 @@ const dependencies = (
       logs.push(log);
     },
   };
-  const storyRecordRepository = { load: async () => undefined, save: async () => undefined };
+  const storyRecordRepository = {
+    load: async () => undefined,
+    save: async () => undefined,
+  };
   const projectItemRecordRepository: ConsoleProjectItemRecordRepository = {
     load: async () => undefined,
     save: async () => undefined,
@@ -54,7 +69,12 @@ const dependencies = (
 describe('consoleChangeLogReadFullSnapshot', () => {
   it('returns a snapshot after appending the current item set', async () => {
     const source: ConsoleProjectItemSource = {
-      readCurrent: async () => ({ kind: 'found', project, stories, projectItems: [item] }),
+      readCurrent: async () => ({
+        kind: 'found',
+        project,
+        stories,
+        projectItems: [item],
+      }),
     };
     await expect(
       consoleChangeLogReadFullSnapshot(dependencies(source), 3)('project'),
@@ -69,7 +89,12 @@ describe('consoleChangeLogReadFullSnapshot', () => {
 
   it('passes through unknownProject and invalidRetainedEntryLimit', async () => {
     const source: ConsoleProjectItemSource = {
-      readCurrent: async () => ({ kind: 'found', project, stories: [], projectItems: [] }),
+      readCurrent: async () => ({
+        kind: 'found',
+        project,
+        stories: [],
+        projectItems: [],
+      }),
     };
     const cases = [
       {

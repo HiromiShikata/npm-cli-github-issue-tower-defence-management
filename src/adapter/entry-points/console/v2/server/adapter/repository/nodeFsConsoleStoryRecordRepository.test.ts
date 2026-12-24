@@ -4,8 +4,20 @@ import { ConsoleV2InvalidProjectCodeError } from './consoleV2ProjectStorePath';
 import { createNodeFsConsoleStoryRecordRepository } from './nodeFsConsoleStoryRecordRepository';
 
 const stories: ConsoleStory[] = [
-  { storyOptionId: 'story-2', name: 'Second', color: 'BLUE', description: 'Second', order: 1 },
-  { storyOptionId: 'story-1', name: 'First', color: 'RED', description: 'First', order: 0 },
+  {
+    storyOptionId: 'story-2',
+    name: 'Second',
+    color: 'BLUE',
+    description: 'Second',
+    order: 1,
+  },
+  {
+    storyOptionId: 'story-1',
+    name: 'First',
+    color: 'RED',
+    description: 'First',
+    order: 0,
+  },
 ];
 
 const createFileSystem = (

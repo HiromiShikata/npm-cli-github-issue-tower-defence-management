@@ -9,7 +9,9 @@ describe('nodeFsConsoleStoryRecordRepository integration', () => {
   let temporaryDirectory: string;
 
   beforeEach(async () => {
-    temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'console-v2-stories-'));
+    temporaryDirectory = await mkdtemp(
+      path.join(os.tmpdir(), 'console-v2-stories-'),
+    );
   });
 
   afterEach(async () => {
@@ -24,7 +26,13 @@ describe('nodeFsConsoleStoryRecordRepository integration', () => {
     await expect(repository.load('UMINO-1')).resolves.toBeUndefined();
 
     const stories: ConsoleStory[] = [
-      { storyOptionId: 'story-1', name: 'First', color: 'RED', description: 'First', order: 0 },
+      {
+        storyOptionId: 'story-1',
+        name: 'First',
+        color: 'RED',
+        description: 'First',
+        order: 0,
+      },
     ];
     await repository.save('UMINO-1', stories);
     await expect(

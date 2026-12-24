@@ -27,7 +27,8 @@ export const consoleChangeLogReadFullSnapshot =
   async (
     projectCode: string,
   ): Promise<ConsoleChangeLogReadFullSnapshotResult> => {
-    const sourceResult = await dependencies.projectItemSource.readCurrent(projectCode);
+    const sourceResult =
+      await dependencies.projectItemSource.readCurrent(projectCode);
     if (sourceResult.kind === 'unknownProject') return sourceResult;
     if (!('project' in sourceResult)) return { kind: 'recordedStateMissing' };
     const result: ConsoleChangeLogAppendResult =

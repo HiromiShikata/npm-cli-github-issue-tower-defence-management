@@ -21,7 +21,10 @@ export const consoleStoryChangesCompute = (
   const changes: ConsoleStoryChange[] = [];
   for (const story of currentStories) {
     const recordedStory = recordedById.get(story.storyOptionId);
-    if (recordedStory === undefined || !consoleStoryEquals(recordedStory, story))
+    if (
+      recordedStory === undefined ||
+      !consoleStoryEquals(recordedStory, story)
+    )
       changes.push({ kind: 'upsertStory', story });
   }
   for (const story of recordedStories) {

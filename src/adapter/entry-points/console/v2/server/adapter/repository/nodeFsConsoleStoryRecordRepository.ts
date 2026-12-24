@@ -25,11 +25,18 @@ export const createNodeFsConsoleStoryRecordRepository = (input: {
     try {
       text = await input.fileSystem.readTextIfExists(filePath);
     } catch (error) {
-      if (!(typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT')) throw error;
+      if (!(
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      ))
+        throw error;
     }
     if (text === undefined) return undefined;
     const value = parseStoredRecordJson(filePath, text);
-    if (!isConsoleStoryList(value)) throw new ConsoleV2StoredRecordError(filePath);
+    if (!isConsoleStoryList(value))
+      throw new ConsoleV2StoredRecordError(filePath);
     return value;
   },
   save: async (projectCode, stories) => {

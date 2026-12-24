@@ -263,14 +263,27 @@ describe('real file-backed console V2 HTTP integration', () => {
         hasStatusLabelMismatch: false,
       },
     ];
-    const project = { pjcode: 'example-project', name: 'Project', githubProjectUrl: 'https://github.com/users/owner/projects/1' };
-    const stories: { storyOptionId: string; name: string; color: string; description: string; order: number }[] = [];
+    const project = {
+      pjcode: 'example-project',
+      name: 'Project',
+      githubProjectUrl: 'https://github.com/users/owner/projects/1',
+    };
+    const stories: {
+      storyOptionId: string;
+      name: string;
+      color: string;
+      description: string;
+      order: number;
+    }[] = [];
     const fileSystem = createNodeFsConsoleDurableFileSystem();
     const changeLogRepository = createNodeFsConsoleChangeLogRepository({
       baseDirectory: temporaryDirectory,
       fileSystem,
     });
-    const storyRecordRepository = { load: async () => undefined, save: async () => undefined };
+    const storyRecordRepository = {
+      load: async () => undefined,
+      save: async () => undefined,
+    };
     const projectItemRecordRepository =
       createNodeFsConsoleProjectItemRecordRepository({
         baseDirectory: temporaryDirectory,
@@ -279,14 +292,29 @@ describe('real file-backed console V2 HTTP integration', () => {
     const projectItemSource = {
       readCurrent: jest
         .fn()
-        .mockResolvedValue({ kind: 'found' as const, project, stories, projectItems: fakeItems }),
+        .mockResolvedValue({
+          kind: 'found' as const,
+          project,
+          stories,
+          projectItems: fakeItems,
+        }),
     };
     const append = consoleChangeLogAppendProjectItemChanges(
-      { changeLogRepository, projectItemRecordRepository, storyRecordRepository, projectItemSource },
+      {
+        changeLogRepository,
+        projectItemRecordRepository,
+        storyRecordRepository,
+        projectItemSource,
+      },
       2,
     );
     const readFullSnapshot = consoleChangeLogReadFullSnapshot(
-      { changeLogRepository, projectItemRecordRepository, storyRecordRepository, projectItemSource },
+      {
+        changeLogRepository,
+        projectItemRecordRepository,
+        storyRecordRepository,
+        projectItemSource,
+      },
       2,
     );
     const readChangesAfter = consoleChangeLogReadChangesAfter({
@@ -333,7 +361,13 @@ describe('real file-backed console V2 HTTP integration', () => {
     );
     expect(firstStream.body).toContain('id: 1\nevent: patch\n');
 
-    stories.push({ storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 });
+    stories.push({
+      storyOptionId: 'story-1',
+      name: 'Story',
+      color: 'RED',
+      description: 'Description',
+      order: 0,
+    });
     fakeItems[0] = {
       ...fakeItems[0],
       status: 'Done',
