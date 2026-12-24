@@ -1,3 +1,4 @@
+import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
 import { collectBareAttachmentUrls } from './attachmentMedia';
 import {
@@ -12,7 +13,11 @@ import {
   readLocalItemMarkdownSources,
   storeLocalItemDetailCopies,
 } from './consoleApi';
-import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
+import {
+  extractProxyableImageUrlsFromMarkdown,
+  hasStoredImageCopy,
+  sharedConsoleImagePrefetcher,
+} from './consoleImagePrefetch';
 import {
   seedConsoleItemDetailBodyMemory,
   seedConsoleItemDetailMemory,
@@ -23,6 +28,7 @@ import {
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
+import { buildImageProxyUrl } from './imageProxy';
 import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
@@ -688,6 +694,7 @@ export const createItemDetailPrefetcher = (options: {
     (target: ItemDetailPrefetchTarget) =>
     (itemUrl: string, markdownSources: string[]): void => {
       onMarkdownFetched?.(itemUrl, markdownSources);
+      queueStoredItemImageWarmup(itemUrl, markdownSources);
       if (
         (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
         ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
@@ -804,6 +811,38 @@ const sharedPrefetcher = createItemDetailPrefetcher({
     readLocalItemMarkdownSources(target.url),
 });
 
+const RETAINED_IMAGE_LIMIT = 50;
+const retainedImages: HTMLImageElement[] = [];
+const retainedImageUrls = new Set<string>();
+let imageWarmupTail = Promise.resolve();
+
+const retainStoredItemImagesForImmediateDisplay = async (
+  itemUrl: string,
+  markdownSources: string[],
+): Promise<void> => {
+  for (const source of markdownSources.flatMap(
+    extractProxyableImageUrlsFromMarkdown,
+  )) {
+    const proxyUrl = buildImageProxyUrl(source, itemUrl);
+    if (retainedImageUrls.has(proxyUrl)) continue;
+    if (!(await hasStoredImageCopy(proxyUrl))) continue;
+    if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
+    const image = new Image();
+    image.src = proxyUrl;
+    retainedImages.push(image);
+    retainedImageUrls.add(proxyUrl);
+  }
+};
+
+const queueStoredItemImageWarmup = (
+  itemUrl: string,
+  markdownSources: string[],
+): void => {
+  imageWarmupTail = imageWarmupTail.then(() =>
+    retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources),
+  );
+};
+
 if (typeof window !== 'undefined') {
   const resumeAfterNetworkFailure = (): void => {
     sharedPrefetcher.resumeAfterNetworkFailure();
@@ -841,4 +880,3 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', flushWhenHidden);
   window.addEventListener('pagehide', () => sharedPrefetcher.flush());
 }
-import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
