@@ -103,16 +103,15 @@ describe('createNodeFsConsoleChangeLogRepository', () => {
     const reloadedLog = await repository.load('UMINO-1');
 
     expect(reloadedLog).toEqual(trimmedLog);
-    expect(
-      consoleChangeLogReadAfter(reloadedLog as ConsoleChangeLog, 0),
-    ).toEqual({
+    if (reloadedLog === undefined) {
+      throw new Error('reloaded change log must exist');
+    }
+    expect(consoleChangeLogReadAfter(reloadedLog, 0)).toEqual({
       kind: 'fullResyncRequired',
       latestRevision: 3,
       reason: 'cursorOlderThanRetainedRange',
     });
-    expect(
-      consoleChangeLogReadAfter(reloadedLog as ConsoleChangeLog, 2),
-    ).toEqual({
+    expect(consoleChangeLogReadAfter(reloadedLog, 2)).toEqual({
       kind: 'changes',
       latestRevision: 3,
       entries: trimmedLog.entries.filter((entry) => entry.revision > 2),

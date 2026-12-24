@@ -61,11 +61,9 @@ describe('parseStoredRecordJson', () => {
     );
     try {
       parseStoredRecordJson('/tmp/record.json', '{');
-    } catch (error) {
-      expect(error).toBeInstanceOf(ConsoleV2StoredRecordError);
-      expect((error as ConsoleV2StoredRecordError).filePath).toBe(
-        '/tmp/record.json',
-      );
+    } catch (thrown: unknown) {
+      expect(thrown).toBeInstanceOf(ConsoleV2StoredRecordError);
+      expect(thrown).toMatchObject({ filePath: '/tmp/record.json' });
     }
   });
 });

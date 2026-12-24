@@ -34,13 +34,32 @@ const createIssue = (overrides: Partial<Issue> = {}): Issue => ({
   ...overrides,
 });
 
+const project: Project = {
+  id: 'project-id',
+  url: 'https://github.com/users/owner/projects/1',
+  databaseId: 1,
+  name: 'Project',
+  status: {
+    name: 'Status',
+    fieldId: 'status-field-id',
+    statuses: [],
+  },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+};
+
 const cached = (
   issues: Issue[],
   itemUpdatedAtByItemId: Record<string, string>,
 ): CachedProjectIssues => ({
   lastFetchedAt: '2026-12-24T00:00:00.000Z',
   lastFullFetchAt: '2026-12-24T00:00:00.000Z',
-  project: {} as Project,
+  project,
   issues,
   storyIssueUrlByOptionName: {},
   storyOptions: [],
