@@ -3,7 +3,7 @@ import type { Clock } from '../../../../../usecase/adapter-interface/clock';
 import type { LocalStoreRepositories } from '../../../../../usecase/adapter-interface/localStoreRepositories';
 import type { PendingOperationDraft } from '../../../../../usecase/pendingOperationCreate';
 import { pendingOperationCreate } from '../../../../../usecase/pendingOperationCreate';
-import { pendingOperationDelete } from '../../../../../usecase/pendingOperationDelete';
+import { pendingOperationWithdraw } from '../../../../../usecase/pendingOperationWithdraw';
 import { screenDataReadLatest } from '../../../../../usecase/screenDataReadLatest';
 import type { ItemTabName } from '../../domain/itemTabList';
 export type ItemTabScreenDependencies = {
@@ -65,7 +65,7 @@ export const itemTabScreenUndo =
     clock: Clock;
   }) =>
   async (input: Input & { operationId: string }) => {
-    const result = await pendingOperationDelete({ localStore })({
+    const result = await pendingOperationWithdraw({ localStore })({
       pjcode: input.pjcode,
       operationId: input.operationId,
     });
