@@ -470,8 +470,12 @@ describe('createConsoleV2HttpHandler stream route', () => {
       expect(write).not.toHaveBeenCalled();
       expect(logError).toHaveBeenCalledTimes(1);
       expect(logError).toHaveBeenCalledWith(expect.any(Error));
-      const [error] = logError.mock.calls[0];
+      const loggedErrors: unknown[] = logError.mock.calls.map(
+        (call: unknown[]) => call[0],
+      );
+      const [error] = loggedErrors;
       expect(error).toBeInstanceOf(Error);
+      if (!(error instanceof Error)) throw new Error('expected logged error');
       expect(error.message).toBe(
         `console V2 change stream stopped: ${testCase.kind}`,
       );
