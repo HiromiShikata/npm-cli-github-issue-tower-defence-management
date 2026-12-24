@@ -104,6 +104,15 @@ describe('createConsoleV2HttpHandler snapshot route', () => {
 });
 
 describe('createConsoleV2HttpHandler stream route', () => {
+  it('returns an internal error when the initial change read fails unexpectedly', async () => {
+    const streamOpenError = new Error('stream open failure');
+    const { handler, logError } = handlerOf({ readChangesAfter: jest.fn().mockRejectedValue(streamOpenError) });
+    const response = await handler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=0', { 'x-pv-token': 'secret-token' }));
+    expect(response).toEqual(jsonResponse(500, { error: 'internal' }));
+    expect(logError).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledWith(streamOpenError);
+  });
+
   it('selects Last-Event-ID over the query cursor and starts an event stream', async () => {
     const { handler, readChangesAfter } = handlerOf();
     const response = await handler(requestOf('http://example.test/v2/api/projects/example-project/stream?cursor=1', { 'x-pv-token': 'secret-token', 'last-event-id': '2' }));
