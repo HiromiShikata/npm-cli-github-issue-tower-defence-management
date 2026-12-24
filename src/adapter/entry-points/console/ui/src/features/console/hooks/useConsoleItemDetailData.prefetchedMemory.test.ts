@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import type { ConsoleApiClient } from '../lib/consoleApi';
-import { ResourceCache } from '../lib/resourceCache';
 import { seedConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
+import { ResourceCache } from '../lib/resourceCache';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
