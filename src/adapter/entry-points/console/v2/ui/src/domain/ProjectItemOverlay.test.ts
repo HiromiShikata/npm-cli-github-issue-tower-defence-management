@@ -46,6 +46,22 @@ const operation = (
   createdAt: new Date('2026-12-24T00:00:00Z'),
 });
 
+const valueOperation = (
+  operationId: string,
+  kind: PendingOperationKind,
+  value: Extract<PendingOperation, { value: unknown }>['value'],
+  state: PendingOperation['state'] = 'Queued',
+): PendingOperation => ({
+  operationId,
+  kind,
+  projectItemId: 'item-1',
+  value,
+  state,
+  attemptCount: 0,
+  rejectionReason: null,
+  createdAt: new Date('2026-12-24T00:00:00Z'),
+});
+
 describe('ProjectItemOverlay', () => {
   it('applies each supported field change without changing unrelated fields', () => {
     const cases: Array<{
@@ -218,5 +234,192 @@ describe('ProjectItemOverlay', () => {
     const result = overlayProjectItemWithPendingOperations(item, []);
     expect(result).toEqual(item);
     expect(item).toEqual(before);
+  });
+
+  it('overlays value-carrying field operations', () => {
+    const cases: Array<{
+      operation: PendingOperation;
+      expected: ProjectItem;
+    }> = [
+      {
+        operation: valueOperation('status', 'Status', {
+          statusName: 'X',
+          commentBody: null,
+        }),
+        expected: { ...item, status: 'X' },
+      },
+      {
+        operation: valueOperation('status-comment', 'Status', {
+          statusName: 'X',
+          commentBody: 'comment',
+        }),
+        expected: { ...item, status: 'X' },
+      },
+      {
+        operation: valueOperation('story', 'Story', { storyOptionId: 's1' }),
+        expected: { ...item, storyOptionId: 's1' },
+      },
+      {
+        operation: valueOperation('delete-story', 'DeleteStory', {
+          storyOptionId: 's1',
+        }),
+        expected: { ...item, storyOptionId: null },
+      },
+      {
+        operation: valueOperation('agent', 'Agent', { agentOptionId: 'a1' }),
+        expected: { ...item, agent: 'a1' },
+      },
+      {
+        operation: valueOperation('next-action-date', 'NextActionDate', {
+          nextActionDate: '2026-12-30',
+        }),
+        expected: {
+          ...item,
+          nextActionDate: new Date('2026-12-30T00:00:00.000Z'),
+        },
+      },
+      {
+        operation: valueOperation('clear-next-action-date', 'NextActionDate', {
+          nextActionDate: null,
+        }),
+        expected: { ...item, nextActionDate: null },
+      },
+      {
+        operation: valueOperation('next-action-hour', 'NextActionHour', {
+          nextActionHour: 9,
+        }),
+        expected: { ...item, nextActionHour: 9 },
+      },
+      {
+        operation: valueOperation('clear-next-action-hour', 'NextActionHour', {
+          nextActionHour: null,
+        }),
+        expected: { ...item, nextActionHour: null },
+      },
+      {
+        operation: valueOperation('replace-depended-issue', 'DependedIssue', {
+          dependedIssueUrl: 'u',
+          replaceExisting: true,
+        }),
+        expected: { ...item, dependedIssueUrls: ['u'] },
+      },
+      {
+        operation: valueOperation('append-depended-issue', 'DependedIssue', {
+          dependedIssueUrl: 'u',
+          replaceExisting: false,
+        }),
+        expected: { ...item, dependedIssueUrls: ['u'] },
+      },
+      {
+        operation: valueOperation('in-tmux-by-human', 'InTmuxByHuman', {}),
+        expected: { ...item, status: 'in tmux by human' },
+      },
+      {
+        operation: valueOperation('close-completed', 'Close', {
+          closeReason: 'completed',
+        }),
+        expected: { ...item, isClosed: true },
+      },
+      {
+        operation: valueOperation('close-not-planned', 'Close', {
+          closeReason: 'notPlanned',
+        }),
+        expected: { ...item, isClosed: true },
+      },
+    ];
+    for (const testCase of cases) {
+      expect(
+        overlayProjectItemWithPendingOperations(item, [testCase.operation]),
+      ).toEqual(testCase.expected);
+    }
+  });
+
+  it('leaves value-carrying non-field operations unchanged', () => {
+    const cases: Array<{
+      kind: PendingOperationKind;
+      value: Extract<PendingOperation, { value: unknown }>['value'];
+    }> = [
+      {
+        kind: 'Review',
+        value: { reviewAction: 'requestChanges', commentBody: null },
+      },
+      {
+        kind: 'Triage',
+        value: { triageAction: 'snooze1Hour', commentBody: null },
+      },
+      { kind: 'Comment', value: { commentBody: 'comment' } },
+      { kind: 'DeleteAllComments', value: {} },
+      { kind: 'IssueRename', value: { newTitle: 'New title' } },
+      { kind: 'IssueBodyUpdate', value: { body: 'body' } },
+      {
+        kind: 'IssueCommentBodyUpdate',
+        value: { commentId: 'comment-1', body: 'body' },
+      },
+      {
+        kind: 'ReviewComment',
+        value: { path: 'src/file.ts', line: 1, side: 'LEFT', body: 'body' },
+      },
+      {
+        kind: 'AttachmentUpload',
+        value: { fileName: 'file.txt', contentBase64: 'YQ==' },
+      },
+      { kind: 'StoryAdd', value: { storyName: 'Story', color: '#000000' } },
+      {
+        kind: 'StoryRename',
+        value: { storyOptionId: 's1', newName: 'New story' },
+      },
+      {
+        kind: 'StoryColor',
+        value: { storyOptionId: 's1', newColor: '#ffffff' },
+      },
+      {
+        kind: 'StoryDescription',
+        value: { storyOptionId: 's1', description: 'description' },
+      },
+      {
+        kind: 'StoryReorder',
+        value: {
+          storyOptionId: 's1',
+          direction: 'down',
+          targetStoryOptionId: null,
+        },
+      },
+      { kind: 'StorySortByColor', value: {} },
+      {
+        kind: 'CreateIssue',
+        value: {
+          nameWithOwner: 'owner/repo',
+          title: 'Title',
+          body: 'body',
+          storyName: null,
+          agentOptionId: null,
+          referenceUrl: null,
+        },
+      },
+      {
+        kind: 'CreateWorkflowIssue',
+        value: { nameWithOwner: 'owner/repo', title: 'Title', body: 'body' },
+      },
+      {
+        kind: 'CreateTaskStatus',
+        value: { nameWithOwner: 'owner/repo', title: 'Title' },
+      },
+      { kind: 'Timer', value: { durationSeconds: null } },
+      {
+        kind: 'TimerSettings',
+        value: { timerMode: true, projectMinutes: { 'owner/repo': 10 } },
+      },
+      {
+        kind: 'ProjectMaximumPreparingIssues',
+        value: { maximumPreparingIssuesCount: 3 },
+      },
+    ];
+    for (const testCase of cases) {
+      expect(
+        overlayProjectItemWithPendingOperations(item, [
+          valueOperation(testCase.kind, testCase.kind, testCase.value),
+        ]),
+      ).toEqual(item);
+    }
   });
 });
