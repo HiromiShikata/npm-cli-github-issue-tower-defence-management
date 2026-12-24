@@ -180,9 +180,10 @@ describe('RestProjectRepository', () => {
       expect(mockGet).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          headers: expect.objectContaining({
+          headers: {
+            Accept: 'application/vnd.github+json',
             Authorization: 'token dummy-token',
-          }),
+          },
         }),
       );
     });
