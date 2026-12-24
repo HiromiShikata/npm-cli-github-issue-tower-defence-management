@@ -50,6 +50,7 @@ import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePu
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories/NodeFileInboundPendingIngestRecordRepository';
+import { NodeFileInboundStageTimingWriter } from '../../repositories/NodeFileInboundStageTimingWriter';
 import {
   createServeIngestRecorder,
   issueStatusRepositoryOf,
@@ -88,6 +89,7 @@ type ServeAdapters = {
     nowIso: string;
   }) => Promise<void>;
   pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
+  stageTimingWriter?: NodeFileInboundStageTimingWriter;
   sleep?: (milliseconds: number) => Promise<void>;
   issueStatusRepository?: InboundIssueStatusRepository;
   nextActionRepository?: InboundNextActionRepository;
@@ -256,6 +258,12 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
           'ingest-record-retry.json',
         ),
       ),
+    stageTimingWriter: new NodeFileInboundStageTimingWriter(
+      path.join(
+        operationsConfig.operations.stateDirectoryPath,
+        'inbound-stage-timing.jsonl',
+      ),
+    ),
     issueStatusRepository: issueStatusRepositoryOf(
       projectOf(operationsConfig, projectCode).operations.projectUrl,
     ),
@@ -383,6 +391,7 @@ export const serveInboundMessageIngest = async (
     dryRun: options.dryRun,
     recordIngestResult: adapters.recordIngestResult,
     pendingIngestRecordRepository: adapters.pendingIngestRecordRepository,
+    stageTimingWriter: adapters.stageTimingWriter,
     triageAvailability: () => tokenListJsonPath !== null,
     ownerSenderIds: adapters.ownerSenderIds ?? [],
   });

@@ -55,6 +55,8 @@ import type { InboundChatSubscriptionApi } from './adapter-interfaces/InboundCha
 import type { InboundServeStateRepository } from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundStallIssueRepository } from './adapter-interfaces/InboundStallIssueRepository';
 import type { InboundLogWriter } from './adapter-interfaces/InboundLogWriter';
+import type { InboundStageTimingWriter } from './adapter-interfaces/InboundStageTimingWriter';
+import { inboundStageTimingLine } from '../services/inboundMessage/inboundStageTimingLine';
 import type {
   InboundPendingIngestRecordRepository,
   PendingIngestRecord,
@@ -65,45 +67,77 @@ import {
   releaseNewTaskSlot,
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
+import { isRecord } from './isRecord';
 const ONE_HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
+type InboundStageTimingState = {
+  triageStartedAtIso: string | null;
+  triageEndedAtIso: string | null;
+  githubWrittenAtIso: string | null;
+};
+type ServeInboundMessagesDependencies = {
+  processMessages: {
+    execute: (
+      input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+    ) => Promise<ProcessInboundMessagesResult>;
+  };
+  project: InboundIngestProjectConfig;
+  triageModel: string;
+  loadCriteriaText: () => string;
+  config: InboundServeConfig;
+  pushSubscription: {
+    pull(n: string, m: number): Promise<InboundPushDelivery[]>;
+    acknowledge(n: string, a: string[]): Promise<void>;
+  };
+  gmailApi: InboundGmailApi;
+  chatSubscriptionApi: InboundChatSubscriptionApi;
+  stateRepository: InboundServeStateRepository;
+  stallIssueRepository: InboundStallIssueRepository;
+  logWriter: InboundLogWriter;
+  clock: Clock;
+  dryRun: boolean;
+  recordIngestResult: (input: {
+    outcomes: InboundMessageOutcome[];
+    messages: InboundMessage[];
+    nowIso: string;
+  }) => Promise<void>;
+  pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
+  stageTimingWriter?: InboundStageTimingWriter;
+  triageAvailability?: () => boolean;
+  ownerSenderIds?: readonly string[];
+};
+const isServeInboundMessagesDependencies = (
+  value: Record<string, unknown>,
+): value is ServeInboundMessagesDependencies =>
+  isRecord(value.processMessages) &&
+  typeof value.processMessages.execute === 'function' &&
+  isRecord(value.project) &&
+  typeof value.loadCriteriaText === 'function' &&
+  isRecord(value.config) &&
+  isRecord(value.pushSubscription) &&
+  typeof value.pushSubscription.pull === 'function' &&
+  typeof value.pushSubscription.acknowledge === 'function' &&
+  isRecord(value.gmailApi) &&
+  isRecord(value.chatSubscriptionApi) &&
+  isRecord(value.stateRepository) &&
+  isRecord(value.stallIssueRepository) &&
+  isRecord(value.logWriter) &&
+  typeof value.logWriter.write === 'function' &&
+  isRecord(value.clock) &&
+  typeof value.clock.nowIso === 'function' &&
+  typeof value.dryRun === 'boolean' &&
+  typeof value.recordIngestResult === 'function' &&
+  isRecord(value.pendingIngestRecordRepository);
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
-  constructor(
-    private readonly d: {
-      processMessages: {
-        execute: (
-          input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
-        ) => Promise<ProcessInboundMessagesResult>;
-      };
-      project: InboundIngestProjectConfig;
-      triageModel: string;
-      loadCriteriaText: () => string;
-      config: InboundServeConfig;
-      pushSubscription: {
-        pull(n: string, m: number): Promise<InboundPushDelivery[]>;
-        acknowledge(n: string, a: string[]): Promise<void>;
-      };
-      gmailApi: InboundGmailApi;
-      chatSubscriptionApi: InboundChatSubscriptionApi;
-      stateRepository: InboundServeStateRepository;
-      stallIssueRepository: InboundStallIssueRepository;
-      logWriter: InboundLogWriter;
-      clock: Clock;
-      dryRun: boolean;
-      recordIngestResult: (input: {
-        outcomes: InboundMessageOutcome[];
-        messages: InboundMessage[];
-        nowIso: string;
-      }) => Promise<void>;
-      pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
-      triageAvailability?: () => boolean;
-      ownerSenderIds?: readonly string[];
-    },
-  ) {
-    this.chatConstructionTimeIso = d.clock.nowIso();
-    this.namedState = namedServeStateRepository(d.stateRepository);
-    this.namedStall = namedStallIssueRepository(d.stallIssueRepository);
+  private readonly d: ServeInboundMessagesDependencies;
+  constructor(d: Partial<ServeInboundMessagesDependencies>) {
+    if (!isRecord(d) || !isServeInboundMessagesDependencies(d))
+      throw new Error('invalid inbound serve dependencies');
+    this.d = d;
+    this.chatConstructionTimeIso = this.d.clock.nowIso();
+    this.namedState = namedServeStateRepository(this.d.stateRepository);
+    this.namedStall = namedStallIssueRepository(this.d.stallIssueRepository);
   }
   private processInbound(
     input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
@@ -113,6 +147,7 @@ export class ServeInboundMessagesUseCase {
     );
   }
   private readonly chatConstructionTimeIso: string;
+  private lastHistoryFetchedAtIso: string | null = null;
   private readonly lastErrors: Record<'gmail' | 'chat', string | null> = {
     gmail: null,
     chat: null,
@@ -170,6 +205,8 @@ export class ServeInboundMessagesUseCase {
     const h = await withInboundOperation('Gmail history list', null, () =>
       this.d.gmailApi.listHistoryMessageIds(start),
     );
+    if (this.d.stageTimingWriter !== undefined)
+      this.lastHistoryFetchedAtIso = this.d.clock.nowIso();
     let ids: string[];
     let otherMessageIds = new Set<string>();
     let cursor: string;
@@ -315,9 +352,10 @@ export class ServeInboundMessagesUseCase {
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep = false,
+    receivedAtIso = this.d.clock.nowIso(),
   ): Promise<void> {
     const next = this.locks[source].then(() =>
-      this.processExclusive(deliveries, source, sweep),
+      this.processExclusive(deliveries, source, sweep, receivedAtIso),
     );
     this.locks[source] = next.catch(() => undefined);
     return next;
@@ -326,23 +364,27 @@ export class ServeInboundMessagesUseCase {
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
+    receivedAtIso: string,
   ): Promise<void> {
     const initialState = this.namedState.load();
     const initialSuccessTime =
       source === 'gmail'
         ? initialState.gmailLastSuccessAtIso
         : initialState.chatLastSuccessAtIso;
-    return this.processExclusiveCycle(deliveries, source, sweep).catch(
-      (error: unknown) => {
-        if (!this.d.dryRun)
-          this.namedState.update(() =>
-            source === 'gmail'
-              ? { gmailLastSuccessAtIso: initialSuccessTime }
-              : { chatLastSuccessAtIso: initialSuccessTime },
-          );
-        throw error;
-      },
-    );
+    return this.processExclusiveCycle(
+      deliveries,
+      source,
+      sweep,
+      receivedAtIso,
+    ).catch((error: unknown) => {
+      if (!this.d.dryRun)
+        this.namedState.update(() =>
+          source === 'gmail'
+            ? { gmailLastSuccessAtIso: initialSuccessTime }
+            : { chatLastSuccessAtIso: initialSuccessTime },
+        );
+      throw error;
+    });
   }
   private recordEmptyCycleSuccess(source: 'gmail' | 'chat'): void {
     if (this.d.dryRun) return;
@@ -375,6 +417,7 @@ export class ServeInboundMessagesUseCase {
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
+    receivedAtIso: string,
   ): Promise<void> {
     const state = this.namedState.load();
     const heldDeliveryKeysAtStart =
@@ -678,6 +721,22 @@ export class ServeInboundMessagesUseCase {
           this.isOwnerAnswer(m),
       );
       if (processable.length === 0) {
+        for (const message of unit.messages)
+          this.d.stageTimingWriter?.write(
+            inboundStageTimingLine({
+              source,
+              messageId: message.messageId,
+              publishTimeIso: unit.publishTimeIso,
+              receivedAtIso,
+              historyFetchedAtIso:
+                source === 'gmail' ? this.lastHistoryFetchedAtIso : null,
+              triageStartedAtIso: null,
+              triageEndedAtIso: null,
+              githubWrittenAtIso: null,
+              outcome: 'skipped',
+              dryRun: this.d.dryRun,
+            }),
+          );
         ack.push(...unit.ackIds);
         if (!this.d.dryRun && unit.messages.length > 0) {
           const messageIds = new Set(
@@ -700,6 +759,16 @@ export class ServeInboundMessagesUseCase {
       }
       let unitOk = true;
       const appliedOutcomes = new Set<InboundMessageOutcome>();
+      const stageTimingByMessageKey = new Map<string, InboundStageTimingState>(
+        processable.map((message): [string, InboundStageTimingState] => [
+          `${message.channel}:${message.messageId}`,
+          {
+            triageStartedAtIso: null,
+            triageEndedAtIso: null,
+            githubWrittenAtIso: null,
+          },
+        ]),
+      );
       const applyBatchOutcomes = async (
         batch: InboundOutcomeBatch,
       ): Promise<void> => {
@@ -855,6 +924,27 @@ export class ServeInboundMessagesUseCase {
               dryRun: this.d.dryRun,
             }),
           );
+          const timingMessage = processable.find(
+            (message) =>
+              `${message.channel}:${message.messageId}` === o.messageKey,
+          );
+          const timing = stageTimingByMessageKey.get(o.messageKey);
+          if (timingMessage !== undefined && timing !== undefined)
+            this.d.stageTimingWriter?.write(
+              inboundStageTimingLine({
+                source,
+                messageId: timingMessage.messageId,
+                publishTimeIso: unit.publishTimeIso,
+                receivedAtIso,
+                historyFetchedAtIso:
+                  source === 'gmail' ? this.lastHistoryFetchedAtIso : null,
+                triageStartedAtIso: timing.triageStartedAtIso,
+                triageEndedAtIso: timing.triageEndedAtIso,
+                githubWrittenAtIso: timing.githubWrittenAtIso,
+                outcome: o.outcome,
+                dryRun: this.d.dryRun,
+              }),
+            );
           if (
             !this.d.dryRun &&
             o.outcome !== 'rateLimited' &&
@@ -891,6 +981,26 @@ export class ServeInboundMessagesUseCase {
                     ? { gmailLastSuccessAtIso: this.d.clock.nowIso() }
                     : { chatLastSuccessAtIso: this.d.clock.nowIso() },
                 );
+            },
+            onTriageStarted: (messageKeys) => {
+              for (const messageKey of messageKeys) {
+                const timing = stageTimingByMessageKey.get(messageKey);
+                if (timing !== undefined && timing.triageStartedAtIso === null)
+                  timing.triageStartedAtIso = this.d.clock.nowIso();
+              }
+            },
+            onTriageEnded: (messageKeys) => {
+              for (const messageKey of messageKeys) {
+                const timing = stageTimingByMessageKey.get(messageKey);
+                if (timing !== undefined)
+                  timing.triageEndedAtIso = this.d.clock.nowIso();
+              }
+            },
+            onGithubWritten: (messageKey) => {
+              if (this.d.dryRun) return;
+              const timing = stageTimingByMessageKey.get(messageKey);
+              if (timing !== undefined)
+                timing.githubWrittenAtIso = this.d.clock.nowIso();
             },
             onBatchOutcomes: applyBatchOutcomes,
           });
@@ -1378,10 +1488,20 @@ export class ServeInboundMessagesUseCase {
       });
   }
   handleGmailDeliveries(d: InboundPushDelivery[]) {
-    return this.process(d, 'gmail');
+    return this.process(
+      d,
+      'gmail',
+      false,
+      this.d.stageTimingWriter === undefined ? '' : this.d.clock.nowIso(),
+    );
   }
   handleChatDeliveries(d: InboundPushDelivery[]) {
-    return this.process(d, 'chat');
+    return this.process(
+      d,
+      'chat',
+      false,
+      this.d.stageTimingWriter === undefined ? '' : this.d.clock.nowIso(),
+    );
   }
   async renewGmailWatchIfNeeded() {
     const s = this.namedState.load(),

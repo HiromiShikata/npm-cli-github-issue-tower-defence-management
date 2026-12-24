@@ -198,9 +198,28 @@ const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
 };
 
 export class ProcessInboundMessagesUseCase {
+  private readonly taskRepository: InboundTaskRepository;
+  private timingMessageKey: string | null = null;
+  private githubWrittenAt: ((messageKey: string) => void) | undefined;
+
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
-  ) {}
+  ) {
+    this.taskRepository = {
+      ...dependencies.taskRepository,
+      commentOnTask: async (issueUrl, body) => {
+        await dependencies.taskRepository.commentOnTask(issueUrl, body);
+        if (this.timingMessageKey !== null)
+          this.githubWrittenAt?.(this.timingMessageKey);
+      },
+      createTask: async (input) => {
+        const created = await dependencies.taskRepository.createTask(input);
+        if (this.timingMessageKey !== null)
+          this.githubWrittenAt?.(this.timingMessageKey);
+        return created;
+      },
+    };
+  }
 
   private readonly digestIssueUrlByDate = new Map<string, string>();
 
@@ -239,7 +258,11 @@ export class ProcessInboundMessagesUseCase {
     ownerSenderIds?: readonly string[];
     onMessageSucceeded?: (messageKey: string) => void;
     onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
+    onTriageStarted?: (messageKeys: string[]) => void;
+    onTriageEnded?: (messageKeys: string[]) => void;
+    onGithubWritten?: (messageKey: string) => void;
   }): Promise<ProcessInboundMessagesResult> {
+    this.githubWrittenAt = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
@@ -280,11 +303,13 @@ export class ProcessInboundMessagesUseCase {
               messageKey,
               eligibleSentRecordTasks,
             );
+            this.timingMessageKey = messageKey;
             const retrySentRecordResult = await this.postSentRecordComments(
               message,
               eligibleSentRecordTasks,
               new Set(),
             );
+            this.timingMessageKey = null;
             outcomes.push(...retrySentRecordResult.outcomes);
             if (
               !retrySentRecordResult.rateLimited &&
@@ -494,6 +519,8 @@ export class ProcessInboundMessagesUseCase {
           input.releaseNewTaskReservation,
           deferredProcessedMessageKeys,
           notifyMessageSucceeded,
+          input.onTriageStarted,
+          input.onTriageEnded,
         );
       }
       const retryableOutcomes = new Set([
@@ -509,7 +536,6 @@ export class ProcessInboundMessagesUseCase {
               outcome.messageKey === messageKey &&
               retryableOutcomes.has(outcome.outcome),
           ),
-      );
       if (processedMessageKeys.length > 0) {
         await state.markProcessed(processedMessageKeys);
         for (const messageKey of processedMessageKeys)
@@ -546,10 +572,20 @@ export class ProcessInboundMessagesUseCase {
       model,
       prompt: buildInboundDistinctiveNamesPrompt(message),
     });
-    const names = parseInboundDistinctiveNames(extraction.rawText, message);
+    let names: string[];
+    try {
+      names = parseInboundDistinctiveNames(extraction.rawText, message);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'Distinctive name extraction returned no names array'
+      )
+        names = [];
+      else throw error;
+    }
     const matchesByName = await Promise.all(
       names.map((name) =>
-        this.dependencies.taskRepository.searchOpenTasksMentioning(
+        this.taskRepository.searchOpenTasksMentioning(
           project.taskRepository,
           name,
           {
@@ -671,7 +707,7 @@ export class ProcessInboundMessagesUseCase {
       lacksThreadReplyHeader &&
       (message.autoSubmitted === undefined ||
         message.autoSubmitted.toLowerCase() === 'no') &&
-      this.dependencies.taskRepository.taskRecordsConversation !== undefined &&
+      this.taskRepository.taskRecordsConversation !== undefined &&
       this.dependencies.sentMessagesOfThread !== undefined
         ? await this.dependencies.sentMessagesOfThread(message.conversationId)
         : undefined;
@@ -726,7 +762,7 @@ export class ProcessInboundMessagesUseCase {
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || trackerKey === null
         ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioning(
+        : this.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             trackerKey,
             { includeTitle: true },
@@ -747,14 +783,11 @@ export class ProcessInboundMessagesUseCase {
         termsToSearch: string[],
       ): Promise<CandidateTask[]> => {
         if (isDeliveryFailure || termsToSearch.length === 0) return [];
-        if (
-          this.dependencies.taskRepository.searchOpenTasksMentioningAny ===
-          undefined
-        )
+        if (this.taskRepository.searchOpenTasksMentioningAny === undefined)
           return (
             await Promise.all(
               termsToSearch.map((identifier) =>
-                this.dependencies.taskRepository.searchOpenTasksMentioning(
+                this.taskRepository.searchOpenTasksMentioning(
                   project.taskRepository,
                   identifier,
                   { includeComments: true },
@@ -762,7 +795,7 @@ export class ProcessInboundMessagesUseCase {
               ),
             )
           ).flat();
-        return this.dependencies.taskRepository.searchOpenTasksMentioningAny(
+        return this.taskRepository.searchOpenTasksMentioningAny(
           project.taskRepository,
           termsToSearch,
           { includeComments: true },
@@ -789,7 +822,7 @@ export class ProcessInboundMessagesUseCase {
     const counterpartyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || terms.counterpartyTerm === null
         ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioning(
+        : this.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.counterpartyTerm,
           );
@@ -800,7 +833,7 @@ export class ProcessInboundMessagesUseCase {
         extraTermMatchesCache = [];
       else if (isCallNotice)
         extraTermMatchesCache =
-          await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          await this.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.extraTerm,
             {
@@ -810,7 +843,7 @@ export class ProcessInboundMessagesUseCase {
           );
       else
         extraTermMatchesCache =
-          await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          await this.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.extraTerm,
           );
@@ -825,7 +858,7 @@ export class ProcessInboundMessagesUseCase {
     ): Promise<CandidateTask[]> => {
       if (message.channel !== 'chat') return tasks;
       if (conversationKey === null) return [];
-      const taskRepository = this.dependencies.taskRepository;
+      const taskRepository = this.taskRepository;
       if (taskRepository.taskRecordsConversation === undefined) return [];
       const matchingTasks: CandidateTask[] = [];
       for (const task of tasks)
@@ -834,7 +867,7 @@ export class ProcessInboundMessagesUseCase {
       return matchingTasks;
     };
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
-      const taskRepository = this.dependencies.taskRepository;
+      const taskRepository = this.taskRepository;
       const nextActionRepository = this.dependencies.nextActionRepository;
       if (nextActionRepository?.findIssueUrlsWithNextActionSet === undefined)
         return [];
@@ -917,7 +950,7 @@ export class ProcessInboundMessagesUseCase {
     const recordingConversationTasks =
       terms.conversationId === null
         ? []
-        : await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+        : await this.taskRepository.searchOpenTasksRecordingConversation(
             project.taskRepository,
             terms.conversationId,
           );
@@ -934,7 +967,7 @@ export class ProcessInboundMessagesUseCase {
     const originalRecordingConversationTasks =
       originalThreadId === null
         ? []
-        : await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+        : await this.taskRepository.searchOpenTasksRecordingConversation(
             project.taskRepository,
             originalThreadId,
           );
@@ -943,7 +976,7 @@ export class ProcessInboundMessagesUseCase {
         return [];
       const chatSpaceName = message.chatSpaceName;
       const mentionedTasks =
-        await this.dependencies.taskRepository.searchOpenTasksMentioning(
+        await this.taskRepository.searchOpenTasksMentioning(
           project.taskRepository,
           chatSpaceName,
         );
@@ -954,9 +987,9 @@ export class ProcessInboundMessagesUseCase {
           chatSpaceName,
         );
         const structuredRecord =
-          this.dependencies.taskRepository.taskRecordsConversation === undefined
+          this.taskRepository.taskRecordsConversation === undefined
             ? false
-            : await this.dependencies.taskRepository.taskRecordsConversation(
+            : await this.taskRepository.taskRecordsConversation(
                 task,
                 chatSpaceName,
               );
@@ -966,7 +999,7 @@ export class ProcessInboundMessagesUseCase {
         trackerKey,
         mergeCandidateTasks(
           matchingMentionedTasks,
-          await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+          await this.taskRepository.searchOpenTasksRecordingConversation(
             project.taskRepository,
             chatSpaceName,
           ),
@@ -1223,10 +1256,16 @@ export class ProcessInboundMessagesUseCase {
     releaseNewTaskReservation?: () => void,
     deferredProcessedMessageKeys: Set<string> = new Set(),
     notifyMessageSucceeded: (messageKey: string) => void = () => undefined,
+    onTriageStarted: (messageKeys: string[]) => void = () => undefined,
+    onTriageEnded: (messageKeys: string[]) => void = () => undefined,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
     let unjudgedMessageIds: string[];
+    const triageMessageKeys = aiItems.map((item) =>
+      inboundMessageKeyOf(item.message),
+    );
+    onTriageStarted(triageMessageKeys);
     try {
       const run = await this.dependencies.triageRepository.runTriage({
         model: input.triageModel,
@@ -1253,6 +1292,8 @@ export class ProcessInboundMessagesUseCase {
         );
       }
       return;
+    } finally {
+      onTriageEnded(triageMessageKeys);
     }
     if (unjudgedMessageIds.length > 0) {
       const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
@@ -1299,6 +1340,9 @@ export class ProcessInboundMessagesUseCase {
               inboundMessageKeyOf(item.message),
             );
         }
+        onTriageStarted(
+          unjudgedItems.map((item) => inboundMessageKeyOf(item.message)),
+        );
         try {
           const retryRun = await this.dependencies.triageRepository.runTriage({
             model: input.triageModel,
@@ -1333,6 +1377,10 @@ export class ProcessInboundMessagesUseCase {
             );
           }
           unjudgedMessageIds = [];
+        } finally {
+          onTriageEnded(
+            unjudgedItems.map((item) => inboundMessageKeyOf(item.message)),
+          );
         }
       }
     }
@@ -1347,7 +1395,8 @@ export class ProcessInboundMessagesUseCase {
         isDeliveryFailureInboundMessage(item.message) &&
         threadTaskUrl !== undefined
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
+        this.timingMessageKey = messageKey;
+        await this.taskRepository.commentOnTask(
           threadTaskUrl,
           inboundTaskCommentBodyOf(item.message),
         );
@@ -1367,6 +1416,7 @@ export class ProcessInboundMessagesUseCase {
             issueUrl: threadTaskUrl,
             category: 'record',
           });
+        this.timingMessageKey = null;
         continue;
       }
       if (
@@ -1374,7 +1424,8 @@ export class ProcessInboundMessagesUseCase {
         threadMatchIsActualByMessageKey.get(messageKey) === true &&
         trustedSentThreadMatchByMessageKey.get(messageKey) === true
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
+        this.timingMessageKey = messageKey;
+        await this.taskRepository.commentOnTask(
           threadTaskUrl,
           inboundTaskCommentBodyOf(item.message),
         );
@@ -1385,6 +1436,7 @@ export class ProcessInboundMessagesUseCase {
           issueUrl: threadTaskUrl,
           createdTask: false,
         });
+        this.timingMessageKey = null;
         continue;
       }
       await this.settleWithoutJudgement(
@@ -1514,6 +1566,7 @@ export class ProcessInboundMessagesUseCase {
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
+        this.timingMessageKey = messageKey;
         const body = await this.act(
           message,
           judgement,
@@ -1537,6 +1590,7 @@ export class ProcessInboundMessagesUseCase {
           sentRecordTasksByMessageKey.get(messageKey) ?? [],
           commentedIssueUrls,
         );
+        this.timingMessageKey = null;
         if (sentRecordResult.rateLimited) {
           await this.markSentRecordFailureMarkers(
             messageKey,
@@ -1622,23 +1676,20 @@ export class ProcessInboundMessagesUseCase {
     const nonRootSentMessages = sentMessages.filter(
       (sentMessage) => sentMessage.sentMessageId !== conversationId,
     );
-    if (
-      this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages ===
-      undefined
-    )
+    if (this.taskRepository.searchOpenTasksMentioningSentMessages === undefined)
       return [];
     const sentRecordTasks =
-      await this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
+      await this.taskRepository.searchOpenTasksMentioningSentMessages(
         project.taskRepository,
         nonRootSentMessages,
       );
     if (
-      this.dependencies.taskRepository
+      this.taskRepository
         .searchOpenTasksMentioningConversationAfterSentMessages === undefined
     )
       return sentRecordTasks;
     const conversationRecordTasks =
-      await this.dependencies.taskRepository.searchOpenTasksMentioningConversationAfterSentMessages(
+      await this.taskRepository.searchOpenTasksMentioningConversationAfterSentMessages(
         project.taskRepository,
         conversationId,
         nonRootSentMessages,
@@ -1663,17 +1714,14 @@ export class ProcessInboundMessagesUseCase {
     const conversationId = candidateSearchTermsOf(message).conversationId;
     if (conversationId === null) return [];
     if (this.dependencies.sentMessagesOfThread === undefined) return [];
-    if (
-      this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages ===
-      undefined
-    )
+    if (this.taskRepository.searchOpenTasksMentioningSentMessages === undefined)
       return [];
     const rootSentMessages = (
       preloadedSentMessages ??
       (await this.dependencies.sentMessagesOfThread(conversationId))
     ).filter((sentMessage) => sentMessage.sentMessageId === conversationId);
     if (rootSentMessages.length === 0) return [];
-    return this.dependencies.taskRepository.searchOpenTasksMentioningSentMessages(
+    return this.taskRepository.searchOpenTasksMentioningSentMessages(
       project.taskRepository,
       rootSentMessages,
       { rootConversationId: conversationId },
@@ -1713,7 +1761,7 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       try {
-        await this.dependencies.taskRepository.commentOnTask(
+        await this.taskRepository.commentOnTask(
           task.issueUrl,
           inboundTaskCommentBodyOf(message),
         );
@@ -1800,7 +1848,7 @@ export class ProcessInboundMessagesUseCase {
       !isInboundOwnerHeldStatus(snapshot.status)
     )
       return null;
-    const tasks = this.dependencies.taskRepository;
+    const tasks = this.taskRepository;
     const threadKey = message.conversationId;
     const replyRepository = inboundIssueRepositoryOf(ownerHeldIssueUrl);
     const memoKey = `${replyRepository}\n${threadKey}`;
@@ -1870,7 +1918,7 @@ export class ProcessInboundMessagesUseCase {
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
   ): Promise<InboundOutcomeBody> {
-    const tasks = this.dependencies.taskRepository;
+    const tasks = this.taskRepository;
     const phoneRecordTaskUrls =
       isCallNoticeInboundMessage(message) &&
       judgement.category === 'record' &&
