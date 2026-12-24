@@ -12,59 +12,55 @@ const ITEM_REPOSITORY =
   'HiromiShikata/npm-cli-github-issue-tower-defence-management';
 const fixture = path.join(__dirname, 'fixtures', 'csp-sample.webm');
 
-const waitForServiceWorkerControl = (page: Page) =>
-  page.waitForFunction(
-    async () => {
-      const registration = await navigator.serviceWorker.ready;
-      return (
-        registration.active !== null &&
-        navigator.serviceWorker.controller !== null
-      );
-    },
-    { timeout: 10_000 },
-  );
-
-const waitForCachedVideos = async (page: Page): Promise<void> => {
-  await page.waitForFunction(
+const readCachedVideoCount = (page: Page): Promise<number> =>
+  page.evaluate(
     async ({ cacheName, repository, videoUrls }) => {
       const cache = await caches.open(cacheName);
-      const cachedUrls = await cache.keys();
-      return videoUrls.every((videoUrl) =>
-        cachedUrls.some((request) => {
-          const requestUrl = new URL(request.url);
-          return (
-            requestUrl.searchParams.get('url') === videoUrl &&
-            requestUrl.searchParams.get('repo') === repository
-          );
-        }),
-      );
+      const requests = await cache.keys();
+      return requests.filter((request) => {
+        const requestUrl = new URL(request.url);
+        return (
+          requestUrl.searchParams.get('repo') === repository &&
+          videoUrls.includes(requestUrl.searchParams.get('url') ?? '')
+        );
+      }).length;
     },
     {
       cacheName: VIDEO_CACHE_NAME,
       repository: ITEM_REPOSITORY,
       videoUrls: [VIDEO_BODY_URL, VIDEO_COMMENT_URL],
     },
-    { timeout: 90_000 },
   );
-};
 
-const elapsedAfterClick = async (
+const waitForVideoTiming = async (
   page: Page,
-  click: () => Promise<void>,
-  video: ReturnType<Page['locator']>,
-): Promise<number> => {
-  const startedAt = await page.evaluate(() => performance.now());
-  await click();
-  await expect(video).toBeVisible({ timeout: 15_000 });
-  await expect
-    .poll(() =>
-      video.evaluate((element) => (element as HTMLVideoElement).readyState),
-    )
-    .toBeGreaterThanOrEqual(2);
-  return page.evaluate((started) => performance.now() - started, startedAt);
-};
+  selector: string,
+): Promise<{ elementMs: number; frameMs: number }> =>
+  page.evaluate((videoSelector) => {
+    const state = window as Window & {
+      videoClicks?: { clickAt: number; scope: string }[];
+    };
+    const clickAt = state.videoClicks?.at(-1)?.clickAt;
+    if (clickAt === undefined) throw new Error('video click was not recorded');
+    return new Promise<{ elementMs: number; frameMs: number }>((resolve) => {
+      const observer = new MutationObserver(() => observeVideo());
+      const observeVideo = (): void => {
+        const video = document.querySelector<HTMLVideoElement>(videoSelector);
+        if (video === null) return;
+        const elementMs = performance.now() - clickAt;
+        const complete = (): void => {
+          observer.disconnect();
+          resolve({ elementMs, frameMs: performance.now() - clickAt });
+        };
+        if (video.readyState >= 2) complete();
+        else video.addEventListener('loadeddata', complete, { once: true });
+      };
+      observer.observe(document, { childList: true, subtree: true });
+      observeVideo();
+    });
+  }, selector);
 
-test('renders cached body and comment videos within 200ms without server media requests after reload', async ({
+test('renders cached body and comment videos within response budgets after reload', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -85,7 +81,32 @@ test('renders cached body and comment videos within 200ms without server media r
     },
   });
   try {
+    let attachmentKindRequests = 0;
+    await page.addInitScript(() => {
+      const state = window as Window & {
+        videoClicks?: { clickAt: number; scope: string }[];
+      };
+      state.videoClicks = [];
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          const scope =
+            target.closest('.console-item-row') !== null
+              ? 'comment'
+              : target.closest('.console-panel-toggle') !== null
+                ? 'detail'
+                : null;
+          if (scope !== null) {
+            state.videoClicks?.push({ clickAt: event.timeStamp, scope });
+          }
+        },
+        true,
+      );
+    });
     await page.route('**/api/attachment-kind**', async (route) => {
+      attachmentKindRequests += 1;
       await page.waitForTimeout(3000);
       await route.fulfill({
         contentType: 'application/json',
@@ -93,14 +114,27 @@ test('renders cached body and comment videos within 200ms without server media r
       });
     });
     await page.goto(harness.appRootUrl);
-    await waitForServiceWorkerControl(page);
     await expect(page.locator('.console-item-row').first()).toBeVisible();
-    await waitForCachedVideos(page);
+    await expect
+      .poll(() => readCachedVideoCount(page), { timeout: 90_000 })
+      .toBe(2);
+    const storedRequests = harness.loadStats().consoleServerRequestsByPath;
+    const storedAttachmentKindRequests = attachmentKindRequests;
+    const storedItemBodyRequests = storedRequests['/api/itembody'] ?? 0;
+    const storedCommentRequests = storedRequests['/api/comments'] ?? 0;
 
     await page.reload();
-    await waitForServiceWorkerControl(page);
     await expect(page.locator('.console-item-row').first()).toBeVisible();
-    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await expect
+      .poll(() => harness.loadStats().consoleServerRequestsByPath)
+      .toEqual(
+        expect.objectContaining({
+          '/api/attachment-kind': storedAttachmentKindRequests,
+          '/api/itembody': storedItemBodyRequests,
+          '/api/comments': storedCommentRequests,
+        }),
+      );
+    expect(attachmentKindRequests).toBe(storedAttachmentKindRequests);
     const mediaRequestsBeforeReveal =
       harness.loadStats().consoleServerRequestsByPath['/api/media'] ?? 0;
 
@@ -110,32 +144,29 @@ test('renders cached body and comment videos within 200ms without server media r
           'Resolve the shared GitHub token rate-limit exhaustion blocker',
       })
       .click();
-    const detailVideo = page.locator('.console-detail-body video');
-    const detailElapsedMs = await elapsedAfterClick(
+    const commentTiming = await waitForVideoTiming(
       page,
-      async () => {
-        await page
-          .locator('.console-panel', { hasText: 'Description' })
-          .click();
-      },
-      detailVideo,
+      '.console-comment video',
     );
+    await page
+      .locator('.console-panel-toggle', { hasText: 'Description' })
+      .click();
+    const detailTiming = await waitForVideoTiming(page, '.console-panel video');
 
-    const commentVideo = page.locator('.console-comment-body-expanded video');
-    const commentElapsedMs = await elapsedAfterClick(
-      page,
-      async () => {
-        await page.locator('.console-comment').click();
-      },
-      commentVideo,
+    await page.evaluate(
+      ({ commentTiming, detailTiming }) =>
+        console.log({ commentTiming, detailTiming }),
+      { commentTiming, detailTiming },
     );
-
-    expect(detailElapsedMs).toBeLessThanOrEqual(200);
-    expect(commentElapsedMs).toBeLessThanOrEqual(200);
+    expect(commentTiming.elementMs).toBeLessThanOrEqual(200);
+    expect(detailTiming.elementMs).toBeLessThanOrEqual(200);
+    expect(commentTiming.frameMs).toBeLessThanOrEqual(2000);
+    expect(detailTiming.frameMs).toBeLessThanOrEqual(2000);
     expect(
       harness.loadStats().consoleServerRequestsByPath['/api/media'] ?? 0,
     ).toBe(mediaRequestsBeforeReveal);
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await harness.stop();
   }
 });

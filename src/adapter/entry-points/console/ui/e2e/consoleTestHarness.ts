@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { Readable } from 'node:stream';
 import type { Issue } from '../../../../../domain/entities/Issue';
 import type {
   FieldOption,
@@ -1995,13 +1996,6 @@ export const startConsoleE2eHarness = async (options?: {
       ? async (_url: string, _headers: Record<string, string>) => {
           const endImageFetch = load.beginImageFetch();
           try {
-            if (options?.mediaResponse !== undefined) {
-              return {
-                status: 200,
-                contentType: options.mediaResponse.contentType,
-                body: options.mediaResponse.body,
-              };
-            }
             await new Promise<void>((resolve) =>
               setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
             );
@@ -2015,6 +2009,46 @@ export const startConsoleE2eHarness = async (options?: {
                     ONE_PIXEL_PNG.length,
                 ),
               ]),
+            };
+          } finally {
+            endImageFetch();
+          }
+        }
+      : undefined,
+    attachmentMediaFetcher: serveImages
+      ? async (_url: string, _headers: Record<string, string>) => {
+          const endImageFetch = load.beginImageFetch();
+          try {
+            if (options?.mediaResponse !== undefined) {
+              return {
+                status: 200,
+                contentType: options.mediaResponse.contentType,
+                headers: {
+                  'content-length': String(options.mediaResponse.body.length),
+                },
+                body: Readable.from(options.mediaResponse.body),
+              };
+            }
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+            );
+            return {
+              status: 200,
+              contentType: 'image/png',
+              headers: {
+                'content-length': String(
+                  openedItemPriorityLoad?.imageBytes ?? 200 * 1024,
+                ),
+              },
+              body: Readable.from(
+                Buffer.concat([
+                  ONE_PIXEL_PNG,
+                  Buffer.alloc(
+                    (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
+                      ONE_PIXEL_PNG.length,
+                  ),
+                ]),
+              ),
             };
           } finally {
             endImageFetch();
