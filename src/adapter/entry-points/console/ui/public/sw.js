@@ -659,7 +659,17 @@ const fetchImageWithTimeout = (request) => {
   });
 };
 
+const isV2ScopedRequestUrl = (value) => {
+  const parsed = new URL(value);
+  return (
+    parsed.origin === self.location.origin && parsed.pathname.startsWith('/v2/')
+  );
+};
+
 self.addEventListener('fetch', (event) => {
+  if (isV2ScopedRequestUrl(event.request.url)) {
+    return;
+  }
   const rangeHeader =
     event.request.headers?.get?.('Range') ??
     event.request.headers?.get?.('range') ??

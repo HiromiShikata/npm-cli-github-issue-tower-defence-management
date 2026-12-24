@@ -2289,3 +2289,107 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
     expect(await served.text()).toContain('NEWHASH1');
   });
 });
+
+function createSwHarnessWithNetwork(): SwHarness {
+  const harness = createSwHarness();
+  harness.mockFetch.mockImplementation(() =>
+    Promise.resolve(new UndiciResponse('network-body', { status: 200 })),
+  );
+  return harness;
+}
+
+describe('sw.js leaves the /v2/ console scope to the network and out of its caches', () => {
+  const v2PassthroughCases: { name: string; request: FakeFetchRequest }[] = [
+    {
+      name: 'a /v2/ navigation',
+      request: {
+        method: 'GET',
+        url: `${ORIGIN}/v2/projects/acme/prs`,
+        mode: 'navigate',
+      },
+    },
+    {
+      name: 'the /v2/ root navigation',
+      request: { method: 'GET', url: `${ORIGIN}/v2/`, mode: 'navigate' },
+    },
+    {
+      name: 'a /v2/ content-hashed asset',
+      request: {
+        method: 'GET',
+        url: `${ORIGIN}/v2/assets/index-ABCDEFGH.js`,
+        mode: 'no-cors',
+      },
+    },
+    {
+      name: 'a /v2/ api request',
+      request: {
+        method: 'GET',
+        url: `${ORIGIN}/v2/api/review`,
+        mode: 'cors',
+      },
+    },
+    {
+      name: 'a /v2/ image proxy request for an immutable image',
+      request: {
+        method: 'GET',
+        url: `${ORIGIN}/v2/api/img?url=${encodeURIComponent('https://github.com/user-attachments/assets/abc')}&itemUrl=${encodeURIComponent('https://github.com/acme/repo/issues/1')}`,
+        mode: 'no-cors',
+      },
+    },
+  ];
+
+  it.each(v2PassthroughCases)(
+    '$name is never passed to respondWith and never reaches a V1 cache',
+    async ({ request }) => {
+      const harness = createSwHarnessWithNetwork();
+      const event = dispatchFetchEvent(harness, request);
+      await flushMicrotasks();
+      expect(event.respondWith).not.toHaveBeenCalled();
+      expect(event.waitUntil).not.toHaveBeenCalled();
+      expect(harness.mockFetch).not.toHaveBeenCalled();
+      expect(harness.mockCacheStorage.open).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves a /v2/ range request to the browser instead of answering it', () => {
+    const harness = createSwHarnessWithNetwork();
+    const request = {
+      method: 'GET',
+      url: `${ORIGIN}/v2/assets/video.mp4`,
+      mode: 'no-cors',
+      headers: new Map([['Range', 'bytes=0-99']]),
+    };
+    const event = dispatchFetchEvent(harness, request);
+    expect(event.respondWith).not.toHaveBeenCalled();
+  });
+
+  const pinnedV1NavigationCases: { name: string; url: string }[] = [
+    { name: 'the bare /v2 path without a trailing slash', url: `${ORIGIN}/v2` },
+    {
+      name: 'a path that only starts with the characters v2x',
+      url: `${ORIGIN}/v2x/projects/acme/prs`,
+    },
+    {
+      name: 'a V1 project route',
+      url: `${ORIGIN}/projects/acme/prs`,
+    },
+  ];
+
+  it.each(pinnedV1NavigationCases)(
+    'still answers a navigation to $name through the V1 network-first path',
+    async ({ url }) => {
+      const harness = createSwHarnessWithNetwork();
+      harness.mockFetch.mockImplementation(() =>
+        Promise.resolve(new UndiciResponse('v1-body', { status: 200 })),
+      );
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url,
+        mode: 'navigate',
+      });
+      expect(event.respondWith).toHaveBeenCalledTimes(1);
+      await flushMicrotasks();
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
+});
