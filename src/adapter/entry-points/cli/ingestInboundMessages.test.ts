@@ -319,6 +319,96 @@ describe('ingestInboundMessages', () => {
     expect(fs.existsSync(path.join(directory, 'state.json'))).toBe(false);
   });
 
+  it('runs the configured work-need gate once per message using its fixture files', async () => {
+    const dutiesFilePath = path.join(directory, 'duties.md');
+    const userPromptTemplateFilePath = path.join(directory, 'template.md');
+    fs.writeFileSync(dutiesFilePath, 'DUTIES FROM FILE');
+    fs.writeFileSync(userPromptTemplateFilePath, 'TEMPLATE {body}');
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      newTaskMessage('m1'),
+      newTaskMessage('m2'),
+    ]);
+    fs.appendFileSync(
+      configFilePath,
+      [
+        '\n  workNeedGate:',
+        '    model: claude-haiku-5-5',
+        `    dutiesFilePath: ${dutiesFilePath}`,
+        `    userPromptTemplateFilePath: ${userPromptTemplateFilePath}`,
+        '',
+      ].join('\n'),
+    );
+    const runCommand = jest.fn(async (command: string, args: string[]) => {
+      if (command === 'gh' && args[0] === 'issue') {
+        return {
+          exitCode: 0,
+          stdout: 'https://github.com/example-owner/example-tasks/issues/1\n',
+          stderr: '',
+        };
+      }
+      if (command === 'gh') return { exitCode: 0, stdout: '[]', stderr: '' };
+      if (command !== 'claude')
+        throw new Error(`unexpected command: ${command}`);
+      if (args.includes('--system-prompt')) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            result: JSON.stringify({
+              workNeeded: true,
+              duty: 'Duty from gate',
+              reason: 'Reason from gate',
+            }),
+            usage: { input_tokens: 1, output_tokens: 2 },
+          }),
+          stderr: '',
+        };
+      }
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({
+          result: JSON.stringify({
+            judgements: [
+              {
+                messageId: 'm1',
+                category: 'action',
+                candidateIssueUrl: 'new',
+              },
+              {
+                messageId: 'm2',
+                category: 'action',
+                candidateIssueUrl: 'new',
+              },
+            ],
+          }),
+          usage: {},
+        }),
+        stderr: '',
+      };
+    });
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand, spawnInteractive: () => undefined },
+    );
+
+    const gateCalls = runCommand.mock.calls.filter(([, args]) =>
+      args.includes('--system-prompt'),
+    );
+    expect(gateCalls).toHaveLength(2);
+    expect(gateCalls[0]?.[1]).toEqual(
+      expect.arrayContaining([
+        '--system-prompt',
+        expect.stringContaining('DUTIES FROM FILE'),
+      ]),
+    );
+    expect(gateCalls[0]?.[1]).toEqual(
+      expect.arrayContaining([
+        '-p',
+        expect.stringContaining('TEMPLATE body m1'),
+      ]),
+    );
+  });
+
   it('rejects a criteria file too long to pass as one argument', async () => {
     const { configFilePath, messagesFilePath } = writeFixtures([]);
     fs.writeFileSync(path.join(directory, 'criteria.md'), 'x'.repeat(40001));
