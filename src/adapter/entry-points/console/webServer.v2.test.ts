@@ -2,8 +2,10 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { CachedProjectIssues } from '../../repositories/ProjectIssuesCacheRepository';
-import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import {
+  ProjectIssuesCacheRepository,
+  type CachedProjectIssues,
+} from '../../repositories/ProjectIssuesCacheRepository';
 import { createWebServer } from './webServer';
 
 const request = (port: number, requestPath: string) =>
@@ -23,6 +25,8 @@ const request = (port: number, requestPath: string) =>
   });
 
 describe('createWebServer V2 routing', () => {
+  const projectNodeId = 'PVT_fixture_node_id_1';
+
   it('serves V1 and V2 UI while preserving the V1 project route', async () => {
     const fixtureDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-web-server-v2-'),
@@ -86,7 +90,7 @@ describe('createWebServer V2 routing', () => {
       lastFetchedAt: '2026-12-24T00:00:00.000Z',
       lastFullFetchAt: '2026-12-24T00:00:00.000Z',
       project: {
-        id: 'side-project',
+        id: projectNodeId,
         url: 'https://github.com/users/owner/projects/1',
         databaseId: 1,
         name: 'Cached project',
@@ -148,17 +152,26 @@ describe('createWebServer V2 routing', () => {
       storyOptions: [{ name: 'First', description: 'First description' }],
       itemUpdatedAtByItemId: {},
     };
+    const cacheKey = new ProjectIssuesCacheRepository({
+      getSingle: jest.fn(),
+      setSingle: jest.fn(),
+      withLock: jest.fn(),
+    }).cacheKey;
+    const cachedEntries = new Map([
+      [cacheKey(projectNodeId), cachedProjectIssues],
+    ]);
+    const resolveProject = jest.fn().mockResolvedValue({
+      pjcode: 'side-project',
+      project: cachedProjectIssues.project,
+    });
     const projectIssuesCacheRepository: Pick<
       ProjectIssuesCacheRepository,
       'read'
     > = {
-      read: jest
-        .fn()
-        .mockImplementation(async (projectId: string) =>
-          projectId === cachedProjectIssues.project.id
-            ? cachedProjectIssues
-            : null,
-        ),
+      read: jest.fn(
+        async (projectId: string) =>
+          cachedEntries.get(cacheKey(projectId)) ?? null,
+      ),
     };
     const options = {
       accessToken: 'test-token',
@@ -168,8 +181,9 @@ describe('createWebServer V2 routing', () => {
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
-      dashboardProjectNames: [],
+      dashboardProjectNames: ['side-project'],
       projectIssuesCacheRepository,
+      resolveProject,
     };
     const server = createWebServer(options);
     await new Promise<void>((resolve) =>
@@ -184,6 +198,7 @@ describe('createWebServer V2 routing', () => {
         '/v2/api/projects/side-project/snapshot?k=test-token',
       );
       expect(response.statusCode).toBe(200);
+      expect(resolveProject).toHaveBeenCalledWith('side-project');
       const body: unknown = JSON.parse(response.body);
       if (typeof body !== 'object' || body === null) {
         throw new Error('snapshot body is not an object');
@@ -212,7 +227,7 @@ describe('createWebServer V2 routing', () => {
     }
   });
 
-  it('returns unknownProject for a V2 snapshot absent from the project issues cache', async () => {
+  it('returns unknownProject for a configured pjcode absent from the project issues cache', async () => {
     const fixtureDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-web-server-v2-cache-miss-'),
     );
@@ -234,8 +249,25 @@ describe('createWebServer V2 routing', () => {
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
-      dashboardProjectNames: [],
+      dashboardProjectNames: ['side-project'],
       projectIssuesCacheRepository,
+      resolveProject: jest.fn().mockResolvedValue({
+        pjcode: 'side-project',
+        project: {
+          id: projectNodeId,
+          url: 'https://github.com/users/owner/projects/1',
+          databaseId: 1,
+          name: 'Cached project',
+          status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+          nextActionDate: null,
+          nextActionHour: null,
+          story: null,
+          remainingEstimationMinutes: null,
+          dependedIssueUrlSeparatedByComma: null,
+          completionDate50PercentConfidence: null,
+          agent: null,
+        },
+      }),
     };
     const server = createWebServer(options);
     await new Promise<void>((resolve) =>
@@ -248,7 +280,7 @@ describe('createWebServer V2 routing', () => {
       await expect(
         request(
           address.port,
-          '/v2/api/projects/missing-project/snapshot?k=test-token',
+          '/v2/api/projects/side-project/snapshot?k=test-token',
         ),
       ).resolves.toEqual({
         statusCode: 404,
