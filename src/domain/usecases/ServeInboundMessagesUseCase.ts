@@ -146,6 +146,26 @@ export class ServeInboundMessagesUseCase {
       this.d.processMessages.execute(input),
     );
   }
+  private writeStageTiming(input: {
+    line: string;
+    source: 'gmail' | 'chat';
+    messageId: string;
+  }): void {
+    if (this.d.stageTimingWriter === undefined) return;
+    try {
+      this.d.stageTimingWriter.write(input.line);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.d.logWriter.write(
+        `${JSON.stringify({
+          outcome: 'stageTimingWriteFailed',
+          source: input.source,
+          messageId: input.messageId,
+          reason: redactInboundReason(reason),
+        })}\n`,
+      );
+    }
+  }
   private readonly chatConstructionTimeIso: string;
   private lastHistoryFetchedAtIso: string | null = null;
   private readonly lastErrors: Record<'gmail' | 'chat', string | null> = {
@@ -721,9 +741,11 @@ export class ServeInboundMessagesUseCase {
           this.isOwnerAnswer(m),
       );
       if (processable.length === 0) {
-        for (const message of unit.messages)
-          this.d.stageTimingWriter?.write(
-            inboundStageTimingLine({
+        for (const message of unit.messages) {
+          this.writeStageTiming({
+            source,
+            messageId: message.messageId,
+            line: inboundStageTimingLine({
               source,
               messageId: message.messageId,
               publishTimeIso: unit.publishTimeIso,
@@ -736,7 +758,8 @@ export class ServeInboundMessagesUseCase {
               outcome: 'skipped',
               dryRun: this.d.dryRun,
             }),
-          );
+          });
+        }
         ack.push(...unit.ackIds);
         if (!this.d.dryRun && unit.messages.length > 0) {
           const messageIds = new Set(
@@ -930,8 +953,10 @@ export class ServeInboundMessagesUseCase {
           );
           const timing = stageTimingByMessageKey.get(o.messageKey);
           if (timingMessage !== undefined && timing !== undefined)
-            this.d.stageTimingWriter?.write(
-              inboundStageTimingLine({
+            this.writeStageTiming({
+              source,
+              messageId: timingMessage.messageId,
+              line: inboundStageTimingLine({
                 source,
                 messageId: timingMessage.messageId,
                 publishTimeIso: unit.publishTimeIso,
@@ -944,7 +969,7 @@ export class ServeInboundMessagesUseCase {
                 outcome: o.outcome,
                 dryRun: this.d.dryRun,
               }),
-            );
+            });
           if (
             !this.d.dryRun &&
             o.outcome !== 'rateLimited' &&
