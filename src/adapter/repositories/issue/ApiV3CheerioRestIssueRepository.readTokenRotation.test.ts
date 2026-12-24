@@ -157,3 +157,152 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     expect(mockKyGet).not.toHaveBeenCalled();
   });
 });
+
+describe('ApiV3CheerioRestIssueRepository commit check-run read token rotation', () => {
+  const pullRequestUrl = 'https://github.com/owner/repo/pull/7';
+
+  const pullRequestBody = {
+    html_url: pullRequestUrl,
+    state: 'open',
+    draft: false,
+    mergeable: true,
+    created_at: '2024-01-01T00:00:00Z',
+    head: { ref: 'feature/x', sha: 'sha-1' },
+    base: { ref: 'main' },
+  };
+
+  const bearerTokenOf = (init: RequestInit | undefined): string =>
+    (new Headers(init?.headers).get('Authorization') ?? '').replace(
+      'Bearer ',
+      '',
+    );
+
+  const stubCommitReads = (
+    coreRemainingByAppToken: Record<string, number>,
+    refusedCheckRunTokens: string[],
+  ): string[] => {
+    const checkRunTokens: string[] = [];
+    mockKyGet.mockImplementation(
+      (_url: string, options: { headers: { Authorization: string } }) => ({
+        json: async () => ({
+          resources: {
+            core: {
+              remaining:
+                coreRemainingByAppToken[
+                  options.headers.Authorization.replace('Bearer ', '')
+                ],
+            },
+            graphql: { remaining: 0 },
+          },
+        }),
+      }),
+    );
+    Object.defineProperty(globalThis, 'fetch', {
+      value: jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        const token = bearerTokenOf(init);
+        if (url.includes('/pulls/7')) {
+          return new Response(JSON.stringify(pullRequestBody), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/check-runs')) {
+          checkRunTokens.push(token);
+          if (refusedCheckRunTokens.includes(token)) {
+            return new Response(
+              JSON.stringify({
+                message: 'Resource not accessible by integration',
+              }),
+              { status: 403, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              total_count: 1,
+              check_runs: [{ name: 'test', conclusion: 'success', id: 1 }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (url.includes('/rules/branches/') || url.includes('/branches/')) {
+          return new Response(JSON.stringify([]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/status')) {
+          return new Response(JSON.stringify({ statuses: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return Promise.reject(new Error(`unexpected request: ${url}`));
+      }),
+      writable: true,
+      configurable: true,
+    });
+    return checkRunTokens;
+  };
+
+  const createRepository = (
+    readTokenSource: () => Promise<string[]>,
+  ): ApiV3CheerioRestIssueRepository => {
+    const dateRepository = mock<DateRepository>();
+    dateRepository.now.mockResolvedValue(new Date('2026-01-01T00:00:00.000Z'));
+    return new ApiV3CheerioRestIssueRepository(
+      mock<ApiV3IssueRepository>(),
+      mock<RestIssueRepository>(),
+      mock<GraphqlProjectItemRepository>(),
+      mock<LocalStorageCacheRepository>(),
+      mock<ProjectRepository>(),
+      dateRepository,
+      mock<LocalStorageRepository>(),
+      'owner-token',
+      jest.fn().mockResolvedValue(undefined),
+      readTokenSource,
+    );
+  };
+
+  beforeEach(() => {
+    mockKyGet.mockReset();
+  });
+
+  it('reads check runs with the App token that has the most core quota', async () => {
+    const checkRunTokens = stubCommitReads({ 'app-a': 100, 'app-b': 4000 }, []);
+    const repository = createRepository(async () => ['app-a', 'app-b']);
+
+    const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
+
+    expect(status?.isCiStateSuccess).toBe(true);
+    expect(checkRunTokens).toEqual(['app-b']);
+  });
+
+  it('moves a refused check-run read to the next App token before the owner token', async () => {
+    const checkRunTokens = stubCommitReads({ 'app-a': 100, 'app-b': 4000 }, [
+      'app-b',
+    ]);
+    const repository = createRepository(async () => ['app-a', 'app-b']);
+
+    const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
+
+    expect(status?.isCiStateSuccess).toBe(true);
+    expect(checkRunTokens).toEqual(['app-b', 'app-a']);
+  });
+
+  it('reads check runs with the owner token and makes no quota request when no App token is configured', async () => {
+    const checkRunTokens = stubCommitReads({}, []);
+    const repository = createRepository(async () => []);
+
+    const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
+
+    expect(status?.isCiStateSuccess).toBe(true);
+    expect(checkRunTokens).toEqual(['owner-token']);
+    expect(mockKyGet).not.toHaveBeenCalled();
+  });
+});
