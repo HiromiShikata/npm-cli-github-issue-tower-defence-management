@@ -113,6 +113,7 @@ test('shows the rejected operation count in the header', async ({ page }) => {
       kind: 'Status',
       projectItemId: `item-${operationId}`,
       valueJson: JSON.stringify({
+        kind: 'Status',
         statusName: 'Preparation',
         commentBody: null,
       }),

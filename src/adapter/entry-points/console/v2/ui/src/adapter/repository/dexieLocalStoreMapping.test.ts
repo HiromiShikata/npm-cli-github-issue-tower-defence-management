@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { isConsoleOperationLedger } from '../../../../server/adapter/repository/consoleV2StoredRecord';
 import type { Comment } from '../../domain/Comment';
 import type { PendingOperation } from '../../domain/PendingOperation';
 import { PENDING_OPERATION_VALUE_KINDS } from '../../domain/PendingOperation';
@@ -225,6 +226,28 @@ describe('dexieLocalStoreMapping', () => {
     }
   });
 
+  it('maps every client operation to the server ledger value shape', () => {
+    for (const kind of PENDING_OPERATION_VALUE_KINDS) {
+      const operation = pendingOperationForKind(kind);
+      const row = toPendingOperationRow('project-a', operation);
+      const ledger = {
+        entries: [
+          {
+            operation: {
+              operationId: operation.operationId,
+              kind: operation.kind,
+              projectItemId: operation.projectItemId,
+              value: JSON.parse(row.valueJson ?? ''),
+            },
+            outcome: { kind: 'applied' as const },
+          },
+        ],
+      };
+
+      expect(isConsoleOperationLedger(ledger)).toBe(true);
+    }
+  });
+
   it('stores every mapped date as a UTC ISO string', () => {
     const rows = [
       toStoryRow('project-a', story),
@@ -280,6 +303,21 @@ describe('dexieLocalStoreMapping', () => {
           operationId: 'operation-a',
           kind: 'Status',
           projectItemId: 'item-a',
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: date.toISOString(),
+        } as Parameters<typeof fromPendingOperationRow>[0]),
+      () =>
+        fromPendingOperationRow({
+          pjcode: 'project-a',
+          operationId: 'operation-a',
+          kind: 'Status',
+          projectItemId: 'item-a',
+          valueJson: JSON.stringify({
+            kind: 'Story',
+            storyOptionId: 'story-a',
+          }),
           state: 'Queued',
           attemptCount: 0,
           rejectionReason: null,
