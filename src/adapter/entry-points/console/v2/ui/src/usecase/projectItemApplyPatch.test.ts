@@ -1,3 +1,124 @@
-import { describe, expect, it } from 'vitest'; import { createInMemoryLocalStore } from './inMemoryLocalStore'; import { createInMemoryServerGateway } from './inMemoryServerGateway'; import { projectItemApplyPatch } from './projectItemApplyPatch';
-const item=(id:string)=>({projectItemId:id,kind:'Issue' as const,number:1,title:id,status:null,storyOptionId:null,agent:null,nextActionDate:null,nextActionHour:null,updatedAt:new Date(),isClosed:false,assigneeLogins:[],dependedIssueUrls:[],statusLabelTargetStatus:null,hasStatusLabelMismatch:false});
-describe('projectItemApplyPatch',()=>{it('applies ordered upserts/deletes, stores raw values, and advances cursor',async()=>{const localStore=createInMemoryLocalStore();const gateway=createInMemoryServerGateway({changes:[{kind:'changes',latestRevision:4,entries:[{revision:3,change:{kind:'upsert',projectItem:item('a')}},{revision:4,change:{kind:'delete',projectItemId:'a'}}]}]});expect(await projectItemApplyPatch({localStore,serverGateway:gateway,clock:{now:()=>new Date()},syncCursorFullSync:async()=>({kind:'synced',revision:4,projectItemCount:0})})('p')).toEqual({kind:'applied',revision:4,upsertedCount:1,deletedCount:1});expect(await localStore.projectItemRepository.listByProject('p')).toEqual([]);expect(await localStore.syncCursorRepository.load('p')).toMatchObject({revision:4});});it.each([{kind:'unknownProject'},{kind:'invalidCursorRevision'}] as const)('returns $kind without saves',async(value)=>{const localStore=createInMemoryLocalStore();const gateway=createInMemoryServerGateway({changes:[value]});expect((await projectItemApplyPatch({localStore,serverGateway:gateway,clock:{now:()=>new Date()},syncCursorFullSync:async()=>({kind:'skipped'})})('p')).kind).toBe(value.kind);});it('forces full sync and propagates gateway errors',async()=>{const localStore=createInMemoryLocalStore();const full={kind:'fullResyncRequired' as const,latestRevision:2,reason:'cursorAheadOfLatestRevision' as const};const gateway=createInMemoryServerGateway({changes:[full]});const fullSync=async(input:any)=>{expect(input).toEqual({pjcode:'p',trigger:'forced'});return {kind:'synced' as const,revision:2,projectItemCount:1};};expect(await projectItemApplyPatch({localStore,serverGateway:gateway,clock:{now:()=>new Date()},syncCursorFullSync:fullSync})('p')).toMatchObject({kind:'fullSyncRun'});const throwing=createInMemoryServerGateway({changes:[()=>{throw new Error('network')}]});await expect(projectItemApplyPatch({localStore,serverGateway:throwing,clock:{now:()=>new Date()},syncCursorFullSync:fullSync})('p')).rejects.toThrow('network');});});
+import { describe, expect, it } from 'vitest';
+import { createInMemoryLocalStore } from './inMemoryLocalStore';
+import { createInMemoryServerGateway } from './inMemoryServerGateway';
+import { projectItemApplyPatch } from './projectItemApplyPatch';
+
+const item = (id: string) => ({
+  projectItemId: id,
+  kind: 'Issue' as const,
+  number: 1,
+  title: id,
+  status: null,
+  storyOptionId: null,
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  updatedAt: new Date('2026-12-24T00:00:00Z'),
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
+});
+const deps = (
+  localStore: ReturnType<typeof createInMemoryLocalStore>,
+  gateway: ReturnType<typeof createInMemoryServerGateway>,
+  syncCursorFullSync = async () => ({
+    kind: 'synced' as const,
+    revision: 2,
+    projectItemCount: 0,
+  }),
+) => ({
+  localStore,
+  serverGateway: gateway,
+  clock: { now: () => new Date('2026-12-24T00:00:00Z') },
+  syncCursorFullSync,
+});
+describe('projectItemApplyPatch', () => {
+  it('applies ordered changes, stores raw values, and saves the latest cursor', async () => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 4,
+          entries: [
+            { revision: 3, change: { kind: 'upsert', projectItem: item('a') } },
+            { revision: 4, change: { kind: 'delete', projectItemId: 'a' } },
+          ],
+        },
+      ],
+    });
+    expect(await projectItemApplyPatch(deps(localStore, gateway))('p')).toEqual(
+      { kind: 'applied', revision: 4, upsertedCount: 1, deletedCount: 1 },
+    );
+    expect(await localStore.projectItemRepository.listByProject('p')).toEqual(
+      [],
+    );
+    expect(await localStore.syncCursorRepository.load('p')).toEqual({
+      pjcode: 'p',
+      revision: 4,
+      lastFullSyncAt: null,
+    });
+  });
+  it('returns upToDate with the server revision and saves nothing', async () => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({
+      changes: [{ kind: 'upToDate', latestRevision: 5 }],
+    });
+    expect(await projectItemApplyPatch(deps(localStore, gateway))('p')).toEqual(
+      { kind: 'upToDate', revision: 5 },
+    );
+    expect(await localStore.syncCursorRepository.load('p')).toBeUndefined();
+  });
+  it.each([
+    { kind: 'unknownProject' as const },
+    { kind: 'invalidCursorRevision' as const },
+  ])('returns $kind without saving state', async ({ kind }) => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({ changes: [{ kind }] });
+    expect(await projectItemApplyPatch(deps(localStore, gateway))('p')).toEqual(
+      { kind },
+    );
+    expect(await localStore.projectItemRepository.listByProject('p')).toEqual(
+      [],
+    );
+    expect(await localStore.syncCursorRepository.load('p')).toBeUndefined();
+  });
+  it('forces full sync for each fullResyncRequired reason and returns its result', async () => {
+    const reasons = [
+      'cursorOlderThanRetainedRange',
+      'cursorAheadOfLatestRevision',
+    ] as const;
+    for (const reason of reasons) {
+      const localStore = createInMemoryLocalStore();
+      const gateway = createInMemoryServerGateway({
+        changes: [{ kind: 'fullResyncRequired', latestRevision: 2, reason }],
+      });
+      const fullSync = async (input: { pjcode: string; trigger: 'forced' }) => {
+        expect(input).toEqual({ pjcode: 'p', trigger: 'forced' });
+        return { kind: 'synced' as const, revision: 2, projectItemCount: 1 };
+      };
+      expect(
+        await projectItemApplyPatch(deps(localStore, gateway, fullSync))('p'),
+      ).toEqual({
+        kind: 'fullSyncRun',
+        reason,
+        fullSync: { kind: 'synced', revision: 2, projectItemCount: 1 },
+      });
+    }
+  });
+  it('propagates a server gateway error', async () => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        () => {
+          throw new Error('network');
+        },
+      ],
+    });
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).rejects.toThrow('network');
+  });
+});
