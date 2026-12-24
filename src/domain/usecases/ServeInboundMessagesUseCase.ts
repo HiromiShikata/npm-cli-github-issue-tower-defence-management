@@ -14,7 +14,7 @@ import {
   classifyDmarcAggregateXml,
 } from '../services/inboundMessage/dmarcAggregateReport';
 import { chatMessageEventToInboundMessage } from '../services/inboundMessage/inboundChatEvent';
-import { labelNameForOutcome } from '../services/inboundMessage/inboundOutcomeLabel';
+import { gmailLabelNameForOutcome } from '../services/inboundMessage/inboundOutcomeLabel';
 import {
   GMAIL_WATCH_RENEWAL_MARGIN_MINUTES,
   needsRenewal,
@@ -1190,11 +1190,10 @@ export class ServeInboundMessagesUseCase {
   private gmailLabelNameOf(
     outcome: InboundMessageOutcome['outcome'],
   ): string | null {
-    return outcome !== 'rateLimited' &&
-      outcome !== 'searchRateLimited' &&
-      outcome !== 'skipped'
-      ? labelNameForOutcome(outcome, this.d.config.gmail.receivedLabelNames)
-      : null;
+    return gmailLabelNameForOutcome(
+      outcome,
+      this.d.config.gmail.receivedLabelNames,
+    );
   }
   private markGmailLabelPending(failure: PendingGmailLabel): void {
     this.namedState.update((current) => {

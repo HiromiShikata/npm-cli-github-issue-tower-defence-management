@@ -6,12 +6,14 @@ import { INBOUND_TRIAGE_CRITERIA_MAX_BYTES } from '../../../domain/services/inbo
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
 import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import { gmailLabelNameForOutcome } from '../../../domain/services/inboundMessage/inboundOutcomeLabel';
 import {
   releaseNewTaskSlot,
   reserveNewTaskSlot,
 } from '../../../domain/services/inboundMessage/newTaskReservation';
 import {
   ProcessInboundMessagesUseCase,
+  type InboundMessageOutcome,
   type ProcessInboundMessagesResult,
 } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
@@ -190,6 +192,42 @@ export const ingestInboundMessages = async (
     }));
     reservationState = nextState.recentNewTaskCreatedAtIso;
   };
+  const owedLabelStateRepository = serveConfig === null ? null : stateRepository;
+  const recordOwedGmailLabels =
+    serveConfig === null || owedLabelStateRepository === null
+      ? undefined
+      : (
+          messageKey: string,
+          messageOutcomes: readonly InboundMessageOutcome[],
+        ): void => {
+          if (!messageKey.startsWith('gmail:')) return;
+          const messageId = messageKey.slice('gmail:'.length);
+          const labelNames = messageOutcomes.flatMap(({ outcome }) => {
+            const labelName = gmailLabelNameForOutcome(
+              outcome,
+              serveConfig.gmail.receivedLabelNames,
+            );
+            return labelName === null ? [] : [labelName];
+          });
+          if (labelNames.length === 0) return;
+          const firstFailedAtIso = new Date().toISOString();
+          owedLabelStateRepository.update((current) => {
+            let pending = current.gmailPendingLabels ?? [];
+            for (const labelName of labelNames) {
+              pending = [
+                ...pending.filter(
+                  (entry) =>
+                    !(
+                      entry.messageId === messageId &&
+                      entry.labelName === labelName
+                    ),
+                ),
+                { messageId, labelName, firstFailedAtIso },
+              ];
+            }
+            return { gmailPendingLabels: pending };
+          });
+        };
   const result = await useCase.execute({
     project,
     triageModel: config.triageModel,
@@ -197,6 +235,7 @@ export const ingestInboundMessages = async (
     messages,
     reserveNewTask,
     releaseNewTaskReservation,
+    onBeforeProcessedMark: recordOwedGmailLabels,
   });
   return {
     ...result,
