@@ -62,16 +62,13 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
         project.nextActionHour.fieldId,
         issue,
       );
-    const reloaded =
+    const reloadedIssue =
       snapshot?.isActive() === true
-        ? { issues: [await snapshot.refreshIssue(issueUrl)] }
-        : await this.loadProjectIssues();
-    const reloadedIssue = reloaded.issues.find(
-      (item): item is GraphqlProjectIssueSource =>
-        item !== null && item !== undefined,
-    );
+        ? await snapshot.refreshIssue(issueUrl)
+        : ((await this.loadProjectIssues()).issues.find(
+            (item) => item.url === issueUrl,
+          ) ?? null);
     if (
-      reloadedIssue !== undefined &&
       reloadedIssue !== null &&
       ((dateSet &&
         reloadedIssue.nextActionDate !== null &&
@@ -86,7 +83,10 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
 
   async findIssueUrlsWithNextActionSet(issueUrls: string[]): Promise<string[]> {
     if (issueUrls.length === 0) return [];
-    const { issues } = await this.loadProjectIssues();
+    const { issues } =
+      this.dependencies.snapshot?.isActive() === true
+        ? await this.dependencies.snapshot.loadProjectIssues()
+        : await this.loadProjectIssues();
     const waitingIssueUrls = new Set(
       issues
         .filter(
