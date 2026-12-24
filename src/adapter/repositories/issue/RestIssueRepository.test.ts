@@ -2517,6 +2517,61 @@ describe('RestIssueRepository', () => {
   });
 });
 
+describe('RestIssueRepository label read token', () => {
+  const notFoundError = () =>
+    new MockHTTPError({
+      status: 404,
+      statusText: 'Not Found',
+      headers: new Headers(),
+      clone: () => ({ text: async () => '{"message":"Not Found"}' }),
+    });
+
+  beforeEach(() => {
+    mockGet.mockReset();
+    mockPost.mockReset();
+  });
+
+  it('does not create the label when an App token answers 404 for the label read', async () => {
+    mockGet.mockImplementation(() => {
+      throw notFoundError();
+    });
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a'],
+    );
+
+    await expect(
+      repository.getOrCreateLabel('HiromiShikata', 'repo', 'ai'),
+    ).rejects.toBeInstanceOf(MockHTTPError);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('creates the label when the manager token answers 404 for the label read', async () => {
+    mockGet.mockImplementation(() => {
+      throw notFoundError();
+    });
+    mockPost.mockResolvedValue({});
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => [],
+    );
+
+    await repository.getOrCreateLabel('HiromiShikata', 'repo', 'ai');
+
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledWith(
+      'https://api.github.com/repos/HiromiShikata/repo/labels',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'token owner-token',
+        }),
+      }),
+    );
+  });
+});
+
 describe('RestIssueRepository read token rotation', () => {
   const issueUrl = 'https://github.com/HiromiShikata/repo/issues/1';
   const issueResponse = {
