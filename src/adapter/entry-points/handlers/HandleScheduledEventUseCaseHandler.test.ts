@@ -7,6 +7,8 @@ import { projectCacheDirectory } from '../../repositories/localStorageCacheDirec
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
+import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
+import * as githubAppTokenMinter from '../cli/githubAppTokenMinter';
 
 jest.mock('fs');
 jest.mock('../../repositories/SystemDateRepository');
@@ -273,6 +275,12 @@ const mockFetchReturningReadme = (readme: string | null): void => {
   );
 };
 
+const isReadTokenSource = (value: unknown): value is ReadTokenSource =>
+  typeof value === 'function';
+
+const readTokenSourcesOf = (constructorCalls: unknown[][]): ReadTokenSource[] =>
+  constructorCalls.flatMap((args) => args.filter(isReadTokenSource));
+
 describe('HandleScheduledEventUseCaseHandler', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -388,6 +396,75 @@ describe('HandleScheduledEventUseCaseHandler', () => {
       expect.anything(),
       'test-token',
     );
+  });
+
+  describe('daemon read token source', () => {
+    const appPrivateKeyPaths = [
+      '/keys/app-a-private-key.pem',
+      '/keys/app-b-private-key.pem',
+    ];
+    let mintSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      mintSpy = jest
+        .spyOn(githubAppTokenMinter, 'mintReadOnlyTokensFromKeyPaths')
+        .mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+      mintSpy.mockRestore();
+    });
+
+    it.each([
+      ['ApiV3IssueRepository', MockedApiV3IssueRepository],
+      ['RestIssueRepository', MockedRestIssueRepository],
+      [
+        'ApiV3CheerioRestIssueRepository',
+        MockedApiV3CheerioRestIssueRepository,
+      ],
+    ])(
+      'hands %s a read token source that yields the App tokens in the order minted',
+      async (_name, MockedClass) => {
+        mintSpy.mockResolvedValue(['app-a', 'app-b']);
+        jest.mocked(fs.readFileSync).mockReturnValue(
+          YAML.stringify({
+            ...validConfig,
+            githubAppPrivateKeyPaths: appPrivateKeyPaths,
+          }),
+        );
+        const handler = new HandleScheduledEventUseCaseHandler();
+        await handler.handle('config.yml', false);
+
+        const readTokenSources = readTokenSourcesOf(MockedClass.mock.calls);
+        expect(readTokenSources).toHaveLength(1);
+        expect(
+          await Promise.all(
+            readTokenSources.map((readTokenSource) => readTokenSource()),
+          ),
+        ).toEqual([['app-a', 'app-b']]);
+        expect(mintSpy).toHaveBeenCalledWith(appPrivateKeyPaths);
+      },
+    );
+
+    it('keeps the manager token only and mints nothing when no App key path is configured', async () => {
+      const handler = new HandleScheduledEventUseCaseHandler();
+      await handler.handle('config.yml', false);
+
+      expect(mintSpy).not.toHaveBeenCalled();
+      for (const MockedClass of [
+        MockedApiV3IssueRepository,
+        MockedRestIssueRepository,
+        MockedApiV3CheerioRestIssueRepository,
+      ]) {
+        expect(MockedClass.mock.calls[0]).toContain('test-token');
+        const readTokenSources = readTokenSourcesOf(MockedClass.mock.calls);
+        expect(
+          await Promise.all(
+            readTokenSources.map((readTokenSource) => readTokenSource()),
+          ),
+        ).toEqual(readTokenSources.map(() => []));
+      }
+    });
   });
 
   it('should write situation file after successful run with resolved config values', async () => {
