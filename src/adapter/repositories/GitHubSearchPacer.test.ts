@@ -205,10 +205,10 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
       spawnInteractive: () => undefined,
     };
 
-    const result = await pacedRepository(runner, pacer).searchOpenTasksMentioning(
-      'o/r',
-      'thread-1',
-    );
+    const result = await pacedRepository(
+      runner,
+      pacer,
+    ).searchOpenTasksMentioning('o/r', 'thread-1');
 
     expect(searchCalls).toHaveLength(26);
     for (const args of searchCalls) expect(args).toEqual(searchCalls[0]);

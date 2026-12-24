@@ -4745,7 +4745,11 @@ describe('GhCliInboundTaskRepository search failures', () => {
       if (args.includes('search/issues')) {
         searchArguments.push(args);
         return searchArguments.length === 1
-          ? { stdout: '', stderr: 'gh: Too Many Requests (HTTP 429)', exitCode: 1 }
+          ? {
+              stdout: '',
+              stderr: 'gh: Too Many Requests (HTTP 429)',
+              exitCode: 1,
+            }
           : {
               stdout: JSON.stringify({ total_count: 0, items: [] }),
               stderr: '',
