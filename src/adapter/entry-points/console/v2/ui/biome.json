@@ -9,11 +9,11 @@
     "ignoreUnknown": false,
     "includes": [
       "**",
-      "!node_modules/**",
-      "!dist/**",
-      "!storybook-static/**",
-      "!playwright-report/**",
-      "!test-results/**"
+      "!!**/node_modules",
+      "!!**/dist",
+      "!!**/storybook-static",
+      "!!**/playwright-report",
+      "!!**/test-results"
     ]
   },
   "formatter": {
@@ -25,7 +25,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true
+      "preset": "recommended"
     }
   },
   "javascript": {
