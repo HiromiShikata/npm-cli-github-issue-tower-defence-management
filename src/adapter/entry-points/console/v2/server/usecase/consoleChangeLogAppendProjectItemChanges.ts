@@ -87,6 +87,10 @@ export const consoleChangeLogAppendProjectItemChanges =
         };
       }
       await dependencies.changeLogRepository.save(log);
+      await dependencies.projectItemRecordRepository.save(
+        projectCode,
+        sourceResult.projectItems,
+      );
       return {
         kind: 'appended',
         latestRevision: log.latestRevision,
