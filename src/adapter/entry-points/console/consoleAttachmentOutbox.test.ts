@@ -451,7 +451,9 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('does not let an upload that never resolves block another deferred write', async () => {
+  const runDeferredWriteWithPendingUpload = async (
+    secondUploadCompletesAfterMs: number,
+  ): Promise<void> => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -470,14 +472,20 @@ describe('console attachment outbox', () => {
               resolveFirst = resolve;
             }),
         )
-        .mockResolvedValueOnce([
-          {
-            fileName: 'second.txt',
-            status: 'uploaded',
-            markdown:
-              '[second.txt](https://github.com/user-attachments/second)',
-          },
-        ]) satisfies jest.MockedFunction<
+        .mockImplementationOnce(async () => {
+          if (secondUploadCompletesAfterMs > 0)
+            await new Promise((resolve) =>
+              setTimeout(resolve, secondUploadCompletesAfterMs),
+            );
+          return [
+            {
+              fileName: 'second.txt',
+              status: 'uploaded',
+              markdown:
+                '[second.txt](https://github.com/user-attachments/second)',
+            },
+          ];
+        }) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const context = makeContext(outbox, upload);
@@ -499,17 +507,19 @@ describe('console attachment outbox', () => {
         body: `Second ${secondPlaceholder}`,
       });
 
-      const write = executeWrite();
+      let resolveWrite!: () => void;
+      const writeCalled = new Promise<void>((resolve) => {
+        resolveWrite = resolve;
+      });
+      const write = executeWrite().mockImplementation(async () => {
+        resolveWrite();
+        return { statusCode: 200, body: { ok: true } };
+      });
       const processing = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
-      for (
-        let attempt = 0;
-        write.mock.calls.length === 0 && attempt < 30;
-        attempt++
-      )
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      await writeCalled;
       expect(write).toHaveBeenCalledWith(
         '/api/comment',
         expect.objectContaining({
@@ -522,6 +532,14 @@ describe('console attachment outbox', () => {
       resolveFirst?.([]);
       await rm(directory, { recursive: true, force: true });
     }
+  };
+
+  test('does not let an upload that never resolves block another deferred write', async () => {
+    await runDeferredWriteWithPendingUpload(0);
+  });
+
+  test('does not let an upload that never resolves block another deferred write whose upload completes late', async () => {
+    await runDeferredWriteWithPendingUpload(2_000);
   });
 
   test('does not let an upload that is still pending block another deferred write', async () => {
