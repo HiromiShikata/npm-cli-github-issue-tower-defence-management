@@ -1,0 +1,48 @@
+name: Console V2 UI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-v2-ui-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  console-v2-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/adapter/entry-points/console/v2/ui/package-lock.json
+      - name: Install dependencies
+        working-directory: src/adapter/entry-points/console/v2/ui
+        run: npm ci
+      - name: Lint
+        working-directory: src/adapter/entry-points/console/v2/ui
+        run: npm run lint
+      - name: Typecheck
+        working-directory: src/adapter/entry-points/console/v2/ui
+        run: npm run typecheck
+      - name: Verify isolation
+        working-directory: src/adapter/entry-points/console/v2/ui
+        run: npm run verify:isolation
+      - name: Run changed unit tests
+        working-directory: src/adapter/entry-points/console/v2/ui
+        run: npx vitest run --changed "${{ github.event.pull_request.base.sha || github.event.before }}"
+      - name: Build
+        working-directory: src/adapter/entry-points/console/v2/ui
+        run: npm run build
