@@ -268,6 +268,23 @@ describe('consoleOperationCreate', () => {
     }
   });
 
+  it('creates a depended issue operation that clears the dependency', () => {
+    const input = {
+      operationId: 'operation-clear-depended-issue',
+      projectItemId: 'item-clear-depended-issue',
+      value: {
+        kind: 'DependedIssue' as const,
+        dependedIssueUrl: '',
+        replaceExisting: true,
+      },
+    };
+
+    expect(consoleOperationCreate(input)).toEqual({
+      kind: 'created',
+      operation: input,
+    });
+  });
+
   it('rejects empty required value fields', () => {
     const cases: ReadonlyArray<{
       value: ConsoleOperationValue;
