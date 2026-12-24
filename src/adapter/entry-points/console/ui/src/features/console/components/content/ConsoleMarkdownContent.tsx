@@ -295,13 +295,11 @@ const ConsoleMarkdownHtmlBlock = ({
         video.getAttribute('src') ?? '',
       );
       if (retainedVideo !== null) {
-        for (const attribute of video.attributes) {
-          if (attribute.name !== 'src') {
-            retainedVideo.setAttribute(attribute.name, attribute.value);
-          }
+        for (const attribute of Array.from(retainedVideo.attributes)) {
+          retainedVideo.removeAttribute(attribute.name);
         }
-        if (!retainedVideo.hasAttribute('data-console-attachment-video')) {
-          retainedVideo.setAttribute('data-console-attachment-video', 'retained');
+        for (const attribute of video.attributes) {
+          retainedVideo.setAttribute(attribute.name, attribute.value);
         }
         video.replaceWith(retainedVideo);
       }

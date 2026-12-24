@@ -107,15 +107,21 @@ export const storedMediaCacheKeyOf = (proxyUrl: string): string | null => {
   return `/api/media?url=${encodeURIComponent(mediaUrl)}&repo=${encodeURIComponent(`${match[1]}/${match[2]}`)}`;
 };
 
+const lookupStoredMediaResponse = async (
+  proxyUrl: string,
+): Promise<Response | undefined> => {
+  if (typeof caches === 'undefined') return undefined;
+  const cacheKey = storedMediaCacheKeyOf(proxyUrl);
+  if (cacheKey === null) return undefined;
+  const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+  return cache.match(cacheKey);
+};
+
 export const hasStoredMediaCopy = async (
   proxyUrl: string,
 ): Promise<boolean> => {
   try {
-    if (typeof caches === 'undefined') return false;
-    const cacheKey = storedMediaCacheKeyOf(proxyUrl);
-    if (cacheKey === null) return false;
-    const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
-    return (await cache.match(cacheKey)) !== undefined;
+    return (await lookupStoredMediaResponse(proxyUrl)) !== undefined;
   } catch (cause: unknown) {
     console.warn('Failed to look up the stored copy of a video:', cause);
     return false;
@@ -126,11 +132,7 @@ export const hasStoredVideoCopy = async (
   proxyUrl: string,
 ): Promise<boolean> => {
   try {
-    if (typeof caches === 'undefined') return false;
-    const cacheKey = storedMediaCacheKeyOf(proxyUrl);
-    if (cacheKey === null) return false;
-    const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
-    const response = await cache.match(cacheKey);
+    const response = await lookupStoredMediaResponse(proxyUrl);
     return response?.headers.get('content-type')?.startsWith('video/') ?? false;
   } catch (cause: unknown) {
     console.warn('Failed to look up the stored video copy:', cause);
