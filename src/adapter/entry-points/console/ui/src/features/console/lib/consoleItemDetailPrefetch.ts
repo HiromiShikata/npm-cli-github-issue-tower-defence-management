@@ -889,10 +889,9 @@ const queueStoredItemVideoWarmup = (
   itemUrl: string,
   markdownSources: string[],
 ): void => {
-  videoWarmupTail = Promise.all([
-    videoWarmupTail,
+  videoWarmupTail = videoWarmupTail.then(() =>
     retainStoredItemVideosForImmediateDisplay(itemUrl, markdownSources),
-  ]).then(() => undefined);
+  );
 };
 
 if (typeof window !== 'undefined') {
