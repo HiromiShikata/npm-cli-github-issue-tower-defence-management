@@ -79,8 +79,25 @@ test('redirects the V2 root to the V1 root when the stored version is v1', async
   page,
 }) => {
   await setStoredVersion(page, 'v1');
-  await page.goto('/v2/');
+  await page.route(
+    (url) => new URL(url).pathname === '/',
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<!doctype html><title>V1 root</title>',
+      }),
+  );
+  const navigation = page.goto('/v2/').catch((error: unknown) => {
+    if (
+      !(error instanceof Error) ||
+      !error.message.includes('net::ERR_ABORTED')
+    ) {
+      throw error;
+    }
+  });
   await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+  await navigation;
 });
 
 test('keeps the V2 root when the stored version is v2', async ({ page }) => {
