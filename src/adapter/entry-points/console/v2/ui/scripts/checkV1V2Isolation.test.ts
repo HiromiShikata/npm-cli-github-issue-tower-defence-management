@@ -37,8 +37,8 @@ const sortViolations = (violations: Violation[]) =>
 
 describe('findConsoleV1V2Violations', () => {
   afterEach(() => {
-    while (temporaryDirectories.length > 0) {
-      rmSync(temporaryDirectories.pop()!, { force: true, recursive: true });
+    for (const directory of temporaryDirectories.splice(0)) {
+      rmSync(directory, { force: true, recursive: true });
     }
   });
 

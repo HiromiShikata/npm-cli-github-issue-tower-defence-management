@@ -1,10 +1,10 @@
-import { createRoot } from 'react-dom/client';
 import {
   createRootRoute,
   createRoute,
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
+import { createRoot } from 'react-dom/client';
 import { AppPage } from './pages/app';
 import './index.css';
 

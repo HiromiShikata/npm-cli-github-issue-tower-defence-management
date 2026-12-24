@@ -5,17 +5,17 @@ export default defineConfig({
   outputDir: 'test-results',
   reporter: [['html', { outputFolder: 'playwright-report' }]],
   use: {
-    baseURL: 'http://localhost:4173/v2/'
+    baseURL: 'http://localhost:4173/',
   },
   webServer: {
     command: 'npm run build && npm run preview -- --port 4173',
-    url: 'http://localhost:4173/v2/',
-    reuseExistingServer: false
+    url: 'http://localhost:4173/',
+    reuseExistingServer: false,
   },
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] }
-    }
-  ]
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
 });
