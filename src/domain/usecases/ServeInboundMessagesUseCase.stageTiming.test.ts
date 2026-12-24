@@ -2,9 +2,16 @@ import type { GmailMessageResource } from '../services/inboundMessage/inboundGma
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
-import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
+import type {
+  InboundTaskRepository,
+  InboundTaskSearchOptions,
+} from './adapter-interfaces/InboundTaskRepository';
 import type { InboundStageTimingInput } from '../services/inboundMessage/inboundStageTimingLine';
 
 const config = {
@@ -294,7 +301,7 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     expect(line.triageEndedAtIso).toBeNull();
   });
 
-  it('propagates a stage timing writer error', async () => {
+  it('continues processing when the stage timing writer fails', async () => {
     const fakes = harness();
     const error = new Error('stage timing write failed');
     const stageTimingWriter = {
@@ -306,9 +313,97 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
       ...fakes.deps,
       stageTimingWriter,
     });
-    await expect(useCase.handleGmailDeliveries([gmailDelivery()])).rejects.toBe(
-      error,
+    await expect(useCase.handleGmailDeliveries([gmailDelivery()])).resolves.toBe(
+      undefined,
     );
+    expect(
+      fakes.logs.filter((line) => line.includes('"messageId":"m1"')),
+    ).toHaveLength(1);
+    const failureLines = fakes.logs
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((line) => line.outcome === 'stageTimingWriteFailed');
+    expect(failureLines).toHaveLength(1);
+    expect(failureLines[0]).toEqual(
+      expect.objectContaining({
+        outcome: 'stageTimingWriteFailed',
+        messageId: 'm1',
+        source: 'gmail',
+        reason: expect.stringContaining(error.message),
+      }),
+    );
+  });
+
+  it('keeps task repository class instance methods when processing a message', async () => {
+    class FakeTaskRepository implements InboundTaskRepository {
+      async searchOpenTasksMentioning(
+        _taskRepository: string,
+        _searchText: string,
+        _options?: InboundTaskSearchOptions,
+      ): Promise<CandidateTask[]> {
+        return [];
+      }
+
+      async searchOpenTasksRecordingConversation(
+        _taskRepository: string,
+        _conversationId: string,
+      ): Promise<CandidateTask[]> {
+        return [];
+      }
+
+      async findTaskByExactTitleUpdatedSince(
+        _input: Parameters<
+          InboundTaskRepository['findTaskByExactTitleUpdatedSince']
+        >[0],
+      ): Promise<CandidateTask | null> {
+        return null;
+      }
+
+      async commentOnTask(_issueUrl: string, _body: string): Promise<void> {}
+
+      async createTask(
+        _input: Parameters<InboundTaskRepository['createTask']>[0],
+      ): Promise<CandidateTask> {
+        return {
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+          title: 'new task',
+        };
+      }
+    }
+
+    const fakes = harness();
+    fakes.processMessages.execute.mockImplementation(
+      async (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
+        new ProcessInboundMessagesUseCase({
+          triageRepository: {
+            runTriage: jest.fn().mockResolvedValue({
+              rawText: JSON.stringify({
+                judgements: input.messages.map((message) => ({
+                  messageId: message.messageId,
+                  category: 'action',
+                  candidateIssueUrl: 'new',
+                })),
+              }),
+              inputTokens: 1,
+              outputTokens: 1,
+            }),
+          },
+          taskRepository: new FakeTaskRepository(),
+          processedStateRepository: {
+            isProcessed: async () => false,
+            markProcessed: async () => undefined,
+          },
+          threadIdOfRfcMessageId: jest.fn().mockResolvedValue(null),
+        }).execute(input),
+    );
+
+    await fakes.useCase.handleGmailDeliveries([gmailDelivery()]);
+
+    expect(fakes.logs).toEqual(
+      expect.arrayContaining([expect.stringContaining('"outcome":"taskCreated"')]),
+    );
+    const line = parsedLine(fakes.lines);
+    expect(line.outcome).toBe('taskCreated');
+    expect(line.githubWrittenAtIso).not.toBeNull();
   });
 
   it('keeps the existing stdout log line for the processed message', async () => {
