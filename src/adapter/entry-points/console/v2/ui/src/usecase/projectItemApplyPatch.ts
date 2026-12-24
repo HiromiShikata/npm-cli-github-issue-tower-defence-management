@@ -54,12 +54,30 @@ export const projectItemApplyPatch =
         fullSync: await syncCursorFullSync({ pjcode, trigger: 'forced' }),
       };
     }
-    const upsertedItems = result.entries.flatMap((entry) =>
-      entry.change.kind === 'upsert' ? [entry.change.projectItem] : [],
+    const latestChangesByProjectItemId = new Map<
+      string,
+      (typeof result.entries)[number]['change']
+    >();
+    for (const entry of result.entries) {
+      const projectItemId =
+        entry.change.kind === 'upsert'
+          ? entry.change.projectItem.projectItemId
+          : entry.change.projectItemId;
+      latestChangesByProjectItemId.set(projectItemId, entry.change);
+    }
+    const survivingChanges = [...latestChangesByProjectItemId.values()];
+    const upsertedItems = survivingChanges.flatMap((change) =>
+      change.kind === 'upsert' ? [change.projectItem] : [],
     );
-    const deletedProjectItemIds = result.entries.flatMap((entry) =>
-      entry.change.kind === 'delete' ? [entry.change.projectItemId] : [],
+    const deletedProjectItemIds = survivingChanges.flatMap((change) =>
+      change.kind === 'delete' ? [change.projectItemId] : [],
     );
+    const upsertedItemCount = result.entries.filter(
+      (entry) => entry.change.kind === 'upsert',
+    ).length;
+    const deletedProjectItemCount = result.entries.filter(
+      (entry) => entry.change.kind === 'delete',
+    ).length;
     await localStore.syncPatchRepository.applySyncPatch(pjcode, {
       upserts: upsertedItems,
       deletedProjectItemIds,
@@ -72,7 +90,7 @@ export const projectItemApplyPatch =
     return {
       kind: 'applied',
       revision: result.latestRevision,
-      upsertedCount: upsertedItems.length,
-      deletedCount: deletedProjectItemIds.length,
+      upsertedCount: upsertedItemCount,
+      deletedCount: deletedProjectItemCount,
     };
   };
