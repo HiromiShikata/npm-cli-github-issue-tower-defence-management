@@ -181,10 +181,8 @@ export const createConsoleV2HttpHandler =
         start: async (write, signal) => {
           let currentRevision = cursor.revision;
           let result: ConsoleChangeLogReadChangesAfterResult = initialResult;
-          let hasPolled = false;
           try {
             while (!signal.aborted) {
-              if (hasPolled && result.kind === 'upToDate') return;
               if (result.kind === 'fullResyncRequired') {
                 write(
                   consoleV2SseResyncFrame(result.latestRevision, result.reason),
@@ -207,7 +205,6 @@ export const createConsoleV2HttpHandler =
                 projectRoute.projectCode,
                 currentRevision,
               );
-              hasPolled = true;
               if (
                 result.kind === 'unknownProject' ||
                 result.kind === 'invalidCursorRevision'
