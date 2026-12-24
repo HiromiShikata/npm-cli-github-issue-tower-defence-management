@@ -36,6 +36,13 @@ const project: Project = {
   name: 'Project A',
   githubProjectUrl: 'https://github.com/example/project-a',
 };
+const projectWithStatusOptions: Project = {
+  ...project,
+  statusOptions: [
+    { name: 'Todo', color: 'BLUE' },
+    { name: 'Done', color: 'GREEN' },
+  ],
+};
 const story: Story = {
   storyOptionId: 'story-a',
   name: 'Story A',
@@ -295,6 +302,12 @@ const expectUtcIsoDates = (value: unknown, key = ''): void => {
 };
 
 describe('dexieLocalStoreMapping', () => {
+  it('round-trips project status options', () => {
+    expect(fromProjectRow(toProjectRow(projectWithStatusOptions))).toEqual(
+      projectWithStatusOptions,
+    );
+  });
+
   it('round-trips every domain mapping function', () => {
     const cases = [
       ['project', () => fromProjectRow(toProjectRow(project)), project],

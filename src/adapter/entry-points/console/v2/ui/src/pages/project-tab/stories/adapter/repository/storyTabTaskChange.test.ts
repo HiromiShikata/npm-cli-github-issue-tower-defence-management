@@ -43,33 +43,54 @@ describe('storyTabTaskChange', () => {
     const cases = [
       {
         change: { field: 'status', status: 'In Progress' } as const,
-        kind: 'SetStatus',
+        operation: {
+          kind: 'Status',
+          value: { statusName: 'In Progress', commentBody: null },
+        },
       },
       {
         change: { field: 'storyOptionId', storyOptionId: null } as const,
-        kind: 'SetStory',
+        operation: {
+          kind: 'Story',
+          value: { storyOptionId: null },
+        },
       },
       {
         change: { field: 'agent', agent: 'agent-a' } as const,
-        kind: 'SetAgent',
+        operation: {
+          kind: 'Agent',
+          value: { agentOptionId: 'agent-a' },
+        },
       },
       {
         change: {
           field: 'nextActionDate',
           nextActionDate: new Date('2026-12-25T00:00:00Z'),
         } as const,
-        kind: 'SetNextActionDate',
+        operation: {
+          kind: 'NextActionDate',
+          value: { nextActionDate: '2026-12-25' },
+        },
       },
       {
         change: { field: 'nextActionHour', nextActionHour: 15 } as const,
-        kind: 'SetNextActionDate',
+        operation: {
+          kind: 'NextActionHour',
+          value: { nextActionHour: 15 },
+        },
       },
       {
         change: {
           field: 'dependedIssueUrls',
           dependedIssueUrls: ['https://example.invalid/1'],
         } as const,
-        kind: 'SetDependedIssueUrl',
+        operation: {
+          kind: 'DependedIssue',
+          value: {
+            dependedIssueUrls: ['https://example.invalid/1'],
+            replaceExisting: true,
+          },
+        },
       },
     ];
 
@@ -83,7 +104,7 @@ describe('storyTabTaskChange', () => {
       const result = await storyTabTaskChange({
         localStore,
         clock,
-        createOperationId: () => `op-${testCase.kind}`,
+        createOperationId: () => `op-${testCase.operation.kind}`,
       })({
         pjcode: project.pjcode,
         screenUrl: '/v2/projects/pj-test/stories',
@@ -91,21 +112,43 @@ describe('storyTabTaskChange', () => {
         change: testCase.change,
       });
 
-      expect(result.kind, testCase.kind).toBe('loaded');
+      expect(result.kind, testCase.operation.kind).toBe('loaded');
       expect(
         await localStore.pendingOperationRepository.listByProject(
           project.pjcode,
         ),
       ).toMatchObject([
         {
-          operationId: `op-${testCase.kind}`,
+          operationId: `op-${testCase.operation.kind}`,
           projectItemId: item.projectItemId,
-          kind: testCase.kind,
-          change: testCase.change,
+          ...testCase.operation,
           state: 'Queued',
         },
       ]);
     }
+  });
+
+  it('does not record an operation when clearing the agent without an option id', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectRepository.save(project);
+    await localStore.storyRepository.replaceAll(project.pjcode, stories);
+    await localStore.projectItemRepository.replaceAll(project.pjcode, [item]);
+
+    const result = await storyTabTaskChange({
+      localStore,
+      clock: createInMemoryClock(),
+      createOperationId: () => 'op-agent-clear',
+    })({
+      pjcode: project.pjcode,
+      screenUrl: '/v2/projects/pj-test/stories',
+      projectItemId: item.projectItemId,
+      change: { field: 'agent', agent: null },
+    });
+
+    expect(result.kind).toBe('loaded');
+    expect(
+      await localStore.pendingOperationRepository.listByProject(project.pjcode),
+    ).toEqual([]);
   });
 
   it('returns a failed result and does not fabricate an operation when the project is absent', async () => {

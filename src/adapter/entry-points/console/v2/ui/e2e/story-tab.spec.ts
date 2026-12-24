@@ -271,15 +271,33 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   const pending = await readPendingOperations(page);
   expect(pending).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ kind: 'SetStatus', projectItemId: 'item-1' }),
-      expect.objectContaining({ kind: 'SetStory', projectItemId: 'item-1' }),
       expect.objectContaining({
-        kind: 'SetDependedIssueUrl',
+        kind: 'Status',
         projectItemId: 'item-1',
+        value: { statusName: 'In Progress', commentBody: null },
       }),
       expect.objectContaining({
-        kind: 'SetNextActionDate',
+        kind: 'Story',
         projectItemId: 'item-1',
+        value: { storyOptionId: 'story-archived' },
+      }),
+      expect.objectContaining({
+        kind: 'DependedIssue',
+        projectItemId: 'item-1',
+        value: {
+          dependedIssueUrls: ['https://github.com/example/acme/issues/42'],
+          replaceExisting: true,
+        },
+      }),
+      expect.objectContaining({
+        kind: 'NextActionDate',
+        projectItemId: 'item-1',
+        value: { nextActionDate: '2026-12-25' },
+      }),
+      expect.objectContaining({
+        kind: 'NextActionHour',
+        projectItemId: 'item-1',
+        value: { nextActionHour: 14 },
       }),
     ]),
   );
