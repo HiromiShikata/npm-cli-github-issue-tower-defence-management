@@ -488,6 +488,50 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
         entries: [],
       },
     ]);
+    expect(fakes.savedRecords).toEqual([
+      { projectCode: 'project', projectItems: [] },
+    ]);
+  });
+
+  it('saves the record on the first empty append and returns unchanged on the second append', async () => {
+    let loadedLog: ConsoleChangeLog | undefined;
+    let loadedRecord: ConsoleProjectItem[] | undefined;
+    const fakes = createFakes({
+      loadLog: async () => loadedLog,
+      loadRecord: async () => loadedRecord,
+      saveLog: async (log) => {
+        loadedLog = log;
+        fakes.savedLogs.push(log);
+      },
+      saveRecord: async (projectCode, projectItems) => {
+        loadedRecord = projectItems;
+        fakes.savedRecords.push({ projectCode, projectItems });
+      },
+      sourceResult: { kind: 'found', project, stories, projectItems: [] },
+    });
+
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(fakes, 2)('project'),
+    ).resolves.toEqual({
+      kind: 'appended',
+      latestRevision: 0,
+      appendedChangeCount: 0,
+      projectItems: [],
+    });
+    expect(fakes.savedLogs).toHaveLength(1);
+    expect(fakes.savedRecords).toEqual([
+      { projectCode: 'project', projectItems: [] },
+    ]);
+
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(fakes, 2)('project'),
+    ).resolves.toEqual({
+      kind: 'unchanged',
+      latestRevision: 0,
+      projectItems: [],
+    });
+    expect(fakes.savedLogs).toHaveLength(1);
+    expect(fakes.savedRecords).toHaveLength(1);
   });
 
   it('returns unknownProject without writing', async () => {
