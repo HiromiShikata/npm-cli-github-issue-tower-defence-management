@@ -241,28 +241,7 @@ export const inboundGithubRepositories = () => {
     localStorageRepository,
     token,
   );
-  function getIssueByUrl(
-    issueUrl: string,
-    project: Parameters<typeof issueRepository.get>[1],
-  ): ReturnType<typeof issueRepository.get>;
-  function getIssueByUrl(
-    issueUrl: string,
-    options?: Parameters<typeof issueRepository.getIssueByUrl>[1],
-  ): ReturnType<typeof issueRepository.getIssueByUrl>;
-  function getIssueByUrl(
-    issueUrl: string,
-    second?:
-      | Parameters<typeof issueRepository.get>[1]
-      | Parameters<typeof issueRepository.getIssueByUrl>[1],
-  ): ReturnType<typeof issueRepository.getIssueByUrl> {
-    if (second !== undefined && 'id' in second)
-      return issueRepository.get(issueUrl, second);
-    return issueRepository.getIssueByUrl(issueUrl, second);
-  }
-  return {
-    issueRepository: { ...issueRepository, getIssueByUrl },
-    projectRepository,
-  };
+  return { issueRepository, projectRepository };
 };
 
 export const runInboundInterimReplyTimer = async (

@@ -34,7 +34,7 @@ export type GraphqlProjectRepositories = {
     ): Promise<{ issues: GraphqlProjectIssueSource[] }>;
     getIssueByUrl?(
       issueUrl: string,
-      project: GraphqlProjectSource,
+      options?: { bypassCache?: boolean },
     ): Promise<GraphqlProjectIssueSource | null>;
     updateStatus(
       project: GraphqlProjectSource,

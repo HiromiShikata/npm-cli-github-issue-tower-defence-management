@@ -73,10 +73,9 @@ export class GraphqlProjectInboundIssueCycleSnapshot {
     const loaded = await this.loadProjectIssues();
     if (loaded.issueRepository.getIssueByUrl === undefined)
       throw new Error('issue repository cannot read a single issue');
-    const issue = await loaded.issueRepository.getIssueByUrl(
-      issueUrl,
-      loaded.project,
-    );
+    const issue = await loaded.issueRepository.getIssueByUrl(issueUrl, {
+      bypassCache: true,
+    });
     const issueIndex = loaded.issues.findIndex((item) => item.url === issueUrl);
     if (issue === null) {
       if (issueIndex >= 0) loaded.issues.splice(issueIndex, 1);
