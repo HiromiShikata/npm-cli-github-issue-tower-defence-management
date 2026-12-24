@@ -24,6 +24,7 @@ describe('pendingOperationUpdate', () => {
       project: { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
       stories: [],
       items: [],
+      rejectedOperationCount: 1,
     };
     await localStore.pendingOperationRepository.save(
       'p',

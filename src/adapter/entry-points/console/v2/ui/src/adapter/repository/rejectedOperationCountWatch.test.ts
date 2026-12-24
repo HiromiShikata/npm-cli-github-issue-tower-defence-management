@@ -153,6 +153,62 @@ describe('rejectedOperationCountWatch', () => {
     stop();
   });
 
+  it('does not lose a screen save while the initial reload is in flight', async () => {
+    const store = await setupStore();
+    stores.push(store);
+    const clock = createInMemoryClock();
+    let firstSaveStarted: () => void = () => {};
+    const firstSaveStartedPromise = new Promise<void>((resolve) => {
+      firstSaveStarted = resolve;
+    });
+    let releaseFirstSave: () => void = () => {};
+    const firstSaveReleasePromise = new Promise<void>((resolve) => {
+      releaseFirstSave = resolve;
+    });
+    const originalSave = store.repositories.screenSnapshotRepository.save;
+    let saveCount = 0;
+    store.repositories.screenSnapshotRepository.save = async (screen) => {
+      if (saveCount === 0) {
+        saveCount += 1;
+        firstSaveStarted();
+        await firstSaveReleasePromise;
+      }
+      await originalSave(screen);
+    };
+    const emissions: unknown[] = [];
+    const stop = rejectedOperationCountWatch({
+      localStore: store.repositories,
+      clock,
+      pjcode: 'project-a',
+      screenUrl: '/project-a/queued',
+      onChange: (state: RejectedOperationCountState) => emissions.push(state),
+    });
+
+    await firstSaveStartedPromise;
+    await store.repositories.pendingOperationRepository.save(
+      'project-a',
+      operation('rejected-1', 'Rejected'),
+    );
+    const submit = pendingOperationCreate({
+      localStore: store.repositories,
+      clock,
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/project-a/queued',
+      draft: {
+        operationId: 'queued-1',
+        kind: 'SetStatus',
+        projectItemId: 'item-a',
+        change: { field: 'status', status: 'Done' },
+      },
+    });
+    releaseFirstSave();
+    await submit;
+    await waitForEmissionCount(emissions, 2);
+    expect(emissions.at(-1)).toEqual({ kind: 'counted', count: 1 });
+    stop();
+  });
+
   it('emits the current count when a watch is restarted', async () => {
     const store = await setupStore();
     stores.push(store);

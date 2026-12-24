@@ -249,6 +249,7 @@ describe('dexieLocalStoreMapping', () => {
         fromScreenSnapshotRow({
           screenUrl: '/projects/project-a',
           pinnedAt: 'not-a-date',
+          rejectedOperationCount: 0,
         } as Parameters<typeof fromScreenSnapshotRow>[0]),
     ];
     for (const malformedRow of malformedRows)
