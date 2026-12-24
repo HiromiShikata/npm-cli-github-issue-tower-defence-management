@@ -157,8 +157,6 @@ describe('item image prefetch timing through the shared prefetch wiring', () => 
     const requestedUrls = fetchMock.mock.calls.map(
       (call) => (call as unknown[])[0],
     );
-    expect(requestedUrls).toContain(
-      proxyUrlAt(PRIORITY_ORDER_ITEM_COUNT - 1),
-    );
+    expect(requestedUrls).toContain(proxyUrlAt(PRIORITY_ORDER_ITEM_COUNT - 1));
   });
 });

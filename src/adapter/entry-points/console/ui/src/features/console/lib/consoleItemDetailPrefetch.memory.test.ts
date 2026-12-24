@@ -1,11 +1,7 @@
 import type { ConsoleComment } from '../logic/types';
 import type { ConsoleApiClient } from './consoleApi';
-import {
-  storeLocalItemDetailCopies,
-} from './consoleApi';
-import {
-  readConsoleItemDetailMemory,
-} from './consoleItemDetailMemory';
+import { storeLocalItemDetailCopies } from './consoleApi';
+import { readConsoleItemDetailMemory } from './consoleItemDetailMemory';
 import {
   createItemDetailPrefetcher,
   type ItemDetailPrefetchTarget,
@@ -58,11 +54,9 @@ describe('item detail prefetch memory hydration', () => {
 
     const targets = [item(61), item(62)];
     for (const target of targets) {
-      await storeLocalItemDetailCopies(
-        target.url,
-        `body ${target.url}`,
-        [comment(Number(target.url.split('/').pop()))],
-      );
+      await storeLocalItemDetailCopies(target.url, `body ${target.url}`, [
+        comment(Number(target.url.split('/').pop())),
+      ]);
     }
 
     const client = {

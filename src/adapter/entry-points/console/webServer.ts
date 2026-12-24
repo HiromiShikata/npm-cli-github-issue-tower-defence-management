@@ -1123,9 +1123,9 @@ const handleAttachmentMedia = async (
   if (typeof range === 'string') headers.Range = range;
   let result: Awaited<ReturnType<AttachmentMediaFetcher>>;
   try {
-    const mediaFetcher =
-      options.attachmentMediaFetcher ?? defaultAttachmentMediaFetcher;
-    result = await mediaFetcher(allowedUrl.toString(), headers);
+    result = await (
+      options.attachmentMediaFetcher ?? defaultAttachmentMediaFetcher
+    )(allowedUrl.toString(), headers);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     sendJson(response, 502, { error: `proxy error: ${detail}` });

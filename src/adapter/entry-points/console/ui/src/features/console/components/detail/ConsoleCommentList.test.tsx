@@ -1,9 +1,4 @@
-import {
-  act,
-  fireEvent,
-  render,
-  waitFor,
-} from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { useLayoutEffect, useRef } from 'react';
 import { ConsoleCommentList } from './ConsoleCommentList';
 
@@ -51,10 +46,7 @@ describe('ConsoleCommentList', () => {
     const observations: boolean[] = [];
 
     render(
-      <LayoutObservationParent
-        comment={comment}
-        observations={observations}
-      />,
+      <LayoutObservationParent comment={comment} observations={observations} />,
     );
 
     expect(observations).toEqual([true]);
