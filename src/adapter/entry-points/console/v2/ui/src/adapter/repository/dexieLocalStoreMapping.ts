@@ -48,21 +48,10 @@ export type ScreenSnapshotRow = {
   items?: ProjectItemRow[];
   [key: string]: unknown;
 };
-const projectItemRowsByDomainItems = new WeakMap<
-  ProjectItem[],
-  ProjectItemRow[]
->();
-const storyRowsByDomainStories = new WeakMap<Story[], StoryRow[]>();
 export const rememberProjectItemRows = (
-  items: ProjectItem[],
-  rows: ProjectItemRow[],
-): void => {
-  projectItemRowsByDomainItems.set(items, rows);
-};
-export const rememberStoryRows = (stories: Story[], rows: StoryRow[]): void => {
-  storyRowsByDomainStories.set(stories, rows);
-};
-
+  _items: ProjectItem[],
+  _rows: ProjectItemRow[],
+): void => {};
 const record = (value: unknown): Record<string, unknown> => {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     throw new Error('Malformed row');
@@ -254,20 +243,24 @@ export const fromSyncCursorRow = (row: SyncCursorRow): SyncCursor => {
   };
 };
 
-export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => ({
-  screenUrl: screen.snapshot.screenUrl,
-  snapshot: {
-    ...screen.snapshot,
-    pinnedAt: dateToIso(screen.snapshot.pinnedAt),
-  },
-  project: toProjectRow(screen.project),
-  stories:
-    storyRowsByDomainStories.get(screen.stories) ??
-    screen.stories.map((story) => toStoryRow(screen.project.pjcode, story)),
-  items:
-    projectItemRowsByDomainItems.get(screen.items) ??
-    screen.items.map((item) => toProjectItemRow(screen.project.pjcode, item)),
-});
+export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
+  const stories = new Array<StoryRow>(screen.stories.length);
+  for (let index = 0; index < screen.stories.length; index += 1)
+    stories[index] = toStoryRow(screen.project.pjcode, screen.stories[index]);
+  const items = new Array<ProjectItemRow>(screen.items.length);
+  for (let index = 0; index < screen.items.length; index += 1)
+    items[index] = toProjectItemRow(screen.project.pjcode, screen.items[index]);
+  return {
+    screenUrl: screen.snapshot.screenUrl,
+    snapshot: {
+      ...screen.snapshot,
+      pinnedAt: dateToIso(screen.snapshot.pinnedAt),
+    },
+    project: toProjectRow(screen.project),
+    stories,
+    items,
+  };
+};
 export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
   const value = record(row);
   const snapshot = record(value.snapshot);

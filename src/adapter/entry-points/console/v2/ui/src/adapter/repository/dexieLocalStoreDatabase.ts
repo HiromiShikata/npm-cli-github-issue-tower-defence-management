@@ -1,5 +1,4 @@
 import Dexie, { type Table } from 'dexie';
-import { IDBKeyRange } from 'fake-indexeddb';
 import type {
   CommentRow,
   PendingOperationRow,
@@ -25,7 +24,7 @@ export class DexieLocalStoreDatabase extends Dexie {
   screenSnapshots!: Table<ScreenSnapshotRow, string>;
 
   constructor(indexedDB: IDBFactory) {
-    super(V2_LOCAL_DATABASE_NAME, { indexedDB, IDBKeyRange });
+    super(V2_LOCAL_DATABASE_NAME, { indexedDB });
     this.version(V2_LOCAL_DATABASE_VERSION).stores({
       projects: 'pjcode',
       stories: '[pjcode+storyOptionId], pjcode',

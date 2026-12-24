@@ -13,8 +13,6 @@ import {
   fromScreenSnapshotRow,
   fromStoryRow,
   fromSyncCursorRow,
-  rememberProjectItemRows,
-  rememberStoryRows,
   toCommentRow,
   toPendingOperationRow,
   toProjectItemDetailRow,
@@ -81,9 +79,7 @@ export const dexieOpenLocalStore = async (
         const rows = (await database.stories.toArray()).filter(
           (row) => row.pjcode === pjcode,
         );
-        const stories = rows.map(fromStoryRow);
-        rememberStoryRows(stories, rows);
-        return stories;
+        return rows.map(fromStoryRow);
       },
       replaceAll: async (pjcode, stories) =>
         database.transaction('rw', database.stories, async () => {
@@ -104,9 +100,7 @@ export const dexieOpenLocalStore = async (
         const rows = (await database.projectItems.toArray()).filter(
           (row) => row.pjcode === pjcode,
         );
-        const items = rows.map(fromProjectItemRow);
-        rememberProjectItemRows(items, rows);
-        return items;
+        return rows.map(fromProjectItemRow);
       },
       replaceAll: async (pjcode, items) =>
         database.transaction('rw', database.projectItems, async () => {
