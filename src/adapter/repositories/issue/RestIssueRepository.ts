@@ -629,8 +629,6 @@ export class RestIssueRepository
         );
       });
     } catch (e) {
-      // Only the manager token can confirm that a label is absent. A 404 from a
-      // GitHub App read token is a refusal, so the error is raised instead.
       if (
         e instanceof HTTPError &&
         e.response.status === 404 &&
