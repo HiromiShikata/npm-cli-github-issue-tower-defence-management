@@ -208,86 +208,94 @@ export class ConsoleAttachmentOutbox {
     const existingUpload = this.uploadInFlight.get(id);
     if (existingUpload !== undefined) return existingUpload;
     const upload = (async (): Promise<AttachmentRecord | null> => {
+      const attachment =
+        knownAttachment ??
+        (await this.readEntry(this.attachmentPath(id), isAttachmentRecord));
+      if (attachment === null || attachment.markdown !== null)
+        return attachment;
+      if (
+        knownAttachment === undefined &&
+        attachment.nextAttemptAt > this.now()
+      )
+        return attachment;
       try {
-        const attachment =
-          knownAttachment ??
-          (await this.readEntry(this.attachmentPath(id), isAttachmentRecord));
-        if (attachment === null || attachment.markdown !== null)
-          return attachment;
-        try {
-          const raw = await uploadAttachment({
-            issueOrPullRequestUrl: attachment.issueOrPullRequestUrl,
-            files: [
-              {
-                fileName: attachment.fileName,
-                content:
-                  knownContent ?? (await fs.readFile(attachment.filePath)),
-              },
-            ],
-          });
-          const results =
-            typeof raw === 'string'
-              ? [
-                  {
-                    fileName: attachment.fileName,
-                    status: 'uploaded' as const,
-                    markdown: raw,
-                  },
-                ]
-              : raw;
-          const uploaded = results.find(
-            (result) => result.status === 'uploaded',
-          );
-          if (uploaded?.status === 'uploaded') {
-            attachment.markdown = uploaded.markdown;
-            attachment.results = results;
+        const raw = await uploadAttachment({
+          issueOrPullRequestUrl: attachment.issueOrPullRequestUrl,
+          files: [
+            {
+              fileName: attachment.fileName,
+              content: knownContent ?? (await fs.readFile(attachment.filePath)),
+            },
+          ],
+        });
+        const results =
+          typeof raw === 'string'
+            ? [
+                {
+                  fileName: attachment.fileName,
+                  status: 'uploaded' as const,
+                  markdown: raw,
+                },
+              ]
+            : raw;
+        const uploaded = results.find((result) => result.status === 'uploaded');
+        if (uploaded?.status === 'uploaded') {
+          attachment.markdown = uploaded.markdown;
+          attachment.results = results;
+          attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
+        } else {
+          const failed = results[0];
+          attachment.results = results;
+          attachment.attempt += 1;
+          attachment.permanent =
+            failed?.status === 'failed' && failed.permanent === true;
+          if (attachment.permanent) {
+            attachment.markdown = `(attachment upload failed: ${attachment.fileName})`;
             attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
           } else {
-            const failed = results[0];
-            attachment.results = results;
-            attachment.attempt += 1;
-            attachment.permanent =
-              failed?.status === 'failed' && failed.permanent === true;
-            if (attachment.permanent) {
-              attachment.markdown = `(attachment upload failed: ${attachment.fileName})`;
-              attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
-            } else {
-              attachment.nextAttemptAt = Math.max(
-                failed?.status === 'failed'
-                  ? (failed.retryNotBeforeEpochMs ?? 0)
-                  : 0,
-                this.now() + backoffMs(attachment.attempt),
-              );
-            }
-            console.error(
-              '[console-attachment-outbox] attachment upload failed:',
-              { id, fileName: attachment.fileName },
-              failed,
+            attachment.nextAttemptAt = Math.max(
+              failed?.status === 'failed'
+                ? (failed.retryNotBeforeEpochMs ?? 0)
+                : 0,
+              this.now() + backoffMs(attachment.attempt),
             );
           }
-        } catch (error) {
-          attachment.attempt += 1;
-          attachment.nextAttemptAt = this.now() + backoffMs(attachment.attempt);
           console.error(
             '[console-attachment-outbox] attachment upload failed:',
             { id, fileName: attachment.fileName },
-            error,
+            failed,
           );
         }
-        await this.atomicWrite(this.attachmentPath(id), attachment);
-        if (attachment.markdown !== null && this.retryDependencies !== null)
-          void this.processDue(this.retryDependencies).catch((error) =>
-            console.error(
-              '[console-attachment-outbox] deferred pass failed:',
-              error,
-            ),
-          );
-        return attachment;
-      } finally {
-        this.uploadInFlight.delete(id);
+      } catch (error) {
+        attachment.attempt += 1;
+        attachment.nextAttemptAt = this.now() + backoffMs(attachment.attempt);
+        console.error(
+          '[console-attachment-outbox] attachment upload failed:',
+          { id, fileName: attachment.fileName },
+          error,
+        );
       }
+      await this.atomicWrite(this.attachmentPath(id), attachment);
+      if (attachment.markdown !== null && this.retryDependencies !== null)
+        void this.processDue(this.retryDependencies).catch((error) =>
+          console.error(
+            '[console-attachment-outbox] deferred pass failed:',
+            error,
+          ),
+        );
+      return attachment;
     })();
     this.uploadInFlight.set(id, upload);
+    upload.then(
+      () => {
+        if (this.uploadInFlight.get(id) === upload)
+          this.uploadInFlight.delete(id);
+      },
+      () => {
+        if (this.uploadInFlight.get(id) === upload)
+          this.uploadInFlight.delete(id);
+      },
+    );
     return upload;
   }
   private replacePlaceholders(
@@ -428,7 +436,6 @@ export class ConsoleAttachmentOutbox {
           await processReadyWrites();
         }),
       );
-      await processReadyWrites();
     })().finally(() => {
       this.processing = null;
       if (this.rerunRequested) {
