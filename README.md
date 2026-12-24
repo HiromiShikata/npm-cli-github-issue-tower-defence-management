@@ -60,7 +60,8 @@ For a web-client session token, configure `userTokenCookieFilePath` together
 with `userTokenFilePath`; the cookie file holds the value of the `d` cookie.
 
 The state directory contains `triage-log.json`, `wake-pending.json`,
-`ingest-record-retry.json`, `opus-check-state.json`, and `slack-cursors.json`.
+`ingest-record-retry.json`, `opus-check-state.json`, `slack-cursors.json`, and
+`inbound-stage-timing.jsonl`.
 
 Meeting-notes notices search up to 1000 open tasks for the quoted meeting name
 and each distinctive term, including two-character terms. Appended matches are
