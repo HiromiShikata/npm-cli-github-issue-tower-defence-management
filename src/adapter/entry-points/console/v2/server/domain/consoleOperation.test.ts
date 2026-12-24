@@ -18,23 +18,84 @@ import type {
 } from './consoleOperation';
 
 const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
-  { kind: 'Status', statusName: 'In progress' },
+  { kind: 'Status', statusName: 'In progress', commentBody: null },
   { kind: 'Story', storyOptionId: 'story-option' },
   { kind: 'DeleteStory', storyOptionId: 'story-option' },
-  { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
-  { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: 'Later' },
-  { kind: 'Comment', commentBody: 'Comment body' },
-  { kind: 'Close', closeReason: 'completed' },
   { kind: 'Agent', agentOptionId: 'agent-option' },
   { kind: 'NextActionDate', nextActionDate: null },
-  { kind: 'NextActionHour', nextActionHour: 9 },
+  { kind: 'NextActionHour', nextActionHour: null },
   {
     kind: 'DependedIssue',
     dependedIssueUrl: 'https://github.com/example/example/issues/1',
     replaceExisting: true,
   },
   { kind: 'InTmuxByHuman' },
+  { kind: 'Close', closeReason: 'completed' },
+  { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
+  { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: null },
+  { kind: 'Comment', commentBody: 'Comment body' },
   { kind: 'DeleteAllComments' },
+  { kind: 'IssueRename', newTitle: 'New title' },
+  { kind: 'IssueBodyUpdate', body: '' },
+  {
+    kind: 'IssueCommentBodyUpdate',
+    commentId: 'comment-id',
+    body: '',
+  },
+  {
+    kind: 'ReviewComment',
+    path: 'src/example.ts',
+    line: 1,
+    side: 'RIGHT',
+    body: '',
+  },
+  {
+    kind: 'AttachmentUpload',
+    fileName: 'example.txt',
+    contentBase64: 'ZmlsZQ==',
+  },
+  { kind: 'StoryAdd', storyName: 'New story', color: '#123456' },
+  {
+    kind: 'StoryRename',
+    storyOptionId: 'story-option',
+    newName: 'Renamed story',
+  },
+  { kind: 'StoryColor', storyOptionId: 'story-option', newColor: '#654321' },
+  { kind: 'StoryDescription', storyOptionId: 'story-option', description: '' },
+  {
+    kind: 'StoryReorder',
+    storyOptionId: 'story-option',
+    direction: 'down',
+    targetStoryOptionId: null,
+  },
+  { kind: 'StorySortByColor' },
+  {
+    kind: 'CreateIssue',
+    nameWithOwner: 'example/example',
+    title: 'New issue',
+    body: '',
+    storyName: null,
+    agentOptionId: null,
+    referenceUrl: null,
+  },
+  {
+    kind: 'CreateWorkflowIssue',
+    nameWithOwner: 'example/example',
+    title: 'New workflow issue',
+    body: '',
+  },
+  {
+    kind: 'CreateTaskStatus',
+    nameWithOwner: 'example/example',
+    title: 'Task status',
+  },
+  { kind: 'Timer', durationSeconds: null },
+  {
+    kind: 'TimerSettings',
+    timerMode: true,
+    projectMinutes: { pjcode: 25 },
+  },
+  { kind: 'ProjectMaximumPreparingIssues', maximumPreparingIssuesCount: 6 },
 ];
 
 describe('consoleOperationKinds', () => {
@@ -43,16 +104,33 @@ describe('consoleOperationKinds', () => {
       'Status',
       'Story',
       'DeleteStory',
-      'Review',
-      'Triage',
-      'Comment',
-      'Close',
       'Agent',
       'NextActionDate',
       'NextActionHour',
       'DependedIssue',
       'InTmuxByHuman',
+      'Close',
+      'Review',
+      'Triage',
+      'Comment',
       'DeleteAllComments',
+      'IssueRename',
+      'IssueBodyUpdate',
+      'IssueCommentBodyUpdate',
+      'ReviewComment',
+      'AttachmentUpload',
+      'StoryAdd',
+      'StoryRename',
+      'StoryColor',
+      'StoryDescription',
+      'StoryReorder',
+      'StorySortByColor',
+      'CreateIssue',
+      'CreateWorkflowIssue',
+      'CreateTaskStatus',
+      'Timer',
+      'TimerSettings',
+      'ProjectMaximumPreparingIssues',
     ]);
   });
 });
@@ -60,7 +138,7 @@ describe('consoleOperationKinds', () => {
 describe('consoleOperationValueFieldNames', () => {
   it('lists value fields without the discriminating kind field', () => {
     const expected = {
-      Status: ['statusName'],
+      Status: ['statusName', 'commentBody'],
       Story: ['storyOptionId'],
       DeleteStory: ['storyOptionId'],
       Agent: ['agentOptionId'],
@@ -68,11 +146,35 @@ describe('consoleOperationValueFieldNames', () => {
       NextActionHour: ['nextActionHour'],
       DependedIssue: ['dependedIssueUrl', 'replaceExisting'],
       InTmuxByHuman: [],
+      Close: ['closeReason'],
       Review: ['reviewAction', 'commentBody'],
       Triage: ['triageAction', 'commentBody'],
       Comment: ['commentBody'],
-      Close: ['closeReason'],
       DeleteAllComments: [],
+      IssueRename: ['newTitle'],
+      IssueBodyUpdate: ['body'],
+      IssueCommentBodyUpdate: ['commentId', 'body'],
+      ReviewComment: ['path', 'line', 'side', 'body'],
+      AttachmentUpload: ['fileName', 'contentBase64'],
+      StoryAdd: ['storyName', 'color'],
+      StoryRename: ['storyOptionId', 'newName'],
+      StoryColor: ['storyOptionId', 'newColor'],
+      StoryDescription: ['storyOptionId', 'description'],
+      StoryReorder: ['storyOptionId', 'direction', 'targetStoryOptionId'],
+      StorySortByColor: [],
+      CreateIssue: [
+        'nameWithOwner',
+        'title',
+        'body',
+        'storyName',
+        'agentOptionId',
+        'referenceUrl',
+      ],
+      CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
+      CreateTaskStatus: ['nameWithOwner', 'title'],
+      Timer: ['durationSeconds'],
+      TimerSettings: ['timerMode', 'projectMinutes'],
+      ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
     };
 
     expect(consoleOperationValueFieldNames).toEqual(expected);
@@ -89,7 +191,7 @@ describe('consoleOperationCreate', () => {
         input: {
           operationId: '',
           projectItemId: '',
-          value: { kind: 'Status', statusName: '' },
+          value: { kind: 'Status', statusName: '', commentBody: null },
         },
         expected: { kind: 'emptyOperationId' },
       },
@@ -97,7 +199,7 @@ describe('consoleOperationCreate', () => {
         input: {
           operationId: '  ',
           projectItemId: 'item',
-          value: { kind: 'Status', statusName: '' },
+          value: { kind: 'Status', statusName: '', commentBody: null },
         },
         expected: { kind: 'emptyOperationId' },
       },
@@ -105,7 +207,7 @@ describe('consoleOperationCreate', () => {
         input: {
           operationId: 'operation',
           projectItemId: ' ',
-          value: { kind: 'Status', statusName: '' },
+          value: { kind: 'Status', statusName: '', commentBody: null },
         },
         expected: { kind: 'emptyProjectItemId' },
       },
@@ -113,7 +215,11 @@ describe('consoleOperationCreate', () => {
         input: {
           operationId: 'operation',
           projectItemId: 'item',
-          value: { kind: 'Status', statusName: 'Status value' },
+          value: {
+            kind: 'Status',
+            statusName: 'Status value',
+            commentBody: null,
+          },
         },
         expected: {
           kind: 'created',
@@ -121,7 +227,11 @@ describe('consoleOperationCreate', () => {
             operationId: 'operation',
             kind: 'Status',
             projectItemId: 'item',
-            value: { kind: 'Status', statusName: 'Status value' },
+            value: {
+              kind: 'Status',
+              statusName: 'Status value',
+              commentBody: null,
+            },
           },
         },
       },
@@ -164,7 +274,7 @@ describe('consoleOperationCreate', () => {
       expected: ConsoleOperationCreation;
     }> = [
       {
-        value: { kind: 'Status', statusName: ' ' },
+        value: { kind: 'Status', statusName: ' ', commentBody: null },
         expected: { kind: 'emptyValueField', field: 'statusName' },
       },
       {
@@ -191,6 +301,119 @@ describe('consoleOperationCreate', () => {
         value: { kind: 'Comment', commentBody: '\t' },
         expected: { kind: 'emptyValueField', field: 'commentBody' },
       },
+      {
+        value: { kind: 'IssueRename', newTitle: ' ' },
+        expected: { kind: 'emptyValueField', field: 'newTitle' },
+      },
+      {
+        value: { kind: 'IssueCommentBodyUpdate', commentId: '', body: '' },
+        expected: { kind: 'emptyValueField', field: 'commentId' },
+      },
+      {
+        value: {
+          kind: 'ReviewComment',
+          path: '  ',
+          line: 1,
+          side: 'LEFT',
+          body: '',
+        },
+        expected: { kind: 'emptyValueField', field: 'path' },
+      },
+      {
+        value: {
+          kind: 'AttachmentUpload',
+          fileName: '',
+          contentBase64: 'ZmlsZQ==',
+        },
+        expected: { kind: 'emptyValueField', field: 'fileName' },
+      },
+      {
+        value: { kind: 'StoryAdd', storyName: ' ', color: '#123456' },
+        expected: { kind: 'emptyValueField', field: 'storyName' },
+      },
+      {
+        value: {
+          kind: 'StoryRename',
+          storyOptionId: 'story-option',
+          newName: '',
+        },
+        expected: { kind: 'emptyValueField', field: 'newName' },
+      },
+      {
+        value: { kind: 'StoryColor', storyOptionId: '', newColor: '#123456' },
+        expected: { kind: 'emptyValueField', field: 'storyOptionId' },
+      },
+      {
+        value: {
+          kind: 'StoryDescription',
+          storyOptionId: ' ',
+          description: '',
+        },
+        expected: { kind: 'emptyValueField', field: 'storyOptionId' },
+      },
+      {
+        value: {
+          kind: 'StoryReorder',
+          storyOptionId: '',
+          direction: 'up',
+          targetStoryOptionId: null,
+        },
+        expected: { kind: 'emptyValueField', field: 'storyOptionId' },
+      },
+      {
+        value: {
+          kind: 'CreateIssue',
+          nameWithOwner: '',
+          title: 'Title',
+          body: '',
+          storyName: null,
+          agentOptionId: null,
+          referenceUrl: null,
+        },
+        expected: { kind: 'emptyValueField', field: 'nameWithOwner' },
+      },
+      {
+        value: {
+          kind: 'CreateIssue',
+          nameWithOwner: 'example/example',
+          title: ' ',
+          body: '',
+          storyName: null,
+          agentOptionId: null,
+          referenceUrl: null,
+        },
+        expected: { kind: 'emptyValueField', field: 'title' },
+      },
+      {
+        value: {
+          kind: 'CreateWorkflowIssue',
+          nameWithOwner: ' ',
+          title: 'Title',
+          body: '',
+        },
+        expected: { kind: 'emptyValueField', field: 'nameWithOwner' },
+      },
+      {
+        value: {
+          kind: 'CreateWorkflowIssue',
+          nameWithOwner: 'example/example',
+          title: '',
+          body: '',
+        },
+        expected: { kind: 'emptyValueField', field: 'title' },
+      },
+      {
+        value: { kind: 'CreateTaskStatus', nameWithOwner: '', title: 'Title' },
+        expected: { kind: 'emptyValueField', field: 'nameWithOwner' },
+      },
+      {
+        value: {
+          kind: 'CreateTaskStatus',
+          nameWithOwner: 'example/example',
+          title: ' ',
+        },
+        expected: { kind: 'emptyValueField', field: 'title' },
+      },
     ];
 
     for (const testCase of cases) {
@@ -201,6 +424,60 @@ describe('consoleOperationCreate', () => {
           value: testCase.value,
         }),
       ).toEqual(testCase.expected);
+    }
+  });
+
+  it('accepts empty strings in fields that may be empty', () => {
+    const cases: ReadonlyArray<ConsoleOperationValue> = [
+      { kind: 'Status', statusName: 'Status', commentBody: '' },
+      { kind: 'Review', reviewAction: 'requestChanges', commentBody: '' },
+      { kind: 'Triage', triageAction: 'unnecessary', commentBody: '' },
+      { kind: 'IssueBodyUpdate', body: '' },
+      { kind: 'IssueCommentBodyUpdate', commentId: 'comment-id', body: '' },
+      {
+        kind: 'ReviewComment',
+        path: 'src/example.ts',
+        line: 1,
+        side: 'LEFT',
+        body: '',
+      },
+      {
+        kind: 'StoryDescription',
+        storyOptionId: 'story-option',
+        description: '',
+      },
+      {
+        kind: 'CreateIssue',
+        nameWithOwner: 'example/example',
+        title: 'Title',
+        body: '',
+        storyName: null,
+        agentOptionId: null,
+        referenceUrl: null,
+      },
+      {
+        kind: 'CreateWorkflowIssue',
+        nameWithOwner: 'example/example',
+        title: 'Title',
+        body: '',
+      },
+    ];
+
+    for (const [index, value] of cases.entries()) {
+      const result = consoleOperationCreate({
+        operationId: `operation-${index}`,
+        projectItemId: `item-${index}`,
+        value,
+      });
+      expect(result).toEqual({
+        kind: 'created',
+        operation: {
+          operationId: `operation-${index}`,
+          kind: value.kind,
+          projectItemId: `item-${index}`,
+          value,
+        },
+      });
     }
   });
 });
@@ -224,10 +501,6 @@ describe('consoleOperationKindParse', () => {
         value: operationKind,
         expected: parsedExpected(operationKind),
       })),
-      {
-        value: 'DeleteStory',
-        expected: parsedExpected('DeleteStory'),
-      },
       { value: '', expected: unknownExpected },
       { value: 'status', expected: unknownExpected },
       { value: 'Unknown', expected: unknownExpected },
@@ -301,8 +574,20 @@ describe('consoleOperationLedgerRecord', () => {
     const originalLedger = structuredClone(ledger);
     const sameOperation = { ...operation };
     const conflictingKind: ConsoleOperation = { ...operation, kind: 'Comment' };
-    const conflictingItem = { ...operation, projectItemId: 'item-2' };
-    const cases = [
+    const conflictingItem: ConsoleOperation = {
+      ...operation,
+      projectItemId: 'item-2',
+    };
+    const cases: ReadonlyArray<{
+      operation: ConsoleOperation;
+      expected:
+        | {
+            kind: 'alreadyRecorded';
+            ledger: ConsoleOperationLedger;
+            outcome: ConsoleOperationOutcome;
+          }
+        | { kind: 'operationIdConflict'; ledger: ConsoleOperationLedger };
+    }> = [
       {
         operation: sameOperation,
         expected: { kind: 'alreadyRecorded', ledger, outcome: rejectedOutcome },
