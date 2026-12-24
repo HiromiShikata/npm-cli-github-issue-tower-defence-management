@@ -355,8 +355,6 @@ export class ServeInboundMessagesUseCase {
     source: 'gmail' | 'chat',
     sweep: boolean,
   ): Promise<void> {
-    // A cycle with no delivery and no sweep has nothing to hold back, so a
-    // wait must not stop it from recording that the source is still succeeding.
     const emptyCycle = deliveries.length === 0 && !sweep;
     if (this.d.triageAvailability?.() === false) {
       if (emptyCycle) {
