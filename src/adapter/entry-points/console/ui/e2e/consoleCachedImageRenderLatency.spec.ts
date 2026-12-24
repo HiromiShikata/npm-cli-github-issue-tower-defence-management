@@ -24,44 +24,17 @@ const readCachedImageUrls = (page: Page, expectedUrls: string[]) =>
 const waitForImageTiming = (
   page: Page,
   scope: 'comment' | 'detail',
-): Promise<{ insertionToVisibleMs: number; clickToVisibleMs: number }> =>
+): Promise<number> =>
   page
     .waitForFunction(
       (name) =>
-        (
-          window as Window & {
-            imageTimings?: Record<
-              string,
-              {
-                insertionToVisibleMs?: number;
-                clickToVisibleMs?: number;
-              }
-            >;
-          }
-        ).imageTimings?.[name]?.insertionToVisibleMs === undefined
-          ? undefined
-          : (
-              window as Window & {
-                imageTimings?: Record<
-                  string,
-                  {
-                    insertionToVisibleMs?: number;
-                    clickToVisibleMs?: number;
-                  }
-                >;
-              }
-            ).imageTimings?.[name],
+        (window as Window & { imageTimings?: Record<string, number> })
+          .imageTimings?.[name],
       scope,
     )
-    .then(
-      async (handle) =>
-        (await handle.jsonValue()) as {
-          insertionToVisibleMs: number;
-          clickToVisibleMs: number;
-        },
-    );
+    .then(async (handle) => Number(await handle.jsonValue()));
 
-test('shows cached detail and comment images within 200ms of insertion after reload', async ({
+test('shows cached detail and comment images within 200ms of reveal after reload', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -89,14 +62,7 @@ test('shows cached detail and comment images within 200ms of insertion after rel
       const state = window as Window & {
         clickAt?: number;
         loadingFrameSeen?: boolean;
-        imageTimings?: Record<
-          string,
-          {
-            insertedAt?: number;
-            insertionToVisibleMs?: number;
-            clickToVisibleMs?: number;
-          }
-        >;
+        imageTimings?: Record<string, number>;
       };
       state.loadingFrameSeen = false;
       state.imageTimings = {};
@@ -109,19 +75,9 @@ test('shows cached detail and comment images within 200ms of insertion after rel
         };
         Object.entries(selectors).forEach(([name, selector]) => {
           const image = document.querySelector<HTMLImageElement>(selector);
-          if (image === null) return;
-          state.imageTimings ??= {};
-          const timing = state.imageTimings[name] ?? {};
-          state.imageTimings[name] = timing;
-          timing.insertedAt ??= performance.now();
-          if (
-            timing.insertionToVisibleMs === undefined &&
-            image.complete &&
-            image.naturalWidth > 0
-          ) {
-            const visibleAt = performance.now();
-            timing.insertionToVisibleMs = visibleAt - timing.insertedAt;
-            timing.clickToVisibleMs = visibleAt - clickAt;
+          if (image?.complete && image.naturalWidth > 0) {
+            state.imageTimings ??= {};
+            state.imageTimings[name] ??= performance.now() - clickAt;
           }
         });
       };
@@ -135,7 +91,7 @@ test('shows cached detail and comment images within 200ms of insertion after rel
             (target.closest('.console-item-row') !== null ||
               target.closest('.console-panel-toggle') !== null)
           ) {
-            state.clickAt = performance.now();
+            state.clickAt = event.timeStamp;
             state.imageTimings = {};
           }
         },
@@ -216,10 +172,8 @@ test('shows cached detail and comment images within 200ms of insertion after rel
       { commentElapsedMs, detailElapsedMs },
     );
     expect(loadingFrameSeen).toBe(false);
-    expect(commentElapsedMs.insertionToVisibleMs).toBeLessThanOrEqual(200);
-    expect(detailElapsedMs.insertionToVisibleMs).toBeLessThanOrEqual(200);
-    expect(commentElapsedMs.clickToVisibleMs).toBeLessThanOrEqual(2000);
-    expect(detailElapsedMs.clickToVisibleMs).toBeLessThanOrEqual(2000);
+    expect(commentElapsedMs).toBeLessThanOrEqual(200);
+    expect(detailElapsedMs).toBeLessThanOrEqual(200);
     expect(
       harness.loadStats().consoleServerRequestsByPath['/api/media'] ?? 0,
     ).toBe(mediaRequestsBeforeReveal);
