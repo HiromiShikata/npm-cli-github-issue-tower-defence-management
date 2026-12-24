@@ -10,6 +10,8 @@ const attachmentId = 'aaaaaaaa-0000-4000-8000-000000000001';
 const secondAttachmentId = 'aaaaaaaa-0000-4000-8000-000000000002';
 const githubUrl = 'https://github.com/user-attachments/assets/101';
 const secondGithubUrl = 'https://github.com/user-attachments/assets/102';
+const postedRewriteIssueUrl =
+  'https://github.com/example/project/issues/placeholder';
 
 type PostedComment = { commentId: number; body: string };
 type ContractDependencies = Omit<
@@ -100,6 +102,68 @@ describe('posted server attachment placeholder repair', () => {
       });
     } finally {
       await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rewrites only real attachment markdown in posted comments', async () => {
+    const cases = [
+      {
+        body: `Mention server-attachment:${attachmentId} as text.`,
+        expectedBody: null,
+      },
+      {
+        body: `\`server-attachment:${attachmentId}\``,
+        expectedBody: null,
+      },
+      {
+        body: `\`\`server-attachment:${attachmentId}\`\``,
+        expectedBody: null,
+      },
+      {
+        body: `\`\`\`markdown\n> ![quoted](server-attachment:${attachmentId})\n\`\`\``,
+        expectedBody: null,
+      },
+      {
+        body: `![real](server-attachment:${attachmentId})\n\`\`\`markdown\n> ![quoted](server-attachment:${attachmentId})\n\`\`\``,
+        expectedBody: `![real](${githubUrl})\n\`\`\`markdown\n> ![quoted](server-attachment:${attachmentId})\n\`\`\``,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const directory = await createDirectory();
+      try {
+        await seedUploadedAttachment(
+          directory,
+          attachmentId,
+          `![image.png](${githubUrl})`,
+          postedRewriteIssueUrl,
+        );
+        const listPostedComments = jest
+          .fn<Promise<PostedComment[]>, [string]>()
+          .mockResolvedValue([
+            {
+              commentId: 1,
+              body: testCase.body,
+            },
+          ]);
+        const { edit, dependencies } = dependenciesFor(listPostedComments);
+
+        await new ConsoleAttachmentOutbox({ directory }).processDue(
+          dependencies,
+        );
+
+        expect(edit).toHaveBeenCalledTimes(
+          testCase.expectedBody === null ? 0 : 1,
+        );
+        if (testCase.expectedBody !== null)
+          expect(edit).toHaveBeenCalledWith('/api/issuecommentbody', {
+            issueUrl: postedRewriteIssueUrl,
+            commentId: 1,
+            body: testCase.expectedBody,
+          });
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
     }
   });
 
