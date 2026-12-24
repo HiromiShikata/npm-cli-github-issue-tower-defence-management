@@ -1,3 +1,10 @@
+# [2.290.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.289.0...v2.290.0) (2026-12-24)
+
+### Features
+
+* **console-v2:** add optional project and project item fields for v2 project tab ([#4338](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4338)) ([923e839](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/923e8398b6b368ebb7829cb4ab9711fd8c6f97de))
+* **console-v2:** overlay pending comment deletion ([#4337](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4337)) ([6b5ff09](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6b5ff098b7127aa7549335b47b94a9485d245852))
+
 # [2.289.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.288.0...v2.289.0) (2026-12-24)
 
 ### Features
