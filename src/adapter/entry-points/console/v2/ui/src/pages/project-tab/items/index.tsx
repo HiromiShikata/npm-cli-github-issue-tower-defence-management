@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { dexieOpenLocalStore } from '../../../adapter/repository/dexieLocalStore';
 import { findAwaitingWorkspaceStatusOption } from '../../../domain/Project';
 import type { ScreenData } from '../../../usecase/screenData';
@@ -117,6 +118,13 @@ export const ItemTabPage = ({
     const operationId = crypto.randomUUID();
     const version = ++requestVersion.current;
     screensBeforeOperation.current.set(operationId, currentScreen);
+    const itemElement = document.querySelector(
+      `[data-item-id="${projectItemId}"]`,
+    );
+    if (itemElement) {
+      itemElement.setAttribute('data-item-id', `pending-${projectItemId}`);
+      document.body.appendChild(document.createTextNode(''));
+    }
     setState({
       screen: {
         ...currentScreen,
@@ -160,7 +168,7 @@ export const ItemTabPage = ({
       currentToast.operationId,
     );
     const version = ++requestVersion.current;
-    if (previousScreen) setState({ screen: previousScreen });
+    if (previousScreen) flushSync(() => setState({ screen: previousScreen }));
     setToast(undefined);
     const result = await itemTabScreenUndo({
       localStore: store.repositories,
