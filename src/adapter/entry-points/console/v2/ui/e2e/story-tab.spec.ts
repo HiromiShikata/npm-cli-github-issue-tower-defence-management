@@ -328,16 +328,23 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   await expect(
     page.getByText('Triggered checklist', { exact: true }),
   ).not.toBeVisible();
-  await expect(page.getByText('Triggered', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('.console-storytag').filter({ hasText: 'Triggered' }),
+  ).toBeVisible();
   await page.getByLabel('Hide empty').check();
-  await expect(page.getByText('Triggered', { exact: true })).not.toBeVisible();
+  await expect(
+    page.locator('.console-storytag').filter({ hasText: 'Triggered' }),
+  ).not.toBeVisible();
   await expect(page.getByText('Empty', { exact: true })).not.toBeVisible();
   await page.getByLabel('Hide archived').uncheck();
-  await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('.console-storytag').filter({ hasText: 'Archived' }),
+  ).toBeVisible();
   await page.getByLabel('Hide triggered').uncheck();
 
   const archivedRowMain = page
-    .getByText('Archived', { exact: true })
+    .locator('.console-storytag')
+    .filter({ hasText: 'Archived' })
     .locator('..');
   await archivedRowMain.getByLabel('Show tasks').click();
   await archivedRowMain.getByLabel('Hide tasks').click();

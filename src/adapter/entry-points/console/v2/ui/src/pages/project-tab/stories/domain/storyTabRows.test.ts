@@ -100,9 +100,9 @@ describe('buildStoryTabRows', () => {
         summary: { visibleStoryCount: 3, visibleTaskCount: 3 },
       },
       {
-        name: 'selected Done status hides empty stories',
+        name: 'selected Done status keeps empty stories',
         filter: { ...DEFAULT_STORY_TAB_FILTER, selectedStatuses: ['Done'] },
-        rows: ['story-done'],
+        rows: ['story-done', 'story-empty'],
         summary: { visibleStoryCount: 3, visibleTaskCount: 1 },
       },
       {
@@ -118,7 +118,7 @@ describe('buildStoryTabRows', () => {
       {
         name: 'hide triggered',
         filter: { ...DEFAULT_STORY_TAB_FILTER, hideTriggered: true },
-        rows: ['story-active', 'story-empty'],
+        rows: ['story-active', 'story-done', 'story-empty'],
         summary: { visibleStoryCount: 3, visibleTaskCount: 1 },
       },
       {
