@@ -239,6 +239,10 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
 
     expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
     expect(fake.getIssueByUrl).toHaveBeenCalledTimes(2);
+    expect(fake.getIssueByUrl.mock.calls).toEqual([
+      [createdIssue.url, { bypassCache: true }],
+      [createdIssue.url, { bypassCache: true }],
+    ]);
     expect(fake.clearProjectField).toHaveBeenCalledTimes(2);
     nextAction.endCycle();
   });
