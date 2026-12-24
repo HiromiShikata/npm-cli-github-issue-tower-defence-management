@@ -24,11 +24,7 @@ export const rejectedOperationCountWatch = ({
 }): (() => void) => {
   let active = true;
   const unsubscribe = screenSnapshotSaveSubscribe((screen) => {
-    if (
-      active &&
-      screen.snapshot.screenUrl === screenUrl &&
-      screen.project.pjcode === pjcode
-    )
+    if (active && screen.snapshot.screenUrl === screenUrl)
       onChange(counted(screen.rejectedOperationCount));
   });
 
