@@ -97,7 +97,9 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
       messages,
       reserveNewTask: () => true,
       onBatchOutcomes: async (batch) => {
-        events.push(`batch ${batch.messages.map((m) => m.messageId).join(',')}`);
+        events.push(
+          `batch ${batch.messages.map((m) => m.messageId).join(',')}`,
+        );
       },
     });
 
