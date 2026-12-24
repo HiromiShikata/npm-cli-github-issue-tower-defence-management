@@ -62,7 +62,21 @@ describe('readJsonWithLocalCopy stored-first detail', () => {
     const networkRead = new Promise<{ comments: string[] }>((resolve) => {
       resolveNetwork = resolve;
     });
-    const storedRead = readJsonWithLocalCopy(URL_KEY, () => networkRead);
+    const onSource = jest.fn();
+    const readWithSourceUpdates = readJsonWithLocalCopy as unknown as (
+      url: string,
+      readFromNetwork: () => Promise<{ comments: string[] }>,
+      serveOnNetworkFailure?: boolean,
+      onSource?: undefined,
+      onNetworkSource?: (value: { comments: string[] }) => void,
+    ) => Promise<{ comments: string[] }>;
+    const storedRead = readWithSourceUpdates(
+      URL_KEY,
+      () => networkRead,
+      true,
+      undefined,
+      onSource,
+    );
     const result = await Promise.race([
       storedRead,
       new Promise<never>((_, reject) => {
@@ -73,7 +87,8 @@ describe('readJsonWithLocalCopy stored-first detail', () => {
     expect(result).toEqual({ comments: ['stored'] });
 
     resolveNetwork({ comments: ['server'] });
-    await expect(storedRead).resolves.toEqual({ comments: ['server'] });
+    await expect(storedRead).resolves.toEqual({ comments: ['stored'] });
+    await expect(onSource).toHaveBeenCalledWith({ comments: ['server'] });
     await expect(
       readJsonWithLocalCopy(URL_KEY, () =>
         Promise.reject(new ConsoleNetworkError('Failed to fetch')),

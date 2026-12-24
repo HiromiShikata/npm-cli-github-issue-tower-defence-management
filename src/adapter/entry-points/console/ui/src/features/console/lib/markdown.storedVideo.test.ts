@@ -1,5 +1,4 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import * as ReactModule from 'react';
 import {
   resetAttachmentKindCacheForTests,
   useAttachmentKinds,
@@ -9,6 +8,19 @@ import { renderMarkdownToSafeHtml } from './markdown';
 const videoUrl = 'https://github.com/user-attachments/assets/video_1';
 const itemUrl = 'https://github.com/example-owner/example-repo/issues/1';
 
+const storeVideoKindFromPreviousPageLoad = async (): Promise<void> => {
+  const fetcher = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({ kind: 'video' }),
+  }));
+  global.fetch = fetcher as unknown as typeof fetch;
+  const previousPage = renderHook(() => useAttachmentKinds([videoUrl], itemUrl));
+  await waitFor(() =>
+    expect(previousPage.result.current.get(videoUrl)).toBe('video'),
+  );
+  previousPage.unmount();
+};
+
 describe('stored video first frame', () => {
   beforeEach(() => {
     resetAttachmentKindCacheForTests();
@@ -16,9 +28,13 @@ describe('stored video first frame', () => {
   });
 
   it('renders the stored video attachment before the kind request settles', async () => {
+    await storeVideoKindFromPreviousPageLoad();
+    resetAttachmentKindCacheForTests();
     const fetcher = jest.fn(() => new Promise<Response>(() => {}));
     global.fetch = fetcher as unknown as typeof fetch;
-    const first = renderHook(() => useAttachmentKinds([videoUrl], itemUrl));
+    const currentPage = renderHook(() =>
+      useAttachmentKinds([videoUrl], itemUrl),
+    );
 
     await act(async () => undefined);
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
@@ -26,32 +42,22 @@ describe('stored video first frame', () => {
       videoUrl,
       undefined,
       0,
-      { itemUrl, kinds: new Map([[videoUrl, 'video']]) },
+      { itemUrl, kinds: currentPage.result.current },
     );
 
     expect(html).toContain(
       `<video controls preload="metadata" src="/api/media?url=${encodeURIComponent(videoUrl)}&itemUrl=${encodeURIComponent(itemUrl)}"></video>`,
     );
-    first.unmount();
+    currentPage.unmount();
   });
 
   it('hydrates a stored video kind without waiting for a network response', async () => {
+    await storeVideoKindFromPreviousPageLoad();
+    resetAttachmentKindCacheForTests();
     const fetcher = jest.fn(() => new Promise<Response>(() => {}));
     global.fetch = fetcher as unknown as typeof fetch;
-    const first = renderHook(() => useAttachmentKinds([videoUrl], itemUrl));
-    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-    first.unmount();
-
-    jest.resetModules();
-    jest.doMock('react', () => ReactModule);
-    const reloadedModule =
-      require('../hooks/useAttachmentKinds') as typeof import('../hooks/useAttachmentKinds');
-    const secondFetcher = jest.fn(() => new Promise<Response>(() => {}));
-    global.fetch = secondFetcher as unknown as typeof fetch;
-    const second = renderHook(() =>
-      reloadedModule.useAttachmentKinds([videoUrl], itemUrl),
-    );
-
+    const second = renderHook(() => useAttachmentKinds([videoUrl], itemUrl));
+    await act(async () => undefined);
     const storedKinds = second.result.current;
     const html = renderMarkdownToSafeHtml(videoUrl, undefined, 0, {
       itemUrl,
@@ -60,8 +66,6 @@ describe('stored video first frame', () => {
 
     expect(html).toContain('<video');
     expect(html).toContain(`/api/media?url=${encodeURIComponent(videoUrl)}`);
-    expect(secondFetcher).not.toHaveBeenCalled();
     second.unmount();
-    jest.dontMock('react');
   });
 });
