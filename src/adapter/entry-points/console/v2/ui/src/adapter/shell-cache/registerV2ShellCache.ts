@@ -22,9 +22,38 @@ export const registerV2ShellCache = async (
     const registration = await container.register(V2_SERVICE_WORKER_URL, {
       scope: V2_BASE_PATH,
     });
-    registration?.waiting?.postMessage({
-      type: 'ACTIVATE_WAITING_WORKER_IF_NO_OPEN_PAGE',
-    });
+    if (registration?.waiting) {
+      registration.waiting.postMessage({
+        type: 'ACTIVATE_WAITING_WORKER_IF_NO_OPEN_PAGE',
+      });
+    } else if (registration?.installing) {
+      const installingWorker = registration.installing;
+      let stateChangeHandled = false;
+      const handleStateChange = (): void => {
+        if (stateChangeHandled) {
+          return;
+        }
+        if (
+          installingWorker.state !== 'installed' &&
+          installingWorker.state !== 'redundant'
+        ) {
+          return;
+        }
+
+        stateChangeHandled = true;
+        installingWorker.removeEventListener?.(
+          'statechange',
+          handleStateChange,
+        );
+        if (installingWorker.state === 'installed') {
+          registration.waiting?.postMessage({
+            type: 'ACTIVATE_WAITING_WORKER_IF_NO_OPEN_PAGE',
+          });
+        }
+      };
+
+      installingWorker.addEventListener('statechange', handleStateChange);
+    }
     return { kind: 'registered', scope: V2_BASE_PATH };
   } catch (error) {
     return { kind: 'failed', error };
