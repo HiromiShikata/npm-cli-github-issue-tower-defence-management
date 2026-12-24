@@ -1,6 +1,9 @@
 import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
-import { collectBareAttachmentUrls } from './attachmentMedia';
+import {
+  buildAttachmentMediaUrl,
+  collectBareAttachmentUrls,
+} from './attachmentMedia';
 import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   type ConsoleApiClient,
@@ -27,7 +30,11 @@ import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
-import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
+import {
+  hasStoredVideoCopy,
+  prefetchAttachmentVideos,
+  retainStoredVideo,
+} from './consoleVideoPrefetch';
 import { buildImageProxyUrl } from './imageProxy';
 import { yieldToMainThread } from './yieldToMainThread';
 
@@ -696,6 +703,7 @@ export const createItemDetailPrefetcher = (options: {
     (itemUrl: string, markdownSources: string[]): void => {
       onMarkdownFetched?.(itemUrl, markdownSources);
       queueStoredItemImageWarmup(itemUrl, markdownSources);
+      queueStoredItemVideoWarmup(itemUrl, markdownSources);
       if (
         (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
         ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
@@ -831,6 +839,7 @@ const RETAINED_IMAGE_LIMIT = 50;
 const retainedImages: HTMLImageElement[] = [];
 const retainedImageUrls = new Set<string>();
 let imageWarmupTail = Promise.resolve();
+let videoWarmupTail = Promise.resolve();
 
 const retainStoredItemImagesForImmediateDisplay = async (
   itemUrl: string,
@@ -856,6 +865,26 @@ const queueStoredItemImageWarmup = (
 ): void => {
   imageWarmupTail = imageWarmupTail.then(() =>
     retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources),
+  );
+};
+
+const retainStoredItemVideosForImmediateDisplay = async (
+  itemUrl: string,
+  markdownSources: string[],
+): Promise<void> => {
+  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
+    const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
+    if (!(await hasStoredVideoCopy(proxyUrl))) continue;
+    retainStoredVideo(proxyUrl);
+  }
+};
+
+const queueStoredItemVideoWarmup = (
+  itemUrl: string,
+  markdownSources: string[],
+): void => {
+  videoWarmupTail = videoWarmupTail.then(() =>
+    retainStoredItemVideosForImmediateDisplay(itemUrl, markdownSources),
   );
 };
 

@@ -94,6 +94,9 @@ export const prefetchAttachmentVideos = async (
 const MEDIA_REPOSITORY_PATTERN =
   /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/;
 
+const RETAINED_STORED_VIDEO_LIMIT = 50;
+const retainedStoredVideos = new Map<string, HTMLVideoElement>();
+
 export const storedMediaCacheKeyOf = (proxyUrl: string): string | null => {
   const params = new URL(proxyUrl, window.location.href).searchParams;
   const mediaUrl = params.get('url');
@@ -119,24 +122,64 @@ export const hasStoredMediaCopy = async (
   }
 };
 
+export const hasStoredVideoCopy = async (
+  proxyUrl: string,
+): Promise<boolean> => {
+  try {
+    if (typeof caches === 'undefined') return false;
+    const cacheKey = storedMediaCacheKeyOf(proxyUrl);
+    if (cacheKey === null) return false;
+    const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+    const response = await cache.match(cacheKey);
+    return response?.headers.get('content-type')?.startsWith('video/') ?? false;
+  } catch (cause: unknown) {
+    console.warn('Failed to look up the stored video copy:', cause);
+    return false;
+  }
+};
+
 export const recordVideoShownWhenLoaded = (video: HTMLVideoElement): void => {
   const src = video.getAttribute('src');
   if (src === null) return;
   const startedAt = performance.now();
   const cacheHitPromise = hasStoredMediaCopy(src);
-  video.addEventListener(
-    'loadeddata',
-    () => {
-      const elapsedMs = Math.round(performance.now() - startedAt);
-      void cacheHitPromise.then((cacheHit) => {
-        recordClientDiagnostic({
-          type: 'media_shown',
-          mediaKind: 'video',
-          cacheHit,
-          elapsedMs,
-        });
+  const record = (): void => {
+    const elapsedMs = Math.round(performance.now() - startedAt);
+    void cacheHitPromise.then((cacheHit) => {
+      recordClientDiagnostic({
+        type: 'media_shown',
+        mediaKind: 'video',
+        cacheHit,
+        elapsedMs,
       });
-    },
-    { once: true },
-  );
+    });
+  };
+  if (video.readyState >= 2) {
+    record();
+    return;
+  }
+  video.addEventListener('loadeddata', record, { once: true });
+};
+
+export const takeRetainedStoredVideo = (
+  proxyUrl: string,
+): HTMLVideoElement | null => {
+  const video = retainedStoredVideos.get(proxyUrl) ?? null;
+  if (video !== null) retainedStoredVideos.delete(proxyUrl);
+  return video;
+};
+
+export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
+  const retainedVideo = retainedStoredVideos.get(proxyUrl);
+  if (retainedVideo !== undefined) return retainedVideo;
+  if (retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT) {
+    const oldestUrl = retainedStoredVideos.keys().next().value;
+    if (oldestUrl !== undefined) retainedStoredVideos.delete(oldestUrl);
+  }
+  const video = document.createElement('video');
+  video.preload = 'auto';
+  video.src = proxyUrl;
+  video.load();
+  retainedStoredVideos.set(proxyUrl, video);
+  return video;
 };

@@ -9,7 +9,10 @@ import {
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
-import { recordVideoShownWhenLoaded } from '../../lib/consoleVideoPrefetch';
+import {
+  recordVideoShownWhenLoaded,
+  takeRetainedStoredVideo,
+} from '../../lib/consoleVideoPrefetch';
 import {
   type ImageProxyUrlBuilder,
   rewriteGitHubImageSources,
@@ -287,7 +290,13 @@ const ConsoleMarkdownHtmlBlock = ({
       return;
     }
     container.innerHTML = html;
-    container.querySelectorAll('video').forEach(recordVideoShownWhenLoaded);
+    container.querySelectorAll('video').forEach((video) => {
+      const retainedVideo = takeRetainedStoredVideo(
+        video.getAttribute('src') ?? '',
+      );
+      if (retainedVideo !== null) video.replaceWith(retainedVideo);
+      recordVideoShownWhenLoaded(retainedVideo ?? video);
+    });
     setImageMounts(collectImageMounts(container));
     setCodeBlockMounts(collectCodeBlockMounts(container));
     setInlineCodeMounts(collectInlineCodeMounts(container));
