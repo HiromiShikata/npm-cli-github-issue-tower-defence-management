@@ -22,6 +22,7 @@ export const useConsoleResource = <T>(
   fallback: T,
   priorityGate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
   reuseInMemoryCopy: boolean = false,
+  onSuccess?: (value: T) => void,
 ): ConsoleResourceState<T> => {
   const cached = key !== null ? cache.peek(key) : undefined;
   const [data, setData] = useState<T>(cached ?? fallback);
@@ -33,6 +34,24 @@ export const useConsoleResource = <T>(
   );
   const [error, setError] = useState<string | null>(null);
   const [isUnconfirmedCopy, setIsUnconfirmedCopy] = useState<boolean>(false);
+  const [previousResource, setPreviousResource] = useState<{
+    cache: ResourceCache<T>;
+    key: string | null;
+    url: string | null;
+  }>({ cache, key, url });
+  const resourceChanged =
+    previousResource.cache !== cache ||
+    previousResource.key !== key ||
+    previousResource.url !== url;
+  if (resourceChanged) {
+    setPreviousResource({ cache, key, url });
+    const nextCached = key !== null ? cache.peek(key) : undefined;
+    setData(nextCached ?? fallback);
+    setIsLoading(key !== null && nextCached === undefined);
+    setIsReadingStoredCopy(key !== null && nextCached === undefined);
+    setError(null);
+    setIsUnconfirmedCopy(false);
+  }
 
   useEffect(() => {
     if (key === null || url === null) {
@@ -61,15 +80,36 @@ export const useConsoleResource = <T>(
     let stopped = false;
     let networkSettled = false;
     let localCopyShown = false;
+    let networkFailure: unknown;
     let refreshFailed = false;
     let refreshFailedOnServer = false;
+    const unsubscribeFromSeed = cache.subscribeToRefreshed((changedKey) => {
+      if (changedKey !== key) return;
+      const seeded = cache.peek(key);
+      if (seeded === undefined) return;
+      localCopyShown = true;
+      setData(seeded);
+      setIsLoading(false);
+      setIsReadingStoredCopy(false);
+      setError(null);
+    });
     if (existing === undefined) {
       void cache.readLocal(url).then((localCopy) => {
         if (stopped) {
           return;
         }
         setIsReadingStoredCopy(false);
-        if (networkSettled || localCopy === undefined) {
+        if (networkSettled) {
+          return;
+        }
+        if (localCopy === undefined) {
+          if (networkFailure !== undefined) {
+            setError(
+              networkFailure instanceof Error
+                ? networkFailure.message
+                : String(networkFailure),
+            );
+          }
           return;
         }
         localCopyShown = true;
@@ -77,6 +117,10 @@ export const useConsoleResource = <T>(
         setError(null);
         setIsUnconfirmedCopy(refreshFailed);
         setIsLoading(false);
+        if (networkFailure !== undefined) {
+          setIsUnconfirmedCopy(true);
+          setError(null);
+        }
         if (refreshFailedOnServer) {
           retrying.retryAfterFailure();
         }
@@ -102,9 +146,11 @@ export const useConsoleResource = <T>(
         setError(null);
         setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
         setIsLoading(false);
+        onSuccess?.(value);
       },
       onFailure: (cause) => {
         refreshFailed = true;
+        networkFailure = cause;
         setIsReadingStoredCopy(false);
         refreshFailedOnServer = isConsoleServerSideFailure(cause);
         if (existing !== undefined) {
@@ -116,6 +162,7 @@ export const useConsoleResource = <T>(
             'Failed to refresh a resource; the stored copy stays shown:',
             cause,
           );
+          setError(null);
           setIsUnconfirmedCopy(true);
         } else {
           setError(cause instanceof Error ? cause.message : String(cause));
@@ -125,9 +172,10 @@ export const useConsoleResource = <T>(
     });
     return () => {
       stopped = true;
+      unsubscribeFromSeed();
       retrying.stop();
     };
-  }, [cache, key, url, priorityGate, reuseInMemoryCopy]);
+  }, [cache, key, url, priorityGate, reuseInMemoryCopy, onSuccess]);
 
   return { data, isLoading, isReadingStoredCopy, error, isUnconfirmedCopy };
 };

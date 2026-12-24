@@ -1,6 +1,14 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { recordVideoShownWhenLoaded } from '../../lib/consoleVideoPrefetch';
 import {
   type ImageProxyUrlBuilder,
   rewriteGitHubImageSources,
@@ -52,6 +60,16 @@ type ConsoleMarkdownHtmlBlockProps = {
   onCheckboxToggle?: ConsoleCheckboxToggleHandler;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
 };
+
+const attachmentKindsSignature = (
+  attachmentKinds: ReadonlyMap<string, AttachmentKind> | undefined,
+): string =>
+  attachmentKinds === undefined
+    ? ''
+    : [...attachmentKinds.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([url, kind]) => `${url}\u0000${kind}`)
+        .join('\u0001');
 
 const checkboxCountInSegment = (segment: ConsoleMarkdownSegment): number =>
   segment.kind === 'markdown' ? countMarkdownCheckboxes(segment.source) : 0;
@@ -218,14 +236,22 @@ const ConsoleMarkdownHtmlBlock = ({
   itemUrl,
   attachmentKinds,
 }: ConsoleMarkdownHtmlBlockProps) => {
+  const kindsSignature = attachmentKindsSignature(attachmentKinds);
+  const repoOwner = repoContext?.owner;
+  const repoName = repoContext?.repo;
+  const attachmentKindsRef = useRef(attachmentKinds);
+  attachmentKindsRef.current = attachmentKinds;
   const html = useMemo(() => {
+    void kindsSignature;
     const safeHtml = renderMarkdownToSafeHtml(
       source,
-      repoContext,
-      checkboxIndexOffset,
-      itemUrl === undefined || attachmentKinds === undefined
+      repoOwner === undefined || repoName === undefined
         ? undefined
-        : { itemUrl, kinds: attachmentKinds },
+        : { owner: repoOwner, repo: repoName },
+      checkboxIndexOffset,
+      itemUrl === undefined || attachmentKindsRef.current === undefined
+        ? undefined
+        : { itemUrl, kinds: attachmentKindsRef.current },
     );
     if (buildImageProxyUrl === undefined) {
       return safeHtml;
@@ -234,10 +260,11 @@ const ConsoleMarkdownHtmlBlock = ({
   }, [
     source,
     buildImageProxyUrl,
-    repoContext,
+    repoOwner,
+    repoName,
     checkboxIndexOffset,
     itemUrl,
-    attachmentKinds,
+    kindsSignature,
   ]);
   const containerRef = useRef<HTMLDivElement>(null);
   const [referenceMounts, setReferenceMounts] = useState<ReferenceMount[]>([]);
@@ -248,17 +275,18 @@ const ConsoleMarkdownHtmlBlock = ({
   const [imageMounts, setImageMounts] = useState<ImageMount[]>([]);
 
   const latestOnCheckboxToggleRef = useRef(onCheckboxToggle);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestOnCheckboxToggleRef.current = onCheckboxToggle;
   }, [onCheckboxToggle]);
   const isCheckboxToggleHandlerPresent = onCheckboxToggle !== undefined;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current;
     if (container === null) {
       return;
     }
     container.innerHTML = html;
+    container.querySelectorAll('video').forEach(recordVideoShownWhenLoaded);
     setImageMounts(collectImageMounts(container));
     setCodeBlockMounts(collectCodeBlockMounts(container));
     setInlineCodeMounts(collectInlineCodeMounts(container));

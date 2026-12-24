@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { stripConsoleElapsedTimeLine } from '../../../../../../consoleElapsedTimeComment';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
@@ -188,18 +188,6 @@ export const ConsoleCommentList = ({
   const [pendingComment, setPendingComment] = useState<ConsoleComment | null>(
     null,
   );
-  useEffect(
-    () => () => {
-      createTaskBridge?.closeDialog();
-    },
-    [createTaskBridge],
-  );
-  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() =>
-    persistenceKey != null
-      ? loadCommentExpandedKeys(persistenceKey)
-      : new Set(),
-  );
-
   const latestComment = [...comments]
     .reverse()
     .find(
@@ -208,7 +196,22 @@ export const ConsoleCommentList = ({
   const latestKey =
     latestComment === undefined ? null : buildCommentKey(latestComment);
 
-  useEffect(() => {
+  useEffect(
+    () => () => {
+      createTaskBridge?.closeDialog();
+    },
+    [createTaskBridge],
+  );
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => {
+    const initialKeys =
+      persistenceKey != null
+        ? loadCommentExpandedKeys(persistenceKey)
+        : new Set<string>();
+    if (latestKey !== null) initialKeys.add(latestKey);
+    return initialKeys;
+  });
+
+  useLayoutEffect(() => {
     if (latestKey === null) return;
     setExpandedKeys((prev) => new Set([...prev, latestKey]));
   }, [latestKey]);

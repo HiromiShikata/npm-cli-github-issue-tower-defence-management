@@ -9,6 +9,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'mount_snapshot',
   'queue_load_failed',
   'connectivity_changed',
+  'media_shown',
 ] as const;
 export type ClientDiagnosticType =
   (typeof CLIENT_DIAGNOSTIC_EVENT_TYPES)[number];
@@ -47,6 +48,7 @@ export const CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX = {
   pendingCount: 100_000,
   failedCount: 100_000,
   legacyCount: 100_000,
+  elapsedMs: 600_000,
 } as const;
 export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'at',
@@ -70,6 +72,9 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'origin',
   'storageCreated',
   'storagePersisted',
+  'mediaKind',
+  'cacheHit',
+  'elapsedMs',
 ] as const;
 export type ClientDiagnosticFieldName =
   (typeof CLIENT_DIAGNOSTIC_FIELD_NAMES)[number];

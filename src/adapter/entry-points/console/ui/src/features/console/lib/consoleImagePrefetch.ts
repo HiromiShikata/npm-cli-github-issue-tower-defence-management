@@ -1248,6 +1248,7 @@ export const createImagePrefetcher = (options: {
 
 export const CONSOLE_IMAGE_CACHE_NAME = 'console-image-v1';
 let consoleImageCachePromise: Promise<Cache> | undefined;
+const storedImageCacheKeys = new Set<string>();
 
 const repositoryOfItemUrl = (itemUrl: string): string | null => {
   let parsed: URL;
@@ -1275,6 +1276,37 @@ export const storedImageCacheKeyOf = (proxyUrl: string): string | null => {
   return `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`;
 };
 
+const storedImageCacheIndexKeyOf = (proxyUrl: string): string | null => {
+  const cacheKey = storedImageCacheKeyOf(proxyUrl);
+  return cacheKey === null
+    ? null
+    : new URL(cacheKey, window.location.href).href;
+};
+
+export const hasStoredImageCopySynchronously = (proxyUrl: string): boolean => {
+  const cacheKey = storedImageCacheIndexKeyOf(proxyUrl);
+  return cacheKey !== null && storedImageCacheKeys.has(cacheKey);
+};
+
+const initializeStoredImageCopyIndex = async (): Promise<void> => {
+  try {
+    if (typeof caches === 'undefined') return;
+    if (typeof caches.keys !== 'function') return;
+    if (!(await caches.keys()).includes(CONSOLE_IMAGE_CACHE_NAME)) return;
+    let cachePromise = consoleImageCachePromise;
+    if (cachePromise === undefined) {
+      cachePromise = caches.open(CONSOLE_IMAGE_CACHE_NAME);
+      consoleImageCachePromise = cachePromise;
+    }
+    const cache = await cachePromise;
+    for (const request of await cache.keys()) {
+      storedImageCacheKeys.add(request.url);
+    }
+  } catch (cause: unknown) {
+    console.warn('Failed to initialize the stored image copy index:', cause);
+  }
+};
+
 export const hasStoredImageCopy = async (
   proxyUrl: string,
 ): Promise<boolean> => {
@@ -1296,12 +1328,19 @@ export const hasStoredImageCopy = async (
       }
       throw cause;
     }
-    return (await cache.match(cacheKey)) !== undefined;
+    const stored = (await cache.match(cacheKey)) !== undefined;
+    if (stored)
+      storedImageCacheKeys.add(new URL(cacheKey, window.location.href).href);
+    return stored;
   } catch (cause: unknown) {
     console.warn(`Failed to look up the stored copy of ${proxyUrl}:`, cause);
     return false;
   }
 };
+
+if (typeof window !== 'undefined') {
+  void initializeStoredImageCopyIndex();
+}
 
 export const awaitServiceWorkerControl = (): Promise<void> => {
   const serviceWorker = navigator.serviceWorker;

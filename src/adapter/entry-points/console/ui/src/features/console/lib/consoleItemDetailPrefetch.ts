@@ -1,4 +1,6 @@
+import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
+import { collectBareAttachmentUrls } from './attachmentMedia';
 import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   type ConsoleApiClient,
@@ -7,14 +9,26 @@ import {
   createConsoleApiClient,
   hasLocalItemDetailCopy,
   hasLocalItemEssentialsCopy,
+  readLocalItemDetailCopies,
   readLocalItemMarkdownSources,
+  storeLocalItemDetailCopies,
 } from './consoleApi';
-import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
+import {
+  extractProxyableImageUrlsFromMarkdown,
+  hasStoredImageCopy,
+  sharedConsoleImagePrefetcher,
+} from './consoleImagePrefetch';
+import {
+  seedConsoleItemDetailBodyMemory,
+  seedConsoleItemDetailMemory,
+} from './consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
+import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
+import { buildImageProxyUrl } from './imageProxy';
 import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
@@ -133,6 +147,7 @@ export type ItemDetailSignatureStore = {
 
 export type ItemDetailPrefetcher = {
   enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
+  warmStored: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
   pause: () => void;
   resume: () => void;
   resumeAfterNetworkFailure: () => void;
@@ -168,6 +183,8 @@ const fetchItemEssentials = async (
       ? client.fetchComments(target.url)
       : client.fetchComments(target.url, signal),
   ]);
+  await storeLocalItemDetailCopies(target.url, body, comments);
+  seedConsoleItemDetailMemory(target.url, body, comments);
   if (onMarkdownFetched !== undefined) {
     try {
       onMarkdownFetched(target.url, [
@@ -246,6 +263,10 @@ export const createItemDetailPrefetcher = (options: {
   concurrency: number;
   onNetworkFailure: () => void;
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
+  onOpenItemMarkdownFetched?: (
+    itemUrl: string,
+    markdownSources: string[],
+  ) => void;
   readLocalMarkdownSources?: (
     target: ItemDetailPrefetchTarget,
   ) => Promise<string[] | null>;
@@ -260,6 +281,7 @@ export const createItemDetailPrefetcher = (options: {
     concurrency,
     onNetworkFailure,
     onMarkdownFetched,
+    onOpenItemMarkdownFetched,
     readLocalMarkdownSources,
     gate,
   } = options;
@@ -407,7 +429,12 @@ export const createItemDetailPrefetcher = (options: {
   ): Promise<void> => {
     try {
       if (stage === 'essentials') {
-        await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        await fetchItemEssentials(
+          client,
+          target,
+          deliverMarkdown(target),
+          signal,
+        );
         networkRetryFailures = 0;
         networkFailureCounts.delete(target.url);
         reconnectRetryCounts.delete(target.url);
@@ -422,7 +449,7 @@ export const createItemDetailPrefetcher = (options: {
         await yieldToMainThread();
         return;
       }
-      await fetchItemRemainder(client, target, onMarkdownFetched, signal);
+      await fetchItemRemainder(client, target, deliverMarkdown(target), signal);
       networkRetryFailures = 0;
       networkFailureCounts.delete(target.url);
       reconnectRetryCounts.delete(target.url);
@@ -644,7 +671,18 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
-        onMarkdownFetched(target.url, markdownSources);
+        const body = markdownSources[0];
+        if (body !== undefined)
+          seedConsoleItemDetailBodyMemory(target.url, body);
+        deliverMarkdown(target)(target.url, markdownSources);
+      }
+      const storedDetail = await readLocalItemDetailCopies(target.url);
+      if (storedDetail !== null) {
+        seedConsoleItemDetailMemory(
+          target.url,
+          storedDetail.body,
+          storedDetail.comments,
+        );
       }
       return true;
     } catch (cause: unknown) {
@@ -652,6 +690,19 @@ export const createItemDetailPrefetcher = (options: {
       return false;
     }
   };
+
+  const deliverMarkdown =
+    (target: ItemDetailPrefetchTarget) =>
+    (itemUrl: string, markdownSources: string[]): void => {
+      onMarkdownFetched?.(itemUrl, markdownSources);
+      queueStoredItemImageWarmup(itemUrl, markdownSources);
+      if (
+        (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
+        ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
+      ) {
+        onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
+      }
+    };
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
@@ -695,6 +746,16 @@ export const createItemDetailPrefetcher = (options: {
       pump();
       if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
         if (completedSinceSave > 0) saveSignatures();
+      }
+    },
+    warmStored: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      const orderedTargets = [...targets].sort(
+        (left, right) =>
+          (left.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) -
+          (right.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN),
+      );
+      for (const target of orderedTargets) {
+        await rememberLocalMarkdownSources(target);
       }
     },
     pause: (): void => {
@@ -751,10 +812,47 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   },
   onMarkdownFetched: (itemUrl, markdownSources) => {
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
+    const attachmentUrls = markdownSources.flatMap((source) =>
+      collectBareAttachmentUrls(source),
+    );
+    void prefetchAttachmentKinds(itemUrl, attachmentUrls);
+    void prefetchAttachmentVideos(itemUrl, attachmentUrls);
   },
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),
 });
+
+const RETAINED_IMAGE_LIMIT = 50;
+const retainedImages: HTMLImageElement[] = [];
+const retainedImageUrls = new Set<string>();
+let imageWarmupTail = Promise.resolve();
+
+const retainStoredItemImagesForImmediateDisplay = async (
+  itemUrl: string,
+  markdownSources: string[],
+): Promise<void> => {
+  for (const source of markdownSources.flatMap(
+    extractProxyableImageUrlsFromMarkdown,
+  )) {
+    const proxyUrl = buildImageProxyUrl(source, itemUrl);
+    if (retainedImageUrls.has(proxyUrl)) continue;
+    if (!(await hasStoredImageCopy(proxyUrl))) continue;
+    if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
+    const image = new Image();
+    image.src = proxyUrl;
+    retainedImages.push(image);
+    retainedImageUrls.add(proxyUrl);
+  }
+};
+
+const queueStoredItemImageWarmup = (
+  itemUrl: string,
+  markdownSources: string[],
+): void => {
+  imageWarmupTail = imageWarmupTail.then(() =>
+    retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources),
+  );
+};
 
 if (typeof window !== 'undefined') {
   const resumeAfterNetworkFailure = (): void => {
@@ -776,6 +874,15 @@ export const enqueueConsoleItemDetailPrefetch = (
     .catch((cause: unknown) => {
       console.warn('Failed to queue the item detail prefetch:', cause);
     });
+};
+
+export const warmStoredConsoleItemDetails = async (
+  listPayload: unknown,
+  tab: ConsoleTabName,
+): Promise<void> => {
+  await sharedPrefetcher.warmStored(
+    itemDetailTargetsFromListPayload(listPayload, tab),
+  );
 };
 
 export const resumeConsoleItemDetailPrefetch = (): void => {
