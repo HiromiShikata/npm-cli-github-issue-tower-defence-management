@@ -50,12 +50,9 @@ const applyPendingOperation = (
         if (operation.value.nextActionDate === null) {
           return { ...item, nextActionDate: null };
         }
-        const [year, month, day] = operation.value.nextActionDate
-          .split('-')
-          .map(Number);
         return {
           ...item,
-          nextActionDate: new Date(Date.UTC(year, month - 1, day)),
+          nextActionDate: new Date(operation.value.nextActionDate),
         };
       }
       case 'NextActionHour':
@@ -81,7 +78,7 @@ const applyPendingOperation = (
         return { ...item, dependedIssueUrls };
       }
       case 'InTmuxByHuman':
-        return { ...item, status: 'in tmux by human' };
+        return { ...item, status: 'In Tmux by human' };
       case 'Close':
         if (!('isClosed' in operation.value)) return item;
         return { ...item, isClosed: operation.value.isClosed };

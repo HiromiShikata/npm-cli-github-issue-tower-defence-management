@@ -1,4 +1,7 @@
-import type { PendingOperation } from './PendingOperation';
+import type {
+  PendingOperation,
+  PendingOperationValue,
+} from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 import {
   PROJECT_TAB_NAMES,
@@ -36,7 +39,15 @@ export type ProjectItemAction =
       nextActionHour: number | null;
     };
 
-export type ProjectItemActionChange = Pick<PendingOperation, 'kind' | 'change'>;
+type ProjectItemActionValue = {
+  [Kind in PendingOperationValue['kind']]: {
+    kind: Kind;
+    value: Omit<Extract<PendingOperationValue, { kind: Kind }>, 'kind'>;
+  };
+}[PendingOperationValue['kind']];
+
+export type ProjectItemActionChange =
+  ProjectItemActionValue | Pick<PendingOperation, 'kind' | 'change'>;
 
 const nextActionDateAtUtcMidnight = (now: Date, daysFromNow: number): Date =>
   new Date(
@@ -58,8 +69,8 @@ const nextMonthDateAtUtcMidnight = (now: Date): Date => {
 };
 
 const setNextActionDate = (nextActionDate: Date): ProjectItemActionChange => ({
-  kind: 'SetNextActionDate',
-  change: { field: 'nextActionDate', nextActionDate },
+  kind: 'NextActionDate',
+  value: { nextActionDate: nextActionDate.toISOString() },
 });
 
 const buildSnoozeChanges = (
@@ -76,11 +87,8 @@ const buildSnoozeChanges = (
     const nextHour = now.getUTCHours() + hourOffset;
     const changes: ProjectItemActionChange[] = [
       {
-        kind: 'SetNextActionDate',
-        change: {
-          field: 'nextActionHour',
-          nextActionHour: nextHour % 24,
-        },
+        kind: 'NextActionHour',
+        value: { nextActionHour: nextHour % 24 },
       },
     ];
     if (nextHour >= 24) {
@@ -115,38 +123,35 @@ export const buildProjectItemActionChanges = (
     case 'SetStatus':
       return [
         {
-          kind: 'SetStatus',
-          change: { field: 'status', status: action.statusName },
+          kind: 'Status',
+          value: { statusName: action.statusName, commentBody: null },
         },
       ];
     case 'SetInTmuxByHuman':
       return [
         {
-          kind: 'SetInTmuxByHuman',
-          change: { field: 'status', status: 'In Tmux by human' },
+          kind: 'InTmuxByHuman',
+          value: {},
         },
       ];
     case 'SetStory':
       return [
         {
-          kind: 'SetStory',
-          change: {
-            field: 'storyOptionId',
-            storyOptionId: action.storyOptionId,
-          },
+          kind: 'Story',
+          value: { storyOptionId: action.storyOptionId },
         },
       ];
     case 'Close':
-      return [{ kind: 'Close', change: { field: 'isClosed', isClosed: true } }];
+      return [{ kind: 'Close', value: { isClosed: true } }];
     case 'OkAndAwaitingWorkspace':
       return [
         {
-          kind: 'OkAndAwaitingWorkspace',
-          change: { field: 'status', status: 'Awaiting Workspace' },
+          kind: 'Status',
+          value: { statusName: 'Awaiting Workspace', commentBody: 'ok' },
         },
       ];
     case 'DeleteAllComments':
-      return [{ kind: 'DeleteAllComments', change: { field: 'none' } }];
+      return [{ kind: 'DeleteAllComments', value: {} }];
     case 'SaveReactivationTrigger': {
       const changes: ProjectItemActionChange[] = [];
       if (
@@ -157,10 +162,10 @@ export const buildProjectItemActionChanges = (
         )
       ) {
         changes.push({
-          kind: 'SetDependedIssueUrl',
-          change: {
-            field: 'dependedIssueUrls',
+          kind: 'DependedIssue',
+          value: {
             dependedIssueUrls: action.dependedIssueUrls,
+            replaceExisting: true,
           },
         });
       }
@@ -169,20 +174,16 @@ export const buildProjectItemActionChanges = (
         action.nextActionDate?.getTime()
       ) {
         changes.push({
-          kind: 'SetNextActionDate',
-          change: {
-            field: 'nextActionDate',
-            nextActionDate: action.nextActionDate,
+          kind: 'NextActionDate',
+          value: {
+            nextActionDate: action.nextActionDate?.toISOString() ?? null,
           },
         });
       }
       if (projectItem.nextActionHour !== action.nextActionHour) {
         changes.push({
-          kind: 'SetNextActionDate',
-          change: {
-            field: 'nextActionHour',
-            nextActionHour: action.nextActionHour,
-          },
+          kind: 'NextActionHour',
+          value: { nextActionHour: action.nextActionHour },
         });
       }
       return changes;
