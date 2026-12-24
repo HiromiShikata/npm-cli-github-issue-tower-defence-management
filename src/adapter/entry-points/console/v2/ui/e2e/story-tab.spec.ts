@@ -241,29 +241,32 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   await expect(page.getByText('Done checklist', { exact: true })).toBeVisible();
 
   const displayItemsGroup = page.getByRole('group', { name: 'Display items' });
+  const taskRow = page
+    .getByText('Release checklist', { exact: true })
+    .locator('..');
   await displayItemsGroup.getByLabel('Depended Issue URL').check();
   await displayItemsGroup.getByLabel('Next Action Date').check();
   await displayItemsGroup.getByLabel('Next Action Hour').check();
-  await expect(page.getByLabel('Set depended issue URL')).toBeVisible();
-  await expect(page.getByLabel('Set next action date')).toBeVisible();
-  await expect(page.getByLabel('Set next action hour')).toBeVisible();
+  await expect(taskRow.getByLabel('Set depended issue URL')).toBeVisible();
+  await expect(taskRow.getByLabel('Set next action date')).toBeVisible();
+  await expect(taskRow.getByLabel('Set next action hour')).toBeVisible();
 
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 
-  const statusControl = page.getByLabel('Set status');
+  const statusControl = taskRow.getByLabel('Set status');
   await armRedrawMeasurement(statusControl);
   await statusControl.selectOption({ label: 'In Progress' });
   await expectRedrawWithin50Milliseconds(page);
   await expect(statusControl).toHaveValue('In Progress');
 
-  const storyControl = page.getByLabel('Set story');
+  const storyControl = taskRow.getByLabel('Set story');
   await armRedrawMeasurement(storyControl);
   await storyControl.selectOption({ label: 'Archived' });
   await expectRedrawWithin50Milliseconds(page);
   await expect(storyControl).toHaveValue('story-archived');
 
-  const dependedIssueUrlControl = page.getByLabel('Set depended issue URL');
+  const dependedIssueUrlControl = taskRow.getByLabel('Set depended issue URL');
   await dependedIssueUrlControl.fill(
     'https://github.com/example/acme/issues/42',
   );
@@ -274,14 +277,14 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
     'https://github.com/example/acme/issues/42',
   );
 
-  const nextActionDateControl = page.getByLabel('Set next action date');
+  const nextActionDateControl = taskRow.getByLabel('Set next action date');
   await armRedrawMeasurement(nextActionDateControl);
   await nextActionDateControl.fill('2026-12-25');
   await nextActionDateControl.press('Tab');
   await expectRedrawWithin50Milliseconds(page);
   await expect(nextActionDateControl).toHaveValue('2026-12-25');
 
-  const nextActionHourControl = page.getByLabel('Set next action hour');
+  const nextActionHourControl = taskRow.getByLabel('Set next action hour');
   await armRedrawMeasurement(nextActionHourControl);
   await nextActionHourControl.selectOption({ label: '14' });
   await expectRedrawWithin50Milliseconds(page);
