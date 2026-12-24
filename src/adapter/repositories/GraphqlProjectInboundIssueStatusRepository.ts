@@ -12,7 +12,6 @@ export type GraphqlProjectSource = {
 };
 
 export type GraphqlProjectIssueSource = {
-  projectId?: string;
   itemId?: string;
   url: string;
   status: string | null;
@@ -32,7 +31,7 @@ export type GraphqlProjectRepositories = {
     ): Promise<{ issues: GraphqlProjectIssueSource[] }>;
     getIssueByUrl(
       issueUrl: string,
-      options?: { bypassCache?: boolean },
+      options?: { bypassCache?: boolean; projectId?: string },
     ): Promise<GraphqlProjectIssueSource | null>;
     updateStatus(
       project: GraphqlProjectSource,
@@ -95,11 +94,11 @@ export class GraphqlProjectInboundIssueStatusRepository implements InboundIssueS
     const loaded = await this.loadProject();
     const issue = await loaded.issueRepository.getIssueByUrl(issueUrl, {
       bypassCache: true,
+      projectId: loaded.projectId,
     });
     return {
       ...loaded,
-      issue:
-        issue !== null && issue.projectId === loaded.projectId ? issue : null,
+      issue,
     };
   }
 }

@@ -46,10 +46,10 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
       );
     const reloadedIssue = await issueRepository.getIssueByUrl(issueUrl, {
       bypassCache: true,
+      projectId,
     });
     if (
       reloadedIssue !== null &&
-      reloadedIssue.projectId === projectId &&
       ((dateSet &&
         reloadedIssue.nextActionDate !== null &&
         reloadedIssue.nextActionDate !== undefined) ||
@@ -66,14 +66,16 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
     const { issueRepository, projectId } = await this.loadProject();
     const issues = await Promise.all(
       issueUrls.map((issueUrl) =>
-        issueRepository.getIssueByUrl(issueUrl, { bypassCache: true }),
+        issueRepository.getIssueByUrl(issueUrl, {
+          bypassCache: true,
+          projectId,
+        }),
       ),
     );
     return issueUrls.filter((issueUrl, index) => {
       const issue = issues[index];
       return (
         issue !== null &&
-        issue.projectId === projectId &&
         ((issue.nextActionDate !== null &&
           issue.nextActionDate !== undefined) ||
           (issue.nextActionHour !== null && issue.nextActionHour !== undefined))
@@ -119,11 +121,11 @@ export class GraphqlProjectInboundNextActionRepository implements InboundNextAct
     const loaded = await this.loadProject();
     const issue = await loaded.issueRepository.getIssueByUrl(issueUrl, {
       bypassCache: true,
+      projectId: loaded.projectId,
     });
     return {
       ...loaded,
-      issue:
-        issue !== null && issue.projectId === loaded.projectId ? issue : null,
+      issue,
     };
   }
 }
