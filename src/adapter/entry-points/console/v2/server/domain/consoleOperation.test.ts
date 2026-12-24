@@ -1,3 +1,4 @@
+import * as consoleOperationModule from './consoleOperation';
 import {
   consoleOperationCreate,
   consoleOperationKindParse,
@@ -11,54 +12,46 @@ import type {
   ConsoleOperationOutcome,
 } from './consoleOperation';
 
-describe('consoleOperationCreate', () => {
-  it('rejects empty identifiers before creating an operation', () => {
-    const cases = [
-      {
-        input: { operationId: '', kind: 'Status' as const, projectItemId: '' },
-        expected: { kind: 'emptyOperationId' },
-      },
-      {
-        input: {
-          operationId: '  ',
-          kind: 'Status' as const,
-          projectItemId: 'item',
-        },
-        expected: { kind: 'emptyOperationId' },
-      },
-      {
-        input: {
-          operationId: 'operation',
-          kind: 'Status' as const,
-          projectItemId: ' ',
-        },
-        expected: { kind: 'emptyProjectItemId' },
-      },
-      {
-        input: {
-          operationId: 'operation',
-          kind: 'Status' as const,
-          projectItemId: 'item',
-        },
-        expected: {
-          kind: 'created',
-          operation: {
-            operationId: 'operation',
-            kind: 'Status',
-            projectItemId: 'item',
-          },
-        },
-      },
-    ];
+const canonicalOperationValues = [
+  { kind: 'Status', statusName: 'In progress' },
+  { kind: 'Story', storyOptionId: 'story-option' },
+  { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
+  { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: 'Later' },
+  { kind: 'Comment', commentBody: 'Comment body' },
+  { kind: 'Close', closeReason: 'completed' },
+  { kind: 'Agent', agentOptionId: 'agent-option' },
+  { kind: 'NextActionDate', nextActionDate: null },
+  { kind: 'NextActionHour', nextActionHour: 9 },
+  {
+    kind: 'DependedIssue',
+    dependedIssueUrl: 'https://github.com/example/example/issues/1',
+    replaceExisting: true,
+  },
+  { kind: 'InTmuxByHuman' },
+  { kind: 'DeleteAllComments' },
+] as const;
 
-    for (const testCase of cases) {
-      expect(consoleOperationCreate(testCase.input)).toEqual(testCase.expected);
-    }
+describe('consoleOperationKinds', () => {
+  it('lists the canonical operation kinds in protocol order', () => {
+    expect(consoleOperationKinds).toEqual([
+      'Status',
+      'Story',
+      'Review',
+      'Triage',
+      'Comment',
+      'Close',
+      'Agent',
+      'NextActionDate',
+      'NextActionHour',
+      'DependedIssue',
+      'InTmuxByHuman',
+      'DeleteAllComments',
+    ]);
   });
 });
 
 describe('consoleOperationKindParse', () => {
-  it('parses exactly the enumerated operation kinds', () => {
+  it('parses canonical kinds and rejects unknown names', () => {
     const cases = [
       ...consoleOperationKinds.map((operationKind) => ({
         value: operationKind,
@@ -67,10 +60,136 @@ describe('consoleOperationKindParse', () => {
       { value: '', expected: { kind: 'unknownOperationKind' } },
       { value: 'status', expected: { kind: 'unknownOperationKind' } },
       { value: 'Unknown', expected: { kind: 'unknownOperationKind' } },
+      { value: 'DeleteComment', expected: { kind: 'unknownOperationKind' } },
     ];
 
     for (const testCase of cases) {
       expect(consoleOperationKindParse(testCase.value)).toEqual(
+        testCase.expected,
+      );
+    }
+  });
+});
+
+describe('consoleOperationValueFieldNames', () => {
+  it('lists value fields without the discriminating kind field', () => {
+    const expected = {
+      Status: ['statusName'],
+      Story: ['storyOptionId'],
+      Agent: ['agentOptionId'],
+      NextActionDate: ['nextActionDate'],
+      NextActionHour: ['nextActionHour'],
+      DependedIssue: ['dependedIssueUrl', 'replaceExisting'],
+      InTmuxByHuman: [],
+      Review: ['reviewAction', 'commentBody'],
+      Triage: ['triageAction', 'commentBody'],
+      Comment: ['commentBody'],
+      Close: ['closeReason'],
+      DeleteAllComments: [],
+    };
+
+    expect(
+      (consoleOperationModule as unknown as Record<string, unknown>)
+        .consoleOperationValueFieldNames,
+    ).toEqual(expected);
+  });
+});
+
+describe('consoleOperationCreate', () => {
+  it('creates every canonical operation with its value unchanged', () => {
+    const cases = canonicalOperationValues.map((value, index) => ({
+      input: {
+        operationId: `operation-${index}`,
+        projectItemId: `item-${index}`,
+        value,
+      },
+      expected: {
+        kind: 'created',
+        operation: {
+          operationId: `operation-${index}`,
+          kind: value.kind,
+          projectItemId: `item-${index}`,
+          value,
+        },
+      },
+    }));
+
+    for (const testCase of cases) {
+      expect(consoleOperationCreate(testCase.input as never)).toEqual(
+        testCase.expected,
+      );
+    }
+  });
+
+  it('rejects empty required value fields', () => {
+    const cases = [
+      {
+        value: { kind: 'Status', statusName: ' ' },
+        expected: { kind: 'emptyValueField', field: 'statusName' },
+      },
+      {
+        value: { kind: 'Story', storyOptionId: '' },
+        expected: { kind: 'emptyValueField', field: 'storyOptionId' },
+      },
+      {
+        value: { kind: 'Agent', agentOptionId: '  ' },
+        expected: { kind: 'emptyValueField', field: 'agentOptionId' },
+      },
+      {
+        value: {
+          kind: 'DependedIssue',
+          dependedIssueUrl: '',
+          replaceExisting: false,
+        },
+        expected: { kind: 'emptyValueField', field: 'dependedIssueUrl' },
+      },
+      {
+        value: { kind: 'Comment', commentBody: '\t' },
+        expected: { kind: 'emptyValueField', field: 'commentBody' },
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(
+        consoleOperationCreate({
+          operationId: 'operation',
+          projectItemId: 'item',
+          value: testCase.value,
+        } as never),
+      ).toEqual(testCase.expected);
+    }
+  });
+
+  it('checks operation and project identifiers before the value', () => {
+    const cases = [
+      {
+        input: {
+          operationId: '',
+          projectItemId: '',
+          value: { kind: 'Status', statusName: '' },
+        },
+        expected: { kind: 'emptyOperationId' },
+      },
+      {
+        input: {
+          operationId: '  ',
+          projectItemId: 'item',
+          value: { kind: 'Status', statusName: '' },
+        },
+        expected: { kind: 'emptyOperationId' },
+      },
+      {
+        input: {
+          operationId: 'operation',
+          projectItemId: ' ',
+          value: { kind: 'Status', statusName: '' },
+        },
+        expected: { kind: 'emptyProjectItemId' },
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(consoleOperationCreate(testCase.input as never)).toEqual(
         testCase.expected,
       );
     }
