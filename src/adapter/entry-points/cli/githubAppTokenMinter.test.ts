@@ -192,3 +192,104 @@ describe('mintTokenFromKeyPath permissions request', () => {
     }
   });
 });
+
+describe('mintReadOnlyTokensFromKeyPaths installation account', () => {
+  it('passes HiromiShikata as the installation account when none is given', async () => {
+    const mintFn = jest.fn().mockResolvedValue(null);
+
+    await mintReadOnlyTokensFromKeyPaths(
+      ['/path/key1-private-key.pem'],
+      undefined,
+      mintFn,
+    );
+
+    expect(mintFn).toHaveBeenCalledWith(
+      '/path/key1-private-key.pem',
+      'HiromiShikata',
+    );
+  });
+
+  it('skips an App that has no installation for the account and mints from the App that does', async () => {
+    const originalFetch = globalThis.fetch;
+    const withoutInstallationDirectory = mkdtempSync(
+      join(tmpdir(), 'github-app-token-no-installation-test-'),
+    );
+    const withInstallationDirectory = mkdtempSync(
+      join(tmpdir(), 'github-app-token-with-installation-test-'),
+    );
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    writeFileSync(
+      join(withoutInstallationDirectory, 'app-private-key.pem'),
+      privateKeyPem,
+    );
+    writeFileSync(
+      join(withoutInstallationDirectory, 'app.json'),
+      JSON.stringify({ client_id: 'client-id-without-installation' }),
+    );
+    writeFileSync(
+      join(withInstallationDirectory, 'app-private-key.pem'),
+      privateKeyPem,
+    );
+    writeFileSync(
+      join(withInstallationDirectory, 'app.json'),
+      JSON.stringify({ client_id: 'client-id-with-installation' }),
+    );
+    const clientIdOfRequest = (request: Request): string => {
+      const bearer = request.headers.get('authorization') ?? '';
+      const payload = bearer.replace('Bearer ', '').split('.')[1] ?? '';
+      const claims: unknown = JSON.parse(
+        Buffer.from(payload, 'base64url').toString('utf-8'),
+      );
+      return typeof claims === 'object' &&
+        claims !== null &&
+        'iss' in claims &&
+        typeof claims.iss === 'string'
+        ? claims.iss
+        : '';
+    };
+    const requestedUrls: string[] = [];
+    globalThis.fetch = jest.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request =
+          input instanceof Request ? input : new Request(input, init);
+        requestedUrls.push(request.url);
+        if (request.url.endsWith('/app/installations')) {
+          const installations =
+            clientIdOfRequest(request) === 'client-id-with-installation'
+              ? [{ id: 5, account: { login: 'HiromiShikata' } }]
+              : [{ id: 6, account: { login: 'another-account' } }];
+          return new Response(JSON.stringify(installations), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (request.url.endsWith('/app/installations/5/access_tokens')) {
+          return new Response(
+            JSON.stringify({ token: 'token-from-installed-app' }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      },
+    );
+
+    try {
+      const tokens = await mintReadOnlyTokensFromKeyPaths([
+        join(withoutInstallationDirectory, 'app-private-key.pem'),
+        join(withInstallationDirectory, 'app-private-key.pem'),
+      ]);
+
+      expect(tokens).toEqual(['token-from-installed-app']);
+      expect(
+        requestedUrls.some((url) =>
+          url.endsWith('/app/installations/6/access_tokens'),
+        ),
+      ).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(withoutInstallationDirectory, { recursive: true, force: true });
+      rmSync(withInstallationDirectory, { recursive: true, force: true });
+    }
+  });
+});

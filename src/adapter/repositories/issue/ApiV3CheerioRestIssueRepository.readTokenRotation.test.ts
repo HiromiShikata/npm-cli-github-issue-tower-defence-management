@@ -697,3 +697,209 @@ describe('ApiV3CheerioRestIssueRepository commit status and check-suite read tok
     }
   });
 });
+
+type BranchReadKind = 'rules' | 'detail';
+
+type BranchReadRequest = { kind: BranchReadKind; token: string };
+
+type BranchResponder = (kind: BranchReadKind, token: string) => Response;
+
+const branchReadKinds: BranchReadKind[] = ['rules', 'detail'];
+
+const branchReadKindOf = (url: string): BranchReadKind | null => {
+  if (url.includes('/rules/branches/main')) {
+    return 'rules';
+  }
+  if (url.includes('/branches/main')) {
+    return 'detail';
+  }
+  return null;
+};
+
+const branchReadSuccessResponse = (kind: BranchReadKind): Response =>
+  ciJsonResponse(kind === 'rules' ? [] : { name: 'main' }, 200);
+
+const branchRefusalStatuses: (403 | 404)[] = [403, 404];
+
+const branchRateLimitRows: { respond: () => Response }[] = [
+  {
+    respond: ciRateLimitedResponse,
+  },
+  {
+    respond: () => ciJsonResponse({ message: 'API rate limit exceeded' }, 429),
+  },
+];
+
+const rateLimitFallbackOrders: {
+  coreRemainingByAppToken: Record<string, number>;
+  expectedAppTokens: string[];
+}[] = [
+  {
+    coreRemainingByAppToken: { 'app-a': 100, 'app-b': 4000 },
+    expectedAppTokens: ['app-b', 'app-a'],
+  },
+  {
+    coreRemainingByAppToken: { 'app-a': 4000, 'app-b': 100 },
+    expectedAppTokens: ['app-a', 'app-b'],
+  },
+];
+
+const stubBranchReads = (
+  coreRemainingByAppToken: Record<string, number>,
+  respond: BranchResponder,
+): BranchReadRequest[] => {
+  const requests: BranchReadRequest[] = [];
+  mockKyGet.mockImplementation(
+    (_url: string, options: { headers: { Authorization: string } }) => ({
+      json: async () => ({
+        resources: {
+          core: {
+            remaining:
+              coreRemainingByAppToken[
+                options.headers.Authorization.replace('Bearer ', '')
+              ],
+          },
+          graphql: { remaining: 0 },
+        },
+      }),
+    }),
+  );
+  Object.defineProperty(globalThis, 'fetch', {
+    value: jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const token = bearerTokenOf(init);
+      const branchKind = branchReadKindOf(url);
+      if (branchKind !== null) {
+        requests.push({ kind: branchKind, token });
+        return respond(branchKind, token);
+      }
+      const ciKind = ciReadKindOf(url);
+      if (ciKind === null) {
+        throw new Error(`unexpected request: ${url}`);
+      }
+      return ciSuccessResponse(ciKind);
+    }),
+    writable: true,
+    configurable: true,
+  });
+  return requests;
+};
+
+const branchTokensOf = (
+  requests: BranchReadRequest[],
+  kind: BranchReadKind,
+): string[] =>
+  requests
+    .filter((request) => request.kind === kind)
+    .map((request) => request.token);
+
+describe('ApiV3CheerioRestIssueRepository branch read token rotation', () => {
+  beforeEach(() => {
+    mockKyGet.mockReset();
+  });
+
+  it('sends both branch reads first with the App token that has the most core quota and never with the owner token while an App token succeeds', async () => {
+    for (const { coreRemainingByAppToken, expectedToken } of quotaOrderCases) {
+      const requests = stubBranchReads(
+        coreRemainingByAppToken,
+        branchReadSuccessResponse,
+      );
+      const repository = createCiReadRepository(async () => ['app-a', 'app-b']);
+
+      const status =
+        await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
+
+      expect(status?.isCiStateSuccess).toBe(true);
+      for (const kind of branchReadKinds) {
+        expect(branchTokensOf(requests, kind)).toEqual([expectedToken]);
+      }
+      expect(requests.some((request) => request.token === 'owner-token')).toBe(
+        false,
+      );
+    }
+  });
+
+  it('falls back to the owner token for a branch read once every App token is rate-limited on it', async () => {
+    for (const readKind of branchReadKinds) {
+      for (const { respond } of branchRateLimitRows) {
+        for (const {
+          coreRemainingByAppToken,
+          expectedAppTokens,
+        } of rateLimitFallbackOrders) {
+          const requests = stubBranchReads(
+            coreRemainingByAppToken,
+            (kind, token) =>
+              kind === readKind && token !== 'owner-token'
+                ? respond()
+                : branchReadSuccessResponse(kind),
+          );
+          const repository = createCiReadRepository(async () => [
+            'app-a',
+            'app-b',
+          ]);
+
+          const status =
+            await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
+
+          expect(status?.isCiStateSuccess).toBe(true);
+          expect(branchTokensOf(requests, readKind)).toEqual([
+            ...expectedAppTokens,
+            'owner-token',
+          ]);
+        }
+      }
+    }
+  });
+
+  it('throws GitHubAppReadRefusedError and does not retry with the owner token when an App token refuses a branch read with HTTP 403 without rate-limit signal or HTTP 404', async () => {
+    for (const readKind of branchReadKinds) {
+      for (const refusalStatus of branchRefusalStatuses) {
+        for (const {
+          coreRemainingByAppToken,
+          expectedToken,
+        } of quotaOrderCases) {
+          const requests = stubBranchReads(
+            coreRemainingByAppToken,
+            (kind, token) =>
+              kind === readKind && token !== 'owner-token'
+                ? ciRefusedResponse(refusalStatus)
+                : branchReadSuccessResponse(kind),
+          );
+          const repository = createCiReadRepository(async () => [
+            'app-a',
+            'app-b',
+          ]);
+
+          const error: unknown = await repository
+            .getOpenPullRequestCiStatus(ciPullRequestUrl)
+            .then(
+              () => undefined,
+              (caught: unknown) => caught,
+            );
+
+          expect(error).toBeInstanceOf(GitHubAppReadRefusedError);
+          expect(branchTokensOf(requests, readKind)).toEqual([expectedToken]);
+        }
+      }
+    }
+  });
+
+  it('reads both branch reads with the owner token and makes no quota request when no App token is configured', async () => {
+    const requests = stubBranchReads({}, branchReadSuccessResponse);
+    const repository = createCiReadRepository(async () => []);
+
+    const status =
+      await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
+
+    expect(status?.isCiStateSuccess).toBe(true);
+    for (const kind of branchReadKinds) {
+      expect(branchTokensOf(requests, kind)).toEqual(['owner-token']);
+    }
+    expect(mockKyGet).not.toHaveBeenCalled();
+  });
+});
