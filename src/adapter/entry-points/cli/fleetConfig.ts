@@ -24,7 +24,7 @@ export const SILENT_NOTIFICATION_ENABLED_KEY = 'silentNotificationEnabled';
 
 export const DEFAULT_FLEET_MAXIMUM_PREPARING_ISSUES_COUNT = 80;
 
-export const DEFAULT_MAX_CONCURRENT_WORKERS = 40;
+export const DEFAULT_MAX_CONCURRENT_WORKERS = 100;
 export const DEFAULT_GRAPHQL_RATE_LIMIT_FLOOR = 500;
 
 export type PreparationWorkerSettings = {
