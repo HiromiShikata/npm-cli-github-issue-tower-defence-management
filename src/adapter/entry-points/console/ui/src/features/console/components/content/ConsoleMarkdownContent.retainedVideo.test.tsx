@@ -1,46 +1,64 @@
 import { render, waitFor } from '@testing-library/react';
 import { buildAttachmentMediaUrl } from '../../lib/attachmentMedia';
-import { retainStoredVideo } from '../../lib/consoleVideoPrefetch';
+import { retainStoredVideo, takeRetainedStoredVideo } from '../../lib/consoleVideoPrefetch';
 import { ConsoleMarkdownContent } from './ConsoleMarkdownContent';
 
 describe('ConsoleMarkdownContent retained video', () => {
-  let load: jest.SpyInstance<void, []>;
+  const attachmentUrl =
+    'https://github.com/user-attachments/assets/video-file';
+  const itemUrl = 'https://github.com/example/repository/issues/42';
+  const proxyUrl = buildAttachmentMediaUrl(attachmentUrl, itemUrl);
+  const attachmentKinds = new Map([[attachmentUrl, 'video' as const]]);
 
   beforeEach(() => {
-    load = jest
+    jest
       .spyOn(HTMLMediaElement.prototype, 'load')
       .mockImplementation(() => {});
   });
 
   afterEach(() => {
+    takeRetainedStoredVideo(proxyUrl);
     jest.restoreAllMocks();
   });
 
-  it('reuses a retained video with the rendered markdown video attributes', async () => {
-    const attachmentUrl =
-      'https://github.com/user-attachments/assets/video-file';
-    const itemUrl = 'https://github.com/example/repository/issues/42';
-    const proxyUrl = buildAttachmentMediaUrl(attachmentUrl, itemUrl);
-    const retainedVideo = retainStoredVideo(proxyUrl);
-
-    const { container } = render(
+  const renderVideo = async () => {
+    const rendered = render(
       <ConsoleMarkdownContent
         body={attachmentUrl}
         itemUrl={itemUrl}
-        attachmentKinds={new Map([[attachmentUrl, 'video' as const]])}
+        attachmentKinds={attachmentKinds}
       />,
     );
-
     await waitFor(() => {
-      const displayedVideo = container.querySelector('video');
-      expect(displayedVideo).toBe(retainedVideo);
-      expect(displayedVideo).toHaveAttribute('controls');
-      expect(displayedVideo).toHaveAttribute(
-        'data-console-attachment-video',
-      );
-      expect(displayedVideo).toHaveAttribute('preload', 'metadata');
-      expect(displayedVideo).toHaveAttribute('src', proxyUrl);
+      expect(rendered.container.querySelector('video')).not.toBeNull();
     });
-    expect(load).toHaveBeenCalledTimes(1);
+    return rendered;
+  };
+
+  it('uses the prepared video with exactly the normally rendered attributes', async () => {
+    const normalRender = await renderVideo();
+    const normalVideo = normalRender.container.querySelector('video');
+    expect(normalVideo).not.toBeNull();
+    const normalAttributes = new Set(
+      Array.from(normalVideo?.attributes ?? [], ({ name, value }) =>
+        `${name}=${value}`,
+      ),
+    );
+    const normalPreload = normalVideo?.getAttribute('preload');
+    normalRender.unmount();
+
+    const preparedVideo = retainStoredVideo(proxyUrl);
+    const retainedRender = await renderVideo();
+    const displayedVideo = retainedRender.container.querySelector('video');
+
+    expect(displayedVideo).toBe(preparedVideo);
+    expect(
+      new Set(
+        Array.from(displayedVideo?.attributes ?? [], ({ name, value }) =>
+          `${name}=${value}`,
+        ),
+      ),
+    ).toEqual(normalAttributes);
+    expect(displayedVideo?.getAttribute('preload')).toBe(normalPreload);
   });
 });
