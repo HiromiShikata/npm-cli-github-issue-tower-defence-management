@@ -40,6 +40,7 @@ import {
   loadWorkflowImprovementIssueUrl,
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
+import { resolveScheduleMaxConcurrentWorkers } from '../cli/scheduleMaxConcurrentWorkers';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { GoogleSpreadsheetRepository } from '../../repositories/GoogleSpreadsheetRepository';
@@ -382,6 +383,8 @@ export class HandleScheduledEventUseCaseHandler {
       : {};
 
     const fleetConfigFilePath = resolveFleetConfigFilePath(null);
+    const scheduleMaxConcurrentWorkers =
+      resolveScheduleMaxConcurrentWorkers(fleetConfigFilePath);
     const startPreparationFleetSettings =
       loadStartPreparationFleetSettings(fleetConfigFilePath);
     const workflowImprovementIssueUrl =
@@ -436,6 +439,8 @@ export class HandleScheduledEventUseCaseHandler {
               readmeConfig.maximumPreparingIssuesCount ??
               input.startPreparation.maximumPreparingIssuesCount ??
               startPreparationFleetSettings.maximumPreparingIssuesCount,
+            maxConcurrentWorkers:
+              scheduleMaxConcurrentWorkers.maxConcurrentWorkers,
             utilizationPercentageThreshold:
               readmeConfig.utilizationPercentageThreshold ??
               input.startPreparation.utilizationPercentageThreshold,
@@ -496,6 +501,9 @@ export class HandleScheduledEventUseCaseHandler {
         : JSON.stringify(startPreparationFleetSettings.llmModelNameByAgentName);
     console.log(
       `Effective llmModelNameByAgentName: ${llmModelNameByAgentNameText} (source: ${fleetConfigFilePath === null ? 'built-in default' : 'fleetConfig'})`,
+    );
+    console.log(
+      `Effective maxConcurrentWorkers: ${scheduleMaxConcurrentWorkers.maxConcurrentWorkers} (source: ${scheduleMaxConcurrentWorkers.source})`,
     );
 
     const systemDateRepository = new SystemDateRepository();

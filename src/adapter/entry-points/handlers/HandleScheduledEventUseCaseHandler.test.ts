@@ -146,6 +146,7 @@ jest.mock('./consoleListsWriter', () => {
 });
 jest.mock('../cli/fleetConfig', () => ({
   resolveFleetConfigFilePath: jest.fn(),
+  loadPreparationWorkerSettings: jest.fn(),
   loadStartPreparationFleetSettings: jest.fn(),
   loadWorkflowImprovementIssueUrl: jest.fn(),
   loadSilentNotificationEnabled: jest.fn(),
@@ -180,6 +181,7 @@ import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCach
 import { FileSystemAgentDefinitionRepository } from '../../repositories/FileSystemAgentDefinitionRepository';
 import { resetProjectReadmeInMemoryCacheForTesting } from '../cli/projectConfig';
 import {
+  loadPreparationWorkerSettings,
   loadSilentNotificationEnabled,
   loadWorkflowImprovementIssueUrl,
   loadStartPreparationFleetSettings,
@@ -189,6 +191,9 @@ import { notifySilentTmuxSessions } from './notifySilentTmuxSessions';
 
 const mockLoadSilentNotificationEnabled = jest.mocked(
   loadSilentNotificationEnabled,
+);
+const mockLoadPreparationWorkerSettings = jest.mocked(
+  loadPreparationWorkerSettings,
 );
 const mockLoadWorkflowImprovementIssueUrl = jest.mocked(
   loadWorkflowImprovementIssueUrl,
@@ -989,6 +994,109 @@ defaultAgentName: readme-agent
         'Effective defaultAgentName: null (source: unset (default))',
       );
     });
+  });
+
+  describe('maxConcurrentWorkers schedule wiring', () => {
+    const actualFleetConfig =
+      jest.requireActual<typeof import('../cli/fleetConfig')>(
+        '../cli/fleetConfig',
+      );
+    const actualFs = jest.requireActual<typeof import('fs')>('fs');
+
+    it.each([
+      {
+        description: 'when TDPM_FLEET_CONFIG is unset',
+        fleetConfig: null,
+        expectedValue: 100,
+        expectedSource: 'built-in default',
+      },
+      {
+        description: 'when preparationWorker.maxConcurrentWorkers is set',
+        fleetConfig: 'preparationWorker:\n  maxConcurrentWorkers: 37\n',
+        expectedValue: 37,
+        expectedSource: 'fleetConfig',
+      },
+      {
+        description: 'when preparationWorker is absent',
+        fleetConfig: 'startPreparation:\n  maximumPreparingIssuesCount: 80\n',
+        expectedValue: 100,
+        expectedSource: 'built-in default',
+      },
+    ])(
+      'passes maxConcurrentWorkers to the schedule use case and logs it exactly once $description',
+      async ({ fleetConfig, expectedValue, expectedSource }) => {
+        const previousFleetConfig = process.env.TDPM_FLEET_CONFIG;
+        const temporaryDirectory = await actualFs.promises.mkdtemp(
+          path.join(os.tmpdir(), 'tdpm-schedule-fleet-'),
+        );
+        const fleetConfigPath = path.join(
+          temporaryDirectory,
+          'fleet.config.yaml',
+        );
+        const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+          if (fleetConfig === null) {
+            delete process.env.TDPM_FLEET_CONFIG;
+          } else {
+            await actualFs.promises.writeFile(fleetConfigPath, fleetConfig);
+            process.env.TDPM_FLEET_CONFIG = fleetConfigPath;
+          }
+          mockResolveFleetConfigFilePath.mockImplementation(
+            actualFleetConfig.resolveFleetConfigFilePath,
+          );
+          mockLoadPreparationWorkerSettings.mockImplementation(
+            actualFleetConfig.loadPreparationWorkerSettings,
+          );
+          mockLoadStartPreparationFleetSettings.mockReturnValue({
+            maximumPreparingIssuesCount: 80,
+          });
+          jest.mocked(fs.readFileSync).mockImplementation((filePath) =>
+            String(filePath) === fleetConfigPath
+              ? actualFs.readFileSync(String(filePath), 'utf8')
+              : YAML.stringify({
+                  ...validConfig,
+                  startPreparation: {
+                    defaultAgentName: 'schedule-agent',
+                    configFilePath: '/path/to/config.yml',
+                    maximumPreparingIssuesCount: 10,
+                    allowedIssueAuthors: ['allowed-author'],
+                    onlyIssueUrls: ['https://github.com/test/issue/1'],
+                  },
+                }),
+          );
+
+          await new HandleScheduledEventUseCaseHandler().handle(
+            'config.yml',
+            false,
+          );
+
+          expect(capturedRunInputs[0][0].startPreparation).toMatchObject({
+            maximumPreparingIssuesCount: 10,
+            allowedIssueAuthors: ['allowed-author'],
+            onlyIssueUrls: ['https://github.com/test/issue/1'],
+            maxConcurrentWorkers: expectedValue,
+          });
+          expect(
+            logSpy.mock.calls.filter(
+              ([line]) =>
+                line ===
+                `Effective maxConcurrentWorkers: ${expectedValue} (source: ${expectedSource})`,
+            ),
+          ).toHaveLength(1);
+        } finally {
+          logSpy.mockRestore();
+          if (previousFleetConfig === undefined) {
+            delete process.env.TDPM_FLEET_CONFIG;
+          } else {
+            process.env.TDPM_FLEET_CONFIG = previousFleetConfig;
+          }
+          await actualFs.promises.rm(temporaryDirectory, {
+            recursive: true,
+            force: true,
+          });
+        }
+      },
+    );
   });
 
   describe('inTmuxProjectOrder override', () => {

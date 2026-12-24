@@ -202,6 +202,7 @@ export class HandleScheduledEventUseCase {
       defaultLlmAgentName?: string | null;
       configFilePath: string;
       maximumPreparingIssuesCount: number | null;
+      maxConcurrentWorkers?: number | null;
       utilizationPercentageThreshold?: number;
       allowedIssueAuthors?: string[] | null;
       preparationProcessCheckCommand?: string;
@@ -702,6 +703,7 @@ ${JSON.stringify(error)}
             configFilePath: startPreparation.configFilePath,
             maximumPreparingIssuesCount:
               startPreparation.maximumPreparingIssuesCount,
+            maxConcurrentWorkers: startPreparation.maxConcurrentWorkers ?? null,
             allowedIssueAuthors,
             manager: input.manager,
             codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
@@ -983,6 +985,7 @@ ${JSON.stringify(error)}
           configFilePath: startPreparation.configFilePath,
           maximumPreparingIssuesCount:
             startPreparation.maximumPreparingIssuesCount,
+          maxConcurrentWorkers: startPreparation.maxConcurrentWorkers ?? null,
           allowedIssueAuthors,
           manager: input.manager,
           codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
