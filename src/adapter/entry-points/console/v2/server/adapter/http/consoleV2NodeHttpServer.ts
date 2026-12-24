@@ -1,0 +1,104 @@
+import http from 'node:http';
+import type {
+  ConsoleV2HttpRequest,
+  ConsoleV2HttpResponse,
+} from './consoleV2HttpRequest';
+
+export const consoleV2WaitMilliseconds = (
+  milliseconds: number,
+  signal: AbortSignal,
+): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timeout = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, milliseconds);
+    const abort = (): void => {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abort);
+      resolve();
+    };
+    signal.addEventListener('abort', abort, { once: true });
+  });
+
+const consoleV2NodeHttpRequestHandle = async (
+  input: {
+    handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
+    logError: (error: unknown) => void;
+  },
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+): Promise<void> => {
+  const requestUrl = new URL(
+    request.url ?? '/',
+    `http://${request.headers.host ?? 'localhost'}`,
+  );
+  const headers: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(request.headers))
+    headers[name] = Array.isArray(value) ? value.join(', ') : value;
+  const consoleRequest: ConsoleV2HttpRequest = {
+    method: request.method ?? 'GET',
+    url: requestUrl,
+    headers,
+  };
+  try {
+    const result = await input.handle(consoleRequest);
+    if (result.kind === 'json') {
+      if (result.statusCode === 401 && result.body === 'Unauthorized') {
+        response.writeHead(result.statusCode, {
+          'content-type': 'text/plain; charset=utf-8',
+        });
+        response.end(result.body);
+        return;
+      }
+      response.writeHead(result.statusCode, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      response.end(JSON.stringify(result.body));
+      return;
+    }
+    if (result.kind === 'text') {
+      response.writeHead(result.statusCode, {
+        'content-type': 'text/plain; charset=utf-8',
+      });
+      response.end(result.body);
+      return;
+    }
+    const streamController = new AbortController();
+    response.once('close', () => streamController.abort());
+    response.writeHead(result.statusCode, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      connection: 'keep-alive',
+    });
+    response.flushHeaders();
+    await result.start((chunk) => {
+      if (!response.destroyed) response.write(chunk);
+    }, streamController.signal);
+    if (!response.destroyed) response.end();
+  } catch (error) {
+    input.logError(error);
+    if (!response.headersSent) {
+      response.writeHead(500, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      response.end('{"error":"internal"}');
+    } else {
+      response.destroy();
+    }
+  }
+};
+
+export const createConsoleV2NodeHttpServer = (input: {
+  handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
+  logError: (error: unknown) => void;
+}): http.Server =>
+  http.createServer((request, response) => {
+    void consoleV2NodeHttpRequestHandle(input, request, response);
+  });
