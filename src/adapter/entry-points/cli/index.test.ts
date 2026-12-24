@@ -1447,7 +1447,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         labelsAsLlmAgentName: null,
         agents: null,
         normalConcurrentLimit: 60,
-        maxConcurrentWorkers: 40,
+        maxConcurrentWorkers: 100,
         graphqlRateLimitFloor: 500,
       });
     });
@@ -1548,7 +1548,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         labelsAsLlmAgentName: null,
         agents: null,
         normalConcurrentLimit: 60,
-        maxConcurrentWorkers: 40,
+        maxConcurrentWorkers: 100,
         graphqlRateLimitFloor: 500,
       });
     });
