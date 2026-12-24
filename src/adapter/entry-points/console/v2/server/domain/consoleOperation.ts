@@ -1,6 +1,7 @@
 export const consoleOperationKinds: readonly [
   'Status',
   'Story',
+  'DeleteStory',
   'Review',
   'Triage',
   'Comment',
@@ -14,6 +15,7 @@ export const consoleOperationKinds: readonly [
 ] = [
   'Status',
   'Story',
+  'DeleteStory',
   'Review',
   'Triage',
   'Comment',
@@ -31,6 +33,7 @@ export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
 export type ConsoleOperationValue =
   | { kind: 'Status'; statusName: string }
   | { kind: 'Story'; storyOptionId: string }
+  | { kind: 'DeleteStory'; storyOptionId: string }
   | {
       kind: 'Review';
       reviewAction: 'approveAndMerge' | 'requestChanges';
@@ -70,6 +73,7 @@ export const consoleOperationValueFieldNames: Record<
 > = {
   Status: ['statusName'],
   Story: ['storyOptionId'],
+  DeleteStory: ['storyOptionId'],
   Agent: ['agentOptionId'],
   NextActionDate: ['nextActionDate'],
   NextActionHour: ['nextActionHour'],
@@ -122,6 +126,8 @@ export const consoleOperationCreate = (input: {
         return { field: 'statusName', value: input.value.statusName };
       case 'Story':
         return { field: 'storyOptionId', value: input.value.storyOptionId };
+      case 'DeleteStory':
+        return { field: 'storyOptionId', value: input.value.storyOptionId };
       case 'Agent':
         return { field: 'agentOptionId', value: input.value.agentOptionId };
       case 'DependedIssue':
@@ -159,6 +165,7 @@ export const consoleOperationKindParse = (
   switch (value) {
     case 'Status':
     case 'Story':
+    case 'DeleteStory':
     case 'Review':
     case 'Triage':
     case 'Comment':
