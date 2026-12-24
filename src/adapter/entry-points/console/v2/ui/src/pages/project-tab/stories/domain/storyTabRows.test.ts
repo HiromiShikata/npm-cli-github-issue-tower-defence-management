@@ -150,6 +150,101 @@ describe('buildStoryTabRows', () => {
     }
   });
 
+  it('matches V1 story dropping and badge rules in a table of edge cases', () => {
+    const cases = [
+      {
+        name: 'hide triggered keeps a story whose open tasks are all triggered',
+        stories: [story('triggered', 1)],
+        items: [
+          item('triggered-task', {
+            storyOptionId: 'triggered',
+            dependedIssueUrls: ['https://example.invalid/issue'],
+          }),
+        ],
+        filter: { ...DEFAULT_STORY_TAB_FILTER, hideTriggered: true },
+        expectedRows: [
+          { storyOptionId: 'triggered', badgeCount: 0, items: [] },
+        ],
+      },
+      {
+        name: 'hide empty drops the triggered-only story after hide triggered',
+        stories: [story('triggered', 1)],
+        items: [
+          item('triggered-task', {
+            storyOptionId: 'triggered',
+            dependedIssueUrls: ['https://example.invalid/issue'],
+          }),
+        ],
+        filter: {
+          ...DEFAULT_STORY_TAB_FILTER,
+          hideTriggered: true,
+          hideEmpty: true,
+        },
+        expectedRows: [],
+      },
+      {
+        name: 'non-empty status selection drops filtered tasks but keeps empty stories',
+        stories: [
+          story('filtered', 1),
+          story('empty', 2),
+          story('matching', 3),
+        ],
+        items: [
+          item('filtered-task', {
+            storyOptionId: 'filtered',
+            status: 'Todo',
+          }),
+          item('matching-task', {
+            storyOptionId: 'matching',
+            status: 'Done',
+          }),
+        ],
+        filter: { ...DEFAULT_STORY_TAB_FILTER, selectedStatuses: ['Done'] },
+        expectedRows: [
+          { storyOptionId: 'empty', badgeCount: 0, items: [] },
+          {
+            storyOptionId: 'matching',
+            badgeCount: 1,
+            items: ['matching-task'],
+          },
+        ],
+      },
+      {
+        name: 'empty status selection keeps all stories but counts only open non-Done tasks',
+        stories: [story('tasks', 1), story('empty', 2)],
+        items: [
+          item('todo-task', { storyOptionId: 'tasks', status: 'Todo' }),
+          item('done-task', { storyOptionId: 'tasks', status: 'Done' }),
+        ],
+        filter: { ...DEFAULT_STORY_TAB_FILTER, selectedStatuses: [] },
+        expectedRows: [
+          {
+            storyOptionId: 'tasks',
+            badgeCount: 1,
+            items: ['todo-task', 'done-task'],
+          },
+          { storyOptionId: 'empty', badgeCount: 0, items: [] },
+        ],
+      },
+    ];
+
+    for (const testCase of cases) {
+      const rows = buildStoryTabRows({
+        stories: testCase.stories,
+        items: testCase.items,
+        filter: testCase.filter,
+      });
+      expect(
+        rows.map((row) => ({
+          storyOptionId: row.storyOptionId,
+          badgeCount: row.badgeCount,
+          items: row.items.map((value) => value.projectItemId),
+        })),
+        testCase.name,
+      ).toEqual(testCase.expectedRows);
+    }
+  });
+
   it('matches story metadata and task titles and expands only task matches', () => {
     const rows = buildStoryTabRows({
       stories: [
