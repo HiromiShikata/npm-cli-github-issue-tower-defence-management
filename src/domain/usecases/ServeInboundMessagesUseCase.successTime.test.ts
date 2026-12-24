@@ -1386,7 +1386,7 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
     { source: 'gmail', key: 'gmailLastSuccessAtIso' },
     { source: 'chat', key: 'chatLastSuccessAtIso' },
   ] as const)(
-    'does not record $key while a search-rate-limited delivery is pending',
+    'records $key while a search-rate-limited delivery from a delivery cycle is the only unprocessed one',
     async ({ source, key }) => {
       const { deps, state, logs } = dependencies({
         processMessages: searchRateLimitedOutcome(source),
@@ -1422,9 +1422,9 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
       const logsBefore = logs.length;
       await cycle(useCase, source, 0);
       expect(deps.processMessages.execute).not.toHaveBeenCalled();
-      expect(state.state[key]).toBe('2026-12-12T23:59:00Z');
+      expect(state.state[key]).toBe(laterNow);
       expect(logs.slice(logsBefore).some((line) => /holding/.test(line))).toBe(
-        true,
+        false,
       );
 
       deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:00Z');
