@@ -1,0 +1,56 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  PENDING_OPERATION_VALUE_FIELD_NAMES,
+  PENDING_OPERATION_VALUE_KINDS,
+} from './PendingOperation';
+
+type OperationContract = {
+  kinds: Array<{
+    kind: keyof typeof PENDING_OPERATION_VALUE_FIELD_NAMES;
+    valueFields: string[];
+  }>;
+};
+
+const contract = JSON.parse(
+  readFileSync(
+    fileURLToPath(
+      new URL(
+        '../../../contract/consoleOperationContract.json',
+        import.meta.url,
+      ),
+    ),
+    'utf8',
+  ),
+) as OperationContract;
+const contractKinds = contract.kinds.map(({ kind }) => kind);
+
+describe('PendingOperation shared contract', () => {
+  it('exports the contract kinds in the canonical order', () => {
+    expect(PENDING_OPERATION_VALUE_KINDS).toEqual(contractKinds);
+  });
+
+  it('exports the contract field names for every canonical kind', () => {
+    for (const { kind, valueFields } of contract.kinds) {
+      expect(PENDING_OPERATION_VALUE_FIELD_NAMES[kind]).toEqual(valueFields);
+    }
+  });
+
+  it('exports the depended issue and close fields from the shared contract', () => {
+    expect(PENDING_OPERATION_VALUE_FIELD_NAMES.DependedIssue).toEqual([
+      'dependedIssueUrls',
+      'replaceExisting',
+    ]);
+    expect(PENDING_OPERATION_VALUE_FIELD_NAMES.Close).toEqual([
+      'isClosed',
+      'closeReason',
+    ]);
+  });
+
+  it('exports exactly the canonical kinds as field-name record keys', () => {
+    expect(Object.keys(PENDING_OPERATION_VALUE_FIELD_NAMES)).toEqual(
+      contractKinds,
+    );
+  });
+});
