@@ -1,4 +1,7 @@
-import type { GraphqlProjectIssueSource, GraphqlProjectRepositories } from './GraphqlProjectInboundIssueStatusRepository';
+import type {
+  GraphqlProjectIssueSource,
+  GraphqlProjectRepositories,
+} from './GraphqlProjectInboundIssueStatusRepository';
 import { GraphqlProjectInboundNextActionRepository } from './GraphqlProjectInboundNextActionRepository';
 
 const projectUrl = 'https://github.com/orgs/example/projects/1';
@@ -9,6 +12,10 @@ const project = {
   nextActionHour: { fieldId: 'hour-field' },
 };
 type TestIssue = GraphqlProjectIssueSource & { projectId: string };
+type ReadIssues = jest.Mock<
+  Promise<{ issues: GraphqlProjectIssueSource[] }>,
+  []
+>;
 const issue: TestIssue = {
   projectId: 'project-1',
   url: issueUrl,
@@ -19,13 +26,20 @@ const issue: TestIssue = {
 };
 
 const adapterWith = (
-  readIssues: jest.Mock,
+  readIssues: ReadIssues,
   clearProjectField: jest.Mock,
-  getAllIssues: jest.Mock = readIssues,
+  getAllIssues: ReadIssues = readIssues,
 ) => {
-  const getIssueByUrl = jest.fn(async (url: string) => {
+  const getIssueByUrl = jest.fn<
+    Promise<GraphqlProjectIssueSource | null>,
+    [string]
+  >(async (url: string): Promise<GraphqlProjectIssueSource | null> => {
     const result = await readIssues();
-    return result.issues.find((readIssue: GraphqlProjectIssueSource) => readIssue.url === url) ?? null;
+    return (
+      result.issues.find(
+        (readIssue: GraphqlProjectIssueSource) => readIssue.url === url,
+      ) ?? null
+    );
   });
   const adapter = new GraphqlProjectInboundNextActionRepository({
     projectUrl,
@@ -39,7 +53,7 @@ const adapterWith = (
         getIssueByUrl,
         updateStatus: jest.fn(async () => undefined),
         clearProjectField,
-      } as GraphqlProjectRepositories['issueRepository'],
+      },
     }),
   });
   return { adapter, getIssueByUrl, getAllIssues };
@@ -50,7 +64,10 @@ describe('GraphqlProjectInboundNextActionRepository', () => {
     const firstUrl = 'https://github.com/example-org/example-tasks/issues/1';
     const secondUrl = 'https://github.com/example-org/example-tasks/issues/2';
     const thirdUrl = 'https://github.com/example-org/example-tasks/issues/3';
-    const readIssues = jest.fn(async () => ({
+    const readIssues = jest.fn<
+      Promise<{ issues: GraphqlProjectIssueSource[] }>,
+      []
+    >(async () => ({
       issues: [
         { ...issue, url: firstUrl, nextActionDate: null, nextActionHour: 8 },
         {
@@ -69,28 +86,35 @@ describe('GraphqlProjectInboundNextActionRepository', () => {
     }));
 
     await expect(
-      adapterWith(readIssues, jest.fn()).adapter.findIssueUrlsWithNextActionSet([
-        thirdUrl,
-        secondUrl,
-        firstUrl,
-        'https://github.com/example-org/example-tasks/issues/99',
-      ]),
+      adapterWith(readIssues, jest.fn()).adapter.findIssueUrlsWithNextActionSet(
+        [
+          thirdUrl,
+          secondUrl,
+          firstUrl,
+          'https://github.com/example-org/example-tasks/issues/99',
+        ],
+      ),
     ).resolves.toEqual([thirdUrl, firstUrl]);
     expect(readIssues).toHaveBeenCalled();
   });
 
   it('returns an empty list without loading the project for empty input', async () => {
-    const readIssues = jest.fn(async () => ({ issues: [] }));
+    const readIssues = jest.fn<
+      Promise<{ issues: GraphqlProjectIssueSource[] }>,
+      []
+    >(async () => ({ issues: [] }));
 
     await expect(
-      adapterWith(readIssues, jest.fn()).adapter.findIssueUrlsWithNextActionSet([]),
+      adapterWith(readIssues, jest.fn()).adapter.findIssueUrlsWithNextActionSet(
+        [],
+      ),
     ).resolves.toEqual([]);
     expect(readIssues).not.toHaveBeenCalled();
   });
 
   it('clears both set Next Action fields and returns true after read-back', async () => {
     const readIssues = jest
-      .fn()
+      .fn<Promise<{ issues: GraphqlProjectIssueSource[] }>, []>()
       .mockResolvedValueOnce({ issues: [issue] })
       .mockResolvedValueOnce({
         issues: [{ ...issue, nextActionDate: null, nextActionHour: null }],
@@ -98,7 +122,9 @@ describe('GraphqlProjectInboundNextActionRepository', () => {
     const clearProjectField = jest.fn(async () => undefined);
 
     await expect(
-      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(issueUrl),
+      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(
+        issueUrl,
+      ),
     ).resolves.toBe(true);
     expect(clearProjectField).toHaveBeenNthCalledWith(
       1,
@@ -116,32 +142,42 @@ describe('GraphqlProjectInboundNextActionRepository', () => {
   });
 
   it('returns false without writing when neither Next Action field is set', async () => {
-    const readIssues = jest.fn(async () => ({
+    const readIssues = jest.fn<
+      Promise<{ issues: GraphqlProjectIssueSource[] }>,
+      []
+    >(async () => ({
       issues: [{ ...issue, nextActionDate: null, nextActionHour: null }],
     }));
     const clearProjectField = jest.fn(async () => undefined);
 
     await expect(
-      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(issueUrl),
+      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(
+        issueUrl,
+      ),
     ).resolves.toBe(false);
     expect(clearProjectField).not.toHaveBeenCalled();
   });
 
   it('returns false without writing when the issue is in another project', async () => {
-    const readIssues = jest.fn(async () => ({
+    const readIssues = jest.fn<
+      Promise<{ issues: GraphqlProjectIssueSource[] }>,
+      []
+    >(async () => ({
       issues: [{ ...issue, projectId: 'project-2' }],
     }));
     const clearProjectField = jest.fn(async () => undefined);
 
     await expect(
-      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(issueUrl),
+      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(
+        issueUrl,
+      ),
     ).resolves.toBe(false);
     expect(clearProjectField).not.toHaveBeenCalled();
   });
 
   it('throws the current error when read-back still shows a Next Action value', async () => {
     const readIssues = jest
-      .fn()
+      .fn<Promise<{ issues: GraphqlProjectIssueSource[] }>, []>()
       .mockResolvedValueOnce({ issues: [issue] })
       .mockResolvedValueOnce({
         issues: [
@@ -155,7 +191,9 @@ describe('GraphqlProjectInboundNextActionRepository', () => {
     const clearProjectField = jest.fn(async () => undefined);
 
     await expect(
-      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(issueUrl),
+      adapterWith(readIssues, clearProjectField).adapter.clearNextActionIfSet(
+        issueUrl,
+      ),
     ).rejects.toThrow(`next action fields remain set for issue ${issueUrl}`);
   });
 

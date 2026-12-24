@@ -38,11 +38,17 @@ const fakeRepositories = (overrides: {
   issue?: TestIssue | null;
 }) => {
   const updateStatus = jest.fn(async () => undefined);
-  const getAllIssues = jest.fn(async () => {
+  const getAllIssues = jest.fn<
+    Promise<{ issues: GraphqlProjectIssueSource[] }>,
+    [string]
+  >(async () => {
     if (overrides.issuesError) throw overrides.issuesError;
     return { issues };
   });
-  const getIssueByUrl = jest.fn(async (url: string) => {
+  const getIssueByUrl = jest.fn<
+    Promise<GraphqlProjectIssueSource | null>,
+    [string]
+  >(async (url: string): Promise<GraphqlProjectIssueSource | null> => {
     if (overrides.issuesError) throw overrides.issuesError;
     if (overrides.issue !== undefined) return overrides.issue;
     return issues.find((issue) => issue.url === url) ?? null;
@@ -58,7 +64,7 @@ const fakeRepositories = (overrides: {
       getAllIssues,
       updateStatus,
       getIssueByUrl,
-    } as GraphqlProjectRepositories['issueRepository'],
+    },
   };
   return { repositories, updateStatus, getIssueByUrl, getAllIssues };
 };
@@ -176,7 +182,9 @@ describe('GraphqlProjectInboundIssueStatusRepository updateIssueStatus', () => {
       },
     ];
     for (const testCase of cases) {
-      const { repositories, getIssueByUrl, getAllIssues } = fakeRepositories({});
+      const { repositories, getIssueByUrl, getAllIssues } = fakeRepositories(
+        {},
+      );
       await testCase.run(adapterWith(repositories));
       expect(getAllIssues).toHaveBeenCalledTimes(0);
       expect(getIssueByUrl).toHaveBeenCalledTimes(testCase.expectedLookups);
