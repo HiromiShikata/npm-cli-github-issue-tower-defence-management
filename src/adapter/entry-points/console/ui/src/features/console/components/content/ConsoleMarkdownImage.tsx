@@ -7,7 +7,10 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { recordClientDiagnostic } from '../../lib/clientDiagnostics';
-import { hasStoredImageCopy } from '../../lib/consoleImagePrefetch';
+import {
+  hasStoredImageCopy,
+  hasStoredImageCopySynchronously,
+} from '../../lib/consoleImagePrefetch';
 import { CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS } from '../../lib/consoleTimings';
 import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 
@@ -34,7 +37,9 @@ export const ConsoleMarkdownImage = ({
   const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
   const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
-  const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(null);
+  const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(() =>
+    hasStoredImageCopySynchronously(src) ? true : null,
+  );
   const mountedAtRef = useRef(performance.now());
   const cacheHitRef = useRef<Promise<boolean> | null>(null);
   const isShownRecordedRef = useRef(false);
@@ -42,6 +47,7 @@ export const ConsoleMarkdownImage = ({
 
   useEffect(() => {
     let isCurrent = true;
+    setHasStoredCopy(hasStoredImageCopySynchronously(src) ? true : null);
     const storedCopy = hasStoredImageCopy(src);
     cacheHitRef.current = storedCopy;
     void storedCopy.then((hit) => {
