@@ -18,6 +18,10 @@ type AttachmentRecord = {
   markdown: string | null;
   permanent: boolean;
   results?: IssueAttachmentUploadResult[];
+  postedCommentsHandled?: boolean;
+  postedCommentsAttempt?: number;
+  postedCommentsNextAttemptAt?: number;
+  removeAfterPostedComments?: boolean;
 };
 type DeferredWrite = {
   id: string;
@@ -34,7 +38,11 @@ type Dependencies = {
     path: string,
     body: Record<string, unknown>,
   ) => Promise<ConsoleOperationResponse>;
+  listPostedComments?: (
+    issueOrPullRequestUrl: string,
+  ) => Promise<PostedComment[]>;
 };
+type PostedComment = { commentId: number; body: string };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const errorCodeOf = (error: unknown): string | undefined =>
@@ -81,6 +89,7 @@ export class ConsoleAttachmentOutbox {
   >();
   private readonly backgroundUploads = new Set<Promise<unknown>>();
   private readonly writeInFlight = new Set<string>();
+  private readonly postedCommentRewriteInFlight = new Set<string>();
   private processing: Promise<void> | null = null;
   private rerunRequested = false;
   private retryDependencies: Dependencies | null = null;
@@ -174,6 +183,42 @@ export class ConsoleAttachmentOutbox {
   private async removeAttachment(attachment: AttachmentRecord): Promise<void> {
     await fs.rm(this.attachmentPath(attachment.id), { force: true });
     await fs.rm(attachment.filePath, { force: true });
+  }
+  public async readAttachment(
+    id: string,
+  ): Promise<{ content: Buffer; contentType: string } | null> {
+    if (!/^[0-9a-f-]+$/i.test(id)) return null;
+    const attachment = await this.readEntry(
+      this.attachmentPath(id),
+      isAttachmentRecord,
+    );
+    if (attachment === null) return null;
+    try {
+      const extension = path.extname(attachment.fileName).toLowerCase();
+      const contentTypeByExtension: Record<string, string> = {
+        '.gif': 'image/gif',
+        '.jpeg': 'image/jpeg',
+        '.jpg': 'image/jpeg',
+        '.png': 'image/png',
+        '.svg': 'image/svg+xml',
+        '.webp': 'image/webp',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+      };
+      return {
+        content: await fs.readFile(attachment.filePath),
+        contentType:
+          contentTypeByExtension[extension] ?? 'application/octet-stream',
+      };
+    } catch (error) {
+      if (errorCodeOf(error) !== 'ENOENT')
+        console.error(
+          '[console-attachment-outbox] failed to read attachment:',
+          id,
+          error,
+        );
+      return null;
+    }
   }
   private async persistAttachment(input: {
     issueOrPullRequestUrl: string;
@@ -349,7 +394,16 @@ export class ConsoleAttachmentOutbox {
         for (const id of write.attachmentIds) {
           const attachment = byId.get(id);
           if (attachment && !attachment.permanent && !remaining.includes(id))
-            await this.removeAttachment(attachment);
+            if (
+              dependencies.listPostedComments !== undefined &&
+              attachment.postedCommentsHandled !== true
+            ) {
+              attachment.removeAfterPostedComments = true;
+              await this.atomicWrite(
+                this.attachmentPath(attachment.id),
+                attachment,
+              );
+            } else await this.removeAttachment(attachment);
         }
         return;
       }
@@ -370,7 +424,16 @@ export class ConsoleAttachmentOutbox {
         for (const id of write.attachmentIds) {
           const attachment = byId.get(id);
           if (attachment && !attachment.permanent && !remaining.includes(id))
-            await this.removeAttachment(attachment);
+            if (
+              dependencies.listPostedComments !== undefined &&
+              attachment.postedCommentsHandled !== true
+            ) {
+              attachment.removeAfterPostedComments = true;
+              await this.atomicWrite(
+                this.attachmentPath(attachment.id),
+                attachment,
+              );
+            } else await this.removeAttachment(attachment);
         }
       } else {
         write.attempt += 1;
@@ -396,6 +459,81 @@ export class ConsoleAttachmentOutbox {
     } finally {
       this.writeInFlight.delete(write.id);
     }
+  }
+  private async rewritePostedComments(
+    attachments: AttachmentRecord[],
+    dependencies: Dependencies,
+  ): Promise<void> {
+    if (dependencies.listPostedComments === undefined) return;
+    await Promise.all(
+      attachments
+        .filter(
+          (attachment) =>
+            attachment.markdown !== null &&
+            attachment.postedCommentsHandled !== true &&
+            (attachment.postedCommentsNextAttemptAt ?? 0) <= this.now(),
+        )
+        .map(async (attachment) => {
+          if (this.postedCommentRewriteInFlight.has(attachment.id)) return;
+          this.postedCommentRewriteInFlight.add(attachment.id);
+          try {
+            const comments = await dependencies.listPostedComments?.(
+              attachment.issueOrPullRequestUrl,
+            );
+            if (comments === undefined) return;
+            const byId = new Map([[attachment.id, attachment]]);
+            const matchingComments = comments.filter((comment) => {
+              placeholderPattern.lastIndex = 0;
+              return placeholderPattern.test(comment.body);
+            });
+            for (const comment of matchingComments) {
+              const body = this.replacePlaceholders(comment.body, byId);
+              if (typeof body !== 'string' || body === comment.body) continue;
+              const response = await dependencies.executeWrite(
+                '/api/issuecommentbody',
+                {
+                  issueUrl: attachment.issueOrPullRequestUrl,
+                  commentId: comment.commentId,
+                  body,
+                },
+              );
+              if (!isSuccess(response)) {
+                throw new Error(
+                  `posted comment rewrite returned status ${response.statusCode}`,
+                );
+              }
+            }
+            attachment.postedCommentsHandled = true;
+            await this.atomicWrite(
+              this.attachmentPath(attachment.id),
+              attachment,
+            );
+            if (attachment.removeAfterPostedComments === true) {
+              const remaining = (await this.writes()).flatMap(
+                (candidate) => candidate.attachmentIds,
+              );
+              if (!remaining.includes(attachment.id))
+                await this.removeAttachment(attachment);
+            }
+          } catch (error) {
+            const attempt = (attachment.postedCommentsAttempt ?? 0) + 1;
+            attachment.postedCommentsAttempt = attempt;
+            attachment.postedCommentsNextAttemptAt =
+              this.now() + backoffMs(attempt);
+            await this.atomicWrite(
+              this.attachmentPath(attachment.id),
+              attachment,
+            );
+            console.error(
+              '[console-attachment-outbox] posted comment rewrite failed:',
+              { id: attachment.id, issueUrl: attachment.issueOrPullRequestUrl },
+              error,
+            );
+          } finally {
+            this.postedCommentRewriteInFlight.delete(attachment.id);
+          }
+        }),
+    );
   }
   public processDue(dependencies: Dependencies): Promise<void> {
     this.retryDependencies = dependencies;
@@ -430,10 +568,15 @@ export class ConsoleAttachmentOutbox {
         );
       };
       await processReadyWrites();
+      await this.rewritePostedComments(await this.attachments(), dependencies);
       await Promise.all(
         uploads.map(async (upload) => {
           await upload;
           await processReadyWrites();
+          await this.rewritePostedComments(
+            await this.attachments(),
+            dependencies,
+          );
         }),
       );
     })().finally(() => {

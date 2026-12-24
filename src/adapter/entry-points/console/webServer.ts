@@ -705,6 +705,7 @@ export const DASHBOARD_REQUEST_PATH = '/tdpm.txt';
 export const CONSOLE_OPERATION_SLOW_LOG_MS = 5000;
 
 export const IMAGE_PROXY_REQUEST_PATH = '/api/img';
+export const LOCAL_ATTACHMENT_REQUEST_PATH = '/api/attachment-local';
 
 export type AttachmentMediaFetcher = (
   url: string,
@@ -1066,6 +1067,33 @@ const handleImageProxy = async (
   }
   response.setHeader('Accept-Ranges', 'bytes');
   sendImage(response, result.contentType, result.body, cacheControl, entityTag);
+};
+
+const handleLocalAttachment = async (
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  searchParams: URLSearchParams,
+): Promise<void> => {
+  const outbox = options.attachmentOutbox;
+  const id = searchParams.get('id');
+  if (outbox === undefined || id === null) {
+    sendNotFound(response);
+    return;
+  }
+  const attachment = await outbox.readAttachment(id);
+  if (attachment === null) {
+    sendNotFound(response);
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': attachment.contentType,
+    'Content-Length': String(attachment.content.length),
+    'Cache-Control': 'private, max-age=300',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+  });
+  response.end(attachment.content);
 };
 
 const handleAttachmentKind = async (
@@ -2257,6 +2285,10 @@ const handleTokenedRequest = async (
         await handleAttachmentMedia(options, request, response, searchParams);
         return;
       }
+      if (requestPath === LOCAL_ATTACHMENT_REQUEST_PATH) {
+        await handleLocalAttachment(options, response, searchParams);
+        return;
+      }
       if (requestPath === CONNECTIVITY_PROBE_REQUEST_PATH) {
         sendJson(response, 200, { ok: true });
         return;
@@ -3349,6 +3381,15 @@ export const startWebServer = async (
           }
         );
       },
+      listPostedComments: async (issueOrPullRequestUrl: string) =>
+        (
+          await retryContext
+            .resolveIssueRepository(issueOrPullRequestUrl)
+            .getIssueOrPullRequestComments(issueOrPullRequestUrl)
+        ).map((comment) => ({
+          commentId: comment.id,
+          body: comment.body,
+        })),
     };
     void retryContext.attachmentOutbox
       .processDue(attachmentOutboxDependencies)

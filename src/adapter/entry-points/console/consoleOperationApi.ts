@@ -2534,12 +2534,16 @@ const handleCommentImpl = async (
     commentBody,
   );
   if (deferred !== null) return deferred;
+  const resolvedCommentBody = body.body;
+  if (!isNonEmptyString(resolvedCommentBody)) {
+    return badRequest('body is required');
+  }
   try {
     const posted = await context
       .resolveIssueRepository(url)
       .createCommentByUrl(
         url,
-        appendElapsedTimeIfRecordable(url, commentBody, elapsedAction),
+        appendElapsedTimeIfRecordable(url, resolvedCommentBody, elapsedAction),
       );
     if (isQueuedRateLimitWriteResult(posted)) {
       return {

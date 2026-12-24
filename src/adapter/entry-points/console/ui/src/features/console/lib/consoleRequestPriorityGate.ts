@@ -5,6 +5,7 @@ export type ConsoleBackgroundRequestLane = 'detail' | 'image';
 
 export type ConsoleRequestPriorityGate = {
   runForeground: <T>(task: () => Promise<T>) => Promise<T>;
+  beginForegroundMedia: () => () => void;
   tryStartBackground: (
     priority?: ConsoleBackgroundRequestPriority,
     lane?: ConsoleBackgroundRequestLane,
@@ -22,6 +23,7 @@ export const CONSOLE_DETAIL_BACKGROUND_REQUEST_LIMIT = 4;
 export const CONSOLE_IMAGE_BACKGROUND_REQUEST_LIMIT = 8;
 export const CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT = 6;
 export const CONSOLE_FOREGROUND_PRIORITY_MS = 2000;
+export const CONSOLE_FOREGROUND_MEDIA_HOLD_MS = 30000;
 export const CONSOLE_FOREGROUND_READ_LIMIT_MS =
   CONSOLE_DETAIL_READ_TIMEOUT_MS + 5000;
 
@@ -32,6 +34,7 @@ export const createConsoleRequestPriorityGate = (options: {
   foregroundPriorityMs?: number;
 }): ConsoleRequestPriorityGate => {
   let pendingForegroundCount = 0;
+  let pendingMediaCount = 0;
   let detailInFlight = 0;
   let imageInFlight = 0;
   let visibleInFlight = 0;
@@ -67,6 +70,31 @@ export const createConsoleRequestPriorityGate = (options: {
     });
   };
   return {
+    beginForegroundMedia: (): (() => void) => {
+      const mediaWasIdle =
+        pendingForegroundCount === 0 && pendingMediaCount === 0;
+      pendingMediaCount += 1;
+      if (mediaWasIdle) {
+        foregroundStartListeners.forEach((listener) => {
+          listener();
+        });
+      }
+      let mediaHoldEnded = false;
+      const endMediaHold = (): void => {
+        if (mediaHoldEnded) return;
+        mediaHoldEnded = true;
+        clearTimeout(mediaHoldTimer);
+        pendingMediaCount -= 1;
+        if (pendingMediaCount === 0 && pendingForegroundCount === 0) {
+          notifyBackgroundMayStart();
+        }
+      };
+      const mediaHoldTimer = setTimeout(
+        endMediaHold,
+        CONSOLE_FOREGROUND_MEDIA_HOLD_MS,
+      );
+      return endMediaHold;
+    },
     runForeground: async <T>(task: () => Promise<T>): Promise<T> => {
       const foregroundWasIdle = pendingForegroundCount === 0;
       pendingForegroundCount += 1;
@@ -95,7 +123,7 @@ export const createConsoleRequestPriorityGate = (options: {
       priority: ConsoleBackgroundRequestPriority = 'speculative',
       lane: ConsoleBackgroundRequestLane = 'detail',
     ): (() => void) | null => {
-      if (pendingForegroundCount > 0) {
+      if (pendingForegroundCount > 0 || pendingMediaCount > 0) {
         return null;
       }
       if (
@@ -133,7 +161,8 @@ export const createConsoleRequestPriorityGate = (options: {
         notifyBackgroundMayStart();
       };
     },
-    isForegroundPending: (): boolean => pendingForegroundCount > 0,
+    isForegroundPending: (): boolean =>
+      pendingForegroundCount > 0 || pendingMediaCount > 0,
     onForegroundStart: (listener): (() => void) => {
       foregroundStartListeners.add(listener);
       return () => foregroundStartListeners.delete(listener);

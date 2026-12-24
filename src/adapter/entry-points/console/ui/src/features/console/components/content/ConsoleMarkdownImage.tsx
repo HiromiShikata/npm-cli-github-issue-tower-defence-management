@@ -6,12 +6,7 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { recordClientDiagnostic } from '../../lib/clientDiagnostics';
-import {
-  hasStoredImageCopy,
-  hasStoredImageCopySynchronously,
-} from '../../lib/consoleImagePrefetch';
-import { CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS } from '../../lib/consoleTimings';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 
 export type ConsoleMarkdownImageProps = {
@@ -105,6 +100,11 @@ export const ConsoleMarkdownImage = ({
     }, 30000);
     return () => window.clearInterval(timeoutId);
   }, [status, startAttempt]);
+
+  useEffect(() => {
+    if (status !== 'loading') return undefined;
+    return sharedConsoleRequestPriorityGate.beginForegroundMedia();
+  }, [status]);
 
   useEffect(() => {
     const handleOnline = () => {
