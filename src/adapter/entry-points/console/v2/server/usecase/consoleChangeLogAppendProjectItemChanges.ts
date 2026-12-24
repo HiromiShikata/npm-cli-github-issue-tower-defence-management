@@ -59,6 +59,9 @@ export const consoleChangeLogAppendProjectItemChanges =
 
     const loadedRecord =
       await dependencies.projectItemRecordRepository.load(projectCode);
+    if (logExisted && loadedRecord === undefined) {
+      return { kind: 'recordedStateMissing' };
+    }
     const recordedProjectItems = loadedRecord ?? [];
     const storyRecordRepository = dependencies.storyRecordRepository ?? {
       load: async () => undefined,
