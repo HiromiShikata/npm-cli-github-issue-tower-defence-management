@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dexieOpenLocalStore } from '../../../../../adapter/repository/dexieLocalStore';
 import { findAwaitingWorkspaceStatusOption } from '../../../../../domain/Project';
 import type { ScreenData } from '../../../../../usecase/screenData';
@@ -30,13 +30,18 @@ export const useItemTabScreen = ({
   const [store, setStore] =
     useState<Awaited<ReturnType<typeof dexieOpenLocalStore>>>();
   const [toast, setToast] = useState<ItemTabToast>();
+  const [hiddenProjectItemId, setHiddenProjectItemId] = useState<string>();
   const requestVersion = useRef(0);
+  const screensBeforeOperation = useRef(new Map<string, ScreenData>());
+  const screenRef = useRef<ScreenData>();
+  screenRef.current = screen;
   const clock = useMemo(() => ({ now: () => new Date() }), []);
 
   useEffect(() => {
     let active = true;
     setScreen(undefined);
     setError(undefined);
+    setHiddenProjectItemId(undefined);
     void dexieOpenLocalStore()
       .then((opened) => {
         if (!active) return;
@@ -74,30 +79,32 @@ export const useItemTabScreen = ({
         ),
       1000,
     );
-    const expiry = window.setTimeout(() => setToast(undefined), 5000);
+    const expiry = window.setTimeout(() => {
+      screensBeforeOperation.current.delete(toastOperationId);
+      setToast(undefined);
+    }, 5000);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(expiry);
     };
   }, [toastOperationId]);
 
-  const submit = async (projectItemId: string) => {
-    if (!store || !screen) return;
-    const item = screen.items.find(
+  const submit = useCallback(async (projectItemId: string) => {
+    const currentScreen = screenRef.current;
+    if (!store || !currentScreen) return;
+    const item = currentScreen.items.find(
       (candidate) => candidate.projectItemId === projectItemId,
     );
     if (!item) return;
     const operationId = crypto.randomUUID();
     const version = ++requestVersion.current;
+    screensBeforeOperation.current.set(operationId, currentScreen);
     const status =
-      findAwaitingWorkspaceStatusOption(screen.project.statusOptions ?? null)
+      findAwaitingWorkspaceStatusOption(
+        currentScreen.project.statusOptions ?? null,
+      )
         ?.name ?? 'Awaiting Workspace';
-    setScreen({
-      ...screen,
-      items: screen.items.filter(
-        (candidate) => candidate.projectItemId !== projectItemId,
-      ),
-    });
+    setHiddenProjectItemId(projectItemId);
     const result = await itemTabScreenOk({
       localStore: store.repositories,
       clock,
@@ -116,20 +123,26 @@ export const useItemTabScreen = ({
     if (version !== requestVersion.current) return;
     if ('screen' in result) {
       setScreen(result.screen);
+      setHiddenProjectItemId(undefined);
       setToast({
         operationId,
         message: `ok → Awaiting Workspace — ${item.kind === 'PullRequest' ? 'PR ' : ''}${item.repositoryNameWithOwner ?? ''}#${item.number}`,
         remainingSeconds: 5,
       });
     }
-  };
+  }, [clock, pjcode, screenUrl, tabName, store]);
 
-  const undo = async () => {
+  const undo = useCallback(async () => {
     if (!store || !toast) return;
     const currentToast = toast;
     const version = ++requestVersion.current;
+    const previousScreen = screensBeforeOperation.current.get(
+      currentToast.operationId,
+    );
     setToast(undefined);
-    const result = await itemTabScreenUndo({
+    setHiddenProjectItemId(undefined);
+    if (previousScreen) setScreen(previousScreen);
+    void itemTabScreenUndo({
       localStore: store.repositories,
       clock,
     })({
@@ -138,10 +151,21 @@ export const useItemTabScreen = ({
       tabName,
       agentFilter: null,
       operationId: currentToast.operationId,
+    }).then((result) => {
+      screensBeforeOperation.current.delete(currentToast.operationId);
+      if (version !== requestVersion.current) return;
+      if (result.kind !== 'withdrawn' && 'screen' in result)
+        setScreen(result.screen);
     });
-    if (version !== requestVersion.current) return;
-    if ('screen' in result) setScreen(result.screen);
-  };
+  }, [clock, pjcode, screenUrl, store, tabName, toast]);
 
-  return { screen, error, toast, submit, undo, setToast };
+  return {
+    screen,
+    error,
+    toast,
+    hiddenProjectItemId,
+    submit,
+    undo,
+    setToast,
+  };
 };
