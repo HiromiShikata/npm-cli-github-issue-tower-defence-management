@@ -36,14 +36,12 @@ const waitForLocalDatabase = async (page: Page) => {
 };
 
 const saveRejectedOperation = async (page: Page) => {
+  await page.addScriptTag({ path: 'node_modules/dexie/dist/dexie.js' });
   await page.evaluate(async () => {
-    const request = indexedDB.open('tdpm-console-v2');
-    const database = await new Promise<IDBDatabase>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const transaction = database.transaction('pendingOperations', 'readwrite');
-    transaction.objectStore('pendingOperations').put({
+    const dexieConstructor = Reflect.get(globalThis, 'Dexie');
+    const database = new dexieConstructor('tdpm-console-v2');
+    await database.open();
+    await database.table('pendingOperations').put({
       pjcode: 'acme',
       operationId: 'rejected-after-load',
       kind: 'SetStatus',
@@ -53,10 +51,6 @@ const saveRejectedOperation = async (page: Page) => {
       attemptCount: 1,
       rejectionReason: 'invalid',
       createdAt: new Date('2026-12-24T00:00:00Z').toISOString(),
-    });
-    await new Promise<void>((resolve, reject) => {
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
     });
     database.close();
   });
@@ -72,7 +66,10 @@ test('keeps the rejected count pinned until the page reloads', async ({
   await expect(rejectedOperationCount).toHaveText('0');
 
   await saveRejectedOperation(page);
-  await expect.poll(() => rejectedOperationCount.textContent()).toBe('0');
+  for (let observation = 0; observation < 10; observation += 1) {
+    await page.waitForTimeout(100);
+    await expect(rejectedOperationCount).toHaveText('0');
+  }
 
   await page.reload();
   await expect(rejectedOperationCount).toHaveText('1');
