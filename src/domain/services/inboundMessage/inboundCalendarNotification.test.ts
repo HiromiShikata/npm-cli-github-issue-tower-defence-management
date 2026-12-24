@@ -140,6 +140,82 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: false,
     },
     {
+      name: 'production invitation subject from a normal sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'k_arami@cm-group.co.jp',
+        subject:
+          'Invitation: HR&SG 定例午後 @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (志方裕美)',
+      },
+      expected: true,
+    },
+    {
+      name: 'updated invitation subject from a normal sender with an event structure',
+      message: {
+        ...baseMessage,
+        subject:
+          'Updated invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'new invitation subject from a normal sender with a negative offset',
+      message: {
+        ...baseMessage,
+        subject:
+          'New invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'canceled event subject from a normal sender with a minute offset',
+      message: {
+        ...baseMessage,
+        subject:
+          'Canceled event: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+5:30) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'Japanese updated invitation subject from a normal sender',
+      message: {
+        ...baseMessage,
+        subject:
+          '更新された招待: 定例 @ 2026年12月30日 15:00 - 15:30 (GMT+9) (志方裕美)',
+      },
+      expected: true,
+    },
+    {
+      name: 'invitation prefix without a calendar suffix from a normal sender',
+      message: {
+        ...baseMessage,
+        subject: 'Invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm',
+      },
+      expected: false,
+    },
+    {
+      name: 'production invitation subject from Slack',
+      message: {
+        ...baseMessage,
+        channel: 'slack' as const,
+        senderAddress: 'k_arami@cm-group.co.jp',
+        subject:
+          'Invitation: HR&SG 定例午後 @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (志方裕美)',
+      },
+      expected: false,
+    },
+    {
+      name: 'production invitation subject from Chat',
+      message: {
+        ...baseMessage,
+        channel: 'chat' as const,
+        senderAddress: 'k_arami@cm-group.co.jp',
+        subject:
+          'Invitation: HR&SG 定例午後 @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (志方裕美)',
+      },
+      expected: false,
+    },
+    {
       name: 'calendar notification sender with the full calendar subject',
       message: {
         ...baseMessage,

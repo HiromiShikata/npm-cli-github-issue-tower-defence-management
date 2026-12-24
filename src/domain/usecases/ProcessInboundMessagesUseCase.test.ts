@@ -1774,6 +1774,27 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('excludes the production Google Calendar invitation before triage', async () => {
+    const fakes = fakesWith();
+    const result = await run(fakes, [
+      message('calendar-production-1', {
+        senderAddress: 'k_arami@cm-group.co.jp',
+        subject:
+          'Invitation: HR&SG 定例午後 @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (志方裕美)',
+      }),
+    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.search).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect([...fakes.processed]).toEqual(['gmail:calendar-production-1']);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:calendar-production-1',
+        outcome: 'calendarNotificationExcluded',
+      },
+    ]);
+  });
+
   it.each([
     {
       name: 'accepted reply from the guest address',
