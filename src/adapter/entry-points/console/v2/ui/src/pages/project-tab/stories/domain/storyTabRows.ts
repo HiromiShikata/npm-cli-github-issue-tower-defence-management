@@ -84,9 +84,7 @@ export const buildStoryTabRows = ({
     )
     .map((story) => {
       const allStoryItems = itemsOfStory(story, items, filter);
-      const hasOpenStoryItems = items.some(
-        (item) => isItemOfStory(item, story) && !item.isClosed,
-      );
+      const hasStoryItems = items.some((item) => isItemOfStory(item, story));
       const storyMatches =
         matches(filter.searchQuery, story.name) ||
         matches(filter.searchQuery, story.description);
@@ -95,22 +93,27 @@ export const buildStoryTabRows = ({
         : allStoryItems.filter((item) =>
             matches(filter.searchQuery, item.title),
           );
+      if (filter.hideEmpty && storyItems.length === 0) return null;
       if (
-        (filter.hideEmpty ||
-          (filter.hideTriggered && hasOpenStoryItems) ||
-          (filter.selectedStatuses !== null &&
-            filter.selectedStatuses.length > 0)) &&
+        filter.selectedStatuses !== null &&
+        filter.selectedStatuses.length > 0 &&
+        hasStoryItems &&
         storyItems.length === 0
       )
         return null;
       if (!storyMatches && filter.searchQuery !== '' && storyItems.length === 0)
         return null;
+      const badgeCount =
+        filter.selectedStatuses !== null && filter.selectedStatuses.length > 0
+          ? storyItems.length
+          : storyItems.filter((item) => item.status !== DONE_ITEM_STATUS)
+              .length;
       return {
         storyOptionId: story.storyOptionId,
         name: story.name,
         color: story.color,
         description: story.description,
-        badgeCount: storyItems.length,
+        badgeCount,
         items: storyItems,
         isSearchExpanded: filter.searchQuery !== '' && !storyMatches,
       };
