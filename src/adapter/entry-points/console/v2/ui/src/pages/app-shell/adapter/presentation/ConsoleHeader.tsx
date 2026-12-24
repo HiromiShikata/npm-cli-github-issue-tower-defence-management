@@ -60,10 +60,9 @@ export const ConsoleHeader = ({
           to="/projects/$pjcode/$tabSegment"
           params={{ pjcode, tabSegment: PROJECT_TAB_URL_SEGMENTS[name] }}
           aria-current={name === tabName ? 'page' : undefined}
-          className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-[14px] py-[10px] text-[0.8125rem] leading-[1.2] text-[#8b949e] hover:bg-[#21262d] ${name === tabName ? 'border-[#2f81f7] bg-[rgba(47,129,247,0.15)] font-bold text-[#e6edf3]' : 'border-transparent font-medium'}`}
+          className={`flex h-[39.46875px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-[14px] py-[10px] text-[0.8125rem] leading-[1.2] text-[#8b949e] hover:bg-[#21262d] ${name === tabName ? 'border-[#2f81f7] bg-[rgba(47,129,247,0.15)] font-bold text-[#e6edf3]' : 'border-transparent font-medium'}`}
         >
           {TAB_LABELS[name]}
-          <Badge className="bg-[#30363d]">0</Badge>
         </Link>
       ))}
     </nav>
