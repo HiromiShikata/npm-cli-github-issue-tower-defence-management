@@ -25,6 +25,8 @@ import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import { GitHubSearchPacer } from './GitHubSearchPacer';
+import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
@@ -347,6 +349,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
     private readonly clock: () => Date = () => new Date(),
+    private readonly searchPacer: GitHubSearchPacer = new GitHubSearchPacer(),
   ) {
     if (assigneeLogin.trim() === '') {
       throw new Error('assigneeLogin must be a non-blank GitHub login');
@@ -964,76 +967,87 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     perPage: number,
     page?: number,
   ): Promise<SearchItem[]> {
-    const result = await this.commandRunner.runCommand('gh', [
-      'api',
-      '-X',
-      'GET',
-      'search/issues',
-      '-f',
-      `q=${query}`,
-      '-f',
-      `sort=updated`,
-      '-f',
-      'order=desc',
-      '-f',
-      `per_page=${perPage}`,
-      ...(page === undefined ? [] : ['-f', `page=${page}`]),
-    ]);
-    if (result.exitCode !== 0) {
-      const message = failureMessageOf('gh search', result);
-      if (isSearchRateLimitStderr(result.stderr)) {
-        throw new InboundSearchRateLimitError(
-          message,
-          rateLimitResetEpochSecondsOf(result.stderr) ??
-            (await this.rateLimitResetEpochSeconds('search')),
-        );
+    while (true) {
+      await this.searchPacer.beforeRequest();
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        '-X',
+        'GET',
+        'search/issues',
+        '-f',
+        `q=${query}`,
+        '-f',
+        `sort=updated`,
+        '-f',
+        'order=desc',
+        '-f',
+        `per_page=${perPage}`,
+        ...(page === undefined ? [] : ['-f', `page=${page}`]),
+      ]);
+      if (result.exitCode !== 0) {
+        const message = failureMessageOf('gh search', result);
+        if (isSearchRateLimitStderr(result.stderr)) {
+          const resetAtEpochSeconds =
+            rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('search'));
+          await this.searchPacer.sleep(
+            searchRateLimitWaitMillisecondsOf({
+              resetAtEpochSeconds,
+              nowMilliseconds: this.searchPacer.now(),
+            }),
+          );
+          continue;
+        }
+        throw new Error(message);
       }
-      throw new Error(message);
-    }
-    const parsed: unknown = JSON.parse(result.stdout);
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      !('items' in parsed) ||
-      !Array.isArray(parsed.items) ||
-      !('total_count' in parsed) ||
-      typeof parsed.total_count !== 'number'
-    ) {
-      throw new Error('gh search returned an unexpected shape');
-    }
-    return parsed.items.map((item: unknown): SearchItem => {
+      const parsed: unknown = JSON.parse(result.stdout);
       if (
-        typeof item !== 'object' ||
-        item === null ||
-        !('html_url' in item) ||
-        typeof item.html_url !== 'string' ||
-        !('title' in item) ||
-        typeof item.title !== 'string' ||
-        ('body' in item && item.body !== null && typeof item.body !== 'string')
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        !('items' in parsed) ||
+        !Array.isArray(parsed.items) ||
+        !('total_count' in parsed) ||
+        typeof parsed.total_count !== 'number'
       ) {
-        throw new Error('gh search item has an unexpected shape');
+        throw new Error('gh search returned an unexpected shape');
       }
-      let body: string | null = null;
-      if ('body' in item) {
-        if (item.body !== null && typeof item.body !== 'string')
+      return parsed.items.map((item: unknown): SearchItem => {
+        if (
+          typeof item !== 'object' ||
+          item === null ||
+          !('html_url' in item) ||
+          typeof item.html_url !== 'string' ||
+          !('title' in item) ||
+          typeof item.title !== 'string' ||
+          ('body' in item &&
+            item.body !== null &&
+            typeof item.body !== 'string')
+        ) {
           throw new Error('gh search item has an unexpected shape');
-        body = item.body;
-      }
-      return {
-        htmlUrl: item.html_url,
-        title: item.title,
-        state:
-          'state' in item && (item.state === 'open' || item.state === 'closed')
-            ? item.state
-            : undefined,
-        hasBody: 'body' in item,
-        body,
-        createdAtIso:
-          'created_at' in item && typeof item.created_at === 'string'
-            ? item.created_at
-            : new Date(0).toISOString(),
-      };
-    });
+        }
+        let body: string | null = null;
+        if ('body' in item) {
+          if (item.body !== null && typeof item.body !== 'string')
+            throw new Error('gh search item has an unexpected shape');
+          body = item.body;
+        }
+        return {
+          htmlUrl: item.html_url,
+          title: item.title,
+          state:
+            'state' in item &&
+            (item.state === 'open' || item.state === 'closed')
+              ? item.state
+              : undefined,
+          hasBody: 'body' in item,
+          body,
+          createdAtIso:
+            'created_at' in item && typeof item.created_at === 'string'
+              ? item.created_at
+              : new Date(0).toISOString(),
+        };
+      });
+    }
   }
 
   private async recentOpenIssueItems(
