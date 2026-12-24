@@ -87,6 +87,7 @@ export const mintTokenFromKeyPath = async (
               issues: 'read',
               metadata: 'read',
               pull_requests: 'read',
+              statuses: 'read',
             },
           },
         },

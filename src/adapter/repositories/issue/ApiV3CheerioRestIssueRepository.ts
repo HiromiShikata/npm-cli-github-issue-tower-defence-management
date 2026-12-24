@@ -3101,12 +3101,12 @@ export class ApiV3CheerioRestIssueRepository
     const shaSegment = encodeURIComponent(commitSha);
 
     const checkSuitesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-suites`;
-    const checkSuitesResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const checkSuitesResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(checkSuitesUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -3140,12 +3140,12 @@ export class ApiV3CheerioRestIssueRepository
       let hasMore = true;
       while (hasMore) {
         const runsUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/check-suites/${suite.id}/check-runs?per_page=${perPage}&page=${page}`;
-        const runsResponse = await this.fetchWithRateLimitRetry(
-          () =>
+        const runsResponse = await this.fetchReadWithRateLimitRetry(
+          (token) =>
             fetch(runsUrl, {
               method: 'GET',
               headers: {
-                Authorization: `Bearer ${this.ghToken}`,
+                Authorization: `Bearer ${token}`,
                 Accept: 'application/vnd.github+json',
               },
             }),
@@ -3401,7 +3401,6 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const combinedStatusHeaders: Record<string, string> = {
-      Authorization: `Bearer ${this.ghToken}`,
       Accept: 'application/vnd.github+json',
     };
     if (diskCache?.combinedStatusEtag) {
@@ -3409,11 +3408,14 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const combinedStatusUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/status?per_page=100`;
-    const combinedStatusResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const combinedStatusResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(combinedStatusUrl, {
           method: 'GET',
-          headers: combinedStatusHeaders,
+          headers: {
+            ...combinedStatusHeaders,
+            Authorization: `Bearer ${token}`,
+          },
         }),
       { method: 'GET', path: sanitizeRestPath(combinedStatusUrl) },
     );
