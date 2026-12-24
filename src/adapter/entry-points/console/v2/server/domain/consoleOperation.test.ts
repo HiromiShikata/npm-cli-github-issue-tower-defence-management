@@ -4,6 +4,7 @@ import {
   consoleOperationKinds,
   consoleOperationLedgerRecord,
   consoleOperationOutcomeDecide,
+  consoleOperationValueParse,
   consoleOperationValueFieldNames,
 } from './consoleOperation';
 import type {
@@ -341,19 +342,64 @@ describe('consoleOperationCreate', () => {
     ).not.toEqual(expect.objectContaining({ kind: 'created' }));
   });
 
-  it('requires a close reason when closing', () => {
+  it('accepts closing without a close reason', () => {
     const value = {
       kind: 'Close' as const,
       isClosed: true,
     };
 
+    expect(consoleOperationValueParse(value)).toEqual({
+      kind: 'parsed',
+      value: { kind: 'Close', isClosed: true },
+    });
     expect(
       consoleOperationCreate({
         operationId: 'operation-close-without-reason',
         projectItemId: 'item-close-without-reason',
         value,
       }),
-    ).not.toEqual(expect.objectContaining({ kind: 'created' }));
+    ).toEqual({
+      kind: 'created',
+      operation: {
+        operationId: 'operation-close-without-reason',
+        kind: 'Close',
+        projectItemId: 'item-close-without-reason',
+        value: { kind: 'Close', isClosed: true },
+      },
+    });
+  });
+
+  it('accepts depended issues without a replace flag', () => {
+    const value = {
+      kind: 'DependedIssue' as const,
+      dependedIssueUrls: ['https://github.com/example/example/issues/1'],
+    };
+
+    expect(consoleOperationValueParse(value)).toEqual({
+      kind: 'parsed',
+      value: {
+        kind: 'DependedIssue',
+        dependedIssueUrls: value.dependedIssueUrls,
+      },
+    });
+    expect(
+      consoleOperationCreate({
+        operationId: 'operation-depended-issue-without-replace-flag',
+        projectItemId: 'item-depended-issue-without-replace-flag',
+        value,
+      }),
+    ).toEqual({
+      kind: 'created',
+      operation: {
+        operationId: 'operation-depended-issue-without-replace-flag',
+        kind: 'DependedIssue',
+        projectItemId: 'item-depended-issue-without-replace-flag',
+        value: {
+          kind: 'DependedIssue',
+          dependedIssueUrls: value.dependedIssueUrls,
+        },
+      },
+    });
   });
 
   it('rejects a close reason when reopening', () => {
