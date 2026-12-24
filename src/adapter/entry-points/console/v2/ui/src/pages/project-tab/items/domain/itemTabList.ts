@@ -102,9 +102,17 @@ export const buildItemTabList = ({
     visible,
     context,
   );
+  const tabSelected =
+    tabName === 'Todo by human'
+      ? selectedByTab.filter(
+          (item) =>
+            item.status === 'Todo by human' ||
+            item.statusLabelTargetStatus === 'Todo by human',
+        )
+      : selectedByTab;
   const selected =
-    selectedByTab.length > 0
-      ? selectedByTab
+    tabSelected.length > 0
+      ? tabSelected
       : visible.filter(
           (item) =>
             !excluded[tabName].includes((item.status ?? '').toLowerCase()),
