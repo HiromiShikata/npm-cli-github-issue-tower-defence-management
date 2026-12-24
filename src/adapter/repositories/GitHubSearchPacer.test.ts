@@ -85,9 +85,16 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const searchStartTimes: number[] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
-        if (args.includes('search/issues')) searchStartTimes.push(now());
+        if (args.includes('search/issues')) {
+          searchStartTimes.push(now());
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        }
         return {
-          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stdout: '[]',
           stderr: '',
           exitCode: 0,
         };
@@ -184,18 +191,11 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
 
   it('exhausts rate-limit waits and reports the final failure', async () => {
     const sleeps: number[] = [];
-    const resetAtEpochSeconds = 1_800_000_000;
     const { pacer } = advancingPacer(0, sleeps);
     let lastStderr = '';
     const searchCalls: string[][] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
-        if (args.includes('rate_limit'))
-          return {
-            stdout: `${resetAtEpochSeconds}\n`,
-            stderr: '',
-            exitCode: 0,
-          };
         if (args.includes('search/issues')) {
           searchCalls.push(args);
           lastStderr = `gh: API rate limit exceeded; refusing until 2026-12-24T09:00:${String(searchCalls.length).padStart(2, '0')}Z`;
@@ -216,7 +216,11 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     expect(error).toBeInstanceOf(InboundSearchRateLimitError);
     expect(String(error)).toContain(lastStderr);
     expect(inboundSearchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(
-      resetAtEpochSeconds,
+      Math.floor(
+        Date.parse(
+          `2026-12-24T09:00:${String(SEARCH_RATE_LIMIT_MAXIMUM_WAITS + 1).padStart(2, '0')}Z`,
+        ) / 1000,
+      ),
     );
   });
 
