@@ -1,3 +1,13 @@
+# [2.282.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.281.1...v2.282.0) (2026-12-24)
+
+### Bug Fixes
+
+* **v2-ui:** keep Biome CSS quote style equal to root prettier output ([#4322](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4322)) ([f68f47d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f68f47dedac998594eb00e38bff96ef360086c52))
+
+### Features
+
+* **console-v2:** precache the V2 app shell in a /v2/ scoped service worker ([#4320](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4320)) ([4be171a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4be171af477a70c19df107ba6314e4b5f6b1e889))
+
 ## [2.281.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.281.0...v2.281.1) (2026-12-24)
 
 ### Bug Fixes
