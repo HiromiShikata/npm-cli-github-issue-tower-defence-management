@@ -3629,6 +3629,60 @@ describe('HandleScheduledEventUseCase', () => {
         ).resolves.toEqual(expect.objectContaining({ launchedWorkerCount: 2 }));
       });
 
+      it('passes existing preparation arguments and maxConcurrentWorkers to both dispatches', async () => {
+        const earlyIssue = mock<Issue>();
+        earlyIssue.isPr = false;
+        earlyIssue.url = 'https://github.com/test-org/test-repo/issues/10';
+        earlyIssue.status = 'Awaiting Workspace';
+        earlyIssue.agent = 'test-agent';
+        earlyIssue.labels = [];
+        const lateIssue = mock<Issue>();
+        lateIssue.isPr = false;
+        lateIssue.url = 'https://github.com/test-org/test-repo/issues/11';
+        lateIssue.status = 'Todo';
+        lateIssue.agent = null;
+        lateIssue.labels = [];
+        const project = mock<Project>();
+        mockStartPreparationUseCase.run.mockResolvedValue({
+          rotationOrder: null,
+        });
+        const startPreparationInput = {
+          ...baseInput.startPreparation,
+          allowedIssueAuthors: ['allowed-author'],
+          maxConcurrentWorkers: 37,
+        };
+
+        await useCase.runEachUseCases(
+          {
+            ...baseInput,
+            allowedIssueAuthors: ['allowed-author'],
+            startPreparation: startPreparationInput,
+          },
+          project,
+          [earlyIssue, lateIssue],
+          false,
+          [],
+          storyObjectMap,
+          false,
+          now,
+        );
+
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
+        expect(mockStartPreparationUseCase.run.mock.calls).toEqual(
+          expect.arrayContaining([
+            [
+              expect.objectContaining({
+                maximumPreparingIssuesCount: null,
+                allowedIssueAuthors: ['allowed-author'],
+                onlyIssueUrls: new Set([earlyIssue.url]),
+                maxConcurrentWorkers: 37,
+              }),
+            ],
+            [expect.objectContaining({ maxConcurrentWorkers: 37 })],
+          ]),
+        );
+      });
+
       it('invokes updateIssueStatusByLabelUseCase.run before issueNoStatusUpdateUseCase.run and startPreparationUseCase.run whether runSlowSweep is true or false', async () => {
         const runSlowSweepValues: boolean[] = [true, false];
         for (const runSlowSweep of runSlowSweepValues) {
