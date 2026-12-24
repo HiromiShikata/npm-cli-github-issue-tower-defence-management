@@ -15,6 +15,7 @@ import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
+import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
 import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
@@ -246,6 +247,10 @@ export const createItemDetailPrefetcher = (options: {
   concurrency: number;
   onNetworkFailure: () => void;
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void;
+  onOpenItemMarkdownFetched?: (
+    itemUrl: string,
+    markdownSources: string[],
+  ) => void;
   readLocalMarkdownSources?: (
     target: ItemDetailPrefetchTarget,
   ) => Promise<string[] | null>;
@@ -260,6 +265,7 @@ export const createItemDetailPrefetcher = (options: {
     concurrency,
     onNetworkFailure,
     onMarkdownFetched,
+    onOpenItemMarkdownFetched,
     readLocalMarkdownSources,
     gate,
   } = options;
@@ -407,7 +413,12 @@ export const createItemDetailPrefetcher = (options: {
   ): Promise<void> => {
     try {
       if (stage === 'essentials') {
-        await fetchItemEssentials(client, target, onMarkdownFetched, signal);
+        await fetchItemEssentials(
+          client,
+          target,
+          deliverMarkdown(target),
+          signal,
+        );
         networkRetryFailures = 0;
         networkFailureCounts.delete(target.url);
         reconnectRetryCounts.delete(target.url);
@@ -422,7 +433,12 @@ export const createItemDetailPrefetcher = (options: {
         await yieldToMainThread();
         return;
       }
-      await fetchItemRemainder(client, target, onMarkdownFetched, signal);
+      await fetchItemRemainder(
+        client,
+        target,
+        deliverMarkdown(target),
+        signal,
+      );
       networkRetryFailures = 0;
       networkFailureCounts.delete(target.url);
       reconnectRetryCounts.delete(target.url);
@@ -644,7 +660,7 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
-        onMarkdownFetched(target.url, markdownSources);
+        deliverMarkdown(target)(target.url, markdownSources);
       }
       return true;
     } catch (cause: unknown) {
@@ -652,6 +668,18 @@ export const createItemDetailPrefetcher = (options: {
       return false;
     }
   };
+
+  const deliverMarkdown =
+    (target: ItemDetailPrefetchTarget) =>
+    (itemUrl: string, markdownSources: string[]): void => {
+      onMarkdownFetched?.(itemUrl, markdownSources);
+      if (
+        (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
+        ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
+      ) {
+        onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
+      }
+    };
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
@@ -751,6 +779,9 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   },
   onMarkdownFetched: (itemUrl, markdownSources) => {
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
+  },
+  onOpenItemMarkdownFetched: (itemUrl, markdownSources) => {
+    void prefetchAttachmentVideos(itemUrl, markdownSources);
   },
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),

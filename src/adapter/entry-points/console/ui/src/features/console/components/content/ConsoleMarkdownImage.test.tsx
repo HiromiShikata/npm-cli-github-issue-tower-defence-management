@@ -1,5 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ConsoleMarkdownImage } from './ConsoleMarkdownImage';
+
+jest.mock('../../lib/clientDiagnostics', () => ({
+  recordClientDiagnostic: jest.fn(),
+}));
 
 describe('ConsoleMarkdownImage', () => {
   it('wraps a loaded image in a new-tab link', () => {
@@ -44,21 +48,70 @@ describe('ConsoleMarkdownImage', () => {
     expect(container.querySelector('a[href]')).toContainElement(image);
   });
 
-  it('shows a loading frame and hides the image until it loads', () => {
-    const { container } = render(
-      <ConsoleMarkdownImage
-        src="https://example.com/diagram.png"
-        alt="diagram"
-        width={null}
-        height={null}
-      />,
-    );
+  describe('loading frame grace period', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
 
-    expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
-      'data-status',
-      'loading',
-    );
-    expect(container.querySelector('img')).toHaveAttribute('hidden', '');
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('does not show the loading frame for an image that loads within the grace period', () => {
+      const { container } = render(
+        <ConsoleMarkdownImage
+          src="https://example.com/diagram.png"
+          alt="diagram"
+          width={null}
+          height={null}
+        />,
+      );
+      const image = container.querySelector('img') as HTMLImageElement;
+
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      expect(
+        screen.queryByTestId('console-markdown-image-frame'),
+      ).not.toBeInTheDocument();
+
+      fireEvent.load(image);
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+
+      expect(
+        screen.queryByTestId('console-markdown-image-frame'),
+      ).not.toBeInTheDocument();
+      expect(image).not.toHaveAttribute('hidden');
+    });
+
+    it('shows the loading frame only after the grace period while the image is still loading', () => {
+      const { container } = render(
+        <ConsoleMarkdownImage
+          src="https://example.com/diagram.png"
+          alt="diagram"
+          width={null}
+          height={null}
+        />,
+      );
+
+      act(() => {
+        jest.advanceTimersByTime(199);
+      });
+      expect(
+        screen.queryByTestId('console-markdown-image-frame'),
+      ).not.toBeInTheDocument();
+
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
+        'data-status',
+        'loading',
+      );
+      expect(container.querySelector('img')).toHaveAttribute('hidden', '');
+    });
   });
 
   it('replaces the loading frame with a visible image after load', () => {

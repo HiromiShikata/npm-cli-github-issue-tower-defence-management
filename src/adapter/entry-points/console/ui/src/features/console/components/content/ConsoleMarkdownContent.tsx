@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { recordVideoShownWhenLoaded } from '../../lib/consoleVideoPrefetch';
 import {
   type ImageProxyUrlBuilder,
   rewriteGitHubImageSources,
@@ -259,6 +260,7 @@ const ConsoleMarkdownHtmlBlock = ({
       return;
     }
     container.innerHTML = html;
+    container.querySelectorAll('video').forEach(recordVideoShownWhenLoaded);
     setImageMounts(collectImageMounts(container));
     setCodeBlockMounts(collectCodeBlockMounts(container));
     setInlineCodeMounts(collectInlineCodeMounts(container));

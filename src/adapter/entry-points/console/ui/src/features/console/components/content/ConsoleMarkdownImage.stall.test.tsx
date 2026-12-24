@@ -1,7 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS } from '../../lib/consoleTimings';
 import { ConsoleMarkdownImage } from './ConsoleMarkdownImage';
 
+jest.mock('../../lib/clientDiagnostics', () => ({
+  recordClientDiagnostic: jest.fn(),
+}));
+
 const source = 'https://example.com/diagram.png';
+
+const passLoadingGracePeriod = (): void => {
+  act(() => {
+    jest.advanceTimersByTime(CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS);
+  });
+};
 
 describe('ConsoleMarkdownImage stall recovery', () => {
   beforeEach(() => jest.useFakeTimers());
@@ -27,6 +38,7 @@ describe('ConsoleMarkdownImage stall recovery', () => {
     );
     const retryButton = screen.getByRole('button');
     fireEvent.click(retryButton);
+    passLoadingGracePeriod();
     expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
       'data-status',
       'loading',
@@ -49,6 +61,7 @@ describe('ConsoleMarkdownImage stall recovery', () => {
     const image = container.querySelector('img') as HTMLImageElement;
     fireEvent.error(image);
     window.dispatchEvent(new Event('online'));
+    passLoadingGracePeriod();
 
     expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
       'data-status',

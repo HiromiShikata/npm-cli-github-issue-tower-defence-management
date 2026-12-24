@@ -6,6 +6,9 @@ import {
   useState,
 } from 'react';
 import { flushSync } from 'react-dom';
+import { recordClientDiagnostic } from '../../lib/clientDiagnostics';
+import { hasStoredImageCopy } from '../../lib/consoleImagePrefetch';
+import { CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS } from '../../lib/consoleTimings';
 import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 
 export type ConsoleMarkdownImageProps = {
@@ -30,7 +33,42 @@ export const ConsoleMarkdownImage = ({
   const [attempt, setAttempt] = useState(0);
   const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
+  const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
+  const mountedAtRef = useRef(performance.now());
+  const cacheHitRef = useRef<Promise<boolean> | null>(null);
+  const isShownRecordedRef = useRef(false);
   statusRef.current = status;
+
+  useEffect(() => {
+    cacheHitRef.current = hasStoredImageCopy(src);
+  }, [src]);
+
+  useEffect(() => {
+    if (status === 'loaded') {
+      if (isShownRecordedRef.current) return;
+      isShownRecordedRef.current = true;
+      const elapsedMs = Math.round(performance.now() - mountedAtRef.current);
+      void (cacheHitRef.current ?? Promise.resolve(false)).then((cacheHit) => {
+        recordClientDiagnostic({
+          type: 'media_shown',
+          mediaKind: 'image',
+          cacheHit,
+          elapsedMs,
+        });
+      });
+    }
+  }, [status]);
+
+  useEffect(() => {
+    if (status !== 'loading') {
+      setIsPlaceholderDue(false);
+      return undefined;
+    }
+    const timeoutId = window.setTimeout(() => {
+      setIsPlaceholderDue(true);
+    }, CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, [status]);
 
   const startAttempt = useCallback((reset = false) => {
     const currentAttempt = attemptRef.current;
@@ -82,7 +120,7 @@ export const ConsoleMarkdownImage = ({
 
   return (
     <>
-      {status !== 'loaded' && (
+      {status !== 'loaded' && (status === 'failed' || isPlaceholderDue) && (
         <ConsoleMarkdownImageFrame
           status={status}
           src={src}
