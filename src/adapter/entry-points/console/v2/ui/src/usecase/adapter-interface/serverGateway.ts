@@ -1,7 +1,7 @@
-import type { PendingOperation } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { Story } from '../../domain/Story';
+import type { PendingOperationValueOperation } from './localPendingOperationRepository';
 export type ServerProjectItemChange =
   | { kind: 'upsert'; projectItem: ProjectItem }
   | { kind: 'delete'; projectItemId: string };
@@ -44,6 +44,6 @@ export type ServerGateway = {
   readFullSnapshot: (pjcode: string) => Promise<ServerFullSnapshotResult>;
   submitOperation: (
     pjcode: string,
-    operation: PendingOperation,
+    operation: PendingOperationValueOperation,
   ) => Promise<ServerOperationSubmitResult>;
 };

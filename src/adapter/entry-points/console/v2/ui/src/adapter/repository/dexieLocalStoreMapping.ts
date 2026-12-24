@@ -1,6 +1,5 @@
 import type { Comment } from '../../domain/Comment';
 import type {
-  PendingOperation,
   PendingOperationState,
   PendingOperationValue,
 } from '../../domain/PendingOperation';
@@ -15,6 +14,7 @@ import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { ScreenSnapshot } from '../../domain/ScreenSnapshot';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import type { ScreenData } from '../../usecase/screenData';
 
 export type ProjectRow = Project;
@@ -188,14 +188,16 @@ export const fromCommentRow = (row: CommentRow): Comment => {
 
 export const toPendingOperationRow = (
   pjcode: string,
-  operation: PendingOperation,
+  operation: PendingOperationValueOperation,
 ): PendingOperationRow => ({
   pjcode,
   operationId: operation.operationId,
   kind: operation.kind,
   projectItemId: operation.projectItemId,
-  valueJson: JSON.stringify(operation.value, (_key, value: unknown) =>
-    value instanceof Date ? dateToIso(value) : value,
+  valueJson: JSON.stringify(
+    { kind: operation.kind, ...operation.value },
+    (_key, value: unknown) =>
+      value instanceof Date ? dateToIso(value) : value,
   ),
   state: operation.state,
   attemptCount: operation.attemptCount,
@@ -204,7 +206,7 @@ export const toPendingOperationRow = (
 });
 export const fromPendingOperationRow = (
   row: PendingOperationRow,
-): PendingOperation => {
+): PendingOperationValueOperation => {
   const value = record(row);
   const kind = oneOf<(typeof PENDING_OPERATION_VALUE_KINDS)[number]>(
     value.kind,
@@ -221,16 +223,20 @@ export const fromPendingOperationRow = (
     throw new Error('Malformed row');
   }
   const operationValueRecord = record(operationValue);
+  if (string(operationValueRecord.kind) !== kind)
+    throw new Error('Malformed row');
   return {
     operationId: string(value.operationId),
     kind,
     projectItemId: string(value.projectItemId),
-    value: operationValueRecord as Omit<PendingOperationValue, 'kind'>,
+    value: Object.fromEntries(
+      Object.entries(operationValueRecord).filter(([key]) => key !== 'kind'),
+    ) as Omit<PendingOperationValue, 'kind'>,
     state,
     attemptCount: number(value.attemptCount),
     rejectionReason: nullableString(value.rejectionReason),
     createdAt: isoToDate(value.createdAt),
-  } as PendingOperation;
+  } as PendingOperationValueOperation;
 };
 
 export const toSyncCursorRow = (cursor: SyncCursor): SyncCursorRow => ({

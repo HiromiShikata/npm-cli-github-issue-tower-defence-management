@@ -1,5 +1,5 @@
-import type { PendingOperation } from '../domain/PendingOperation';
 import { transitionPendingOperation } from '../domain/PendingOperationTransition';
+import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type {
   ServerGateway,
@@ -18,8 +18,9 @@ export type PendingOperationSendQueueResult = {
 };
 const requireTransitioned = (
   result: ReturnType<typeof transitionPendingOperation>,
-): PendingOperation => {
-  if (result.outcome === 'Transitioned') return result.operation;
+): PendingOperationValueOperation => {
+  if (result.outcome === 'Transitioned' && 'value' in result.operation)
+    return result.operation as PendingOperationValueOperation;
   throw new Error('Pending operation transition invariant violated');
 };
 
