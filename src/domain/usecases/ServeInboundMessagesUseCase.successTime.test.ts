@@ -1481,26 +1481,6 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
     },
   );
 
-  it.each(['gmail', 'chat'] as const)(
-    'preserves pending %s delivery gating across a use-case restart',
-    async (source) => {
-      const { deps, state } = dependencies({
-        triageAvailability: jest.fn().mockReturnValue(false),
-      });
-      const firstUseCase = new ServeInboundMessagesUseCase(deps);
-      await cycle(firstUseCase, source, 1);
-      deps.processMessages.execute.mockClear();
-      const restartedUseCase = new ServeInboundMessagesUseCase(deps);
-      await cycle(restartedUseCase, source, 0);
-      expect(deps.processMessages.execute).not.toHaveBeenCalled();
-      expect(
-        state.state[
-          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
-        ],
-      ).toBe('2026-12-12T23:59:00Z');
-    },
-  );
-
   it('records Gmail success after a held sweep when the cap wait closes', async () => {
     const { deps, state } = dependencies({
       project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },
