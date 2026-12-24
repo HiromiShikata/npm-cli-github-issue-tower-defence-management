@@ -6,6 +6,7 @@ import {
 import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import { type ScreenData, screenDataBuild } from './screenData';
+import { screenItemDetailLoad } from './screenItemDetailLoad';
 
 type DistributiveOmit<Value, Keys extends PropertyKey> = Value extends unknown
   ? Omit<Value, Keys>
@@ -28,10 +29,12 @@ export const pendingOperationCreate =
   async ({
     pjcode,
     screenUrl,
+    itemDetailProjectItemId,
     draft,
   }: {
     pjcode: string;
     screenUrl: string;
+    itemDetailProjectItemId?: string;
     draft: PendingOperationDraft;
   }): Promise<PendingOperationCreateResult> => {
     const existing = await localStore.pendingOperationRepository.find(
@@ -69,12 +72,16 @@ export const pendingOperationCreate =
     const items = await localStore.projectItemRepository.listByProject(pjcode);
     const pendingOperations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
+    const itemDetail = itemDetailProjectItemId
+      ? await screenItemDetailLoad(localStore)(itemDetailProjectItemId)
+      : undefined;
     const screen = screenDataBuild(
       snapshot,
       project,
       stories,
       items,
       pendingOperations,
+      itemDetail,
     );
     await localStore.screenSnapshotRepository.save(screen);
     return { kind: 'created', screen };

@@ -31,6 +31,11 @@ export type ProjectItemDetailRow = Omit<ProjectItemDetail, 'updatedAt'> & {
   updatedAt: string;
 };
 export type CommentRow = Omit<Comment, 'createdAt'> & { createdAt: string };
+export type ScreenItemDetailRow = {
+  projectItemId: string;
+  detail: ProjectItemDetailRow | null;
+  comments: CommentRow[];
+};
 export type PendingOperationRow = {
   pjcode: string;
   changeJson?: string;
@@ -46,6 +51,7 @@ export type ScreenSnapshotRow = {
   project?: ProjectRow;
   stories?: StoryRow[];
   items?: ProjectItemRow[];
+  itemDetail?: ScreenItemDetailRow;
   [key: string]: unknown;
 };
 export const rememberProjectItemRows = (
@@ -250,7 +256,7 @@ export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
   const items = new Array<ProjectItemRow>(screen.items.length);
   for (let index = 0; index < screen.items.length; index += 1)
     items[index] = toProjectItemRow(screen.project.pjcode, screen.items[index]);
-  return {
+  const row: ScreenSnapshotRow = {
     screenUrl: screen.snapshot.screenUrl,
     snapshot: {
       ...screen.snapshot,
@@ -260,6 +266,16 @@ export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
     stories,
     items,
   };
+  if (screen.itemDetail)
+    row.itemDetail = {
+      projectItemId: screen.itemDetail.projectItemId,
+      detail:
+        screen.itemDetail.detail === null
+          ? null
+          : toProjectItemDetailRow(screen.itemDetail.detail),
+      comments: screen.itemDetail.comments.map(toCommentRow),
+    };
+  return row;
 };
 export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
   const value = record(row);
@@ -268,7 +284,7 @@ export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
   const items = value.items;
   if (!Array.isArray(stories) || !Array.isArray(items))
     throw new Error('Malformed row');
-  return {
+  const screen: ScreenData = {
     snapshot: {
       screenUrl: string(snapshot.screenUrl),
       revision: number(snapshot.revision),
@@ -280,4 +296,31 @@ export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
       fromProjectItemRow(record(entry) as ProjectItemRow),
     ),
   };
+  if (value.itemDetail !== undefined) {
+    const itemDetail = record(value.itemDetail);
+    const comments = itemDetail.comments;
+    if (!Array.isArray(comments)) throw new Error('Malformed row');
+    const detail = itemDetail.detail;
+    screen.itemDetail = {
+      projectItemId: string(itemDetail.projectItemId),
+      detail:
+        detail === null
+          ? null
+          : fromProjectItemDetailRow({
+              projectItemId: string(record(detail).projectItemId),
+              body: string(record(detail).body),
+              updatedAt: string(record(detail).updatedAt),
+            }),
+      comments: comments.map((entry) =>
+        fromCommentRow({
+          commentId: string(record(entry).commentId),
+          projectItemId: string(record(entry).projectItemId),
+          author: string(record(entry).author),
+          body: string(record(entry).body),
+          createdAt: string(record(entry).createdAt),
+        }),
+      ),
+    };
+  }
+  return screen;
 };
