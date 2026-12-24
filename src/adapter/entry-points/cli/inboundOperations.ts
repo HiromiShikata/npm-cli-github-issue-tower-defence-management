@@ -128,7 +128,9 @@ const inboundIssueCycleSnapshots = new Map<
   GraphqlProjectInboundIssueCycleSnapshot
 >();
 
-const inboundIssueCycleSnapshotOf = (projectUrl: string) => {
+export const cycleSnapshotOf = (
+  projectUrl: string,
+): GraphqlProjectInboundIssueCycleSnapshot => {
   let snapshot = inboundIssueCycleSnapshots.get(projectUrl);
   if (snapshot === undefined) {
     snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
@@ -144,14 +146,14 @@ export const issueStatusRepositoryOf = (projectUrl: string) =>
   new GraphqlProjectInboundIssueStatusRepository({
     projectUrl,
     githubRepositories: inboundGithubRepositories,
-    snapshot: inboundIssueCycleSnapshotOf(projectUrl),
+    snapshot: cycleSnapshotOf(projectUrl),
   });
 
 export const nextActionRepositoryOf = (projectUrl: string) =>
   new GraphqlProjectInboundNextActionRepository({
     projectUrl,
     githubRepositories: inboundGithubRepositories,
-    snapshot: inboundIssueCycleSnapshotOf(projectUrl),
+    snapshot: cycleSnapshotOf(projectUrl),
   });
 
 const lazyChatSpaceRepositoryOf = (
