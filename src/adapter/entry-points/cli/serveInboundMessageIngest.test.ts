@@ -35,6 +35,10 @@ afterAll(() => {
 const writeConfig = (
   tokenListJsonPath?: string,
   githubAppPrivateKeyPaths?: string[],
+  workNeedGate?: {
+    dutiesFilePath: string;
+    userPromptTemplateFilePath: string;
+  },
 ): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
@@ -63,6 +67,14 @@ const writeConfig = (
         stateDirectoryPath: directory,
         opusCheck: { model: 'model', rulesFilePath: criteria },
         triage: { model: 'model' },
+        ...(workNeedGate === undefined
+          ? {}
+          : {
+              workNeedGate: {
+                model: 'gate-model',
+                ...workNeedGate,
+              },
+            }),
         projects: [
           {
             projectCode: 'example',
@@ -185,6 +197,10 @@ const fakes = (
   const sleepCalls: number[] = [];
   const processedKeys = new Set<string>();
   const recordIngestResult = jest.fn().mockResolvedValue(undefined);
+  const createTask = jest.fn(async (task: { title: string }) => ({
+    issueUrl: 'https://github.com/example/tasks/issues/9',
+    title: task.title,
+  }));
   const pendingRecords: PendingRecord[] = [];
   const pendingIngestRecordRepository = {
     load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
@@ -253,10 +269,7 @@ const fakes = (
         searchOpenTasksMentioningSentMessages,
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
         commentOnTask: async () => undefined,
-        createTask: async (task) => ({
-          issueUrl: 'https://github.com/example/tasks/issues/9',
-          title: task.title,
-        }),
+        createTask,
       },
       processedStateRepository: {
         isProcessed: async (key) => processedKeys.has(key),
@@ -284,6 +297,7 @@ const fakes = (
     labels,
     triageRun,
     recordIngestResult,
+    createTask,
     sleepCalls,
     state: () => serveState,
   };
@@ -338,6 +352,87 @@ describe('serveInboundMessageIngest', () => {
       ],
       nowIso: '2026-12-13T00:01:00Z',
     });
+  });
+
+  it('skips task creation when the configured work-need gate judges an inbound message unnecessary', async () => {
+    const run = async (configFilePath: string, f: ReturnType<typeof fakes>) => {
+      await expect(
+        serveInboundMessageIngest(
+          { configFilePath, projectCode: 'example', dryRun: false },
+          runner,
+          f.factory,
+        ),
+      ).rejects.toThrow(/consecutive authentication failures/);
+      return f.createTask;
+    };
+    const triage = JSON.stringify({
+      judgements: [
+        {
+          messageId: 'm1',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ],
+    });
+    let noGateGmailPulls = 0;
+    const noGate = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      noGateGmailPulls += 1;
+      if (noGateGmailPulls === 1) return [notification('h1')];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    noGate.triageRun.mockResolvedValue({
+      rawText: triage,
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+    runner.runCommand.mockReset();
+    await run(writeConfig(), noGate);
+    expect(noGate.createTask).toHaveBeenCalledTimes(1);
+
+    const tokenListJsonPath = path.join(directory, 'gate-tokens.json');
+    const dutiesFilePath = path.join(directory, 'duties.md');
+    const userPromptTemplateFilePath = path.join(directory, 'prompt.md');
+    fs.writeFileSync(tokenListJsonPath, JSON.stringify([{ token: 'token' }]));
+    fs.writeFileSync(dutiesFilePath, 'duties');
+    fs.writeFileSync(userPromptTemplateFilePath, 'prompt {{body}}');
+    runner.runCommand.mockResolvedValue({
+      stdout: JSON.stringify({
+        result: JSON.stringify({
+          workNeeded: false,
+          duty: 'none',
+          reason: 'no work',
+        }),
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+    let gatedGmailPulls = 0;
+    const gated = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      gatedGmailPulls += 1;
+      if (gatedGmailPulls === 1) return [notification('h1')];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    gated.triageRun.mockResolvedValue({
+      rawText: triage,
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+    await run(
+      writeConfig(tokenListJsonPath, {
+        dutiesFilePath,
+        userPromptTemplateFilePath,
+      }),
+      gated,
+    );
+    expect(gated.createTask).not.toHaveBeenCalled();
+    expect(gated.triageRun).not.toHaveBeenCalled();
   });
 
   it.each(['gmail', 'chat'] as const)(
