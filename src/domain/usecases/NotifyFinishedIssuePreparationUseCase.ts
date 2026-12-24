@@ -38,6 +38,7 @@ import {
   TRIAGER_AGENT_NAME,
 } from './findLastAgentReport';
 import { issueHasUnansweredOwnerConfirmationRequest } from './issueHasUnansweredOwnerConfirmationRequest';
+import { issueOwnerDecisionHoldIsReleased } from './issueOwnerDecisionHoldIsReleased';
 import { isSilentDispatchAllowedByIssueBody } from './isSilentDispatchAllowedByIssueBody';
 import { RATE_LIMIT_SESSION_END_MESSAGE } from './autoStatusCheckComments';
 
@@ -570,7 +571,13 @@ export class NotifyFinishedIssuePreparationUseCase {
         comments,
         isTrustedAuthor,
         issue.agent,
-      )
+      ) &&
+      !issueOwnerDecisionHoldIsReleased({
+        issue,
+        comments,
+        isTrustedAuthor,
+        evaluatedAt: new Date(),
+      })
     ) {
       issue.status = AWAITING_OWNER_STATUS_NAME;
       await this.issueRepository.update(issue, project);
@@ -885,7 +892,13 @@ export class NotifyFinishedIssuePreparationUseCase {
         comments,
         isTrustedAuthor,
         issue.agent,
-      )
+      ) &&
+      !issueOwnerDecisionHoldIsReleased({
+        issue,
+        comments,
+        isTrustedAuthor,
+        evaluatedAt: new Date(),
+      })
     ) {
       issue.status = AWAITING_OWNER_STATUS_NAME;
       await this.issueRepository.update(issue, project);
@@ -934,7 +947,13 @@ export class NotifyFinishedIssuePreparationUseCase {
         comments,
         isTrustedAuthor,
         issue.agent,
-      )
+      ) &&
+      !issueOwnerDecisionHoldIsReleased({
+        issue,
+        comments,
+        isTrustedAuthor,
+        evaluatedAt: new Date(),
+      })
     ) {
       issue.status = AWAITING_OWNER_STATUS_NAME;
       await this.issueRepository.update(issue, project);
@@ -976,7 +995,13 @@ export class NotifyFinishedIssuePreparationUseCase {
         comments,
         isTrustedAuthor,
         issue.agent,
-      )
+      ) &&
+      !issueOwnerDecisionHoldIsReleased({
+        issue,
+        comments,
+        isTrustedAuthor,
+        evaluatedAt: new Date(),
+      })
     ) {
       issue.status = AWAITING_OWNER_STATUS_NAME;
       await this.issueRepository.update(issue, project);

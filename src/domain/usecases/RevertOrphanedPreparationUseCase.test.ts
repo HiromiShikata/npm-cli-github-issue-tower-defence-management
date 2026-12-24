@@ -4284,7 +4284,10 @@ describe('RevertOrphanedPreparationUseCase', () => {
       'the Kept owner-decision line',
       OWNER_DECISION_PENDING_KEPT_AWAITING_WORKSPACE_TRIGGER_COMMENT_LINE,
     ],
-    ['the Moved owner-decision line', OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE],
+    [
+      'the Moved owner-decision line',
+      OWNER_DECISION_PENDING_TRIGGER_COMMENT_LINE,
+    ],
   ])(
     'returns an orphaned owner-decision hold to Awaiting Workspace for %s',
     async (_lineName, ownerDecisionLine) => {

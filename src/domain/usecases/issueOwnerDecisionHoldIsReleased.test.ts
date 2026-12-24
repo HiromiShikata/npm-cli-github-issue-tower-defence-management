@@ -89,7 +89,10 @@ describe('issueOwnerDecisionHoldIsReleased', () => {
       name: 'has a trigger comment without an owner-decision line',
       issue: createIssue(),
       comments: [
-        createComment(REACTIVATION_TRIGGER_COMMENT_HEAD, '2026-01-02T11:00:00Z'),
+        createComment(
+          REACTIVATION_TRIGGER_COMMENT_HEAD,
+          '2026-01-02T11:00:00Z',
+        ),
       ],
     },
     {
