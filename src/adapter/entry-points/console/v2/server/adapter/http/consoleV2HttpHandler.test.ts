@@ -110,6 +110,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
     expect(response).toMatchObject({ kind: 'eventStream', statusCode: 200 });
     if (response.kind !== 'eventStream') throw new Error('expected event stream');
     const controller = new AbortController();
+    controller.abort();
     await response.start(jest.fn(), controller.signal);
     expect(readChangesAfter).toHaveBeenCalledWith('example-project', 2);
   });
