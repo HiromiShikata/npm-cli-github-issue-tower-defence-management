@@ -2570,10 +2570,7 @@ describe('RestIssueRepository read token rotation', () => {
   };
 
   it('reads the issue with the App token that has the most core quota', async () => {
-    const requestedTokens = stubGitHub(
-      { 'app-a': 100, 'app-b': 4000 },
-      [],
-    );
+    const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, []);
     const repository = new RestIssueRepository(
       new LocalStorageRepository(),
       'owner-token',
@@ -2586,10 +2583,9 @@ describe('RestIssueRepository read token rotation', () => {
   });
 
   it('moves to the next App token when the first one is rate-limited', async () => {
-    const requestedTokens = stubGitHub(
-      { 'app-a': 100, 'app-b': 4000 },
-      ['app-b'],
-    );
+    const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, [
+      'app-b',
+    ]);
     const repository = new RestIssueRepository(
       new LocalStorageRepository(),
       'owner-token',
@@ -2603,10 +2599,10 @@ describe('RestIssueRepository read token rotation', () => {
   });
 
   it('falls back to the owner token after every App token is rate-limited', async () => {
-    const requestedTokens = stubGitHub(
-      { 'app-a': 100, 'app-b': 4000 },
-      ['app-a', 'app-b'],
-    );
+    const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, [
+      'app-a',
+      'app-b',
+    ]);
     const repository = new RestIssueRepository(
       new LocalStorageRepository(),
       'owner-token',

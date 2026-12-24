@@ -14,10 +14,7 @@ jest.mock('ky', () => ({
   __esModule: true,
 }));
 
-import {
-  BaseGitHubRepository,
-  ReadTokenSource,
-} from './BaseGitHubRepository';
+import { BaseGitHubRepository, ReadTokenSource } from './BaseGitHubRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import { GitHubRateLimitError } from './issue/githubRateLimitRetry';
 
@@ -25,27 +22,33 @@ const localStorageRepository = new LocalStorageRepository();
 
 type Quota = { core: number; graphql: number };
 
-const quotaByToken = (quotas: Record<string, Quota | 'unknown'>) =>
-  mockGet.mockImplementation((url: string, options: { headers: { Authorization: string } }) => ({
-    json: async () => {
-      if (url !== 'https://api.github.com/rate_limit') {
-        throw new Error(`unexpected GET ${url}`);
-      }
-      const token = options.headers.Authorization.replace('Bearer ', '');
-      const quota = quotas[token];
-      if (quota === undefined || quota === 'unknown') {
-        throw new Error(`no quota for ${token}`);
-      }
-      return {
-        resources: {
-          core: { remaining: quota.core },
-          graphql: { remaining: quota.graphql },
-        },
-      };
-    },
-  }));
+const quotaByToken = (quotas: Record<string, Quota | 'unknown' | undefined>) =>
+  mockGet.mockImplementation(
+    (url: string, options: { headers: { Authorization: string } }) => ({
+      json: async () => {
+        if (url !== 'https://api.github.com/rate_limit') {
+          throw new Error(`unexpected GET ${url}`);
+        }
+        const token = options.headers.Authorization.replace('Bearer ', '');
+        const quota = quotas[token];
+        if (quota === undefined || quota === 'unknown') {
+          throw new Error(`no quota for ${token}`);
+        }
+        return {
+          resources: {
+            core: { remaining: quota.core },
+            graphql: { remaining: quota.graphql },
+          },
+        };
+      },
+    }),
+  );
 
-const rateLimitedResponse = (status: number, headerEntries: [string, string][], bodyText: string) => ({
+const rateLimitedResponse = (
+  status: number,
+  headerEntries: [string, string][],
+  bodyText: string,
+) => ({
   status,
   statusText: '',
   headers: new Headers(headerEntries),
@@ -142,10 +145,12 @@ describe('BaseGitHubRepository', () => {
       );
       const attempted: string[] = [];
 
-      await repo.callWithReadToken(bucket, async (token) => {
-        attempted.push(token);
-        throw new GitHubRateLimitError('rate limited');
-      }).catch(() => undefined);
+      await repo
+        .callWithReadToken(bucket, async (token) => {
+          attempted.push(token);
+          throw new GitHubRateLimitError('rate limited');
+        })
+        .catch(() => undefined);
 
       expect(attempted).toEqual(expectedAttempts);
     });
@@ -176,7 +181,11 @@ describe('BaseGitHubRepository', () => {
     it.each([
       {
         name: 'HTTP 403 with exhausted x-ratelimit-remaining',
-        error: rateLimitedResponse(403, [['x-ratelimit-remaining', '0']], '{"message":"API rate limit exceeded"}'),
+        error: rateLimitedResponse(
+          403,
+          [['x-ratelimit-remaining', '0']],
+          '{"message":"API rate limit exceeded"}',
+        ),
       },
       {
         name: 'HTTP 429',
@@ -239,7 +248,11 @@ describe('BaseGitHubRepository', () => {
       },
       {
         name: 'HTTP 403 that is not a rate limit',
-        error: rateLimitedResponse(403, [], '{"message":"Resource not accessible by integration"}'),
+        error: rateLimitedResponse(
+          403,
+          [],
+          '{"message":"Resource not accessible by integration"}',
+        ),
       },
     ])('rethrows $name without trying another token', async ({ error }) => {
       quotaByToken({
@@ -251,7 +264,9 @@ describe('BaseGitHubRepository', () => {
         sourceOf(['app-a', 'app-b']),
       );
       const attempted: string[] = [];
-      const failure = Object.assign(new Error('Request failed'), { response: error });
+      const failure = Object.assign(new Error('Request failed'), {
+        response: error,
+      });
 
       await expect(
         repo.callWithReadToken('core', async (token) => {

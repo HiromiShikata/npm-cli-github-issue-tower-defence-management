@@ -95,9 +95,7 @@ describe('GraphqlProjectRepository token selection', () => {
         'manager-token',
       );
       mockPost.mockReturnValueOnce(mockJsonResponse(fetchProjectIdResponse));
-      mockPost.mockReturnValueOnce(
-        mockJsonResponse({ data: { node: null } }),
-      );
+      mockPost.mockReturnValueOnce(mockJsonResponse({ data: { node: null } }));
 
       await repository
         .getByUrl('https://github.com/users/test/projects/1')

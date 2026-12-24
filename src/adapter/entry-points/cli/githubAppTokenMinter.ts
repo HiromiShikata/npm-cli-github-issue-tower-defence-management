@@ -1,3 +1,4 @@
+import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import * as fs from 'fs';
 import * as crypto from 'crypto';
 import ky from 'ky';
@@ -117,4 +118,43 @@ export const mintReadOnlyTokensFromKeyPaths = async (
     }
   }
   return tokens;
+};
+
+export const APP_READ_TOKEN_REMINT_AGE_MILLISECONDS = 50 * 60 * 1000;
+
+export const createGithubAppReadTokenSource = (
+  keyPaths: string[],
+  mint: (keyPaths: string[]) => Promise<string[]> = (paths) =>
+    mintReadOnlyTokensFromKeyPaths(paths),
+  now: () => number = Date.now,
+): ReadTokenSource => {
+  if (keyPaths.length === 0) {
+    return async () => [];
+  }
+  let minted: {
+    tokens: string[];
+    mintedAtEpochMilliseconds: number;
+  } | null = null;
+  let pendingMint: Promise<string[]> | null = null;
+  const mintAndRemember = async (): Promise<string[]> => {
+    const mintedAtEpochMilliseconds = now();
+    const tokens = await mint(keyPaths);
+    minted = tokens.length > 0 ? { tokens, mintedAtEpochMilliseconds } : null;
+    return tokens;
+  };
+  return async () => {
+    if (
+      minted !== null &&
+      now() - minted.mintedAtEpochMilliseconds <
+        APP_READ_TOKEN_REMINT_AGE_MILLISECONDS
+    ) {
+      return minted.tokens;
+    }
+    if (pendingMint === null) {
+      pendingMint = mintAndRemember().finally(() => {
+        pendingMint = null;
+      });
+    }
+    return pendingMint;
+  };
 };

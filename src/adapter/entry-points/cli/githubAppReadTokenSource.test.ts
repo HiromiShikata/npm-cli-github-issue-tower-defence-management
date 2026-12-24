@@ -14,7 +14,11 @@ describe('createGithubAppReadTokenSource', () => {
   it('reuses minted tokens until they are 50 minutes old', async () => {
     let nowMilliseconds = 0;
     const mint = jest.fn(async (): Promise<string[]> => ['app-a', 'app-b']);
-    const source = createGithubAppReadTokenSource(['/keys/a.pem'], mint, () => nowMilliseconds);
+    const source = createGithubAppReadTokenSource(
+      ['/keys/a.pem'],
+      mint,
+      () => nowMilliseconds,
+    );
 
     expect(await source()).toEqual(['app-a', 'app-b']);
     nowMilliseconds = REMINT_AGE_MILLISECONDS - 1;
@@ -28,7 +32,11 @@ describe('createGithubAppReadTokenSource', () => {
       .fn<Promise<string[]>, [string[]]>()
       .mockResolvedValueOnce(['old'])
       .mockResolvedValueOnce(['new']);
-    const source = createGithubAppReadTokenSource(['/keys/a.pem'], mint, () => nowMilliseconds);
+    const source = createGithubAppReadTokenSource(
+      ['/keys/a.pem'],
+      mint,
+      () => nowMilliseconds,
+    );
 
     await source();
     nowMilliseconds = REMINT_AGE_MILLISECONDS;
@@ -42,7 +50,11 @@ describe('createGithubAppReadTokenSource', () => {
       .fn<Promise<string[]>, [string[]]>()
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce(['app-a']);
-    const source = createGithubAppReadTokenSource(['/keys/a.pem'], mint, () => 0);
+    const source = createGithubAppReadTokenSource(
+      ['/keys/a.pem'],
+      mint,
+      () => 0,
+    );
 
     expect(await source()).toEqual([]);
     expect(await source()).toEqual(['app-a']);
@@ -51,9 +63,16 @@ describe('createGithubAppReadTokenSource', () => {
 
   it('shares one mint between concurrent reads', async () => {
     const mint = jest.fn(async (): Promise<string[]> => ['app-a']);
-    const source = createGithubAppReadTokenSource(['/keys/a.pem'], mint, () => 0);
+    const source = createGithubAppReadTokenSource(
+      ['/keys/a.pem'],
+      mint,
+      () => 0,
+    );
 
-    expect(await Promise.all([source(), source()])).toEqual([['app-a'], ['app-a']]);
+    expect(await Promise.all([source(), source()])).toEqual([
+      ['app-a'],
+      ['app-a'],
+    ]);
     expect(mint).toHaveBeenCalledTimes(1);
   });
 });
