@@ -6,6 +6,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { findConsoleV1V2Violations } from './checkV1V2Isolation'
 
 type Violation = ReturnType<typeof findConsoleV1V2Violations>[number]
+type IsolationCase = {
+  name: string
+  files: Record<string, string>
+  expected: (root: string) => Violation[]
+}
 
 const temporaryDirectories: string[] = []
 
@@ -36,7 +41,7 @@ describe('findConsoleV1V2Violations', () => {
   })
 
   it('finds every cross-version edge and ignores safe or non-code references', () => {
-    const cases = [
+    const cases: IsolationCase[] = [
       {
         name: 'direct imports',
         files: {
