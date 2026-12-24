@@ -191,10 +191,6 @@ describe('BaseGitHubRepository', () => {
         name: 'HTTP 429',
         error: rateLimitedResponse(429, [], '{"message":"Too Many Requests"}'),
       },
-      {
-        name: 'HTTP 401 for a token GitHub rejects',
-        error: rateLimitedResponse(401, [], '{"message":"Bad credentials"}'),
-      },
     ])('moves to the next token on $name', async ({ error }) => {
       quotaByToken({
         'app-a': { core: 5000, graphql: 0 },
@@ -243,7 +239,15 @@ describe('BaseGitHubRepository', () => {
 
     it.each([
       {
-        name: 'HTTP 403 that is not a rate limit (missing App permission)',
+        name: 'a server error',
+        error: rateLimitedResponse(500, [], 'Internal Server Error'),
+      },
+      {
+        name: 'HTTP 401 from an App token',
+        error: rateLimitedResponse(401, [], '{"message":"Bad credentials"}'),
+      },
+      {
+        name: 'HTTP 403 that is not a rate limit',
         error: rateLimitedResponse(
           403,
           [],
@@ -251,42 +255,8 @@ describe('BaseGitHubRepository', () => {
         ),
       },
       {
-        name: 'HTTP 404 (repository outside the App installation)',
+        name: 'HTTP 404 from an App token',
         error: rateLimitedResponse(404, [], '{"message":"Not Found"}'),
-      },
-    ])(
-      'moves a read refused with $name to the next token and then the owner token',
-      async ({ error }) => {
-        quotaByToken({
-          'app-a': { core: 5000, graphql: 0 },
-          'app-b': { core: 100, graphql: 0 },
-        });
-        const repo = new TestGitHubRepository(
-          'owner-token',
-          sourceOf(['app-a', 'app-b']),
-        );
-        const attempted: string[] = [];
-        const failure = Object.assign(new Error('Request failed'), {
-          response: error,
-        });
-
-        const result = await repo.callWithReadToken('core', async (token) => {
-          attempted.push(token);
-          if (token !== 'owner-token') {
-            throw failure;
-          }
-          return 'from-owner';
-        });
-
-        expect(result).toBe('from-owner');
-        expect(attempted).toEqual(['app-a', 'app-b', 'owner-token']);
-      },
-    );
-
-    it.each([
-      {
-        name: 'a server error',
-        error: rateLimitedResponse(500, [], 'Internal Server Error'),
       },
     ])('rethrows $name without trying another token', async ({ error }) => {
       quotaByToken({

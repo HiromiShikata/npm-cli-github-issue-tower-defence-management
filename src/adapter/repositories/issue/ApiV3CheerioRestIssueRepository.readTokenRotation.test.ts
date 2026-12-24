@@ -153,7 +153,7 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     ]);
   });
 
-  it('moves a read that an App token cannot serve (HTTP 404) to the next App token, then the owner token', async () => {
+  it('surfaces a read that an App token refuses with HTTP 404 without using the owner token', async () => {
     const requestedTokens: string[] = [];
     mockKyGet.mockImplementation(
       (_url: string, options: { headers: { Authorization: string } }) => ({
@@ -171,14 +171,7 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     );
     Object.defineProperty(globalThis, 'fetch', {
       value: jest.fn(async (_url: string, init?: RequestInit) => {
-        const token = bearerTokenOf(init);
-        requestedTokens.push(token);
-        if (token === 'owner-token') {
-          return new Response(JSON.stringify([{ filename: 'src/index.ts' }]), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          });
-        }
+        requestedTokens.push(bearerTokenOf(init));
         return new Response(JSON.stringify({ message: 'Not Found' }), {
           status: 404,
           headers: { 'Content-Type': 'application/json' },
@@ -189,10 +182,10 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     });
     const repository = createRepository(async () => ['app-a', 'app-b']);
 
-    const paths = await repository.getPullRequestChangedFilePaths(prUrl);
-
-    expect(paths).toEqual(['src/index.ts']);
-    expect(requestedTokens).toEqual(['app-b', 'app-a', 'owner-token']);
+    await expect(
+      repository.getPullRequestChangedFilePaths(prUrl),
+    ).rejects.toThrow();
+    expect(requestedTokens).toEqual(['app-b']);
   });
 
   it('uses the owner token and makes no quota request when no App token is configured', async () => {
@@ -315,36 +308,13 @@ describe('ApiV3CheerioRestIssueRepository commit check-run read token rotation',
     mockKyGet.mockReset();
   });
 
-  it('reads check runs with the App token that has the most core quota', async () => {
-    const checkRunTokens = stubCommitReads({ 'app-a': 100, 'app-b': 4000 }, []);
-    const repository = createRepository(async () => ['app-a', 'app-b']);
-
-    const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
-
-    expect(status?.isCiStateSuccess).toBe(true);
-    expect(checkRunTokens).toEqual(['app-b']);
-  });
-
-  it('moves a refused check-run read to the next App token before the owner token', async () => {
-    const checkRunTokens = stubCommitReads({ 'app-a': 100, 'app-b': 4000 }, [
-      'app-b',
-    ]);
-    const repository = createRepository(async () => ['app-a', 'app-b']);
-
-    const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
-
-    expect(status?.isCiStateSuccess).toBe(true);
-    expect(checkRunTokens).toEqual(['app-b', 'app-a']);
-  });
-
-  it('reads check runs with the owner token and makes no quota request when no App token is configured', async () => {
-    const checkRunTokens = stubCommitReads({}, []);
-    const repository = createRepository(async () => []);
+  it('reads check runs with the owner token even when App tokens are configured, because the App is not granted the checks permission', async () => {
+    const checkRunTokens = stubCommitReads({ 'app-a': 4000 }, []);
+    const repository = createRepository(async () => ['app-a']);
 
     const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
 
     expect(status?.isCiStateSuccess).toBe(true);
     expect(checkRunTokens).toEqual(['owner-token']);
-    expect(mockKyGet).not.toHaveBeenCalled();
   });
 });
