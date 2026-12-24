@@ -285,14 +285,23 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   );
 
   await page.getByLabel('Hide triggered').check();
-  await expect(page.getByText('Triggered', { exact: true })).not.toBeVisible();
+  await expect(
+    page.getByText('Triggered checklist', { exact: true }),
+  ).not.toBeVisible();
+  await expect(page.getByText('Triggered', { exact: true })).toBeVisible();
   await page.getByLabel('Hide empty').check();
+  await expect(page.getByText('Triggered', { exact: true })).not.toBeVisible();
   await expect(page.getByText('Empty', { exact: true })).not.toBeVisible();
   await page.getByLabel('Hide archived').uncheck();
   await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+  await page.getByLabel('Hide triggered').uncheck();
 
-  await page.getByLabel('Hide tasks').first().click();
-  await page.getByLabel('Show tasks').first().click();
+  const archivedRowMain = page
+    .getByText('Archived', { exact: true })
+    .locator('..');
+  await archivedRowMain.getByLabel('Show tasks').click();
+  await archivedRowMain.getByLabel('Hide tasks').click();
+  await archivedRowMain.getByLabel('Show tasks').click();
   await page.getByText('Release checklist', { exact: true }).click();
   await expect(page).toHaveURL('/v2/projects/acme/items/item-1');
 });
