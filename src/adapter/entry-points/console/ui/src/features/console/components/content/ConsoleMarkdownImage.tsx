@@ -34,13 +34,22 @@ export const ConsoleMarkdownImage = ({
   const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
   const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
+  const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(null);
   const mountedAtRef = useRef(performance.now());
   const cacheHitRef = useRef<Promise<boolean> | null>(null);
   const isShownRecordedRef = useRef(false);
   statusRef.current = status;
 
   useEffect(() => {
-    cacheHitRef.current = hasStoredImageCopy(src);
+    let isCurrent = true;
+    const storedCopy = hasStoredImageCopy(src);
+    cacheHitRef.current = storedCopy;
+    void storedCopy.then((hit) => {
+      if (isCurrent) setHasStoredCopy(hit);
+    });
+    return () => {
+      isCurrent = false;
+    };
   }, [src]);
 
   useEffect(() => {
@@ -120,7 +129,10 @@ export const ConsoleMarkdownImage = ({
 
   return (
     <>
-      {status !== 'loaded' && (status === 'failed' || isPlaceholderDue) && (
+      {(status === 'failed' ||
+        (status === 'loading' &&
+          (hasStoredCopy === false ||
+            (hasStoredCopy === true && isPlaceholderDue)))) && (
         <ConsoleMarkdownImageFrame
           status={status}
           src={src}

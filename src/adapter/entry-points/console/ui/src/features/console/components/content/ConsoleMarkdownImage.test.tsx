@@ -5,6 +5,14 @@ jest.mock('../../lib/clientDiagnostics', () => ({
   recordClientDiagnostic: jest.fn(),
 }));
 
+let storedCopy: unknown;
+Object.defineProperty(globalThis, 'caches', {
+  configurable: true,
+  value: {
+    open: async () => ({ match: async () => storedCopy }),
+  },
+});
+
 describe('ConsoleMarkdownImage', () => {
   it('wraps a loaded image in a new-tab link', () => {
     const { container } = render(
@@ -29,7 +37,7 @@ describe('ConsoleMarkdownImage', () => {
     const { container } = render(
       <a href="https://example.com/original">
         <ConsoleMarkdownImage
-          src="https://example.com/diagram.png"
+          src="/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fdiagram.png&itemUrl=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fissues%2F1"
           alt="diagram"
           width={null}
           height={null}
@@ -49,24 +57,52 @@ describe('ConsoleMarkdownImage', () => {
   });
 
   describe('loading frame grace period', () => {
+    const flushStoredCopyCheck = async () => {
+      await act(async () => {
+        for (let step = 0; step < 10; step += 1) {
+          await Promise.resolve();
+        }
+      });
+    };
+
     beforeEach(() => {
       jest.useFakeTimers();
+      storedCopy = {};
     });
 
     afterEach(() => {
+      storedCopy = undefined;
       jest.useRealTimers();
     });
 
-    it('does not show the loading frame for an image that loads within the grace period', () => {
+    it('shows the loading frame at once for an image without a stored copy', async () => {
+      storedCopy = undefined;
+      render(
+        <ConsoleMarkdownImage
+          src="/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fdiagram.png&itemUrl=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fissues%2F1"
+          alt="diagram"
+          width={null}
+          height={null}
+        />,
+      );
+      await flushStoredCopyCheck();
+
+      expect(
+        screen.getByTestId('console-markdown-image-frame'),
+      ).toHaveAttribute('data-status', 'loading');
+    });
+
+    it('does not show the loading frame for a stored image that loads within the grace period', async () => {
       const { container } = render(
         <ConsoleMarkdownImage
-          src="https://example.com/diagram.png"
+          src="/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fdiagram.png&itemUrl=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fissues%2F1"
           alt="diagram"
           width={null}
           height={null}
         />,
       );
       const image = container.querySelector('img') as HTMLImageElement;
+      await flushStoredCopyCheck();
 
       act(() => {
         jest.advanceTimersByTime(100);
@@ -86,15 +122,16 @@ describe('ConsoleMarkdownImage', () => {
       expect(image).not.toHaveAttribute('hidden');
     });
 
-    it('shows the loading frame only after the grace period while the image is still loading', () => {
+    it('shows the loading frame only after the grace period while a stored image is still loading', async () => {
       const { container } = render(
         <ConsoleMarkdownImage
-          src="https://example.com/diagram.png"
+          src="/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fdiagram.png&itemUrl=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fissues%2F1"
           alt="diagram"
           width={null}
           height={null}
         />,
       );
+      await flushStoredCopyCheck();
 
       act(() => {
         jest.advanceTimersByTime(199);
@@ -116,7 +153,7 @@ describe('ConsoleMarkdownImage', () => {
   it('replaces the loading frame with a visible image after load', () => {
     const { container } = render(
       <ConsoleMarkdownImage
-        src="https://example.com/diagram.png"
+        src="/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fdiagram.png&itemUrl=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fissues%2F1"
         alt="diagram"
         width={null}
         height={null}
@@ -136,7 +173,7 @@ describe('ConsoleMarkdownImage', () => {
   it('shows a failed frame after the image errors', () => {
     const { container } = render(
       <ConsoleMarkdownImage
-        src="https://example.com/diagram.png"
+        src="/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fdiagram.png&itemUrl=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fissues%2F1"
         alt="diagram"
         width={null}
         height={null}
@@ -176,7 +213,7 @@ describe('ConsoleMarkdownImage', () => {
     try {
       const { container } = render(
         <ConsoleMarkdownImage
-          src="https://example.com/diagram.png"
+          src="/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fdiagram.png&itemUrl=https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fissues%2F1"
           alt="diagram"
           width={null}
           height={null}

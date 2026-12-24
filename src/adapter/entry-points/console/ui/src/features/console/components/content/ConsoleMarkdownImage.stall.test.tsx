@@ -49,7 +49,7 @@ describe('ConsoleMarkdownImage stall recovery', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('restarts loading after an image error and the browser comes online', () => {
+  it('restarts loading after an image error and the browser comes online', async () => {
     const { container } = render(
       <ConsoleMarkdownImage
         src={source}
@@ -58,6 +58,9 @@ describe('ConsoleMarkdownImage stall recovery', () => {
         height={null}
       />,
     );
+    await act(async () => {
+      await Promise.resolve();
+    });
     const image = container.querySelector('img') as HTMLImageElement;
     fireEvent.error(image);
     window.dispatchEvent(new Event('online'));
