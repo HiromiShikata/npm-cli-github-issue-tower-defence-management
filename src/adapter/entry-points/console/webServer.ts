@@ -174,6 +174,10 @@ import {
   prepareStaticAssetCompression,
   selectStaticAssetEncoding,
 } from './staticAssetDelivery';
+import {
+  createConsoleHttpRequestListener,
+  type ConsoleHttpRequestListener,
+} from './consoleHttpHost';
 
 export const DEFAULT_WEB_PORT = 9980;
 
@@ -619,6 +623,7 @@ export type WebServerOptions = {
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
   uiDistDir: string;
+  v2UiDistDir?: string;
   consoleDataOutputDir: string | null;
   consoleSyncService?: ConsoleSyncService;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
@@ -2817,9 +2822,12 @@ const applyStaticFileHeaders = (
   }
 };
 
-const createRequestHandler =
-  (options: WebServerOptions, secure: boolean, redirectQueryToken = true) =>
-  (request: http.IncomingMessage, response: http.ServerResponse): void => {
+const createRequestHandler = (
+  options: WebServerOptions,
+  secure: boolean,
+  redirectQueryToken = true,
+) => {
+  const handleV1: ConsoleHttpRequestListener = (request, response) => {
     applyConsoleSecurityHeaders(response, options.uiDistDir);
     if (secure) {
       response.setHeader('Strict-Transport-Security', 'max-age=31536000');
@@ -2857,6 +2865,21 @@ const createRequestHandler =
       sendInternalServerError(response);
     });
   };
+  return createConsoleHttpRequestListener({
+    handleV1,
+    v2: {
+      accessToken: options.accessToken,
+      changeLogBaseDirectory:
+        options.consoleDataOutputDir === null
+          ? null
+          : path.join(options.consoleDataOutputDir, 'console-v2'),
+      uiDistDir:
+        options.v2UiDistDir ??
+        path.join(path.dirname(options.uiDistDir), 'v2-ui-dist'),
+      logError: (error) => console.error('console v2 request failed', error),
+    },
+  });
+};
 
 type ConsoleWebServer = http.Server & {
   consoleSyncService: ConsoleSyncService;

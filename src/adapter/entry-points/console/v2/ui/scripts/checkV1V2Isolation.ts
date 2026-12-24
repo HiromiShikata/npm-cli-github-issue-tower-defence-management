@@ -160,6 +160,7 @@ const walkImports = (
   v1Files: Set<string>,
   v2Files: Set<string>,
   importCache: ImportCache,
+  bridgeFile: string,
 ): ConsoleV1V2Violation[] => {
   const violations: ConsoleV1V2Violation[] = [];
   const visitedFiles = new Set<string>([startFile]);
@@ -174,6 +175,17 @@ const walkImports = (
       continue;
     }
     visitedFiles.add(reachedFile);
+
+    if (reachedFile === bridgeFile) {
+      if (startKind === 'v2') {
+        violations.push({
+          kind: 'v2-imports-v1',
+          from: startFile,
+          to: reachedFile,
+        });
+      }
+      continue;
+    }
 
     if (startKind === 'v2' && v1Files.has(reachedFile)) {
       violations.push({
@@ -217,7 +229,11 @@ export const findConsoleV1V2Violations = ({
     }),
   );
   const v1Files = new Set(
-    sourceFiles.filter((sourceFile) => !v2Files.has(sourceFile)),
+    sourceFiles.filter(
+      (sourceFile) =>
+        !v2Files.has(sourceFile) &&
+        sourceFile !== resolve(resolvedConsoleDir, 'consoleHttpHost.ts'),
+    ),
   );
   const importCache: ImportCache = new Map();
   const violations = new Map<string, ConsoleV1V2Violation>();
@@ -229,6 +245,7 @@ export const findConsoleV1V2Violations = ({
       v1Files,
       v2Files,
       importCache,
+      resolve(resolvedConsoleDir, 'consoleHttpHost.ts'),
     )) {
       violations.set(
         `${violation.kind}:${violation.from}:${violation.to}`,
@@ -243,6 +260,7 @@ export const findConsoleV1V2Violations = ({
       v1Files,
       v2Files,
       importCache,
+      resolve(resolvedConsoleDir, 'consoleHttpHost.ts'),
     )) {
       violations.set(
         `${violation.kind}:${violation.from}:${violation.to}`,

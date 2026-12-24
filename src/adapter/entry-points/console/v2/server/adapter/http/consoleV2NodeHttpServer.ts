@@ -25,7 +25,7 @@ export const consoleV2WaitMilliseconds = (
     signal.addEventListener('abort', abort, { once: true });
   });
 
-const consoleV2NodeHttpRequestHandle = async (
+export const handleConsoleV2NodeHttpRequest = async (
   input: {
     handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
     logError: (error: unknown) => void;
@@ -100,5 +100,5 @@ export const createConsoleV2NodeHttpServer = (input: {
   logError: (error: unknown) => void;
 }): http.Server =>
   http.createServer((request, response) => {
-    void consoleV2NodeHttpRequestHandle(input, request, response);
+    void handleConsoleV2NodeHttpRequest(input, request, response);
   });
