@@ -1,3 +1,9 @@
+## [2.281.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.281.0...v2.281.1) (2026-12-24)
+
+### Bug Fixes
+
+* **console:** stop the intermittent failure of the attachment outbox unit test ([#4319](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4319)) ([405274e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/405274e0fdba113ba03b4a4e399ae332bea6f8a5))
+
 # [2.281.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.280.1...v2.281.0) (2026-12-24)
 
 ### Bug Fixes
