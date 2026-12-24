@@ -5,20 +5,24 @@ import { startConsoleE2eHarness } from './consoleTestHarness';
 
 test.use({ ...devices['Pixel 5'], hasTouch: true, isMobile: true });
 
-const VIDEO_BODY_URL = 'https://github.com/user-attachments/assets/stored-video-first-frame-body';
-const VIDEO_COMMENT_URL = 'https://github.com/user-attachments/assets/stored-video-first-frame-comment';
+const VIDEO_BODY_URL =
+  'https://github.com/user-attachments/assets/stored-video-first-frame-body';
+const VIDEO_COMMENT_URL =
+  'https://github.com/user-attachments/assets/stored-video-first-frame-comment';
 const FRAME_DISPLAY_BUDGET_MS = 200;
 const fixture = path.join(__dirname, 'fixtures', 'csp-sample.webm');
 const detailVideo = '.console-detail-body video';
 
 const readStoredVideoCount = (page: import('@playwright/test').Page) =>
-  page.evaluate(async (videoUrls) => {
-    const cache = await caches.open('console-image-v1');
-    return (await cache.keys()).filter(
-      (request) =>
+  page.evaluate(
+    async (videoUrls) => {
+      const cache = await caches.open('console-image-v1');
+      return (await cache.keys()).filter((request) =>
         videoUrls.includes(new URL(request.url).searchParams.get('url') ?? ''),
-    ).length;
-  }, [VIDEO_BODY_URL, VIDEO_COMMENT_URL]);
+      ).length;
+    },
+    [VIDEO_BODY_URL, VIDEO_COMMENT_URL],
+  );
 
 const readFirstFrameElapsedMs = async (
   page: import('@playwright/test').Page,
@@ -71,7 +75,9 @@ test('displays the first frame of a stored video within 200 ms from opening the 
     const row = page.locator('.console-item-row').first();
     await expect(row).toBeVisible();
     await row.click();
-    await page.locator('.console-panel-toggle', { hasText: 'Description' }).click();
+    await page
+      .locator('.console-panel-toggle', { hasText: 'Description' })
+      .click();
     await expect
       .poll(() => page.locator(detailVideo).count(), { timeout: 10_000 })
       .toBeGreaterThan(0);
@@ -85,11 +91,16 @@ test('displays the first frame of a stored video within 200 ms from opening the 
         { timeout: 10_000 },
       )
       .toBeGreaterThanOrEqual(2);
-    await expect.poll(() => readStoredVideoCount(page), { timeout: 90_000 }).toBe(2);
+    await expect
+      .poll(() => readStoredVideoCount(page), { timeout: 90_000 })
+      .toBe(2);
 
     const reloadStartedAt = Date.now();
     await page.reload({ waitUntil: 'commit' });
-    const reloadElapsedMs = await readFirstFrameElapsedMs(page, reloadStartedAt);
+    const reloadElapsedMs = await readFirstFrameElapsedMs(
+      page,
+      reloadStartedAt,
+    );
     console.log(`stored-video-first-frame-reload-ms: ${reloadElapsedMs}`);
     expect(reloadElapsedMs).toBeLessThanOrEqual(FRAME_DISPLAY_BUDGET_MS);
 

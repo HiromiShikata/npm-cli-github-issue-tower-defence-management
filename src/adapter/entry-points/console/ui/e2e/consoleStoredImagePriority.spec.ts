@@ -20,13 +20,17 @@ test('displays the opened stored image within 200 ms while 2450 background image
   });
   try {
     await page.goto(harness.appRootUrl);
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
+    );
     await page.reload();
     const row = page.locator('.console-item-row').first();
     await expect(row).toBeVisible();
 
     await row.click();
-    await page.locator('.console-panel-toggle', { hasText: 'Description' }).click();
+    await page
+      .locator('.console-panel-toggle', { hasText: 'Description' })
+      .click();
     const storedImages = page.locator('.console-detail img');
     await expect(storedImages).toHaveCount(10);
     await expect
@@ -42,7 +46,9 @@ test('displays the opened stored image within 200 ms while 2450 background image
       .toBe(true);
 
     await page.goto(harness.appRootUrl);
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
+    );
     await expect(row).toBeVisible();
     await page.evaluate(() => {
       Object.assign(window, {
@@ -82,7 +88,9 @@ test('displays the opened stored image within 200 ms while 2450 background image
       );
     });
     await row.click();
-    await page.locator('.console-panel-toggle', { hasText: 'Description' }).click();
+    await page
+      .locator('.console-panel-toggle', { hasText: 'Description' })
+      .click();
     const elapsedMs = await page.evaluate(async () => {
       const state = window as unknown as Window & {
         openedStoredImageClickedAt: number | null;
@@ -92,7 +100,7 @@ test('displays the opened stored image within 200 ms while 2450 background image
         const deadline = performance.now() + 2000;
         const poll = (): void => {
           state.openedStoredImageLoadedAt !== null ||
-            performance.now() >= deadline
+          performance.now() >= deadline
             ? resolve()
             : requestAnimationFrame(poll);
         };
