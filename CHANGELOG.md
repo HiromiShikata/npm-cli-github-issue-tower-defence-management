@@ -1,3 +1,14 @@
+# [2.281.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.280.1...v2.281.0) (2026-12-24)
+
+### Bug Fixes
+
+* **console-v2:** use double quotes for the Tailwind import in index.css ([#4318](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4318)) ([ab0443b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ab0443bc9b10ab6ce547c9ba5a4d309be8fd592b))
+
+### Features
+
+* **console-v2:** add V2 server repository adapters ([#4315](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4315)) ([9ba2f1b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9ba2f1bd6f724a66f1640cd1c666592f2280dab1))
+* **v2-ui:** add usecase layer for pending operations and sync ([#4316](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4316)) ([99ef6c7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/99ef6c7f63ed7fb3b4c39545d49530f1c9621068))
+
 ## [2.280.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.280.0...v2.280.1) (2026-12-24)
 
 ### Bug Fixes
