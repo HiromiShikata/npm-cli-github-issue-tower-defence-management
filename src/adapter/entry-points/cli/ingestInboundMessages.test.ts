@@ -416,7 +416,10 @@ describe('ingestInboundMessages', () => {
     return repository;
   };
 
-  const commandRunnerForNewTasks = (messageIds: string[]) => ({
+  const commandRunnerForNewTasks = (
+    messageIds: string[],
+    category: 'action' | 'ignore' = 'action',
+  ) => ({
     runCommand: jest.fn(async (command: string, args: string[]) => {
       if (command === 'gh' && args[0] === 'issue')
         return {
@@ -448,7 +451,7 @@ describe('ingestInboundMessages', () => {
             result: JSON.stringify({
               judgements: messageIds.map((messageId) => ({
                 messageId,
-                category: 'action',
+                category,
                 candidateIssueUrl: 'new',
               })),
             }),
@@ -494,6 +497,54 @@ describe('ingestInboundMessages', () => {
     expect(
       result.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
     ).toHaveLength(1);
+  });
+
+  it('records the outcome label owed for a Gmail message whose processed key it commits', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: [],
+        isSentByMailbox: false,
+      },
+    ]);
+    const serveStateFilePath = path.join(directory, 'serve-state.json');
+    addServeSection(configFilePath, serveStateFilePath);
+    fs.writeFileSync(serveStateFilePath, JSON.stringify(emptyServeState()));
+    const processed = new Set<string>();
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: async (keys) => keys.forEach((key) => processed.add(key)),
+    };
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1'], 'ignore'),
+      processedStateRepository,
+    );
+
+    expect(
+      result.outcomes.map(({ messageKey, outcome }) => ({
+        messageKey,
+        outcome,
+      })),
+    ).toEqual([{ messageKey: 'gmail:m1', outcome: 'ignored' }]);
+    expect(processed).toEqual(new Set(['gmail:m1']));
+    const serveState: unknown = JSON.parse(
+      fs.readFileSync(serveStateFilePath, 'utf8'),
+    );
+    expect(serveState).toEqual(
+      expect.objectContaining({
+        gmailPendingLabels: [
+          expect.objectContaining({ messageId: 'm1', labelName: 'no-action' }),
+        ],
+      }),
+    );
   });
 
   it('does not create a missing serve state file for a rate-limit-free message', async () => {

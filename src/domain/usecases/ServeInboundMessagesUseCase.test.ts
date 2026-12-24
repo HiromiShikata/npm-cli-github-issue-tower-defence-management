@@ -2788,6 +2788,10 @@ describe('ServeInboundMessagesUseCase', () => {
         ...dependencies().deps.gmailApi,
         listHistoryMessageIds,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        ensureLabelIds: jest.fn().mockResolvedValue({
+          'new-task': 'label-new-task',
+          'no-action': 'label-no-action',
+        }),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);
@@ -3763,6 +3767,9 @@ describe('ServeInboundMessagesUseCase', () => {
       processMessages,
       gmailApi: {
         ...dependencies().deps.gmailApi,
+        ensureLabelIds: jest.fn(async (names: string[]) =>
+          Object.fromEntries(names.map((name) => [name, `label-${name}`])),
+        ),
         listHistoryMessageIds: jest.fn().mockResolvedValue({
           kind: 'history',
           messageIds: ['m1', 'm2'],
@@ -4003,6 +4010,9 @@ describe('ServeInboundMessagesUseCase', () => {
       processMessages,
       gmailApi: {
         ...dependencies().deps.gmailApi,
+        ensureLabelIds: jest.fn(async (names: string[]) =>
+          Object.fromEntries(names.map((name) => [name, `label-${name}`])),
+        ),
         listHistoryMessageIds: jest.fn().mockImplementation(async () => {
           messageNumber += 1;
           return {

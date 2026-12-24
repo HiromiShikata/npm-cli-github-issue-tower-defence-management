@@ -19,3 +19,13 @@ export const labelNameForOutcome = (
           outcome === 'recordedToDigest'
         ? names.noAction
         : null;
+
+export const gmailLabelNameForOutcome = (
+  outcome: InboundOutcome | 'rateLimited' | 'searchRateLimited',
+  names: { recorded: string; newTask: string; noAction: string },
+): string | null =>
+  outcome !== 'rateLimited' &&
+  outcome !== 'searchRateLimited' &&
+  outcome !== 'skipped'
+    ? labelNameForOutcome(outcome, names)
+    : null;
