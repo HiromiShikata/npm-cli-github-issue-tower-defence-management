@@ -266,20 +266,28 @@ export const useConsoleItemDetailData = (
   const relatedPullRequests = boardListsRelatedPullRequests
     ? relatedPrs.data
     : EMPTY_RELATED;
-  const relatedPullRequestsSignature = JSON.stringify(relatedPullRequests);
+  const [stableRelatedPullRequests, setStableRelatedPullRequests] =
+    useState(relatedPullRequests);
+  if (
+    stableRelatedPullRequests !== relatedPullRequests &&
+    JSON.stringify(stableRelatedPullRequests) !==
+      JSON.stringify(relatedPullRequests)
+  ) {
+    setStableRelatedPullRequests(relatedPullRequests);
+  }
 
   const [relatedViews, setRelatedViews] = useState<
     ConsoleRelatedPullRequestView[]
   >([]);
 
   useEffect(() => {
-    if (isPr || relatedPullRequests.length === 0) {
+    if (isPr || stableRelatedPullRequests.length === 0) {
       setRelatedViews([]);
       return;
     }
     let cancelled = false;
-    const initial: ConsoleRelatedPullRequestView[] = relatedPullRequests.map(
-      (pullRequest) => ({
+    const initial: ConsoleRelatedPullRequestView[] =
+      stableRelatedPullRequests.map((pullRequest) => ({
         pullRequest,
         files: EMPTY_FILES,
         filesAreLoading: true,
@@ -287,8 +295,7 @@ export const useConsoleItemDetailData = (
         commits: EMPTY_COMMITS,
         commitsAreLoading: true,
         commitsError: null,
-      }),
-    );
+      }));
     setRelatedViews(initial);
 
     const updateView = (
@@ -306,7 +313,7 @@ export const useConsoleItemDetailData = (
     };
 
     const stopLoads: (() => void)[] = [];
-    for (const pullRequest of relatedPullRequests) {
+    for (const pullRequest of stableRelatedPullRequests) {
       const relatedKey = pullRequest.url;
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleChangedFile[]>({
@@ -396,7 +403,7 @@ export const useConsoleItemDetailData = (
         stopLoad();
       }
     };
-  }, [caches, isPr, relatedPullRequestsSignature]);
+  }, [caches, isPr, stableRelatedPullRequests]);
 
   const unconfirmedSections = [
     { section: 'item state', isUnconfirmed: state.isUnconfirmedCopy },
