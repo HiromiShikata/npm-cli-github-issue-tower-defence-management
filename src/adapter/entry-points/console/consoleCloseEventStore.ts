@@ -94,8 +94,20 @@ export const countCloseEvents = (
     h5 += Math.exp(-elapsedMs / H5_TAU_MS);
   }
   return {
-    h1: Math.round(h1 / (H1_TAU_MS / HOUR_MS)),
-    h3: Math.round(h3 / (H3_TAU_MS / HOUR_MS)),
-    h5: Math.round(h5 / (H5_TAU_MS / HOUR_MS)),
+    h1: Math.round(
+      h1 /
+        ((H1_TAU_MS / HOUR_MS) *
+          (1 - Math.exp(-RETENTION_MS / H1_TAU_MS))),
+    ),
+    h3: Math.round(
+      h3 /
+        ((H3_TAU_MS / HOUR_MS) *
+          (1 - Math.exp(-RETENTION_MS / H3_TAU_MS))),
+    ),
+    h5: Math.round(
+      h5 /
+        ((H5_TAU_MS / HOUR_MS) *
+          (1 - Math.exp(-RETENTION_MS / H5_TAU_MS))),
+    ),
   };
 };
