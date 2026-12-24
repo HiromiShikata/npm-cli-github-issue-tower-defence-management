@@ -1,3 +1,11 @@
+# [2.291.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.290.0...v2.291.0) (2026-12-24)
+
+### Features
+
+* **console-v2-server:** carry the value with each operation ([#4321](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4321)) ([0c22363](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c22363dae9e9303b8f7df38a415e63686b00129))
+* **console-v2:** add domain members for project tab item lists ([#4340](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4340)) ([15f31c2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/15f31c2c56e28365260a3b9a6d6e7ba0b1ca4af7))
+* **console-v2:** pin item body and comments in screen data ([#4339](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4339)) ([a92d2e1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a92d2e17eb917acf953682151dd9e7835b57a3a9))
+
 # [2.290.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.289.0...v2.290.0) (2026-12-24)
 
 ### Features
