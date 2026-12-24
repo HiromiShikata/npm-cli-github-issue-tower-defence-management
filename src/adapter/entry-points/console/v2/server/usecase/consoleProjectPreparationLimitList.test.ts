@@ -42,14 +42,13 @@ describe('consoleProjectPreparationLimitList', () => {
       projectPreparationLimitSource: source,
     })();
 
-    await expect(result).rejects.toBeInstanceOf(AggregateError);
-    await expect(result).rejects.toMatchObject({
-      message: expect.stringContaining('project-a'),
-      errors: [firstError, secondError],
-    });
-    await expect(result).rejects.toMatchObject({
-      message: expect.stringContaining('project-c'),
-    });
+    const error = await result.catch((caughtError: unknown) => caughtError);
+    if (!(error instanceof AggregateError)) {
+      throw new Error('Expected an AggregateError');
+    }
+    expect(error.message.includes('project-a')).toBe(true);
+    expect(error.message.includes('project-c')).toBe(true);
+    expect(error.errors).toEqual([firstError, secondError]);
     expect(calls).toEqual(['project-a', 'project-b', 'project-c']);
   });
 });
