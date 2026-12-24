@@ -6,7 +6,8 @@ import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIss
 import type { CachedProjectIssues } from '../../repositories/ProjectIssuesCacheRepository';
 import * as consoleHttpHost from './consoleHttpHost';
 
-const createConsoleHttpRequestListener = consoleHttpHost.createConsoleHttpRequestListener;
+const createConsoleHttpRequestListener =
+  consoleHttpHost.createConsoleHttpRequestListener;
 type CacheHostFactory = (input: {
   projectIssuesCacheRepository: Pick<ProjectIssuesCacheRepository, 'read'>;
   v2: Parameters<typeof createConsoleHttpRequestListener>[0]['v2'];
@@ -176,7 +177,9 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
   let fixtureDirectory: string;
 
   beforeEach(() => {
-    fixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-http-cache-'));
+    fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-http-cache-'),
+    );
     fs.writeFileSync(path.join(fixtureDirectory, 'index.html'), 'v2-index');
   });
 
@@ -191,7 +194,9 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
 
   it('serves a cached project, its story options, and cached issues in the full snapshot', async () => {
     if (!hasCacheHostFactory(consoleHttpHost))
-      throw new Error('createConsoleHttpRequestListenerWithProjectIssuesCache is not exported');
+      throw new Error(
+        'createConsoleHttpRequestListenerWithProjectIssuesCache is not exported',
+      );
     const createConsoleHttpRequestListenerWithProjectIssuesCache =
       consoleHttpHost.createConsoleHttpRequestListenerWithProjectIssuesCache;
     const cachedProjectIssues: CachedProjectIssues = {
@@ -210,8 +215,18 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
           fieldId: 'story-field',
           databaseId: 2,
           stories: [
-            { id: 'story-1', name: 'First', color: 'RED', description: 'First description' },
-            { id: 'story-2', name: 'Second', color: 'BLUE', description: 'Second description' },
+            {
+              id: 'story-1',
+              name: 'First',
+              color: 'RED',
+              description: 'First description',
+            },
+            {
+              id: 'story-2',
+              name: 'Second',
+              color: 'BLUE',
+              description: 'Second description',
+            },
           ],
           workflowManagementStory: { id: 'story-1', name: 'First' },
         },
@@ -220,16 +235,38 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
         completionDate50PercentConfidence: null,
         agent: null,
       },
-      issues: [{
-        nameWithOwner: 'owner/repo', number: 7, title: 'Cached issue', state: 'OPEN',
-        status: 'Todo', story: 'First', storyOptionId: 'story-1', nextActionDate: null,
-        nextActionHour: null, estimationMinutes: null, dependedIssueUrls: [],
-        completionDate50PercentConfidence: null, url: 'https://github.com/owner/repo/issues/7',
-        assignees: [], labels: [], org: 'owner', repo: 'repo', body: '', itemId: 'item-7',
-        isPr: false, isInProgress: false, isClosed: false, createdAt: new Date('2026-12-24T00:00:00.000Z'),
-        author: 'owner', closingIssueReferenceUrls: [], plainCrossRepoIssueReferenceUrls: [],
-        agent: null, stateReason: null,
-      }],
+      issues: [
+        {
+          nameWithOwner: 'owner/repo',
+          number: 7,
+          title: 'Cached issue',
+          state: 'OPEN',
+          status: 'Todo',
+          story: 'First',
+          storyOptionId: 'story-1',
+          nextActionDate: null,
+          nextActionHour: null,
+          estimationMinutes: null,
+          dependedIssueUrls: [],
+          completionDate50PercentConfidence: null,
+          url: 'https://github.com/owner/repo/issues/7',
+          assignees: [],
+          labels: [],
+          org: 'owner',
+          repo: 'repo',
+          body: '',
+          itemId: 'item-7',
+          isPr: false,
+          isInProgress: false,
+          isClosed: false,
+          createdAt: new Date('2026-12-24T00:00:00.000Z'),
+          author: 'owner',
+          closingIssueReferenceUrls: [],
+          plainCrossRepoIssueReferenceUrls: [],
+          agent: null,
+          stateReason: null,
+        },
+      ],
       storyIssueUrlByOptionName: {},
       storyOptions: [
         { name: 'First', description: 'First description' },
@@ -237,32 +274,51 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       ],
       itemUpdatedAtByItemId: {},
     };
-    const projectIssuesCacheRepository: Pick<ProjectIssuesCacheRepository, 'read'> = {
+    const projectIssuesCacheRepository: Pick<
+      ProjectIssuesCacheRepository,
+      'read'
+    > = {
       read: jest.fn().mockResolvedValue(cachedProjectIssues),
     };
-    server = http.createServer(createConsoleHttpRequestListenerWithProjectIssuesCache({
-      projectIssuesCacheRepository,
-      v2: {
-        accessToken: 'test-token',
-        changeLogBaseDirectory: fixtureDirectory,
-        uiDistDir: fixtureDirectory,
-        logError: jest.fn(),
-      },
-    }));
-    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    server = http.createServer(
+      createConsoleHttpRequestListenerWithProjectIssuesCache({
+        projectIssuesCacheRepository,
+        v2: {
+          accessToken: 'test-token',
+          changeLogBaseDirectory: fixtureDirectory,
+          uiDistDir: fixtureDirectory,
+          logError: jest.fn(),
+        },
+      }),
+    );
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', resolve),
+    );
     const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('server did not bind');
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
 
-    const response = await request(address.port, '/v2/api/projects/side-project/snapshot?k=test-token');
+    const response = await request(
+      address.port,
+      '/v2/api/projects/side-project/snapshot?k=test-token',
+    );
 
     expect(response.statusCode).toBe(200);
     expect(response.body).toContain('"latestRevision":');
     expect(response.body).toContain('"pjcode":"side-project"');
     expect(response.body).toContain('"name":"Cached project"');
-    expect(response.body).toContain('"githubProjectUrl":"https://github.com/users/owner/projects/1"');
-    expect(response.body).toContain('"stories":[{"storyOptionId":"story-1","name":"First"');
-    expect(response.body).toContain('"storyOptionId":"story-2","name":"Second"');
-    expect(response.body).toContain('"projectItems":[{"projectItemId":"item-7"');
+    expect(response.body).toContain(
+      '"githubProjectUrl":"https://github.com/users/owner/projects/1"',
+    );
+    expect(response.body).toContain(
+      '"stories":[{"storyOptionId":"story-1","name":"First"',
+    );
+    expect(response.body).toContain(
+      '"storyOptionId":"story-2","name":"Second"',
+    );
+    expect(response.body).toContain(
+      '"projectItems":[{"projectItemId":"item-7"',
+    );
     expect(response.body).not.toContain('unknownProject');
     expect(response.body).not.toContain('recordedStateMissing');
   });

@@ -64,11 +64,15 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
             projectItemSource: createLocalStorageCacheConsoleProjectItemSource({
               projectIssuesCacheReader: {
                 read: async (projectId) => {
-                  const cached = await input.projectIssuesCacheRepository.read(projectId);
+                  const cached =
+                    await input.projectIssuesCacheRepository.read(projectId);
                   if (cached === null) return null;
-                  const itemUpdatedAtByItemId = { ...cached.itemUpdatedAtByItemId };
+                  const itemUpdatedAtByItemId = {
+                    ...cached.itemUpdatedAtByItemId,
+                  };
                   for (const issue of cached.issues) {
-                    itemUpdatedAtByItemId[issue.itemId] ??= cached.lastFetchedAt;
+                    itemUpdatedAtByItemId[issue.itemId] ??=
+                      cached.lastFetchedAt;
                   }
                   return { ...cached, itemUpdatedAtByItemId };
                 },
@@ -97,43 +101,45 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
   });
 };
 
-const createConsoleHttpRequestListenerCore = (input: {
-  handleV1: ConsoleHttpRequestListener | undefined;
-  v2Handler: ReturnType<typeof createHandler>;
-  v2UiListener: ConsoleHttpRequestListener;
-  logError: (error: unknown) => void;
-}): ConsoleHttpRequestListener => (request, response) => {
-  let requestPath: string;
-  try {
-    requestPath = new URL(request.url ?? '/', 'http://localhost').pathname;
-  } catch {
-    if (input.handleV1 === undefined) {
-      response.writeHead(500);
-      response.end();
+const createConsoleHttpRequestListenerCore =
+  (input: {
+    handleV1: ConsoleHttpRequestListener | undefined;
+    v2Handler: ReturnType<typeof createHandler>;
+    v2UiListener: ConsoleHttpRequestListener;
+    logError: (error: unknown) => void;
+  }): ConsoleHttpRequestListener =>
+  (request, response) => {
+    let requestPath: string;
+    try {
+      requestPath = new URL(request.url ?? '/', 'http://localhost').pathname;
+    } catch {
+      if (input.handleV1 === undefined) {
+        response.writeHead(500);
+        response.end();
+        return;
+      }
+      input.handleV1(request, response);
       return;
     }
-    input.handleV1(request, response);
-    return;
-  }
-  if (!consoleHttpRequestPathIsV2(requestPath)) {
-    if (input.handleV1 === undefined) {
-      response.writeHead(500);
-      response.end();
+    if (!consoleHttpRequestPathIsV2(requestPath)) {
+      if (input.handleV1 === undefined) {
+        response.writeHead(500);
+        response.end();
+        return;
+      }
+      input.handleV1(request, response);
       return;
     }
-    input.handleV1(request, response);
-    return;
-  }
-  if (requestPath.startsWith('/v2/api/')) {
-    void handleConsoleV2NodeHttpRequest(
-      { handle: input.v2Handler, logError: input.logError },
-      request,
-      response,
-    );
-    return;
-  }
-  input.v2UiListener(request, response);
-};
+    if (requestPath.startsWith('/v2/api/')) {
+      void handleConsoleV2NodeHttpRequest(
+        { handle: input.v2Handler, logError: input.logError },
+        request,
+        response,
+      );
+      return;
+    }
+    input.v2UiListener(request, response);
+  };
 
 export const createConsoleHttpRequestListener = (input: {
   handleV1?: ConsoleHttpRequestListener;
@@ -156,7 +162,9 @@ export const createConsoleHttpRequestListener = (input: {
         waitMilliseconds: consoleV2WaitMilliseconds,
         logError: input.v2.logError,
       }),
-      v2UiListener: createConsoleV2UiStaticListener({ uiDistDir: input.v2.uiDistDir }),
+      v2UiListener: createConsoleV2UiStaticListener({
+        uiDistDir: input.v2.uiDistDir,
+      }),
       logError: input.v2.logError,
     });
   }
@@ -166,7 +174,8 @@ export const createConsoleHttpRequestListener = (input: {
   });
   return (request, response) => {
     if (input.handleV1 !== undefined) {
-      const requestPath = new URL(request.url ?? '/', 'http://localhost').pathname;
+      const requestPath = new URL(request.url ?? '/', 'http://localhost')
+        .pathname;
       if (!consoleHttpRequestPathIsV2(requestPath)) {
         input.handleV1(request, response);
         return;

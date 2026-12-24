@@ -28,11 +28,10 @@ export const statusLabelTargetNameOf = (
     return null;
   }
 
-  const statusLabel = issue.labels.find(
-    (label) =>
-      label
-        .toLowerCase()
-        .startsWith(UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX),
+  const statusLabel = issue.labels.find((label) =>
+    label
+      .toLowerCase()
+      .startsWith(UpdateIssueStatusByLabelUseCase.STATUS_LABEL_PREFIX),
   );
   if (!statusLabel) {
     return null;
