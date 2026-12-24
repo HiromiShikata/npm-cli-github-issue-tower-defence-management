@@ -1,3 +1,9 @@
+## [2.276.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.276.0...v2.276.1) (2026-12-24)
+
+### Bug Fixes
+
+* **inbound:** record success for zero-delivery cycles held by waits ([#4278](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4278)) ([a14400d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a14400d04cc0e48fff524a4b4804f815016ed71d))
+
 # [2.276.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.10...v2.276.0) (2026-12-24)
 
 ### Features
