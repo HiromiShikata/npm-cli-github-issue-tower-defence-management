@@ -351,9 +351,19 @@ describe('ApiV3CheerioRestIssueRepository commit check-run read token rotation',
     mockKyGet.mockReset();
   });
 
-  it('reads check runs with the owner token even when App tokens are configured, because the App is not granted the checks permission', async () => {
-    const checkRunTokens = stubCommitReads({ 'app-a': 4000 }, []);
-    const repository = createRepository(async () => ['app-a']);
+  it('reads check runs with the App token that has the most core quota', async () => {
+    const checkRunTokens = stubCommitReads({ 'app-a': 100, 'app-b': 4000 }, []);
+    const repository = createRepository(async () => ['app-a', 'app-b']);
+
+    const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
+
+    expect(status?.isCiStateSuccess).toBe(true);
+    expect(checkRunTokens).toEqual(['app-b']);
+  });
+
+  it('reads check runs with the owner token when no App token is configured', async () => {
+    const checkRunTokens = stubCommitReads({}, []);
+    const repository = createRepository(async () => []);
 
     const status = await repository.getOpenPullRequestCiStatus(pullRequestUrl);
 
