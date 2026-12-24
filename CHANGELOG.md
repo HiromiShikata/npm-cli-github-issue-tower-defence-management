@@ -1,3 +1,9 @@
+## [2.275.10](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.9...v2.275.10) (2026-12-24)
+
+### Bug Fixes
+
+* **inbound:** search Gmail sender display names without a corporate form ([#4275](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4275)) ([49d0045](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/49d00455701e20f5908e313269dfd17d0b63d3d7))
+
 ## [2.275.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.8...v2.275.9) (2026-12-24)
 
 ### Bug Fixes
