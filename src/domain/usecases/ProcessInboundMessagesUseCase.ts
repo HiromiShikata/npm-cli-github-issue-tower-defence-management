@@ -198,9 +198,6 @@ const commentedIssueUrlsOf = (body: InboundOutcomeBody): readonly string[] => {
 };
 
 export class ProcessInboundMessagesUseCase {
-  private timingMessageKey: string | null = null;
-  private githubWrittenAt: ((messageKey: string) => void) | undefined;
-
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
   ) {}
@@ -246,7 +243,7 @@ export class ProcessInboundMessagesUseCase {
     onTriageEnded?: (messageKeys: string[]) => void;
     onGithubWritten?: (messageKey: string) => void;
   }): Promise<ProcessInboundMessagesResult> {
-    this.githubWrittenAt = input.onGithubWritten;
+    const onGithubWritten = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
@@ -287,13 +284,12 @@ export class ProcessInboundMessagesUseCase {
               messageKey,
               eligibleSentRecordTasks,
             );
-            this.timingMessageKey = messageKey;
             const retrySentRecordResult = await this.postSentRecordComments(
               message,
               eligibleSentRecordTasks,
               new Set(),
+              onGithubWritten,
             );
-            this.timingMessageKey = null;
             outcomes.push(...retrySentRecordResult.outcomes);
             if (
               !retrySentRecordResult.rateLimited &&
@@ -505,6 +501,7 @@ export class ProcessInboundMessagesUseCase {
           notifyMessageSucceeded,
           input.onTriageStarted,
           input.onTriageEnded,
+          onGithubWritten,
         );
       }
       const retryableOutcomes = new Set([
@@ -520,6 +517,7 @@ export class ProcessInboundMessagesUseCase {
               outcome.messageKey === messageKey &&
               retryableOutcomes.has(outcome.outcome),
           ),
+      );
       if (processedMessageKeys.length > 0) {
         await state.markProcessed(processedMessageKeys);
         for (const messageKey of processedMessageKeys)
@@ -1235,6 +1233,7 @@ export class ProcessInboundMessagesUseCase {
     notifyMessageSucceeded: (messageKey: string) => void = () => undefined,
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
+    onGithubWritten?: (messageKey: string) => void,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -1372,13 +1371,11 @@ export class ProcessInboundMessagesUseCase {
         isDeliveryFailureInboundMessage(item.message) &&
         threadTaskUrl !== undefined
       ) {
-        this.timingMessageKey = messageKey;
         await this.dependencies.taskRepository.commentOnTask(
           threadTaskUrl,
           inboundTaskCommentBodyOf(item.message),
         );
-        if (this.timingMessageKey !== null)
-          this.githubWrittenAt?.(this.timingMessageKey);
+        onGithubWritten?.(messageKey);
         if (threadMatchIsActualByMessageKey.get(messageKey) === true)
           await this.clearNextActionAfterRecord(threadTaskUrl);
         if (threadMatchIsActualByMessageKey.get(messageKey) === true)
@@ -1395,7 +1392,6 @@ export class ProcessInboundMessagesUseCase {
             issueUrl: threadTaskUrl,
             category: 'record',
           });
-        this.timingMessageKey = null;
         continue;
       }
       if (
@@ -1403,13 +1399,11 @@ export class ProcessInboundMessagesUseCase {
         threadMatchIsActualByMessageKey.get(messageKey) === true &&
         trustedSentThreadMatchByMessageKey.get(messageKey) === true
       ) {
-        this.timingMessageKey = messageKey;
         await this.dependencies.taskRepository.commentOnTask(
           threadTaskUrl,
           inboundTaskCommentBodyOf(item.message),
         );
-        if (this.timingMessageKey !== null)
-          this.githubWrittenAt?.(this.timingMessageKey);
+        onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(threadTaskUrl);
         outcomes.push({
           messageKey,
@@ -1417,7 +1411,6 @@ export class ProcessInboundMessagesUseCase {
           issueUrl: threadTaskUrl,
           createdTask: false,
         });
-        this.timingMessageKey = null;
         continue;
       }
       await this.settleWithoutJudgement(
@@ -1547,7 +1540,6 @@ export class ProcessInboundMessagesUseCase {
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
-        this.timingMessageKey = messageKey;
         const body = await this.act(
           message,
           judgement,
@@ -1560,6 +1552,7 @@ export class ProcessInboundMessagesUseCase {
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
+          onGithubWritten,
         );
         if (body.outcome === 'rateLimited') {
           outcomes.push({ messageKey, ...body });
@@ -1570,8 +1563,8 @@ export class ProcessInboundMessagesUseCase {
           message,
           sentRecordTasksByMessageKey.get(messageKey) ?? [],
           commentedIssueUrls,
+          onGithubWritten,
         );
-        this.timingMessageKey = null;
         if (sentRecordResult.rateLimited) {
           await this.markSentRecordFailureMarkers(
             messageKey,
@@ -1719,6 +1712,7 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
     tasks: CandidateTask[],
     bodyCommentedIssueUrls: ReadonlySet<string>,
+    onGithubWritten?: (messageKey: string) => void,
   ): Promise<{
     failures: string[];
     rateLimited: boolean;
@@ -1752,8 +1746,7 @@ export class ProcessInboundMessagesUseCase {
           task.issueUrl,
           inboundTaskCommentBodyOf(message),
         );
-        if (this.timingMessageKey !== null)
-          this.githubWrittenAt?.(this.timingMessageKey);
+        onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(task.issueUrl);
         succeededIssueUrls.push(task.issueUrl);
         outcomes.push({
@@ -1825,7 +1818,9 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
+    onGithubWritten?: (messageKey: string) => void,
   ): Promise<InboundOutcomeBody | null> {
+    const messageKey = inboundMessageKeyOf(message);
     const ownerReplyTask = this.dependencies.ownerReplyTask;
     const statusRepository = this.dependencies.issueStatusRepository;
     if (ownerReplyTask === undefined || statusRepository === undefined)
@@ -1869,8 +1864,7 @@ export class ProcessInboundMessagesUseCase {
           }),
           labelNames: newTaskLabelNamesOf({ title, project }),
         });
-        if (this.timingMessageKey !== null)
-          this.githubWrittenAt?.(this.timingMessageKey);
+        onGithubWritten?.(messageKey);
         replyTaskUrl = created.issueUrl;
       } catch (error) {
         releaseNewTaskReservation?.();
@@ -1883,16 +1877,14 @@ export class ProcessInboundMessagesUseCase {
       replyTaskUrl,
       inboundTaskCommentBodyOf(message),
     );
-    if (this.timingMessageKey !== null)
-      this.githubWrittenAt?.(this.timingMessageKey);
+    onGithubWritten?.(messageKey);
     if (!createdOwnerReplyTask)
       await this.clearNextActionAfterRecord(replyTaskUrl);
     await this.dependencies.taskRepository.commentOnTask(
       ownerHeldIssueUrl,
       inboundTaskCommentBodyOf(message),
     );
-    if (this.timingMessageKey !== null)
-      this.githubWrittenAt?.(this.timingMessageKey);
+    onGithubWritten?.(messageKey);
     await this.clearNextActionAfterRecord(ownerHeldIssueUrl);
     return {
       outcome: 'ownerReplyTaskRouted',
@@ -1914,7 +1906,9 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
+    onGithubWritten?: (messageKey: string) => void,
   ): Promise<InboundOutcomeBody> {
+    const messageKey = inboundMessageKeyOf(message);
     const phoneRecordTaskUrls =
       isCallNoticeInboundMessage(message) &&
       judgement.category === 'record' &&
@@ -1926,8 +1920,7 @@ export class ProcessInboundMessagesUseCase {
         issueUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(issueUrl);
     }
     if (judgement.category === 'ignore') {
@@ -1940,8 +1933,7 @@ export class ProcessInboundMessagesUseCase {
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
         outcome: 'threadMatchedNotWoken',
@@ -1963,6 +1955,7 @@ export class ProcessInboundMessagesUseCase {
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
+          onGithubWritten,
         );
         if (routed !== null) return routed;
       }
@@ -1977,8 +1970,7 @@ export class ProcessInboundMessagesUseCase {
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
         outcome: 'threadMatchedWoken',
@@ -1995,8 +1987,7 @@ export class ProcessInboundMessagesUseCase {
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
         outcome: 'threadMatchedWoken',
@@ -2022,8 +2013,7 @@ export class ProcessInboundMessagesUseCase {
         threadTaskUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       return {
         outcome: 'threadMatchedNotWoken',
         issueUrl: threadTaskUrl,
@@ -2038,8 +2028,7 @@ export class ProcessInboundMessagesUseCase {
         issueUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(issueUrl);
       if (threadMatchIsActual)
         return { outcome: 'threadMatchedWoken', issueUrl, createdTask: false };
@@ -2067,8 +2056,7 @@ export class ProcessInboundMessagesUseCase {
         alreadyCreated.issueUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(alreadyCreated.issueUrl);
       if (threadMatchIsActual)
         return {
@@ -2109,8 +2097,7 @@ export class ProcessInboundMessagesUseCase {
             body: inboundDigestIssueBody,
             labelNames: newTaskLabelNamesOf({ title, project }),
           });
-          if (this.timingMessageKey !== null)
-            this.githubWrittenAt?.(this.timingMessageKey);
+          onGithubWritten?.(messageKey);
           issueUrl = created.issueUrl;
         } else issueUrl = existing.issueUrl;
         this.digestIssueUrlByDate.set(cacheKey, issueUrl);
@@ -2119,8 +2106,7 @@ export class ProcessInboundMessagesUseCase {
         issueUrl,
         inboundTaskCommentBodyOf(message),
       );
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
       return { outcome: 'recordedToDigest', issueUrl };
     }
     if (!reserveNewTask()) return { outcome: 'rateLimited' };
@@ -2133,8 +2119,7 @@ export class ProcessInboundMessagesUseCase {
         body: inboundNewTaskBodyOf(message),
         labelNames: newTaskLabelNamesOf({ title, project }),
       });
-      if (this.timingMessageKey !== null)
-        this.githubWrittenAt?.(this.timingMessageKey);
+      onGithubWritten?.(messageKey);
     } catch (error) {
       releaseNewTaskReservation?.();
       throw error;
