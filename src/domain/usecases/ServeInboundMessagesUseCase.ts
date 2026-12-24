@@ -907,17 +907,6 @@ export class ServeInboundMessagesUseCase {
       if ((rateLimited || searchRateLimited) && !this.d.dryRun) break;
       if (unitOk) ack.push(...unit.ackIds);
     }
-    if (deliveries.length > 0 && (rateLimited || searchRateLimited))
-      this.setHeldDeliveryKeys(source, [
-        ...new Set([
-          ...(source === 'gmail'
-            ? (this.namedState.load().gmailHeldDeliveryKeys ?? [])
-            : (this.namedState.load().chatHeldDeliveryKeys ?? [])),
-          ...deliveries
-            .filter((delivery) => !ack.includes(delivery.ackId))
-            .map(heldDeliveryKey),
-        ]),
-      ]);
     if (source === 'gmail' && !this.d.dryRun)
       labelFailures.push(
         ...(await this.retryPendingGmailLabels(
