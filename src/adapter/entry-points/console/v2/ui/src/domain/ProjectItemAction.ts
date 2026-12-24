@@ -70,7 +70,7 @@ const nextMonthDateAtUtcMidnight = (now: Date): Date => {
 
 const setNextActionDate = (nextActionDate: Date): ProjectItemActionChange => ({
   kind: 'NextActionDate',
-  value: { nextActionDate: nextActionDate.toISOString() },
+  value: { nextActionDate: nextActionDate.toISOString().slice(0, 10) },
 });
 
 const buildSnoozeChanges = (
@@ -176,7 +176,8 @@ export const buildProjectItemActionChanges = (
         changes.push({
           kind: 'NextActionDate',
           value: {
-            nextActionDate: action.nextActionDate?.toISOString() ?? null,
+            nextActionDate:
+              action.nextActionDate?.toISOString().slice(0, 10) ?? null,
           },
         });
       }
