@@ -1,3 +1,9 @@
+# [2.279.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.278.0...v2.279.0) (2026-12-24)
+
+### Features
+
+* **console-v2:** add V2 server use case layer ([#4307](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4307)) ([1ddd115](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1ddd115b817185e0450c4f9b11be1521f263d7ea))
+
 # [2.278.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.3...v2.278.0) (2026-12-24)
 
 ### Features
