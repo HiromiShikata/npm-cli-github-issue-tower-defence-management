@@ -180,6 +180,8 @@ reports
 *.diff
 tmp
 src/adapter/entry-points/console/ui/storybook-static
+src/adapter/entry-points/console/v2/ui/storybook-static
+src/adapter/entry-points/console/v2/ui/playwright-report
 test-results
 src/adapter/entry-points/console/ui/e2e/report
 src/adapter/entry-points/console/ui/e2e/test-results
