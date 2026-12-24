@@ -178,4 +178,131 @@ describe('ProcessInboundMessagesUseCase stage timing', () => {
       ],
     ]);
   });
+
+  it('keeps each message GitHub write time across overlapping process calls', async () => {
+    const firstMessage = message('message-first');
+    const secondMessage = message('message-second');
+    const processed = new Set<string>();
+    const triage = jest.fn(
+      async (): Promise<
+        Awaited<ReturnType<InboundTriageRepository['runTriage']>>
+      > => {
+        const callNumber = triage.mock.calls.length;
+        const messageId =
+          callNumber === 1 ? firstMessage.messageId : secondMessage.messageId;
+        return {
+          rawText: JSON.stringify({
+            judgements: [
+              { messageId, category: 'action', candidateIssueUrl: 'new' },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      },
+    );
+    let firstCreateTaskStartedResolve: (() => void) | undefined;
+    const firstCreateTaskStarted = new Promise<void>((resolve) => {
+      firstCreateTaskStartedResolve = resolve;
+    });
+    let createTaskCallNumber = 0;
+    let firstCreateTaskResolve: ((result: CandidateTask) => void) | undefined;
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(async () => undefined),
+      createTask: jest.fn(async () => {
+        createTaskCallNumber += 1;
+        if (createTaskCallNumber === 1) {
+          firstCreateTaskStartedResolve?.();
+          return new Promise<CandidateTask>((resolve) => {
+            firstCreateTaskResolve = resolve;
+          });
+        }
+        return task;
+      }),
+    };
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: jest.fn(async (keys: string[]) => {
+        keys.forEach((key) => processed.add(key));
+      }),
+    };
+    let clockTick = 0;
+    const clock = () => new Date(`2026-12-24T03:00:0${++clockTick}Z`);
+    const timings = new Map<string, StageTiming>();
+    const timingFor = (messageKey: string): StageTiming => {
+      const existing = timings.get(messageKey);
+      if (existing !== undefined) return existing;
+      const timing: StageTiming = {
+        triageStartedAtIso: null,
+        triageEndedAtIso: null,
+        githubWrittenAtIso: null,
+      };
+      timings.set(messageKey, timing);
+      return timing;
+    };
+    [firstMessage, secondMessage].forEach((inboundMessage) => {
+      timingFor(`${inboundMessage.channel}:${inboundMessage.messageId}`);
+    });
+    const useCase = new ProcessInboundMessagesUseCase({
+      triageRepository: { runTriage: triage } satisfies InboundTriageRepository,
+      taskRepository,
+      processedStateRepository,
+      clock,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+    });
+    const execute = (inboundMessage: InboundMessage) =>
+      useCase.execute({
+        project,
+        triageModel: 'triage-model',
+        criteriaText: 'criteria',
+        messages: [inboundMessage],
+        reserveNewTask: () => true,
+        onTriageStarted: (messageKeys) => {
+          const timestamp = clock().toISOString();
+          messageKeys.forEach((messageKey) => {
+            timingFor(messageKey).triageStartedAtIso = timestamp;
+          });
+        },
+        onTriageEnded: (messageKeys) => {
+          const timestamp = clock().toISOString();
+          messageKeys.forEach((messageKey) => {
+            timingFor(messageKey).triageEndedAtIso = timestamp;
+          });
+        },
+        onGithubWritten: (messageKey) => {
+          timingFor(messageKey).githubWrittenAtIso = clock().toISOString();
+        },
+      });
+
+    const firstExecution = execute(firstMessage);
+    await firstCreateTaskStarted;
+    const secondExecution = execute(secondMessage);
+    await secondExecution;
+    firstCreateTaskResolve?.(task);
+    await firstExecution;
+
+    expect(timings).toEqual(
+      new Map([
+        [
+          'gmail:message-first',
+          {
+            triageStartedAtIso: '2026-12-24T03:00:01.000Z',
+            triageEndedAtIso: '2026-12-24T03:00:02.000Z',
+            githubWrittenAtIso: '2026-12-24T03:00:06.000Z',
+          },
+        ],
+        [
+          'gmail:message-second',
+          {
+            triageStartedAtIso: '2026-12-24T03:00:03.000Z',
+            triageEndedAtIso: '2026-12-24T03:00:04.000Z',
+            githubWrittenAtIso: '2026-12-24T03:00:05.000Z',
+          },
+        ],
+      ]),
+    );
+  });
 });
