@@ -2,38 +2,82 @@ export const consoleOperationKinds: readonly [
   'Status',
   'Story',
   'DeleteStory',
-  'Review',
-  'Triage',
-  'Comment',
-  'Close',
   'Agent',
   'NextActionDate',
   'NextActionHour',
   'DependedIssue',
   'InTmuxByHuman',
+  'Close',
+  'Review',
+  'Triage',
+  'Comment',
   'DeleteAllComments',
+  'IssueRename',
+  'IssueBodyUpdate',
+  'IssueCommentBodyUpdate',
+  'ReviewComment',
+  'AttachmentUpload',
+  'StoryAdd',
+  'StoryRename',
+  'StoryColor',
+  'StoryDescription',
+  'StoryReorder',
+  'StorySortByColor',
+  'CreateIssue',
+  'CreateWorkflowIssue',
+  'CreateTaskStatus',
+  'Timer',
+  'TimerSettings',
+  'ProjectMaximumPreparingIssues',
 ] = [
   'Status',
   'Story',
   'DeleteStory',
-  'Review',
-  'Triage',
-  'Comment',
-  'Close',
   'Agent',
   'NextActionDate',
   'NextActionHour',
   'DependedIssue',
   'InTmuxByHuman',
+  'Close',
+  'Review',
+  'Triage',
+  'Comment',
   'DeleteAllComments',
+  'IssueRename',
+  'IssueBodyUpdate',
+  'IssueCommentBodyUpdate',
+  'ReviewComment',
+  'AttachmentUpload',
+  'StoryAdd',
+  'StoryRename',
+  'StoryColor',
+  'StoryDescription',
+  'StoryReorder',
+  'StorySortByColor',
+  'CreateIssue',
+  'CreateWorkflowIssue',
+  'CreateTaskStatus',
+  'Timer',
+  'TimerSettings',
+  'ProjectMaximumPreparingIssues',
 ];
 
 export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
 
 export type ConsoleOperationValue =
-  | { kind: 'Status'; statusName: string }
+  | { kind: 'Status'; statusName: string; commentBody: string | null }
   | { kind: 'Story'; storyOptionId: string }
   | { kind: 'DeleteStory'; storyOptionId: string }
+  | { kind: 'Agent'; agentOptionId: string }
+  | { kind: 'NextActionDate'; nextActionDate: string | null }
+  | { kind: 'NextActionHour'; nextActionHour: number | null }
+  | {
+      kind: 'DependedIssue';
+      dependedIssueUrl: string;
+      replaceExisting: boolean;
+    }
+  | { kind: 'InTmuxByHuman' }
+  | { kind: 'Close'; closeReason: 'completed' | 'notPlanned' }
   | {
       kind: 'Review';
       reviewAction: 'approveAndMerge' | 'requestChanges';
@@ -55,23 +99,61 @@ export type ConsoleOperationValue =
       commentBody: string | null;
     }
   | { kind: 'Comment'; commentBody: string }
-  | { kind: 'Close'; closeReason: 'completed' | 'notPlanned' }
-  | { kind: 'Agent'; agentOptionId: string }
-  | { kind: 'NextActionDate'; nextActionDate: string | null }
-  | { kind: 'NextActionHour'; nextActionHour: number | null }
+  | { kind: 'DeleteAllComments' }
+  | { kind: 'IssueRename'; newTitle: string }
+  | { kind: 'IssueBodyUpdate'; body: string }
+  | { kind: 'IssueCommentBodyUpdate'; commentId: string; body: string }
   | {
-      kind: 'DependedIssue';
-      dependedIssueUrl: string;
-      replaceExisting: boolean;
+      kind: 'ReviewComment';
+      path: string;
+      line: number;
+      side: 'LEFT' | 'RIGHT';
+      body: string;
     }
-  | { kind: 'InTmuxByHuman' }
-  | { kind: 'DeleteAllComments' };
+  | { kind: 'AttachmentUpload'; fileName: string; contentBase64: string }
+  | { kind: 'StoryAdd'; storyName: string; color: string }
+  | { kind: 'StoryRename'; storyOptionId: string; newName: string }
+  | { kind: 'StoryColor'; storyOptionId: string; newColor: string }
+  | { kind: 'StoryDescription'; storyOptionId: string; description: string }
+  | {
+      kind: 'StoryReorder';
+      storyOptionId: string;
+      direction: 'up' | 'down';
+      targetStoryOptionId: string | null;
+    }
+  | { kind: 'StorySortByColor' }
+  | {
+      kind: 'CreateIssue';
+      nameWithOwner: string;
+      title: string;
+      body: string;
+      storyName: string | null;
+      agentOptionId: string | null;
+      referenceUrl: string | null;
+    }
+  | {
+      kind: 'CreateWorkflowIssue';
+      nameWithOwner: string;
+      title: string;
+      body: string;
+    }
+  | { kind: 'CreateTaskStatus'; nameWithOwner: string; title: string }
+  | { kind: 'Timer'; durationSeconds: number | null }
+  | {
+      kind: 'TimerSettings';
+      timerMode: boolean;
+      projectMinutes: Record<string, number>;
+    }
+  | {
+      kind: 'ProjectMaximumPreparingIssues';
+      maximumPreparingIssuesCount: number;
+    };
 
 export const consoleOperationValueFieldNames: Record<
   ConsoleOperationKind,
   readonly string[]
 > = {
-  Status: ['statusName'],
+  Status: ['statusName', 'commentBody'],
   Story: ['storyOptionId'],
   DeleteStory: ['storyOptionId'],
   Agent: ['agentOptionId'],
@@ -79,11 +161,35 @@ export const consoleOperationValueFieldNames: Record<
   NextActionHour: ['nextActionHour'],
   DependedIssue: ['dependedIssueUrl', 'replaceExisting'],
   InTmuxByHuman: [],
+  Close: ['closeReason'],
   Review: ['reviewAction', 'commentBody'],
   Triage: ['triageAction', 'commentBody'],
   Comment: ['commentBody'],
-  Close: ['closeReason'],
   DeleteAllComments: [],
+  IssueRename: ['newTitle'],
+  IssueBodyUpdate: ['body'],
+  IssueCommentBodyUpdate: ['commentId', 'body'],
+  ReviewComment: ['path', 'line', 'side', 'body'],
+  AttachmentUpload: ['fileName', 'contentBase64'],
+  StoryAdd: ['storyName', 'color'],
+  StoryRename: ['storyOptionId', 'newName'],
+  StoryColor: ['storyOptionId', 'newColor'],
+  StoryDescription: ['storyOptionId', 'description'],
+  StoryReorder: ['storyOptionId', 'direction', 'targetStoryOptionId'],
+  StorySortByColor: [],
+  CreateIssue: [
+    'nameWithOwner',
+    'title',
+    'body',
+    'storyName',
+    'agentOptionId',
+    'referenceUrl',
+  ],
+  CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
+  CreateTaskStatus: ['nameWithOwner', 'title'],
+  Timer: ['durationSeconds'],
+  TimerSettings: ['timerMode', 'projectMinutes'],
+  ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
 };
 
 export type ConsoleOperation = {
@@ -125,7 +231,6 @@ export const consoleOperationCreate = (input: {
       case 'Status':
         return { field: 'statusName', value: input.value.statusName };
       case 'Story':
-        return { field: 'storyOptionId', value: input.value.storyOptionId };
       case 'DeleteStory':
         return { field: 'storyOptionId', value: input.value.storyOptionId };
       case 'Agent':
@@ -137,6 +242,37 @@ export const consoleOperationCreate = (input: {
         };
       case 'Comment':
         return { field: 'commentBody', value: input.value.commentBody };
+      case 'IssueRename':
+        return { field: 'newTitle', value: input.value.newTitle };
+      case 'IssueCommentBodyUpdate':
+        return { field: 'commentId', value: input.value.commentId };
+      case 'ReviewComment':
+        return { field: 'path', value: input.value.path };
+      case 'AttachmentUpload':
+        return { field: 'fileName', value: input.value.fileName };
+      case 'StoryAdd':
+        return { field: 'storyName', value: input.value.storyName };
+      case 'StoryRename':
+        return { field: 'newName', value: input.value.newName };
+      case 'StoryColor':
+      case 'StoryDescription':
+      case 'StoryReorder':
+        return { field: 'storyOptionId', value: input.value.storyOptionId };
+      case 'CreateIssue':
+        if (input.value.nameWithOwner.trim() === '') {
+          return { field: 'nameWithOwner', value: input.value.nameWithOwner };
+        }
+        return { field: 'title', value: input.value.title };
+      case 'CreateWorkflowIssue':
+        if (input.value.nameWithOwner.trim() === '') {
+          return { field: 'nameWithOwner', value: input.value.nameWithOwner };
+        }
+        return { field: 'title', value: input.value.title };
+      case 'CreateTaskStatus':
+        if (input.value.nameWithOwner.trim() === '') {
+          return { field: 'nameWithOwner', value: input.value.nameWithOwner };
+        }
+        return { field: 'title', value: input.value.title };
       default:
         return null;
     }
@@ -166,16 +302,33 @@ export const consoleOperationKindParse = (
     case 'Status':
     case 'Story':
     case 'DeleteStory':
-    case 'Review':
-    case 'Triage':
-    case 'Comment':
-    case 'Close':
     case 'Agent':
     case 'NextActionDate':
     case 'NextActionHour':
     case 'DependedIssue':
     case 'InTmuxByHuman':
+    case 'Close':
+    case 'Review':
+    case 'Triage':
+    case 'Comment':
     case 'DeleteAllComments':
+    case 'IssueRename':
+    case 'IssueBodyUpdate':
+    case 'IssueCommentBodyUpdate':
+    case 'ReviewComment':
+    case 'AttachmentUpload':
+    case 'StoryAdd':
+    case 'StoryRename':
+    case 'StoryColor':
+    case 'StoryDescription':
+    case 'StoryReorder':
+    case 'StorySortByColor':
+    case 'CreateIssue':
+    case 'CreateWorkflowIssue':
+    case 'CreateTaskStatus':
+    case 'Timer':
+    case 'TimerSettings':
+    case 'ProjectMaximumPreparingIssues':
       return { kind: 'parsed', operationKind: value };
     default:
       return { kind: 'unknownOperationKind' };
