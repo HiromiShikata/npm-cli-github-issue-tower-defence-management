@@ -524,6 +524,88 @@ describe('console attachment outbox', () => {
     }
   });
 
+  test('does not let an upload that is still pending block another deferred write', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    let resolveFirst:
+      ((result: IssueAttachmentUploadResult[]) => void) | undefined;
+    let processing: Promise<void> | undefined;
+    try {
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 1_000,
+      });
+      const attemptedFileNames = new Set<string>();
+      const upload = uploadMock().mockImplementation((input) => {
+        const fileName =
+          'files' in input ? input.files[0].fileName : input.fileName;
+        if (!attemptedFileNames.has(fileName)) {
+          attemptedFileNames.add(fileName);
+          return Promise.reject(new Error('transient upload failure'));
+        }
+        if (fileName === 'first.txt') {
+          return new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return Promise.resolve([
+          {
+            fileName: 'second.txt',
+            status: 'uploaded',
+            markdown:
+              '[second.txt](https://github.com/user-attachments/second)',
+          },
+        ] satisfies IssueAttachmentUploadResult[]);
+      }) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
+      const context = makeContext(outbox, upload);
+
+      await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'first.txt', contentBase64: 'AQI=' }],
+      });
+      const secondResponse = await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'second.txt', contentBase64: 'AgM=' }],
+      });
+      const secondPlaceholder = markdownFromUploadResponse(secondResponse);
+      await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: `Second ${secondPlaceholder}`,
+      });
+
+      now += 60_000;
+      const write = executeWrite();
+      processing = outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
+      for (
+        let attempt = 0;
+        write.mock.calls.length === 0 && attempt < 30;
+        attempt++
+      )
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(write).toHaveBeenCalledWith(
+        '/api/comment',
+        expect.objectContaining({
+          body: 'Second [second.txt](https://github.com/user-attachments/second)',
+        }),
+      );
+    } finally {
+      resolveFirst?.([]);
+      if (processing) await processing;
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test('posts a comment immediately when its server attachment id is unknown', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
