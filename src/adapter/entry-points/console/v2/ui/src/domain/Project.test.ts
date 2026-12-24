@@ -36,7 +36,7 @@ describe('Project', () => {
 
   it('finds the first awaiting workspace status option case-insensitively', () => {
     const cases: Array<{
-      statusOptions: ProjectStatusOption[] | undefined;
+      statusOptions: ProjectStatusOption[] | null;
       expected: ProjectStatusOption | null;
     }> = [
       {
@@ -52,11 +52,18 @@ describe('Project', () => {
         expected: { name: 'AWAITING WORKSPACE', color: 'RED' },
       },
       {
+        statusOptions: [
+          { name: 'Awaiting Workspace', color: 'BLUE' },
+          { name: 'AWAITING WORKSPACE', color: 'GREEN' },
+        ],
+        expected: { name: 'Awaiting Workspace', color: 'BLUE' },
+      },
+      {
         statusOptions: [{ name: 'Awaiting Workspace2', color: 'BLUE' }],
         expected: null,
       },
       { statusOptions: [], expected: null },
-      { statusOptions: undefined, expected: null },
+      { statusOptions: null, expected: null },
     ];
 
     for (const testCase of cases) {

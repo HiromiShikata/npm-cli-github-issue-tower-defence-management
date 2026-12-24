@@ -49,11 +49,11 @@ describe('ProjectItem', () => {
       projectItem({ projectItemId: 'fourth', assigneeLogins: ['other'] }),
     ];
     const cases: Array<{
-      visibleAssigneeLogins: string[] | undefined;
+      visibleAssigneeLogins: string[] | null;
       expectedProjectItemIds: string[];
     }> = [
       {
-        visibleAssigneeLogins: undefined,
+        visibleAssigneeLogins: null,
         expectedProjectItemIds: ['first', 'second', 'third', 'fourth'],
       },
       {
@@ -62,6 +62,10 @@ describe('ProjectItem', () => {
       },
       {
         visibleAssigneeLogins: ['owner'],
+        expectedProjectItemIds: ['first', 'second'],
+      },
+      {
+        visibleAssigneeLogins: ['reviewer', 'owner'],
         expectedProjectItemIds: ['first', 'second'],
       },
       {
