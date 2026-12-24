@@ -288,6 +288,8 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
           changeLogBaseDirectory: fixtureDirectory,
           uiDistDir: fixtureDirectory,
           logError: jest.fn(),
+          resolveProjectId: async (projectCode) =>
+            projectCode === 'side-project' ? 'side-project' : null,
         },
       }),
     );
@@ -321,5 +323,49 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     );
     expect(response.body).not.toContain('unknownProject');
     expect(response.body).not.toContain('recordedStateMissing');
+  });
+
+  it('returns unknownProject when the project id cannot be resolved', async () => {
+    if (!hasCacheHostFactory(consoleHttpHost))
+      throw new Error(
+        'createConsoleHttpRequestListenerWithProjectIssuesCache is not exported',
+      );
+    const createConsoleHttpRequestListenerWithProjectIssuesCache =
+      consoleHttpHost.createConsoleHttpRequestListenerWithProjectIssuesCache;
+    const projectIssuesCacheRepository: Pick<
+      ProjectIssuesCacheRepository,
+      'read'
+    > = {
+      read: jest.fn(),
+    };
+    server = http.createServer(
+      createConsoleHttpRequestListenerWithProjectIssuesCache({
+        projectIssuesCacheRepository,
+        v2: {
+          accessToken: 'test-token',
+          changeLogBaseDirectory: fixtureDirectory,
+          uiDistDir: fixtureDirectory,
+          logError: jest.fn(),
+          resolveProjectId: async () => null,
+        },
+      }),
+    );
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+
+    await expect(
+      request(
+        address.port,
+        '/v2/api/projects/side-project/snapshot?k=test-token',
+      ),
+    ).resolves.toEqual({
+      statusCode: 404,
+      body: '{"error":"unknownProject"}',
+    });
+    expect(projectIssuesCacheRepository.read).not.toHaveBeenCalled();
   });
 });
