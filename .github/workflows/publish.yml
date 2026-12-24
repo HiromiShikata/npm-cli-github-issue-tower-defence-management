@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows:
       - Test
+      - Console UI offline E2E
     types:
       - completed
     branches:
@@ -33,6 +34,15 @@ jobs:
           REQUIRED_CONCLUSION: success
           POLL_INTERVAL_SECONDS: 15
           POLL_TIMEOUT_SECONDS: 60
+      - name: Require a successful console UI offline E2E conclusion for the pushed commit
+        run: ./scripts/testWorkflowRunVerify.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_WORKFLOW_FILE: console-ui-offline.yml
+          VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
+          REQUIRED_CONCLUSION: success
+          POLL_INTERVAL_SECONDS: 15
+          POLL_TIMEOUT_SECONDS: 0
 
   publish:
     needs: verify-test-workflow-conclusion
