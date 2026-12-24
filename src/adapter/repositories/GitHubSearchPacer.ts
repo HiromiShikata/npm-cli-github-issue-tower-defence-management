@@ -1,5 +1,4 @@
 export const GITHUB_SEARCH_REQUEST_INTERVAL_MILLISECONDS = 2100;
-export const SEARCH_RATE_LIMIT_MAXIMUM_WAITS = 20;
 
 type GitHubSearchPacerOptions = {
   now?: () => number;

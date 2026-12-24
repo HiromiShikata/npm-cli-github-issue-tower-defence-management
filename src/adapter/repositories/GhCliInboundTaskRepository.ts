@@ -25,10 +25,7 @@ import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
-import {
-  GitHubSearchPacer,
-  SEARCH_RATE_LIMIT_MAXIMUM_WAITS,
-} from './GitHubSearchPacer';
+import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
@@ -970,7 +967,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     perPage: number,
     page?: number,
   ): Promise<SearchItem[]> {
-    let rateLimitWaitCount = 0;
     while (true) {
       await this.searchPacer.beforeRequest();
       const result = await this.commandRunner.runCommand('gh', [
@@ -994,15 +990,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           const resetAtEpochSeconds =
             rateLimitResetEpochSecondsOf(result.stderr) ??
             (await this.rateLimitResetEpochSeconds('search'));
-          if (rateLimitWaitCount >= SEARCH_RATE_LIMIT_MAXIMUM_WAITS)
-            throw new InboundSearchRateLimitError(message, resetAtEpochSeconds);
           await this.searchPacer.sleep(
             searchRateLimitWaitMillisecondsOf({
               resetAtEpochSeconds,
               nowMilliseconds: this.searchPacer.now(),
             }),
           );
-          rateLimitWaitCount += 1;
           continue;
         }
         throw new Error(message);
