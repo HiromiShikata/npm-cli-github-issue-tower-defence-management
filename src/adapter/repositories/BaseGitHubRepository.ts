@@ -32,9 +32,10 @@ const isHttpResponseLike = (value: unknown): value is HttpResponseLike =>
   typeof value.clone === 'function';
 
 /**
- * A refusal by a GitHub App read token moves the read to the next token. A 401,
- * 403 or 404 can mean the App lacks a permission or is not installed on the
- * repository, which the owner token may still serve.
+ * A GitHub App read token is exhausted only when GitHub reports a rate limit
+ * (429, or a rate-limit signal in the headers or body). Other refusals, such as
+ * 401, 403 or 404, are not quota exhaustion and are returned to the caller. A 304
+ * is a valid conditional-request answer.
  */
 export const isExhaustedReadTokenResponse = async (
   response: unknown,
@@ -42,12 +43,7 @@ export const isExhaustedReadTokenResponse = async (
   if (!isHttpResponseLike(response)) {
     return false;
   }
-  if (
-    response.status === 401 ||
-    response.status === 403 ||
-    response.status === 404 ||
-    response.status === 429
-  ) {
+  if (response.status === 429) {
     return true;
   }
   const bodyText = await response
