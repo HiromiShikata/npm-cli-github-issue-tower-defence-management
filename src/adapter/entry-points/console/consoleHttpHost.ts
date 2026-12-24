@@ -149,9 +149,26 @@ export const createConsoleHttpRequestListener = (input: {
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
-    projectIssuesCacheRepository: Pick<ProjectIssuesCacheRepository, 'read'>;
+    projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
   };
 }): ConsoleHttpRequestListener => {
+  if (input.v2.projectIssuesCacheRepository === undefined) {
+    return createConsoleHttpRequestListenerCore({
+      handleV1: input.handleV1,
+      v2Handler: createHandler({
+        accessToken: input.v2.accessToken,
+        readChangesAfter: async () => ({ kind: 'unknownProject' as const }),
+        readFullSnapshot: async () => ({ kind: 'unknownProject' as const }),
+        streamPollIntervalMilliseconds: 1000,
+        waitMilliseconds: consoleV2WaitMilliseconds,
+        logError: input.v2.logError,
+      }),
+      v2UiListener: createConsoleV2UiStaticListener({
+        uiDistDir: input.v2.uiDistDir,
+      }),
+      logError: input.v2.logError,
+    });
+  }
   return createConsoleHttpRequestListenerWithProjectIssuesCache({
     handleV1: input.handleV1,
     projectIssuesCacheRepository: input.v2.projectIssuesCacheRepository,
