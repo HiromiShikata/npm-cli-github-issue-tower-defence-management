@@ -1,3 +1,17 @@
+# [2.280.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.279.0...v2.280.0) (2026-12-24)
+
+### Bug Fixes
+
+* **console:** normalize close-event counts to a per-hour rate ([#4302](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4302)) ([fc86f4d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fc86f4d51e51c244ce0bfd0eda018828f707f76c))
+* **console:** return 400 for non-GitHub url on read APIs ([#4309](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4309)) ([15ca527](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/15ca527b8e41a9c175f884826b1dcc381d95a585))
+* **console:** stop unresolved upload from blocking deferred writes ([#4306](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4306)) ([166e6a5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/166e6a52996b0f40d64f4d221264a6dfbbdcd5f8))
+* **publish:** hold release until console UI offline E2E passes for the commit ([#4305](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4305)) ([de539a8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/de539a8b0825ffe947df50b3f94a3edeb53fc23c))
+
+### Features
+
+* **console-v2:** add the V2 UI domain entities and rules ([#4308](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4308)) ([32e10c2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/32e10c269a38f7ea9479dc6c4a702d7423e146f7))
+* **console:** filter stories and tasks by a URL-backed search box ([#4303](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4303)) ([26c8f83](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/26c8f83bf23471fdeb6218df6930a95114722f5f))
+
 # [2.279.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.278.0...v2.279.0) (2026-12-24)
 
 ### Features
