@@ -99,9 +99,6 @@ const senderDisplayNameOf = (message: InboundMessage): string | null => {
     : senderDisplayName;
 };
 
-const CORPORATE_FORM_PATTERN =
-  /(?:株式会社|有限会社|合同会社|\(株\)|（株）|㈱|\(有\)|（有）|㈲|\(同\)|（同）)/;
-
 const expandedCorporateNameOf = (displayName: string): string =>
   displayName
     .replace(/\(株\)|（株）|㈱/g, '株式会社')
@@ -115,8 +112,10 @@ export const senderFollowUpSearchTermsOf = (
   const terms =
     message.senderAddress.trim() === '' ? [] : [message.senderAddress];
   const displayName = senderDisplayNameOf(message);
-  if (displayName !== null && CORPORATE_FORM_PATTERN.test(displayName))
-    terms.push(expandedCorporateNameOf(displayName));
+  if (displayName !== null) {
+    const expandedName = expandedCorporateNameOf(displayName);
+    terms.push(expandedName, expandedName.replace(/\s+/g, ''));
+  }
   return [...new Set(terms)];
 };
 
