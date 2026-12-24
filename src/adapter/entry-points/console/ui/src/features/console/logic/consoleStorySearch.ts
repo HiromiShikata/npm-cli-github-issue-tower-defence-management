@@ -26,7 +26,7 @@ export const readConsoleStorySearchQueryFromSearch = (
   if (parameter === undefined) return '';
   const separator = parameter.indexOf('=');
   return decodeSearchValue(
-    separator === -1 ? '' : parameter.slice(separator + 1),
+    separator === -1 ? '' : parameter.slice(separator + 1).replace(/\+/g, ' '),
   );
 };
 
@@ -95,7 +95,7 @@ export const searchConsoleStoryRenderEntries = ({
           matchesConsoleStorySearchQuery(query, item.title),
         );
     if (!storyMatches && visibleItems.length === 0) return [];
-    if (hideEmptyStories && visibleItems.length === 0 && !query.includes(' ')) {
+    if (hideEmptyStories && visibleItems.length === 0) {
       return [];
     }
     return [

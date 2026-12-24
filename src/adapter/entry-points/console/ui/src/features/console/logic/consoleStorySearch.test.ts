@@ -1,4 +1,3 @@
-import type { ConsoleListItem, ConsoleStoryEntry } from './types';
 import type { ConsoleStoryRenderEntry } from './consoleStoryHideFilters';
 import {
   CONSOLE_STORY_SEARCH_QUERY_PARAM,
@@ -7,6 +6,7 @@ import {
   searchConsoleStoryRenderEntries,
   writeConsoleStorySearchQueryIntoSearch,
 } from './consoleStorySearch';
+import type { ConsoleListItem, ConsoleStoryEntry } from './types';
 
 const makeItem = (number: number, title: string): ConsoleListItem => ({
   number,
@@ -61,6 +61,9 @@ describe('console story search URL helpers', () => {
     { search: '', query: '' },
     { search: '?status=Open', query: '' },
     { search: '?status=Open&q=Road%20map', query: 'Road map' },
+    { search: '?q=Road+map', query: 'Road map' },
+    { search: '?q=Road%20map', query: 'Road map' },
+    { search: '?status=Open&q=a+b', query: 'a b' },
     { search: '?q=%E6%97%A5%E6%9C%AC%E8%AA%9E', query: '日本語' },
     { search: '?q=one&q=two', query: 'one' },
   ])('reads q from $search', ({ search, query }) => {
@@ -90,6 +93,18 @@ describe('console story search URL helpers', () => {
       );
     },
   );
+
+  it('reads a space after URLSearchParams serializes the written search', () => {
+    const writtenSearch = writeConsoleStorySearchQueryIntoSearch(
+      '?status=Open',
+      'Road map',
+    );
+    const serializedSearch = `?${new URLSearchParams(writtenSearch).toString()}`;
+
+    expect(readConsoleStorySearchQueryFromSearch(serializedSearch)).toBe(
+      'Road map',
+    );
+  });
 });
 
 describe('matchesConsoleStorySearchQuery', () => {
@@ -143,8 +158,21 @@ describe('searchConsoleStoryRenderEntries', () => {
           items: ['Unrelated task', 'Second task'],
           expanded: false,
         },
-        { story: 'Operations', items: [], expanded: false },
       ],
+    },
+    {
+      name: 'drops a name-matched story with no items when hide empty stories is on',
+      query: 'road map',
+      hideEmptyStories: true,
+      expected: [],
+      entries: [makeRenderEntry('Road map', '', [])],
+    },
+    {
+      name: 'keeps a name-matched story with no items when hide empty stories is off',
+      query: 'road map',
+      hideEmptyStories: false,
+      expected: [{ story: 'Road map', items: [], expanded: false }],
+      entries: [makeRenderEntry('Road map', '', [])],
     },
     {
       name: 'task match keeps only matching tasks and expands every matching story',
@@ -154,20 +182,23 @@ describe('searchConsoleStoryRenderEntries', () => {
         { story: 'Operations work', items: ['Prepare report'], expanded: true },
       ],
     },
-  ])('$name', ({ query, hideEmptyStories, expected }) => {
-    const result = searchConsoleStoryRenderEntries({
-      entries,
-      query,
-      hideEmptyStories,
-    });
-    expect(
-      result.map(({ entry, visibleItems, expandedBySearch }) => ({
-        story: entry.storyName,
-        items: visibleItems.map((item) => item.title),
-        expanded: expandedBySearch,
-      })),
-    ).toEqual(expected);
-  });
+  ])(
+    '$name',
+    ({ query, hideEmptyStories, expected, entries: testEntries = entries }) => {
+      const result = searchConsoleStoryRenderEntries({
+        entries: testEntries,
+        query,
+        hideEmptyStories,
+      });
+      expect(
+        result.map(({ entry, visibleItems, expandedBySearch }) => ({
+          story: entry.storyName,
+          items: visibleItems.map((item) => item.title),
+          expanded: expandedBySearch,
+        })),
+      ).toEqual(expected);
+    },
+  );
 
   it('drops a no-match story regardless of hideEmptyStories and drops an empty name match when hideEmptyStories is on', () => {
     const result = searchConsoleStoryRenderEntries({
