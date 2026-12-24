@@ -6,7 +6,6 @@
 .idea
 reports
 dist
-src/adapter/entry-points/console/v2/ui/
 bin
 .npmignore
 *.map
