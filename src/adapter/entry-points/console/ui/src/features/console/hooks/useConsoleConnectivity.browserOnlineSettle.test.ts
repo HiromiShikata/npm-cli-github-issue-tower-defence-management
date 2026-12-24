@@ -162,4 +162,48 @@ describe('useConsoleConnectivity browser online event', () => {
       onOnlineCalls: 0,
     });
   });
+
+  it('starts the outage backoff at one minute when a failure comes after the browser online window', async () => {
+    const { probe, pending } = createDeferredProbe();
+    const onOnline = jest.fn();
+    const { result } = renderHook(() =>
+      useConsoleConnectivity({ probeOnline: probe, onOnline }),
+    );
+
+    await act(async () => {
+      result.current.reportOffline();
+    });
+    await advanceMs(2 * SECOND_MS);
+    await dispatchBrowserOnline();
+    const failuresInWindow = 20;
+    for (let attempt = 0; attempt < failuresInWindow; attempt += 1) {
+      await rejectProbe(
+        pending,
+        pending.length - 1,
+        new Error('console server unreachable'),
+      );
+      await advanceMs(3 * SECOND_MS);
+    }
+    await advanceMs(SECOND_MS);
+    const failedAt = START_TIME.getTime() + 63 * SECOND_MS;
+    await rejectProbe(
+      pending,
+      pending.length - 1,
+      new Error('console server unreachable'),
+    );
+
+    const nextCheckAt = result.current.nextCheckAt;
+    const delayMs =
+      nextCheckAt === null ? null : Date.parse(nextCheckAt) - failedAt;
+
+    expect({
+      isOnline: result.current.isOnline,
+      delayMs,
+      onOnlineCalls: onOnline.mock.calls.length,
+    }).toEqual({
+      isOnline: false,
+      delayMs: MINUTE_MS,
+      onOnlineCalls: 0,
+    });
+  });
 });
