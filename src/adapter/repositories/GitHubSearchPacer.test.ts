@@ -4,7 +4,6 @@ import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
 import {
   GITHUB_SEARCH_REQUEST_INTERVAL_MILLISECONDS,
   GitHubSearchPacer,
-  SEARCH_RATE_LIMIT_MAXIMUM_WAITS,
 } from './GitHubSearchPacer';
 
 describe('GitHubSearchPacer', () => {
@@ -45,14 +44,6 @@ describe('GitHubSearchPacer', () => {
     expect(GITHUB_SEARCH_REQUEST_INTERVAL_MILLISECONDS).toBe(2100);
   });
 });
-
-const inboundSearchRateLimitErrorOf = (
-  error: unknown,
-): InboundSearchRateLimitError => {
-  if (!(error instanceof InboundSearchRateLimitError))
-    throw new Error('expected an InboundSearchRateLimitError');
-  return error;
-};
 
 describe('GhCliInboundTaskRepository GitHub search pacing', () => {
   const item = {
@@ -189,39 +180,41 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     },
   );
 
-  it('exhausts rate-limit waits and reports the final failure', async () => {
+  it('keeps waiting for each reset window and returns the search result once GitHub recovers', async () => {
     const sleeps: number[] = [];
     const { pacer } = advancingPacer(0, sleeps);
-    let lastStderr = '';
     const searchCalls: string[][] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
         if (args.includes('search/issues')) {
           searchCalls.push(args);
-          lastStderr = `gh: API rate limit exceeded; refusing until 2026-12-24T09:00:${String(searchCalls.length).padStart(2, '0')}Z`;
-          return { stdout: '', stderr: lastStderr, exitCode: 1 };
+          if (searchCalls.length <= 25)
+            return {
+              stdout: '',
+              stderr: `gh: API rate limit exceeded; refusing until 2026-12-24T09:00:${String(searchCalls.length).padStart(2, '0')}Z`,
+              exitCode: 1,
+            };
+          return {
+            stdout: JSON.stringify({ total_count: 1, items: [item] }),
+            stderr: '',
+            exitCode: 0,
+          };
         }
         return { stdout: '[]', stderr: '', exitCode: 0 };
       }),
       spawnInteractive: () => undefined,
     };
 
-    const error = await pacedRepository(runner, pacer)
-      .searchOpenTasksMentioning('o/r', 'thread-1')
-      .catch((caught: unknown) => caught);
-
-    expect(searchCalls).toHaveLength(SEARCH_RATE_LIMIT_MAXIMUM_WAITS + 1);
-    expect(sleeps).toHaveLength(SEARCH_RATE_LIMIT_MAXIMUM_WAITS);
-    expect(sleeps.every((milliseconds) => milliseconds >= 60000)).toBe(true);
-    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
-    expect(String(error)).toContain(lastStderr);
-    expect(inboundSearchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(
-      Math.floor(
-        Date.parse(
-          `2026-12-24T09:00:${String(SEARCH_RATE_LIMIT_MAXIMUM_WAITS + 1).padStart(2, '0')}Z`,
-        ) / 1000,
-      ),
+    const result = await pacedRepository(runner, pacer).searchOpenTasksMentioning(
+      'o/r',
+      'thread-1',
     );
+
+    expect(searchCalls).toHaveLength(26);
+    for (const args of searchCalls) expect(args).toEqual(searchCalls[0]);
+    expect(sleeps).toHaveLength(25);
+    expect(sleeps.every((milliseconds) => milliseconds >= 60000)).toBe(true);
+    expect(result).toEqual([item]);
   });
 
   it('does not retry unrelated search failures', async () => {
