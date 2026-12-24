@@ -9,7 +9,7 @@ const itemStatuses = [
     status: 'Failed Preparation',
     storyOptionId: 'story-alpha',
   },
-  { prefix: 'blocker', status: 'Todo', storyOptionId: 'story-blocker' },
+  { prefix: 'blocker', status: 'Todo', storyOptionId: 'story-other' },
   {
     prefix: 'queued',
     status: 'Awaiting Workspace',
@@ -111,6 +111,116 @@ const seedDatabase = async (page: Page) => {
               });
             }
           }
+          const nonMatchingItems = [
+            [
+              'other-assignee',
+              'Todo by human',
+              'story-alpha',
+              ['other'],
+              false,
+              null,
+              null,
+              false,
+            ],
+            [
+              'closed',
+              'Awaiting Owner',
+              'story-beta',
+              ['human-owner'],
+              true,
+              null,
+              null,
+              false,
+            ],
+            [
+              'depended',
+              'Todo by human',
+              'story-alpha',
+              ['human-owner'],
+              false,
+              ['https://fictional.invalid/dependency'],
+              null,
+              false,
+            ],
+            [
+              'next-date',
+              'Todo by human',
+              'story-alpha',
+              ['human-owner'],
+              false,
+              [],
+              null,
+              false,
+            ],
+            [
+              'next-hour',
+              'Todo by human',
+              'story-alpha',
+              ['human-owner'],
+              false,
+              [],
+              18,
+              false,
+            ],
+            [
+              'other-status',
+              'Done',
+              'story-alpha',
+              ['human-owner'],
+              false,
+              [],
+              null,
+              false,
+            ],
+            [
+              'label-mismatch',
+              'Preparation',
+              'story-beta',
+              ['human-owner'],
+              false,
+              [],
+              null,
+              true,
+            ],
+          ] as const;
+          for (const [
+            index,
+            [
+              id,
+              status,
+              storyOptionId,
+              assigneeLogins,
+              isClosed,
+              dependedIssueUrls,
+              nextActionHour,
+              hasStatusLabelMismatch,
+            ],
+          ] of nonMatchingItems.entries()) {
+            transaction.objectStore('projectItems').put({
+              pjcode: code,
+              projectItemId: `item-nonmatching-${id}`,
+              kind: 'Issue',
+              number: 900 + index,
+              title: `Non-matching ${id} item`,
+              status,
+              storyOptionId,
+              agent: null,
+              nextActionDate:
+                id === 'next-date' ? '2026-12-25T00:00:00.000Z' : null,
+              nextActionHour,
+              updatedAt: baseDate,
+              isClosed,
+              assigneeLogins,
+              dependedIssueUrls,
+              statusLabelTargetStatus: null,
+              hasStatusLabelMismatch,
+              repositoryNameWithOwner:
+                'fictional-owner/non-matching-repository',
+              createdAt: baseDate,
+              executiveSummary: null,
+              boardPosition: 900,
+            });
+          }
           transaction.objectStore('syncCursors').put({
             pjcode: code,
             revision: 1,
@@ -148,11 +258,16 @@ const openTab = async (
   name: string,
   prefix: string,
   storyName: string,
+  expectedCount = 40,
 ) => {
   await page.getByRole('link', { name }).click();
-  await expect(page.getByTestId('item-row')).toHaveCount(40);
-  await expectRowsInOrder(page, prefix);
-  await expect(page.getByTestId('story-group')).toContainText(storyName);
+  await expect(page.getByTestId('item-row')).toHaveCount(expectedCount);
+  if (expectedCount > 0) {
+    await expectRowsInOrder(page, prefix);
+    await expect(page.getByTestId('story-group')).toContainText(storyName);
+  } else {
+    await expect(page.getByText('No items')).toBeVisible();
+  }
 };
 
 const expectNoOkAndAwaitingWorkspaceButton = async (page: Page) => {
@@ -174,7 +289,13 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   ).toHaveCount(40);
   await openTab(page, 'Failed Preparation', 'failed', 'Alpha Delivery Story');
   await expectNoOkAndAwaitingWorkspaceButton(page);
-  await openTab(page, 'Workflow Blocker', 'blocker', 'Workflow Blocker Story');
+  await openTab(
+    page,
+    'Workflow Blocker',
+    'blocker',
+    'Workflow Blocker Story',
+    0,
+  );
   await expectNoOkAndAwaitingWorkspaceButton(page);
   await openTab(page, 'Queued', 'queued', 'Beta Operations Story');
   await expectNoOkAndAwaitingWorkspaceButton(page);
@@ -226,7 +347,12 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
     const start = performance.now();
     return new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
-        if (!document.querySelector('[data-item-id="item-awaiting-00"]')) {
+        if (
+          document.querySelectorAll('[data-testid="item-row"]').length === 39 &&
+          !document.body.textContent?.includes(
+            'Fictional awaiting review item 00',
+          )
+        ) {
           observer.disconnect();
           resolve(performance.now() - start);
         }
@@ -238,12 +364,51 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
     });
   });
   expect(okElapsed).toBeLessThanOrEqual(50);
+  await expect(page.getByTestId('item-row')).toHaveCount(39);
+  await expect(page.getByText('Fictional awaiting review item 00')).toHaveCount(
+    0,
+  );
+  const pendingAfterOk = await page.evaluate(
+    () =>
+      new Promise<unknown>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            'pendingOperations',
+            'readonly',
+          );
+          const getAll = transaction.objectStore('pendingOperations').getAll();
+          getAll.onsuccess = () => {
+            database.close();
+            resolve(
+              getAll.result.find(
+                (row: { pjcode: string; projectItemId: string }) =>
+                  row.pjcode === 'fictional-project' &&
+                  row.projectItemId === 'item-awaiting-00',
+              ),
+            );
+          };
+          getAll.onerror = () => reject(getAll.error);
+        };
+      }),
+  );
+  expect(pendingAfterOk).toMatchObject({
+    kind: 'OkAndAwaitingWorkspace',
+    projectItemId: 'item-awaiting-00',
+  });
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   const undoElapsed = await page.evaluate(() => {
     const start = performance.now();
     return new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
-        if (document.querySelector('[data-item-id="item-awaiting-00"]')) {
+        if (
+          document.querySelectorAll('[data-testid="item-row"]').length === 40 &&
+          document.body.textContent?.includes(
+            'Fictional awaiting review item 00',
+          )
+        ) {
           observer.disconnect();
           resolve(performance.now() - start);
         }
@@ -260,4 +425,42 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   });
   expect(undoElapsed).toBeLessThanOrEqual(50);
   await expect(page.getByTestId('item-row')).toHaveCount(40);
+  await expect(
+    page.getByText('Fictional awaiting review item 00'),
+  ).toBeVisible();
+  const pendingAfterUndo = await page.evaluate(
+    () =>
+      new Promise<Array<{ pjcode: string; projectItemId: string }>>(
+        (resolve, reject) => {
+          const request = indexedDB.open('tdpm-console-v2');
+          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+            const database = request.result;
+            const transaction = database.transaction(
+              'pendingOperations',
+              'readonly',
+            );
+            const getAll = transaction
+              .objectStore('pendingOperations')
+              .getAll();
+            getAll.onsuccess = () => {
+              database.close();
+              resolve(
+                getAll.result as Array<{
+                  pjcode: string;
+                  projectItemId: string;
+                }>,
+              );
+            };
+            getAll.onerror = () => reject(getAll.error);
+          };
+        },
+      ),
+  );
+  expect(
+    pendingAfterUndo.filter(
+      (row) =>
+        row.pjcode === projectCode && row.projectItemId === 'item-awaiting-00',
+    ),
+  ).toEqual([]);
 });
