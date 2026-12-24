@@ -5,6 +5,11 @@ const validConfig = {
   dutiesFilePath: '/tmp/duties.txt',
   userPromptTemplateFilePath: '/tmp/prompt.txt',
 };
+const requiredConfigKeys: readonly (keyof typeof validConfig)[] = [
+  'model',
+  'dutiesFilePath',
+  'userPromptTemplateFilePath',
+];
 
 describe('parseInboundWorkNeedGateConfig', () => {
   it.each([
@@ -14,21 +19,13 @@ describe('parseInboundWorkNeedGateConfig', () => {
     expect(parseInboundWorkNeedGateConfig(raw)).toEqual(expected);
   });
 
-  it.each([
-    'model',
-    'dutiesFilePath',
-    'userPromptTemplateFilePath',
-  ])('throws when %s is missing', (key) => {
-    const raw = { ...validConfig };
-    delete raw[key as keyof typeof raw];
+  it.each(requiredConfigKeys)('throws when %s is missing', (key) => {
+    const raw: Partial<typeof validConfig> = { ...validConfig };
+    delete raw[key];
     expect(() => parseInboundWorkNeedGateConfig(raw)).toThrow(Error);
   });
 
-  it.each([
-    'model',
-    'dutiesFilePath',
-    'userPromptTemplateFilePath',
-  ])('throws when %s is not a string', (key) => {
+  it.each(requiredConfigKeys)('throws when %s is not a string', (key) => {
     const raw = { ...validConfig, [key]: 1 };
     expect(() => parseInboundWorkNeedGateConfig(raw)).toThrow(Error);
   });

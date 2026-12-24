@@ -1,17 +1,18 @@
-import type { CandidateTask, InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundWorkNeedGateConfig } from '../entities/inboundMessage/InboundWorkNeedGateConfig';
-import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
-import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
-import type { InboundWorkNeedGateRepository } from './adapter-interfaces/InboundWorkNeedGateRepository';
 import type {
-  InboundWorkNeedGateDecisionLog,
   InboundWorkNeedGateDecisionRecord,
-  InboundWorkNeedGateSkippedMessageLog,
   InboundWorkNeedGateSkippedMessageRecord,
 } from './adapter-interfaces/InboundWorkNeedGateDecisionLog';
-import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import {
+  ProcessInboundMessagesUseCase,
+  type ProcessInboundMessagesDependencies,
+} from './ProcessInboundMessagesUseCase';
 import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 
 const project: InboundIngestProjectConfig = {
@@ -59,12 +60,24 @@ type Fakes = {
   markProcessed: jest.Mock;
 };
 
-const fakesWith = (gateReply: unknown = { text: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}', inputTokens: 3, outputTokens: 2 }, gateError?: Error): Fakes => {
+const fakesWith = (
+  gateReply: unknown = {
+    text: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}',
+    inputTokens: 3,
+    outputTokens: 2,
+  },
+  gateError?: Error,
+): Fakes => {
   const processed = new Set<string>();
   const decisionRecords: InboundWorkNeedGateDecisionRecord[] = [];
   const skippedRecords: InboundWorkNeedGateSkippedMessageRecord[] = [];
   return {
-    triage: jest.fn(async () => ({ rawText: '{"judgements":[{"messageId":"m1","category":"action","destination":{"kind":"newTask"}}]}', inputTokens: 10, outputTokens: 2 })),
+    triage: jest.fn(async () => ({
+      rawText:
+        '{"judgements":[{"messageId":"m1","category":"action","candidateIssueUrl":"new"}]}',
+      inputTokens: 10,
+      outputTokens: 2,
+    })),
     gate: jest.fn(async () => {
       if (gateError) throw gateError;
       return gateReply;
@@ -75,11 +88,17 @@ const fakesWith = (gateReply: unknown = { text: '{"workNeeded":true,"duty":"Duty
     comment: jest.fn(async () => undefined),
     createTask: jest.fn(async () => task),
     processed,
-    markProcessed: jest.fn(async (keys: string[]) => keys.forEach((key) => processed.add(key))),
+    markProcessed: jest.fn(async (keys: string[]) =>
+      keys.forEach((key) => processed.add(key)),
+    ),
   };
 };
 
-const useCaseWith = (fakes: Fakes, withGate: boolean, clock = () => new Date('2026-12-24T01:02:03.000Z')) => {
+const useCaseWith = (
+  fakes: Fakes,
+  withGate: boolean,
+  clock = () => new Date('2026-12-24T01:02:03.000Z'),
+) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: fakes.searchRecording,
@@ -89,29 +108,41 @@ const useCaseWith = (fakes: Fakes, withGate: boolean, clock = () => new Date('20
     createTask: fakes.createTask,
   };
   const dependencies = {
-    triageRepository: { runTriage: withDistinctiveNameExtraction(fakes.triage) } as InboundTriageRepository,
+    triageRepository: {
+      runTriage: withDistinctiveNameExtraction(fakes.triage),
+    },
     taskRepository,
     processedStateRepository: {
       isProcessed: async (key: string) => fakes.processed.has(key),
       markProcessed: fakes.markProcessed,
-    } as InboundProcessedStateRepository,
+    },
     threadIdOfRfcMessageId: async () => null,
     clock,
     ...(withGate
       ? {
           workNeedGate: {
-            repository: { judge: fakes.gate } as InboundWorkNeedGateRepository,
+            repository: { judge: fakes.gate },
             config,
-            decisionLog: { append: async (record: InboundWorkNeedGateDecisionRecord) => fakes.decisionRecords.push(record) } as InboundWorkNeedGateDecisionLog,
-            skippedMessageLog: { append: async (record: InboundWorkNeedGateSkippedMessageRecord) => fakes.skippedRecords.push(record) } as InboundWorkNeedGateSkippedMessageLog,
+            decisionLog: {
+              append: async (record: InboundWorkNeedGateDecisionRecord) =>
+                fakes.decisionRecords.push(record),
+            },
+            skippedMessageLog: {
+              append: async (record: InboundWorkNeedGateSkippedMessageRecord) =>
+                fakes.skippedRecords.push(record),
+            },
           },
         }
       : {}),
-  };
+  } satisfies ProcessInboundMessagesDependencies;
   return new ProcessInboundMessagesUseCase(dependencies);
 };
 
-const run = async (fakes: Fakes, withGate: boolean, messages: InboundMessage[]) =>
+const run = async (
+  fakes: Fakes,
+  withGate: boolean,
+  messages: InboundMessage[],
+) =>
   useCaseWith(fakes, withGate).execute({
     project,
     triageModel: 'claude-haiku-5-5',
@@ -135,21 +166,54 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     const baseline = await run(baselineFakes, false, [message('m1')]);
     const gated = await run(gatedFakes, true, [message('m1')]);
     expect(gated.outcomes).toEqual(baseline.outcomes);
-    expect(gatedFakes.createTask).toHaveBeenCalledTimes(baselineFakes.createTask.mock.calls.length);
+    expect(gatedFakes.createTask).toHaveBeenCalledTimes(
+      baselineFakes.createTask.mock.calls.length,
+    );
     expect(gatedFakes.gate).toHaveBeenCalledTimes(1);
   });
 
   it('skips a message without a thread match and logs the judged decision', async () => {
-    const fakes = fakesWith({ text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}', inputTokens: 7, outputTokens: 4 });
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+      inputTokens: 7,
+      outputTokens: 4,
+    });
     await run(fakes, true, [message('m1')]);
     expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.skippedRecords).toEqual([{ messageId: 'm1', sender: 'sender@example.com', subject: 'Sample subject', receivedAt: '2026-12-24T00:00:00Z' }]);
-    expect(fakes.decisionRecords).toEqual([expect.objectContaining({ messageId: 'm1', sender: 'sender@example.com', subject: 'Sample subject', outcome: 'judged', workNeeded: false, duty: 'Duty', reason: 'No work', model: config.model, inputTokens: 7, outputTokens: 4, latencyMs: expect.any(Number), timestamp: '2026-12-24T01:02:03.000Z', error: null })]);
+    expect(fakes.skippedRecords).toEqual([
+      {
+        messageId: 'm1',
+        sender: 'sender@example.com',
+        subject: 'Sample subject',
+        receivedAt: '2026-12-24T00:00:00Z',
+      },
+    ]);
+    expect(fakes.decisionRecords).toEqual([
+      expect.objectContaining({
+        messageId: 'm1',
+        sender: 'sender@example.com',
+        subject: 'Sample subject',
+        outcome: 'judged',
+        workNeeded: false,
+        duty: 'Duty',
+        reason: 'No work',
+        model: config.model,
+        inputTokens: 7,
+        outputTokens: 4,
+        timestamp: '2026-12-24T01:02:03.000Z',
+        error: null,
+      }),
+    ]);
+    expect(typeof fakes.decisionRecords[0]?.latencyMs).toBe('number');
   });
 
   it('comments on an existing thread task without waking it when work is not needed', async () => {
-    const fakes = fakesWith({ text: '{"workNeeded":false,"duty":"Duty","reason":"Already recorded"}', inputTokens: 1, outputTokens: 1 });
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Already recorded"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
     fakes.searchRecording.mockResolvedValue([task]);
     await run(fakes, true, [message('m1')]);
     expect(fakes.comment).toHaveBeenCalledTimes(1);
@@ -158,40 +222,98 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
   });
 
   it('propagates a comment failure after a no-work judgement without falling back to triage', async () => {
-    const fakes = fakesWith({ text: '{"workNeeded":false,"duty":"Duty","reason":"Already recorded"}', inputTokens: 1, outputTokens: 1 });
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Already recorded"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
     fakes.searchRecording.mockResolvedValue([task]);
     fakes.comment.mockRejectedValue(new Error('comment failed'));
 
-    await expect(run(fakes, true, [message('m1')])).rejects.toThrow('comment failed');
+    await expect(run(fakes, true, [message('m1')])).rejects.toThrow(
+      'comment failed',
+    );
     expect(fakes.triage).not.toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.gate).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    { name: 'repository rejection', reply: undefined, error: new Error('gate failed') },
-    { name: 'non-JSON reply', reply: { text: 'not json', inputTokens: 1, outputTokens: 1 }, error: undefined },
-    { name: 'missing workNeeded', reply: { text: '{"duty":"Duty","reason":"Reason"}', inputTokens: 1, outputTokens: 1 }, error: undefined },
-  ])('falls back to baseline behaviour after $name', async ({ reply, error }) => {
-    const baselineFakes = fakesWith();
-    const gatedFakes = fakesWith(reply, error);
-    const baseline = await run(baselineFakes, false, [message('m1')]);
-    const gated = await run(gatedFakes, true, [message('m1')]);
-    expect(gated.outcomes).toEqual(baseline.outcomes);
-    expect(gatedFakes.createTask).toHaveBeenCalledTimes(1);
-    expect(gatedFakes.decisionRecords[0]).toEqual(expect.objectContaining({ outcome: 'failed', workNeeded: null, duty: null, reason: null, inputTokens: null, outputTokens: null, error: expect.any(String) }));
-  });
+    {
+      name: 'repository rejection',
+      reply: undefined,
+      error: new Error('gate failed'),
+    },
+    {
+      name: 'non-JSON reply',
+      reply: { text: 'not json', inputTokens: 1, outputTokens: 1 },
+      error: undefined,
+    },
+    {
+      name: 'missing workNeeded',
+      reply: {
+        text: '{"duty":"Duty","reason":"Reason"}',
+        inputTokens: 1,
+        outputTokens: 1,
+      },
+      error: undefined,
+    },
+  ])(
+    'falls back to baseline behaviour after $name',
+    async ({ reply, error }) => {
+      const baselineFakes = fakesWith();
+      const gatedFakes = fakesWith(reply, error);
+      const baseline = await run(baselineFakes, false, [message('m1')]);
+      const gated = await run(gatedFakes, true, [message('m1')]);
+      expect(gated.outcomes).toEqual(baseline.outcomes);
+      expect(gatedFakes.createTask).toHaveBeenCalledTimes(1);
+      expect(gatedFakes.decisionRecords[0]).toEqual(
+        expect.objectContaining({
+          outcome: 'failed',
+          workNeeded: null,
+          duty: null,
+          reason: null,
+          inputTokens: null,
+          outputTokens: null,
+        }),
+      );
+      const decisionRecords: InboundWorkNeedGateDecisionRecord[] =
+        gatedFakes.decisionRecords;
+      expect(typeof decisionRecords[0]?.error).toBe('string');
+    },
+  );
 
   it('records the gate failure reason for each fallback failure', async () => {
     const cases = [
-      { reply: undefined, error: new Error('gate failed'), expectedError: 'gate failed' },
-      { reply: { text: 'not json', inputTokens: 1, outputTokens: 1 }, error: undefined, expectedError: 'gate reply is not JSON' },
-      { reply: { text: '{"workNeeded":true,"duty":3,"reason":"Reason"}', inputTokens: 1, outputTokens: 1 }, error: undefined, expectedError: 'gate reply has invalid fields' },
+      {
+        reply: undefined,
+        error: new Error('gate failed'),
+        expectedError: 'gate failed',
+      },
+      {
+        reply: { text: 'not json', inputTokens: 1, outputTokens: 1 },
+        error: undefined,
+        expectedError: 'gate reply is not JSON',
+      },
+      {
+        reply: {
+          text: '{"workNeeded":true,"duty":3,"reason":"Reason"}',
+          inputTokens: 1,
+          outputTokens: 1,
+        },
+        error: undefined,
+        expectedError: 'gate reply has invalid fields',
+      },
     ];
     for (const testCase of cases) {
       const fakes = fakesWith(testCase.reply, testCase.error);
       await run(fakes, true, [message('m1')]);
-      expect(fakes.decisionRecords[0]).toEqual(expect.objectContaining({ outcome: 'failed', error: testCase.expectedError }));
+      expect(fakes.decisionRecords[0]).toEqual(
+        expect.objectContaining({
+          outcome: 'failed',
+          error: testCase.expectedError,
+        }),
+      );
     }
   });
 

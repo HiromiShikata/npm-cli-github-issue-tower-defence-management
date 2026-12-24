@@ -12,5 +12,7 @@ export type InboundWorkNeedGateRunResult = {
 };
 
 export interface InboundWorkNeedGateRepository {
-  judge(request: InboundWorkNeedGateRequest): Promise<InboundWorkNeedGateRunResult>;
+  judge(
+    request: InboundWorkNeedGateRequest,
+  ): Promise<InboundWorkNeedGateRunResult>;
 }

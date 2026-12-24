@@ -23,7 +23,8 @@ describe('inbound work-need gate prompt builders', () => {
         subject: 'Sample subject',
         body: 'Sample body',
       },
-      expected: 'From sender@example.com; subject Sample subject; body Sample body',
+      expected:
+        'From sender@example.com; subject Sample subject; body Sample body',
     },
     {
       name: 'replaces placeholders in one pass',
@@ -36,7 +37,9 @@ describe('inbound work-need gate prompt builders', () => {
       expected: '{subject} / Sample subject / {sender}',
     },
   ])('$name', ({ template, message, expected }) => {
-    expect(buildInboundWorkNeedGateUserPrompt(template, message)).toBe(expected);
+    expect(buildInboundWorkNeedGateUserPrompt(template, message)).toBe(
+      expected,
+    );
   });
 
   it('truncates the body at 2000 Unicode code points', () => {
@@ -74,17 +77,35 @@ describe('parseInboundWorkNeedGateReply', () => {
       expected: { workNeeded: false, duty: 'Duty', reason: 'Reason' },
     },
   ])('$name', ({ text, expected }) => {
-    expect(parseInboundWorkNeedGateReply(text)).toEqual({ ok: true, judgement: expected });
+    expect(parseInboundWorkNeedGateReply(text)).toEqual({
+      ok: true,
+      judgement: expected,
+    });
   });
 
   it.each([
     { name: 'rejects non-JSON', text: 'not json' },
     { name: 'rejects an array', text: '[]' },
-    { name: 'rejects missing workNeeded', text: '{"duty":"Duty","reason":"Reason"}' },
-    { name: 'rejects non-boolean workNeeded', text: '{"workNeeded":"yes","duty":"Duty","reason":"Reason"}' },
-    { name: 'rejects missing duty', text: '{"workNeeded":true,"reason":"Reason"}' },
-    { name: 'rejects missing reason', text: '{"workNeeded":true,"duty":"Duty"}' },
-    { name: 'rejects code-fenced JSON', text: '```json\n{"workNeeded":true,"duty":"Duty","reason":"Reason"}\n```' },
+    {
+      name: 'rejects missing workNeeded',
+      text: '{"duty":"Duty","reason":"Reason"}',
+    },
+    {
+      name: 'rejects non-boolean workNeeded',
+      text: '{"workNeeded":"yes","duty":"Duty","reason":"Reason"}',
+    },
+    {
+      name: 'rejects missing duty',
+      text: '{"workNeeded":true,"reason":"Reason"}',
+    },
+    {
+      name: 'rejects missing reason',
+      text: '{"workNeeded":true,"duty":"Duty"}',
+    },
+    {
+      name: 'rejects code-fenced JSON',
+      text: '```json\n{"workNeeded":true,"duty":"Duty","reason":"Reason"}\n```',
+    },
   ])('$name', ({ text }) => {
     expect(parseInboundWorkNeedGateReply(text).ok).toBe(false);
   });

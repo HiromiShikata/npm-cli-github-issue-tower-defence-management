@@ -352,14 +352,33 @@ export const serveInboundMessageIngest = async (
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
     triageRepository: adapters.triageRepository,
-    ...(ingest.workNeedGate === undefined ? {} : {
-      workNeedGate: {
-        repository: new ClaudeCliInboundWorkNeedGateRepository(runner, new OauthTokenSelectForTriage(tokenListJsonPath)),
-        config: { ...ingest.workNeedGate, dutiesText: fs.readFileSync(ingest.workNeedGate.dutiesFilePath, 'utf8'), userPromptTemplateText: fs.readFileSync(ingest.workNeedGate.userPromptTemplateFilePath, 'utf8') },
-        decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(ingest.stateFilePath),
-        skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(ingest.stateFilePath),
-      },
-    }),
+    ...(ingest.workNeedGate === undefined
+      ? {}
+      : {
+          workNeedGate: {
+            repository: new ClaudeCliInboundWorkNeedGateRepository(
+              runner,
+              new OauthTokenSelectForTriage(tokenListJsonPath),
+            ),
+            config: {
+              ...ingest.workNeedGate,
+              dutiesText: fs.readFileSync(
+                ingest.workNeedGate.dutiesFilePath,
+                'utf8',
+              ),
+              userPromptTemplateText: fs.readFileSync(
+                ingest.workNeedGate.userPromptTemplateFilePath,
+                'utf8',
+              ),
+            },
+            decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
+              ingest.stateFilePath,
+            ),
+            skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
+              ingest.stateFilePath,
+            ),
+          },
+        }),
     taskRepository: options.dryRun
       ? dryTaskRepository(adapters.logWriter)
       : adapters.taskRepository,

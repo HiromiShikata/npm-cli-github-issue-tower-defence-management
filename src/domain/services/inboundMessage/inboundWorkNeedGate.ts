@@ -1,4 +1,3 @@
-
 export const INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT =
   'You decide whether an inbound message needs work. Output only the JSON object requested by the user, with no prose and no code fence.';
 export const INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS = 2000;
@@ -23,9 +22,14 @@ export const buildInboundWorkNeedGateUserPrompt = (
   const values: Record<string, string> = {
     sender: message.sender,
     subject: message.subject,
-    body: [...message.body].slice(0, INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS).join(''),
+    body: [...message.body]
+      .slice(0, INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS)
+      .join(''),
   };
-  return template.replace(/\{(sender|subject|body)\}/g, (_match, key: string) => values[key]);
+  return template.replace(
+    /\{(sender|subject|body)\}/g,
+    (_match, key: string) => values[key],
+  );
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

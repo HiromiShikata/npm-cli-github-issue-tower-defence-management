@@ -13,14 +13,22 @@ const repositoryWith = (
   result: { stdout: string; stderr: string; exitCode: number },
   clock: () => number = () => 1000,
 ) => {
-  const runCommand = jest.fn<ReturnType<LocalCommandRunner['runCommand']>, Parameters<LocalCommandRunner['runCommand']>>(
-    async () => result,
-  );
-  const runner: LocalCommandRunner = { runCommand, spawnInteractive: () => undefined };
+  const runCommand = jest.fn<
+    ReturnType<LocalCommandRunner['runCommand']>,
+    Parameters<LocalCommandRunner['runCommand']>
+  >(async () => result);
+  const runner: LocalCommandRunner = {
+    runCommand,
+    spawnInteractive: () => undefined,
+  };
   const selectToken = jest.fn(() => token);
   const tokenProvider: InboundTriageOauthTokenProvider = { selectToken };
   return {
-    repository: new ClaudeCliInboundWorkNeedGateRepository(runner, tokenProvider, clock),
+    repository: new ClaudeCliInboundWorkNeedGateRepository(
+      runner,
+      tokenProvider,
+      clock,
+    ),
     runCommand,
     selectToken,
   };
@@ -32,7 +40,12 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
       {
         stdout: JSON.stringify({
           result: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}',
-          usage: { input_tokens: 3, cache_creation_input_tokens: 4, cache_read_input_tokens: 5, output_tokens: 6 },
+          usage: {
+            input_tokens: 3,
+            cache_creation_input_tokens: 4,
+            cache_read_input_tokens: 5,
+            output_tokens: 6,
+          },
         }),
         stderr: '',
         exitCode: 0,
@@ -42,7 +55,16 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
     const reply = await repository.judge(request);
     const [program, args, options] = runCommand.mock.calls[0];
     expect(program).toBe('claude');
-    expect(args).toEqual(expect.arrayContaining(['-p', request.userPrompt, '--model', request.model, '--system-prompt', request.systemPrompt]));
+    expect(args).toEqual(
+      expect.arrayContaining([
+        '-p',
+        request.userPrompt,
+        '--model',
+        request.model,
+        '--system-prompt',
+        request.systemPrompt,
+      ]),
+    );
     expect(options).toEqual({
       timeout: 120000,
       env: { CLAUDE_CODE_OAUTH_TOKEN: token },
@@ -57,10 +79,18 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
   });
 
   it.each([
-    { name: 'CLI error envelope', stdout: JSON.stringify({ is_error: true, result: 'failed' }), exitCode: 0 },
+    {
+      name: 'CLI error envelope',
+      stdout: JSON.stringify({ is_error: true, result: 'failed' }),
+      exitCode: 0,
+    },
     { name: 'non-zero process exit', stdout: '', exitCode: 1 },
   ])('rejects a $name', async ({ stdout, exitCode }) => {
-    const { repository } = repositoryWith({ stdout, stderr: 'failure', exitCode });
+    const { repository } = repositoryWith({
+      stdout,
+      stderr: 'failure',
+      exitCode,
+    });
     await expect(repository.judge(request)).rejects.toThrow();
   });
 
@@ -68,14 +98,27 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
     const runCommand = jest.fn(async () => {
       throw new Error('timed out');
     });
-    const runner: LocalCommandRunner = { runCommand, spawnInteractive: () => undefined };
-    const tokenProvider: InboundTriageOauthTokenProvider = { selectToken: () => token };
-    const repository = new ClaudeCliInboundWorkNeedGateRepository(runner, tokenProvider, () => 1000);
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
+    const tokenProvider: InboundTriageOauthTokenProvider = {
+      selectToken: () => token,
+    };
+    const repository = new ClaudeCliInboundWorkNeedGateRepository(
+      runner,
+      tokenProvider,
+      () => 1000,
+    );
     await expect(repository.judge(request)).rejects.toThrow();
   });
 
   it('rejects an envelope with invalid JSON', async () => {
-    const { repository } = repositoryWith({ stdout: 'not json', stderr: '', exitCode: 0 });
+    const { repository } = repositoryWith({
+      stdout: 'not json',
+      stderr: '',
+      exitCode: 0,
+    });
     await expect(repository.judge(request)).rejects.toThrow();
   });
 });

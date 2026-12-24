@@ -144,14 +144,33 @@ export const ingestInboundMessages = async (
     processedStateRepository:
       processedStateRepository ??
       new NodeFileInboundProcessedStateRepository(config.stateFilePath),
-    ...(config.workNeedGate === undefined ? {} : {
-      workNeedGate: {
-        repository: new ClaudeCliInboundWorkNeedGateRepository(commandRunner, new OauthTokenSelectForTriage(tokenListJsonPath)),
-        config: { ...config.workNeedGate, dutiesText: fs.readFileSync(config.workNeedGate.dutiesFilePath, 'utf8'), userPromptTemplateText: fs.readFileSync(config.workNeedGate.userPromptTemplateFilePath, 'utf8') },
-        decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(config.stateFilePath),
-        skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(config.stateFilePath),
-      },
-    }),
+    ...(config.workNeedGate === undefined
+      ? {}
+      : {
+          workNeedGate: {
+            repository: new ClaudeCliInboundWorkNeedGateRepository(
+              commandRunner,
+              new OauthTokenSelectForTriage(tokenListJsonPath),
+            ),
+            config: {
+              ...config.workNeedGate,
+              dutiesText: fs.readFileSync(
+                config.workNeedGate.dutiesFilePath,
+                'utf8',
+              ),
+              userPromptTemplateText: fs.readFileSync(
+                config.workNeedGate.userPromptTemplateFilePath,
+                'utf8',
+              ),
+            },
+            decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
+              config.stateFilePath,
+            ),
+            skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
+              config.stateFilePath,
+            ),
+          },
+        }),
     threadIdOfRfcMessageId: async () => {
       throw new Error('RFC Message-ID thread lookup is unavailable');
     },
