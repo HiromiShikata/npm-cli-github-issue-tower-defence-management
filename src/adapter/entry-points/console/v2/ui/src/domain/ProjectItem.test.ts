@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  restrictProjectItemsToVisibleAssignees,
   type ProjectItem,
+  restrictProjectItemsToVisibleAssignees,
 } from './ProjectItem';
 
 const projectItem = (overrides: Partial<ProjectItem> = {}): ProjectItem => ({
