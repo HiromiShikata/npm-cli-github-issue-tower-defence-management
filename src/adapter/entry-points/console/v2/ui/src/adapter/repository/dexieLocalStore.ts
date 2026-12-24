@@ -13,6 +13,8 @@ import {
   fromScreenSnapshotRow,
   fromStoryRow,
   fromSyncCursorRow,
+  rememberProjectItemRows,
+  rememberStoryRows,
   toCommentRow,
   toPendingOperationRow,
   toProjectItemDetailRow,
@@ -21,8 +23,6 @@ import {
   toScreenSnapshotRow,
   toStoryRow,
   toSyncCursorRow,
-  rememberProjectItemRows,
-  rememberStoryRows,
 } from './dexieLocalStoreMapping';
 
 export type DexieLocalStore = {
