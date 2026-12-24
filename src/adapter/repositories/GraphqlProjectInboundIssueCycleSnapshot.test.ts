@@ -214,9 +214,13 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
     );
 
     expect(fake.clearProjectField).toHaveBeenCalledTimes(2);
-    expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], project);
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
+      bypassCache: true,
+    });
     expect(fake.getIssueByUrl.mock.results.at(-1)?.value).toBeDefined();
-    expect(await fake.getIssueByUrl(issueUrls[0], project)).toMatchObject({
+    expect(
+      await fake.getIssueByUrl(issueUrls[0], { bypassCache: true }),
+    ).toMatchObject({
       nextActionDate: null,
       nextActionHour: null,
     });
