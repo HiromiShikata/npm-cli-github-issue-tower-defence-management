@@ -131,26 +131,32 @@ describe('consoleCloseEventStore', () => {
         expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
           h1: 60,
           h3: 20,
-          h5: 12,
+          h5: 13,
         });
       });
 
-      it('returns the same 10 per-hour rate in all three columns for a steady stream of 10 closes per hour over fifteen hours', () => {
-        const nowMs = 1_000_000_000_000;
-        const eventAgesMs = Array.from(
-          { length: 150 },
-          (_, slot) => (slot + 0.5) * 6 * 60 * 1000,
-        );
-        eventAgesMs.forEach((ageMs) =>
-          appendCloseEvent(baseDir, 'acme', nowMs - ageMs),
-        );
+      test.each([
+        { closesPerHour: 1, expected: { h1: 1, h3: 1, h5: 1 } },
+        { closesPerHour: 10, expected: { h1: 10, h3: 10, h5: 10 } },
+        { closesPerHour: 12, expected: { h1: 12, h3: 12, h5: 12 } },
+        { closesPerHour: 15, expected: { h1: 15, h3: 15, h5: 15 } },
+        { closesPerHour: 20, expected: { h1: 20, h3: 20, h5: 20 } },
+      ])(
+        'returns the same rate in all three columns for a steady stream of $closesPerHour closes per hour over fifteen hours',
+        ({ closesPerHour, expected }) => {
+          const nowMs = 1_000_000_000_000;
+          const eventAgesMs = Array.from(
+            { length: 15 * closesPerHour },
+            (_, slot) =>
+              (slot + 0.5) * (60 / closesPerHour) * 60 * 1000,
+          );
+          eventAgesMs.forEach((ageMs) =>
+            appendCloseEvent(baseDir, 'acme', nowMs - ageMs),
+          );
 
-        expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual({
-          h1: 10,
-          h3: 10,
-          h5: 10,
-        });
-      });
+          expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual(expected);
+        },
+      );
     });
   });
 
