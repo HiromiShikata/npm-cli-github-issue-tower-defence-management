@@ -5,7 +5,7 @@ import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   type ServerReachableDetail,
 } from '../lib/consoleApi';
-import { connectivityCheckDelayMs } from '../logic/connectivityCheckSchedule';
+import { connectivityRecheckDelayMs } from '../logic/connectivityCheckSchedule';
 
 export const CONSOLE_CONNECTIVITY_PROBE_PATH = '/api/connectivity';
 
@@ -58,6 +58,7 @@ export const useConsoleConnectivity = (options: {
   const resumeCheckSequenceRef = useRef(0);
   const localCopyProbePendingRef = useRef(false);
   const lastOfflineObservedAtRef = useRef(-Infinity);
+  const browserOnlineAtRef = useRef(Number.NEGATIVE_INFINITY);
 
   const clearTimer = useCallback((): void => {
     if (timerRef.current !== null) {
@@ -107,7 +108,12 @@ export const useConsoleConnectivity = (options: {
         to: 'offline',
         reason: cause instanceof Error ? cause.message : 'probe failed',
       });
-      scheduleCheck(connectivityCheckDelayMs(0));
+      scheduleCheck(
+        connectivityRecheckDelayMs({
+          consecutiveFailedChecks: 0,
+          msSinceBrowserOnline: Date.now() - browserOnlineAtRef.current,
+        }),
+      );
     },
     [scheduleCheck],
   );
@@ -157,7 +163,12 @@ export const useConsoleConnectivity = (options: {
         isOnlineRef.current = false;
         lastOfflineObservedAtRef.current = performance.now();
         setIsOnline(false);
-        scheduleCheck(connectivityCheckDelayMs(failedChecksRef.current - 1));
+        scheduleCheck(
+          connectivityRecheckDelayMs({
+            consecutiveFailedChecks: failedChecksRef.current - 1,
+            msSinceBrowserOnline: Date.now() - browserOnlineAtRef.current,
+          }),
+        );
         return;
       }
       if (!mountedRef.current || sequence !== resumeCheckSequenceRef.current)
@@ -189,6 +200,7 @@ export const useConsoleConnectivity = (options: {
       });
     };
     const checkOnOnline = (): void => {
+      browserOnlineAtRef.current = Date.now();
       if (!isOnlineRef.current) void checkRef.current();
     };
     const onWindowOffline = (): void => {

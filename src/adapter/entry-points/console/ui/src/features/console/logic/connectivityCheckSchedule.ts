@@ -12,6 +12,10 @@ const CONNECTIVITY_CHECK_BACKOFF_MS: ReadonlyArray<number> = [
   64 * MINUTE_MS,
 ];
 
+export const CONNECTIVITY_RECHECK_AFTER_BROWSER_ONLINE_MS = 3_000;
+
+export const CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS = 60_000;
+
 export const connectivityCheckDelayMs = (
   consecutiveFailedChecks: number,
 ): number => {
@@ -27,3 +31,14 @@ export const connectivityCheckDelayMs = (
     ? CONNECTIVITY_CHECK_BACKOFF_MS[consecutiveFailedChecks]
     : CONNECTIVITY_CHECK_MAX_DELAY_MS;
 };
+
+export const connectivityRecheckDelayMs = ({
+  consecutiveFailedChecks,
+  msSinceBrowserOnline,
+}: {
+  consecutiveFailedChecks: number;
+  msSinceBrowserOnline: number;
+}): number =>
+  msSinceBrowserOnline < CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS
+    ? CONNECTIVITY_RECHECK_AFTER_BROWSER_ONLINE_MS
+    : connectivityCheckDelayMs(consecutiveFailedChecks);
