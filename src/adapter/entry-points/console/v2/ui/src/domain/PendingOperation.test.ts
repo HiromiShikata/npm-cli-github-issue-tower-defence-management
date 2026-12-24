@@ -73,7 +73,7 @@ const valueOperations: PendingOperation[] = [
     operationId: 'depended-issue',
     kind: 'DependedIssue',
     projectItemId: 'item-1',
-    value: { dependedIssueUrl: 'u', replaceExisting: true },
+    value: { dependedIssueUrls: ['u'], replaceExisting: true },
     state: 'Queued',
     attemptCount: 0,
     rejectionReason: null,
@@ -93,7 +93,7 @@ const valueOperations: PendingOperation[] = [
     operationId: 'close',
     kind: 'Close',
     projectItemId: 'item-1',
-    value: { closeReason: 'completed' },
+    value: { isClosed: true, closeReason: 'completed' },
     state: 'Queued',
     attemptCount: 0,
     rejectionReason: null,
@@ -319,6 +319,21 @@ const valueOperations: PendingOperation[] = [
 ];
 
 describe('PendingOperation value contract', () => {
+  it('allows a close value without a reason when it is not closed', () => {
+    const operationWithoutReason: PendingOperation = operation({
+      operationId: 'open',
+      kind: 'Close',
+      projectItemId: 'item-1',
+      value: { isClosed: false },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: new Date('2026-12-24T00:00:00Z'),
+    });
+
+    expect(operationWithoutReason.value).toEqual({ isClosed: false });
+  });
+
   it('exports the canonical value kinds exactly once and in contract order', () => {
     const expectedKinds = [
       'Status',
@@ -365,9 +380,9 @@ describe('PendingOperation value contract', () => {
       Agent: ['agentOptionId'],
       NextActionDate: ['nextActionDate'],
       NextActionHour: ['nextActionHour'],
-      DependedIssue: ['dependedIssueUrl', 'replaceExisting'],
+      DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
       InTmuxByHuman: [],
-      Close: ['closeReason'],
+      Close: ['isClosed', 'closeReason'],
       Review: ['reviewAction', 'commentBody'],
       Triage: ['triageAction', 'commentBody'],
       Comment: ['commentBody'],

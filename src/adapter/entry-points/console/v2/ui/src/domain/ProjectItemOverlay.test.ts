@@ -298,14 +298,14 @@ describe('ProjectItemOverlay', () => {
       },
       {
         operation: valueOperation('replace-depended-issue', 'DependedIssue', {
-          dependedIssueUrl: 'u',
+          dependedIssueUrls: ['u'],
           replaceExisting: true,
         }),
         expected: { ...item, dependedIssueUrls: ['u'] },
       },
       {
         operation: valueOperation('append-depended-issue', 'DependedIssue', {
-          dependedIssueUrl: 'u',
+          dependedIssueUrls: ['u'],
           replaceExisting: false,
         }),
         expected: { ...item, dependedIssueUrls: ['u'] },
@@ -316,15 +316,25 @@ describe('ProjectItemOverlay', () => {
       },
       {
         operation: valueOperation('close-completed', 'Close', {
+          isClosed: true,
           closeReason: 'completed',
         }),
         expected: { ...item, isClosed: true },
       },
       {
         operation: valueOperation('close-not-planned', 'Close', {
+          isClosed: true,
           closeReason: 'notPlanned',
         }),
         expected: { ...item, isClosed: true },
+      },
+      {
+        operation: valueOperation('reopen', 'Close', { isClosed: false }),
+        expected: { ...item, isClosed: false },
+      },
+      {
+        operation: valueOperation('reopen', 'Close', { isClosed: false }),
+        expected: { ...item, isClosed: false },
       },
     ];
     for (const testCase of cases) {
@@ -334,7 +344,7 @@ describe('ProjectItemOverlay', () => {
     }
   });
 
-  it('overlays comma-separated depended issue URLs', () => {
+  it('overlays depended issue URL arrays', () => {
     const cases: Array<{
       item: ProjectItem;
       operation: PendingOperation;
@@ -343,7 +353,7 @@ describe('ProjectItemOverlay', () => {
       {
         item: { ...item, dependedIssueUrls: ['x'] },
         operation: valueOperation('replace-depended-issues', 'DependedIssue', {
-          dependedIssueUrl: 'a, b',
+          dependedIssueUrls: ['a', 'b'],
           replaceExisting: true,
         }),
         expected: { ...item, dependedIssueUrls: ['a', 'b'] },
@@ -351,10 +361,10 @@ describe('ProjectItemOverlay', () => {
       {
         item: { ...item, dependedIssueUrls: ['x'] },
         operation: valueOperation(
-          'replace-trimmed-depended-issues',
+          'replace-depended-issues-with-prepared-array',
           'DependedIssue',
           {
-            dependedIssueUrl: ' a ,  ,b ',
+            dependedIssueUrls: ['a', 'b'],
             replaceExisting: true,
           },
         ),
@@ -363,7 +373,7 @@ describe('ProjectItemOverlay', () => {
       {
         item: { ...item, dependedIssueUrls: ['x'] },
         operation: valueOperation('clear-depended-issues', 'DependedIssue', {
-          dependedIssueUrl: '',
+          dependedIssueUrls: [],
           replaceExisting: true,
         }),
         expected: { ...item, dependedIssueUrls: [] },
@@ -371,7 +381,7 @@ describe('ProjectItemOverlay', () => {
       {
         item: { ...item, dependedIssueUrls: ['x'] },
         operation: valueOperation('append-depended-issues', 'DependedIssue', {
-          dependedIssueUrl: 'a, b',
+          dependedIssueUrls: ['a', 'b'],
           replaceExisting: false,
         }),
         expected: { ...item, dependedIssueUrls: ['x', 'a', 'b'] },
@@ -382,7 +392,7 @@ describe('ProjectItemOverlay', () => {
           'append-existing-depended-issue',
           'DependedIssue',
           {
-            dependedIssueUrl: 'a',
+            dependedIssueUrls: ['a'],
             replaceExisting: false,
           },
         ),
@@ -394,7 +404,7 @@ describe('ProjectItemOverlay', () => {
           'append-empty-depended-issues',
           'DependedIssue',
           {
-            dependedIssueUrl: '',
+            dependedIssueUrls: [],
             replaceExisting: false,
           },
         ),

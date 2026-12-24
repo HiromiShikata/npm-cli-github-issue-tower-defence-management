@@ -37,6 +37,17 @@ describe('PendingOperation shared contract', () => {
     }
   });
 
+  it('exports the depended issue and close fields from the shared contract', () => {
+    expect(PENDING_OPERATION_VALUE_FIELD_NAMES.DependedIssue).toEqual([
+      'dependedIssueUrls',
+      'replaceExisting',
+    ]);
+    expect(PENDING_OPERATION_VALUE_FIELD_NAMES.Close).toEqual([
+      'isClosed',
+      'closeReason',
+    ]);
+  });
+
   it('exports exactly the canonical kinds as field-name record keys', () => {
     expect(Object.keys(PENDING_OPERATION_VALUE_FIELD_NAMES)).toEqual(
       contractKinds,
