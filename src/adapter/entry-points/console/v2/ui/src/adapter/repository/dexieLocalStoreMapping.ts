@@ -1,0 +1,290 @@
+import type { Comment } from '../../domain/Comment';
+import type {
+  PendingOperation,
+  PendingOperationKind,
+  PendingOperationState,
+} from '../../domain/PendingOperation';
+import {
+  PENDING_OPERATION_KINDS,
+  PENDING_OPERATION_STATES,
+} from '../../domain/PendingOperation';
+import type { Project } from '../../domain/Project';
+import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
+import { PROJECT_ITEM_KINDS } from '../../domain/ProjectItem';
+import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
+import type { ScreenSnapshot } from '../../domain/ScreenSnapshot';
+import type { Story } from '../../domain/Story';
+import type { SyncCursor } from '../../domain/SyncCursor';
+import type { ScreenData } from '../../usecase/screenData';
+
+export type ProjectRow = Project;
+export type StoryRow = { pjcode: string; [key: string]: unknown };
+export type ProjectItemRow = Omit<
+  ProjectItem,
+  'nextActionDate' | 'updatedAt'
+> & {
+  pjcode: string;
+  nextActionDate: string | null;
+  updatedAt: string;
+};
+export type ProjectItemDetailRow = Omit<ProjectItemDetail, 'updatedAt'> & {
+  updatedAt: string;
+};
+export type CommentRow = Omit<Comment, 'createdAt'> & { createdAt: string };
+export type PendingOperationRow = {
+  pjcode: string;
+  changeJson?: string;
+  createdAt: string;
+  [key: string]: unknown;
+};
+export type SyncCursorRow = Omit<SyncCursor, 'lastFullSyncAt'> & {
+  lastFullSyncAt: string | null;
+};
+export type ScreenSnapshotRow = {
+  screenUrl: string;
+  snapshot?: Omit<ScreenSnapshot, 'pinnedAt'> & { pinnedAt: string };
+  project?: ProjectRow;
+  stories?: StoryRow[];
+  items?: ProjectItemRow[];
+  [key: string]: unknown;
+};
+const projectItemRowsByDomainItems = new WeakMap<
+  ProjectItem[],
+  ProjectItemRow[]
+>();
+const storyRowsByDomainStories = new WeakMap<Story[], StoryRow[]>();
+export const rememberProjectItemRows = (
+  items: ProjectItem[],
+  rows: ProjectItemRow[],
+): void => {
+  projectItemRowsByDomainItems.set(items, rows);
+};
+export const rememberStoryRows = (stories: Story[], rows: StoryRow[]): void => {
+  storyRowsByDomainStories.set(stories, rows);
+};
+
+const record = (value: unknown): Record<string, unknown> => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Malformed row');
+  return value as Record<string, unknown>;
+};
+const string = (value: unknown): string => {
+  if (typeof value !== 'string') throw new Error('Malformed row');
+  return value;
+};
+const number = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    throw new Error('Malformed row');
+  return value;
+};
+const boolean = (value: unknown): boolean => {
+  if (typeof value !== 'boolean') throw new Error('Malformed row');
+  return value;
+};
+const nullableString = (value: unknown): string | null =>
+  value === null ? null : string(value);
+const dateToIso = (value: Date): string => value.toISOString();
+const isoToDate = (value: unknown): Date => {
+  const parsed = new Date(string(value));
+  if (Number.isNaN(parsed.getTime())) throw new Error('Malformed row');
+  return parsed;
+};
+const nullableIsoToDate = (value: unknown): Date | null =>
+  value === null ? null : isoToDate(value);
+const strings = (value: unknown): string[] => {
+  if (!Array.isArray(value)) throw new Error('Malformed row');
+  return value.map(string);
+};
+const oneOf = <T extends string>(value: unknown, values: readonly T[]): T => {
+  const candidate = string(value);
+  if (!values.includes(candidate as T)) throw new Error('Malformed row');
+  return candidate as T;
+};
+
+export const toProjectRow = (project: Project): ProjectRow => ({ ...project });
+export const fromProjectRow = (row: ProjectRow): Project => {
+  const value = record(row);
+  return {
+    pjcode: string(value.pjcode),
+    name: string(value.name),
+    githubProjectUrl: string(value.githubProjectUrl),
+  };
+};
+
+export const toStoryRow = (pjcode: string, story: Story): StoryRow => {
+  const row = { pjcode, ...story };
+  fromStoryRow(row);
+  return row;
+};
+export const fromStoryRow = (row: StoryRow): Story => {
+  const value = record(row);
+  return {
+    storyOptionId: string(value.storyOptionId),
+    name: string(value.name),
+    color: string(value.color),
+    description: string(value.description),
+    order: number(value.order),
+  };
+};
+
+export const toProjectItemRow = (
+  pjcode: string,
+  item: ProjectItem,
+): ProjectItemRow => ({
+  pjcode,
+  ...item,
+  nextActionDate:
+    item.nextActionDate === null ? null : dateToIso(item.nextActionDate),
+  updatedAt: dateToIso(item.updatedAt),
+});
+export const fromProjectItemRow = (row: ProjectItemRow): ProjectItem => {
+  const value = record(row);
+  return {
+    projectItemId: string(value.projectItemId),
+    kind: oneOf<ProjectItemKind>(value.kind, PROJECT_ITEM_KINDS),
+    number: number(value.number),
+    title: string(value.title),
+    status: nullableString(value.status),
+    storyOptionId: nullableString(value.storyOptionId),
+    agent: nullableString(value.agent),
+    nextActionDate: nullableIsoToDate(value.nextActionDate),
+    nextActionHour:
+      value.nextActionHour === null ? null : number(value.nextActionHour),
+    updatedAt: isoToDate(value.updatedAt),
+    isClosed: boolean(value.isClosed),
+    assigneeLogins: strings(value.assigneeLogins),
+    dependedIssueUrls: strings(value.dependedIssueUrls),
+    statusLabelTargetStatus: nullableString(value.statusLabelTargetStatus),
+    hasStatusLabelMismatch: boolean(value.hasStatusLabelMismatch),
+  };
+};
+
+export const toProjectItemDetailRow = (
+  detail: ProjectItemDetail,
+): ProjectItemDetailRow => ({
+  ...detail,
+  updatedAt: dateToIso(detail.updatedAt),
+});
+export const fromProjectItemDetailRow = (
+  row: ProjectItemDetailRow,
+): ProjectItemDetail => {
+  const value = record(row);
+  return {
+    projectItemId: string(value.projectItemId),
+    body: string(value.body),
+    updatedAt: isoToDate(value.updatedAt),
+  };
+};
+
+export const toCommentRow = (comment: Comment): CommentRow => ({
+  ...comment,
+  createdAt: dateToIso(comment.createdAt),
+});
+export const fromCommentRow = (row: CommentRow): Comment => {
+  const value = record(row);
+  return {
+    commentId: string(value.commentId),
+    projectItemId: string(value.projectItemId),
+    author: string(value.author),
+    body: string(value.body),
+    createdAt: isoToDate(value.createdAt),
+  };
+};
+
+export const toPendingOperationRow = (
+  pjcode: string,
+  operation: PendingOperation,
+): PendingOperationRow => ({
+  pjcode,
+  operationId: operation.operationId,
+  kind: operation.kind,
+  projectItemId: operation.projectItemId,
+  changeJson: JSON.stringify(operation.change, (_key, value: unknown) =>
+    value instanceof Date ? dateToIso(value) : value,
+  ),
+  state: operation.state,
+  attemptCount: operation.attemptCount,
+  rejectionReason: operation.rejectionReason,
+  createdAt: dateToIso(operation.createdAt),
+});
+export const fromPendingOperationRow = (
+  row: PendingOperationRow,
+): PendingOperation => {
+  const value = record(row);
+  const kind = oneOf<PendingOperationKind>(value.kind, PENDING_OPERATION_KINDS);
+  const state = oneOf<PendingOperationState>(
+    value.state,
+    PENDING_OPERATION_STATES,
+  );
+  let change: unknown;
+  try {
+    change = JSON.parse(string(value.changeJson));
+  } catch {
+    throw new Error('Malformed row');
+  }
+  const changeRecord = record(change);
+  if (changeRecord.field === 'nextActionDate')
+    changeRecord.nextActionDate = nullableIsoToDate(
+      changeRecord.nextActionDate,
+    );
+  if (typeof changeRecord.field !== 'string') throw new Error('Malformed row');
+  return {
+    operationId: string(value.operationId),
+    kind,
+    projectItemId: string(value.projectItemId),
+    change: changeRecord as PendingOperation['change'],
+    state,
+    attemptCount: number(value.attemptCount),
+    rejectionReason: nullableString(value.rejectionReason),
+    createdAt: isoToDate(value.createdAt),
+  } as PendingOperation;
+};
+
+export const toSyncCursorRow = (cursor: SyncCursor): SyncCursorRow => ({
+  ...cursor,
+  lastFullSyncAt:
+    cursor.lastFullSyncAt === null ? null : dateToIso(cursor.lastFullSyncAt),
+});
+export const fromSyncCursorRow = (row: SyncCursorRow): SyncCursor => {
+  const value = record(row);
+  return {
+    pjcode: string(value.pjcode),
+    revision: number(value.revision),
+    lastFullSyncAt: nullableIsoToDate(value.lastFullSyncAt),
+  };
+};
+
+export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => ({
+  screenUrl: screen.snapshot.screenUrl,
+  snapshot: {
+    ...screen.snapshot,
+    pinnedAt: dateToIso(screen.snapshot.pinnedAt),
+  },
+  project: toProjectRow(screen.project),
+  stories:
+    storyRowsByDomainStories.get(screen.stories) ??
+    screen.stories.map((story) => toStoryRow(screen.project.pjcode, story)),
+  items:
+    projectItemRowsByDomainItems.get(screen.items) ??
+    screen.items.map((item) => toProjectItemRow(screen.project.pjcode, item)),
+});
+export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
+  const value = record(row);
+  const snapshot = record(value.snapshot);
+  const stories = value.stories;
+  const items = value.items;
+  if (!Array.isArray(stories) || !Array.isArray(items))
+    throw new Error('Malformed row');
+  return {
+    snapshot: {
+      screenUrl: string(snapshot.screenUrl),
+      revision: number(snapshot.revision),
+      pinnedAt: isoToDate(snapshot.pinnedAt),
+    },
+    project: fromProjectRow(record(value.project) as ProjectRow),
+    stories: stories.map((entry) => fromStoryRow(record(entry) as StoryRow)),
+    items: items.map((entry) =>
+      fromProjectItemRow(record(entry) as ProjectItemRow),
+    ),
+  };
+};
