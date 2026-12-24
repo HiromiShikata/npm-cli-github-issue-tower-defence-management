@@ -78,27 +78,34 @@ export const consoleChangeLogAppendProjectItemChanges =
       recordedStories,
       currentStories,
     );
-    const allChanges = [...changes, ...storyChanges];
-    if (logExisted && allChanges.length === 0) {
-      await dependencies.projectItemRecordRepository.save(
-        projectCode,
-        sourceResult.projectItems,
-      );
-      await storyRecordRepository.save(projectCode, currentStories);
+    if (changes.length === 0 && storyChanges.length === 0) {
+      if (logExisted) {
+        return {
+          kind: 'unchanged',
+          latestRevision: log.latestRevision,
+          projectItems: sourceResult.projectItems,
+        };
+      }
       return {
-        kind: 'unchanged',
+        kind: 'appended',
         latestRevision: log.latestRevision,
+        appendedChangeCount: 0,
         projectItems: sourceResult.projectItems,
       };
     }
 
+    const allChanges = [...changes, ...storyChanges];
     log = consoleChangeLogAppend(log, allChanges);
     await dependencies.changeLogRepository.save(log);
-    await dependencies.projectItemRecordRepository.save(
-      projectCode,
-      sourceResult.projectItems,
-    );
-    await storyRecordRepository.save(projectCode, currentStories);
+    if (changes.length > 0) {
+      await dependencies.projectItemRecordRepository.save(
+        projectCode,
+        sourceResult.projectItems,
+      );
+    }
+    if (storyChanges.length > 0) {
+      await storyRecordRepository.save(projectCode, currentStories);
+    }
     return {
       kind: 'appended',
       latestRevision: log.latestRevision,
