@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 import { userEvent, within } from 'storybook/test';
 import type { ConsoleListItem, ConsoleStoryEntry } from '../../logic/types';
 import { ConsoleStoryList } from './ConsoleStoryList';
@@ -226,10 +227,89 @@ const reactivationPendingStories: ConsoleStoryEntry[] = [
   },
 ];
 
+const productionScaleStoryColors = [
+  'BLUE',
+  'GREEN',
+  'PURPLE',
+  'YELLOW',
+  'RED',
+  'ORANGE',
+  'GRAY',
+] as const;
+
+const productionScaleStatuses = [
+  'Todo by human',
+  'In Progress',
+  'Awaiting Owner',
+  'Awaiting Workspace',
+  'Done',
+] as const;
+
+const productionScaleTaskTitle = (taskNumber: number): string => {
+  const titleVariants = [
+    `Invented task ${taskNumber} checks the expanded story row layout`,
+    `Invented task ${taskNumber} の検索結果を一覧レイアウトで確認する`,
+    `Invented task ${taskNumber} validates search filtering across dense console rows`,
+    `Invented task ${taskNumber} の担当者変更と次回アクション表示を確認する`,
+    `Invented task ${taskNumber} keeps production-scale story details readable during review`,
+    `Invented task ${taskNumber} の関連タスクとステータス表示を検証する`,
+  ];
+  return titleVariants[(taskNumber - 1) % titleVariants.length];
+};
+
+const productionScaleStories: ConsoleStoryEntry[] = Array.from(
+  { length: 65 },
+  (_, storyIndex) => {
+    const storyNumber = storyIndex + 1;
+    const itemCount = storyNumber <= 23 ? 14 : 13;
+    const storyName = `Invented story ${String(storyNumber).padStart(2, '0')} for layout check`;
+    const firstTaskNumber = storyIndex * 13 + Math.min(storyIndex, 23) + 1;
+
+    return {
+      storyName,
+      storyOptionId: `production-scale-story-${storyNumber}`,
+      color:
+        productionScaleStoryColors[
+          storyIndex % productionScaleStoryColors.length
+        ],
+      description: '',
+      openItemCount: itemCount,
+      storyViewUrl: null,
+      items: Array.from({ length: itemCount }, (_, itemIndex) => {
+        const taskNumber = firstTaskNumber + itemIndex;
+        return {
+          number: 5000 + taskNumber,
+          title: productionScaleTaskTitle(taskNumber),
+          url: `https://github.com/HiromiShikata/test-secretary-repo/issues/${5000 + taskNumber}`,
+          repo: 'HiromiShikata/test-secretary-repo',
+          nameWithOwner: 'HiromiShikata/test-secretary-repo',
+          projectItemId: `PVTI_production_scale_${taskNumber}`,
+          itemId: `PVTI_production_scale_${taskNumber}`,
+          isPr: false,
+          story: storyName,
+          status:
+            productionScaleStatuses[
+              storyIndex % productionScaleStatuses.length
+            ],
+          agent: null,
+          nextActionDate: null,
+          nextActionHour: null,
+          dependedIssueUrls: [],
+          labels: [],
+          createdAt: '2026-12-01T08:00:00.000Z',
+          relatedOpenPullRequestUrls: [],
+        };
+      }),
+    };
+  },
+);
+
 const meta: Meta<typeof ConsoleStoryList> = {
   title: 'Console/ConsoleStoryList',
   component: ConsoleStoryList,
   args: {
+    searchQuery: '',
+    onSearchQueryChange: () => undefined,
     hideArchived: true,
     showDone: false,
     onCreateIssue: () => Promise.resolve(),
@@ -273,6 +353,41 @@ export const WithStories: Story = {
     stories: storiesWithoutUrl,
     isLoading: false,
     error: null,
+  },
+};
+
+export const SearchByTaskTitle: Story = {
+  args: {
+    stories: storiesWithoutUrl,
+    isLoading: false,
+    error: null,
+    searchQuery: 'release',
+  },
+};
+
+export const ProductionScaleWithoutSearch: Story = {
+  args: {
+    stories: productionScaleStories,
+    isLoading: false,
+    error: null,
+  },
+};
+
+export const ProductionScaleWithSearch: Story = {
+  args: {
+    stories: productionScaleStories,
+    isLoading: false,
+    error: null,
+  },
+  render: (args) => {
+    const [searchQuery, setSearchQuery] = useState('Invented task 1');
+    return (
+      <ConsoleStoryList
+        {...args}
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
+      />
+    );
   },
 };
 
