@@ -53,4 +53,29 @@ describe('stored video retention', () => {
       expect(takeRetainedStoredVideo(proxyUrl)).toBeNull();
     }
   });
+
+  it('keeps no more than eight videos when retained videos are ready', () => {
+    jest
+      .spyOn(HTMLMediaElement.prototype, 'readyState', 'get')
+      .mockReturnValue(4);
+    const proxyUrls = Array.from(
+      { length: 9 },
+      (_, index) => `/api/media/ready-video-${index}`,
+    );
+    proxyUrls.forEach((proxyUrl) => {
+      retainedProxyUrls.add(proxyUrl);
+    });
+
+    const retainedVideos = proxyUrls.map((proxyUrl) =>
+      retainStoredVideo(proxyUrl),
+    );
+
+    expect(retainedVideos[0]).not.toHaveAttribute('src');
+    expect(takeRetainedStoredVideo(proxyUrls[0])).toBeNull();
+
+    for (const [index, proxyUrl] of proxyUrls.slice(1).entries()) {
+      expect(takeRetainedStoredVideo(proxyUrl)).toBe(retainedVideos[index + 1]);
+      expect(takeRetainedStoredVideo(proxyUrl)).toBeNull();
+    }
+  });
 });

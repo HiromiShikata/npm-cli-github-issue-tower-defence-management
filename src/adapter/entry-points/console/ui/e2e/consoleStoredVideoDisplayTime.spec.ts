@@ -181,6 +181,23 @@ const runStoredVideoDisplayScenario = async (page: Page): Promise<void> => {
     expect(
       harness.loadStats().consoleServerRequestsByPath['/api/media'] ?? 0,
     ).toBe(mediaRequestsBeforeReveal);
+
+    await page.locator('.console-tab', { hasText: 'Todo' }).click();
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await page
+      .locator('.console-item-row', {
+        hasText:
+          'Resolve the shared GitHub token rate-limit exhaustion blocker',
+      })
+      .click();
+    const reopenedCommentTiming = await waitForVideoTiming(page, 'comment');
+
+    expect(reopenedCommentTiming.frameMs).toBeLessThanOrEqual(
+      FRAME_DISPLAY_BUDGET_MS,
+    );
+    expect(
+      harness.loadStats().consoleServerRequestsByPath['/api/media'] ?? 0,
+    ).toBe(mediaRequestsBeforeReveal);
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await harness.stop();
