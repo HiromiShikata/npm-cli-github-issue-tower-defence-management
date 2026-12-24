@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { PendingOperation, ProjectItemFieldChange } from './PendingOperation';
+import type {
+  PendingOperation,
+  ProjectItemFieldChange,
+} from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 import {
   applyProjectItemFieldChange,
@@ -41,16 +44,39 @@ const operation = (
 
 describe('ProjectItemOverlay', () => {
   it('applies each supported field change without changing unrelated fields', () => {
-    const cases: Array<{ change: ProjectItemFieldChange; expected: ProjectItem }> = [
-      { change: { field: 'status', status: 'Awaiting Owner' }, expected: { ...item, status: 'Awaiting Owner' } },
-      { change: { field: 'storyOptionId', storyOptionId: null }, expected: { ...item, storyOptionId: null } },
-      { change: { field: 'agent', agent: null }, expected: { ...item, agent: null } },
-      { change: { field: 'nextActionDate', nextActionDate: null }, expected: { ...item, nextActionDate: null } },
-      { change: { field: 'nextActionHour', nextActionHour: null }, expected: { ...item, nextActionHour: null } },
-      { change: { field: 'isClosed', isClosed: true }, expected: { ...item, isClosed: true } },
+    const cases: Array<{
+      change: ProjectItemFieldChange;
+      expected: ProjectItem;
+    }> = [
+      {
+        change: { field: 'status', status: 'Awaiting Owner' },
+        expected: { ...item, status: 'Awaiting Owner' },
+      },
+      {
+        change: { field: 'storyOptionId', storyOptionId: null },
+        expected: { ...item, storyOptionId: null },
+      },
+      {
+        change: { field: 'agent', agent: null },
+        expected: { ...item, agent: null },
+      },
+      {
+        change: { field: 'nextActionDate', nextActionDate: null },
+        expected: { ...item, nextActionDate: null },
+      },
+      {
+        change: { field: 'nextActionHour', nextActionHour: null },
+        expected: { ...item, nextActionHour: null },
+      },
+      {
+        change: { field: 'isClosed', isClosed: true },
+        expected: { ...item, isClosed: true },
+      },
     ];
     for (const testCase of cases) {
-      expect(applyProjectItemFieldChange(item, testCase.change)).toEqual(testCase.expected);
+      expect(applyProjectItemFieldChange(item, testCase.change)).toEqual(
+        testCase.expected,
+      );
     }
   });
 
@@ -58,8 +84,14 @@ describe('ProjectItemOverlay', () => {
     const pending = [
       operation('one', { field: 'status', status: 'Preparation' }, 'Queued'),
       operation('other-item', { field: 'status', status: 'Ignored' }),
-      { ...operation('two', { field: 'status', status: 'Awaiting Owner' }), state: 'Sending' as const },
-      { ...operation('three', { field: 'agent', agent: 'agent-b' }), state: 'Rejected' as const },
+      {
+        ...operation('two', { field: 'status', status: 'Awaiting Owner' }),
+        state: 'Sending' as const,
+      },
+      {
+        ...operation('three', { field: 'agent', agent: 'agent-b' }),
+        state: 'Rejected' as const,
+      },
     ];
     expect(overlayProjectItemWithPendingOperations(item, pending)).toEqual({
       ...item,
