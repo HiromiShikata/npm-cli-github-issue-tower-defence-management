@@ -81,6 +81,30 @@ describe('consoleOperation shared contract', () => {
     expect(Object.keys(consoleOperationValueFieldNames)).toEqual(contractKinds);
   });
 
+  it('parses every client pending operation kind as a canonical kind', () => {
+    const clientSource = readFileSync(
+      resolve(__dirname, '../../ui/src/domain/PendingOperation.ts'),
+      'utf8',
+    );
+    const pendingOperationKindsMatch = clientSource.match(
+      /PENDING_OPERATION_KINDS\s*=\s*\[([\s\S]*?)\]/,
+    );
+    const pendingOperationKindsLiteral = pendingOperationKindsMatch?.[1];
+    if (pendingOperationKindsLiteral === undefined) {
+      throw new Error('PENDING_OPERATION_KINDS array not found');
+    }
+    const pendingOperationKinds = [
+      ...pendingOperationKindsLiteral.matchAll(/'([^']+)'/g),
+    ].map(([, operationKind]) => operationKind);
+
+    expect(pendingOperationKinds).not.toHaveLength(0);
+    for (const operationKind of pendingOperationKinds) {
+      expect(consoleOperationKindParse(operationKind).kind).not.toBe(
+        'unknownOperationKind',
+      );
+    }
+  });
+
   it('defines aliases only for canonical kinds and parses each alias as contracted', () => {
     const canonicalKindSet = new Set(contractKinds);
 
