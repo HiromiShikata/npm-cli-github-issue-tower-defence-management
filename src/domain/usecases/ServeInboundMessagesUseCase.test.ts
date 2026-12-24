@@ -3551,7 +3551,12 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(deps.gmailApi.listHistoryMessageIds).not.toHaveBeenCalled();
     expect(deps.gmailApi.getMessage).not.toHaveBeenCalled();
     expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
-    expect(state.changes).toEqual([{ gmailHeldDeliveriesPending: true }]);
+    expect(state.changes).toHaveLength(1);
+    expect(Object.keys(state.changes[0])).toEqual(['gmailHeldDeliveryKeys']);
+    const heldDeliveryKeys = Object.values(state.changes[0])[0];
+    expect(Array.isArray(heldDeliveryKeys)).toBe(true);
+    if (Array.isArray(heldDeliveryKeys))
+      expect(heldDeliveryKeys).toHaveLength(1);
     expect(logs.some((line) => /serve holding 1 delivery/.test(line))).toBe(
       true,
     );

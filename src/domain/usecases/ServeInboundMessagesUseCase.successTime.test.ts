@@ -1436,6 +1436,95 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
   );
 
   it.each(['gmail', 'chat'] as const)(
+    'does not release a held %s delivery when an unrelated delivery is acknowledged',
+    async (source) => {
+      const heldGmailData = {
+        emailAddress: 'user@example.com',
+        historyId: 'h-held',
+      };
+      const heldChatData = {
+        message: {
+          name: 'm-held',
+          sender: { name: 'users/2' },
+          createTime: '2026-12-13T00:02:00Z',
+          text: 'message',
+        },
+      };
+      const unrelatedGmailData = {
+        emailAddress: 'user@example.com',
+        historyId: 'h-unrelated',
+      };
+      const { deps, state, acked } = dependencies({
+        triageAvailability: jest.fn().mockReturnValue(false),
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          getMessage: jest.fn().mockResolvedValue(gmailResource('m1')),
+        },
+      });
+      state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
+      const useCase = new ServeInboundMessagesUseCase(deps);
+
+      await (source === 'gmail'
+        ? useCase.handleGmailDeliveries([delivery(heldGmailData, 'ack-held')])
+        : useCase.handleChatDeliveries([chatDelivery('m-held')]));
+      deps.triageAvailability.mockReturnValue(true);
+      if (source === 'chat') {
+        deps.processMessages.execute.mockResolvedValueOnce({
+          outcomes: [{ messageKey: 'chat:m-unrelated', outcome: 'ignored' }],
+          triageUsages: [],
+        });
+      }
+      await (source === 'gmail'
+        ? useCase.handleGmailDeliveries([
+            delivery(unrelatedGmailData, 'ack-unrelated'),
+          ])
+        : useCase.handleChatDeliveries([chatDelivery('m-unrelated')]));
+      expect(acked).toEqual([
+        source === 'gmail' ? 'ack-unrelated' : 'ack-m-unrelated',
+      ]);
+
+      const successTimeAfterUnrelatedDelivery =
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ];
+      deps.processMessages.execute.mockClear();
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:01:30Z');
+      await cycle(useCase, source, 0);
+      expect(deps.processMessages.execute).not.toHaveBeenCalled();
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe(successTimeAfterUnrelatedDelivery);
+
+      if (source === 'chat') {
+        deps.processMessages.execute.mockResolvedValueOnce({
+          outcomes: [{ messageKey: 'chat:m-held', outcome: 'ignored' }],
+          triageUsages: [],
+        });
+      }
+      await (source === 'gmail'
+        ? useCase.handleGmailDeliveries([
+            delivery(heldGmailData, 'ack-held-redelivery'),
+          ])
+        : useCase.handleChatDeliveries([
+            delivery(heldChatData, 'ack-held-redelivery'),
+          ]));
+      expect(acked).toEqual([
+        source === 'gmail' ? 'ack-unrelated' : 'ack-m-unrelated',
+        'ack-held-redelivery',
+      ]);
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:02:00Z');
+      await cycle(useCase, source, 0);
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-13T00:02:00Z');
+    },
+  );
+
+  it.each(['gmail', 'chat'] as const)(
     'records success again after a held %s delivery is processed',
     async (source) => {
       const { deps, state, logs, acked } = dependencies({
