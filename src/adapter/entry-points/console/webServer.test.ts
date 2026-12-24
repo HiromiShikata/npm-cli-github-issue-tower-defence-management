@@ -2253,6 +2253,68 @@ describe('webServer new routes integration', () => {
     });
   };
 
+  it('returns 400 for a url that is not a GitHub issue or pull request url, without resolving the repository or reporting an error', async () => {
+    const urlReadPaths = [
+      '/api/itembody',
+      '/api/comments',
+      '/api/crossreferences',
+      '/api/prfiles',
+      '/api/prcommits',
+      '/api/relatedprs',
+      '/api/issuetitle',
+      '/api/pullrequeststatus',
+    ];
+    const invalidUrls = ['x', '', 'https://example.com/o/r/issues/1'];
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const consoleErrorReporter = jest.fn(async () => {});
+    const resolveIssueRepository = jest.fn(() => {
+      throw new Error('the repository must not be resolved for an invalid url');
+    });
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveIssueRepository,
+      consoleErrorReporter,
+      port: 0,
+    });
+    try {
+      for (const readPath of urlReadPaths) {
+        for (const invalidUrl of invalidUrls) {
+          const response = await request(
+            server,
+            'GET',
+            `${readPath}?k=${testToken}&url=${encodeURIComponent(invalidUrl)}`,
+          );
+          expect({
+            readPath,
+            invalidUrl,
+            statusCode: response.statusCode,
+          }).toEqual({
+            readPath,
+            invalidUrl,
+            statusCode: 400,
+          });
+          expect(JSON.parse(response.body)).toEqual({
+            error:
+              'url query parameter must be a GitHub issue or pull request URL',
+          });
+        }
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 100));
+      expect(resolveIssueRepository).not.toHaveBeenCalled();
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('returns a plain 400 response without reporting unparseable request targets', async () => {
     const malformedTargets = [
       '//[bad',
