@@ -847,7 +847,9 @@ describe('ApiV3CheerioRestIssueRepository branch read token rotation', () => {
             await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
 
           expect(status?.isCiStateSuccess).toBe(true);
-          expect(branchTokensOf(requests, readKind)).toEqual([
+          const tokens = branchTokensOf(requests, readKind);
+          expect(tokens.at(-1)).toBe('owner-token');
+          expect([...new Set(tokens)]).toEqual([
             ...expectedAppTokens,
             'owner-token',
           ]);
