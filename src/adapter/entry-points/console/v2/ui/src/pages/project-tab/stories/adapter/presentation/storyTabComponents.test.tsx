@@ -1,0 +1,220 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { ProjectItem } from '../../../../../domain/ProjectItem';
+import type {
+  buildStoryTabSummary,
+  StoryTabRow,
+} from '../../domain/storyTabRows';
+import { StoryTabList, StoryTabRowView, StoryTabSummary } from './StoryTabList';
+
+type StoryTabSummaryValue = ReturnType<typeof buildStoryTabSummary>;
+
+const stripTags = (markup: string): string => markup.replace(/<[^>]+>/g, '');
+
+const item = (projectItemId: string, title: string): ProjectItem => ({
+  projectItemId,
+  kind: 'Issue',
+  number: 1,
+  title,
+  status: 'In Progress',
+  storyOptionId: 'story-a',
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  updatedAt: new Date('2026-12-24T00:00:00Z'),
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
+});
+
+const row = (overrides: Partial<StoryTabRow> = {}): StoryTabRow => ({
+  storyOptionId: 'story-a',
+  name: 'Alpha Story',
+  color: 'BLUE',
+  description: 'Alpha description',
+  badgeCount: 0,
+  items: [],
+  ...overrides,
+});
+
+describe('StoryTabSummary', () => {
+  it('renders the visible and total story and task counts as text', () => {
+    const cases: { summary: StoryTabSummaryValue; expected: string[] }[] = [
+      {
+        summary: {
+          visibleStoryCount: 2,
+          totalStoryCount: 3,
+          visibleTaskCount: 4,
+          totalTaskCount: 7,
+        },
+        expected: ['Stories 2 / 3', 'Tasks 4 / 7'],
+      },
+      {
+        summary: {
+          visibleStoryCount: 0,
+          totalStoryCount: 0,
+          visibleTaskCount: 0,
+          totalTaskCount: 0,
+        },
+        expected: ['Stories 0 / 0', 'Tasks 0 / 0'],
+      },
+    ];
+
+    for (const testCase of cases) {
+      const markup = renderToStaticMarkup(
+        createElement(StoryTabSummary, { summary: testCase.summary }),
+      );
+      const text = stripTags(markup);
+      for (const expectedText of testCase.expected) {
+        expect(text, expectedText).toContain(expectedText);
+      }
+    }
+  });
+});
+
+describe('StoryTabRowView', () => {
+  it('renders the story name and the badge count as text', () => {
+    const markup = renderToStaticMarkup(
+      createElement(StoryTabRowView, {
+        row: row({ name: 'Gamma Story', badgeCount: 12 }),
+        isExpanded: false,
+        onToggle: () => undefined,
+      }),
+    );
+    const text = stripTags(markup);
+
+    expect(text).toContain('Gamma Story');
+    expect(text).toContain('12');
+  });
+
+  it('renders the description when it is non-empty and omits it when it is empty', () => {
+    const sentinel = 'Sentinel description text 9d1f';
+    const cases: { description: string; isRendered: boolean }[] = [
+      { description: sentinel, isRendered: true },
+      { description: '', isRendered: false },
+    ];
+
+    for (const testCase of cases) {
+      const markup = renderToStaticMarkup(
+        createElement(StoryTabRowView, {
+          row: row({ description: testCase.description }),
+          isExpanded: false,
+          onToggle: () => undefined,
+        }),
+      );
+      expect(stripTags(markup).includes(sentinel), testCase.description).toBe(
+        testCase.isRendered,
+      );
+    }
+  });
+
+  it('labels the toggle button Show tasks when collapsed and Hide tasks when expanded', () => {
+    const cases: {
+      isExpanded: boolean;
+      expectedLabel: string;
+      otherLabel: string;
+    }[] = [
+      {
+        isExpanded: false,
+        expectedLabel: 'Show tasks',
+        otherLabel: 'Hide tasks',
+      },
+      {
+        isExpanded: true,
+        expectedLabel: 'Hide tasks',
+        otherLabel: 'Show tasks',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const markup = renderToStaticMarkup(
+        createElement(StoryTabRowView, {
+          row: row({
+            items: [item('item-1', 'Task one title')],
+            badgeCount: 1,
+          }),
+          isExpanded: testCase.isExpanded,
+          onToggle: () => undefined,
+        }),
+      );
+      expect(markup, testCase.expectedLabel).toMatch(
+        new RegExp(`<button[^>]*aria-label="${testCase.expectedLabel}"`),
+      );
+      expect(markup, testCase.otherLabel).not.toContain(
+        `aria-label="${testCase.otherLabel}"`,
+      );
+    }
+  });
+
+  it('renders every item title of the row when expanded', () => {
+    const markup = renderToStaticMarkup(
+      createElement(StoryTabRowView, {
+        row: row({
+          items: [
+            item('item-1', 'Expanded task first'),
+            item('item-2', 'Expanded task second'),
+          ],
+          badgeCount: 2,
+        }),
+        isExpanded: true,
+        onToggle: () => undefined,
+      }),
+    );
+    const text = stripTags(markup);
+
+    expect(text).toContain('Expanded task first');
+    expect(text).toContain('Expanded task second');
+  });
+
+  it('does not render any item title of the row when collapsed', () => {
+    const markup = renderToStaticMarkup(
+      createElement(StoryTabRowView, {
+        row: row({
+          items: [
+            item('item-1', 'Collapsed task first'),
+            item('item-2', 'Collapsed task second'),
+          ],
+          badgeCount: 2,
+        }),
+        isExpanded: false,
+        onToggle: () => undefined,
+      }),
+    );
+
+    expect(markup).not.toContain('Collapsed task first');
+    expect(markup).not.toContain('Collapsed task second');
+  });
+});
+
+describe('StoryTabList', () => {
+  it('renders the rows in the order given', () => {
+    const rows = [
+      row({ storyOptionId: 'story-z', name: 'Zulu Row Name' }),
+      row({ storyOptionId: 'story-m', name: 'Mike Row Name' }),
+      row({ storyOptionId: 'story-b', name: 'Bravo Row Name' }),
+    ];
+
+    const markup = renderToStaticMarkup(
+      createElement(StoryTabList, {
+        rows,
+        summary: {
+          visibleStoryCount: 3,
+          totalStoryCount: 3,
+          visibleTaskCount: 0,
+          totalTaskCount: 0,
+        },
+        expandedStoryIds: [],
+        onToggleStory: () => undefined,
+      }),
+    );
+
+    const indexes = rows.map((value) => markup.indexOf(value.name));
+    for (const index of indexes) {
+      expect(index).toBeGreaterThanOrEqual(0);
+    }
+    expect(indexes).toEqual([...indexes].sort((left, right) => left - right));
+  });
+});
