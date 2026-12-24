@@ -74,13 +74,13 @@ type CanonicalConsoleOperationValue =
   | {
       kind: 'DependedIssue';
       dependedIssueUrls: string[];
-      replaceExisting: boolean;
+      replaceExisting?: boolean;
     }
   | { kind: 'InTmuxByHuman' }
   | {
       kind: 'Close';
       isClosed: true;
-      closeReason: 'completed' | 'notPlanned';
+      closeReason?: 'completed' | 'notPlanned';
     }
   | { kind: 'Close'; isClosed: false; closeReason?: never }
   | {
@@ -328,8 +328,19 @@ export const consoleOperationValueParse = (
           }
         : { kind: 'invalid' };
     case 'DependedIssue':
-      return isStringArray(raw.dependedIssueUrls) &&
-        isBoolean(raw.replaceExisting)
+      if (!isStringArray(raw.dependedIssueUrls)) {
+        return { kind: 'invalid' };
+      }
+      if (raw.replaceExisting === undefined) {
+        return {
+          kind: 'parsed',
+          value: {
+            kind: 'DependedIssue',
+            dependedIssueUrls: raw.dependedIssueUrls,
+          },
+        };
+      }
+      return isBoolean(raw.replaceExisting)
         ? {
             kind: 'parsed',
             value: {
@@ -345,8 +356,13 @@ export const consoleOperationValueParse = (
       if (raw.isClosed === false && raw.closeReason === undefined) {
         return { kind: 'parsed', value: { kind: 'Close', isClosed: false } };
       }
-      return raw.isClosed === true &&
-        (raw.closeReason === 'completed' || raw.closeReason === 'notPlanned')
+      if (raw.isClosed !== true) {
+        return { kind: 'invalid' };
+      }
+      if (raw.closeReason === undefined) {
+        return { kind: 'parsed', value: { kind: 'Close', isClosed: true } };
+      }
+      return raw.closeReason === 'completed' || raw.closeReason === 'notPlanned'
         ? {
             kind: 'parsed',
             value: {
@@ -607,19 +623,13 @@ export const consoleOperationCreate = (input: {
           canonicalValue.dependedIssueUrls.some(
             (dependedIssueUrl) => dependedIssueUrl.trim() === '',
           ) ||
-          (!canonicalValue.replaceExisting &&
+          (canonicalValue.replaceExisting === false &&
             canonicalValue.dependedIssueUrls.length === 0)
         ) {
           return { field: 'dependedIssueUrls', value: '' };
         }
         return null;
       case 'Close':
-        if (
-          canonicalValue.isClosed &&
-          canonicalValue.closeReason === undefined
-        ) {
-          return { field: 'closeReason', value: '' };
-        }
         if (
           !canonicalValue.isClosed &&
           canonicalValue.closeReason !== undefined
