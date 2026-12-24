@@ -771,7 +771,9 @@ describe('consoleOperationCreate', () => {
         operation: {
           operationId: `operation-${index}`,
           kind: value.kind,
-          projectItemId: `item-${index}`,
+          projectItemId: consoleOperationKindTargetsProject(value.kind)
+            ? null
+            : `item-${index}`,
           value,
         },
       });
