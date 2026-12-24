@@ -496,6 +496,61 @@ describe('ingestInboundMessages', () => {
     ).toHaveLength(1);
   });
 
+  it('records the outcome label owed for a Gmail message whose processed key it commits', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: [],
+        isSentByMailbox: false,
+      },
+    ]);
+    const serveStateFilePath = path.join(directory, 'serve-state.json');
+    addServeSection(configFilePath, serveStateFilePath);
+    const runCommand = jest.fn().mockResolvedValue({
+      exitCode: 0,
+      stdout: JSON.stringify({
+        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+        usage: {},
+      }),
+      stderr: '',
+    });
+    const processed = new Set<string>();
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: async (keys) => keys.forEach((key) => processed.add(key)),
+    };
+
+    const result = await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand, spawnInteractive: () => undefined },
+      processedStateRepository,
+    );
+
+    expect(
+      result.outcomes.map(({ messageKey, outcome }) => ({
+        messageKey,
+        outcome,
+      })),
+    ).toEqual([{ messageKey: 'gmail:m1', outcome: 'ignored' }]);
+    expect(processed).toEqual(new Set(['gmail:m1']));
+    const serveState = JSON.parse(
+      fs.readFileSync(serveStateFilePath, 'utf8'),
+    ) as InboundServeState;
+    expect(serveState.gmailPendingLabels).toEqual([
+      {
+        messageId: 'm1',
+        labelName: 'no-action',
+        firstFailedAtIso: expect.any(String) as string,
+      },
+    ]);
+  });
+
   it('does not create a missing serve state file for a rate-limit-free message', async () => {
     const { configFilePath, messagesFilePath } = writeFixtures([
       {
