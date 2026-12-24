@@ -1,3 +1,10 @@
+# [2.287.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.286.0...v2.287.0) (2026-12-24)
+
+### Features
+
+* **console-v2:** add the V2 UI sync worker usecases and adapters ([#4331](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4331)) ([dbf8c1e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/dbf8c1ee0e78c766385491d35aeda0fcacbdd2e7))
+* **console-v2:** serve V2 UI and routes from the console HTTP host ([#4332](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4332)) ([046e8bb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/046e8bb241874efbc7a43778b7fc78d27ffc9ae9))
+
 # [2.286.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.285.0...v2.286.0) (2026-12-24)
 
 ### Features
