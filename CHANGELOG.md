@@ -1,3 +1,9 @@
+# [2.288.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.287.0...v2.288.0) (2026-12-24)
+
+### Features
+
+* **console-v2:** add project, story and status-label domain members ([#4334](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4334)) ([db2ebcf](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/db2ebcf954c51f31d8c4eae87dfea5d4d0a05d12))
+
 # [2.287.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.286.0...v2.287.0) (2026-12-24)
 
 ### Features
