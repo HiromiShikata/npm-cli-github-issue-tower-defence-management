@@ -95,16 +95,7 @@ export const useConsoleItemDetailData = (
       caches.comments.seed(key, memoryDetail.comments);
     }
   }
-  const [storedDetailReady, setStoredDetailReady] = useState(
-    item === null || typeof item.projectItemId !== 'string',
-  );
-  const hasInMemoryDetail =
-    key !== null &&
-    (caches.body.peek(key) !== undefined ||
-      caches.comments.peek(key) !== undefined);
-  const isStoredDetailLoading =
-    pjcode !== null && pjcode !== undefined && !storedDetailReady;
-  const resourceKey = hasInMemoryDetail || !isStoredDetailLoading ? key : null;
+  const resourceKey = key;
   const commentsResourceKey =
     key !== null && caches.comments.peek(key) !== undefined ? key : resourceKey;
   useEffect(() => {
@@ -116,7 +107,6 @@ export const useConsoleItemDetailData = (
     )
       return;
     let active = true;
-    setStoredDetailReady(false);
     if (
       key !== null &&
       caches.body.peek(key) !== undefined &&
@@ -201,10 +191,7 @@ export const useConsoleItemDetailData = (
       })
       .catch((error: unknown) =>
         console.error('Failed to read stored detail', error),
-      )
-      .finally(() => {
-        if (active) setStoredDetailReady(true);
-      });
+      );
     return () => {
       active = false;
     };

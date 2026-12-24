@@ -38,6 +38,7 @@ export const ConsoleMarkdownImage = ({
   const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
   const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
+  const [foregroundMediaReady, setForegroundMediaReady] = useState(false);
   const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(() =>
     hasStoredImageCopySynchronously(src) ? true : null,
   );
@@ -108,11 +109,6 @@ export const ConsoleMarkdownImage = ({
   }, [status, startAttempt]);
 
   useEffect(() => {
-    if (status !== 'loading') return undefined;
-    return sharedConsoleRequestPriorityGate.beginForegroundMedia();
-  }, [status]);
-
-  useEffect(() => {
     const handleOnline = () => {
       if (statusRef.current === 'failed' || statusRef.current === 'loading') {
         flushSync(() => {
@@ -126,11 +122,15 @@ export const ConsoleMarkdownImage = ({
   }, [startAttempt]);
 
   useLayoutEffect(() => {
+    const releaseMediaHold =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+    setForegroundMediaReady(true);
     const image = imageRef.current;
     if (image?.complete === true && image.naturalWidth > 0) {
       setStatus('loaded');
     }
     setInsideLink(anchorRef.current?.parentElement?.closest('a') != null);
+    return releaseMediaHold;
   }, []);
 
   const opensInNewTab = status === 'loaded' && !insideLink;
@@ -160,7 +160,7 @@ export const ConsoleMarkdownImage = ({
       >
         <img
           ref={imageRef}
-          src={requestedSrc}
+          src={foregroundMediaReady ? requestedSrc : undefined}
           alt={alt}
           width={width ?? undefined}
           height={height ?? undefined}
