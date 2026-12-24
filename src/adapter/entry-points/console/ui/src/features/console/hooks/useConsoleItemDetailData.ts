@@ -79,7 +79,11 @@ export const useConsoleItemDetailData = (
   const url = item !== null ? item.url : null;
   const isPr = item?.isPr ?? false;
   const [storedDetailReady, setStoredDetailReady] = useState(
-    item === null || typeof item.projectItemId !== 'string',
+    item === null ||
+      typeof item.projectItemId !== 'string' ||
+      (key !== null &&
+        caches.body.peek(key) !== undefined &&
+        caches.comments.peek(key) !== undefined),
   );
   const resourceKey =
     pjcode !== null && pjcode !== undefined && !storedDetailReady ? null : key;
@@ -95,6 +99,16 @@ export const useConsoleItemDetailData = (
     )
       return;
     let active = true;
+    if (
+      key !== null &&
+      caches.body.peek(key) !== undefined &&
+      caches.comments.peek(key) !== undefined
+    ) {
+      setStoredDetailReady(true);
+      return () => {
+        active = false;
+      };
+    }
     setStoredDetailReady(false);
     void readStoredConsoleDetail(pjcode, item.projectItemId)
       .then((record: unknown) => {

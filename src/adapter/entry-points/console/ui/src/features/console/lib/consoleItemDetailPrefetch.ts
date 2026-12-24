@@ -1,4 +1,6 @@
+import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
+import { collectBareAttachmentUrls } from './attachmentMedia';
 import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   type ConsoleApiClient,
@@ -774,9 +776,11 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   },
   onMarkdownFetched: (itemUrl, markdownSources) => {
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
-  },
-  onOpenItemMarkdownFetched: (itemUrl, markdownSources) => {
-    void prefetchAttachmentVideos(itemUrl, markdownSources);
+    const attachmentUrls = markdownSources.flatMap((source) =>
+      collectBareAttachmentUrls(source),
+    );
+    void prefetchAttachmentKinds(itemUrl, attachmentUrls);
+    void prefetchAttachmentVideos(itemUrl, attachmentUrls);
   },
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),

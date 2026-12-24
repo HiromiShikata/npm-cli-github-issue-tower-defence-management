@@ -1,10 +1,11 @@
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useMemo, useReducer, useRef } from 'react';
 import {
   type AttachmentKind,
   buildAttachmentKindUrl,
 } from '../lib/attachmentMedia';
 
 const attachmentKindCache = new Map<string, AttachmentKind>();
+const ATTACHMENT_KIND_STORAGE_KEY = 'console-attachment-kinds-v1';
 const pendingAttachmentKinds = new Set<string>();
 const attachmentKindAttempts = new Map<string, number>();
 const attachmentKindFailureTimes = new Map<string, number>();
@@ -13,6 +14,37 @@ const attachmentKindRetryTimers = new Map<
   ReturnType<typeof setTimeout>
 >();
 const ATTACHMENT_KIND_RETRY_COOLDOWN_MS = 60_000;
+
+const readStoredAttachmentKinds = (): void => {
+  try {
+    const raw = localStorage.getItem(ATTACHMENT_KIND_STORAGE_KEY);
+    if (raw === null) return;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return;
+    Object.entries(parsed).forEach(([key, value]) => {
+      if (isAttachmentKind(value)) attachmentKindCache.set(key, value);
+    });
+  } catch {
+    return;
+  }
+};
+
+const persistAttachmentKind = (key: string, kind: AttachmentKind): void => {
+  try {
+    const raw = localStorage.getItem(ATTACHMENT_KIND_STORAGE_KEY);
+    const parsed: unknown = raw === null ? {} : JSON.parse(raw);
+    const stored =
+      typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    localStorage.setItem(
+      ATTACHMENT_KIND_STORAGE_KEY,
+      JSON.stringify({ ...stored, [key]: kind }),
+    );
+  } catch {
+    return;
+  }
+};
 
 export const resetAttachmentKindCacheForTests = (): void => {
   attachmentKindCache.clear();
@@ -23,10 +55,45 @@ export const resetAttachmentKindCacheForTests = (): void => {
     clearTimeout(timer);
   });
   attachmentKindRetryTimers.clear();
+  try {
+    localStorage.removeItem(ATTACHMENT_KIND_STORAGE_KEY);
+  } catch {
+    return;
+  }
 };
 
 const isAttachmentKind = (value: unknown): value is AttachmentKind =>
   value === 'image' || value === 'video' || value === 'other';
+
+readStoredAttachmentKinds();
+
+export const prefetchAttachmentKinds = async (
+  itemUrl: string,
+  urls: readonly string[],
+): Promise<void> => {
+  await Promise.all(
+    urls.map(async (url) => {
+      const key = `${itemUrl}\n${url}`;
+      if (attachmentKindCache.has(key)) return;
+      try {
+        const response = await fetch(buildAttachmentKindUrl(url, itemUrl));
+        if (!response.ok) return;
+        const body: unknown = await response.json();
+        if (
+          typeof body === 'object' &&
+          body !== null &&
+          'kind' in body &&
+          isAttachmentKind(body.kind)
+        ) {
+          attachmentKindCache.set(key, body.kind);
+          persistAttachmentKind(key, body.kind);
+        }
+      } catch {
+        return;
+      }
+    }),
+  );
+};
 
 export const useAttachmentKinds = (
   urls: readonly string[],
@@ -97,6 +164,7 @@ export const useAttachmentKinds = (
         })
         .then((kind) => {
           attachmentKindCache.set(key, kind);
+          persistAttachmentKind(key, kind);
           attachmentKindFailureTimes.delete(key);
           transientFailureKinds.current.delete(key);
           pendingAttachmentKinds.delete(key);
@@ -123,13 +191,17 @@ export const useAttachmentKinds = (
       });
     };
   }, [effectKey]);
-  const result = new Map<string, AttachmentKind>();
-  if (itemUrl === undefined) return result;
-  urls.forEach((url) => {
-    const kind = attachmentKindCache.get(`${itemUrl}\n${url}`);
-    const failedKind = transientFailureKinds.current.get(`${itemUrl}\n${url}`);
-    if (kind !== undefined) result.set(url, kind);
-    else if (failedKind !== undefined) result.set(url, failedKind);
-  });
-  return result;
+  return useMemo(() => {
+    void retryVersion;
+    const result = new Map<string, AttachmentKind>();
+    if (itemUrl === undefined) return result;
+    const memoizedUrls = urlsKey === '' ? [] : urlsKey.split('\n');
+    memoizedUrls.forEach((url) => {
+      const kind = attachmentKindCache.get(`${itemUrl}\n${url}`);
+      const failedKind = transientFailureKinds.current.get(`${itemUrl}\n${url}`);
+      if (kind !== undefined) result.set(url, kind);
+      else if (failedKind !== undefined) result.set(url, failedKind);
+    });
+    return result;
+  }, [itemUrl, urlsKey, retryVersion]);
 };
