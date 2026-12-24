@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const projectCode = 'fictional-project';
 const itemStatuses = [
@@ -137,7 +137,8 @@ const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
   expect(ids).toEqual(
     Array.from(
       { length: 40 },
-      (_, itemIndex) => `item-${expectedPrefix}-${itemIndex}`,
+      (_, itemIndex) =>
+        `item-${expectedPrefix}-${String(itemIndex).padStart(2, '0')}`,
     ),
   );
 };
@@ -200,6 +201,13 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const okElapsed = await page.evaluate(() => {
+    const clickElement = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!(element instanceof HTMLElement)) {
+        throw new Error(`Expected an HTMLElement for selector: ${selector}`);
+      }
+      element.click();
+    };
     const start = performance.now();
     return new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
@@ -209,16 +217,21 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
-      document
-        .querySelector(
-          '[data-item-id="item-todo-00"] button[aria-label="ok & Awaiting Workspace"]',
-        )
-        ?.click();
+      clickElement(
+        '[data-item-id="item-todo-00"] button[aria-label="ok & Awaiting Workspace"]',
+      );
     });
   });
   expect(okElapsed).toBeLessThanOrEqual(50);
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   const undoElapsed = await page.evaluate(() => {
+    const clickElement = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!(element instanceof HTMLElement)) {
+        throw new Error(`Expected an HTMLElement for selector: ${selector}`);
+      }
+      element.click();
+    };
     const start = performance.now();
     return new Promise<number>((resolve) => {
       const observer = new MutationObserver(() => {
@@ -228,7 +241,7 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
-      document.querySelector('button[aria-label="Undo"]')?.click();
+      clickElement('button[aria-label="Undo"]');
     });
   });
   expect(undoElapsed).toBeLessThanOrEqual(50);

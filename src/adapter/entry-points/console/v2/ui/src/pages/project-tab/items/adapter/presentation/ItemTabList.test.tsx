@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { ItemTabList } from './ItemTabList';
 import type { ItemTabList as ItemTabListModel } from '../../domain/itemTabList';
+import { ItemTabList } from './ItemTabList';
 
 const list: ItemTabListModel = {
   groups: [
