@@ -134,7 +134,7 @@ describe('projectSyncWorkerStart', () => {
       name: 'online',
       emit: (
         _stream: ReturnType<typeof createInMemoryServerChangeStream>,
-        _source: ReturnType<typeof createSignalSource>,
+        source: ReturnType<typeof createSignalSource>,
         _timer: ReturnType<typeof createTimer>,
       ) => source.emit({ kind: 'online' }),
     },
@@ -142,7 +142,7 @@ describe('projectSyncWorkerStart', () => {
       name: 'visible again',
       emit: (
         _stream: ReturnType<typeof createInMemoryServerChangeStream>,
-        _source: ReturnType<typeof createSignalSource>,
+        source: ReturnType<typeof createSignalSource>,
         _timer: ReturnType<typeof createTimer>,
       ) => source.emit({ kind: 'visibleAgain' }),
     },
@@ -151,7 +151,7 @@ describe('projectSyncWorkerStart', () => {
       emit: (
         _stream: ReturnType<typeof createInMemoryServerChangeStream>,
         _source: ReturnType<typeof createSignalSource>,
-        _timer: ReturnType<typeof createTimer>,
+        timer: ReturnType<typeof createTimer>,
       ) => timer.tick(),
     },
   ])('runs a pass for a $name trigger', async ({ emit }) => {

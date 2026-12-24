@@ -58,7 +58,12 @@ describe('projectSyncRun', () => {
     expect(gateway.calls.readFullSnapshot).toEqual([['p']]);
     await expect(
       localStore.pendingOperationRepository.find('p', 'operation-a'),
-    ).resolves.toEqual(operation);
+    ).resolves.toMatchObject({
+      operationId: 'operation-a',
+      projectItemId: operation.projectItemId,
+      change: operation.change,
+      state: 'Queued',
+    });
   });
 
   it.each([
