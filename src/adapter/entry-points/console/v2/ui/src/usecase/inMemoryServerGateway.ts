@@ -1,8 +1,8 @@
-import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type {
   ServerChangesReadResult,
   ServerFullSnapshotResult,
   ServerGateway,
+  ServerOperationSubmitInput,
   ServerOperationSubmitResult,
 } from './adapter-interface/serverGateway';
 
@@ -15,7 +15,7 @@ export type InMemoryServerGatewayScript = {
 export type InMemoryServerGatewayCalls = {
   readChangesAfter: Array<[string, number]>;
   readFullSnapshot: Array<[string]>;
-  submitOperation: Array<[string, PendingOperationValueOperation]>;
+  submitOperation: Array<[string, ServerOperationSubmitInput]>;
 };
 export const createInMemoryServerGateway = (
   script: InMemoryServerGatewayScript = {},

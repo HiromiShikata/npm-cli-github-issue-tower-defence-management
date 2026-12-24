@@ -1,3 +1,4 @@
+import type { PendingOperationValue } from '../domain/PendingOperation';
 import { transitionPendingOperation } from '../domain/PendingOperationTransition';
 import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
@@ -73,7 +74,14 @@ export const pendingOperationSendQueue =
       await localStore.pendingOperationRepository.save(pjcode, sending);
       let result: ServerOperationSubmitResult;
       try {
-        result = await serverGateway.submitOperation(pjcode, sending);
+        result = await serverGateway.submitOperation(pjcode, {
+          operationId: sending.operationId,
+          projectItemId: sending.projectItemId,
+          value: {
+            kind: sending.kind,
+            ...sending.value,
+          } as PendingOperationValue,
+        });
       } catch (error) {
         const queued = requireTransitioned(
           transitionPendingOperation(sending, { type: 'ServerUnreached' }),
