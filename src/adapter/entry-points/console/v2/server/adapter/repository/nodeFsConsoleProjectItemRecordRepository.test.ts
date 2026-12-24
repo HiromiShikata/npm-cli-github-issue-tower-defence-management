@@ -26,16 +26,22 @@ const createFileSystem = (
   return {
     calls,
     fileSystem: {
-      ensureDirectory: async (directoryPath: string) =>
-        calls.push(`ensure:${directoryPath}`),
+      ensureDirectory: async (directoryPath: string) => {
+        calls.push(`ensure:${directoryPath}`);
+      },
       readTextIfExists,
-      writeText: async (filePath: string, text: string) =>
-        calls.push(`write:${filePath}:${text}`),
-      syncFile: async (filePath: string) => calls.push(`sync-file:${filePath}`),
-      renameFile: async (fromPath: string, toPath: string) =>
-        calls.push(`rename:${fromPath}:${toPath}`),
-      syncDirectory: async (directoryPath: string) =>
-        calls.push(`sync-directory:${directoryPath}`),
+      writeText: async (filePath: string, text: string) => {
+        calls.push(`write:${filePath}:${text}`);
+      },
+      syncFile: async (filePath: string) => {
+        calls.push(`sync-file:${filePath}`);
+      },
+      renameFile: async (fromPath: string, toPath: string) => {
+        calls.push(`rename:${fromPath}:${toPath}`);
+      },
+      syncDirectory: async (directoryPath: string) => {
+        calls.push(`sync-directory:${directoryPath}`);
+      },
     } satisfies ConsoleV2DurableFileSystem,
   };
 };
