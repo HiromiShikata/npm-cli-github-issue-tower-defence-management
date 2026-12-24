@@ -7,6 +7,10 @@ import {
   RouterContextProvider,
 } from '@tanstack/react-router';
 import type { ComponentProps } from 'react';
+import {
+  counted,
+  unavailable,
+} from '../../../../usecase/rejectedOperationCountState';
 import { ConsoleHeader } from './ConsoleHeader';
 
 const rootRoute = createRootRoute();
@@ -38,7 +42,7 @@ export const Default: Story = {
     pjcode: 'acme',
     tabName: 'Queued',
     selectedVersion: 'v2',
-    rejectedOperationCount: 2,
+    rejectedOperationCount: counted(2),
     onSelectVersion: () => undefined,
   },
   render: (args: ComponentProps<typeof ConsoleHeader>) => (
@@ -46,4 +50,11 @@ export const Default: Story = {
       <ConsoleHeader {...args} />
     </RouterContextProvider>
   ),
+};
+export const Unavailable: Story = {
+  args: {
+    ...Default.args,
+    rejectedOperationCount: unavailable('IndexedDB unavailable'),
+  },
+  render: Default.render,
 };

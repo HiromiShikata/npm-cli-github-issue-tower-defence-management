@@ -53,7 +53,11 @@ const rootElement = document.getElementById('root');
 
 if (!rootElement) throw new Error('The app root element is missing');
 
-await new DexieLocalStoreDatabase(window.indexedDB).open();
+void new DexieLocalStoreDatabase(window.indexedDB)
+  .open()
+  .catch((error: unknown) => {
+    console.error(error);
+  });
 
 void registerV2ShellCache(
   'serviceWorker' in navigator ? navigator.serviceWorker : undefined,

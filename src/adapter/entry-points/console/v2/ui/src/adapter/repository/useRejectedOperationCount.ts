@@ -1,9 +1,18 @@
 import { liveQuery } from 'dexie';
 import { useEffect, useState } from 'react';
+import {
+  counted,
+  type RejectedOperationCountState,
+  unavailable,
+} from '../../usecase/rejectedOperationCountState';
 import { DexieLocalStoreDatabase } from './dexieLocalStoreDatabase';
 
-export const useRejectedOperationCount = (pjcode: string): number => {
-  const [count, setCount] = useState(0);
+export const useRejectedOperationCount = (
+  pjcode: string,
+): RejectedOperationCountState => {
+  const [count, setCount] = useState<RejectedOperationCountState>(() =>
+    unavailable('loading'),
+  );
 
   useEffect(() => {
     const database = new DexieLocalStoreDatabase(window.indexedDB);
@@ -14,8 +23,11 @@ export const useRejectedOperationCount = (pjcode: string): number => {
         .toArray();
       return rows.filter((row) => row.state === 'Rejected').length;
     }).subscribe({
-      next: setCount,
-      error: () => setCount(0),
+      next: (value) => setCount(counted(value)),
+      error: (error) => {
+        console.error(error);
+        setCount(unavailable(error));
+      },
     });
     return () => {
       subscription.unsubscribe();

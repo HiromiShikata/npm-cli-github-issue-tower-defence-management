@@ -6,6 +6,7 @@ import {
 } from '../../../../domain/ProjectTab';
 import { PROJECT_TAB_URL_SEGMENTS } from '../../../../domain/ProjectTabUrlSegment';
 import { Badge } from '../../../../shared/ui/Badge';
+import type { RejectedOperationCountState } from '../../../../usecase/rejectedOperationCountState';
 import { ConsoleVersionSelector } from './ConsoleVersionSelector';
 
 const TAB_LABELS: Record<ProjectTabName, string> = {
@@ -20,7 +21,7 @@ export type ConsoleHeaderProps = {
   pjcode: string;
   tabName: ProjectTabName;
   selectedVersion: ConsoleVersion;
-  rejectedOperationCount: number;
+  rejectedOperationCount: RejectedOperationCountState;
   onSelectVersion: (version: ConsoleVersion) => void;
 };
 
@@ -37,11 +38,22 @@ export const ConsoleHeader = ({
         {pjcode}
       </strong>
       <div className="ml-auto flex items-center gap-3">
-        <span data-testid="rejected-operation-count" className="leading-none">
+        <span
+          data-testid="rejected-operation-count"
+          aria-label={
+            rejectedOperationCount.kind === 'unavailable'
+              ? 'Rejected operations unavailable'
+              : undefined
+          }
+          role="img"
+          className="leading-none"
+        >
           <Badge
-            className={`h-[16.1875px] ${rejectedOperationCount === 0 ? 'bg-[#30363d]' : ''}`}
+            className={`h-[16.1875px] ${rejectedOperationCount.kind === 'counted' && rejectedOperationCount.count === 0 ? 'bg-[#30363d]' : ''}`}
           >
-            {rejectedOperationCount}
+            {rejectedOperationCount.kind === 'counted'
+              ? rejectedOperationCount.count
+              : '?'}
           </Badge>
         </span>
         <ConsoleVersionSelector
