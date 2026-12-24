@@ -3973,13 +3973,13 @@ body {
 .console-story-search-input {
   display: flex;
   align-items: center;
-  flex: 1 1 160px;
-  min-width: 160px;
+  flex: 1 1 96px;
+  min-width: 96px;
   gap: 4px;
 }
 
 .console-story-search-input input {
-  min-width: 0;
+  min-width: 96px;
   width: 100%;
 }
 
@@ -4048,6 +4048,7 @@ body {
 
 .console-story-row-field-toggles {
   font-size: 0.75rem;
+  min-width: 0;
 }
 
 .console-story-task-row .console-story-select,
