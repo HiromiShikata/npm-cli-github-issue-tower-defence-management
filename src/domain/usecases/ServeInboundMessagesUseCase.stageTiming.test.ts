@@ -130,16 +130,24 @@ const harness = (
       async (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
         new ProcessInboundMessagesUseCase({
           triageRepository: {
-            runTriage: jest.fn().mockResolvedValue({
-              rawText: JSON.stringify({
-                judgements: input.messages.map((message) => ({
-                  messageId: message.messageId,
-                  category: 'action',
-                  candidateIssueUrl: 'new',
-                })),
-              }),
-              inputTokens: 1,
-              outputTokens: 1,
+            runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+              if (prompt.includes('{"names": string[]}'))
+                return {
+                  rawText: JSON.stringify({ names: [] }),
+                  inputTokens: 1,
+                  outputTokens: 1,
+                };
+              return {
+                rawText: JSON.stringify({
+                  judgements: input.messages.map((message) => ({
+                    messageId: message.messageId,
+                    category: 'action',
+                    candidateIssueUrl: 'new',
+                  })),
+                }),
+                inputTokens: 1,
+                outputTokens: 1,
+              };
             }),
           },
           taskRepository: {
@@ -316,13 +324,15 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     await expect(useCase.handleGmailDeliveries([gmailDelivery()])).resolves.toBe(
       undefined,
     );
-    expect(
-      fakes.logs.filter((line) => line.includes('"messageId":"m1"')),
-    ).toHaveLength(1);
     const failureLines = fakes.logs
       .map((line) => JSON.parse(line) as Record<string, unknown>)
       .filter((line) => line.outcome === 'stageTimingWriteFailed');
     expect(failureLines).toHaveLength(1);
+    expect(
+      fakes.logs
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((line) => line.outcome !== 'stageTimingWriteFailed'),
+    ).toHaveLength(1);
     expect(failureLines[0]).toEqual(
       expect.objectContaining({
         outcome: 'stageTimingWriteFailed',
