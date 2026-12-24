@@ -20,8 +20,6 @@ export type InboundServeState = {
     labelName: string;
     firstFailedAtIso: string;
   }[];
-  gmailHeldDeliveriesPending?: boolean;
-  chatHeldDeliveriesPending?: boolean;
 };
 export interface InboundServeStateRepository {
   load(): InboundServeState;

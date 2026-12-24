@@ -114,6 +114,10 @@ export class ServeInboundMessagesUseCase {
     gmail: null,
     chat: null,
   };
+  private readonly heldDeliveriesPending: Record<'gmail' | 'chat', boolean> = {
+    gmail: false,
+    chat: false,
+  };
   noteFailure(source: 'gmail' | 'chat', error: unknown): void {
     this.lastErrors[source] = (
       error instanceof Error ? error.message : String(error)
@@ -355,28 +359,14 @@ export class ServeInboundMessagesUseCase {
     pending: boolean,
   ): void {
     if (this.d.dryRun) return;
-    const current = this.namedState.load();
-    const currentPending =
-      source === 'gmail'
-        ? current.gmailHeldDeliveriesPending
-        : current.chatHeldDeliveriesPending;
-    if (currentPending === pending) return;
-    this.namedState.update(() =>
-      source === 'gmail'
-        ? { gmailHeldDeliveriesPending: pending }
-        : { chatHeldDeliveriesPending: pending },
-    );
+    this.heldDeliveriesPending[source] = pending;
   }
   private async processExclusiveCycle(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
   ): Promise<void> {
-    const state = this.namedState.load();
-    const heldDeliveriesPending =
-      source === 'gmail'
-        ? state.gmailHeldDeliveriesPending === true
-        : state.chatHeldDeliveriesPending === true;
+    const heldDeliveriesPending = this.heldDeliveriesPending[source];
     const emptyCycle =
       deliveries.length === 0 && !sweep && !heldDeliveriesPending;
     if (this.d.triageAvailability?.() === false) {
@@ -388,10 +378,6 @@ export class ServeInboundMessagesUseCase {
       this.d.logWriter.write(
         'inbound triage is unavailable; messages are left pending',
       );
-      if (heldDeliveriesPending && deliveries.length === 0)
-        this.d.logWriter.write(
-          `inbound ${source} serve holding ${deliveries.length} delivery(ies) while triage is unavailable`,
-        );
       return;
     }
     const capWaitMilliseconds = this.newTaskCapWaitMilliseconds();
@@ -919,13 +905,7 @@ export class ServeInboundMessagesUseCase {
       !this.d.dryRun &&
       (all || (!cycleFailed && cycleProcessedSuccessfully))
     ) {
-      if (
-        all &&
-        deliveries.length > 0 &&
-        (source === 'gmail'
-          ? this.namedState.load().gmailHeldDeliveriesPending === true
-          : this.namedState.load().chatHeldDeliveriesPending === true)
-      )
+      if (all && deliveries.length > 0 && this.heldDeliveriesPending[source])
         this.setHeldDeliveriesPending(source, false);
       const n = !cycleFailed ? this.d.clock.nowIso() : null;
       this.namedState.update((current) =>
