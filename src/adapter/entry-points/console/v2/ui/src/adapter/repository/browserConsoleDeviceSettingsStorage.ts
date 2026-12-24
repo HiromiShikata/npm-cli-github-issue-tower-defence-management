@@ -1,18 +1,12 @@
 import {
   CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
   CONSOLE_COMMENT_FOLD_SETTINGS_STORAGE_KEY,
-  type ConsoleAwaitingOwnerListVisibilitySettings,
-  type ConsoleCommentFoldSettings,
+  type ConsoleDeviceSettings,
   parseConsoleAwaitingOwnerListVisibilitySettings,
   parseConsoleCommentFoldSettings,
   serializeConsoleAwaitingOwnerListVisibilitySettings,
   serializeConsoleCommentFoldSettings,
 } from '../../domain/ConsoleDeviceSettings';
-
-export type ConsoleDeviceSettings = {
-  commentFold: ConsoleCommentFoldSettings;
-  awaitingOwnerListVisibility: ConsoleAwaitingOwnerListVisibilitySettings;
-};
 
 export const readConsoleDeviceSettings = (
   storage: Pick<Storage, 'getItem'>,

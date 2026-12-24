@@ -1,31 +1,33 @@
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
-import { useConsoleDeviceSettings } from '../../adapter/repository/useConsoleDeviceSettings';
-import { PROJECT_TAB_URL_SEGMENTS } from '../../domain/ProjectTabUrlSegment';
 import { ProjectSettingsModalScreen } from './adapter/presentation/ProjectSettingsModalScreen';
+import { useConsoleDeviceSettings } from './adapter/repository/useConsoleDeviceSettings';
 
 export const ProjectSettingsPage = () => {
-  const { pjcode } = useParams({ strict: false });
+  const { pjcode } = useParams({ from: '/projects/$pjcode/settings' });
   const navigate = useNavigate();
+  const router = useRouter();
   const { settings, saveSettings } = useConsoleDeviceSettings();
   const [error, setError] = useState<string | null>(null);
   const onClose = useCallback(() => {
-    const returnSegment = sessionStorage.getItem('tdpm-settings-return');
-    sessionStorage.removeItem('tdpm-settings-return');
+    if (router.history.canGoBack()) {
+      router.history.back();
+      return;
+    }
     void navigate({
-      to: '/projects/$pjcode/$tabSegment',
-      params: {
-        pjcode: pjcode ?? '',
-        tabSegment: returnSegment ?? PROJECT_TAB_URL_SEGMENTS.TodoByHuman,
-      },
+      to: '/projects/$pjcode/todo-by-human',
+      params: { pjcode },
+      replace: true,
     });
-  }, [navigate, pjcode]);
+  }, [navigate, pjcode, router]);
   const onSave = useCallback(
     (nextSettings: Parameters<typeof saveSettings>[0]) => {
       try {
         saveSettings(nextSettings);
         onClose();
-      } catch {
+      } catch (storageError) {
+        console.error(storageError);
+        window.alert('Failed to save settings');
         setError('Failed to save settings');
       }
     },

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { ConsoleDeviceSettings } from '../../../../adapter/repository/browserConsoleDeviceSettingsStorage';
-import { parseConsoleCommentFoldCountInput } from '../../../../domain/ConsoleDeviceSettings';
+import {
+  type ConsoleDeviceSettings,
+  parseConsoleCommentFoldCountInput,
+} from '../../../../domain/ConsoleDeviceSettings';
 
 export type ProjectSettingsModalScreenProps = {
   settings: ConsoleDeviceSettings;
