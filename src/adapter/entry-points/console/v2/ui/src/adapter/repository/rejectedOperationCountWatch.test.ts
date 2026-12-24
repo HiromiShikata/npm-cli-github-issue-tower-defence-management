@@ -8,6 +8,7 @@ import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
 import { pendingOperationDelete } from '../../usecase/pendingOperationDelete';
 import { pendingOperationUpdate } from '../../usecase/pendingOperationUpdate';
 import type { RejectedOperationCountState } from '../../usecase/rejectedOperationCountState';
+import { screenSnapshotRead } from '../../usecase/screenSnapshotRead';
 import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
 import { dexieOpenLocalStore } from './dexieLocalStore';
 import { rejectedOperationCountWatch } from './rejectedOperationCountWatch';
@@ -158,10 +159,16 @@ describe('rejectedOperationCountWatch', () => {
         operationId: 'rejected-1',
         screenUrl: '/project-a/queued',
       });
-      expect(result).toMatchObject({
-        kind: submit === pendingOperationUpdate ? 'resent' : 'deleted',
-        screen: { rejectedOperationCount: 0 },
-      });
+      const expectedKind =
+        submit === pendingOperationUpdate ? 'resent' : 'deleted';
+      expect(result).toEqual({ kind: expectedKind });
+      const snapshot = await screenSnapshotRead({
+        localStore: store.repositories,
+      })('/project-a/queued');
+      expect(snapshot.kind).toBe('pinned');
+      if (snapshot.kind === 'pinned') {
+        expect(snapshot.screen.rejectedOperationCount).toBe(0);
+      }
       await waitForEmissionCount(emissions, 2);
       expect(emissions[1]).toEqual({ kind: 'counted', count: 0 });
       stop();
