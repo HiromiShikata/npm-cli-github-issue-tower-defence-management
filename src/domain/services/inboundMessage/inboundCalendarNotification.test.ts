@@ -131,21 +131,21 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: true,
     },
     {
-      name: 'normal domain with the full calendar subject',
+      name: 'normal domain with the full calendar subject is excluded regardless of sender',
       message: {
         ...baseMessage,
         subject:
           'Updated invitation: Weekly sync @ Thu 17 Dec 2026 11am - 11:30am (GMT+9) (someone)',
       },
-      expected: false,
+      expected: true,
     },
     {
       name: 'production invitation subject from a normal sender',
       message: {
         ...baseMessage,
-        senderAddress: 'k_arami@cm-group.co.jp',
+        senderAddress: 'organizer@example.com',
         subject:
-          'Invitation: HR&SG 定例午後 @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (志方裕美)',
+          'Invitation: Weekly team sync @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (Calendar Owner)',
       },
       expected: true,
     },
@@ -181,7 +181,7 @@ describe('isCalendarNotificationInboundMessage', () => {
       message: {
         ...baseMessage,
         subject:
-          '更新された招待: 定例 @ 2026年12月30日 15:00 - 15:30 (GMT+9) (志方裕美)',
+          '更新された招待: 定例 @ 2026年12月30日 15:00 - 15:30 (GMT+9) (Calendar Owner)',
       },
       expected: true,
     },
@@ -198,9 +198,9 @@ describe('isCalendarNotificationInboundMessage', () => {
       message: {
         ...baseMessage,
         channel: 'slack' as const,
-        senderAddress: 'k_arami@cm-group.co.jp',
+        senderAddress: 'organizer@example.com',
         subject:
-          'Invitation: HR&SG 定例午後 @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (志方裕美)',
+          'Invitation: Weekly team sync @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (Calendar Owner)',
       },
       expected: false,
     },
@@ -209,9 +209,9 @@ describe('isCalendarNotificationInboundMessage', () => {
       message: {
         ...baseMessage,
         channel: 'chat' as const,
-        senderAddress: 'k_arami@cm-group.co.jp',
+        senderAddress: 'organizer@example.com',
         subject:
-          'Invitation: HR&SG 定例午後 @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (志方裕美)',
+          'Invitation: Weekly team sync @ Weekly from 3:30pm to 4pm on weekdays from Mon 4 Jan 2027 to Wed 31 Mar 2027 (GMT+9) (Calendar Owner)',
       },
       expected: false,
     },
