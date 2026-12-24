@@ -95,6 +95,16 @@ describe('statusLabelTargetNameOf', () => {
         expected: 'Done',
       },
       {
+        issue: { status: 'Todo', labels: ['status:Todo', 'status:Done'] },
+        statuses: [{ name: 'Todo' }, { name: 'Done' }],
+        expected: 'Done',
+      },
+      {
+        issue: { status: 'Todo', labels: ['status:Todo'] },
+        statuses: [{ name: 'Todo' }, { name: 'Done' }],
+        expected: null,
+      },
+      {
         issue: { status: null, labels: ['status:Done'] },
         statuses: [{ name: 'Done' }],
         expected: 'Done',
@@ -102,12 +112,9 @@ describe('statusLabelTargetNameOf', () => {
     ];
 
     for (const testCase of cases) {
-      expect(
-        Reflect.apply(statusLabelTargetNameOf, null, [
-          testCase.issue,
-          testCase.statuses,
-        ]),
-      ).toBe(testCase.expected);
+      expect(statusLabelTargetNameOf(testCase.issue, testCase.statuses)).toBe(
+        testCase.expected,
+      );
     }
   });
 });
