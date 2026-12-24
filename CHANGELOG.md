@@ -1,3 +1,9 @@
+# [2.286.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.285.0...v2.286.0) (2026-12-24)
+
+### Features
+
+* **console-ui:** let V1 service worker pass /v2/ requests to the network ([#4330](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4330)) ([21673b3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/21673b3d58d93cfb20f82041074d6fa04dbfdbb6))
+
 # [2.285.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.284.0...v2.285.0) (2026-12-24)
 
 ### Features
