@@ -1436,7 +1436,7 @@ const createStubIssueRepository = (
           ? openedItemPriorityLoad === undefined
             ? (commentBody ?? 'Console E2E fixture comment.')
             : isSlowCommentsIssue || !hasRealisticCommentsPayload
-              ? `Console E2E fixture comment ${issueNumber}.`
+              ? (commentBody ?? `Console E2E fixture comment ${issueNumber}.`)
               : `${buildDeterministicCommentBody(issueNumber, index)}\nConsole E2E fixture comment ${issueNumber}.`
           : isSlowCommentsIssue || hasRealisticCommentsPayload
             ? buildDeterministicCommentBody(issueNumber, index)
@@ -1691,6 +1691,7 @@ export type ConsoleE2eHarness = {
 export const startConsoleE2eHarness = async (options?: {
   itemBody?: string;
   commentBody?: string;
+  mediaResponse?: { body: Buffer; contentType: string };
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -1994,6 +1995,13 @@ export const startConsoleE2eHarness = async (options?: {
       ? async (_url: string, _headers: Record<string, string>) => {
           const endImageFetch = load.beginImageFetch();
           try {
+            if (options?.mediaResponse !== undefined) {
+              return {
+                status: 200,
+                contentType: options.mediaResponse.contentType,
+                body: options.mediaResponse.body,
+              };
+            }
             await new Promise<void>((resolve) =>
               setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
             );

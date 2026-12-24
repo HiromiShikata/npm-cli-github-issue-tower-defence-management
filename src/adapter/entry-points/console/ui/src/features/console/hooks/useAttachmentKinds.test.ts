@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import * as ReactModule from 'react';
 import {
   resetAttachmentKindCacheForTests,
   useAttachmentKinds,
@@ -46,5 +47,46 @@ describe('useAttachmentKinds', () => {
     );
     expect(result.current.size).toBe(0);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('hydrates resolved kinds on the first render after a module reset', async () => {
+    const fetcher = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ kind: 'video' }),
+    }));
+    global.fetch = fetcher as unknown as typeof fetch;
+    const first = renderHook(() => useAttachmentKinds([videoUrl], itemUrl));
+    await waitFor(() =>
+      expect(first.result.current.get(videoUrl)).toBe('video'),
+    );
+
+    jest.resetModules();
+    jest.doMock('react', () => ReactModule);
+    const reloadedModule =
+      require('./useAttachmentKinds') as typeof import('./useAttachmentKinds');
+    const secondFetcher = jest
+      .fn()
+      .mockRejectedValue(new Error('attachment kind cache miss'));
+    global.fetch = secondFetcher as unknown as typeof fetch;
+    const second = renderHook(() =>
+      reloadedModule.useAttachmentKinds([videoUrl], itemUrl),
+    );
+
+    await waitFor(() =>
+      expect(second.result.current.get(videoUrl)).toBe('video'),
+    );
+    expect(secondFetcher).not.toHaveBeenCalled();
+    jest.dontMock('react');
+  });
+
+  it('keeps the returned map identity stable when inputs are equal', () => {
+    const { result, rerender } = renderHook(() =>
+      useAttachmentKinds([], itemUrl),
+    );
+    const firstMap = result.current;
+
+    rerender();
+
+    expect(result.current).toBe(firstMap);
   });
 });

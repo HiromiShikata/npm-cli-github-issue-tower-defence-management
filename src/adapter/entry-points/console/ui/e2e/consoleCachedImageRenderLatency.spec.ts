@@ -110,6 +110,13 @@ test('shows cached detail and comment images within 200ms of reveal after reload
         attributes: true,
       });
     });
+    await page.route('**/api/attachment-kind**', async (route) => {
+      await page.waitForTimeout(3000);
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'image' }),
+      });
+    });
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
     await expect(page.locator('.console-item-row').first()).toBeVisible();
