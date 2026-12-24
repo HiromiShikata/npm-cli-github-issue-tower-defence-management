@@ -190,6 +190,26 @@ export const dexieOpenLocalStore = async (
         await database.syncCursors.put(toSyncCursorRow(cursor));
       },
     },
+    syncPatchRepository: {
+      applySyncPatch: async (pjcode, patch) =>
+        database.transaction(
+          'rw',
+          database.projectItems,
+          database.syncCursors,
+          async () => {
+            const itemRows = patch.upserts.map((item) =>
+              toProjectItemRow(pjcode, item),
+            );
+            const deletedItemKeys = patch.deletedProjectItemIds.map(
+              (projectItemId) => [pjcode, projectItemId] as [string, string],
+            );
+            const cursorRow = toSyncCursorRow(patch.cursor);
+            await database.projectItems.bulkPut(itemRows);
+            await database.projectItems.bulkDelete(deletedItemKeys);
+            await database.syncCursors.put(cursorRow);
+          },
+        ),
+    },
     screenSnapshotRepository: {
       load: async (screenUrl) => {
         const row = await database.screenSnapshots.get(screenUrl);

@@ -91,6 +91,35 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
         cursors.set(cursor.pjcode, cursor);
       },
     },
+    syncPatchRepository: {
+      applySyncPatch: async (pjcode, patch) => {
+        const currentItems = items.get(pjcode) ?? [];
+        const nextItemsById = new Map(
+          currentItems.map((item) => [item.projectItemId, item]),
+        );
+        for (const item of patch.upserts) {
+          if (Number.isNaN(item.updatedAt.getTime()))
+            throw new Error('Malformed row');
+          if (
+            item.nextActionDate !== null &&
+            Number.isNaN(item.nextActionDate.getTime())
+          )
+            throw new Error('Malformed row');
+          nextItemsById.set(item.projectItemId, item);
+        }
+        if (
+          patch.cursor.lastFullSyncAt !== null &&
+          Number.isNaN(patch.cursor.lastFullSyncAt.getTime())
+        )
+          throw new Error('Malformed row');
+        const deletedIds = new Set(patch.deletedProjectItemIds);
+        const nextItems = [...nextItemsById.values()].filter(
+          (item) => !deletedIds.has(item.projectItemId),
+        );
+        items.set(pjcode, nextItems);
+        cursors.set(pjcode, patch.cursor);
+      },
+    },
     screenSnapshotRepository: {
       load: async (url) => screens.get(url),
       save: async (screen) => {

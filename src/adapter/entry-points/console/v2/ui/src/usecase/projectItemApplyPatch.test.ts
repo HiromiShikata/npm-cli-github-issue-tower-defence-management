@@ -42,6 +42,109 @@ const deps = (
     syncCursorFullSync(input as SyncCursorFullSyncInput),
 });
 describe('projectItemApplyPatch', () => {
+  it('lets the last change win when a delete is followed by an upsert', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectItemRepository.replaceAll('p', [item('x')]);
+    const updatedItem = { ...item('x'), title: 'updated x' };
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 4,
+          entries: [
+            { revision: 3, change: { kind: 'delete', projectItemId: 'x' } },
+            {
+              revision: 4,
+              change: { kind: 'upsert', projectItem: updatedItem },
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 4,
+      upsertedCount: 1,
+      deletedCount: 1,
+    });
+    await expect(
+      localStore.projectItemRepository.listByProject('p'),
+    ).resolves.toEqual([updatedItem]);
+  });
+
+  it('keeps an item deleted when an upsert is followed by a delete', async () => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 4,
+          entries: [
+            {
+              revision: 3,
+              change: { kind: 'upsert', projectItem: item('x') },
+            },
+            { revision: 4, change: { kind: 'delete', projectItemId: 'x' } },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 4,
+      upsertedCount: 1,
+      deletedCount: 1,
+    });
+    await expect(
+      localStore.projectItemRepository.listByProject('p'),
+    ).resolves.toEqual([]);
+    await expect(localStore.syncCursorRepository.load('p')).resolves.toEqual({
+      pjcode: 'p',
+      revision: 4,
+      lastFullSyncAt: null,
+    });
+  });
+
+  it('stores the last change for each item in one patch', async () => {
+    const localStore = createInMemoryLocalStore();
+    const updatedA = { ...item('a'), title: 'updated a' };
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 6,
+          entries: [
+            { revision: 3, change: { kind: 'upsert', projectItem: item('a') } },
+            { revision: 4, change: { kind: 'upsert', projectItem: item('b') } },
+            {
+              revision: 5,
+              change: { kind: 'upsert', projectItem: updatedA },
+            },
+            { revision: 6, change: { kind: 'delete', projectItemId: 'b' } },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 6,
+      upsertedCount: 3,
+      deletedCount: 1,
+    });
+    await expect(
+      localStore.projectItemRepository.listByProject('p'),
+    ).resolves.toEqual([updatedA]);
+  });
+
   it('applies ordered changes, stores raw values, and saves the latest cursor', async () => {
     const localStore = createInMemoryLocalStore();
     const gateway = createInMemoryServerGateway({
@@ -67,6 +170,84 @@ describe('projectItemApplyPatch', () => {
       revision: 4,
       lastFullSyncAt: null,
     });
+  });
+  it('applies one patch through the sync patch repository', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectItemRepository.replaceAll('p', [item('old')]);
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 4,
+          entries: [
+            {
+              revision: 3,
+              change: { kind: 'upsert', projectItem: item('new') },
+            },
+            { revision: 4, change: { kind: 'delete', projectItemId: 'old' } },
+          ],
+        },
+      ],
+    });
+    const originalApplySyncPatch =
+      localStore.syncPatchRepository.applySyncPatch;
+    let applySyncPatchCallCount = 0;
+    localStore.syncPatchRepository.applySyncPatch = async (...args) => {
+      applySyncPatchCallCount += 1;
+      return originalApplySyncPatch(...args);
+    };
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 4,
+      upsertedCount: 1,
+      deletedCount: 1,
+    });
+    expect(await localStore.projectItemRepository.listByProject('p')).toEqual([
+      item('new'),
+    ]);
+    expect(await localStore.syncCursorRepository.load('p')).toEqual({
+      pjcode: 'p',
+      revision: 4,
+      lastFullSyncAt: null,
+    });
+    expect(applySyncPatchCallCount).toBe(1);
+  });
+  it('keeps the previous cursor when applying a patch fails', async () => {
+    const localStore = createInMemoryLocalStore();
+    const previousCursor = {
+      pjcode: 'p',
+      revision: 2,
+      lastFullSyncAt: null,
+    } as const;
+    await localStore.syncCursorRepository.save(previousCursor);
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 3,
+          entries: [
+            {
+              revision: 3,
+              change: { kind: 'upsert', projectItem: item('new') },
+            },
+          ],
+        },
+      ],
+    });
+    const applyError = new Error('apply failed');
+    localStore.syncPatchRepository.applySyncPatch = async () => {
+      throw applyError;
+    };
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).rejects.toBe(applyError);
+    await expect(localStore.syncCursorRepository.load('p')).resolves.toEqual(
+      previousCursor,
+    );
   });
   it('returns upToDate with the server revision and saves nothing', async () => {
     const localStore = createInMemoryLocalStore();
