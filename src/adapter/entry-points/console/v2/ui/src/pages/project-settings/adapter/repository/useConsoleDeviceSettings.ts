@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 import {
+  type ConsoleDeviceSettings,
   readConsoleDeviceSettings,
   writeConsoleDeviceSettings,
 } from '../../../../adapter/repository/browserConsoleDeviceSettingsStorage';
-import type { ConsoleDeviceSettings } from '../../../../domain/ConsoleDeviceSettings';
 
 export const useConsoleDeviceSettings = () => {
   const [settings] = useState<ConsoleDeviceSettings>(() =>
