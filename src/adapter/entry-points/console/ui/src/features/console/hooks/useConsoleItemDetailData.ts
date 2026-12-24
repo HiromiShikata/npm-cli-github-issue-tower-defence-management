@@ -1,11 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
-import {
-  readConsoleItemDetailMemory,
-  seedConsoleItemDetailMemory,
-} from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
@@ -82,19 +78,18 @@ export const useConsoleItemDetailData = (
   const key = item !== null ? `${item.repo}#${item.number}` : null;
   const url = item !== null ? item.url : null;
   const isPr = item?.isPr ?? false;
-  const resourceKey = key;
-  const commentsResourceKey = key;
-  const memory = url === null ? undefined : readConsoleItemDetailMemory(url);
-  if (key !== null && memory !== undefined) {
-    if (memory.body !== undefined && caches.body.peek(key) === undefined)
-      caches.body.seed(key, memory.body);
-    if (
-      memory.comments !== undefined &&
-      caches.comments.peek(key) === undefined
-    )
-      caches.comments.seed(key, memory.comments);
-  }
-
+  const [storedDetailReady, setStoredDetailReady] = useState(
+    item === null || typeof item.projectItemId !== 'string',
+  );
+  const hasInMemoryDetail =
+    key !== null &&
+    (caches.body.peek(key) !== undefined ||
+      caches.comments.peek(key) !== undefined);
+  const isStoredDetailLoading =
+    pjcode !== null && pjcode !== undefined && !storedDetailReady;
+  const resourceKey = hasInMemoryDetail || !isStoredDetailLoading ? key : null;
+  const commentsResourceKey =
+    key !== null && caches.comments.peek(key) !== undefined ? key : resourceKey;
   useEffect(() => {
     if (
       item === null ||
@@ -104,6 +99,7 @@ export const useConsoleItemDetailData = (
     )
       return;
     let active = true;
+    setStoredDetailReady(false);
     if (
       key !== null &&
       caches.body.peek(key) !== undefined &&
@@ -188,31 +184,14 @@ export const useConsoleItemDetailData = (
       })
       .catch((error: unknown) =>
         console.error('Failed to read stored detail', error),
-      );
+      )
+      .finally(() => {
+        if (active) setStoredDetailReady(true);
+      });
     return () => {
       active = false;
     };
   }, [caches, item, key, pjcode]);
-
-  const onBodySuccess = useCallback(
-    (value: string): void => {
-      if (url === null) return;
-      const commentsValue =
-        key === null ? undefined : caches.comments.peek(key);
-      if (commentsValue !== undefined)
-        seedConsoleItemDetailMemory(url, value, commentsValue);
-    },
-    [caches.comments, key, url],
-  );
-  const onCommentsSuccess = useCallback(
-    (value: ConsoleComment[]): void => {
-      if (url === null) return;
-      const bodyValue = key === null ? undefined : caches.body.peek(key);
-      if (bodyValue !== undefined)
-        seedConsoleItemDetailMemory(url, bodyValue, value);
-    },
-    [caches.body, key, url],
-  );
 
   const body = useConsoleResource(
     caches.body,
@@ -221,7 +200,6 @@ export const useConsoleItemDetailData = (
     '',
     undefined,
     false,
-    onBodySuccess,
   );
   const state = useConsoleResource(
     caches.state,
@@ -238,7 +216,6 @@ export const useConsoleItemDetailData = (
     EMPTY_COMMENTS,
     undefined,
     false,
-    onCommentsSuccess,
   );
 
   const crossReferences = useConsoleResource(
@@ -289,6 +266,7 @@ export const useConsoleItemDetailData = (
   const relatedPullRequests = boardListsRelatedPullRequests
     ? relatedPrs.data
     : EMPTY_RELATED;
+  const relatedPullRequestsSignature = JSON.stringify(relatedPullRequests);
 
   const [relatedViews, setRelatedViews] = useState<
     ConsoleRelatedPullRequestView[]
@@ -418,7 +396,7 @@ export const useConsoleItemDetailData = (
         stopLoad();
       }
     };
-  }, [caches, isPr, relatedPullRequests]);
+  }, [caches, isPr, relatedPullRequestsSignature]);
 
   const unconfirmedSections = [
     { section: 'item state', isUnconfirmed: state.isUnconfirmedCopy },
