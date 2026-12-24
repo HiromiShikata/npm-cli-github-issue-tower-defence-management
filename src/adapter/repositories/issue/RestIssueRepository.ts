@@ -879,6 +879,7 @@ export class RestIssueRepository
             throwHttpErrors: false,
           });
           if (
+            token !== this.ghToken &&
             !response.ok &&
             response.status !== 304 &&
             (await isExhaustedReadTokenResponse(response))

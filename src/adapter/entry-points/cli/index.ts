@@ -780,6 +780,7 @@ program
     );
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
@@ -796,6 +797,8 @@ program
       projectRepository,
       new SystemDateRepository(),
       ...githubRepositoryParams,
+      realSleep,
+      readTokenSource,
     );
     const localCommandRunner = new NodeLocalCommandRunner();
 
@@ -1125,6 +1128,7 @@ program
         );
         const apiV3IssueRepository = new ApiV3IssueRepository(
           ...githubRepositoryParams,
+          readTokenSource,
         );
         const restIssueRepository = new RestIssueRepository(
           ...githubRepositoryParams,
@@ -1141,6 +1145,8 @@ program
           projectRepository,
           new SystemDateRepository(),
           ...githubRepositoryParams,
+          realSleep,
+          readTokenSource,
         );
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
@@ -1304,6 +1310,7 @@ program
     );
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
@@ -1324,6 +1331,8 @@ program
       projectRepository,
       new SystemDateRepository(),
       ...githubRepositoryParams,
+      realSleep,
+      readTokenSource,
     );
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
@@ -1528,6 +1537,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   );
   const apiV3IssueRepository = new ApiV3IssueRepository(
     ...githubRepositoryParams,
+    readTokenSource,
   );
   const restIssueRepository = new RestIssueRepository(
     ...githubRepositoryParams,
@@ -1544,6 +1554,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     projectRepository,
     new SystemDateRepository(),
     ...githubRepositoryParams,
+    realSleep,
+    readTokenSource,
   );
 
   const resolveGithubToken = createConsoleGithubTokenResolver(
@@ -2146,6 +2158,7 @@ program
     );
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
@@ -2162,6 +2175,8 @@ program
       projectRepository,
       new SystemDateRepository(),
       ...githubRepositoryParams,
+      realSleep,
+      readTokenSource,
     );
 
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
