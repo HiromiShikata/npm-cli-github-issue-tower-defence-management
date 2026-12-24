@@ -163,7 +163,7 @@ describe('useConsoleConnectivity browser online event', () => {
     });
   });
 
-  it('starts the outage backoff at one minute when a failure comes after the browser online window', async () => {
+  it('continues the outage backoff from before the browser online window, not from the failures inside it', async () => {
     const { probe, pending } = createDeferredProbe();
     const onOnline = jest.fn();
     const { result } = renderHook(() =>
@@ -202,7 +202,7 @@ describe('useConsoleConnectivity browser online event', () => {
       onOnlineCalls: onOnline.mock.calls.length,
     }).toEqual({
       isOnline: false,
-      delayMs: MINUTE_MS,
+      delayMs: 2 * MINUTE_MS,
       onOnlineCalls: 0,
     });
   });
