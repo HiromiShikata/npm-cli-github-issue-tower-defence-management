@@ -294,7 +294,17 @@ const ConsoleMarkdownHtmlBlock = ({
       const retainedVideo = takeRetainedStoredVideo(
         video.getAttribute('src') ?? '',
       );
-      if (retainedVideo !== null) video.replaceWith(retainedVideo);
+      if (retainedVideo !== null) {
+        for (const attribute of video.attributes) {
+          if (attribute.name !== 'src') {
+            retainedVideo.setAttribute(attribute.name, attribute.value);
+          }
+        }
+        if (!retainedVideo.hasAttribute('data-console-attachment-video')) {
+          retainedVideo.setAttribute('data-console-attachment-video', 'retained');
+        }
+        video.replaceWith(retainedVideo);
+      }
       recordVideoShownWhenLoaded(retainedVideo ?? video);
     });
     setImageMounts(collectImageMounts(container));

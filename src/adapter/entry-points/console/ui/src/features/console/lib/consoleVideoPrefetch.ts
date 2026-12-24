@@ -94,7 +94,7 @@ export const prefetchAttachmentVideos = async (
 const MEDIA_REPOSITORY_PATTERN =
   /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/;
 
-const RETAINED_STORED_VIDEO_LIMIT = 50;
+const RETAINED_STORED_VIDEO_LIMIT = 8;
 const retainedStoredVideos = new Map<string, HTMLVideoElement>();
 
 export const storedMediaCacheKeyOf = (proxyUrl: string): string | null => {
@@ -174,7 +174,12 @@ export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
   if (retainedVideo !== undefined) return retainedVideo;
   if (retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT) {
     const oldestUrl = retainedStoredVideos.keys().next().value;
-    if (oldestUrl !== undefined) retainedStoredVideos.delete(oldestUrl);
+    if (oldestUrl !== undefined) {
+      const oldestVideo = retainedStoredVideos.get(oldestUrl);
+      retainedStoredVideos.delete(oldestUrl);
+      oldestVideo?.removeAttribute('src');
+      oldestVideo?.load();
+    }
   }
   const video = document.createElement('video');
   video.preload = 'auto';
