@@ -1,3 +1,10 @@
+## [2.276.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.276.1...v2.276.2) (2026-12-24)
+
+### Bug Fixes
+
+* **inbound:** keep applying non-task outcomes while the new-task cap is full ([#4281](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4281)) ([d150d05](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d150d05fe7b77e03dedda5c770b1439f90427812))
+* **schedule:** pass fleet maxConcurrentWorkers on the schedule path ([#4284](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4284)) ([24cf97e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/24cf97ebd38b1195d4f6f0dc810121e618619213))
+
 ## [2.276.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.276.0...v2.276.1) (2026-12-24)
 
 ### Bug Fixes
