@@ -267,6 +267,45 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: true,
     },
     {
+      name: '承諾 RSVP reply with a Japanese calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          '承諾: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: '辞退 RSVP reply with a Japanese calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          '辞退: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: '仮承諾 RSVP reply with a Japanese calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject:
+          '仮承諾: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
+      },
+      expected: true,
+    },
+    {
+      name: 'Japanese RSVP prefix without a calendar event shape',
+      message: {
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject: '承諾: 資料について',
+      },
+      expected: false,
+    },
+    {
       name: 'accepted RSVP reply with an offset without minutes',
       message: {
         ...baseMessage,

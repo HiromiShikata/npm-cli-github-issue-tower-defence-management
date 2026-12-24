@@ -1814,6 +1814,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       subject:
         'Tentatively accepted: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT-8) (Calendar Owner)',
     },
+    {
+      name: '承諾 reply with a Japanese calendar event shape',
+      senderAddress: 'guest@example.com',
+      subject:
+        '承諾: Sample meeting - 2026/12/22 (火) 17:00 ～ 18:00 (JST) (Calendar Owner)',
+    },
   ])(
     'excludes the $name before triage and marks it processed',
     async ({ senderAddress, subject }) => {
