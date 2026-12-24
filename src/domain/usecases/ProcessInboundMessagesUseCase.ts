@@ -213,6 +213,26 @@ const completedBodyRetryOutcomeOf = (
     : { messageKey, outcome: 'recorded', issueUrl };
 };
 
+export type ProcessInboundMessagesInput = {
+  project: InboundIngestProjectConfig;
+  triageModel: string;
+  criteriaText: string;
+  messages: InboundMessage[];
+  reserveNewTask: () => boolean;
+  releaseNewTaskReservation?: () => void;
+  ownerSenderIds?: readonly string[];
+  pendingRetryMessageKeys?: ReadonlySet<string>;
+  onBeforeProcessedMark?: (
+    messageKey: string,
+    outcomes: readonly InboundMessageOutcome[],
+  ) => void;
+  onMessageSucceeded?: (messageKey: string) => void;
+  onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
+  onTriageStarted?: (messageKeys: string[]) => void;
+  onTriageEnded?: (messageKeys: string[]) => void;
+  onGithubWritten?: (messageKey: string) => void;
+};
+
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -245,25 +265,9 @@ export class ProcessInboundMessagesUseCase {
       : message;
   }
 
-  private async executeWithinCycle(input: {
-    project: InboundIngestProjectConfig;
-    triageModel: string;
-    criteriaText: string;
-    messages: InboundMessage[];
-    reserveNewTask: () => boolean;
-    releaseNewTaskReservation?: () => void;
-    ownerSenderIds?: readonly string[];
-    pendingRetryMessageKeys?: ReadonlySet<string>;
-    onBeforeProcessedMark?: (
-      messageKey: string,
-      outcomes: readonly InboundMessageOutcome[],
-    ) => void;
-    onMessageSucceeded?: (messageKey: string) => void;
-    onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
-    onTriageStarted?: (messageKeys: string[]) => void;
-    onTriageEnded?: (messageKeys: string[]) => void;
-    onGithubWritten?: (messageKey: string) => void;
-  }): Promise<ProcessInboundMessagesResult> {
+  private async executeWithinCycle(
+    input: ProcessInboundMessagesInput,
+  ): Promise<ProcessInboundMessagesResult> {
     const onGithubWritten = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -587,20 +591,9 @@ export class ProcessInboundMessagesUseCase {
     };
   }
 
-  async execute(input: {
-    project: InboundIngestProjectConfig;
-    triageModel: string;
-    criteriaText: string;
-    messages: InboundMessage[];
-    reserveNewTask: () => boolean;
-    releaseNewTaskReservation?: () => void;
-    ownerSenderIds?: readonly string[];
-    onMessageSucceeded?: (messageKey: string) => void;
-    onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
-    onTriageStarted?: (messageKeys: string[]) => void;
-    onTriageEnded?: (messageKeys: string[]) => void;
-    onGithubWritten?: (messageKey: string) => void;
-  }): Promise<ProcessInboundMessagesResult> {
+  async execute(
+    input: ProcessInboundMessagesInput,
+  ): Promise<ProcessInboundMessagesResult> {
     const issueStatusRepository = this.dependencies.issueStatusRepository;
     const nextActionRepository = this.dependencies.nextActionRepository;
     if (issueStatusRepository?.beginCycle !== undefined)
