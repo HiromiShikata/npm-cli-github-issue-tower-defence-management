@@ -5075,9 +5075,13 @@ export const handleIssueCommentBodyUpdate = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
+  const resolvedBody =
+    context.attachmentOutbox === undefined
+      ? newBody
+      : (await context.attachmentOutbox.resolveText(newBody)).text;
   await issueRepository.updateIssueCommentBody(
     { org: issue.org, repo: issue.repo, commentId },
-    newBody,
+    resolvedBody,
   );
   return ok();
 };

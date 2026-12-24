@@ -164,6 +164,8 @@ export const ConsoleMarkdownImage = ({
           alt={alt}
           width={width ?? undefined}
           height={height ?? undefined}
+          fetchPriority="high"
+          loading="eager"
           hidden={status !== 'loaded'}
           onLoad={() => setStatus('loaded')}
           onError={() => setStatus('failed')}

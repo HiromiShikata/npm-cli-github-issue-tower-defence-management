@@ -1174,7 +1174,12 @@ export const createImagePrefetcher = (options: {
           queueChanged = true;
         }
       }
-      if (queueChanged) reorderQueue();
+      if (
+        queueChanged &&
+        (priorityItemUrl !== undefined || protectedItemUrls.size > 0)
+      ) {
+        reorderQueue();
+      }
       if (
         addedImageSources.size > 0 &&
         (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl))
