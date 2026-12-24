@@ -20,6 +20,7 @@ export const createShellCachePwaOptions = () => ({
     skipWaiting: false,
     clientsClaim: false,
     cleanupOutdatedCaches: true,
+    importScripts: ['shell-cache-activation.js'],
     globPatterns: [
       '**/*.html',
       '**/*.js',

@@ -19,7 +19,12 @@ export const registerV2ShellCache = async (
   }
 
   try {
-    await container.register(V2_SERVICE_WORKER_URL, { scope: V2_BASE_PATH });
+    const registration = await container.register(V2_SERVICE_WORKER_URL, {
+      scope: V2_BASE_PATH,
+    });
+    registration?.waiting?.postMessage({
+      type: 'ACTIVATE_WAITING_WORKER_IF_NO_OPEN_PAGE',
+    });
     return { kind: 'registered', scope: V2_BASE_PATH };
   } catch (error) {
     return { kind: 'failed', error };
