@@ -11,7 +11,7 @@ import type {
 } from './dexieLocalStoreMapping';
 
 export const V2_LOCAL_DATABASE_NAME = 'tdpm-console-v2';
-export const V2_LOCAL_DATABASE_VERSION = 1;
+export const V2_LOCAL_DATABASE_VERSION = 2;
 
 export class DexieLocalStoreDatabase extends Dexie {
   projects!: Table<ProjectRow, string>;
@@ -25,16 +25,18 @@ export class DexieLocalStoreDatabase extends Dexie {
 
   constructor(indexedDB: IDBFactory) {
     super(V2_LOCAL_DATABASE_NAME, { indexedDB });
-    this.version(V2_LOCAL_DATABASE_VERSION).stores({
-      projects: 'pjcode',
-      stories: '[pjcode+storyOptionId], pjcode',
-      projectItems: '[pjcode+projectItemId], [pjcode+storyOptionId], pjcode',
-      projectItemDetails: 'projectItemId',
-      comments: '[projectItemId+commentId], projectItemId',
-      pendingOperations:
-        '[pjcode+operationId], [pjcode+createdAt+operationId], pjcode',
-      syncCursors: 'pjcode',
-      screenSnapshots: 'screenUrl',
-    });
+    this.version(V2_LOCAL_DATABASE_VERSION)
+      .stores({
+        projects: 'pjcode',
+        stories: '[pjcode+storyOptionId], pjcode',
+        projectItems: '[pjcode+projectItemId], [pjcode+storyOptionId], pjcode',
+        projectItemDetails: 'projectItemId',
+        comments: '[projectItemId+commentId], projectItemId',
+        pendingOperations:
+          '[pjcode+operationId], [pjcode+createdAt+operationId], pjcode',
+        syncCursors: 'pjcode',
+        screenSnapshots: 'screenUrl',
+      })
+      .upgrade((transaction) => transaction.table('screenSnapshots').clear());
   }
 }
