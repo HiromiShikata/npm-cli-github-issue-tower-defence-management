@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 const projectCode = 'fictional-project';
+const emptyProjectCode = 'fictional-empty-project';
 const itemStatuses = [
   { prefix: 'todo', status: 'Todo by human', storyOptionId: 'story-alpha' },
   { prefix: 'awaiting', status: 'Awaiting Owner', storyOptionId: 'story-beta' },
@@ -9,7 +10,7 @@ const itemStatuses = [
     status: 'Failed Preparation',
     storyOptionId: 'story-alpha',
   },
-  { prefix: 'blocker', status: 'Todo', storyOptionId: 'story-other' },
+  { prefix: 'blocker', status: 'In Review', storyOptionId: 'story-blocker' },
   {
     prefix: 'queued',
     status: 'Awaiting Workspace',
@@ -41,7 +42,7 @@ const seedDatabase = async (page: Page) => {
   await page.goto(`/v2/projects/${projectCode}`);
   await waitForLocalDatabase(page);
   await page.evaluate(
-    ({ projectCode: code, itemStatuses }) => {
+    ({ projectCode: code, emptyProjectCode, itemStatuses }) => {
       const request = indexedDB.open('tdpm-console-v2');
       const databasePromise = new Promise<IDBDatabase>((resolve, reject) => {
         request.onsuccess = () => resolve(request.result);
@@ -66,8 +67,22 @@ const seedDatabase = async (page: Page) => {
               { name: 'Failed Preparation', color: 'RED' },
               { name: 'Awaiting Workspace', color: 'GREEN' },
               { name: 'Todo', color: 'BLUE' },
+              { name: 'In Review', color: 'PURPLE' },
             ],
             agentOptions: [{ name: 'agent-a', color: 'PURPLE' }],
+          });
+          transaction.objectStore('projects').put({
+            pjcode: emptyProjectCode,
+            name: 'Fictional Empty Operations Project',
+            githubProjectUrl: `https://github.com/fictional-owner/${emptyProjectCode}`,
+            assigneeLogin: 'human-owner',
+            visibleAssigneeLogins: ['human-owner'],
+            workflowBlockerStoryName: 'No Matching Workflow Blocker Story',
+            statusOptions: [
+              { name: 'Todo by human', color: 'BLUE' },
+              { name: 'In Review', color: 'PURPLE' },
+            ],
+            agentOptions: [],
           });
           const stories = [
             ['story-alpha', 'Alpha Delivery Story', 'BLUE', 1],
@@ -83,6 +98,14 @@ const seedDatabase = async (page: Page) => {
               description: `Fictional ${name} description`,
               order,
             });
+          transaction.objectStore('stories').put({
+            pjcode: emptyProjectCode,
+            storyOptionId: 'empty-project-story',
+            name: 'Empty Project Story',
+            color: 'BLUE',
+            description: 'Fictional empty project story description',
+            order: 1,
+          });
           const baseDate = '2026-12-24T00:00:00.000Z';
           for (const [statusIndex, status] of itemStatuses.entries()) {
             for (let itemIndex = 0; itemIndex < 40; itemIndex += 1) {
@@ -111,6 +134,28 @@ const seedDatabase = async (page: Page) => {
               });
             }
           }
+          transaction.objectStore('projectItems').put({
+            pjcode: emptyProjectCode,
+            projectItemId: 'empty-project-item',
+            kind: 'Issue',
+            number: 1,
+            title: 'Fictional empty project item',
+            status: 'In Review',
+            storyOptionId: 'empty-project-story',
+            agent: null,
+            nextActionDate: null,
+            nextActionHour: null,
+            updatedAt: baseDate,
+            isClosed: false,
+            assigneeLogins: ['human-owner'],
+            dependedIssueUrls: [],
+            statusLabelTargetStatus: null,
+            hasStatusLabelMismatch: false,
+            repositoryNameWithOwner: 'fictional-owner/empty-project-repository',
+            createdAt: baseDate,
+            executiveSummary: null,
+            boardPosition: 1,
+          });
           const nonMatchingItems = [
             [
               'other-assignee',
@@ -234,15 +279,17 @@ const seedDatabase = async (page: Page) => {
         });
       });
     },
-    { projectCode, itemStatuses },
+    { projectCode, emptyProjectCode, itemStatuses },
   );
 };
 
 const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
   const ids = await page
-    .locator('[data-item-id]')
-    .evaluateAll((elements) =>
-      elements.map((element) => element.getAttribute('data-item-id')),
+    .getByTestId('item-row')
+    .evaluateAll((rows) =>
+      rows.map((row) =>
+        row.closest('[data-item-id]')?.getAttribute('data-item-id'),
+      ),
     );
   expect(ids).toEqual(
     Array.from(
@@ -294,11 +341,16 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
     'Workflow Blocker',
     'blocker',
     'Workflow Blocker Story',
-    0,
+    40,
   );
   await expectNoOkAndAwaitingWorkspaceButton(page);
   await openTab(page, 'Queued', 'queued', 'Beta Operations Story');
   await expectNoOkAndAwaitingWorkspaceButton(page);
+  await page.goto(`/v2/projects/${emptyProjectCode}`);
+  await page.getByRole('link', { name: 'Workflow Blocker' }).click();
+  await expect(page.getByTestId('item-row')).toHaveCount(0);
+  await expect(page.getByText('No items')).toBeVisible();
+  await page.goto(`/v2/projects/${projectCode}`);
   await page.getByRole('link', { name: 'Todo by human' }).click();
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   await page
