@@ -28,31 +28,51 @@ export const storyTabTaskChange =
     projectItemId: string;
     change: StoryTabTaskChange;
   }) => {
-    const kind =
+    if (change.field === 'agent' && change.agent === null)
+      return storyTabScreenLoad({ localStore, clock, pjcode, screenUrl });
+    const operation =
       change.field === 'status'
-        ? 'SetStatus'
-        : change.field === 'storyOptionId'
-          ? 'SetStory'
-          : change.field === 'agent'
-            ? 'SetAgent'
-            : change.field === 'dependedIssueUrls'
-              ? 'SetDependedIssueUrl'
-              : 'SetNextActionDate';
-    const operationChange =
-      change.field === 'dependedIssueUrls'
         ? {
-            field: change.field,
-            dependedIssueUrls: [...change.dependedIssueUrls],
+            kind: 'Status' as const,
+            value: { statusName: change.status, commentBody: null },
           }
-        : change;
+        : change.field === 'storyOptionId'
+          ? {
+              kind: 'Story' as const,
+              value: { storyOptionId: change.storyOptionId },
+            }
+          : change.field === 'agent'
+            ? {
+                kind: 'Agent' as const,
+                value: { agentOptionId: change.agent },
+              }
+            : change.field === 'nextActionDate'
+              ? {
+                  kind: 'NextActionDate' as const,
+                  value: {
+                    nextActionDate:
+                      change.nextActionDate?.toISOString().slice(0, 10) ?? null,
+                  },
+                }
+              : change.field === 'nextActionHour'
+                ? {
+                    kind: 'NextActionHour' as const,
+                    value: { nextActionHour: change.nextActionHour },
+                  }
+                : {
+                    kind: 'DependedIssue' as const,
+                    value: {
+                      dependedIssueUrls: [...change.dependedIssueUrls],
+                      replaceExisting: true,
+                    },
+                  };
     const created = await pendingOperationCreate({ localStore, clock })({
       pjcode,
       screenUrl,
       draft: {
         operationId: createOperationId(),
         projectItemId,
-        kind,
-        change: operationChange,
+        ...operation,
       },
     });
     if (created.kind !== 'created')
