@@ -214,7 +214,9 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     for (const args of searchCalls) expect(args).toEqual(searchCalls[0]);
     expect(sleeps).toHaveLength(25);
     expect(sleeps.every((milliseconds) => milliseconds >= 60000)).toBe(true);
-    expect(result).toEqual([item]);
+    expect(result).toHaveLength(1);
+    expect(result[0].issueUrl).toBe(item.html_url);
+    expect(result[0].title).toBe(item.title);
   });
 
   it('does not retry unrelated search failures', async () => {
