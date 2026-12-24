@@ -27,7 +27,6 @@ export const ProjectSettingsPage = () => {
         onClose();
       } catch (storageError) {
         console.error(storageError);
-        window.alert('Failed to save settings');
         setError('Failed to save settings');
       }
     },
