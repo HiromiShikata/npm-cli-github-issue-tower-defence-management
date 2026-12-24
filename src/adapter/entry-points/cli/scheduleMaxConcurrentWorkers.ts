@@ -42,14 +42,9 @@ export const resolveScheduleMaxConcurrentWorkers = (
       source: 'built-in default',
     };
   }
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     throw new Error(
-      `preparationWorker.maxConcurrentWorkers in ${fleetConfigFilePath} must be a number integer of at least 1.`,
-    );
-  }
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(
-      `preparationWorker.maxConcurrentWorkers in ${fleetConfigFilePath} must be a number integer of at least 1, but it is ${value}.`,
+      `preparationWorker.maxConcurrentWorkers in ${fleetConfigFilePath} must be an integer of at least 1, but it is ${JSON.stringify(value)}.`,
     );
   }
   return { maxConcurrentWorkers: value, source: 'fleetConfig' };
