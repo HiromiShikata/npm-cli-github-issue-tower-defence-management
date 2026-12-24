@@ -2,6 +2,8 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type { CachedProjectIssues } from '../../repositories/ProjectIssuesCacheRepository';
+import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { createWebServer } from './webServer';
 
 const request = (port: number, requestPath: string) =>
@@ -62,6 +64,196 @@ describe('createWebServer V2 routing', () => {
       await expect(
         request(address.port, '/projects/abc/todo-by-human'),
       ).resolves.toMatchObject({ statusCode: 200, body: 'v1-index' });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('serves the V2 full snapshot from the project issues cache', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-cache-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const cachedProjectIssues: CachedProjectIssues = {
+      lastFetchedAt: '2026-12-24T00:00:00.000Z',
+      lastFullFetchAt: '2026-12-24T00:00:00.000Z',
+      project: {
+        id: 'side-project',
+        url: 'https://github.com/users/owner/projects/1',
+        databaseId: 1,
+        name: 'Cached project',
+        status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+        nextActionDate: null,
+        nextActionHour: null,
+        story: {
+          name: 'Story',
+          fieldId: 'story-field',
+          databaseId: 2,
+          stories: [
+            {
+              id: 'story-1',
+              name: 'First',
+              color: 'RED',
+              description: 'First description',
+            },
+          ],
+          workflowManagementStory: { id: 'story-1', name: 'First' },
+        },
+        remainingEstimationMinutes: null,
+        dependedIssueUrlSeparatedByComma: null,
+        completionDate50PercentConfidence: null,
+        agent: null,
+      },
+      issues: [
+        {
+          nameWithOwner: 'owner/repo',
+          number: 7,
+          title: 'Cached issue',
+          state: 'OPEN',
+          status: 'Todo',
+          story: 'First',
+          storyOptionId: 'story-1',
+          nextActionDate: null,
+          nextActionHour: null,
+          estimationMinutes: null,
+          dependedIssueUrls: [],
+          completionDate50PercentConfidence: null,
+          url: 'https://github.com/owner/repo/issues/7',
+          assignees: [],
+          labels: [],
+          org: 'owner',
+          repo: 'repo',
+          body: '',
+          itemId: 'item-7',
+          isPr: false,
+          isInProgress: false,
+          isClosed: false,
+          createdAt: new Date('2026-12-24T00:00:00.000Z'),
+          author: 'owner',
+          closingIssueReferenceUrls: [],
+          plainCrossRepoIssueReferenceUrls: [],
+          agent: null,
+          stateReason: null,
+        },
+      ],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [{ name: 'First', description: 'First description' }],
+      itemUpdatedAtByItemId: {},
+    };
+    const projectIssuesCacheRepository: Pick<
+      ProjectIssuesCacheRepository,
+      'read'
+    > = {
+      read: jest
+        .fn()
+        .mockImplementation(async (projectId: string) =>
+          projectId === cachedProjectIssues.project.id
+            ? cachedProjectIssues
+            : null,
+        ),
+    };
+    const options = {
+      accessToken: 'test-token',
+      uiDistDir: v1Directory,
+      v2UiDistDir: v2Directory,
+      consoleDataOutputDir: fixtureDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      projectIssuesCacheRepository,
+    };
+    const server = createWebServer(options);
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    try {
+      const response = await request(
+        address.port,
+        '/v2/api/projects/side-project/snapshot?k=test-token',
+      );
+      expect(response.statusCode).toBe(200);
+      const body: unknown = JSON.parse(response.body);
+      if (typeof body !== 'object' || body === null) {
+        throw new Error('snapshot body is not an object');
+      }
+      if (
+        !('latestRevision' in body) ||
+        !('project' in body) ||
+        !('stories' in body) ||
+        !('projectItems' in body)
+      ) {
+        throw new Error('snapshot body is incomplete');
+      }
+      expect(typeof body.latestRevision).toBe('number');
+      expect(body.project).toEqual({
+        pjcode: 'side-project',
+        name: 'Cached project',
+        githubProjectUrl: 'https://github.com/users/owner/projects/1',
+      });
+      expect(Array.isArray(body.stories)).toBe(true);
+      expect(Array.isArray(body.projectItems)).toBe(true);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('returns unknownProject for a V2 snapshot absent from the project issues cache', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-cache-miss-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const projectIssuesCacheRepository: Pick<
+      ProjectIssuesCacheRepository,
+      'read'
+    > = { read: jest.fn().mockResolvedValue(null) };
+    const options = {
+      accessToken: 'test-token',
+      uiDistDir: v1Directory,
+      v2UiDistDir: v2Directory,
+      consoleDataOutputDir: fixtureDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      projectIssuesCacheRepository,
+    };
+    const server = createWebServer(options);
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    try {
+      await expect(
+        request(
+          address.port,
+          '/v2/api/projects/missing-project/snapshot?k=test-token',
+        ),
+      ).resolves.toEqual({
+        statusCode: 404,
+        body: '{"error":"unknownProject"}',
+      });
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
