@@ -4,6 +4,14 @@ import type {
 } from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 
+const dependedIssueUrlsFromCommaSeparatedValue = (
+  dependedIssueUrl: string,
+): string[] =>
+  dependedIssueUrl
+    .split(',')
+    .map((url) => url.trim())
+    .filter(Boolean);
+
 export const applyProjectItemFieldChange = (
   item: ProjectItem,
   change: ProjectItemFieldChange,
@@ -68,11 +76,20 @@ const applyPendingOperation = (
         ) {
           return item;
         }
+        const parsedDependedIssueUrls =
+          dependedIssueUrlsFromCommaSeparatedValue(
+            operation.value.dependedIssueUrl,
+          );
         const dependedIssueUrls = operation.value.replaceExisting
-          ? [operation.value.dependedIssueUrl]
-          : item.dependedIssueUrls.includes(operation.value.dependedIssueUrl)
-            ? item.dependedIssueUrls
-            : [...item.dependedIssueUrls, operation.value.dependedIssueUrl];
+          ? parsedDependedIssueUrls
+          : [
+              ...item.dependedIssueUrls,
+              ...parsedDependedIssueUrls.filter(
+                (url, index, urls) =>
+                  urls.indexOf(url) === index &&
+                  !item.dependedIssueUrls.includes(url),
+              ),
+            ];
         return { ...item, dependedIssueUrls };
       }
       case 'InTmuxByHuman':
