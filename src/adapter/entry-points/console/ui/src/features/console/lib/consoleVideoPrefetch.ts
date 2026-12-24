@@ -96,6 +96,16 @@ const MEDIA_REPOSITORY_PATTERN =
 
 const RETAINED_STORED_VIDEO_LIMIT = 8;
 const retainedStoredVideos = new Map<string, HTMLVideoElement>();
+const storedVideoWarmupHost = document.createElement('div');
+storedVideoWarmupHost.style.position = 'fixed';
+storedVideoWarmupHost.style.left = '-10000px';
+storedVideoWarmupHost.style.top = '0';
+storedVideoWarmupHost.style.width = '1px';
+storedVideoWarmupHost.style.height = '1px';
+storedVideoWarmupHost.style.overflow = 'hidden';
+storedVideoWarmupHost.style.opacity = '0';
+storedVideoWarmupHost.style.pointerEvents = 'none';
+document.body.append(storedVideoWarmupHost);
 
 export const storedMediaCacheKeyOf = (proxyUrl: string): string | null => {
   const params = new URL(proxyUrl, window.location.href).searchParams;
@@ -167,7 +177,9 @@ export const takeRetainedStoredVideo = (
   proxyUrl: string,
 ): HTMLVideoElement | null => {
   const video = retainedStoredVideos.get(proxyUrl) ?? null;
-  if (video !== null) retainedStoredVideos.delete(proxyUrl);
+  if (video !== null && video.readyState < 2) {
+    retainedStoredVideos.delete(proxyUrl);
+  }
   return video;
 };
 
@@ -175,17 +187,21 @@ export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
   const retainedVideo = retainedStoredVideos.get(proxyUrl);
   if (retainedVideo !== undefined) return retainedVideo;
   if (retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT) {
-    const oldestUrl = retainedStoredVideos.keys().next().value;
+    const oldestUrl = [...retainedStoredVideos.entries()].find(
+      ([, video]) => video.readyState < 2,
+    )?.[0];
     if (oldestUrl !== undefined) {
       const oldestVideo = retainedStoredVideos.get(oldestUrl);
       retainedStoredVideos.delete(oldestUrl);
       oldestVideo?.removeAttribute('src');
       oldestVideo?.load();
+      oldestVideo?.remove();
     }
   }
   const video = document.createElement('video');
   video.preload = 'auto';
   video.src = proxyUrl;
+  storedVideoWarmupHost.append(video);
   video.load();
   retainedStoredVideos.set(proxyUrl, video);
   return video;
