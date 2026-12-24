@@ -44,8 +44,20 @@ export const StoryTabSummary = ({
   summary: StoryTabSummaryValue;
 }) => (
   <div className="console-story-count-summary">
-    <strong>{`Tasks ${summary.visibleTaskCount} / ${summary.totalTaskCount}`}</strong>
-    <strong>{`Stories ${summary.visibleStoryCount} / ${summary.totalStoryCount}`}</strong>
+    <div
+      data-count={`Tasks ${summary.visibleTaskCount} / ${summary.totalTaskCount}`}
+    >
+      Tasks{' '}
+      <strong>{`${summary.visibleTaskCount} / ${summary.totalTaskCount}`}</strong>
+    </div>
+    <div
+      data-count={`Stories ${summary.visibleStoryCount} / ${summary.totalStoryCount}`}
+    >
+      Stories{' '}
+      <strong>
+        {`${summary.visibleStoryCount} / ${summary.totalStoryCount}`}
+      </strong>
+    </div>
   </div>
 );
 
@@ -232,7 +244,10 @@ export const StoryTabRowView = ({
 }) => (
   <li className="console-story-list-row">
     <div className="console-story-list-row-main">
-      <span className="console-storytag" style={{ color: tone(row.color) }}>
+      <span
+        className="console-storytag"
+        style={{ color: tone(row.color), borderColor: tone(row.color) }}
+      >
         <span
           className="console-story-dot"
           style={{ backgroundColor: tone(row.color) }}
@@ -363,6 +378,7 @@ export const StoryTabList = ({
           ))}
           <button
             type="button"
+            disabled={current.selectedStatuses === null}
             onClick={() => update({ ...current, selectedStatuses: null })}
           >
             Clear
@@ -395,6 +411,7 @@ export const StoryTabList = ({
           <button
             type="button"
             aria-label="検索をクリア"
+            hidden={current.searchQuery === ''}
             onClick={() => update({ ...current, searchQuery: '' })}
           >
             ×
@@ -406,26 +423,31 @@ export const StoryTabList = ({
         <div className="console-story-visibility-toggles">
           {(['hideArchived', 'hideTriggered', 'hideEmpty'] as const).map(
             (field) => (
-              <label key={field}>
-                <input
-                  type="checkbox"
-                  aria-label={
-                    field === 'hideArchived'
-                      ? 'Hide archived'
-                      : field === 'hideTriggered'
-                        ? 'Hide triggered'
-                        : 'Hide empty'
-                  }
-                  checked={current[field]}
-                  onChange={() =>
-                    update({ ...current, [field]: !current[field] })
-                  }
-                />
-                {field === 'hideArchived'
-                  ? 'Hide archived'
-                  : field === 'hideTriggered'
-                    ? 'Hide triggered'
-                    : 'Hide empty'}
+              <label key={field} className="console-story-visibility-toggle">
+                <span>
+                  {field === 'hideArchived'
+                    ? 'Hide archived'
+                    : field === 'hideTriggered'
+                      ? 'Hide triggered'
+                      : 'Hide empty'}
+                </span>
+                <span className="console-toggle-switch">
+                  <input
+                    type="checkbox"
+                    aria-label={
+                      field === 'hideArchived'
+                        ? 'Hide archived'
+                        : field === 'hideTriggered'
+                          ? 'Hide triggered'
+                          : 'Hide empty'
+                    }
+                    checked={current[field]}
+                    onChange={() =>
+                      update({ ...current, [field]: !current[field] })
+                    }
+                  />
+                  <span className="console-toggle-switch-thumb" />
+                </span>
               </label>
             ),
           )}

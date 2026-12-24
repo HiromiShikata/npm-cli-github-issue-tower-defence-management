@@ -141,16 +141,8 @@ export const StoryTabPage = ({
     if (result.kind === 'failed') setRevision((value) => value + 1);
   };
   void revision;
-  const statusOptionNames = state.project.statusOptions?.map(
-    (option) => option.name,
-  ) ?? [
-    ...new Set(
-      state.items
-        .map((item) => item.status)
-        .filter((status): status is string => status !== null),
-    ),
-    'Done',
-  ];
+  const statusOptionNames =
+    state.project.statusOptions?.map((option) => option.name) ?? [];
   return (
     <StoryTabList
       rows={rows}
