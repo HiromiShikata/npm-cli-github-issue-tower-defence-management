@@ -5,6 +5,8 @@ import type { PendingOperation } from '../../domain/PendingOperation';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
+import { pendingOperationDelete } from '../../usecase/pendingOperationDelete';
+import { pendingOperationUpdate } from '../../usecase/pendingOperationUpdate';
 import type { RejectedOperationCountState } from '../../usecase/rejectedOperationCountState';
 import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
 import { dexieOpenLocalStore } from './dexieLocalStore';
@@ -125,6 +127,46 @@ describe('rejectedOperationCountWatch', () => {
     expect(emissions[1]).toEqual({ kind: 'counted', count: 1 });
     stop();
   });
+
+  it.each([
+    ['resend', pendingOperationUpdate],
+    ['cancel', pendingOperationDelete],
+  ] as const)(
+    'emits the new count after %s saves the same screen',
+    async (_, submit) => {
+      const store = await setupStore();
+      stores.push(store);
+      const clock = createInMemoryClock();
+      await store.repositories.pendingOperationRepository.save(
+        'project-a',
+        operation('rejected-1', 'Rejected'),
+      );
+      const emissions: unknown[] = [];
+      const stop = rejectedOperationCountWatch({
+        localStore: store.repositories,
+        clock,
+        pjcode: 'project-a',
+        screenUrl: '/project-a/queued',
+        onChange: (state: RejectedOperationCountState) => emissions.push(state),
+      });
+      await waitForEmissionCount(emissions, 1);
+      const result = await submit({
+        localStore: store.repositories,
+        clock,
+      })({
+        pjcode: 'project-a',
+        operationId: 'rejected-1',
+        screenUrl: '/project-a/queued',
+      });
+      expect(result).toMatchObject({
+        kind: submit === pendingOperationUpdate ? 'resent' : 'deleted',
+        screen: { rejectedOperationCount: 0 },
+      });
+      await waitForEmissionCount(emissions, 2);
+      expect(emissions[1]).toEqual({ kind: 'counted', count: 0 });
+      stop();
+    },
+  );
 
   it('emits the new count after a reload saves the same screen', async () => {
     const store = await setupStore();

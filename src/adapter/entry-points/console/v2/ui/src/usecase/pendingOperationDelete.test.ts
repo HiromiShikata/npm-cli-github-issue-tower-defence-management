@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createInMemoryClock } from './inMemoryClock';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { pendingOperationDelete } from './pendingOperationDelete';
 
@@ -12,63 +13,86 @@ const operation = (state: 'Rejected' | 'Queued' | 'Sending') => ({
   rejectionReason: 'bad',
   createdAt: new Date('2026-12-24T00:00:00Z'),
 });
+
+const frozen = {
+  snapshot: {
+    screenUrl: '/p',
+    revision: 1,
+    pinnedAt: new Date('2026-12-24T00:00:00Z'),
+  },
+  project: { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
+  stories: [],
+  items: [],
+  rejectedOperationCount: 1,
+};
+
 describe('pendingOperationDelete', () => {
-  it('cancels Rejected and deletes the operation without changing its screen state', async () => {
+  it('cancels Rejected and redraws its screen with the new count', async () => {
     const localStore = createInMemoryLocalStore();
-    const frozen = {
-      snapshot: {
-        screenUrl: '/p',
-        revision: 1,
-        pinnedAt: new Date('2026-12-24T00:00:00Z'),
-      },
-      project: { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
-      stories: [],
-      items: [],
-      rejectedOperationCount: 1,
-    };
+    const clock = createInMemoryClock();
     await localStore.pendingOperationRepository.save(
       'p',
       operation('Rejected'),
     );
     await localStore.screenSnapshotRepository.save(frozen);
-    expect(
-      await pendingOperationDelete({ localStore })({
-        pjcode: 'p',
-        operationId: 'operation-1',
-      }),
-    ).toEqual({ kind: 'deleted' });
+    const result = await pendingOperationDelete({ localStore, clock })({
+      pjcode: 'p',
+      operationId: 'operation-1',
+      screenUrl: '/p',
+    });
+    expect(result).toEqual({
+      kind: 'deleted',
+      screen: { ...frozen, rejectedOperationCount: 0 },
+    });
     expect(
       await localStore.pendingOperationRepository.find('p', 'operation-1'),
     ).toBeUndefined();
+    expect(await localStore.screenSnapshotRepository.load('/p')).toEqual({
+      ...frozen,
+      rejectedOperationCount: 0,
+    });
+  });
+
+  it('returns notFound without saving a screen', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.screenSnapshotRepository.save(frozen);
+    expect(
+      await pendingOperationDelete({
+        localStore,
+        clock: createInMemoryClock(),
+      })({
+        pjcode: 'p',
+        operationId: 'missing',
+        screenUrl: '/p',
+      }),
+    ).toEqual({ kind: 'notFound', operationId: 'missing' });
     expect(await localStore.screenSnapshotRepository.load('/p')).toEqual(
       frozen,
     );
   });
-  it('returns notFound for a missing operation', async () => {
-    const localStore = createInMemoryLocalStore();
-    expect(
-      await pendingOperationDelete({ localStore })({
-        pjcode: 'p',
-        operationId: 'missing',
-      }),
-    ).toEqual({ kind: 'notFound', operationId: 'missing' });
-  });
+
   it.each(['Queued', 'Sending'] as const)(
-    'returns refused from %s for a non-Rejected operation',
+    'returns refused from %s without saving a screen',
     async (state) => {
       const localStore = createInMemoryLocalStore();
       await localStore.pendingOperationRepository.save('p', operation(state));
+      await localStore.screenSnapshotRepository.save(frozen);
       expect(
-        await pendingOperationDelete({ localStore })({
+        await pendingOperationDelete({
+          localStore,
+          clock: createInMemoryClock(),
+        })({
           pjcode: 'p',
           operationId: 'operation-1',
+          screenUrl: '/p',
         }),
       ).toEqual({ kind: 'refused', from: state });
-      expect(
-        await localStore.pendingOperationRepository.find('p', 'operation-1'),
-      ).toMatchObject({ state });
+      expect(await localStore.screenSnapshotRepository.load('/p')).toEqual(
+        frozen,
+      );
     },
   );
+
   it('propagates a repository delete error', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.pendingOperationRepository.save(
@@ -79,9 +103,10 @@ describe('pendingOperationDelete', () => {
       throw new Error('delete failed');
     };
     await expect(
-      pendingOperationDelete({ localStore })({
+      pendingOperationDelete({ localStore, clock: createInMemoryClock() })({
         pjcode: 'p',
         operationId: 'operation-1',
+        screenUrl: '/p',
       }),
     ).rejects.toThrow('delete failed');
   });

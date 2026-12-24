@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import Dexie from 'dexie';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Comment } from '../../domain/Comment';
@@ -8,8 +9,12 @@ import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import type { ScreenData } from '../../usecase/screenData';
+import { screenSnapshotRead } from '../../usecase/screenSnapshotRead';
+import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
 import { dexieOpenLocalStore } from './dexieLocalStore';
+import { V2_LOCAL_DATABASE_NAME } from './dexieLocalStoreDatabase';
 
 type LocalStore = Awaited<ReturnType<typeof dexieOpenLocalStore>>;
 const date = (value: string) => new Date(value);
@@ -96,6 +101,70 @@ describe('dexieLocalStore', () => {
     store = await dexieOpenLocalStore({ indexedDB: new IDBFactory() });
   });
   afterEach(() => store.close());
+
+  it('clears a version 1 snapshot row while preserving pending operations', async () => {
+    store.close();
+    const indexedDB = new IDBFactory();
+    const legacyDatabase = new Dexie(V2_LOCAL_DATABASE_NAME, { indexedDB });
+    legacyDatabase.version(1).stores({
+      projects: 'pjcode',
+      stories: '[pjcode+storyOptionId], pjcode',
+      projectItems: '[pjcode+projectItemId], [pjcode+storyOptionId], pjcode',
+      projectItemDetails: 'projectItemId',
+      comments: '[projectItemId+commentId], projectItemId',
+      pendingOperations:
+        '[pjcode+operationId], [pjcode+createdAt+operationId], pjcode',
+      syncCursors: 'pjcode',
+      screenSnapshots: 'screenUrl',
+    });
+    await legacyDatabase.open();
+    await legacyDatabase.table('projects').put(project('project-a'));
+    await legacyDatabase.table('pendingOperations').put({
+      pjcode: 'project-a',
+      operationId: 'legacy-operation',
+      kind: 'SetStatus',
+      projectItemId: 'item-a',
+      changeJson: JSON.stringify({ field: 'status', status: 'Preparation' }),
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: '2026-12-24T00:00:00.000Z',
+    });
+    await legacyDatabase.table('screenSnapshots').put({
+      screenUrl: '/project-a/queued',
+      snapshot: {
+        screenUrl: '/project-a/queued',
+        revision: 1,
+        pinnedAt: '2026-12-24T00:00:00.000Z',
+      },
+      project: project('project-a'),
+      stories: [],
+      items: [],
+    });
+    legacyDatabase.close();
+
+    store = await dexieOpenLocalStore({ indexedDB });
+    await expect(
+      screenSnapshotRead({ localStore: store.repositories })(
+        '/project-a/queued',
+      ),
+    ).resolves.toEqual({ kind: 'notPinned', screenUrl: '/project-a/queued' });
+    await expect(
+      store.repositories.pendingOperationRepository.find(
+        'project-a',
+        'legacy-operation',
+      ),
+    ).resolves.toMatchObject({
+      operationId: 'legacy-operation',
+      state: 'Queued',
+    });
+    await expect(
+      screenSnapshotReload({
+        localStore: store.repositories,
+        clock: createInMemoryClock(),
+      })({ pjcode: 'project-a', screenUrl: '/project-a/queued' }),
+    ).resolves.toMatchObject({ kind: 'reloaded' });
+  });
 
   it('loads and saves projects', async () => {
     expect(
