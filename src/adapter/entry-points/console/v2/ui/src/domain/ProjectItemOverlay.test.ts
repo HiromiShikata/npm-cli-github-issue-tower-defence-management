@@ -334,6 +334,82 @@ describe('ProjectItemOverlay', () => {
     }
   });
 
+  it('overlays comma-separated depended issue URLs', () => {
+    const cases: Array<{
+      item: ProjectItem;
+      operation: PendingOperation;
+      expected: ProjectItem;
+    }> = [
+      {
+        item: { ...item, dependedIssueUrls: ['x'] },
+        operation: valueOperation('replace-depended-issues', 'DependedIssue', {
+          dependedIssueUrl: 'a, b',
+          replaceExisting: true,
+        }),
+        expected: { ...item, dependedIssueUrls: ['a', 'b'] },
+      },
+      {
+        item: { ...item, dependedIssueUrls: ['x'] },
+        operation: valueOperation(
+          'replace-trimmed-depended-issues',
+          'DependedIssue',
+          {
+            dependedIssueUrl: ' a ,  ,b ',
+            replaceExisting: true,
+          },
+        ),
+        expected: { ...item, dependedIssueUrls: ['a', 'b'] },
+      },
+      {
+        item: { ...item, dependedIssueUrls: ['x'] },
+        operation: valueOperation('clear-depended-issues', 'DependedIssue', {
+          dependedIssueUrl: '',
+          replaceExisting: true,
+        }),
+        expected: { ...item, dependedIssueUrls: [] },
+      },
+      {
+        item: { ...item, dependedIssueUrls: ['x'] },
+        operation: valueOperation('append-depended-issues', 'DependedIssue', {
+          dependedIssueUrl: 'a, b',
+          replaceExisting: false,
+        }),
+        expected: { ...item, dependedIssueUrls: ['x', 'a', 'b'] },
+      },
+      {
+        item: { ...item, dependedIssueUrls: ['x', 'a'] },
+        operation: valueOperation(
+          'append-existing-depended-issue',
+          'DependedIssue',
+          {
+            dependedIssueUrl: 'a',
+            replaceExisting: false,
+          },
+        ),
+        expected: { ...item, dependedIssueUrls: ['x', 'a'] },
+      },
+      {
+        item: { ...item, dependedIssueUrls: ['x'] },
+        operation: valueOperation(
+          'append-empty-depended-issues',
+          'DependedIssue',
+          {
+            dependedIssueUrl: '',
+            replaceExisting: false,
+          },
+        ),
+        expected: { ...item, dependedIssueUrls: ['x'] },
+      },
+    ];
+    for (const testCase of cases) {
+      expect(
+        overlayProjectItemWithPendingOperations(testCase.item, [
+          testCase.operation,
+        ]),
+      ).toEqual(testCase.expected);
+    }
+  });
+
   it('leaves value-carrying non-field operations unchanged', () => {
     const cases: Array<{
       kind: PendingOperationKind;
