@@ -107,6 +107,21 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
             throw new Error('Malformed row');
           nextItemsById.set(item.projectItemId, item);
         }
+        const currentStories = stories.get(pjcode) ?? [];
+        const nextStoriesById = new Map(
+          currentStories.map((story) => [story.storyOptionId, story]),
+        );
+        for (const story of patch.storyUpserts) {
+          if (
+            typeof story.storyOptionId !== 'string' ||
+            typeof story.name !== 'string' ||
+            typeof story.color !== 'string' ||
+            typeof story.description !== 'string' ||
+            !Number.isFinite(story.order)
+          )
+            throw new Error('Malformed row');
+          nextStoriesById.set(story.storyOptionId, story);
+        }
         if (
           patch.cursor.lastFullSyncAt !== null &&
           Number.isNaN(patch.cursor.lastFullSyncAt.getTime())
@@ -116,7 +131,12 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
         const nextItems = [...nextItemsById.values()].filter(
           (item) => !deletedIds.has(item.projectItemId),
         );
+        const deletedStoryIds = new Set(patch.deletedStoryOptionIds);
+        const nextStories = [...nextStoriesById.values()].filter(
+          (story) => !deletedStoryIds.has(story.storyOptionId),
+        );
         items.set(pjcode, nextItems);
+        stories.set(pjcode, nextStories);
         cursors.set(pjcode, patch.cursor);
       },
     },

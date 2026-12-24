@@ -1,9 +1,12 @@
 import type { ProjectItem } from '../../domain/ProjectItem';
+import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
 
 export type LocalSyncPatch = {
   upserts: ProjectItem[];
   deletedProjectItemIds: string[];
+  storyUpserts: Story[];
+  deletedStoryOptionIds: string[];
   cursor: SyncCursor;
 };
 
