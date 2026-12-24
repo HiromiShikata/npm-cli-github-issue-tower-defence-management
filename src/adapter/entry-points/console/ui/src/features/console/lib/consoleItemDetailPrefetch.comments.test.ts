@@ -1,7 +1,7 @@
 import type { ConsoleComment } from '../logic/types';
 import {
-  createConsoleLocalCopyReaders,
   type ConsoleApiClient,
+  createConsoleLocalCopyReaders,
 } from './consoleApi';
 import {
   createItemDetailPrefetcher,

@@ -1,6 +1,6 @@
+import { waitFor } from '@testing-library/react';
 import { recordClientDiagnostic } from './clientDiagnostics';
 import { recordVideoShownWhenLoaded } from './consoleVideoPrefetch';
-import { waitFor } from '@testing-library/react';
 
 jest.mock('./clientDiagnostics', () => ({
   recordClientDiagnostic: jest.fn(),
