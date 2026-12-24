@@ -85,9 +85,9 @@ describe('syncCursorFullSync', () => {
     };
     await localStore.pendingOperationRepository.save('p', {
       operationId: 'operation-x',
-      kind: 'SetStatus',
+      kind: 'Status',
       projectItemId: 'item-x',
-      change: { field: 'status', status: 'B' },
+      value: { statusName: 'B', commentBody: null },
       state: 'Queued',
       attemptCount: 0,
       rejectionReason: null,

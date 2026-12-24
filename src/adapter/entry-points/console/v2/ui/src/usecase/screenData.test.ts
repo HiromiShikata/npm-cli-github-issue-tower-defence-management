@@ -26,9 +26,9 @@ const operation = (
   status: string,
 ): PendingOperation => ({
   operationId,
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-1',
-  change: { field: 'status', status },
+  value: { statusName: status, commentBody: null },
   state,
   attemptCount: 0,
   rejectionReason: state === 'Rejected' ? 'no' : null,

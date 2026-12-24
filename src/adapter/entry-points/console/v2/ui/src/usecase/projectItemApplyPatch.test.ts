@@ -363,9 +363,9 @@ describe('projectItemApplyPatch', () => {
     };
     await localStore.pendingOperationRepository.save('p', {
       operationId: 'operation-x',
-      kind: 'SetStatus',
+      kind: 'Status',
       projectItemId: 'x',
-      change: { field: 'status', status: 'B' },
+      value: { statusName: 'B', commentBody: null },
       state: 'Queued',
       attemptCount: 0,
       rejectionReason: null,

@@ -38,6 +38,7 @@ const operationLedger = {
       operation: {
         operationId: 'operation-1',
         kind: 'Status' as const,
+        value: { kind: 'Status', statusName: 'Preparation', commentBody: null },
         projectItemId: 'item-1',
       },
       outcome: {

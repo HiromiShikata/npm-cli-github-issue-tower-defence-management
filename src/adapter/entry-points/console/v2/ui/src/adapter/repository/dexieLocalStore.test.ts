@@ -60,9 +60,9 @@ const operation = (
   createdAt: string,
 ): PendingOperation => ({
   operationId,
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-a',
-  change: { field: 'status', status: 'Preparation' },
+  value: { statusName: 'Preparation', commentBody: null },
   state: 'Queued',
   attemptCount: 0,
   rejectionReason: null,

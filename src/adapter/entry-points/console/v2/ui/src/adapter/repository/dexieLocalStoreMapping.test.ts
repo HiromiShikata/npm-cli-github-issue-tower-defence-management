@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import type { Comment } from '../../domain/Comment';
 import type { PendingOperation } from '../../domain/PendingOperation';
-import { PENDING_OPERATION_KINDS } from '../../domain/PendingOperation';
+import { PENDING_OPERATION_VALUE_KINDS } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
@@ -84,29 +84,65 @@ const screen: ScreenData = {
 };
 
 const pendingOperationForKind = (
-  kind: (typeof PENDING_OPERATION_KINDS)[number],
+  kind: (typeof PENDING_OPERATION_VALUE_KINDS)[number],
 ): PendingOperation => {
-  const changes: Record<
-    (typeof PENDING_OPERATION_KINDS)[number],
-    PendingOperation['change']
-  > = {
-    Review: { field: 'none' },
-    SetNextActionDate: { field: 'nextActionDate', nextActionDate: date },
-    SetStory: { field: 'storyOptionId', storyOptionId: 'story-a' },
-    SetAgent: { field: 'agent', agent: 'agent-a' },
-    SetStatus: { field: 'status', status: 'Preparation' },
-    SetInTmuxByHuman: { field: 'status', status: 'In Tmux by human' },
-    Close: { field: 'isClosed', isClosed: true },
-    OkAndAwaitingWorkspace: { field: 'status', status: 'Awaiting Workspace' },
-    DeleteAllComments: { field: 'none' },
-    DeleteStory: { field: 'storyOptionId', storyOptionId: null },
-    SetDependedIssueUrl: { field: 'dependedIssueUrls', dependedIssueUrls: [] },
-  };
+  const values = {
+    Status: { statusName: 'Preparation', commentBody: null },
+    Story: { storyOptionId: 'story-a' },
+    DeleteStory: { storyOptionId: 'story-a' },
+    Agent: { agentOptionId: 'agent-a' },
+    NextActionDate: { nextActionDate: '2026-12-24T00:00:00.000Z' },
+    NextActionHour: { nextActionHour: 10 },
+    DependedIssue: { dependedIssueUrls: [], replaceExisting: true },
+    InTmuxByHuman: {},
+    Close: { isClosed: true, closeReason: 'completed' as const },
+    Review: { reviewAction: 'approveAndMerge' as const, commentBody: null },
+    Triage: { triageAction: 'unnecessary' as const, commentBody: null },
+    Comment: { commentBody: 'Comment' },
+    DeleteAllComments: {},
+    IssueRename: { newTitle: 'New title' },
+    IssueBodyUpdate: { body: 'New body' },
+    IssueCommentBodyUpdate: { commentId: 'comment-a', body: 'New body' },
+    ReviewComment: {
+      path: 'src/file.ts',
+      line: 1,
+      side: 'RIGHT' as const,
+      body: 'Review',
+    },
+    AttachmentUpload: { fileName: 'file.txt', contentBase64: 'Zg==' },
+    StoryAdd: { storyName: 'Story', color: 'BLUE' },
+    StoryRename: { storyOptionId: 'story-a', newName: 'Renamed' },
+    StoryColor: { storyOptionId: 'story-a', newColor: 'RED' },
+    StoryDescription: { storyOptionId: 'story-a', description: 'Description' },
+    StoryReorder: {
+      storyOptionId: 'story-a',
+      direction: 'down' as const,
+      targetStoryOptionId: null,
+    },
+    StorySortByColor: {},
+    CreateIssue: {
+      nameWithOwner: 'example/repository',
+      title: 'Issue',
+      body: 'Body',
+      storyName: null,
+      agentOptionId: null,
+      referenceUrl: null,
+    },
+    CreateWorkflowIssue: {
+      nameWithOwner: 'example/repository',
+      title: 'Workflow',
+      body: 'Body',
+    },
+    CreateTaskStatus: { nameWithOwner: 'example/repository', title: 'Status' },
+    Timer: { durationSeconds: 60 },
+    TimerSettings: { timerMode: true, projectMinutes: { project: 1 } },
+    ProjectMaximumPreparingIssues: { maximumPreparingIssuesCount: 3 },
+  } satisfies Record<(typeof PENDING_OPERATION_VALUE_KINDS)[number], object>;
   return {
     operationId: `operation-${kind}`,
     kind,
     projectItemId: 'item-a',
-    change: changes[kind],
+    value: values[kind],
     state: 'Queued',
     attemptCount: 2,
     rejectionReason: null,
@@ -122,7 +158,7 @@ const expectUtcIsoDates = (value: unknown, key = ''): void => {
     expect(value).toBe(new Date(value).toISOString());
     return;
   }
-  if (typeof value === 'string' && key === 'changeJson') {
+  if (typeof value === 'string' && key === 'valueJson') {
     expectUtcIsoDates(JSON.parse(value));
     return;
   }
@@ -178,15 +214,14 @@ describe('dexieLocalStoreMapping', () => {
   });
 
   it('round-trips every pending operation kind with Date fields preserved', () => {
-    for (const kind of PENDING_OPERATION_KINDS) {
+    for (const kind of PENDING_OPERATION_VALUE_KINDS) {
       const operation = pendingOperationForKind(kind);
       const restored = fromPendingOperationRow(
         toPendingOperationRow('project-a', operation),
       );
       expect(restored).toEqual(operation);
       expect(restored.createdAt).toEqual(date);
-      if (restored.change?.field === 'nextActionDate')
-        expect(restored.change.nextActionDate).toEqual(date);
+      expect(restored.value).toEqual(operation.value);
     }
   });
 
@@ -198,7 +233,7 @@ describe('dexieLocalStoreMapping', () => {
       toCommentRow(comment),
       toPendingOperationRow(
         'project-a',
-        pendingOperationForKind('SetNextActionDate'),
+        pendingOperationForKind('NextActionDate'),
       ),
       toSyncCursorRow(cursor),
       toScreenSnapshotRow(screen),
@@ -238,6 +273,29 @@ describe('dexieLocalStoreMapping', () => {
           operationId: 'operation-a',
           kind: 'unknown',
           createdAt: 'not-a-date',
+        } as Parameters<typeof fromPendingOperationRow>[0]),
+      () =>
+        fromPendingOperationRow({
+          pjcode: 'project-a',
+          operationId: 'operation-a',
+          kind: 'Status',
+          projectItemId: 'item-a',
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: date.toISOString(),
+        } as Parameters<typeof fromPendingOperationRow>[0]),
+      () =>
+        fromPendingOperationRow({
+          pjcode: 'project-a',
+          operationId: 'operation-a',
+          kind: 'Status',
+          projectItemId: 'item-a',
+          valueJson: JSON.stringify([]),
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: date.toISOString(),
         } as Parameters<typeof fromPendingOperationRow>[0]),
       () =>
         fromSyncCursorRow({

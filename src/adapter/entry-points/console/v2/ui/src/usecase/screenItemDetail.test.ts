@@ -76,9 +76,9 @@ describe('screen item detail', () => {
       itemDetailProjectItemId: 'item-1',
       draft: {
         operationId: 'operation-1',
-        kind: 'SetStatus',
+        kind: 'Status',
         projectItemId: 'item-1',
-        change: { field: 'status', status: 'new' },
+        value: { statusName: 'new', commentBody: null },
       },
     });
 
@@ -137,7 +137,7 @@ describe('screen item detail', () => {
         operationId: 'operation-delete-comments',
         kind: 'DeleteAllComments',
         projectItemId: 'item-1',
-        change: { field: 'none' },
+        value: {},
       },
     });
     if (result.kind !== 'created') throw new Error('Expected a submit result');
@@ -160,9 +160,9 @@ describe('screen item detail', () => {
       screenUrl: '/submit',
       draft: {
         operationId: 'operation-no-detail',
-        kind: 'SetStatus',
+        kind: 'Status',
         projectItemId: 'item-1',
-        change: { field: 'status', status: 'new' },
+        value: { statusName: 'new', commentBody: null },
       },
     });
 
