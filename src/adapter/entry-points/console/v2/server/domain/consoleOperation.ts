@@ -296,6 +296,10 @@ export const consoleOperationCreate = (input: {
 
 export type ConsoleOperationKindParseResult =
   | { kind: 'parsed'; operationKind: ConsoleOperationKind }
+  | {
+      kind: 'ambiguousOperationKind';
+      candidates: ['NextActionDate', 'NextActionHour'];
+    }
   | { kind: 'unknownOperationKind' };
 
 export const consoleOperationKindParse = (
@@ -333,6 +337,24 @@ export const consoleOperationKindParse = (
     case 'TimerSettings':
     case 'ProjectMaximumPreparingIssues':
       return { kind: 'parsed', operationKind: value };
+    case 'SetStatus':
+    case 'OkAndAwaitingWorkspace':
+      return { kind: 'parsed', operationKind: 'Status' };
+    case 'SetStory':
+      return { kind: 'parsed', operationKind: 'Story' };
+    case 'SetAgent':
+      return { kind: 'parsed', operationKind: 'Agent' };
+    case 'SetNextActionDate':
+      return {
+        kind: 'ambiguousOperationKind',
+        candidates: ['NextActionDate', 'NextActionHour'],
+      };
+    case 'SetInTmuxByHuman':
+      return { kind: 'parsed', operationKind: 'InTmuxByHuman' };
+    case 'SetDependedIssueUrl':
+      return { kind: 'parsed', operationKind: 'DependedIssue' };
+    case 'DeleteComment':
+      return { kind: 'parsed', operationKind: 'DeleteAllComments' };
     default:
       return { kind: 'unknownOperationKind' };
   }
