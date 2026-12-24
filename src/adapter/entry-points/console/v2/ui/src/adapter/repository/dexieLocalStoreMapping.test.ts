@@ -81,6 +81,7 @@ const screen: ScreenData = {
   project,
   stories: [story],
   items: [item],
+  rejectedOperationCount: 0,
 };
 
 const pendingOperationForKind = (

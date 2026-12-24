@@ -82,6 +82,7 @@ const screen = (): ScreenData => ({
   project: project('project-a'),
   stories: [story('story-a')],
   items: [item('item-a')],
+  rejectedOperationCount: 0,
 });
 const ids = <T extends { projectItemId: string }>(values: T[]) =>
   values.map(({ projectItemId }) => projectItemId).sort();
