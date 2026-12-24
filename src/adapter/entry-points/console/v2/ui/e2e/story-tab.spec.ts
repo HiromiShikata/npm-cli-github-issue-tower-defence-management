@@ -256,8 +256,8 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   );
 
   const nextActionDateControl = page.getByLabel('Set next action date');
-  await nextActionDateControl.fill('2026-12-25');
   await armRedrawMeasurement(nextActionDateControl);
+  await nextActionDateControl.fill('2026-12-25');
   await nextActionDateControl.press('Tab');
   await expectRedrawWithin50Milliseconds(page);
   await expect(nextActionDateControl).toHaveValue('2026-12-25');
