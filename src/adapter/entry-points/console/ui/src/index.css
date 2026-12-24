@@ -4078,9 +4078,13 @@ body {
   flex: 0 1 auto;
 }
 
+.console-story-filter-bar:has(.console-story-search-input) {
+  column-gap: 8px;
+}
+
 .console-story-filter-bar:has(.console-story-search-input)
   .console-story-row-field-toggles {
-  flex-basis: calc(100% - 426px);
+  flex-basis: calc(100% - 418px);
 }
 
 .console-story-task-row .console-story-select,
