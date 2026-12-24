@@ -1,3 +1,10 @@
+# [2.278.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.3...v2.278.0) (2026-12-24)
+
+### Features
+
+* **console-v2:** add change log and operation domain entities ([#4301](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4301)) ([0cd96bb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0cd96bb43ad7e756b7974ff7ceef6ac6cccb436b))
+* **console:** add the V2 UI project skeleton and the V1/V2 import isolation check ([#4304](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4304)) ([76ddfe5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/76ddfe5f865e33ea3a829d6b9d7616610c54edff))
+
 ## [2.277.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.277.2...v2.277.3) (2026-12-24)
 
 ### Bug Fixes
