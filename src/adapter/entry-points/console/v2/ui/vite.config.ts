@@ -7,6 +7,7 @@ import { createShellCachePwaOptions } from './src/adapter/shell-cache/shellCache
 
 export default defineConfig({
   base: '/v2/',
+  server: { fs: { allow: ['..'] } },
   plugins: [react(), tailwindcss(), VitePWA(createShellCachePwaOptions())],
   resolve: { alias: { '@': resolve(__dirname, 'src') } },
   build: {
