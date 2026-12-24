@@ -9,6 +9,7 @@ const CALENDAR_NOTIFICATION_SUBJECT_PREFIXES = [
   'New invitation',
   'Invitation: ',
   'Canceled event',
+  'Cancelled event',
   '更新された招待',
   '招待状',
   'キャンセルされた予定',
