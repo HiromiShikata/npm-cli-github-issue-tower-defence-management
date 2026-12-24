@@ -42,15 +42,22 @@ const harness = (args: {
   withChatSpaceRepository?: boolean;
   recordAnswerError?: Error;
   candidateFailureSearchText?: string;
+  triageCategory?: 'ignore' | 'action';
+  reserveNewTask?: () => boolean;
 }) => {
   const processed = new Set<string>();
   const recorded: InboundThreadAnswer[] = [];
   const triage = jest.fn(async () => ({
     rawText: JSON.stringify({
-      judgements: args.messages.map((message) => ({
-        messageId: message.messageId,
-        category: 'ignore',
-      })),
+      judgements: args.messages.map((message) =>
+        args.triageCategory === 'action'
+          ? {
+              messageId: message.messageId,
+              category: 'action',
+              candidateIssueUrl: 'new',
+            }
+          : { messageId: message.messageId, category: 'ignore' },
+      ),
     }),
     inputTokens: 1,
     outputTokens: 1,
@@ -111,7 +118,7 @@ const harness = (args: {
         triageModel: 'claude-haiku-5-5',
         criteriaText: 'criteria',
         messages: args.messages,
-        reserveNewTask: () => true,
+        reserveNewTask: args.reserveNewTask ?? (() => true),
         ownerSenderIds: args.ownerSenderIds ?? ['users/123'],
       }),
     triage,
@@ -125,6 +132,30 @@ const harness = (args: {
 };
 
 describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => {
+  it('leaves a rate-limited owner reply unprocessed so a later cycle retries it', async () => {
+    const h = harness({
+      messages: [
+        chatMessage({ senderAddress: 'users/123', chatSpaceName: 'spaces/A' }),
+      ],
+      spaceLookup: async () => {
+        throw Object.assign(new Error('HTTP 403'), {
+          retryable: false,
+          status: 403,
+          spaceName: 'spaces/A',
+        });
+      },
+      triageCategory: 'action',
+      reserveNewTask: () => false,
+    });
+    const result = await h.execute();
+    expect(result.outcomes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ outcome: 'rateLimited' }),
+      ]),
+    );
+    expect([...h.processed]).toEqual([]);
+  });
+
   it('records a non-direct-message owner reply under its thread name', async () => {
     const h = harness({
       messages: [

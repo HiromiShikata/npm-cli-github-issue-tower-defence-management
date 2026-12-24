@@ -122,6 +122,12 @@ export type InboundMessageOutcome = InboundOutcomeBody & { messageKey: string };
 
 export type InboundTriageUsage = { inputTokens: number; outputTokens: number };
 
+export type InboundOutcomeBatch = {
+  messages: InboundMessage[];
+  outcomes: InboundMessageOutcome[];
+  triageUsages: InboundTriageUsage[];
+};
+
 export type ProcessInboundMessagesResult = {
   outcomes: InboundMessageOutcome[];
   triageUsages: InboundTriageUsage[];
@@ -232,6 +238,7 @@ export class ProcessInboundMessagesUseCase {
     releaseNewTaskReservation?: () => void;
     ownerSenderIds?: readonly string[];
     onMessageSucceeded?: (messageKey: string) => void;
+    onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
   }): Promise<ProcessInboundMessagesResult> {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -242,107 +249,132 @@ export class ProcessInboundMessagesUseCase {
     const phoneTaskUrlsByMessageKey = new Map<string, string[]>();
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
-    const aiItems: InboundTriageBatchItem[] = [];
     const deferredProcessedMessageKeys = new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
     const state = this.dependencies.processedStateRepository;
     const notifyMessageSucceeded = (messageKey: string): void => {
       input.onMessageSucceeded?.(messageKey);
     };
-    for (const message of input.messages) {
-      const messageKey = inboundMessageKeyOf(message);
-      if (await state.isProcessed(messageKey)) continue;
-      const bodyDoneKey = `inbound-body-done:${messageKey}`;
-      if (await this.isRetryMarkerProcessed(bodyDoneKey)) {
-        try {
-          const sentRecordTasks = await this.sentRecordTasksOf(
-            message,
-            input.project,
-          );
-          const eligibleSentRecordTasks = eligibleCandidatesOf(
-            trackerKeyOf(message),
-            sentRecordTasks,
-          );
-          sentRecordTasksByMessageKey.set(messageKey, eligibleSentRecordTasks);
-          const retrySentRecordResult = await this.postSentRecordComments(
-            message,
-            eligibleSentRecordTasks,
-            new Set(),
-          );
-          outcomes.push(...retrySentRecordResult.outcomes);
-          if (
-            !retrySentRecordResult.rateLimited &&
-            retrySentRecordResult.failures.length === 0
-          ) {
-            await state.markProcessed([messageKey]);
-            notifyMessageSucceeded(messageKey);
-          } else {
-            await this.markSentRecordFailureMarkers(
-              messageKey,
-              new Set(),
-              retrySentRecordResult.succeededIssueUrls,
+    for (const messageBatch of chunkInboundItems(
+      input.messages,
+      INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
+    )) {
+      const outcomesBeforeBatch = outcomes.length;
+      const triageUsagesBeforeBatch = triageUsages.length;
+      const aiItems: InboundTriageBatchItem[] = [];
+      for (const message of messageBatch) {
+        const messageKey = inboundMessageKeyOf(message);
+        if (await state.isProcessed(messageKey)) continue;
+        const bodyDoneKey = `inbound-body-done:${messageKey}`;
+        if (await this.isRetryMarkerProcessed(bodyDoneKey)) {
+          try {
+            const sentRecordTasks = await this.sentRecordTasksOf(
+              message,
+              input.project,
             );
-            if (retrySentRecordResult.rateLimited)
-              outcomes.push({
+            const eligibleSentRecordTasks = eligibleCandidatesOf(
+              trackerKeyOf(message),
+              sentRecordTasks,
+            );
+            sentRecordTasksByMessageKey.set(
+              messageKey,
+              eligibleSentRecordTasks,
+            );
+            const retrySentRecordResult = await this.postSentRecordComments(
+              message,
+              eligibleSentRecordTasks,
+              new Set(),
+            );
+            outcomes.push(...retrySentRecordResult.outcomes);
+            if (
+              !retrySentRecordResult.rateLimited &&
+              retrySentRecordResult.failures.length === 0
+            ) {
+              await state.markProcessed([messageKey]);
+              notifyMessageSucceeded(messageKey);
+            } else {
+              await this.markSentRecordFailureMarkers(
                 messageKey,
-                outcome: 'searchRateLimited',
-                reason: retrySentRecordResult.reason,
-                resetAtEpochSeconds: retrySentRecordResult.resetAtEpochSeconds,
-              });
-            else
+                new Set(),
+                retrySentRecordResult.succeededIssueUrls,
+              );
+              if (retrySentRecordResult.rateLimited)
+                outcomes.push({
+                  messageKey,
+                  outcome: 'searchRateLimited',
+                  reason: retrySentRecordResult.reason,
+                  resetAtEpochSeconds:
+                    retrySentRecordResult.resetAtEpochSeconds,
+                });
+              else
+                outcomes.push({
+                  messageKey,
+                  outcome: 'failed',
+                  reason: retrySentRecordResult.failures.join('\n'),
+                });
+            }
+          } catch (error) {
+            this.pushFailureOutcome(outcomes, messageKey, error);
+          }
+          continue;
+        }
+        const threadAnswerRepository = this.dependencies.threadAnswerRepository;
+        const ownerReplyEnabled = (input.ownerSenderIds ?? []).length > 0;
+        if (ownerReplyEnabled && threadAnswerRepository !== undefined) {
+          let threadAnswer: ReturnType<typeof inboundThreadAnswerOf>;
+          let answerRecorded = false;
+          try {
+            threadAnswer = inboundThreadAnswerOf(
+              await this.withDirectMessageSpace(
+                message,
+                input.ownerSenderIds ?? [],
+              ),
+              input.ownerSenderIds ?? [],
+            );
+          } catch (error) {
+            if (!isChatSpaceLookupError(error)) {
               outcomes.push({
                 messageKey,
                 outcome: 'failed',
-                reason: retrySentRecordResult.failures.join('\n'),
+                reason: errorReasonOf(error),
               });
-          }
-        } catch (error) {
-          this.pushFailureOutcome(outcomes, messageKey, error);
-        }
-        continue;
-      }
-      const threadAnswerRepository = this.dependencies.threadAnswerRepository;
-      const ownerReplyEnabled = (input.ownerSenderIds ?? []).length > 0;
-      if (ownerReplyEnabled && threadAnswerRepository !== undefined) {
-        let threadAnswer: ReturnType<typeof inboundThreadAnswerOf>;
-        let answerRecorded = false;
-        try {
-          threadAnswer = inboundThreadAnswerOf(
-            await this.withDirectMessageSpace(
-              message,
-              input.ownerSenderIds ?? [],
-            ),
-            input.ownerSenderIds ?? [],
-          );
-        } catch (error) {
-          if (!isChatSpaceLookupError(error)) {
-            outcomes.push({
-              messageKey,
-              outcome: 'failed',
-              reason: errorReasonOf(error),
-            });
-            continue;
-          }
-          this.dependencies.errorSink?.(
-            new Error(chatSpaceLookupFailureReasonOf(error, message), {
-              cause: error,
-            }),
-          );
-          if (error.retryable) continue;
-          try {
-            threadAnswer = inboundThreadAnswerOf(
-              message,
-              input.ownerSenderIds ?? [],
+              continue;
+            }
+            this.dependencies.errorSink?.(
+              new Error(chatSpaceLookupFailureReasonOf(error, message), {
+                cause: error,
+              }),
             );
-          } catch (recordError) {
-            outcomes.push({
-              messageKey,
-              outcome: 'failed',
-              reason: errorReasonOf(recordError),
-            });
-            continue;
+            if (error.retryable) continue;
+            try {
+              threadAnswer = inboundThreadAnswerOf(
+                message,
+                input.ownerSenderIds ?? [],
+              );
+            } catch (recordError) {
+              outcomes.push({
+                messageKey,
+                outcome: 'failed',
+                reason: errorReasonOf(recordError),
+              });
+              continue;
+            }
+            if (threadAnswer !== null) {
+              try {
+                await threadAnswerRepository.recordAnswer(threadAnswer);
+              } catch (recordError) {
+                outcomes.push({
+                  messageKey,
+                  outcome: 'failed',
+                  reason: errorReasonOf(recordError),
+                });
+                continue;
+              }
+              answerRecorded = true;
+            }
+            deferredProcessedMessageKeys.add(messageKey);
           }
-          if (threadAnswer !== null) {
+          if (threadAnswer !== null && !answerRecorded) {
             try {
               await threadAnswerRepository.recordAnswer(threadAnswer);
             } catch (recordError) {
@@ -353,146 +385,142 @@ export class ProcessInboundMessagesUseCase {
               });
               continue;
             }
-            answerRecorded = true;
-          }
-          deferredProcessedMessageKeys.add(messageKey);
-        }
-        if (threadAnswer !== null && !answerRecorded) {
-          try {
-            await threadAnswerRepository.recordAnswer(threadAnswer);
-          } catch (recordError) {
-            outcomes.push({
-              messageKey,
-              outcome: 'failed',
-              reason: errorReasonOf(recordError),
-            });
-            continue;
           }
         }
-      }
-      if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
-        await state.markProcessed([messageKey]);
-        notifyMessageSucceeded(messageKey);
-        const skipReason = inboundMessageSkipReason(
-          message,
-          input.project.skipLabelIds,
-        );
-        if (skipReason === null) continue;
-        outcomes.push({
-          messageKey,
-          outcome: 'skipped',
-          reason: skipReason,
-        });
-        continue;
-      }
-      if (isCalendarNotificationInboundMessage(message)) {
-        await state.markProcessed([messageKey]);
-        notifyMessageSucceeded(messageKey);
-        outcomes.push({
-          messageKey,
-          outcome: 'calendarNotificationExcluded',
-        });
-        continue;
-      }
-      if (searchRateLimitError !== null) {
-        outcomes.push({
-          messageKey,
-          outcome: 'searchRateLimited',
-          reason: searchRateLimitError.message,
-          resetAtEpochSeconds: searchRateLimitError.resetAtEpochSeconds,
-        });
-        continue;
-      }
-      try {
-        const candidateResult = await this.candidatesOf(message, input.project);
-        const item = await this.appendDistinctiveNameCandidates(
-          message,
-          input.project,
-          candidateResult.item,
-          input.triageModel,
-        );
-        if (item.usage !== null) triageUsages.push(item.usage);
-        const candidateItem = item.item;
-        if (candidateResult.singleThreadMatchUrl !== null)
-          threadTaskByMessageKey.set(
-            messageKey,
-            candidateResult.singleThreadMatchUrl,
+        if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
+          await state.markProcessed([messageKey]);
+          notifyMessageSucceeded(messageKey);
+          const skipReason = inboundMessageSkipReason(
+            message,
+            input.project.skipLabelIds,
           );
-        threadMatchIsActualByMessageKey.set(
-          messageKey,
-          candidateResult.singleThreadMatchIsActual,
-        );
-        trustedSentThreadMatchByMessageKey.set(
-          messageKey,
-          candidateResult.trustedSentThreadMatch,
-        );
-        if (candidateResult.phoneMatchUrls.length > 0)
-          phoneTaskUrlsByMessageKey.set(
-            messageKey,
-            candidateResult.phoneMatchUrls,
-          );
-        sentRecordTasksByMessageKey.set(
-          messageKey,
-          candidateResult.sentRecordTasks,
-        );
-        aiItems.push(candidateItem);
-      } catch (error) {
-        if (error instanceof InboundSearchRateLimitError) {
-          searchRateLimitError = error;
+          if (skipReason === null) continue;
           outcomes.push({
             messageKey,
-            outcome: 'searchRateLimited',
-            reason: error.message,
-            resetAtEpochSeconds: error.resetAtEpochSeconds,
+            outcome: 'skipped',
+            reason: skipReason,
           });
           continue;
         }
-        outcomes.push({
-          messageKey,
-          outcome: 'failed',
-          reason: errorReasonOf(error),
-        });
+        if (isCalendarNotificationInboundMessage(message)) {
+          await state.markProcessed([messageKey]);
+          notifyMessageSucceeded(messageKey);
+          outcomes.push({
+            messageKey,
+            outcome: 'calendarNotificationExcluded',
+          });
+          continue;
+        }
+        if (searchRateLimitError !== null) {
+          outcomes.push({
+            messageKey,
+            outcome: 'searchRateLimited',
+            reason: searchRateLimitError.message,
+            resetAtEpochSeconds: searchRateLimitError.resetAtEpochSeconds,
+          });
+          continue;
+        }
+        try {
+          const candidateResult = await this.candidatesOf(
+            message,
+            input.project,
+          );
+          const item = await this.appendDistinctiveNameCandidates(
+            message,
+            input.project,
+            candidateResult.item,
+            input.triageModel,
+          );
+          if (item.usage !== null) triageUsages.push(item.usage);
+          const candidateItem = item.item;
+          if (candidateResult.singleThreadMatchUrl !== null)
+            threadTaskByMessageKey.set(
+              messageKey,
+              candidateResult.singleThreadMatchUrl,
+            );
+          threadMatchIsActualByMessageKey.set(
+            messageKey,
+            candidateResult.singleThreadMatchIsActual,
+          );
+          trustedSentThreadMatchByMessageKey.set(
+            messageKey,
+            candidateResult.trustedSentThreadMatch,
+          );
+          if (candidateResult.phoneMatchUrls.length > 0)
+            phoneTaskUrlsByMessageKey.set(
+              messageKey,
+              candidateResult.phoneMatchUrls,
+            );
+          sentRecordTasksByMessageKey.set(
+            messageKey,
+            candidateResult.sentRecordTasks,
+          );
+          aiItems.push(candidateItem);
+        } catch (error) {
+          if (error instanceof InboundSearchRateLimitError) {
+            searchRateLimitError = error;
+            outcomes.push({
+              messageKey,
+              outcome: 'searchRateLimited',
+              reason: error.message,
+              resetAtEpochSeconds: error.resetAtEpochSeconds,
+            });
+            continue;
+          }
+          outcomes.push({
+            messageKey,
+            outcome: 'failed',
+            reason: errorReasonOf(error),
+          });
+        }
       }
-    }
-    for (const batch of chunkInboundItems(
-      aiItems,
-      INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
-    )) {
-      await this.triageAndAct(
-        input,
-        batch,
-        outcomes,
-        triageUsages,
-        createdBySameMatter,
-        threadTaskByMessageKey,
-        threadMatchIsActualByMessageKey,
-        trustedSentThreadMatchByMessageKey,
-        phoneTaskUrlsByMessageKey,
-        sentRecordTasksByMessageKey,
-        ownerReplyTaskUrlByThread,
-        input.reserveNewTask,
-        input.releaseNewTaskReservation,
-        deferredProcessedMessageKeys,
-        notifyMessageSucceeded,
+      for (const batch of chunkInboundItems(
+        aiItems,
+        INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
+      )) {
+        await this.triageAndAct(
+          input,
+          batch,
+          outcomes,
+          triageUsages,
+          createdBySameMatter,
+          threadTaskByMessageKey,
+          threadMatchIsActualByMessageKey,
+          trustedSentThreadMatchByMessageKey,
+          phoneTaskUrlsByMessageKey,
+          sentRecordTasksByMessageKey,
+          ownerReplyTaskUrlByThread,
+          input.reserveNewTask,
+          input.releaseNewTaskReservation,
+          deferredProcessedMessageKeys,
+          notifyMessageSucceeded,
+        );
+      }
+      const retryableOutcomes = new Set([
+        'failed',
+        'rateLimited',
+        'searchRateLimited',
+        'unjudged',
+      ]);
+      const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
+        (messageKey) =>
+          !outcomes.some(
+            (outcome) =>
+              outcome.messageKey === messageKey &&
+              retryableOutcomes.has(outcome.outcome),
+          ),
       );
-    }
-    const retryableOutcomes = new Set([
-      'failed',
-      'searchRateLimited',
-      'unjudged',
-    ]);
-    const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
-      (messageKey) =>
-        !outcomes.some(
-          (outcome) =>
-            outcome.messageKey === messageKey &&
-            retryableOutcomes.has(outcome.outcome),
-        ),
-    );
-    if (processedMessageKeys.length > 0) {
-      await state.markProcessed(processedMessageKeys);
-      for (const messageKey of processedMessageKeys)
-        notifyMessageSucceeded(messageKey);
+      if (processedMessageKeys.length > 0) {
+        await state.markProcessed(processedMessageKeys);
+        for (const messageKey of processedMessageKeys)
+          notifyMessageSucceeded(messageKey);
+      }
+      deferredProcessedMessageKeys.clear();
+      await input.onBatchOutcomes?.({
+        messages: messageBatch,
+        outcomes: outcomes.slice(outcomesBeforeBatch),
+        triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
+      });
     }
     return {
       outcomes,

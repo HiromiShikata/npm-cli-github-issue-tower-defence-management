@@ -523,7 +523,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 
     expect(state.state.gmailHistoryId).toBe('h-next');
     expect(gmailHistoryCursorObtainedAtIsoOf(state.state)).toBe(
-      '2026-12-21T06:50:00.000Z',
+      '2026-12-21T06:00:00.000Z',
     );
   });
 
@@ -554,7 +554,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 
     expect(state.state.gmailHistoryId).toBe('h-baseline');
     expect(gmailHistoryCursorObtainedAtIsoOf(state.state)).toBe(
-      '2026-12-21T06:40:00.000Z',
+      '2026-12-21T06:00:00.000Z',
     );
   });
 
@@ -1774,7 +1774,7 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
   });
 
-  it('keeps a held sibling when a rate limit stops the batch before the sibling outcome', async () => {
+  it('applies a sibling outcome that creates no task after a rate limit in the same cycle', async () => {
     const appliedLabels: string[] = [];
     let getMessageCall = 0;
     const { deps, state, logs } = dependencies({
@@ -1828,15 +1828,13 @@ describe('ServeInboundMessagesUseCase', () => {
       );
       expect(holdExists || outcomeWasWritten).toBe(true);
     }
-    expect(appliedLabels).not.toContain('no-action-id');
-    expect(holds).toEqual(
-      expect.arrayContaining([
-        { messageId: 'm2', dueAtIso: '2026-12-13T00:05:00.000Z' },
-      ]),
-    );
+    expect(appliedLabels).toContain('no-action-id');
+    expect(holds).toEqual([
+      { messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' },
+    ]);
   });
 
-  it('keeps a due hold when a rate limit stops the cycle before its unit is processed', async () => {
+  it('processes a due hold in the same cycle after a rate limit on an earlier unit', async () => {
     const processMessages = {
       execute: jest
         .fn()
@@ -1892,9 +1890,8 @@ describe('ServeInboundMessagesUseCase', () => {
 
     await useCase.sweepGmail();
 
-    expect(consumedCodeHoldsOf(state.state)).toEqual([
-      { messageId: 'm1', dueAtIso: '2026-12-13T00:05:00.000Z' },
-    ]);
+    expect(deps.processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(consumedCodeHoldsOf(state.state)).toEqual([]);
 
     await useCase.sweepGmail();
 
@@ -3530,40 +3527,160 @@ describe('ServeInboundMessagesUseCase', () => {
     );
   });
 
-  it('holds processing while the new-task cap is full', async () => {
-    const { deps, state, processMessages, acked, logs } = dependencies({
+  it('keeps processing while the new-task cap is full and applies the outcomes that create no task', async () => {
+    const addLabel = jest.fn(async () => undefined);
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          { messageKey: 'gmail:m1', outcome: 'recordedToDigest' },
+          { messageKey: 'gmail:m2', outcome: 'rateLimited' },
+        ],
+        triageUsages: [],
+      }),
+    };
+    const { deps, state, acked, logs } = dependencies({
       project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },
+      processMessages,
       gmailApi: {
         ...dependencies().deps.gmailApi,
-        getMessage: jest.fn().mockResolvedValue(gmailResource()),
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'history',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+          historyId: '200',
+        }),
+        getMessage: jest.fn().mockImplementation(async (id: string) => ({
+          ...gmailResource(),
+          id,
+          threadId: `thread-${id}`,
+        })),
+        addLabel,
       },
     });
+    state.state.gmailHistoryId = '100';
     state.state.recentNewTaskCreatedAtIso = [
       '2026-12-12T23:59:00Z',
       '2026-12-13T00:00:30Z',
     ];
     const useCase = new ServeInboundMessagesUseCase(deps);
     await useCase.handleGmailDeliveries([
-      delivery({ emailAddress: 'u', historyId: 'h1' }),
+      delivery({ emailAddress: 'u', historyId: '200' }),
     ]);
-    expect(useCase.newTaskCapWaitMilliseconds()).toBe(480000);
-    expect(processMessages.execute).not.toHaveBeenCalled();
-    expect(deps.gmailApi.listHistoryMessageIds).not.toHaveBeenCalled();
-    expect(deps.gmailApi.getMessage).not.toHaveBeenCalled();
-    expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
-    expect(state.changes).toHaveLength(1);
-    expect(Object.keys(state.changes[0])).toEqual(['gmailHeldDeliveryKeys']);
-    const heldDeliveryKeys = Object.values(state.changes[0])[0];
-    expect(Array.isArray(heldDeliveryKeys)).toBe(true);
-    if (Array.isArray(heldDeliveryKeys))
-      expect(heldDeliveryKeys).toHaveLength(1);
-    expect(logs.some((line) => /serve holding 1 delivery/.test(line))).toBe(
-      true,
-    );
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(logs.some((line) => /serve holding/.test(line))).toBe(false);
+    expect(addLabel).toHaveBeenCalledTimes(1);
+    expect(addLabel).toHaveBeenCalledWith('m1', 'label-1');
+    expect(state.state.gmailHistoryId).toBe('100');
     expect(acked).toEqual([]);
   });
 
-  it('stops after a mid-cycle rate limit without rejecting or advancing the cursor', async () => {
+  it('applies each triage batch before the next batch is processed', async () => {
+    const events: string[] = [];
+    const addLabel = jest.fn(async (messageId: string) => {
+      events.push(`label ${messageId}`);
+    });
+    const processMessages = {
+      execute: jest.fn(
+        async (input: {
+          onBatchOutcomes?: (batch: {
+            messages: { messageId: string }[];
+            outcomes: { messageKey: string; outcome: string }[];
+            triageUsages: { inputTokens: number; outputTokens: number }[];
+          }) => Promise<void>;
+        }) => {
+          await input.onBatchOutcomes?.({
+            messages: [{ messageId: 'm1' }],
+            outcomes: [{ messageKey: 'gmail:m1', outcome: 'recordedToDigest' }],
+            triageUsages: [],
+          });
+          events.push('second batch processed');
+          await input.onBatchOutcomes?.({
+            messages: [{ messageId: 'm2' }],
+            outcomes: [{ messageKey: 'gmail:m2', outcome: 'recordedToDigest' }],
+            triageUsages: [],
+          });
+          return { outcomes: [], triageUsages: [] };
+        },
+      ),
+    };
+    const { deps, state } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'history',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+          historyId: '200',
+        }),
+        getMessage: jest.fn().mockImplementation(async (id: string) => ({
+          ...gmailResource(),
+          id,
+          threadId: `thread-${id}`,
+        })),
+        addLabel,
+      },
+    });
+    state.state.gmailHistoryId = '100';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleGmailDeliveries([
+      delivery({ emailAddress: 'u', historyId: '200' }),
+    ]);
+    expect(events).toEqual(['label m1', 'second batch processed', 'label m2']);
+  });
+
+  it('keeps the labels of applied batches when a later batch fails', async () => {
+    const addLabel = jest.fn(async () => undefined);
+    const processMessages = {
+      execute: jest.fn(
+        async (input: {
+          onBatchOutcomes?: (batch: {
+            messages: { messageId: string }[];
+            outcomes: { messageKey: string; outcome: string }[];
+            triageUsages: { inputTokens: number; outputTokens: number }[];
+          }) => Promise<void>;
+        }) => {
+          await input.onBatchOutcomes?.({
+            messages: [{ messageId: 'm1' }],
+            outcomes: [{ messageKey: 'gmail:m1', outcome: 'recordedToDigest' }],
+            triageUsages: [],
+          });
+          throw new Error('batch two failed');
+        },
+      ),
+    };
+    const { deps, state, acked } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'history',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+          historyId: '200',
+        }),
+        getMessage: jest.fn().mockImplementation(async (id: string) => ({
+          ...gmailResource(),
+          id,
+          threadId: `thread-${id}`,
+        })),
+        addLabel,
+      },
+    });
+    state.state.gmailHistoryId = '100';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'u', historyId: '200' }),
+      ]),
+    ).rejects.toThrow('batch two failed');
+    expect(addLabel).toHaveBeenCalledTimes(1);
+    expect(addLabel).toHaveBeenCalledWith('m1', 'label-1');
+    expect(state.state.gmailHistoryId).toBe('100');
+    expect(acked).toEqual([]);
+  });
+
+  it('keeps processing later chat deliveries after a new-task rate limit in an earlier one', async () => {
     const processMessages = {
       execute: jest
         .fn()
@@ -3593,9 +3710,9 @@ describe('ServeInboundMessagesUseCase', () => {
       chatDelivery('m1'),
       chatDelivery('m2'),
     ]);
-    expect(processMessages.execute).toHaveBeenCalledTimes(1);
-    expect(acked).toEqual([]);
-    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-12T23:59:00Z');
+    expect(processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(acked).toEqual(['ack-m2']);
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
   });
 
   it('does not re-triage a message already processed when the held Gmail cycle is listed again', async () => {
@@ -3923,7 +4040,18 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
 
     expect(createTask).toHaveBeenCalledTimes(10);
-    expect(deps.stallIssueRepository.createStallIssue).not.toHaveBeenCalled();
+    const stallIssueTitles =
+      deps.stallIssueRepository.createStallIssue.mock.calls.map(
+        (call: unknown[]) => {
+          const [issue] = call;
+          return isRecord(issue) ? issue.title : undefined;
+        },
+      );
+    expect(
+      stallIssueTitles.every(
+        (title) => title === 'inbound-message ingest rate limit exceeded',
+      ),
+    ).toBe(true);
   });
 
   it('persists the first Gmail baseline before a later triage failure', async () => {
