@@ -140,3 +140,55 @@ describe('mintTokenFromKeyPath GitHub error logging', () => {
     }
   });
 });
+
+describe('mintTokenFromKeyPath permissions request', () => {
+  it('requests statuses and checks read permissions for the minted App token', async () => {
+    const originalFetch = globalThis.fetch;
+    const directory = mkdtempSync(
+      join(tmpdir(), 'github-app-token-permissions-test-'),
+    );
+    const keyPath = join(directory, 'app-private-key.pem');
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    writeFileSync(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    writeFileSync(
+      join(directory, 'app.json'),
+      JSON.stringify({ client_id: 'client-id-for-test' }),
+    );
+    let requestedBody: unknown = null;
+    globalThis.fetch = jest.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request =
+          input instanceof Request ? input : new Request(input, init);
+        if (request.url.endsWith('/app/installations')) {
+          return new Response(
+            JSON.stringify([{ id: 5, account: { login: 'HiromiShikata' } }]),
+            {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            },
+          );
+        }
+        if (request.url.endsWith('/app/installations/5/access_tokens')) {
+          requestedBody = await request.json();
+          return new Response(JSON.stringify({ token: 'minted-token' }), {
+            status: 201,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('Not Found', { status: 404 });
+      },
+    );
+
+    try {
+      const token = await mintTokenFromKeyPath(keyPath, 'HiromiShikata');
+
+      expect(token).toBe('minted-token');
+      expect(requestedBody).toMatchObject({
+        permissions: { statuses: 'read', checks: 'read' },
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
