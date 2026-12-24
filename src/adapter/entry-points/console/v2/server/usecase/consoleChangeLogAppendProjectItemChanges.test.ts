@@ -269,8 +269,11 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
     ]);
   });
 
-  it('returns unchanged without saving when the recorded state matches', async () => {
+  it('saves both unchanged records without adding a log entry on the second append', async () => {
     const currentItems = [projectItem('item-1')];
+    const currentStories: ConsoleStory[] = [
+      { storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 },
+    ];
     const log: ConsoleChangeLog = {
       projectCode: 'project',
       retainedEntryLimit: 5,
@@ -280,12 +283,8 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
     const fakes = createFakes({
       loadedLog: log,
       loadedRecord: currentItems,
-      sourceResult: {
-        kind: 'found',
-        project,
-        stories,
-        projectItems: currentItems,
-      },
+      loadedStories: currentStories,
+      sourceResult: { kind: 'found', project, stories: currentStories, projectItems: currentItems },
     });
 
     await expect(
@@ -296,7 +295,30 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       projectItems: currentItems,
     });
     expect(fakes.savedLogs).toEqual([]);
-    expect(fakes.savedRecords).toEqual([]);
+    expect(fakes.savedRecords).toEqual([{ projectCode: 'project', projectItems: currentItems }]);
+    expect(fakes.savedStories).toEqual([{ projectCode: 'project', stories: currentStories }]);
+  });
+
+  it('appends exactly one upsertStory when a current story name changes', async () => {
+    const recordedStories: ConsoleStory[] = [
+      { storyOptionId: 'story-1', name: 'Old name', color: 'RED', description: 'Description', order: 0 },
+    ];
+    const currentStories: ConsoleStory[] = [
+      { storyOptionId: 'story-1', name: 'New name', color: 'RED', description: 'Description', order: 0 },
+    ];
+    const fakes = createFakes({
+      loadedLog: { projectCode: 'project', retainedEntryLimit: 5, latestRevision: 7, entries: [] },
+      loadedRecord: [],
+      loadedStories: recordedStories,
+      sourceResult: { kind: 'found', project, stories: currentStories, projectItems: [] },
+    });
+
+    await expect(consoleChangeLogAppendProjectItemChanges(fakes, 5)('project')).resolves.toEqual({
+      kind: 'appended', latestRevision: 8, appendedChangeCount: 1, projectItems: [],
+    });
+    expect(fakes.savedLogs[0].entries).toEqual([
+      { revision: 8, change: { kind: 'upsertStory', story: currentStories[0] } },
+    ]);
   });
 
   it('records changed, new, and removed items with ordered revisions', async () => {
