@@ -80,6 +80,11 @@ export const consoleChangeLogAppendProjectItemChanges =
     );
     const allChanges = [...changes, ...storyChanges];
     if (logExisted && allChanges.length === 0) {
+      await dependencies.projectItemRecordRepository.save(
+        projectCode,
+        sourceResult.projectItems,
+      );
+      await storyRecordRepository.save(projectCode, currentStories);
       return {
         kind: 'unchanged',
         latestRevision: log.latestRevision,
