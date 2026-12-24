@@ -64,6 +64,52 @@ describe('syncCursorFullSync', () => {
       lastFullSyncAt: clock.now(),
     });
   });
+  it('overlays queued pending operations on the server snapshot', async () => {
+    const localStore = createInMemoryLocalStore();
+    const serverItem = {
+      projectItemId: 'item-x',
+      kind: 'Issue' as const,
+      number: 7,
+      title: 'X',
+      status: 'A',
+      storyOptionId: null,
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: new Date('2026-12-24T00:00:00Z'),
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
+    };
+    await localStore.pendingOperationRepository.save('p', {
+      operationId: 'operation-x',
+      kind: 'SetStatus',
+      projectItemId: 'item-x',
+      change: { field: 'status', status: 'B' },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: new Date('2026-12-24T00:00:01Z'),
+    });
+    const gateway = createInMemoryServerGateway({
+      snapshots: [
+        {
+          ...snapshot,
+          projectItems: [serverItem],
+        },
+      ],
+    });
+    await syncCursorFullSync({
+      localStore,
+      serverGateway: gateway,
+      clock: createInMemoryClock(),
+    })({ pjcode: 'p', trigger: 'forced' });
+    await expect(
+      localStore.projectItemRepository.listByProject('p'),
+    ).resolves.toEqual([{ ...serverItem, status: 'B' }]);
+  });
   it('returns unknownProject without saving state', async () => {
     const localStore = createInMemoryLocalStore();
     const gateway = createInMemoryServerGateway({

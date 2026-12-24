@@ -215,6 +215,60 @@ describe('projectItemApplyPatch', () => {
     });
     expect(applySyncPatchCallCount).toBe(1);
   });
+  it('keeps pending device values on top of upserted server items', async () => {
+    const localStore = createInMemoryLocalStore();
+    const serverItem = {
+      ...item('x'),
+      title: 'server x',
+      status: 'A',
+      number: 7,
+    };
+    const unchangedServerItem = {
+      ...item('y'),
+      title: 'server y',
+      status: 'C',
+    };
+    await localStore.pendingOperationRepository.save('p', {
+      operationId: 'operation-x',
+      kind: 'SetStatus',
+      projectItemId: 'x',
+      change: { field: 'status', status: 'B' },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: new Date('2026-12-24T00:00:01Z'),
+    });
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 4,
+          entries: [
+            {
+              revision: 3,
+              change: { kind: 'upsert', projectItem: serverItem },
+            },
+            {
+              revision: 4,
+              change: { kind: 'upsert', projectItem: unchangedServerItem },
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 4,
+      upsertedCount: 2,
+      deletedCount: 0,
+    });
+    await expect(
+      localStore.projectItemRepository.listByProject('p'),
+    ).resolves.toEqual([{ ...serverItem, status: 'B' }, unchangedServerItem]);
+  });
   it('keeps the previous cursor when applying a patch fails', async () => {
     const localStore = createInMemoryLocalStore();
     const previousCursor = {

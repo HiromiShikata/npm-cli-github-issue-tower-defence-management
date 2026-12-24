@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { createInMemoryClock } from './inMemoryClock';
+import { createInMemoryLocalStore } from './inMemoryLocalStore';
+import { createInMemoryServerGateway } from './inMemoryServerGateway';
+import { projectSyncRun } from './projectSyncRun';
+
+const operation = {
+  operationId: 'operation-a',
+  kind: 'SetStatus' as const,
+  projectItemId: 'item-a',
+  change: { field: 'status' as const, status: 'B' },
+  state: 'Queued' as const,
+  attemptCount: 0,
+  rejectionReason: null,
+  createdAt: new Date('2026-12-24T00:00:01Z'),
+};
+
+const snapshot = {
+  kind: 'snapshot' as const,
+  latestRevision: 4,
+  project: { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
+  stories: [],
+  projectItems: [],
+};
+
+describe('projectSyncRun', () => {
+  it('runs the send queue, patch, and full sync in order', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));
+    await localStore.pendingOperationRepository.save('p', operation);
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: new Date('2026-12-24T01:00:00Z'),
+    });
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'notReached' }],
+      changes: [{ kind: 'upToDate', latestRevision: 3 }],
+      snapshots: [snapshot],
+    });
+    const result = await projectSyncRun({
+      localStore,
+      serverGateway: gateway,
+      clock,
+    })('p');
+    expect(result.sendQueue).toEqual({
+      kind: 'sent',
+      appliedOperationIds: [],
+      rejectedOperationIds: [],
+      unreachedOperationId: 'operation-a',
+    });
+    expect(result.patch).toEqual({ kind: 'upToDate', revision: 3 });
+    expect(result.fullSync).toEqual({
+      kind: 'synced',
+      revision: 4,
+      projectItemCount: 0,
+    });
+    expect(gateway.calls.readFullSnapshot).toEqual([['p']]);
+    await expect(
+      localStore.pendingOperationRepository.find('p', 'operation-a'),
+    ).resolves.toMatchObject({
+      operationId: 'operation-a',
+      projectItemId: operation.projectItemId,
+      change: operation.change,
+      state: 'Queued',
+    });
+  });
+
+  it.each([
+    { elapsedMilliseconds: 3_599_999, readsSnapshot: false },
+    { elapsedMilliseconds: 3_600_000, readsSnapshot: true },
+    { elapsedMilliseconds: 10_800_000, readsSnapshot: true },
+  ])(
+    'runs full sync according to the due interval at elapsed $elapsedMilliseconds',
+    async ({ elapsedMilliseconds, readsSnapshot }) => {
+      const localStore = createInMemoryLocalStore();
+      const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));
+      await localStore.syncCursorRepository.save({
+        pjcode: 'p',
+        revision: 1,
+        lastFullSyncAt: new Date(clock.now().getTime() - elapsedMilliseconds),
+      });
+      const gateway = createInMemoryServerGateway({
+        changes: [{ kind: 'upToDate', latestRevision: 2 }],
+        snapshots: readsSnapshot ? [snapshot] : [],
+      });
+      const result = await projectSyncRun({
+        localStore,
+        serverGateway: gateway,
+        clock,
+      })('p');
+      expect(result.fullSync.kind).toBe(readsSnapshot ? 'synced' : 'skipped');
+      expect(gateway.calls.readFullSnapshot).toEqual(
+        readsSnapshot ? [['p']] : [],
+      );
+      if (readsSnapshot)
+        await expect(
+          localStore.syncCursorRepository.load('p'),
+        ).resolves.toEqual({
+          pjcode: 'p',
+          revision: 4,
+          lastFullSyncAt: clock.now(),
+        });
+    },
+  );
+
+  it('propagates a read changes failure', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock();
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: clock.now(),
+    });
+    const failure = new Error('changes unavailable');
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        () => {
+          throw failure;
+        },
+      ],
+    });
+    await expect(
+      projectSyncRun({ localStore, serverGateway: gateway, clock })('p'),
+    ).rejects.toBe(failure);
+  });
+});

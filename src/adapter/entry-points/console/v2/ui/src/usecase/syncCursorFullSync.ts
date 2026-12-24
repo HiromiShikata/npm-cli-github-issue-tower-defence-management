@@ -1,4 +1,5 @@
 import { isSyncCursorFullSyncDue } from '../domain/SyncCursor';
+import { reconcileProjectItemsWithServer } from '../domain/SyncReconciliation';
 import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type { ServerGateway } from './adapter-interface/serverGateway';
@@ -31,12 +32,15 @@ export const syncCursorFullSync =
       return { kind: 'skipped' };
     const result = await serverGateway.readFullSnapshot(pjcode);
     if (result.kind === 'unknownProject') return result;
+    const pendingOperations =
+      await localStore.pendingOperationRepository.listByProject(pjcode);
+    const projectItems = reconcileProjectItemsWithServer(
+      result.projectItems,
+      pendingOperations,
+    );
     await localStore.projectRepository.save(result.project);
     await localStore.storyRepository.replaceAll(pjcode, result.stories);
-    await localStore.projectItemRepository.replaceAll(
-      pjcode,
-      result.projectItems,
-    );
+    await localStore.projectItemRepository.replaceAll(pjcode, projectItems);
     await localStore.syncCursorRepository.save({
       pjcode,
       revision: result.latestRevision,
@@ -45,6 +49,6 @@ export const syncCursorFullSync =
     return {
       kind: 'synced',
       revision: result.latestRevision,
-      projectItemCount: result.projectItems.length,
+      projectItemCount: projectItems.length,
     };
   };
