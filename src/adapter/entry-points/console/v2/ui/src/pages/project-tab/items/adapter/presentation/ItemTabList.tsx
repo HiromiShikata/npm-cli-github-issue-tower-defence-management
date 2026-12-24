@@ -93,6 +93,7 @@ export const ItemTabList = ({
                 list.okAndAwaitingWorkspaceColor && (
                   <button
                     type="button"
+                    aria-label="ok & Awaiting Workspace"
                     onClick={() => onOkAndAwaitingWorkspace(row.projectItemId)}
                   >
                     ok &amp; Awaiting Workspace
