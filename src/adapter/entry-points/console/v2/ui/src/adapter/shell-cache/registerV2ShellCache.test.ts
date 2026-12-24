@@ -25,6 +25,33 @@ describe('isV2ShellCacheRequestPath', () => {
 });
 
 describe('registerV2ShellCache', () => {
+  it.each([
+    {
+      name: 'waiting worker',
+      waiting: { postMessage: vi.fn() },
+      expectedPostMessageCalls: 1,
+      expectedPostMessage: { type: 'SKIP_WAITING' },
+    },
+    {
+      name: 'no waiting worker',
+      waiting: null,
+      expectedPostMessageCalls: 0,
+      expectedPostMessage: undefined,
+    },
+  ])(
+    'returns registered and handles a $name according to the activation contract',
+    async ({ waiting, expectedPostMessageCalls, expectedPostMessage }) => {
+      const register = vi.fn().mockResolvedValue({ waiting });
+      const postMessage = waiting?.postMessage ?? vi.fn();
+
+      const outcome = await registerV2ShellCache({ register });
+
+      expect(outcome).toEqual({ kind: 'registered', scope: V2_BASE_PATH });
+      expect(postMessage).toHaveBeenCalledTimes(expectedPostMessageCalls);
+      expect(postMessage.mock.calls[0]?.[0]).toEqual(expectedPostMessage);
+    },
+  );
+
   it('registers the V2 service worker with the V2 scope', async () => {
     const register = vi.fn().mockResolvedValue(undefined);
     const container = { register };

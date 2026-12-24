@@ -18,6 +18,14 @@ describe('createShellCachePwaOptions', () => {
     });
   });
 
+  it('loads the shell cache activation handler', () => {
+    const options = createShellCachePwaOptions();
+
+    expect(options.workbox.importScripts).toEqual([
+      'shell-cache-activation.js',
+    ]);
+  });
+
   it('declares the V2 standalone manifest and an SVG icon under V2', () => {
     const options = createShellCachePwaOptions();
 
