@@ -2891,6 +2891,13 @@ const createRequestHandler = (
         path.join(path.dirname(options.uiDistDir), 'v2-ui-dist'),
       logError: (error) => console.error('console v2 request failed', error),
       projectIssuesCacheRepository,
+      resolveProjectId:
+        options.resolveProject === null || options.resolveProject === undefined
+          ? undefined
+          : async (projectCode) => {
+              const binding = await options.resolveProject?.(projectCode);
+              return binding?.project.id ?? null;
+            },
     },
   });
 };

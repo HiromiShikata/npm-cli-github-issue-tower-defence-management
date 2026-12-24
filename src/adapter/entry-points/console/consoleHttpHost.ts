@@ -30,6 +30,7 @@ type ConsoleV2HostInput = {
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
+    resolveProjectId?: (projectCode: string) => Promise<string | null>;
   };
 };
 
@@ -78,7 +79,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
                   return { ...cached, itemUpdatedAtByItemId };
                 },
               },
-              resolveProjectId: async (projectCode) => projectCode,
+              resolveProjectId: input.v2.resolveProjectId ?? (async () => null),
             }),
           },
           1000,
@@ -150,6 +151,7 @@ export const createConsoleHttpRequestListener = (input: {
     uiDistDir: string;
     logError: (error: unknown) => void;
     projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
+    resolveProjectId?: (projectCode: string) => Promise<string | null>;
   };
 }): ConsoleHttpRequestListener => {
   if (input.v2.projectIssuesCacheRepository === undefined) {
