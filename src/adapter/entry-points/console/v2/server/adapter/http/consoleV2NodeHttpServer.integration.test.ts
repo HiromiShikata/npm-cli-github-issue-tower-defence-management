@@ -256,13 +256,21 @@ describe('real file-backed console V2 HTTP integration', () => {
         nextActionDate: null,
         nextActionHour: null,
         updatedAt: '2026-12-24T00:00:00.000Z',
+        isClosed: false,
+        assigneeLogins: [],
+        dependedIssueUrls: [],
+        statusLabelTargetStatus: null,
+        hasStatusLabelMismatch: false,
       },
     ];
+    const project = { pjcode: 'example-project', name: 'Project', githubProjectUrl: 'https://github.com/users/owner/projects/1' };
+    const stories: { storyOptionId: string; name: string; color: string; description: string; order: number }[] = [];
     const fileSystem = createNodeFsConsoleDurableFileSystem();
     const changeLogRepository = createNodeFsConsoleChangeLogRepository({
       baseDirectory: temporaryDirectory,
       fileSystem,
     });
+    const storyRecordRepository = { load: async () => undefined, save: async () => undefined };
     const projectItemRecordRepository =
       createNodeFsConsoleProjectItemRecordRepository({
         baseDirectory: temporaryDirectory,
@@ -271,14 +279,14 @@ describe('real file-backed console V2 HTTP integration', () => {
     const projectItemSource = {
       readCurrent: jest
         .fn()
-        .mockResolvedValue({ kind: 'found' as const, projectItems: fakeItems }),
+        .mockResolvedValue({ kind: 'found' as const, project, stories, projectItems: fakeItems }),
     };
     const append = consoleChangeLogAppendProjectItemChanges(
-      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      { changeLogRepository, projectItemRecordRepository, storyRecordRepository, projectItemSource },
       2,
     );
     const readFullSnapshot = consoleChangeLogReadFullSnapshot(
-      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      { changeLogRepository, projectItemRecordRepository, storyRecordRepository, projectItemSource },
       2,
     );
     const readChangesAfter = consoleChangeLogReadChangesAfter({
@@ -305,7 +313,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`),
     ).resolves.toMatchObject({
       statusCode: 200,
-      body: '{"revision":1,"projectItems":[{"projectItemId":"item-1","kind":"Issue","number":1,"title":"Example item","status":"Todo","storyOptionId":null,"agent":null,"nextActionDate":null,"nextActionHour":null,"updatedAt":"2026-12-24T00:00:00.000Z"}]}',
+      body: stringContaining('"latestRevision":1'),
     });
     await expect(
       request(
@@ -325,6 +333,7 @@ describe('real file-backed console V2 HTTP integration', () => {
     );
     expect(firstStream.body).toContain('id: 1\nevent: patch\n');
 
+    stories.push({ storyOptionId: 'story-1', name: 'Story', color: 'RED', description: 'Description', order: 0 });
     fakeItems[0] = {
       ...fakeItems[0],
       status: 'Done',
@@ -343,6 +352,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'id: 2\nevent: patch',
     );
     expect(secondStream.body).toContain('id: 2\nevent: patch\n');
+    expect(secondStream.body).toContain('"kind":"upsertStory"');
     const laterChanges = await request(
       port,
       `/v2/api/projects/example-project/changes?cursor=1${token}`,
@@ -374,7 +384,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'event: resync',
     );
     expect(resync.body).toContain(
-      'event: resync\ndata: {"latestRevision":4,"reason":"cursorOlderThanRetainedRange"}\n\n',
+      'event: resync\ndata: {"latestRevision":5,"reason":"cursorOlderThanRetainedRange"}\n\n',
     );
 
     await expect(

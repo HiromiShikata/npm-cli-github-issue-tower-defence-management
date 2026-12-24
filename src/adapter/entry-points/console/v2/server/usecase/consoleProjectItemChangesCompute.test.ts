@@ -15,6 +15,11 @@ const projectItem: ConsoleProjectItem = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00Z',
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
 
 describe('consoleProjectItemEquals', () => {
@@ -30,6 +35,11 @@ describe('consoleProjectItemEquals', () => {
       'nextActionDate',
       'nextActionHour',
       'updatedAt',
+      'isClosed',
+      'assigneeLogins',
+      'dependedIssueUrls',
+      'statusLabelTargetStatus',
+      'hasStatusLabelMismatch',
     ];
     const changedValues: Record<
       keyof ConsoleProjectItem,
@@ -45,6 +55,11 @@ describe('consoleProjectItemEquals', () => {
       nextActionDate: '2026-12-25',
       nextActionHour: 10,
       updatedAt: '2026-12-25T00:00:00Z',
+      isClosed: true,
+      assigneeLogins: ['agent-2'],
+      dependedIssueUrls: ['https://example.test/issue/2'],
+      statusLabelTargetStatus: 'Done',
+      hasStatusLabelMismatch: true,
     };
 
     for (const field of cases) {
