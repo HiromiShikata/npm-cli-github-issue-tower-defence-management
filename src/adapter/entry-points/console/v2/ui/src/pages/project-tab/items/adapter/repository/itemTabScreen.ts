@@ -37,13 +37,18 @@ export const itemTabScreenOk =
       projectItemKind: ProjectItemKind;
       repositoryNameWithOwner: string | null;
       number: number;
+      operationId?: string;
+      awaitingWorkspaceStatus?: string;
     },
   ) => {
     const draft: PendingOperationDraft = {
-      operationId: randomUUID(),
+      operationId: input.operationId ?? randomUUID(),
       kind: 'OkAndAwaitingWorkspace',
       projectItemId: input.projectItemId,
-      change: { field: 'status', status: 'Awaiting Workspace' },
+      change: {
+        field: 'status',
+        status: input.awaitingWorkspaceStatus ?? 'Awaiting Workspace',
+      },
     };
     return pendingOperationCreate({ localStore, clock })({
       pjcode: input.pjcode,

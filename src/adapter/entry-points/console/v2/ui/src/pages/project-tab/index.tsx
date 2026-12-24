@@ -6,9 +6,11 @@ import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import type { ScreenData } from '../../usecase/screenData';
 import { screenDataReadLatest } from '../../usecase/screenDataReadLatest';
 import { ItemTabList } from './items/adapter/presentation/ItemTabList';
+import { ItemTabUndoToast } from './items/adapter/presentation/ItemTabUndoToast';
 import {
   itemTabScreenLoad,
   itemTabScreenOk,
+  itemTabScreenUndo,
 } from './items/adapter/repository/itemTabScreen';
 import { buildItemTabList, type ItemTabName } from './items/domain/itemTabList';
 
@@ -34,6 +36,11 @@ export const ItemTabPage = ({
   const [store, setStore] =
     useState<Awaited<ReturnType<typeof dexieOpenLocalStore>>>();
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    operationId: string;
+    message: string;
+    remainingSeconds: number;
+  }>();
   const clock = useMemo(() => createInMemoryClock(), []);
   useEffect(() => {
     let active = true;
@@ -81,6 +88,25 @@ export const ItemTabPage = ({
       (candidate) => candidate.projectItemId === projectItemId,
     );
     if (!item) return;
+    const operationId = crypto.randomUUID();
+    const currentScreen = state.screen;
+    if (!currentScreen) return;
+    setState((current) =>
+      current.screen
+        ? {
+            screen: {
+              ...current.screen,
+              items: current.screen.items.filter(
+                (candidate) => candidate.projectItemId !== projectItemId,
+              ),
+            },
+          }
+        : current,
+    );
+    const awaitingWorkspaceStatus =
+      currentScreen.project.statusOptions?.find(
+        (option) => option.name.toLowerCase() === 'awaiting workspace',
+      )?.name ?? 'Awaiting Workspace';
     const result = await itemTabScreenOk({
       localStore: store.repositories,
       clock,
@@ -93,27 +119,65 @@ export const ItemTabPage = ({
       projectItemKind: item.kind,
       repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
       number: item.number,
+      operationId,
+      awaitingWorkspaceStatus,
     });
+    if ('screen' in result) {
+      setState({ screen: result.screen });
+      setToast({
+        operationId,
+        message: `ok → Awaiting Workspace — ${item.kind === 'PullRequest' ? 'PR ' : ''}${item.repositoryNameWithOwner ?? ''}#${item.number}`,
+        remainingSeconds: 5,
+      });
+    }
+  };
+  const undo = async () => {
+    if (!toast || !store) return;
+    const result = await itemTabScreenUndo({
+      localStore: store.repositories,
+      clock,
+    })({
+      pjcode,
+      screenUrl,
+      tabName,
+      agentFilter,
+      operationId: toast.operationId,
+    });
+    setToast(undefined);
     if ('screen' in result) setState({ screen: result.screen });
   };
   return (
-    <ItemTabList
-      tabName={tabName}
-      list={list}
-      showSummaryAndAction={
-        JSON.parse(
-          localStorage.getItem(
-            'tdpm-awaiting-owner-list-visibility-settings',
-          ) ?? '{"showExecutiveSummaryAndActionButton":true}',
-        ).showExecutiveSummaryAndActionButton !== false
-      }
-      onAgentFilterChange={setAgentFilter}
-      onItemSelect={(id) => {
-        window.history.pushState({}, '', `/v2/projects/${pjcode}/items/${id}`);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      }}
-      onOkAndAwaitingWorkspace={(id) => void submit(id)}
-    />
+    <>
+      <ItemTabList
+        tabName={tabName}
+        list={list}
+        showSummaryAndAction={
+          JSON.parse(
+            localStorage.getItem(
+              'tdpm-awaiting-owner-list-visibility-settings',
+            ) ?? '{"showExecutiveSummaryAndActionButton":true}',
+          ).showExecutiveSummaryAndActionButton !== false
+        }
+        onAgentFilterChange={setAgentFilter}
+        onItemSelect={(id) => {
+          window.history.pushState(
+            {},
+            '',
+            `/v2/projects/${pjcode}/items/${id}`,
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }}
+        onOkAndAwaitingWorkspace={(id) => void submit(id)}
+      />
+      {toast && (
+        <ItemTabUndoToast
+          message={toast.message}
+          remainingSeconds={toast.remainingSeconds}
+          onUndo={() => void undo()}
+          onDismiss={() => setToast(undefined)}
+        />
+      )}
+    </>
   );
 };
 
