@@ -54,6 +54,7 @@ import { NodeFileInboundStageTimingWriter } from '../../repositories/NodeFileInb
 import {
   createServeIngestRecorder,
   cycleSnapshotOf,
+  inboundReadTokenSourceOf,
   issueStatusRepositoryOf,
   nextActionRepositoryOf,
   projectOf,
@@ -108,6 +109,7 @@ export type ServeInboundMessageAdapterFactory = (input: {
   processedStateFilePath: string;
   projectCode: string;
   runner: LocalCommandRunner;
+  tokenConfigFilePath?: string;
   tokenListJsonPath: string | null;
 }) => Promise<ServeAdapters>;
 const dryTaskRepository = (
@@ -204,9 +206,14 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   processedStateFilePath,
   projectCode,
   runner,
+  tokenConfigFilePath,
   tokenListJsonPath,
 }) => {
   const operationsConfig = readInboundOperationsConfig(configFilePath);
+  const readTokenSource = inboundReadTokenSourceOf({
+    configFilePath,
+    tokenConfigFilePath,
+  });
   const gmailAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://mail.google.com/'],
@@ -225,7 +232,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   );
   const projectUrl = projectOf(operationsConfig, projectCode).operations
     .projectUrl;
-  const cycleSnapshot = cycleSnapshotOf(projectUrl);
+  const cycleSnapshot = cycleSnapshotOf(projectUrl, readTokenSource);
   return {
     pushSubscription: new GooglePubSubInboundPushSubscription(
       google.pubsub({ version: 'v1', auth: pubsubAuth }),
@@ -272,8 +279,8 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
         'inbound-stage-timing.jsonl',
       ),
     ),
-    issueStatusRepository: issueStatusRepositoryOf(projectUrl),
-    nextActionRepository: nextActionRepositoryOf(projectUrl),
+    issueStatusRepository: issueStatusRepositoryOf(projectUrl, readTokenSource),
+    nextActionRepository: nextActionRepositoryOf(projectUrl, readTokenSource),
     threadAnswerRepository: threadAnswerRepositoryOf(
       operationsConfig.operations.stateDirectoryPath,
     ),
@@ -334,6 +341,7 @@ export const serveInboundMessageIngest = async (
     processedStateFilePath: ingest.stateFilePath,
     projectCode: options.projectCode,
     runner,
+    tokenConfigFilePath: options.tokenConfigFilePath,
     tokenListJsonPath,
   });
   const stateRepository = options.dryRun
