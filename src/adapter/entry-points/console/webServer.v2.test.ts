@@ -293,4 +293,133 @@ describe('createWebServer V2 routing', () => {
       fs.rmSync(fixtureDirectory, { recursive: true, force: true });
     }
   });
+
+  it('serves each dashboard project from its own project issues cache', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-project-caches-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const cachedProjectIssuesByPjcode: Record<string, CachedProjectIssues> = {
+      A: {
+        lastFetchedAt: '2026-12-24T00:00:00.000Z',
+        lastFullFetchAt: '2026-12-24T00:00:00.000Z',
+        project: {
+          id: 'project-a-id',
+          url: 'https://github.com/users/owner/projects/1',
+          databaseId: 1,
+          name: 'Project A',
+          status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+          nextActionDate: null,
+          nextActionHour: null,
+          story: null,
+          remainingEstimationMinutes: null,
+          dependedIssueUrlSeparatedByComma: null,
+          completionDate50PercentConfidence: null,
+          agent: null,
+        },
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      },
+      B: {
+        lastFetchedAt: '2026-12-24T00:00:00.000Z',
+        lastFullFetchAt: '2026-12-24T00:00:00.000Z',
+        project: {
+          id: 'project-b-id',
+          url: 'https://github.com/users/owner/projects/2',
+          databaseId: 2,
+          name: 'Project B',
+          status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+          nextActionDate: null,
+          nextActionHour: null,
+          story: null,
+          remainingEstimationMinutes: null,
+          dependedIssueUrlSeparatedByComma: null,
+          completionDate50PercentConfidence: null,
+          agent: null,
+        },
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      },
+    };
+    const previousCacheHome = process.env.XDG_CACHE_HOME;
+    process.env.XDG_CACHE_HOME = fixtureDirectory;
+    try {
+      for (const [pjcode, cachedProjectIssues] of Object.entries(
+        cachedProjectIssuesByPjcode,
+      )) {
+        const cacheDirectory = path.join(
+          fixtureDirectory,
+          'tdpm/cache',
+          pjcode,
+          `allIssues-${cachedProjectIssues.project.id}`,
+        );
+        fs.mkdirSync(cacheDirectory, { recursive: true });
+        fs.writeFileSync(
+          path.join(cacheDirectory, 'latest.json'),
+          JSON.stringify(cachedProjectIssues),
+        );
+      }
+      const server = createWebServer({
+        accessToken: 'test-token',
+        uiDistDir: v1Directory,
+        v2UiDistDir: v2Directory,
+        consoleDataOutputDir: fixtureDirectory,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: ['A', 'B'],
+        resolveProject: jest.fn(async (pjcode: string) => ({
+          pjcode,
+          project: cachedProjectIssuesByPjcode[pjcode].project,
+        })),
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const address = server.address();
+      if (address === null || typeof address === 'string')
+        throw new Error('server did not bind');
+      try {
+        for (const pjcode of ['A', 'B']) {
+          const response = await request(
+            address.port,
+            `/v2/api/projects/${pjcode}/snapshot?k=test-token`,
+          );
+          expect(response.statusCode).toBe(200);
+          const body: unknown = JSON.parse(response.body);
+          if (
+            typeof body !== 'object' ||
+            body === null ||
+            !('project' in body)
+          ) {
+            throw new Error('snapshot body is missing project');
+          }
+          expect(body.project).toMatchObject({
+            pjcode,
+            name: cachedProjectIssuesByPjcode[pjcode].project.name,
+          });
+        }
+      } finally {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+      }
+    } finally {
+      if (previousCacheHome === undefined) {
+        delete process.env.XDG_CACHE_HOME;
+      } else {
+        process.env.XDG_CACHE_HOME = previousCacheHome;
+      }
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
 });
