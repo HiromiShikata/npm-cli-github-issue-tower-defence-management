@@ -1,0 +1,45 @@
+import type { PendingOperation } from '../../domain/PendingOperation';
+import type { Project } from '../../domain/Project';
+import type { ProjectItem } from '../../domain/ProjectItem';
+import type { Story } from '../../domain/Story';
+export type ServerProjectItemChange =
+  | { kind: 'upsert'; projectItem: ProjectItem }
+  | { kind: 'delete'; projectItemId: string };
+export type ServerChangeEntry = {
+  revision: number;
+  change: ServerProjectItemChange;
+};
+export type ServerChangesReadResult =
+  | { kind: 'upToDate'; latestRevision: number }
+  | { kind: 'changes'; latestRevision: number; entries: ServerChangeEntry[] }
+  | {
+      kind: 'fullResyncRequired';
+      latestRevision: number;
+      reason: 'cursorOlderThanRetainedRange' | 'cursorAheadOfLatestRevision';
+    }
+  | { kind: 'invalidCursorRevision' }
+  | { kind: 'unknownProject' };
+export type ServerFullSnapshotResult =
+  | {
+      kind: 'snapshot';
+      latestRevision: number;
+      project: Project;
+      stories: Story[];
+      projectItems: ProjectItem[];
+    }
+  | { kind: 'unknownProject' };
+export type ServerOperationSubmitResult =
+  | { kind: 'applied' }
+  | { kind: 'rejected'; reason: string }
+  | { kind: 'notReached' };
+export type ServerGateway = {
+  readChangesAfter: (
+    pjcode: string,
+    cursorRevision: number,
+  ) => Promise<ServerChangesReadResult>;
+  readFullSnapshot: (pjcode: string) => Promise<ServerFullSnapshotResult>;
+  submitOperation: (
+    pjcode: string,
+    operation: PendingOperation,
+  ) => Promise<ServerOperationSubmitResult>;
+};

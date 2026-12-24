@@ -1,0 +1,119 @@
+import type { PendingOperation } from '../domain/PendingOperation';
+import { transitionPendingOperation } from '../domain/PendingOperationTransition';
+import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
+import type {
+  ServerGateway,
+  ServerOperationSubmitResult,
+} from './adapter-interface/serverGateway';
+
+export type PendingOperationSendQueueDependencies = {
+  localStore: LocalStoreRepositories;
+  serverGateway: ServerGateway;
+};
+export type PendingOperationSendQueueResult = {
+  kind: 'sent';
+  appliedOperationIds: string[];
+  rejectedOperationIds: string[];
+  unreachedOperationId: string | null;
+};
+const requireTransitioned = (
+  result: ReturnType<typeof transitionPendingOperation>,
+): PendingOperation => {
+  if (result.outcome === 'Transitioned') return result.operation;
+  throw new Error('Pending operation transition invariant violated');
+};
+
+export const pendingOperationSendQueue =
+  ({ localStore, serverGateway }: PendingOperationSendQueueDependencies) =>
+  async (pjcode: string): Promise<PendingOperationSendQueueResult> => {
+    const operations =
+      await localStore.pendingOperationRepository.listByProject(pjcode);
+    const operationsToSend = operations.map((operation) => {
+      if (operation.state === 'Sending') {
+        const queued = requireTransitioned(
+          transitionPendingOperation(operation, { type: 'ServerUnreached' }),
+        );
+        return queued;
+      }
+      return operation;
+    });
+    for (
+      let operationIndex = 0;
+      operationIndex < operations.length;
+      operationIndex += 1
+    ) {
+      if (operations[operationIndex]?.state === 'Sending') {
+        const queuedOperation = operationsToSend[operationIndex];
+        if (queuedOperation) {
+          await localStore.pendingOperationRepository.save(
+            pjcode,
+            queuedOperation,
+          );
+        }
+      }
+    }
+    const appliedOperationIds: string[] = [];
+    const rejectedOperationIds: string[] = [];
+    let unreachedOperationId: string | null = null;
+    for (const operation of operationsToSend) {
+      if (
+        operation.state !== 'Queued' &&
+        operation.state !== 'Rejected' &&
+        operation.state !== 'Sending'
+      ) {
+        throw new Error('Pending operation transition invariant violated');
+      }
+    }
+    for (const operation of operationsToSend) {
+      if (operation.state !== 'Queued') continue;
+      const sending = requireTransitioned(
+        transitionPendingOperation(operation, { type: 'Send' }),
+      );
+      await localStore.pendingOperationRepository.save(pjcode, sending);
+      let result: ServerOperationSubmitResult;
+      try {
+        result = await serverGateway.submitOperation(pjcode, sending);
+      } catch (error) {
+        const queued = requireTransitioned(
+          transitionPendingOperation(sending, { type: 'ServerUnreached' }),
+        );
+        await localStore.pendingOperationRepository.save(pjcode, queued);
+        throw error;
+      }
+      if (result.kind === 'applied') {
+        const applied = transitionPendingOperation(sending, {
+          type: 'ServerApplied',
+        });
+        if (applied.outcome !== 'Removed') {
+          throw new Error('Pending operation transition invariant violated');
+        }
+        await localStore.pendingOperationRepository.delete(
+          pjcode,
+          applied.operationId,
+        );
+        appliedOperationIds.push(applied.operationId);
+      } else if (result.kind === 'rejected') {
+        const rejected = requireTransitioned(
+          transitionPendingOperation(sending, {
+            type: 'ServerRejected',
+            reason: result.reason,
+          }),
+        );
+        await localStore.pendingOperationRepository.save(pjcode, rejected);
+        rejectedOperationIds.push(rejected.operationId);
+      } else {
+        const queued = requireTransitioned(
+          transitionPendingOperation(sending, { type: 'ServerUnreached' }),
+        );
+        await localStore.pendingOperationRepository.save(pjcode, queued);
+        unreachedOperationId = queued.operationId;
+        break;
+      }
+    }
+    return {
+      kind: 'sent',
+      appliedOperationIds,
+      rejectedOperationIds,
+      unreachedOperationId,
+    };
+  };
