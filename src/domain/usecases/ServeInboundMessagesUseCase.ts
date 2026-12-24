@@ -341,12 +341,28 @@ export class ServeInboundMessagesUseCase {
       },
     );
   }
+  private recordEmptyCycleSuccess(source: 'gmail' | 'chat'): void {
+    if (this.d.dryRun) return;
+    const nowIso = this.d.clock.nowIso();
+    this.namedState.update(() =>
+      source === 'gmail'
+        ? { gmailLastSuccessAtIso: nowIso }
+        : { chatLastSuccessAtIso: nowIso },
+    );
+  }
   private async processExclusiveCycle(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
   ): Promise<void> {
+    // A cycle with no delivery and no sweep has nothing to hold back, so a
+    // wait must not stop it from recording that the source is still succeeding.
+    const emptyCycle = deliveries.length === 0 && !sweep;
     if (this.d.triageAvailability?.() === false) {
+      if (emptyCycle) {
+        this.recordEmptyCycleSuccess(source);
+        return;
+      }
       this.d.logWriter.write(
         'inbound triage is unavailable; messages are left pending',
       );
@@ -354,6 +370,10 @@ export class ServeInboundMessagesUseCase {
     }
     const capWaitMilliseconds = this.newTaskCapWaitMilliseconds();
     if (!this.d.dryRun && capWaitMilliseconds > 0) {
+      if (emptyCycle) {
+        this.recordEmptyCycleSuccess(source);
+        return;
+      }
       const freesAt = new Date(
         Date.parse(this.d.clock.nowIso()) + capWaitMilliseconds,
       ).toISOString();
@@ -364,6 +384,10 @@ export class ServeInboundMessagesUseCase {
     }
     const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
     if (searchWaitMilliseconds > 0) {
+      if (emptyCycle) {
+        this.recordEmptyCycleSuccess(source);
+        return;
+      }
       this.d.logWriter.write(
         `inbound ${source} serve holding ${deliveries.length} delivery(ies) for ${searchWaitMilliseconds} ms until the search rate limit resets`,
       );
