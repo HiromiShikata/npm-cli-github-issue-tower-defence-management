@@ -1,3 +1,9 @@
+# [2.289.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.288.0...v2.289.0) (2026-12-24)
+
+### Features
+
+* **v2-ui:** add console shell routing, version selector and header ([#4333](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4333)) ([1dbdede](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1dbdede4e54cf68fcb440462bfb6fe0cd5dee4f3))
+
 # [2.288.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.287.0...v2.288.0) (2026-12-24)
 
 ### Features
