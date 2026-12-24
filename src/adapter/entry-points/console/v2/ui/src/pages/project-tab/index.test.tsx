@@ -26,8 +26,8 @@ describe('ProjectTabPage', () => {
     'queued',
   ])('renders ItemTabPage for %s', (segment) => {
     tabSegment = segment;
-    expect(renderToStaticMarkup(<ProjectTabPage />)).toContain(
-      'Loading list...',
-    );
+    const markup = renderToStaticMarkup(<ProjectTabPage />);
+    expect(markup).toContain('Loading list...');
+    expect(markup).not.toContain('Failed to load list: project not cached');
   });
 });
