@@ -3,6 +3,7 @@ import {
   type GraphqlProjectRepositories,
   type GraphqlProjectSource,
 } from './GraphqlProjectInboundIssueStatusRepository';
+import { GraphqlProjectInboundIssueCycleSnapshot } from './GraphqlProjectInboundIssueCycleSnapshot';
 
 const projectUrl = 'https://github.com/orgs/example/projects/1';
 const issueUrl = 'https://github.com/o/r/issues/12';
@@ -108,5 +109,71 @@ describe('GraphqlProjectInboundIssueStatusRepository updateIssueStatus', () => {
       adapterWith(repositories).updateIssueStatus(url, statusName),
     ).rejects.toThrow();
     expect(updateStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: 'uses a fresh issue read before writing during an open cycle',
+      cycleOpen: true,
+      expectedFullProjectReads: 1,
+    },
+    {
+      name: 'reads the full project once without an open cycle',
+      cycleOpen: false,
+      expectedFullProjectReads: 1,
+    },
+  ])('$name', async ({ cycleOpen, expectedFullProjectReads }) => {
+    const cachedIssue = {
+      url: issueUrl,
+      status: 'Awaiting Owner',
+      isClosed: false,
+    };
+    const freshIssue = {
+      url: issueUrl,
+      status: 'Awaiting Workspace',
+      isClosed: false,
+    };
+    const getAllIssues = jest.fn(async () => ({ issues: [cachedIssue] }));
+    const getIssueByUrl = jest.fn(async () => freshIssue);
+    let singleIssueReadsAtWrite = 0;
+    const updateStatus = jest.fn(async () => {
+      singleIssueReadsAtWrite = getIssueByUrl.mock.calls.length;
+    });
+    const repositories: GraphqlProjectRepositories = {
+      projectRepository: {
+        findProjectIdByUrl: async () => 'P1',
+        getProject: async () => project,
+      },
+      issueRepository: {
+        getAllIssues,
+        getIssueByUrl,
+        updateStatus,
+      },
+    };
+    const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: () => repositories,
+    });
+    const adapter = new GraphqlProjectInboundIssueStatusRepository({
+      projectUrl,
+      githubRepositories: () => repositories,
+      snapshot,
+    });
+    if (cycleOpen) snapshot.beginCycle();
+
+    await adapter.updateIssueStatus(issueUrl, 'Awaiting Workspace');
+
+    expect(getAllIssues).toHaveBeenCalledTimes(expectedFullProjectReads);
+    if (cycleOpen) {
+      expect(singleIssueReadsAtWrite).toBe(1);
+      expect(getIssueByUrl).toHaveBeenNthCalledWith(1, issueUrl, {
+        bypassCache: true,
+      });
+      expect(updateStatus).toHaveBeenCalledWith(
+        project,
+        freshIssue,
+        'S-AWAITING',
+      );
+    }
   });
 });

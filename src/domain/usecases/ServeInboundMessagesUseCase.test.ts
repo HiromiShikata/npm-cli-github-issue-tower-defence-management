@@ -9,6 +9,14 @@ import {
   ProcessInboundMessagesUseCase,
   type InboundMessageOutcome,
 } from './ProcessInboundMessagesUseCase';
+import {
+  GraphqlProjectInboundIssueStatusRepository,
+  type GraphqlProjectIssueSource,
+  type GraphqlProjectRepositories,
+  type GraphqlProjectSource,
+} from '../../adapter/repositories/GraphqlProjectInboundIssueStatusRepository';
+import { GraphqlProjectInboundIssueCycleSnapshot } from '../../adapter/repositories/GraphqlProjectInboundIssueCycleSnapshot';
+import { GraphqlProjectInboundNextActionRepository } from '../../adapter/repositories/GraphqlProjectInboundNextActionRepository';
 
 type PendingRecord = {
   outcomes: InboundMessageOutcome[];
@@ -51,6 +59,204 @@ const config = {
 const dmarcConfig = (enabled: boolean): InboundServeConfig => ({
   ...config,
   gmail: { ...config.gmail, dmarcAggregateAllPassSkip: enabled },
+});
+
+describe('ServeInboundMessagesUseCase project read cycle', () => {
+  const chatDelivery = (id: string): InboundPushDelivery => ({
+    ...delivery({
+      message: {
+        name: id,
+        sender: { name: 'users/2' },
+        createTime: '2026-12-13T00:00:00Z',
+        text: 'message',
+      },
+    }),
+    ackId: `ack-${id}`,
+  });
+
+  const projectIssueCycle = () => {
+    const issueUrl = 'https://github.com/example/tasks/issues/1';
+    let currentIssue: GraphqlProjectIssueSource = {
+      url: issueUrl,
+      status: 'Todo',
+      isClosed: false,
+      nextActionDate: null,
+      nextActionHour: null,
+    };
+    const project: GraphqlProjectSource = {
+      status: { statuses: [{ id: 'done-id', name: 'Done' }] },
+    };
+    const getAllIssues = jest.fn(async () => ({
+      issues: [{ ...currentIssue }],
+    }));
+    const getIssueByUrl = jest.fn(async (url: string) =>
+      url === issueUrl ? { ...currentIssue } : null,
+    );
+    const updateStatus = jest.fn(
+      async (
+        _project: GraphqlProjectSource,
+        _issue: GraphqlProjectIssueSource,
+        statusId: string,
+      ) => {
+        if (statusId === 'done-id')
+          currentIssue = { ...currentIssue, status: 'Done' };
+      },
+    );
+    const repositories: GraphqlProjectRepositories = {
+      projectRepository: {
+        findProjectIdByUrl: jest.fn(async () => 'project-id'),
+        getProject: jest.fn(async () => project),
+      },
+      issueRepository: {
+        getAllIssues,
+        getIssueByUrl,
+        updateStatus,
+      },
+    };
+    const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl: 'https://github.com/example/tasks',
+      githubRepositories: () => repositories,
+    });
+    const status = new GraphqlProjectInboundIssueStatusRepository({
+      projectUrl: 'https://github.com/example/tasks',
+      githubRepositories: () => repositories,
+      snapshot,
+    });
+    const nextAction = new GraphqlProjectInboundNextActionRepository({
+      projectUrl: 'https://github.com/example/tasks',
+      githubRepositories: () => repositories,
+      snapshot,
+    });
+    return {
+      issueUrl,
+      snapshot,
+      status,
+      nextAction,
+      getAllIssues,
+      getIssueByUrl,
+    };
+  };
+
+  it.each([3, 4, 5])(
+    'reads the project once across %i units in one serve pass',
+    async (unitCount) => {
+      const project = projectIssueCycle();
+      const processMessages = {
+        beginCycle: jest.fn(() => project.snapshot.beginCycle()),
+        endCycle: jest.fn(() => project.snapshot.endCycle()),
+        execute: jest.fn(async () => {
+          await project.status.readIssueStatus(project.issueUrl);
+          await project.nextAction.findIssueUrlsWithNextActionSet([
+            project.issueUrl,
+          ]);
+          return {
+            outcomes: [{ messageKey: 'chat:m', outcome: 'ignored' }],
+            triageUsages: [],
+          };
+        }),
+      };
+      const { deps } = dependencies({ processMessages });
+      await new ServeInboundMessagesUseCase(deps).handleChatDeliveries(
+        Array.from({ length: unitCount }, (_, index) =>
+          chatDelivery(`m${index}`),
+        ),
+      );
+      expect(project.getAllIssues).toHaveBeenCalledTimes(1);
+      expect(processMessages.beginCycle).toHaveBeenCalledTimes(1);
+      expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a repository write visible to a later unit and pre-reads only its target', async () => {
+    const project = projectIssueCycle();
+    const processMessages = {
+      beginCycle: jest.fn(() => project.snapshot.beginCycle()),
+      endCycle: jest.fn(() => project.snapshot.endCycle()),
+      execute: jest.fn(async ({ messages }: { messages: InboundMessage[] }) => {
+        if (messages[0]?.messageId === 'm0') {
+          await project.status.readIssueStatus(project.issueUrl);
+          expect(project.getIssueByUrl).toHaveBeenCalledTimes(1);
+          await project.status.updateIssueStatus(project.issueUrl, 'Done');
+        }
+        if (messages[0]?.messageId === 'm2')
+          expect(
+            await project.status.readIssueStatus(project.issueUrl),
+          ).toEqual({
+            status: 'Done',
+            isClosed: false,
+          });
+        return {
+          outcomes: [
+            {
+              messageKey: `chat:${messages[0]?.messageId}`,
+              outcome: 'ignored',
+            },
+          ],
+          triageUsages: [],
+        };
+      }),
+    };
+    const { deps } = dependencies({ processMessages });
+    await new ServeInboundMessagesUseCase(deps).handleChatDeliveries([
+      chatDelivery('m0'),
+      chatDelivery('m1'),
+      chatDelivery('m2'),
+    ]);
+    expect(project.getAllIssues).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a fresh project read on the next pass and closes each pass', async () => {
+    const project = projectIssueCycle();
+    const processMessages = {
+      beginCycle: jest.fn(() => project.snapshot.beginCycle()),
+      endCycle: jest.fn(() => project.snapshot.endCycle()),
+      execute: jest.fn(async () => {
+        await project.status.readIssueStatus(project.issueUrl);
+        return {
+          outcomes: [{ messageKey: 'chat:m', outcome: 'ignored' }],
+          triageUsages: [],
+        };
+      }),
+    };
+    const { deps } = dependencies({ processMessages });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.handleChatDeliveries([chatDelivery('m0')]);
+    expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
+    await useCase.handleChatDeliveries([chatDelivery('m1')]);
+    expect(project.getAllIssues).toHaveBeenCalledTimes(2);
+    expect(processMessages.beginCycle).toHaveBeenCalledTimes(2);
+    expect(processMessages.endCycle).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes a project cycle when a unit fails and the next pass starts fresh', async () => {
+    const project = projectIssueCycle();
+    const processMessages = {
+      beginCycle: jest.fn(() => project.snapshot.beginCycle()),
+      endCycle: jest.fn(() => project.snapshot.endCycle()),
+      execute: jest
+        .fn()
+        .mockImplementationOnce(async () => {
+          await project.status.readIssueStatus(project.issueUrl);
+          throw new Error('unit failed');
+        })
+        .mockImplementationOnce(async () => {
+          await project.status.readIssueStatus(project.issueUrl);
+          return {
+            outcomes: [{ messageKey: 'chat:m1', outcome: 'ignored' }],
+            triageUsages: [],
+          };
+        }),
+    };
+    const { deps } = dependencies({ processMessages });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleChatDeliveries([chatDelivery('m0')]),
+    ).rejects.toThrow('unit failed');
+    expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
+    await useCase.handleChatDeliveries([chatDelivery('m1')]);
+    expect(project.getAllIssues).toHaveBeenCalledTimes(2);
+    expect(processMessages.endCycle).toHaveBeenCalledTimes(2);
+  });
 });
 
 const dmarcXml = (dkim: string, spf: string) =>
