@@ -1445,9 +1445,9 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
           source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
         ],
       ).toBe('2026-12-12T23:59:00Z');
-      expect(logs.slice(logsBefore).some((line) => /holding/.test(line))).toBe(
-        true,
-      );
+      expect(logs.slice(logsBefore)).toEqual([
+        'inbound triage is unavailable; messages are left pending',
+      ]);
 
       deps.triageAvailability.mockReturnValue(true);
       await cycle(useCase, source, 1);
