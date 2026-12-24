@@ -25,7 +25,7 @@ describe('requestDurableStorage', () => {
 
   it('calls persist exactly once per call', async () => {
     const persist = vi
-      .fn<DurableStorageManager['persist']>()
+      .fn<NonNullable<DurableStorageManager['persist']>>()
       .mockResolvedValue(true);
     await requestDurableStorage({ persist });
     expect(persist).toHaveBeenCalledTimes(1);
