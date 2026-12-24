@@ -192,7 +192,8 @@ export const ingestInboundMessages = async (
     }));
     reservationState = nextState.recentNewTaskCreatedAtIso;
   };
-  const owedLabelStateRepository = serveConfig === null ? null : stateRepository;
+  const owedLabelStateRepository =
+    serveConfig === null ? null : stateRepository;
   const recordOwedGmailLabels =
     serveConfig === null || owedLabelStateRepository === null
       ? undefined
