@@ -1,44 +1,46 @@
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { findConsoleV1V2Violations } from './checkV1V2Isolation'
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { findConsoleV1V2Violations } from './checkV1V2Isolation';
 
-type Violation = ReturnType<typeof findConsoleV1V2Violations>[number]
+type Violation = ReturnType<typeof findConsoleV1V2Violations>[number];
 type IsolationCase = {
-  name: string
-  files: Record<string, string>
-  expected: (root: string) => Violation[]
-}
+  name: string;
+  files: Record<string, string>;
+  expected: (root: string) => Violation[];
+};
 
-const temporaryDirectories: string[] = []
+const temporaryDirectories: string[] = [];
 
 const createFixture = (files: Record<string, string>) => {
-  const fixtureRoot = mkdtempSync(join(tmpdir(), 'console-v1-v2-isolation-'))
-  temporaryDirectories.push(fixtureRoot)
+  const fixtureRoot = mkdtempSync(join(tmpdir(), 'console-v1-v2-isolation-'));
+  temporaryDirectories.push(fixtureRoot);
   for (const [relativePath, contents] of Object.entries(files)) {
-    const filePath = join(fixtureRoot, relativePath)
-    mkdirSync(join(filePath, '..'), { recursive: true })
-    writeFileSync(filePath, contents)
+    const filePath = join(fixtureRoot, relativePath);
+    mkdirSync(join(filePath, '..'), { recursive: true });
+    writeFileSync(filePath, contents);
   }
   return {
     consoleDir: join(fixtureRoot, 'console'),
     fixtureRoot,
-  }
-}
+  };
+};
 
 const sortViolations = (violations: Violation[]) =>
   [...violations].sort((left, right) =>
-    `${left.kind}:${left.from}:${left.to}`.localeCompare(`${right.kind}:${right.from}:${right.to}`),
-  )
+    `${left.kind}:${left.from}:${left.to}`.localeCompare(
+      `${right.kind}:${right.from}:${right.to}`,
+    ),
+  );
 
 describe('findConsoleV1V2Violations', () => {
   afterEach(() => {
     while (temporaryDirectories.length > 0) {
-      rmSync(temporaryDirectories.pop()!, { force: true, recursive: true })
+      rmSync(temporaryDirectories.pop()!, { force: true, recursive: true });
     }
-  })
+  });
 
   it('finds every cross-version edge and ignores safe or non-code references', () => {
     const cases: IsolationCase[] = [
@@ -79,7 +81,12 @@ describe('findConsoleV1V2Violations', () => {
           'console/ui/dynamic-target.ts': 'export const dynamic = true\n',
         },
         expected: (root: string): Violation[] => [
-          ...['extensionless.ts', 'indexed/index.ts', 'required.ts', 'dynamic-target.ts'].map((file) => ({
+          ...[
+            'extensionless.ts',
+            'indexed/index.ts',
+            'required.ts',
+            'dynamic-target.ts',
+          ].map((file) => ({
             kind: 'v2-imports-v1' as const,
             from: join(root, 'console/v2/forms.ts'),
             to: join(root, 'console/ui', file),
@@ -134,21 +141,21 @@ describe('findConsoleV1V2Violations', () => {
         },
         expected: () => [],
       },
-    ]
+    ];
 
     for (const testCase of cases) {
-      const { consoleDir, fixtureRoot } = createFixture(testCase.files)
+      const { consoleDir, fixtureRoot } = createFixture(testCase.files);
       expect(sortViolations(findConsoleV1V2Violations({ consoleDir }))).toEqual(
         sortViolations(testCase.expected(fixtureRoot)),
-      )
+      );
     }
-  })
+  });
 
   it('returns absolute paths with the declared violation kinds', () => {
     const { consoleDir, fixtureRoot } = createFixture({
       'console/v2/entry.ts': `import '../ui/target';\n`,
       'console/ui/target.ts': 'export const target = true\n',
-    })
+    });
 
     expect(findConsoleV1V2Violations({ consoleDir })).toEqual([
       {
@@ -156,38 +163,46 @@ describe('findConsoleV1V2Violations', () => {
         from: join(fixtureRoot, 'console/v2/entry.ts'),
         to: join(fixtureRoot, 'console/ui/target.ts'),
       },
-    ])
-  })
+    ]);
+  });
 
   it('reports no V1/V2 violation for the repository console directory', () => {
-    const consoleDir = join(process.cwd(), '../../..')
+    const consoleDir = join(process.cwd(), '../../..');
 
-    expect(findConsoleV1V2Violations({ consoleDir })).toEqual([])
-  })
+    expect(findConsoleV1V2Violations({ consoleDir })).toEqual([]);
+  });
 
   it('prints violations and exits nonzero, or prints the clean result and exits zero', () => {
-    const scriptPath = join(process.cwd(), 'scripts/checkV1V2Isolation.ts')
+    const scriptPath = join(process.cwd(), 'scripts/checkV1V2Isolation.ts');
     const violatingFixture = createFixture({
       'console/v2/entry.ts': `import '../ui/target';\n`,
       'console/ui/target.ts': 'export const target = true\n',
-    })
-    const violatingRun = spawnSync(process.execPath, [scriptPath, violatingFixture.consoleDir], {
-      encoding: 'utf8',
-    })
+    });
+    const violatingRun = spawnSync(
+      process.execPath,
+      [scriptPath, violatingFixture.consoleDir],
+      {
+        encoding: 'utf8',
+      },
+    );
 
-    expect(violatingRun.status).toBe(1)
+    expect(violatingRun.status).toBe(1);
     expect(violatingRun.stdout).toContain(
       `v2-imports-v1 ${join(violatingFixture.fixtureRoot, 'console/v2/entry.ts')} -> ${join(violatingFixture.fixtureRoot, 'console/ui/target.ts')}`,
-    )
+    );
 
     const cleanFixture = createFixture({
       'console/v2/entry.ts': `import './inside';\n`,
       'console/v2/inside.ts': 'export const inside = true\n',
-    })
-    const cleanRun = execFileSync(process.execPath, [scriptPath, cleanFixture.consoleDir], {
-      encoding: 'utf8',
-    })
+    });
+    const cleanRun = execFileSync(
+      process.execPath,
+      [scriptPath, cleanFixture.consoleDir],
+      {
+        encoding: 'utf8',
+      },
+    );
 
-    expect(cleanRun).toBe('no console V1/V2 import\n')
-  })
-})
+    expect(cleanRun).toBe('no console V1/V2 import\n');
+  });
+});
