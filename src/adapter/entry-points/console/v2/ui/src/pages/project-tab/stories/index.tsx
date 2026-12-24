@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { dexieOpenLocalStore } from '../../../adapter/repository/dexieLocalStore';
 import { buildV2ProjectItemDetailPath } from '../../../domain/ConsoleRoutePath';
 import type { ProjectItem } from '../../../domain/ProjectItem';
@@ -34,7 +35,7 @@ export const StoryTabPage = ({
     DEFAULT_STORY_TAB_FILTER,
   );
   const [revision, setRevision] = useState(0);
-  const [displayItems, setDisplayItems] = useState<ProjectItem[]>([]);
+  const [displayItems, setDisplayItems] = useState<ProjectItem[] | null>(null);
 
   useEffect(() => {
     const onPopState = () =>
@@ -58,12 +59,12 @@ export const StoryTabPage = ({
 
   const rows = buildStoryTabRows({
     stories: state.stories,
-    items: displayItems.length === 0 ? state.items : displayItems,
+    items: displayItems ?? state.items,
     filter,
   });
   const summary = buildStoryTabSummary({
     stories: state.stories,
-    items: displayItems.length === 0 ? state.items : displayItems,
+    items: displayItems ?? state.items,
     filter,
   });
   const toggleStory = (storyOptionId: string) =>
@@ -100,33 +101,36 @@ export const StoryTabPage = ({
     projectItemId: string,
     change: Parameters<ReturnType<typeof storyTabTaskChange>>[0]['change'],
   ) => {
-    setRevision((value) => value + 1);
-    if (change.field === 'storyOptionId')
-      setFilter((current) => ({ ...current, hideArchived: false }));
-    setDisplayItems((current) =>
-      current.map((item) => {
-        if (item.projectItemId !== projectItemId) return item;
-        switch (change.field) {
-          case 'status':
-            return { ...item, status: change.status };
-          case 'storyOptionId':
-            return { ...item, storyOptionId: change.storyOptionId };
-          case 'agent':
-            return { ...item, agent: change.agent };
-          case 'nextActionDate':
-            return { ...item, nextActionDate: change.nextActionDate };
-          case 'nextActionHour':
-            return { ...item, nextActionHour: change.nextActionHour };
-          case 'dependedIssueUrls':
-            return {
-              ...item,
-              dependedIssueUrls: [...change.dependedIssueUrls],
-            };
-          default:
-            return item;
-        }
-      }),
-    );
+    flushSync(() => {
+      setRevision((value) => value + 1);
+      if (change.field === 'storyOptionId') {
+        setFilter((current) => ({ ...current, hideArchived: false }));
+      }
+      setDisplayItems((current) =>
+        (current ?? state.items).map((item) => {
+          if (item.projectItemId !== projectItemId) return item;
+          switch (change.field) {
+            case 'status':
+              return { ...item, status: change.status };
+            case 'storyOptionId':
+              return item;
+            case 'agent':
+              return { ...item, agent: change.agent };
+            case 'nextActionDate':
+              return { ...item, nextActionDate: change.nextActionDate };
+            case 'nextActionHour':
+              return { ...item, nextActionHour: change.nextActionHour };
+            case 'dependedIssueUrls':
+              return {
+                ...item,
+                dependedIssueUrls: [...change.dependedIssueUrls],
+              };
+            default:
+              return item;
+          }
+        }),
+      );
+    });
     const store = await dexieOpenLocalStore();
     const result = await storyTabTaskChange({
       localStore: store.repositories,

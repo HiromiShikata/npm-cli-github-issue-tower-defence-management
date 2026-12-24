@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ProjectItemFieldChange } from '../../../../../domain/PendingOperation';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import { Badge } from '../../../../../shared/ui/Badge';
@@ -8,7 +9,6 @@ import {
   type StoryTabSummary as StoryTabSummaryValue,
 } from '../../domain/storyTabRows';
 import {
-  DEFAULT_STORY_TAB_ROW_FIELDS,
   STORY_TAB_ROW_FIELDS,
   type StoryTabRowField,
 } from '../../domain/storyTabViewState';
@@ -54,139 +54,154 @@ const TaskControls = ({
   statuses,
   agents,
   stories,
+  shownRowFields,
   onChange,
 }: {
   item: ProjectItem;
   statuses: string[];
   agents: string[];
   stories: { storyOptionId: string; name: string }[];
+  shownRowFields: StoryTabRowField[];
   onChange?: (id: string, change: ChangeType) => void;
 }) => {
+  const [selectedStoryOptionId, setSelectedStoryOptionId] = useState(
+    item.storyOptionId ?? '',
+  );
   const emit = (change: ChangeType) => onChange?.(item.projectItemId, change);
   return (
     <div className="console-story-task-ops">
-      {
-        <select
-          aria-label="Set story"
-          defaultValue={item.storyOptionId ?? ''}
-          onChange={(event) =>
-            emit({
-              field: 'storyOptionId',
-              storyOptionId: event.target.value || null,
-            })
-          }
-        >
-          <option value="">— story —</option>
-          {stories.map((story) => (
-            <option key={story.storyOptionId} value={story.storyOptionId}>
-              {story.name}
-            </option>
-          ))}
-        </select>
-      }
-      {
-        <select
-          aria-label="Set status"
-          defaultValue={item.status ?? ''}
-          onChange={(event) =>
-            emit({ field: 'status', status: event.target.value })
-          }
-        >
-          {statuses.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      }
-      {
+      <select
+        hidden={!shownRowFields.includes('story')}
+        aria-label="Set story"
+        value={selectedStoryOptionId}
+        onChange={(event) => {
+          setSelectedStoryOptionId(event.target.value);
+          emit({
+            field: 'storyOptionId',
+            storyOptionId: event.target.value || null,
+          });
+        }}
+      >
+        <option value="">— story —</option>
+        {stories.map((story) => (
+          <option key={story.storyOptionId} value={story.storyOptionId}>
+            {story.name}
+          </option>
+        ))}
+      </select>
+      <select
+        hidden={!shownRowFields.includes('status')}
+        aria-label="Set status"
+        defaultValue={item.status ?? ''}
+        onChange={(event) =>
+          emit({ field: 'status', status: event.target.value })
+        }
+      >
+        {statuses.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <input
+        hidden={!shownRowFields.includes('dependedIssueUrl')}
+        aria-label="Set depended issue URL"
+        defaultValue={item.dependedIssueUrls.join(', ')}
+        onChange={(event) =>
+          emit({
+            field: 'dependedIssueUrls',
+            dependedIssueUrls: event.currentTarget.value
+              .split(',')
+              .map((value) => value.trim())
+              .filter(Boolean),
+          })
+        }
+        onChangeCapture={(event) =>
+          emit({
+            field: 'dependedIssueUrls',
+            dependedIssueUrls: event.currentTarget.value
+              .split(',')
+              .map((value) => value.trim())
+              .filter(Boolean),
+          })
+        }
+        onBlur={(event) =>
+          emit({
+            field: 'dependedIssueUrls',
+            dependedIssueUrls: event.currentTarget.value
+              .split(',')
+              .map((value) => value.trim())
+              .filter(Boolean),
+          })
+        }
+      />
+      <div hidden={!shownRowFields.includes('nextActionDate')}>
         <input
-          aria-label="Set depended issue URL"
-          defaultValue={item.dependedIssueUrls.join(', ')}
-          onBlur={(event) =>
+          type="date"
+          aria-label="Set next action date"
+          defaultValue={item.nextActionDate?.toISOString().slice(0, 10) ?? ''}
+          onChange={(event) =>
             emit({
-              field: 'dependedIssueUrls',
-              dependedIssueUrls: event.currentTarget.value
-                .split(',')
-                .map((value) => value.trim())
-                .filter(Boolean),
+              field: 'nextActionDate',
+              nextActionDate:
+                event.target.value === ''
+                  ? null
+                  : new Date(`${event.target.value}T00:00:00Z`),
             })
           }
         />
-      }
-      {
-        <>
-          <input
-            type="date"
-            aria-label="Set next action date"
-            defaultValue={item.nextActionDate?.toISOString().slice(0, 10) ?? ''}
-            onChange={(event) =>
-              emit({
-                field: 'nextActionDate',
-                nextActionDate:
-                  event.target.value === ''
-                    ? null
-                    : new Date(`${event.target.value}T00:00:00Z`),
-              })
+        {
+          <button
+            type="button"
+            aria-label="Clear next action date"
+            onClick={() =>
+              emit({ field: 'nextActionDate', nextActionDate: null })
             }
-          />
-          {
-            <button
-              type="button"
-              aria-label="Clear next action date"
-              onClick={() =>
-                emit({ field: 'nextActionDate', nextActionDate: null })
-              }
-            >
-              Clear
-            </button>
-          }
-        </>
-      }
-      {
-        <select
-          aria-label="Set next action hour"
-          value={
-            item.nextActionHour === null ? '' : String(item.nextActionHour)
-          }
-          onChange={(event) =>
-            emit({
-              field: 'nextActionHour',
-              nextActionHour:
-                event.target.value === '' ? null : Number(event.target.value),
-            })
-          }
-        >
-          <option value="">— hour —</option>
-          {hours.map((hour) => (
-            <option key={hour} value={hour}>
-              {hour}
-            </option>
-          ))}
-        </select>
-      }
-      {
-        <select
-          aria-label="Set agent"
-          defaultValue={item.agent ?? ''}
-          onChange={(event) =>
-            emit({ field: 'agent', agent: event.target.value || null })
-          }
-        >
-          <option value="">— agent —</option>
-          {[
-            ...new Set(
-              [item.agent, ...agents].filter(
-                (value): value is string => value !== null,
-              ),
+          >
+            Clear
+          </button>
+        }
+      </div>
+      <select
+        hidden={!shownRowFields.includes('nextActionHour')}
+        aria-label="Set next action hour"
+        value={item.nextActionHour === null ? '' : String(item.nextActionHour)}
+        onChange={(event) =>
+          emit({
+            field: 'nextActionHour',
+            nextActionHour:
+              event.target.value === '' ? null : Number(event.target.value),
+          })
+        }
+      >
+        <option value="">— hour —</option>
+        {hours.map((hour) => (
+          <option key={hour} value={hour}>
+            {hour}
+          </option>
+        ))}
+      </select>
+      <select
+        hidden={!shownRowFields.includes('agent')}
+        aria-label="Set agent"
+        defaultValue={item.agent ?? ''}
+        onChange={(event) =>
+          emit({ field: 'agent', agent: event.target.value || null })
+        }
+      >
+        <option value="">— agent —</option>
+        {[
+          ...new Set(
+            [item.agent, ...agents].filter(
+              (value): value is string => value !== null,
             ),
-          ].map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      }
+          ),
+        ].map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
     </div>
   );
 };
@@ -195,6 +210,7 @@ export const StoryTabRowView = ({
   row,
   isExpanded,
   onToggle,
+  shownRowFields = [...STORY_TAB_ROW_FIELDS],
   statusOptionNames = [],
   agentNames = [],
   storyOptions = [],
@@ -255,6 +271,7 @@ export const StoryTabRowView = ({
               statuses={statusOptionNames}
               agents={agentNames}
               stories={storyOptions}
+              shownRowFields={shownRowFields}
               onChange={onTaskChange}
             />
           </li>
@@ -290,7 +307,7 @@ export const StoryTabList = ({
   rows,
   summary,
   filter,
-  shownRowFields = DEFAULT_STORY_TAB_ROW_FIELDS,
+  shownRowFields = [...STORY_TAB_ROW_FIELDS],
   statusOptionNames = [],
   agentNames = [],
   storyOptions = [],
