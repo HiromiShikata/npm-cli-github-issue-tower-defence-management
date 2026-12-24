@@ -140,6 +140,17 @@ describe('isCalendarNotificationInboundMessage', () => {
       expected: true,
     },
     {
+      name: 'non-calendar sender invitation whose body asks for a reply is excluded regardless of sender',
+      message: {
+        ...baseMessage,
+        senderAddress: 'organizer@example.com',
+        subject:
+          'Invitation: Weekly sync @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+        body: 'Please reply to confirm whether you can attend.',
+      },
+      expected: true,
+    },
+    {
       name: 'production invitation subject from a normal sender',
       message: {
         ...baseMessage,
