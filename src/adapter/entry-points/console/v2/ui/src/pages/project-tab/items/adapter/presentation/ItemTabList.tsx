@@ -2,6 +2,81 @@ import type {
   ItemTabList as ItemTabListModel,
   ItemTabName,
 } from '../../domain/itemTabList';
+import { memo } from 'react';
+
+const ItemTabRowView = memo(
+  ({
+    row,
+    tabName,
+    showSummaryAndAction,
+    okAndAwaitingWorkspaceColor,
+    onItemSelect,
+    onOkAndAwaitingWorkspace,
+  }: {
+    row: ItemTabListModel['groups'][number]['rows'][number];
+    tabName: ItemTabName;
+    showSummaryAndAction: boolean;
+    okAndAwaitingWorkspaceColor: string | null;
+    onItemSelect: (id: string) => void;
+    onOkAndAwaitingWorkspace: (id: string) => void;
+  }) => (
+    <li data-item-id={row.projectItemId}>
+      <button
+        type="button"
+        data-testid="item-row"
+        onClick={() => onItemSelect(row.projectItemId)}
+      >
+        <span
+          role="img"
+          aria-label={row.kind === 'PullRequest' ? 'prOpen' : 'issueOpen'}
+        >
+          {row.kind === 'PullRequest' ? '⑂' : '◆'}
+        </span>{' '}
+        {row.title} <span>#{row.number}</span>
+        {row.repositoryName && <span>{row.repositoryName}</span>}
+        <span>{row.kind === 'PullRequest' ? 'PR' : 'Issue'}</span>
+        {row.openedRelative && (
+          <span title={row.openedFull ?? undefined}>
+            {' '}
+            · opened {row.openedRelative}
+          </span>
+        )}
+        <strong>{row.status}</strong>
+        {row.agent && <span>Agent: {row.agent}</span>}
+        {tabName !== 'Queued' && row.nextActionDate && (
+          <span>Next Action Date: {row.nextActionDate}</span>
+        )}
+        {tabName !== 'Queued' && row.nextActionHour !== null && (
+          <span>Next Action Hour: {row.nextActionHour}</span>
+        )}
+        {tabName !== 'Queued' &&
+          row.dependedIssueUrls.map((url) => (
+            <span key={url}>Depended Issue URL: {url}</span>
+          ))}
+      </button>
+      {showSummaryAndAction && row.executiveSummary && (
+        <p>{row.executiveSummary}</p>
+      )}
+      {tabName === 'Awaiting Owner' &&
+        showSummaryAndAction &&
+        okAndAwaitingWorkspaceColor && (
+          <button
+            type="button"
+            aria-label="ok & Awaiting Workspace"
+            onClick={() => onOkAndAwaitingWorkspace(row.projectItemId)}
+          >
+            ok &amp; Awaiting Workspace
+          </button>
+        )}
+    </li>
+  ),
+  (previous, next) =>
+    previous.row === next.row &&
+    previous.tabName === next.tabName &&
+    previous.showSummaryAndAction === next.showSummaryAndAction &&
+    previous.okAndAwaitingWorkspaceColor ===
+      next.okAndAwaitingWorkspaceColor,
+);
 export const ItemTabList = ({
   tabName,
   list,
@@ -49,57 +124,15 @@ export const ItemTabList = ({
         </h3>
         <ul>
           {group.rows.map((row) => (
-            <li key={row.projectItemId} data-item-id={row.projectItemId}>
-              <button
-                type="button"
-                data-testid="item-row"
-                onClick={() => onItemSelect(row.projectItemId)}
-              >
-                <span
-                  role="img"
-                  aria-label={
-                    row.kind === 'PullRequest' ? 'prOpen' : 'issueOpen'
-                  }
-                >
-                  {row.kind === 'PullRequest' ? '⑂' : '◆'}
-                </span>{' '}
-                {row.title} <span>#{row.number}</span>
-                {row.repositoryName && <span>{row.repositoryName}</span>}
-                <span>{row.kind === 'PullRequest' ? 'PR' : 'Issue'}</span>
-                {row.openedRelative && (
-                  <span title={row.openedFull ?? undefined}>
-                    {' '}
-                    · opened {row.openedRelative}
-                  </span>
-                )}
-                <strong>{row.status}</strong>
-                {row.agent && <span>Agent: {row.agent}</span>}
-                {tabName !== 'Queued' && row.nextActionDate && (
-                  <span>Next Action Date: {row.nextActionDate}</span>
-                )}
-                {tabName !== 'Queued' && row.nextActionHour !== null && (
-                  <span>Next Action Hour: {row.nextActionHour}</span>
-                )}
-                {tabName !== 'Queued' &&
-                  row.dependedIssueUrls.map((url) => (
-                    <span key={url}>Depended Issue URL: {url}</span>
-                  ))}
-              </button>
-              {showSummaryAndAction && row.executiveSummary && (
-                <p>{row.executiveSummary}</p>
-              )}
-              {tabName === 'Awaiting Owner' &&
-                showSummaryAndAction &&
-                list.okAndAwaitingWorkspaceColor && (
-                  <button
-                    type="button"
-                    aria-label="ok & Awaiting Workspace"
-                    onClick={() => onOkAndAwaitingWorkspace(row.projectItemId)}
-                  >
-                    ok &amp; Awaiting Workspace
-                  </button>
-                )}
-            </li>
+            <ItemTabRowView
+              key={row.projectItemId}
+              row={row}
+              tabName={tabName}
+              showSummaryAndAction={showSummaryAndAction}
+              okAndAwaitingWorkspaceColor={list.okAndAwaitingWorkspaceColor}
+              onItemSelect={onItemSelect}
+              onOkAndAwaitingWorkspace={onOkAndAwaitingWorkspace}
+            />
           ))}
         </ul>
       </section>
