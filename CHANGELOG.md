@@ -1,3 +1,9 @@
+# [2.285.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.284.0...v2.285.0) (2026-12-24)
+
+### Features
+
+* **console-v2:** add read-side HTTP adapter for the V2 server ([#4328](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4328)) ([42688a0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/42688a0097c09db3fa25340bb4dd92d83822de1c))
+
 # [2.284.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.283.0...v2.284.0) (2026-12-24)
 
 ### Features
