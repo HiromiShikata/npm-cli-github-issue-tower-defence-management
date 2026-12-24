@@ -18,6 +18,8 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      releasable: ${{ steps.publish-gate.outputs.releasable }}
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -25,28 +27,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Require a successful test workflow conclusion for the pushed commit
-        run: ./scripts/testWorkflowRunVerify.sh
+      - id: publish-gate
+        name: Resolve whether both the test and console UI offline E2E workflows succeeded for the pushed commit
+        run: ./scripts/publishGateVerify.sh
         env:
           GH_TOKEN: ${{ github.token }}
-          TEST_WORKFLOW_FILE: test.yml
           VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
-          REQUIRED_CONCLUSION: success
-          POLL_INTERVAL_SECONDS: 15
-          POLL_TIMEOUT_SECONDS: 60
-      - name: Require a successful console UI offline E2E conclusion for the pushed commit
-        run: ./scripts/testWorkflowRunVerify.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TEST_WORKFLOW_FILE: console-ui-offline.yml
-          VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
-          REQUIRED_CONCLUSION: success
-          POLL_INTERVAL_SECONDS: 15
-          POLL_TIMEOUT_SECONDS: 0
 
   publish:
     needs: verify-test-workflow-conclusion
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && needs.verify-test-workflow-conclusion.outputs.releasable == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     concurrency:
