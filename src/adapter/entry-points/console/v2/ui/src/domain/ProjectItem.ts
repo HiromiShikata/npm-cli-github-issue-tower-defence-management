@@ -25,7 +25,7 @@ export type ProjectItem = {
 
 export const restrictProjectItemsToVisibleAssignees = (
   items: ProjectItem[],
-  visibleAssigneeLogins: string[] | undefined,
+  visibleAssigneeLogins: string[] | null,
 ): ProjectItem[] => {
   if (visibleAssigneeLogins == null || visibleAssigneeLogins.length === 0) {
     return items;

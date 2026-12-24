@@ -14,7 +14,7 @@ export type ProjectStatusOption = {
 };
 
 export const findAwaitingWorkspaceStatusOption = (
-  statusOptions: ProjectStatusOption[] | undefined,
+  statusOptions: ProjectStatusOption[] | null,
 ): ProjectStatusOption | null =>
   statusOptions?.find(
     (statusOption) => statusOption.name.toLowerCase() === 'awaiting workspace',
