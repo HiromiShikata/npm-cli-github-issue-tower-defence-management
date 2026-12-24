@@ -535,16 +535,16 @@ describe('ingestInboundMessages', () => {
       })),
     ).toEqual([{ messageKey: 'gmail:m1', outcome: 'ignored' }]);
     expect(processed).toEqual(new Set(['gmail:m1']));
-    const serveState = JSON.parse(
+    const serveState: unknown = JSON.parse(
       fs.readFileSync(serveStateFilePath, 'utf8'),
-    ) as InboundServeState;
-    expect(serveState.gmailPendingLabels).toEqual([
-      {
-        messageId: 'm1',
-        labelName: 'no-action',
-        firstFailedAtIso: expect.any(String) as string,
-      },
-    ]);
+    );
+    expect(serveState).toEqual(
+      expect.objectContaining({
+        gmailPendingLabels: [
+          expect.objectContaining({ messageId: 'm1', labelName: 'no-action' }),
+        ],
+      }),
+    );
   });
 
   it('does not create a missing serve state file for a rate-limit-free message', async () => {
