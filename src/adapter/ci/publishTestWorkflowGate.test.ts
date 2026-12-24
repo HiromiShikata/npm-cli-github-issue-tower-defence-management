@@ -58,6 +58,7 @@ const runGateScript = (options: {
   readonly workflowRunsPerCall: readonly (readonly WorkflowRunFixture[])[];
   readonly pollTimeoutSeconds: number;
   readonly commitSha: string;
+  readonly testWorkflowFile?: string;
 }): GateScriptResult => {
   const fakeDirectory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'publish-test-workflow-gate-'),
@@ -80,7 +81,7 @@ const runGateScript = (options: {
       FAKE_GH_DIRECTORY: fakeDirectory,
       GITHUB_REPOSITORY:
         'HiromiShikata/npm-cli-github-issue-tower-defence-management',
-      TEST_WORKFLOW_FILE: 'test.yml',
+      TEST_WORKFLOW_FILE: options.testWorkflowFile ?? 'test.yml',
       VERIFIED_COMMIT_SHA: options.commitSha,
       REQUIRED_CONCLUSION: 'success',
       POLL_INTERVAL_SECONDS: '0',
@@ -166,6 +167,33 @@ const workflowRun = (
   conclusion: 'success',
   ...overrides,
 });
+
+const consoleUiOfflineGateCases = [
+  {
+    name: 'latest run concluded success',
+    workflowRuns: [workflowRun({})],
+    expectedExitStatus: 0,
+    expectedOutput: 'concluded success',
+  },
+  {
+    name: 'latest run concluded failure',
+    workflowRuns: [workflowRun({ conclusion: 'failure' })],
+    expectedExitStatus: 1,
+    expectedOutput: 'concluded failure',
+  },
+  {
+    name: 'no run exists for the commit',
+    workflowRuns: [],
+    expectedExitStatus: 1,
+    expectedOutput: 'last seen absent',
+  },
+  {
+    name: 'latest run is still in progress',
+    workflowRuns: [workflowRun({ status: 'in_progress', conclusion: null })],
+    expectedExitStatus: 1,
+    expectedOutput: 'last seen pending',
+  },
+] as const;
 
 describe('test workflow run verification script', () => {
   it('is executable so the publish workflow can invoke it directly', () => {
@@ -287,6 +315,25 @@ describe('test workflow run verification script', () => {
         commitSha: '1111111111111111111111111111111111111111',
       }).exitStatus,
     ).toBe(0);
+  });
+
+  it('enforces the console UI offline workflow gate contract', () => {
+    for (const [caseIndex, testCase] of consoleUiOfflineGateCases.entries()) {
+      const commitSha = `${caseIndex}`.repeat(40);
+      const result = runGateScript({
+        workflowRunsPerCall: [testCase.workflowRuns],
+        pollTimeoutSeconds: 0,
+        commitSha,
+        testWorkflowFile: 'console-ui-offline.yml',
+      });
+      expect(result.exitStatus).toBe(testCase.expectedExitStatus);
+      expect(result.output).toContain(testCase.expectedOutput);
+      expect(result.requests).toEqual([
+        expect.stringContaining(
+          `actions/workflows/console-ui-offline.yml/runs?head_sha=${commitSha}`,
+        ),
+      ]);
+    }
   });
 });
 
