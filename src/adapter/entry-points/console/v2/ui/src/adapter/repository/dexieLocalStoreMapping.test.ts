@@ -185,7 +185,7 @@ describe('dexieLocalStoreMapping', () => {
       );
       expect(restored).toEqual(operation);
       expect(restored.createdAt).toEqual(date);
-      if (restored.change.field === 'nextActionDate')
+      if (restored.change?.field === 'nextActionDate')
         expect(restored.change.nextActionDate).toEqual(date);
     }
   });

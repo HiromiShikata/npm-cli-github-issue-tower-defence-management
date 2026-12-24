@@ -4,14 +4,6 @@ import type {
 } from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 
-const dependedIssueUrlsFromCommaSeparatedValue = (
-  dependedIssueUrl: string,
-): string[] =>
-  dependedIssueUrl
-    .split(',')
-    .map((url) => url.trim())
-    .filter(Boolean);
-
 export const applyProjectItemFieldChange = (
   item: ProjectItem,
   change: ProjectItemFieldChange,
@@ -71,20 +63,16 @@ const applyPendingOperation = (
         return { ...item, nextActionHour: operation.value.nextActionHour };
       case 'DependedIssue': {
         if (
-          !('dependedIssueUrl' in operation.value) ||
+          !('dependedIssueUrls' in operation.value) ||
           !('replaceExisting' in operation.value)
         ) {
           return item;
         }
-        const parsedDependedIssueUrls =
-          dependedIssueUrlsFromCommaSeparatedValue(
-            operation.value.dependedIssueUrl,
-          );
         const dependedIssueUrls = operation.value.replaceExisting
-          ? parsedDependedIssueUrls
+          ? operation.value.dependedIssueUrls
           : [
               ...item.dependedIssueUrls,
-              ...parsedDependedIssueUrls.filter(
+              ...operation.value.dependedIssueUrls.filter(
                 (url, index, urls) =>
                   urls.indexOf(url) === index &&
                   !item.dependedIssueUrls.includes(url),
@@ -95,7 +83,8 @@ const applyPendingOperation = (
       case 'InTmuxByHuman':
         return { ...item, status: 'in tmux by human' };
       case 'Close':
-        return { ...item, isClosed: true };
+        if (!('isClosed' in operation.value)) return item;
+        return { ...item, isClosed: operation.value.isClosed };
       default:
         return item;
     }

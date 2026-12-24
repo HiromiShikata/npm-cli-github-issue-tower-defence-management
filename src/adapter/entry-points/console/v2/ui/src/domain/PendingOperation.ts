@@ -72,9 +72,9 @@ export const PENDING_OPERATION_VALUE_FIELD_NAMES = {
   Agent: ['agentOptionId'],
   NextActionDate: ['nextActionDate'],
   NextActionHour: ['nextActionHour'],
-  DependedIssue: ['dependedIssueUrl', 'replaceExisting'],
+  DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
   InTmuxByHuman: [],
-  Close: ['closeReason'],
+  Close: ['isClosed', 'closeReason'],
   Review: ['reviewAction', 'commentBody'],
   Triage: ['triageAction', 'commentBody'],
   Comment: ['commentBody'],
@@ -115,9 +115,11 @@ type PendingOperationValueShapeMap = {
   Agent: { agentOptionId: string };
   NextActionDate: { nextActionDate: string | null };
   NextActionHour: { nextActionHour: number | null };
-  DependedIssue: { dependedIssueUrl: string; replaceExisting: boolean };
+  DependedIssue: { dependedIssueUrls: string[]; replaceExisting: boolean };
   InTmuxByHuman: Record<never, never>;
-  Close: { closeReason: 'completed' | 'notPlanned' };
+  Close:
+    | { isClosed: false }
+    | { isClosed: true; closeReason?: 'completed' | 'notPlanned' };
   Review: {
     reviewAction: 'approveAndMerge' | 'requestChanges';
     commentBody: string | null;
