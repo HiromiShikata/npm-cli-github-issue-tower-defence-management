@@ -3992,7 +3992,6 @@ body {
   background: transparent;
   border: none;
   color: inherit;
-  outline: none;
 }
 
 .console-story-search-input input[type='search']::-webkit-search-cancel-button,
