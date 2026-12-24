@@ -1,7 +1,7 @@
 import type * as http from 'node:http';
 import {
-  CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX,
+  CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
@@ -105,6 +105,12 @@ const FIELD_SPECS: Record<
   origin: { kind: 'string', maxLength: 300 },
   storageCreated: { kind: 'boolean', maxLength: 0 },
   storagePersisted: { kind: 'boolean', maxLength: 0 },
+  mediaKind: { kind: 'string', maxLength: 16 },
+  cacheHit: { kind: 'boolean', maxLength: 0 },
+  elapsedMs: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.elapsedMs,
+  },
   actionIds: {
     kind: 'stringList',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId,

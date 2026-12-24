@@ -209,6 +209,32 @@ export const readLocalItemMarkdownSources = async (
   }
 };
 
+export const readLocalItemDetailCopies = async (
+  itemUrl: string,
+): Promise<{ body: string; comments: ConsoleComment[] } | null> => {
+  if (!('caches' in globalThis)) return null;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    const [bodyResponse, commentsResponse] = await Promise.all([
+      cache.match(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
+      cache.match(consoleItemDetailCacheKey('/api/comments', itemUrl)),
+    ]);
+    if (bodyResponse === undefined || commentsResponse === undefined)
+      return null;
+    const [bodyPayload, commentsPayload] = await Promise.all([
+      bodyResponse.json(),
+      commentsResponse.json(),
+    ]);
+    return {
+      body: isRecord(bodyPayload) ? getString(bodyPayload.body) : '',
+      comments: parseComments(commentsPayload),
+    };
+  } catch (cause: unknown) {
+    console.warn('Failed to read the local item detail copies:', cause);
+    return null;
+  }
+};
+
 export class ConsoleNetworkError extends Error {
   constructor(message: string) {
     super(message);
@@ -330,6 +356,21 @@ const storeLocalCopyJson = async (
   } catch (e: unknown) {
     console.warn('Failed to store the local copy of a console response:', e);
   }
+};
+
+export const storeLocalItemDetailCopies = async (
+  itemUrl: string,
+  body: string,
+  comments: ConsoleComment[],
+): Promise<void> => {
+  await Promise.all([
+    storeLocalCopyJson(consoleItemDetailCacheKey('/api/itembody', itemUrl), {
+      body,
+    }),
+    storeLocalCopyJson(consoleItemDetailCacheKey('/api/comments', itemUrl), {
+      comments,
+    }),
+  ]);
 };
 
 export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';

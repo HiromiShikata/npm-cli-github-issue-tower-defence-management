@@ -8,6 +8,7 @@ import {
   CONSOLE_STORY_ROW_FIELDS,
   type ConsoleStoryRowField,
 } from '../../logic/consoleStoryRowFields';
+import { searchConsoleStoryRenderEntries } from '../../logic/consoleStorySearch';
 import { resolveEffectiveConsoleStoryStatusSelection } from '../../logic/consoleStoryStatusSelection';
 import { parseDependedIssueUrlsInput } from '../../logic/consoleStoryTaskPatch';
 import { isConsoleStoryTaskReactivationPending } from '../../logic/consoleStoryTaskReactivationPending';
@@ -28,6 +29,7 @@ import { ConsoleStoryDeleteModalDialog } from './ConsoleStoryDeleteModalDialog';
 import { ConsoleStoryDescriptionModalDialog } from './ConsoleStoryDescriptionModalDialog';
 import { ConsoleStoryRenameModalDialog } from './ConsoleStoryRenameModalDialog';
 import { ConsoleStoryRowFieldToggles } from './ConsoleStoryRowFieldToggles';
+import { ConsoleStorySearchInput } from './ConsoleStorySearchInput';
 import { ConsoleStorySortByColorButton } from './ConsoleStorySortByColorButton';
 import { ConsoleStoryStatusFilter } from './ConsoleStoryStatusFilter';
 import { ConsoleStoryTaskCreateModalDialog } from './ConsoleStoryTaskCreateModalDialog';
@@ -411,6 +413,8 @@ export type ConsoleStoryListProps = {
   taskActions: ConsoleStoryTaskActions;
   storyWriteInFlight?: boolean;
   now?: number;
+  searchQuery?: string;
+  onSearchQueryChange?: (query: string) => void;
 };
 
 type StoryDeleteState = {
@@ -454,6 +458,8 @@ export const ConsoleStoryList = ({
   taskActions,
   storyWriteInFlight = false,
   now,
+  searchQuery = '',
+  onSearchQueryChange,
 }: ConsoleStoryListProps) => {
   const [taskCreateDialogId, setTaskCreateDialogId] = useState<string | null>(
     null,
@@ -465,6 +471,10 @@ export const ConsoleStoryList = ({
   const [expandedTasksOptionId, setExpandedTasksOptionId] = useState<
     string | null
   >(null);
+  const [manualSearchExpansion, setManualSearchExpansion] = useState<{
+    query: string;
+    overrides: Record<string, boolean>;
+  }>({ query: '', overrides: {} });
   const [deleteConfirmOptionId, setDeleteConfirmOptionId] = useState<
     string | null
   >(null);
@@ -589,11 +599,18 @@ export const ConsoleStoryList = ({
   const archiveVisibleStories = stories.filter(
     (entry) => !hideArchived || entry.color !== 'GRAY',
   );
-  const visibleStories = buildConsoleStoryRenderEntries({
+  const filteredStories = buildConsoleStoryRenderEntries({
     stories: archiveVisibleStories,
     effectiveStatusSelection,
     showDone,
     hideTriggered,
+    hideEmptyStories,
+  });
+  const effectiveSearchQuery =
+    onSearchQueryChange === undefined ? '' : searchQuery;
+  const visibleStories = searchConsoleStoryRenderEntries({
+    entries: filteredStories,
+    query: effectiveSearchQuery,
     hideEmptyStories,
   });
 
@@ -656,6 +673,12 @@ export const ConsoleStoryList = ({
           hiddenFields={hiddenRowFields}
           onToggle={onToggleRowField}
         />
+        {onSearchQueryChange !== undefined && (
+          <ConsoleStorySearchInput
+            value={searchQuery}
+            onChange={onSearchQueryChange}
+          />
+        )}
       </div>
       <div
         style={{
@@ -710,201 +733,229 @@ export const ConsoleStoryList = ({
         <p className="console-list-empty">No active stories</p>
       ) : (
         <ul className="console-story-list">
-          {visibleStories.map(({ entry, visibleItems, badgeCount }, index) => {
-            const displayColor: ConsoleColor =
-              optimisticColors[entry.storyOptionId] ?? entry.color;
-            const palette = colorFromEnum(displayColor);
-            const isInFlight = colorChangeInFlight === entry.storyOptionId;
-            const colorError = colorErrors[entry.storyOptionId] ?? null;
-            const { inProgress: reorderInProgress, error: reorderError } =
-              getRowReorderState(entry.storyOptionId);
-            const isFirst = index === 0;
-            const isLast = index === visibleStories.length - 1;
-            const isTasksExpanded =
-              expandedTasksOptionId === entry.storyOptionId;
-            const isOverflowOpen = overflowMenuOpenId === entry.storyOptionId;
-            const description = entry.description ?? '';
-            return (
-              <li key={entry.storyOptionId} className="console-story-list-row">
-                <div className="console-story-list-row-main">
-                  <button
-                    type="button"
-                    className="console-story-name-toggle"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() =>
-                      setExpandedTasksOptionId(
-                        isTasksExpanded ? null : entry.storyOptionId,
-                      )
-                    }
-                  >
-                    <span
-                      className="console-storytag"
-                      style={{ color: palette.fg, borderColor: palette.border }}
-                    >
-                      <span
-                        className="console-story-dot"
-                        style={{ backgroundColor: palette.dot }}
-                      />
-                      {entry.storyName}
-                    </span>
-                  </button>
-                  <span className="console-story-count">{badgeCount}</span>
-                  <button
-                    type="button"
-                    className="console-story-chevron"
-                    aria-label={isTasksExpanded ? 'Hide tasks' : 'Show tasks'}
-                    onClick={() =>
-                      setExpandedTasksOptionId(
-                        isTasksExpanded ? null : entry.storyOptionId,
-                      )
-                    }
-                  >
-                    {isTasksExpanded ? '▼' : '▶'}
-                  </button>
-                  <button
-                    type="button"
-                    className="console-op-button"
-                    onClick={() =>
-                      setTaskCreateDialogId(
-                        taskCreateDialogId === entry.storyOptionId
-                          ? null
-                          : entry.storyOptionId,
-                      )
-                    }
-                  >
-                    + Add task
-                  </button>
-                  <button
-                    type="button"
-                    className="console-op-button"
-                    aria-label="Move up"
-                    disabled={
-                      isFirst || reorderInProgress || storyWriteInFlight
-                    }
-                    onClick={() =>
-                      void handleReorder(
-                        entry.storyOptionId,
-                        'up',
-                        visibleStories[index - 1]?.entry.storyOptionId,
-                      )
-                    }
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className="console-op-button"
-                    aria-label="Move down"
-                    disabled={isLast || reorderInProgress || storyWriteInFlight}
-                    onClick={() =>
-                      void handleReorder(
-                        entry.storyOptionId,
-                        'down',
-                        visibleStories[index + 1]?.entry.storyOptionId,
-                      )
-                    }
-                  >
-                    ↓
-                  </button>
-                  <div className="console-story-overflow-container">
+          {visibleStories.map(
+            ({ entry, visibleItems, badgeCount, expandedBySearch }, index) => {
+              const displayColor: ConsoleColor =
+                optimisticColors[entry.storyOptionId] ?? entry.color;
+              const palette = colorFromEnum(displayColor);
+              const isInFlight = colorChangeInFlight === entry.storyOptionId;
+              const colorError = colorErrors[entry.storyOptionId] ?? null;
+              const { inProgress: reorderInProgress, error: reorderError } =
+                getRowReorderState(entry.storyOptionId);
+              const isFirst = index === 0;
+              const isLast = index === visibleStories.length - 1;
+              const searchOverride =
+                manualSearchExpansion.query === effectiveSearchQuery
+                  ? manualSearchExpansion.overrides[entry.storyOptionId]
+                  : undefined;
+              const isTasksExpanded =
+                effectiveSearchQuery === ''
+                  ? expandedTasksOptionId === entry.storyOptionId
+                  : (searchOverride ?? expandedBySearch);
+              const toggleTasks = () => {
+                if (effectiveSearchQuery === '') {
+                  setExpandedTasksOptionId(
+                    isTasksExpanded ? null : entry.storyOptionId,
+                  );
+                  return;
+                }
+                setManualSearchExpansion((current) => ({
+                  query: effectiveSearchQuery,
+                  overrides: {
+                    ...(current.query === effectiveSearchQuery
+                      ? current.overrides
+                      : {}),
+                    [entry.storyOptionId]: !isTasksExpanded,
+                  },
+                }));
+              };
+              const isOverflowOpen = overflowMenuOpenId === entry.storyOptionId;
+              const description = entry.description ?? '';
+              return (
+                <li
+                  key={entry.storyOptionId}
+                  className="console-story-list-row"
+                >
+                  <div className="console-story-list-row-main">
                     <button
                       type="button"
-                      className="console-story-overflow-btn"
-                      aria-label="More options"
-                      aria-haspopup="menu"
-                      aria-expanded={isOverflowOpen}
+                      className="console-story-name-toggle"
+                      style={{ cursor: 'pointer' }}
+                      onClick={toggleTasks}
+                    >
+                      <span
+                        className="console-storytag"
+                        style={{
+                          color: palette.fg,
+                          borderColor: palette.border,
+                        }}
+                      >
+                        <span
+                          className="console-story-dot"
+                          style={{ backgroundColor: palette.dot }}
+                        />
+                        {entry.storyName}
+                      </span>
+                    </button>
+                    <span className="console-story-count">{badgeCount}</span>
+                    <button
+                      type="button"
+                      className="console-story-chevron"
+                      aria-label={isTasksExpanded ? 'Hide tasks' : 'Show tasks'}
+                      onClick={toggleTasks}
+                    >
+                      {isTasksExpanded ? '▼' : '▶'}
+                    </button>
+                    <button
+                      type="button"
+                      className="console-op-button"
                       onClick={() =>
-                        setOverflowMenuOpenId(
-                          isOverflowOpen ? null : entry.storyOptionId,
+                        setTaskCreateDialogId(
+                          taskCreateDialogId === entry.storyOptionId
+                            ? null
+                            : entry.storyOptionId,
                         )
                       }
                     >
-                      ⋯
+                      + Add task
                     </button>
-                    {isOverflowOpen && (
-                      <div role="menu" className="console-story-overflow-menu">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="console-story-overflow-option"
-                          disabled={isInFlight}
-                          onClick={() => {
-                            setOverflowMenuOpenId(null);
-                            setColorPickerOptionId(entry.storyOptionId);
-                          }}
+                    <button
+                      type="button"
+                      className="console-op-button"
+                      aria-label="Move up"
+                      disabled={
+                        isFirst || reorderInProgress || storyWriteInFlight
+                      }
+                      onClick={() =>
+                        void handleReorder(
+                          entry.storyOptionId,
+                          'up',
+                          visibleStories[index - 1]?.entry.storyOptionId,
+                        )
+                      }
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="console-op-button"
+                      aria-label="Move down"
+                      disabled={
+                        isLast || reorderInProgress || storyWriteInFlight
+                      }
+                      onClick={() =>
+                        void handleReorder(
+                          entry.storyOptionId,
+                          'down',
+                          visibleStories[index + 1]?.entry.storyOptionId,
+                        )
+                      }
+                    >
+                      ↓
+                    </button>
+                    <div className="console-story-overflow-container">
+                      <button
+                        type="button"
+                        className="console-story-overflow-btn"
+                        aria-label="More options"
+                        aria-haspopup="menu"
+                        aria-expanded={isOverflowOpen}
+                        onClick={() =>
+                          setOverflowMenuOpenId(
+                            isOverflowOpen ? null : entry.storyOptionId,
+                          )
+                        }
+                      >
+                        ⋯
+                      </button>
+                      {isOverflowOpen && (
+                        <div
+                          role="menu"
+                          className="console-story-overflow-menu"
                         >
-                          Change color
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="console-story-overflow-option"
-                          disabled={storyWriteInFlight}
-                          onClick={() => {
-                            setOverflowMenuOpenId(null);
-                            setRenameOptionId(entry.storyOptionId);
-                          }}
-                        >
-                          Rename
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="console-story-overflow-option"
-                          disabled={storyWriteInFlight}
-                          onClick={() => {
-                            setOverflowMenuOpenId(null);
-                            setDescriptionEditOptionId(entry.storyOptionId);
-                          }}
-                        >
-                          Edit description
-                        </button>
-                        <hr className="console-story-overflow-separator" />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="console-story-overflow-option console-story-overflow-option--danger"
-                          disabled={storyWriteInFlight}
-                          onClick={() => {
-                            setOverflowMenuOpenId(null);
-                            setDeleteConfirmOptionId(entry.storyOptionId);
-                          }}
-                        >
-                          Delete story
-                        </button>
-                      </div>
-                    )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="console-story-overflow-option"
+                            disabled={isInFlight}
+                            onClick={() => {
+                              setOverflowMenuOpenId(null);
+                              setColorPickerOptionId(entry.storyOptionId);
+                            }}
+                          >
+                            Change color
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="console-story-overflow-option"
+                            disabled={storyWriteInFlight}
+                            onClick={() => {
+                              setOverflowMenuOpenId(null);
+                              setRenameOptionId(entry.storyOptionId);
+                            }}
+                          >
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="console-story-overflow-option"
+                            disabled={storyWriteInFlight}
+                            onClick={() => {
+                              setOverflowMenuOpenId(null);
+                              setDescriptionEditOptionId(entry.storyOptionId);
+                            }}
+                          >
+                            Edit description
+                          </button>
+                          <hr className="console-story-overflow-separator" />
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="console-story-overflow-option console-story-overflow-option--danger"
+                            disabled={storyWriteInFlight}
+                            onClick={() => {
+                              setOverflowMenuOpenId(null);
+                              setDeleteConfirmOptionId(entry.storyOptionId);
+                            }}
+                          >
+                            Delete story
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-                {description !== '' && (
-                  <p className="console-story-description">{description}</p>
-                )}
-                {isTasksExpanded && (
-                  <StoryTaskList
-                    items={visibleItems}
-                    storyOptions={storyFieldOptions}
-                    currentStoryOptionId={entry.storyOptionId}
-                    agentOptions={agentOptions}
-                    statusOptions={statusFieldOptions}
-                    hiddenRowFields={hiddenRowFields}
-                    onOpenItem={onOpenItem}
-                    actions={taskActions}
-                    now={now}
-                  />
-                )}
-                {reorderError !== null && (
-                  <p role="alert" className="console-list-error">
-                    {reorderError}
-                  </p>
-                )}
-                {colorError !== null && (
-                  <p role="alert" className="console-list-error">
-                    {colorError}
-                  </p>
-                )}
-              </li>
-            );
-          })}
+                  {description !== '' && (
+                    <p className="console-story-description">{description}</p>
+                  )}
+                  {isTasksExpanded && (
+                    <StoryTaskList
+                      items={visibleItems}
+                      storyOptions={storyFieldOptions}
+                      currentStoryOptionId={entry.storyOptionId}
+                      agentOptions={agentOptions}
+                      statusOptions={statusFieldOptions}
+                      hiddenRowFields={hiddenRowFields}
+                      onOpenItem={onOpenItem}
+                      actions={taskActions}
+                      now={now}
+                    />
+                  )}
+                  {reorderError !== null && (
+                    <p role="alert" className="console-list-error">
+                      {reorderError}
+                    </p>
+                  )}
+                  {colorError !== null && (
+                    <p role="alert" className="console-list-error">
+                      {colorError}
+                    </p>
+                  )}
+                </li>
+              );
+            },
+          )}
         </ul>
       )}
       <div className="console-add-story-section">

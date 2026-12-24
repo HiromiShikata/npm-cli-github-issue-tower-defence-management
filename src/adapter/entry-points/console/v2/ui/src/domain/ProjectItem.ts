@@ -1,0 +1,21 @@
+export const PROJECT_ITEM_KINDS = ['Issue', 'PullRequest'] as const;
+
+export type ProjectItemKind = (typeof PROJECT_ITEM_KINDS)[number];
+
+export type ProjectItem = {
+  projectItemId: string;
+  kind: ProjectItemKind;
+  number: number;
+  title: string;
+  status: string | null;
+  storyOptionId: string | null;
+  agent: string | null;
+  nextActionDate: Date | null;
+  nextActionHour: number | null;
+  updatedAt: Date;
+  isClosed: boolean;
+  assigneeLogins: string[];
+  dependedIssueUrls: string[];
+  statusLabelTargetStatus: string | null;
+  hasStatusLabelMismatch: boolean;
+};

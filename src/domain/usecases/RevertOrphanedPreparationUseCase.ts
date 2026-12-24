@@ -22,6 +22,7 @@ import { CloseIssueAsRequestApplier } from './CloseIssueAsRequestApplier';
 import { extractWorkflowError } from './extractWorkflowError';
 import { extractNeedOwnerConfirmationOrApproval } from './extractNeedOwnerConfirmationOrApproval';
 import { issueHasUnansweredOwnerConfirmationRequest } from './issueHasUnansweredOwnerConfirmationRequest';
+import { issueOwnerDecisionHoldIsReleased } from './issueOwnerDecisionHoldIsReleased';
 import { findLastAgentReport, TRIAGER_AGENT_NAME } from './findLastAgentReport';
 import { isAgentReportBody } from './isAgentReportBody';
 import {
@@ -243,7 +244,13 @@ export class RevertOrphanedPreparationUseCase {
             comments,
             isTrustedAuthor,
             issue.agent,
-          )
+          ) &&
+          !issueOwnerDecisionHoldIsReleased({
+            issue,
+            comments,
+            isTrustedAuthor,
+            evaluatedAt: new Date(),
+          })
         ) {
           if (awaitingOwnerStatusOption) {
             await this.issueRepository.updateStatus(

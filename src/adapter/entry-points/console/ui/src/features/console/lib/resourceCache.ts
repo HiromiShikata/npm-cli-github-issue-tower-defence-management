@@ -202,8 +202,12 @@ export class ResourceCache<T> {
       });
   };
 
-  seed(key: string, value: T): void {
+  seed(key: string, value: T, notify = false): void {
+    if (this.cache.has(key)) return;
     storeWithinBound(this.cache, key, value);
+    if (notify) {
+      for (const listener of this.listeners) listener(key);
+    }
   }
 
   invalidate = (key: string): void => {

@@ -60,6 +60,14 @@ const isImmutableImageUrl = (value) => {
   );
 };
 
+const isVideoResponse = (response) => {
+  const contentType = response.headers.get('content-type');
+  return (
+    contentType !== null &&
+    contentType.split(';', 1)[0].trim().toLowerCase().startsWith('video/')
+  );
+};
+
 const isGithubusercontentImageUrl = (value) => {
   let parsed;
   try {
@@ -93,7 +101,7 @@ const repositoryFromItemUrl = (value) => {
   return match === null ? null : `${match[1]}/${match[2]}`;
 };
 
-const buildImageCacheKey = (imageUrl, itemUrl) => {
+const buildImageCacheKey = (imageUrl, itemUrl, endpointPath = '/api/img') => {
   if (
     imageUrl === null ||
     (!isImmutableImageUrl(imageUrl) && !isGithubusercontentImageUrl(imageUrl))
@@ -103,10 +111,91 @@ const buildImageCacheKey = (imageUrl, itemUrl) => {
   const repository = repositoryFromItemUrl(itemUrl);
   if (repository === null) return null;
   return new URL(
-    `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
+    `${endpointPath}?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`,
     self.location.origin,
   ).href;
 };
+
+const mediaCacheKeyOfRequest = (request) => {
+  if (request.method !== 'GET') return null;
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return null;
+  }
+  if (url.origin !== self.location.origin || url.pathname !== '/api/media') {
+    return null;
+  }
+  return buildImageCacheKey(
+    url.searchParams.get('url'),
+    url.searchParams.get('itemUrl'),
+    '/api/media',
+  );
+};
+
+const resolveByteRange = (rangeHeader, total) => {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.split(',', 1)[0].trim());
+  if (match === null || (match[1] === '' && match[2] === '')) return null;
+  const start =
+    match[1] === '' ? Math.max(0, total - Number(match[2])) : Number(match[1]);
+  const end =
+    match[1] === '' || match[2] === ''
+      ? total - 1
+      : Math.min(Number(match[2]), total - 1);
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start >= total ||
+    start > end
+  ) {
+    return null;
+  }
+  return { start, end };
+};
+
+const answerMediaRangeFromCache = (request, rangeHeader, cacheKey) =>
+  caches.open(IMAGE_CACHE).then(async (cache) => {
+    const cached = await cache.match(cacheKey);
+    if (cached === undefined || !isVideoResponse(cached)) {
+      return fetch(request, {});
+    }
+    const video = await cached.blob();
+    const range = resolveByteRange(rangeHeader, video.size);
+    if (range === null) {
+      return new Response(null, {
+        status: 416,
+        headers: { 'Content-Range': `bytes */${video.size}` },
+      });
+    }
+    return new Response(video.slice(range.start, range.end + 1), {
+      status: 206,
+      headers: {
+        'Content-Type': cached.headers.get('content-type') ?? 'video/mp4',
+        'Content-Length': String(range.end - range.start + 1),
+        'Content-Range': `bytes ${range.start}-${range.end}/${video.size}`,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=300',
+      },
+    });
+  });
+
+const answerMediaFromCacheOrNetwork = (event, cacheKey) =>
+  caches.open(IMAGE_CACHE).then(async (cache) => {
+    const cached = await cache.match(cacheKey);
+    if (cached !== undefined && isVideoResponse(cached)) {
+      return cached;
+    }
+    const response = await fetchImageWithTimeout(event.request);
+    if (response.ok && isVideoResponse(response)) {
+      event.waitUntil(
+        cache
+          .put(cacheKey, response.clone())
+          .then(() => trimImageCache(cache, cacheKey)),
+      );
+    }
+    return response;
+  });
 
 const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
   let parsed;
@@ -576,7 +665,12 @@ self.addEventListener('fetch', (event) => {
     event.request.headers?.get?.('range') ??
     event.request.headers?.Range;
   if (rangeHeader !== null && rangeHeader !== undefined) {
-    event.respondWith(fetch(event.request, {}));
+    const cacheKey = mediaCacheKeyOfRequest(event.request);
+    event.respondWith(
+      cacheKey !== null && rangeHeader.startsWith('bytes=')
+        ? answerMediaRangeFromCache(event.request, rangeHeader, cacheKey)
+        : fetch(event.request, {}),
+    );
     return;
   }
   if (event.request.method !== 'GET') {
@@ -587,6 +681,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname.startsWith('/api/')) {
+    if (url.pathname === '/api/media') {
+      const cacheKey = mediaCacheKeyOfRequest(event.request);
+      if (cacheKey !== null) {
+        event.respondWith(answerMediaFromCacheOrNetwork(event, cacheKey));
+      }
+      return;
+    }
     if (url.pathname === '/api/img') {
       event.respondWith(
         (() => {

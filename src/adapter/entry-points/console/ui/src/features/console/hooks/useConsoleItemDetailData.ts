@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
+import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
@@ -78,14 +79,34 @@ export const useConsoleItemDetailData = (
   const key = item !== null ? `${item.repo}#${item.number}` : null;
   const url = item !== null ? item.url : null;
   const isPr = item?.isPr ?? false;
+  const memoryDetail =
+    url === null ? undefined : readConsoleItemDetailMemory(url);
+  if (key !== null && memoryDetail !== undefined) {
+    if (
+      memoryDetail.body !== undefined &&
+      caches.body.peek(key) === undefined
+    ) {
+      caches.body.seed(key, memoryDetail.body);
+    }
+    if (
+      memoryDetail.comments !== undefined &&
+      caches.comments.peek(key) === undefined
+    ) {
+      caches.comments.seed(key, memoryDetail.comments);
+    }
+  }
   const [storedDetailReady, setStoredDetailReady] = useState(
     item === null || typeof item.projectItemId !== 'string',
   );
-  const resourceKey =
-    pjcode !== null && pjcode !== undefined && !storedDetailReady ? null : key;
+  const hasInMemoryDetail =
+    key !== null &&
+    (caches.body.peek(key) !== undefined ||
+      caches.comments.peek(key) !== undefined);
+  const isStoredDetailLoading =
+    pjcode !== null && pjcode !== undefined && !storedDetailReady;
+  const resourceKey = hasInMemoryDetail || !isStoredDetailLoading ? key : null;
   const commentsResourceKey =
     key !== null && caches.comments.peek(key) !== undefined ? key : resourceKey;
-
   useEffect(() => {
     if (
       item === null ||
@@ -96,39 +117,86 @@ export const useConsoleItemDetailData = (
       return;
     let active = true;
     setStoredDetailReady(false);
+    if (
+      key !== null &&
+      caches.body.peek(key) !== undefined &&
+      caches.comments.peek(key) !== undefined
+    ) {
+      return () => {
+        active = false;
+      };
+    }
     void readStoredConsoleDetail(pjcode, item.projectItemId)
       .then((record: unknown) => {
         if (!active || record === null || typeof record !== 'object') return;
         const detail = (record as { detail?: unknown }).detail;
         if (typeof detail !== 'object' || detail === null) return;
         const value = detail as Record<string, unknown>;
-        if (typeof value.body === 'string')
-          caches.body.seed(key ?? '', value.body);
-        if (Array.isArray(value.comments))
-          caches.comments.seed(key ?? '', value.comments as ConsoleComment[]);
-        if (typeof value.state === 'object' && value.state !== null)
-          caches.state.seed(key ?? '', value.state as ConsoleIssueState);
-        if (Array.isArray(value.crossReferences))
+        if (
+          typeof value.body === 'string' &&
+          caches.body.peek(key ?? '') === undefined
+        )
+          caches.body.seed(key ?? '', value.body, true);
+        if (
+          Array.isArray(value.comments) &&
+          caches.comments.peek(key ?? '') === undefined
+        )
+          caches.comments.seed(
+            key ?? '',
+            value.comments as ConsoleComment[],
+            true,
+          );
+        if (
+          typeof value.state === 'object' &&
+          value.state !== null &&
+          caches.state.peek(key ?? '') === undefined
+        )
+          caches.state.seed(key ?? '', value.state as ConsoleIssueState, true);
+        if (
+          Array.isArray(value.crossReferences) &&
+          caches.crossReferences.peek(key ?? '') === undefined
+        )
           caches.crossReferences.seed(
             key ?? '',
             value.crossReferences as ConsoleCrossReference[],
+            true,
           );
-        if (Array.isArray(value.files))
-          caches.files.seed(key ?? '', value.files as ConsoleChangedFile[]);
-        if (Array.isArray(value.commits))
-          caches.commits.seed(key ?? '', value.commits as ConsoleCommit[]);
+        if (
+          Array.isArray(value.files) &&
+          caches.files.peek(key ?? '') === undefined
+        )
+          caches.files.seed(
+            key ?? '',
+            value.files as ConsoleChangedFile[],
+            true,
+          );
+        if (
+          Array.isArray(value.commits) &&
+          caches.commits.peek(key ?? '') === undefined
+        )
+          caches.commits.seed(
+            key ?? '',
+            value.commits as ConsoleCommit[],
+            true,
+          );
         if (
           typeof value.pullRequestStatus === 'object' &&
           value.pullRequestStatus !== null
         )
-          caches.prStatus.seed(
-            key ?? '',
-            value.pullRequestStatus as ConsolePullRequestStatus,
-          );
-        if (Array.isArray(value.relatedPullRequests))
+          if (caches.prStatus.peek(key ?? '') === undefined)
+            caches.prStatus.seed(
+              key ?? '',
+              value.pullRequestStatus as ConsolePullRequestStatus,
+              true,
+            );
+        if (
+          Array.isArray(value.relatedPullRequests) &&
+          caches.relatedPrs.peek(key ?? '') === undefined
+        )
           caches.relatedPrs.seed(
             key ?? '',
             value.relatedPullRequests as ConsoleRelatedPullRequest[],
+            true,
           );
       })
       .catch((error: unknown) =>
@@ -166,6 +234,7 @@ export const useConsoleItemDetailData = (
     undefined,
     false,
   );
+
   const crossReferences = useConsoleResource(
     caches.crossReferences,
     resourceKey,
@@ -214,19 +283,28 @@ export const useConsoleItemDetailData = (
   const relatedPullRequests = boardListsRelatedPullRequests
     ? relatedPrs.data
     : EMPTY_RELATED;
+  const [stableRelatedPullRequests, setStableRelatedPullRequests] =
+    useState(relatedPullRequests);
+  if (
+    stableRelatedPullRequests !== relatedPullRequests &&
+    JSON.stringify(stableRelatedPullRequests) !==
+      JSON.stringify(relatedPullRequests)
+  ) {
+    setStableRelatedPullRequests(relatedPullRequests);
+  }
 
   const [relatedViews, setRelatedViews] = useState<
     ConsoleRelatedPullRequestView[]
   >([]);
 
   useEffect(() => {
-    if (isPr || relatedPullRequests.length === 0) {
+    if (isPr || stableRelatedPullRequests.length === 0) {
       setRelatedViews([]);
       return;
     }
     let cancelled = false;
-    const initial: ConsoleRelatedPullRequestView[] = relatedPullRequests.map(
-      (pullRequest) => ({
+    const initial: ConsoleRelatedPullRequestView[] =
+      stableRelatedPullRequests.map((pullRequest) => ({
         pullRequest,
         files: EMPTY_FILES,
         filesAreLoading: true,
@@ -234,8 +312,7 @@ export const useConsoleItemDetailData = (
         commits: EMPTY_COMMITS,
         commitsAreLoading: true,
         commitsError: null,
-      }),
-    );
+      }));
     setRelatedViews(initial);
 
     const updateView = (
@@ -253,7 +330,7 @@ export const useConsoleItemDetailData = (
     };
 
     const stopLoads: (() => void)[] = [];
-    for (const pullRequest of relatedPullRequests) {
+    for (const pullRequest of stableRelatedPullRequests) {
       const relatedKey = pullRequest.url;
       stopLoads.push(
         startLoadWithNetworkRetry<ConsoleChangedFile[]>({
@@ -343,7 +420,7 @@ export const useConsoleItemDetailData = (
         stopLoad();
       }
     };
-  }, [caches, isPr, relatedPullRequests]);
+  }, [caches, isPr, stableRelatedPullRequests]);
 
   const unconfirmedSections = [
     { section: 'item state', isUnconfirmed: state.isUnconfirmedCopy },

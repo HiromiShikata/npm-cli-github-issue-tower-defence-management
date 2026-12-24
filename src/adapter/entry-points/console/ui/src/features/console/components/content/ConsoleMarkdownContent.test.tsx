@@ -50,6 +50,63 @@ describe('ConsoleMarkdownContent', () => {
     });
   });
 
+  it('keeps an already shown image node when attachment kinds resolve again', async () => {
+    const imageSource =
+      'https://github.com/user-attachments/assets/diagram.png';
+    const attachmentKinds = new Map([[imageSource, 'image' as const]]);
+    const { container, rerender } = render(
+      <ConsoleMarkdownContent
+        body={`![diagram](${imageSource})`}
+        attachmentKinds={attachmentKinds}
+      />,
+    );
+
+    await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
+    const shownImage = container.querySelector('img');
+    rerender(
+      <ConsoleMarkdownContent
+        body={`![diagram](${imageSource})`}
+        attachmentKinds={new Map(attachmentKinds)}
+      />,
+    );
+
+    expect(container.querySelector('img')).toBe(shownImage);
+  });
+
+  it('replaces shown markdown when the body changes', async () => {
+    const firstImageSource =
+      'https://github.com/user-attachments/assets/first.png';
+    const secondImageSource =
+      'https://github.com/user-attachments/assets/second.png';
+    const { container, rerender } = render(
+      <ConsoleMarkdownContent
+        body={`![first](${firstImageSource})`}
+        attachmentKinds={new Map([[firstImageSource, 'image' as const]])}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector('img')).toHaveAttribute(
+        'src',
+        firstImageSource,
+      ),
+    );
+    rerender(
+      <ConsoleMarkdownContent
+        body={`![second](${secondImageSource})`}
+        attachmentKinds={new Map([[secondImageSource, 'image' as const]])}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector('img')).toHaveAttribute(
+        'src',
+        secondImageSource,
+      ),
+    );
+    expect(container.textContent).not.toContain('first');
+  });
+
   it('preserves markdown image dimensions when mounting the image component', async () => {
     const imageSource =
       'https://github.com/user-attachments/assets/diagram.png';

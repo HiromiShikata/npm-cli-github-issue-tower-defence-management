@@ -29,6 +29,9 @@ export type ClientDiagnosticFields = {
   origin?: string;
   storageCreated?: boolean;
   storagePersisted?: boolean | null;
+  mediaKind?: 'image' | 'video';
+  cacheHit?: boolean;
+  elapsedMs?: number;
 };
 
 type ClientDiagnosticFieldOutsideContract = Exclude<

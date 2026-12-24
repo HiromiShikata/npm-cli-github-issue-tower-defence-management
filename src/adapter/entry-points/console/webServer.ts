@@ -1586,6 +1586,17 @@ const buildActionableCounts = (
   };
 };
 
+const URL_READ_REQUEST_PATHS: ReadonlySet<string> = new Set([
+  '/api/itembody',
+  '/api/comments',
+  '/api/crossreferences',
+  '/api/prfiles',
+  '/api/prcommits',
+  '/api/relatedprs',
+  '/api/issuetitle',
+  '/api/pullrequeststatus',
+]);
+
 const handleReadApi = async (
   options: WebServerOptions,
   requestPath: string,
@@ -1645,8 +1656,17 @@ const handleReadApi = async (
   const cache = options.issueTitleStateCache ?? null;
   const pullRequestStatusCache = options.pullRequestStatusCache ?? null;
   const url = searchParams.get('url');
+  const takesUrl = URL_READ_REQUEST_PATHS.has(requestPath);
+  if (takesUrl && url !== null && extractRepositoryReference(url) === null) {
+    return {
+      statusCode: 400,
+      body: {
+        error: 'url query parameter must be a GitHub issue or pull request URL',
+      },
+    };
+  }
   const issueRepository =
-    url === null
+    url === null || !takesUrl
       ? defaultIssueRepository
       : (options.resolveIssueRepository ?? (() => defaultIssueRepository))(url);
   switch (requestPath) {

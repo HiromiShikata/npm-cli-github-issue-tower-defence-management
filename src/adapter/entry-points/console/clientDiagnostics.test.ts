@@ -1,8 +1,3 @@
-import {
-  CLIENT_DIAGNOSTIC_EVENT_TYPES,
-  CLIENT_DIAGNOSTIC_SOURCES,
-} from './ui/src/features/console/logic/clientDiagnosticsContract';
-import { createClientDiagnosticEvent } from './ui/src/features/console/logic/clientDiagnosticEventWriter';
 import { Readable } from 'node:stream';
 import {
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
@@ -11,6 +6,11 @@ import {
   handleClientDiagnosticsPost,
   parseClientDiagnosticBatch,
 } from './clientDiagnostics';
+import { createClientDiagnosticEvent } from './ui/src/features/console/logic/clientDiagnosticEventWriter';
+import {
+  CLIENT_DIAGNOSTIC_EVENT_TYPES,
+  CLIENT_DIAGNOSTIC_SOURCES,
+} from './ui/src/features/console/logic/clientDiagnosticsContract';
 
 const baseEvent = {
   type: 'submit_persisted',
@@ -56,6 +56,36 @@ const payloadOf = (line: string): unknown => {
 describe('parseClientDiagnosticBatch', () => {
   test.each([
     ['accepts a minimal event', { events: [baseEvent] }, true],
+    [
+      'accepts a media_shown event with its media fields',
+      {
+        events: [
+          {
+            ...baseEvent,
+            type: 'media_shown',
+            mediaKind: 'video',
+            cacheHit: true,
+            elapsedMs: 42,
+          },
+        ],
+      },
+      true,
+    ],
+    [
+      'rejects a media_shown event whose elapsedMs is not an integer',
+      {
+        events: [
+          {
+            ...baseEvent,
+            type: 'media_shown',
+            mediaKind: 'image',
+            cacheHit: false,
+            elapsedMs: 1.5,
+          },
+        ],
+      },
+      false,
+    ],
     [
       'accepts every optional field',
       {

@@ -75,7 +75,10 @@ export class ConsoleAttachmentOutbox {
   private readonly directory: string;
   private readonly now: () => number;
   private readonly inlineUploadWaitMs: number;
-  private readonly uploadInFlight = new Set<string>();
+  private readonly uploadInFlight = new Map<
+    string,
+    Promise<AttachmentRecord | null>
+  >();
   private readonly backgroundUploads = new Set<Promise<unknown>>();
   private readonly writeInFlight = new Set<string>();
   private processing: Promise<void> | null = null;
@@ -196,19 +199,24 @@ export class ConsoleAttachmentOutbox {
     await this.atomicWrite(this.attachmentPath(id), record);
     return record;
   }
-  private async processAttachment(
+  private processAttachment(
     id: string,
     uploadAttachment: IssueAttachmentRepository['uploadAttachment'],
     knownAttachment?: AttachmentRecord,
     knownContent?: Uint8Array,
   ): Promise<AttachmentRecord | null> {
-    if (this.uploadInFlight.has(id)) return null;
-    this.uploadInFlight.add(id);
-    try {
+    const existingUpload = this.uploadInFlight.get(id);
+    if (existingUpload !== undefined) return existingUpload;
+    const upload = (async (): Promise<AttachmentRecord | null> => {
       const attachment =
         knownAttachment ??
         (await this.readEntry(this.attachmentPath(id), isAttachmentRecord));
       if (attachment === null || attachment.markdown !== null)
+        return attachment;
+      if (
+        knownAttachment === undefined &&
+        attachment.nextAttemptAt > this.now()
+      )
         return attachment;
       try {
         const raw = await uploadAttachment({
@@ -276,9 +284,19 @@ export class ConsoleAttachmentOutbox {
           ),
         );
       return attachment;
-    } finally {
-      this.uploadInFlight.delete(id);
-    }
+    })();
+    this.uploadInFlight.set(id, upload);
+    upload.then(
+      () => {
+        if (this.uploadInFlight.get(id) === upload)
+          this.uploadInFlight.delete(id);
+      },
+      () => {
+        if (this.uploadInFlight.get(id) === upload)
+          this.uploadInFlight.delete(id);
+      },
+    );
+    return upload;
   }
   private replacePlaceholders(
     value: unknown,
@@ -412,8 +430,12 @@ export class ConsoleAttachmentOutbox {
         );
       };
       await processReadyWrites();
-      await Promise.all(uploads);
-      await processReadyWrites();
+      await Promise.all(
+        uploads.map(async (upload) => {
+          await upload;
+          await processReadyWrites();
+        }),
+      );
     })().finally(() => {
       this.processing = null;
       if (this.rerunRequested) {
