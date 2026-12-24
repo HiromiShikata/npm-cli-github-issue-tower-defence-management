@@ -45,6 +45,12 @@ type FakeResponse = {
   clone: () => { text: () => Promise<string> };
 };
 
+const bearerTokenOf = (init: RequestInit | undefined): string =>
+  (new Headers(init?.headers).get('Authorization') ?? '').replace(
+    'Bearer ',
+    '',
+  );
+
 const jsonResponse = (body: unknown): FakeResponse => ({
   ok: true,
   status: 200,
@@ -147,6 +153,48 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     ]);
   });
 
+  it('moves a read that an App token cannot serve (HTTP 404) to the next App token, then the owner token', async () => {
+    const requestedTokens: string[] = [];
+    mockKyGet.mockImplementation(
+      (_url: string, options: { headers: { Authorization: string } }) => ({
+        json: async () => ({
+          resources: {
+            core: {
+              remaining: options.headers.Authorization.includes('app-b')
+                ? 4000
+                : 100,
+            },
+            graphql: { remaining: 0 },
+          },
+        }),
+      }),
+    );
+    Object.defineProperty(globalThis, 'fetch', {
+      value: jest.fn(async (_url: string, init?: RequestInit) => {
+        const token = bearerTokenOf(init);
+        requestedTokens.push(token);
+        if (token === 'owner-token') {
+          return new Response(JSON.stringify([{ filename: 'src/index.ts' }]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ message: 'Not Found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+      writable: true,
+      configurable: true,
+    });
+    const repository = createRepository(async () => ['app-a', 'app-b']);
+
+    const paths = await repository.getPullRequestChangedFilePaths(prUrl);
+
+    expect(paths).toEqual(['src/index.ts']);
+    expect(requestedTokens).toEqual(['app-b', 'app-a', 'owner-token']);
+  });
+
   it('uses the owner token and makes no quota request when no App token is configured', async () => {
     const requestedTokens = stubGitHub({}, []);
     const repository = createRepository(async () => []);
@@ -170,12 +218,6 @@ describe('ApiV3CheerioRestIssueRepository commit check-run read token rotation',
     head: { ref: 'feature/x', sha: 'sha-1' },
     base: { ref: 'main' },
   };
-
-  const bearerTokenOf = (init: RequestInit | undefined): string =>
-    (new Headers(init?.headers).get('Authorization') ?? '').replace(
-      'Bearer ',
-      '',
-    );
 
   const stubCommitReads = (
     coreRemainingByAppToken: Record<string, number>,
