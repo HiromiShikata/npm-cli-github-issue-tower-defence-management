@@ -4677,29 +4677,45 @@ describe('GhCliInboundTaskRepository search failures', () => {
     return error;
   };
 
-  it('throws a search rate limit error carrying the stderr text and the search reset time', async () => {
-    const { runner, runCommand } = failingRunner(
-      'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n',
-    );
-    const error = await new GhCliInboundTaskRepository(
-      runner,
-      assigneeLogin,
-      undefined,
-      noWaitGitHubSearchPacer,
-    )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
-      .catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
-    expect(searchRateLimitErrorOf(error).message).toContain(
-      'gh search failed with exit code 1: gh: API rate limit exceeded for installation ID 1. (HTTP 403)',
-    );
-    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(1765767600);
-    expect(runCommand.mock.calls[1][1]).toEqual([
-      'api',
-      'rate_limit',
-      '--jq',
-      '.resources.search.reset',
-    ]);
+  it('waits for the search reset and retries the same search', async () => {
+    const searchStderr =
+      'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n';
+    const searchArguments: string[][] = [];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues')) {
+        searchArguments.push(args);
+        return searchArguments.length === 1
+          ? { stdout: '', stderr: searchStderr, exitCode: 1 }
+          : {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            };
+      }
+      if (args.includes('rate_limit'))
+        return { stdout: '1765767600\n', stderr: '', exitCode: 0 };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const sleep = jest.fn(async (_milliseconds: number) => undefined);
+    const searchPacer = new GitHubSearchPacer({
+      now: () => 1765767600000 - 120000,
+      sleep,
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        searchPacer,
+      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+    ).resolves.toEqual([]);
+    expect(
+      runCommand.mock.calls.filter(([, args]) => args.includes('rate_limit')),
+    ).toHaveLength(1);
+    expect(searchArguments).toHaveLength(2);
+    expect(searchArguments[1]).toEqual(searchArguments[0]);
+    expect(sleep).toHaveBeenCalledWith(120000);
   });
 
   it('throws a search rate limit error for an exact-title lookup failure', async () => {
@@ -4723,21 +4739,37 @@ describe('GhCliInboundTaskRepository search failures', () => {
     expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
-  it('treats an HTTP 429 search failure as a rate limit and tolerates an unreadable reset time', async () => {
-    const { runner } = failingRunner('gh: Too Many Requests (HTTP 429)', {
-      stdout: '',
-      exitCode: 1,
+  it('waits 60 seconds when an HTTP 429 search reset time is unreadable', async () => {
+    const searchArguments: string[][] = [];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues')) {
+        searchArguments.push(args);
+        return searchArguments.length === 1
+          ? { stdout: '', stderr: 'gh: Too Many Requests (HTTP 429)', exitCode: 1 }
+          : {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            };
+      }
+      if (args.includes('rate_limit'))
+        return { stdout: '', stderr: '', exitCode: 0 };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
     });
-    const error = await new GhCliInboundTaskRepository(
-      runner,
-      assigneeLogin,
-      undefined,
-      noWaitGitHubSearchPacer,
-    )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
-      .catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
-    expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBeNull();
+    const sleep = jest.fn(async (_milliseconds: number) => undefined);
+    const searchPacer = new GitHubSearchPacer({ now: () => 0, sleep });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        searchPacer,
+      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+    ).resolves.toEqual([]);
+    expect(searchArguments).toHaveLength(2);
+    expect(searchArguments[1]).toEqual(searchArguments[0]);
+    expect(sleep).toHaveBeenCalledWith(60000);
   });
 
   it('keeps other search failures as plain errors that include the redacted stderr', async () => {
@@ -5342,18 +5374,32 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     ]);
   });
 
-  it('maps an API rate limit stderr to InboundSearchRateLimitError', async () => {
-    const { runner } = runnerReturning('', 1, 'API rate limit exceeded');
+  it('waits out an API rate limit stderr on a search and returns the result', async () => {
+    let searchCallCount = 0;
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues')) {
+        searchCallCount += 1;
+        return searchCallCount === 1
+          ? { stdout: '', stderr: 'API rate limit exceeded', exitCode: 1 }
+          : {
+              stdout: JSON.stringify({ total_count: 0, items: [] }),
+              stderr: '',
+              exitCode: 0,
+            };
+      }
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
 
     await expect(
       new GhCliInboundTaskRepository(
-        runner,
+        { runCommand, spawnInteractive: () => undefined },
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
         includeComments: true,
       }),
-    ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
+    ).resolves.toEqual([]);
+    expect(searchCallCount).toBe(2);
   });
 });
