@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest';
+import type { ProjectItem } from '../../../../../domain/ProjectItem';
+import type { Story } from '../../../../../domain/Story';
+import { createInMemoryClock } from '../../../../../usecase/inMemoryClock';
+import { createInMemoryLocalStore } from '../../../../../usecase/inMemoryLocalStore';
+import { screenDataReadLatest } from '../../../../../usecase/screenDataReadLatest';
+import {
+  itemTabScreenLoad,
+  itemTabScreenOk,
+  itemTabScreenUndo,
+} from './itemTabScreen';
+
+const project = {
+  pjcode: 'project-a',
+  name: 'Project A',
+  githubProjectUrl: 'https://github.com/example/project-a',
+  assigneeLogin: 'owner',
+  visibleAssigneeLogins: ['owner'],
+  statusOptions: [
+    { name: 'Awaiting Owner', color: 'YELLOW' },
+    { name: 'Awaiting Workspace', color: 'GREEN' },
+  ],
+};
+const story: Story = {
+  storyOptionId: 'story-a',
+  name: 'Alpha story',
+  color: 'BLUE',
+  description: '',
+  order: 1,
+};
+const item: ProjectItem = {
+  projectItemId: 'item-a',
+  kind: 'PullRequest',
+  number: 42,
+  title: 'Review the project item screen',
+  status: 'Awaiting Owner',
+  storyOptionId: 'story-a',
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  updatedAt: new Date('2026-12-24T00:00:00Z'),
+  isClosed: false,
+  assigneeLogins: ['owner'],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
+  repositoryNameWithOwner: 'example/project-a',
+  createdAt: new Date('2026-12-23T00:00:00Z'),
+  boardPosition: 1,
+};
+
+const prepareLocalStore = async () => {
+  const localStore = createInMemoryLocalStore();
+  await localStore.projectRepository.save(project);
+  await localStore.storyRepository.replaceAll('project-a', [story]);
+  await localStore.projectItemRepository.replaceAll('project-a', [item]);
+  await localStore.syncCursorRepository.save({
+    pjcode: 'project-a',
+    revision: 1,
+    lastFullSyncAt: new Date('2026-12-24T00:00:00Z'),
+  });
+  return localStore;
+};
+
+describe('item tab screen repository functions', () => {
+  it('loads screen data with the stored item row', async () => {
+    const localStore = await prepareLocalStore();
+    const clock = createInMemoryClock();
+    const result = await itemTabScreenLoad({
+      localStore,
+      clock,
+      readLatest: screenDataReadLatest({ localStore, clock }),
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/prs',
+      tabName: 'Awaiting Owner',
+      agentFilter: null,
+    });
+
+    expect(result.kind).toBe('read');
+    if (!('screen' in result)) throw new Error('Expected screen data');
+    expect(result.screen.items).toEqual([item]);
+  });
+
+  it('creates an OkAndAwaitingWorkspace operation and removes the row from the returned screen', async () => {
+    const localStore = await prepareLocalStore();
+    const clock = createInMemoryClock();
+    const result = await itemTabScreenOk({
+      localStore,
+      clock,
+      randomUUID: () => 'operation-a',
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/prs',
+      tabName: 'Awaiting Owner',
+      agentFilter: null,
+      projectItemId: item.projectItemId,
+      projectItemKind: item.kind,
+      repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+      number: item.number,
+    });
+
+    const operation = await localStore.pendingOperationRepository.find(
+      'project-a',
+      'operation-a',
+    );
+    expect(operation).toMatchObject({
+      operationId: 'operation-a',
+      kind: 'OkAndAwaitingWorkspace',
+      projectItemId: item.projectItemId,
+      state: 'Queued',
+      change: { field: 'status', status: 'Awaiting Workspace' },
+    });
+    expect(result.kind).toBe('created');
+    if (!('screen' in result)) throw new Error('Expected submitted screen');
+    expect(result.screen.items).toEqual([
+      expect.objectContaining({
+        projectItemId: item.projectItemId,
+        status: 'Awaiting Workspace',
+      }),
+    ]);
+    expect(
+      result.screen.items.filter(({ status }) => status === 'Awaiting Owner'),
+    ).toEqual([]);
+  });
+
+  it('deletes the operation on undo and restores the row in the returned screen', async () => {
+    const localStore = await prepareLocalStore();
+    const clock = createInMemoryClock();
+    await itemTabScreenOk({
+      localStore,
+      clock,
+      randomUUID: () => 'operation-a',
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/prs',
+      tabName: 'Awaiting Owner',
+      agentFilter: null,
+      projectItemId: item.projectItemId,
+      projectItemKind: item.kind,
+      repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+      number: item.number,
+    });
+
+    const result = await itemTabScreenUndo({ localStore, clock })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/prs',
+      tabName: 'Awaiting Owner',
+      agentFilter: null,
+      operationId: 'operation-a',
+    });
+
+    expect(
+      await localStore.pendingOperationRepository.find(
+        'project-a',
+        'operation-a',
+      ),
+    ).toBeUndefined();
+    expect(result.kind).toBe('reloaded');
+    if (!('screen' in result)) throw new Error('Expected undo screen');
+    expect(result.screen.items).toEqual([item]);
+  });
+});
