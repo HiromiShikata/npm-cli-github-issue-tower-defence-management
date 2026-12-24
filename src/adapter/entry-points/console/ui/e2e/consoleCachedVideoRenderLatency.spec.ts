@@ -71,6 +71,7 @@ test('renders cached body and comment videos within response budgets after reloa
   });
   try {
     let attachmentKindRequests = 0;
+    let pendingAttachmentKindRequests = 0;
     await page.addInitScript(() => {
       const state = window as Window & {
         videoClickAt?: number;
@@ -122,17 +123,25 @@ test('renders cached body and comment videos within response budgets after reloa
     });
     await page.route('**/api/attachment-kind**', async (route) => {
       attachmentKindRequests += 1;
-      await page.waitForTimeout(3000);
-      await route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({ kind: 'video' }),
-      });
+      pendingAttachmentKindRequests += 1;
+      try {
+        await page.waitForTimeout(3000);
+        await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({ kind: 'video' }),
+        });
+      } finally {
+        pendingAttachmentKindRequests -= 1;
+      }
     });
     await page.goto(harness.appRootUrl);
     await expect(page.locator('.console-item-row').first()).toBeVisible();
     await expect
       .poll(() => readCachedVideoCount(page), { timeout: 90_000 })
       .toBe(2);
+    await expect
+      .poll(() => pendingAttachmentKindRequests, { timeout: 90_000 })
+      .toBe(0);
     const storedRequests = harness.loadStats().consoleServerRequestsByPath;
     const storedAttachmentKindRequests = attachmentKindRequests;
     const storedItemBodyRequests = storedRequests['/api/itembody'] ?? 0;
