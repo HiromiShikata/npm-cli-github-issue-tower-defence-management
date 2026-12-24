@@ -3,6 +3,12 @@ import { createInMemoryClock } from './inMemoryClock';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { pendingOperationUpdate } from './pendingOperationUpdate';
 
+const project = {
+  pjcode: 'p',
+  name: 'P',
+  githubProjectUrl: 'u',
+};
+
 const operation = (state: 'Rejected' | 'Queued' | 'Sending') => ({
   operationId: 'operation-1',
   kind: 'SetStatus' as const,
@@ -34,6 +40,12 @@ describe('pendingOperationUpdate', () => {
       'p',
       operation('Rejected'),
     );
+    await localStore.projectRepository.save(project);
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: null,
+    });
     await localStore.screenSnapshotRepository.save(frozen);
     const result = await pendingOperationUpdate({ localStore, clock })({
       pjcode: 'p',
@@ -75,6 +87,29 @@ describe('pendingOperationUpdate', () => {
     );
   });
 
+  it('returns projectNotCached without writing the operation or screen', async () => {
+    const localStore = createInMemoryLocalStore();
+    const original = operation('Rejected');
+    await localStore.pendingOperationRepository.save('p', original);
+
+    const result = await pendingOperationUpdate({
+      localStore,
+      clock: createInMemoryClock(),
+    })({
+      pjcode: 'p',
+      operationId: 'operation-1',
+      screenUrl: '/p',
+    });
+
+    expect(result).toEqual({ kind: 'projectNotCached', pjcode: 'p' });
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'operation-1'),
+    ).toEqual(original);
+    expect(
+      await localStore.screenSnapshotRepository.load('/p'),
+    ).toBeUndefined();
+  });
+
   it.each(['Queued', 'Sending'] as const)(
     'returns refused from %s without saving a screen',
     async (state) => {
@@ -103,6 +138,7 @@ describe('pendingOperationUpdate', () => {
       'p',
       operation('Rejected'),
     );
+    await localStore.projectRepository.save(project);
     localStore.pendingOperationRepository.save = async () => {
       throw new Error('save failed');
     };
