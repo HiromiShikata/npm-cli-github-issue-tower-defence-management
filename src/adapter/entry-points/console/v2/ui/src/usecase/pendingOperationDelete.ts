@@ -3,13 +3,12 @@ import { transitionPendingOperation } from '../domain/PendingOperationTransition
 import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import { pendingOperationScreenRedraw } from './pendingOperationCreate';
-import type { ScreenData } from './screenData';
 export type PendingOperationDeleteDependencies = {
   localStore: LocalStoreRepositories;
   clock: Clock;
 };
 export type PendingOperationDeleteResult =
-  | { kind: 'deleted'; screen: ScreenData }
+  | { kind: 'deleted' }
   | { kind: 'notFound'; operationId: string }
   | { kind: 'refused'; from: PendingOperationState }
   | { kind: 'projectNotCached'; pjcode: string };
@@ -44,11 +43,11 @@ export const pendingOperationDelete =
       pjcode,
       transition.operationId,
     );
-    const screen = await pendingOperationScreenRedraw({ localStore, clock })({
+    await pendingOperationScreenRedraw({ localStore, clock })({
       pjcode,
       screenUrl,
       project,
       itemDetailProjectItemId,
     });
-    return { kind: 'deleted', screen };
+    return { kind: 'deleted' };
   };
