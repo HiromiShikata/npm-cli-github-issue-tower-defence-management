@@ -157,6 +157,12 @@ test('renders cached body and comment videos within response budgets after reloa
           '/api/comments': storedCommentRequests,
         }),
       );
+    await expect
+      .poll(() => readCachedVideoCount(page), { timeout: 90_000 })
+      .toBe(2);
+    await expect
+      .poll(() => pendingAttachmentKindRequests, { timeout: 90_000 })
+      .toBe(0);
     expect(attachmentKindRequests).toBe(storedAttachmentKindRequests);
     const mediaRequestsBeforeReveal =
       harness.loadStats().consoleServerRequestsByPath['/api/media'] ?? 0;
