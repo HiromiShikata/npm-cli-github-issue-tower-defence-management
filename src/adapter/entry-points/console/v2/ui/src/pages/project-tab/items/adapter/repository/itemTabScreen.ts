@@ -65,29 +65,18 @@ export const itemTabScreenUndo =
     clock: Clock;
   }) =>
   async (input: Input & { operationId: string }) => {
-    const operation = await localStore.pendingOperationRepository.find(
-      input.pjcode,
-      input.operationId,
-    );
-    if (operation?.state === 'Queued')
-      await localStore.pendingOperationRepository.delete(
-        input.pjcode,
-        input.operationId,
-      );
-    else {
-      const result = await pendingOperationDelete({ localStore })({
+    const result = await pendingOperationDelete({ localStore })({
+      pjcode: input.pjcode,
+      operationId: input.operationId,
+    });
+    if (result.kind === 'refused') {
+      const loaded = await screenDataReadLatest({ localStore, clock })({
         pjcode: input.pjcode,
-        operationId: input.operationId,
+        screenUrl: input.screenUrl,
       });
-      if (result.kind === 'refused') {
-        const loaded = await screenDataReadLatest({ localStore, clock })({
-          pjcode: input.pjcode,
-          screenUrl: input.screenUrl,
-        });
-        return loaded.kind === 'read'
-          ? { ...result, screen: loaded.screen }
-          : result;
-      }
+      return loaded.kind === 'read'
+        ? { ...result, screen: loaded.screen }
+        : result;
     }
     const loaded = await screenDataReadLatest({ localStore, clock })({
       pjcode: input.pjcode,

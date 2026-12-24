@@ -102,21 +102,7 @@ export const buildItemTabList = ({
     visible,
     context,
   );
-  const tabSelected =
-    tabName === 'Todo by human'
-      ? selectedByTab.filter(
-          (item) =>
-            item.status === 'Todo by human' ||
-            item.statusLabelTargetStatus === 'Todo by human',
-        )
-      : selectedByTab;
-  const selected =
-    tabSelected.length > 0
-      ? tabSelected
-      : visible.filter(
-          (item) =>
-            !excluded[tabName].includes((item.status ?? '').toLowerCase()),
-        );
+  const selected = selectedByTab;
   const agents = new Map<string, number>();
   if (tabName === 'Awaiting Owner')
     selected.forEach((item) => {
@@ -142,7 +128,10 @@ export const buildItemTabList = ({
     : selected;
   const statusColor = (name: string | null) =>
     project.statusOptions
-      ?.find(
+      ?.filter(
+        (option) => !excluded[tabName].includes(option.name.toLowerCase()),
+      )
+      .find(
         (option) => option.name.toLowerCase() === (name ?? '').toLowerCase(),
       )
       ?.color.toUpperCase() ?? 'GRAY';

@@ -41,21 +41,21 @@ button {
 .console-list {
   list-style: none;
   margin: 0;
-  padding: 12px 18px 18px;
+  padding: 0;
 }
 .console-story-list-container {
   display: flex;
   flex-direction: column;
   gap: 0;
-  margin: -1rem;
+  padding: 12px 18px 18px;
 }
 .console-group-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
+  padding: 6px 0;
   margin: 0;
-  background: #0b0f14;
+  background: transparent;
   border-bottom: 1px solid #21262d;
 }
 .console-storytag {
@@ -64,9 +64,8 @@ button {
   gap: 8px;
   font-size: 0.8125rem;
   font-weight: 700;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 2px 8px 2px 4px;
+  color: #e6edf3;
+  padding: 2px 0;
   white-space: nowrap;
 }
 .console-story-dot {
@@ -211,13 +210,13 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 8px;
+  padding: 4px 0;
 }
 .console-prs-agent-filter select {
-  padding: 9px 12px;
-  border: 1px solid #30363d;
-  border-radius: 6px;
-  background: #21262d;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #e6edf3;
   font-size: 0.8125rem;
   font-weight: 600;

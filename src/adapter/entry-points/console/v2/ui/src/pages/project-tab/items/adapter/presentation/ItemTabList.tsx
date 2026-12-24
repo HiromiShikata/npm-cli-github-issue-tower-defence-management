@@ -274,14 +274,7 @@ export const ItemTabList = ({
         data-testid="story-group"
       >
         <h3 className="console-group-header">
-          <span
-            className="console-storytag"
-            style={{
-              color: palette(group.storyColor).fg,
-              backgroundColor: palette(group.storyColor).bg,
-              borderColor: palette(group.storyColor).border,
-            }}
-          >
+          <span className="console-storytag">
             <span
               className="console-story-dot"
               style={{ backgroundColor: palette(group.storyColor).dot }}
