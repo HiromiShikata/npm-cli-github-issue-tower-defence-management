@@ -7,7 +7,15 @@ const now = new Date('2026-12-24T10:00:00Z');
 const context: ProjectTabContext = {
   assigneeLogin: 'owner',
   workflowBlockerStoryName: 'Important Story',
-  stories: [],
+  stories: [
+    {
+      storyOptionId: 'story-1',
+      name: 'Important Story',
+      color: 'BLUE',
+      description: '',
+      order: 1,
+    },
+  ],
   now,
 };
 
@@ -36,6 +44,7 @@ describe('ProjectTab', () => {
       tab: ProjectTabName;
       item: ProjectItem;
       expected: boolean;
+      context?: ProjectTabContext;
     }> = [
       {
         tab: 'TodoByHuman',
@@ -101,7 +110,7 @@ describe('ProjectTab', () => {
       {
         tab: 'WorkflowBlocker',
         item: item({
-          storyOptionId: 'story-1',
+          storyOptionId: null,
           title: 'Blocked',
           status: 'Done',
         }),
@@ -110,7 +119,18 @@ describe('ProjectTab', () => {
       {
         tab: 'WorkflowBlocker',
         item: item({ status: 'Done', title: 'Important Story' }),
+        expected: false,
+      },
+      {
+        tab: 'WorkflowBlocker',
+        item: item({ status: 'Done', storyOptionId: 'story-1' }),
         expected: true,
+      },
+      {
+        tab: 'WorkflowBlocker',
+        item: item({ status: 'Done', storyOptionId: 'story-1' }),
+        expected: true,
+        context: { ...context, workflowBlockerStoryName: 'important story' },
       },
       {
         tab: 'WorkflowBlocker',
@@ -176,9 +196,13 @@ describe('ProjectTab', () => {
       },
     ];
     for (const testCase of cases) {
-      expect(isProjectItemInTab(testCase.tab, testCase.item, context)).toBe(
-        testCase.expected,
-      );
+      expect(
+        isProjectItemInTab(
+          testCase.tab,
+          testCase.item,
+          testCase.context ?? context,
+        ),
+      ).toBe(testCase.expected);
     }
   });
 
