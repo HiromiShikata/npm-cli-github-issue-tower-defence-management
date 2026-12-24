@@ -1,3 +1,4 @@
+import { reconcileProjectItemsWithServer } from '../domain/SyncReconciliation';
 import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type { ServerGateway } from './adapter-interface/serverGateway';
@@ -72,6 +73,12 @@ export const projectItemApplyPatch =
     const deletedProjectItemIds = survivingChanges.flatMap((change) =>
       change.kind === 'delete' ? [change.projectItemId] : [],
     );
+    const pendingOperations =
+      await localStore.pendingOperationRepository.listByProject(pjcode);
+    const reconciledUpsertedItems = reconcileProjectItemsWithServer(
+      upsertedItems,
+      pendingOperations,
+    );
     const upsertedItemCount = result.entries.filter(
       (entry) => entry.change.kind === 'upsert',
     ).length;
@@ -79,7 +86,7 @@ export const projectItemApplyPatch =
       (entry) => entry.change.kind === 'delete',
     ).length;
     await localStore.syncPatchRepository.applySyncPatch(pjcode, {
-      upserts: upsertedItems,
+      upserts: reconciledUpsertedItems,
       deletedProjectItemIds,
       cursor: {
         pjcode,
