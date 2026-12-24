@@ -1,3 +1,9 @@
+## [2.275.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.8...v2.275.9) (2026-12-24)
+
+### Bug Fixes
+
+* **inbound:** exclude Google Calendar invitation mails from triage regardless of sender ([#4274](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4274)) ([3252814](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3252814af05c2bf35601ae1cf791467493abf634))
+
 ## [2.275.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.275.7...v2.275.8) (2026-12-23)
 
 ### Bug Fixes
