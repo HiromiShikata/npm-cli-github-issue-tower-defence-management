@@ -79,7 +79,8 @@ test('loads the V2 shell offline after its first online visit', async ({
   ).toBeVisible();
 });
 
-test('waits for a changed service worker until the page reloads', async ({
+test('activates a changed service worker after V2 pages are reopened', async ({
+  context,
   page,
 }) => {
   const originalServiceWorkerBytes = await readFile('dist/sw.js');
@@ -100,16 +101,11 @@ test('waits for a changed service worker until the page reloads', async ({
       const currentRegistration = await navigator.serviceWorker.ready;
       await currentRegistration.update();
     });
-    await page.waitForTimeout(1000);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() =>
-            Boolean(navigator.serviceWorker.controller?.scriptURL),
-          ),
-        { timeout: 3000 },
-      )
-      .toBe(true);
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __openedMarker?: string }).__openedMarker,
+      ),
+    ).toBe('same-document');
     await expect
       .poll(
         () =>
@@ -122,19 +118,12 @@ test('waits for a changed service worker until the page reloads', async ({
         { timeout: 3000 },
       )
       .toBe(true);
+    expect(await pingServiceWorker(page, 'controller')).not.toBe('version-b');
+    await page.close();
+    const reopenedPage = await context.newPage();
+    await reopenedPage.goto('./');
     await expect
-      .poll(() => pingServiceWorker(page, 'waiting-or-installing'), {
-        timeout: 3000,
-      })
-      .toBe('version-b');
-    expect(
-      await page.evaluate(
-        () => (window as Window & { __openedMarker?: string }).__openedMarker,
-      ),
-    ).toBe('same-document');
-    await page.reload();
-    await expect
-      .poll(() => pingServiceWorker(page, 'active'), {
+      .poll(() => pingServiceWorker(reopenedPage, 'active'), {
         timeout: 3000,
       })
       .toBe('version-b');
