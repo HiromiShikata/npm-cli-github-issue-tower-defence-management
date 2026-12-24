@@ -15,6 +15,7 @@ const rows = [
     color: 'RED',
     description: 'Items waiting for a fix',
     badgeCount: 2,
+    isSearchExpanded: false,
     items: [
       {
         projectItemId: 'item-1',
@@ -58,6 +59,7 @@ const rows = [
     color: 'BLUE',
     description: '',
     badgeCount: 0,
+    isSearchExpanded: false,
     items: [],
   },
 ];

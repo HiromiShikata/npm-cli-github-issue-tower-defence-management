@@ -1,120 +1,262 @@
-import type { CSSProperties } from 'react';
+import type { ProjectItemFieldChange } from '../../../../../domain/PendingOperation';
+import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import { Badge } from '../../../../../shared/ui/Badge';
-import type {
-  StoryTabRow as StoryTabRowValue,
-  StoryTabSummary as StoryTabSummaryValue,
+import {
+  isStoryTabTaskReactivationPending,
+  type StoryTabFilter,
+  type StoryTabRow,
+  type StoryTabSummary as StoryTabSummaryValue,
 } from '../../domain/storyTabRows';
+import {
+  DEFAULT_STORY_TAB_ROW_FIELDS,
+  STORY_TAB_ROW_FIELDS,
+  type StoryTabRowField,
+} from '../../domain/storyTabViewState';
 
-type ColorTone = { dot: string; background: string; border: string };
-
-const COLOR_TONES: Record<string, ColorTone> = {
-  RED: {
-    dot: '#f85149',
-    background: 'rgba(248,81,73,0.1)',
-    border: 'rgba(248,81,73,0.4)',
-  },
-  YELLOW: {
-    dot: '#d29922',
-    background: 'rgba(187,128,9,0.15)',
-    border: 'rgba(187,128,9,0.4)',
-  },
-  BLUE: {
-    dot: '#4493f8',
-    background: 'rgba(56,139,253,0.1)',
-    border: 'rgba(56,139,253,0.4)',
-  },
-  GREEN: {
-    dot: '#3fb950',
-    background: 'rgba(46,160,67,0.15)',
-    border: 'rgba(46,160,67,0.4)',
-  },
-  ORANGE: {
-    dot: '#db6d28',
-    background: 'rgba(219,109,40,0.1)',
-    border: 'rgba(219,109,40,0.4)',
-  },
-  PINK: {
-    dot: '#db61a2',
-    background: 'rgba(219,97,162,0.1)',
-    border: 'rgba(219,97,162,0.4)',
-  },
-  PURPLE: {
-    dot: '#a371f7',
-    background: 'rgba(163,113,247,0.1)',
-    border: 'rgba(163,113,247,0.4)',
-  },
-  GRAY: {
-    dot: '#848d97',
-    background: 'rgba(110,118,129,0.1)',
-    border: 'rgba(110,118,129,0.4)',
-  },
+const colors: Record<string, string> = {
+  RED: '#f85149',
+  YELLOW: '#d29922',
+  BLUE: '#4493f8',
+  GREEN: '#3fb950',
+  ORANGE: '#db6d28',
+  PINK: '#db61a2',
+  PURPLE: '#a371f7',
+  GRAY: '#848d97',
 };
-
-const toneOf = (color: string): ColorTone =>
-  COLOR_TONES[color] ?? COLOR_TONES.GRAY;
-
-const colorTagStyle = (color: string): CSSProperties => {
-  const tone = toneOf(color);
-  return {
-    backgroundColor: tone.background,
-    borderColor: tone.border,
-    color: tone.dot,
-  };
+const tone = (color: string) => colors[color] ?? colors.GRAY;
+const hours = Array.from({ length: 24 }, (_, hour) => hour);
+const rowLabels: Record<StoryTabRowField, string> = {
+  story: 'Story',
+  status: 'Status',
+  dependedIssueUrl: 'Depended Issue URL',
+  nextActionDate: 'Next Action Date',
+  nextActionHour: 'Next Action Hour',
+  agent: 'Agent',
 };
+type ChangeType = Exclude<
+  ProjectItemFieldChange,
+  { field: 'isClosed' } | { field: 'none' }
+>;
 
 export const StoryTabSummary = ({
   summary,
 }: {
   summary: StoryTabSummaryValue;
 }) => (
-  <div className="flex gap-6 text-[1.05rem] leading-[1.4] font-bold text-[#e6edf3]">
-    <span>{`Stories ${summary.visibleStoryCount} / ${summary.totalStoryCount}`}</span>
-    <span>{`Tasks ${summary.visibleTaskCount} / ${summary.totalTaskCount}`}</span>
+  <div className="console-story-count-summary">
+    <strong>{`Tasks ${summary.visibleTaskCount} / ${summary.totalTaskCount}`}</strong>
+    <strong>{`Stories ${summary.visibleStoryCount} / ${summary.totalStoryCount}`}</strong>
   </div>
 );
+
+const TaskControls = ({
+  item,
+  statuses,
+  agents,
+  stories,
+  onChange,
+}: {
+  item: ProjectItem;
+  statuses: string[];
+  agents: string[];
+  stories: { storyOptionId: string; name: string }[];
+  onChange?: (id: string, change: ChangeType) => void;
+}) => {
+  const emit = (change: ChangeType) => onChange?.(item.projectItemId, change);
+  return (
+    <div className="console-story-task-ops">
+      {
+        <select
+          aria-label="Set story"
+          defaultValue={item.storyOptionId ?? ''}
+          onChange={(event) =>
+            emit({
+              field: 'storyOptionId',
+              storyOptionId: event.target.value || null,
+            })
+          }
+        >
+          <option value="">— story —</option>
+          {stories.map((story) => (
+            <option key={story.storyOptionId} value={story.storyOptionId}>
+              {story.name}
+            </option>
+          ))}
+        </select>
+      }
+      {
+        <select
+          aria-label="Set status"
+          defaultValue={item.status ?? ''}
+          onChange={(event) =>
+            emit({ field: 'status', status: event.target.value })
+          }
+        >
+          {statuses.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      }
+      {
+        <input
+          aria-label="Set depended issue URL"
+          defaultValue={item.dependedIssueUrls.join(', ')}
+          onBlur={(event) =>
+            emit({
+              field: 'dependedIssueUrls',
+              dependedIssueUrls: event.currentTarget.value
+                .split(',')
+                .map((value) => value.trim())
+                .filter(Boolean),
+            })
+          }
+        />
+      }
+      {
+        <>
+          <input
+            type="date"
+            aria-label="Set next action date"
+            defaultValue={item.nextActionDate?.toISOString().slice(0, 10) ?? ''}
+            onChange={(event) =>
+              emit({
+                field: 'nextActionDate',
+                nextActionDate:
+                  event.target.value === ''
+                    ? null
+                    : new Date(`${event.target.value}T00:00:00Z`),
+              })
+            }
+          />
+          {
+            <button
+              type="button"
+              aria-label="Clear next action date"
+              onClick={() =>
+                emit({ field: 'nextActionDate', nextActionDate: null })
+              }
+            >
+              Clear
+            </button>
+          }
+        </>
+      }
+      {
+        <select
+          aria-label="Set next action hour"
+          value={
+            item.nextActionHour === null ? '' : String(item.nextActionHour)
+          }
+          onChange={(event) =>
+            emit({
+              field: 'nextActionHour',
+              nextActionHour:
+                event.target.value === '' ? null : Number(event.target.value),
+            })
+          }
+        >
+          <option value="">— hour —</option>
+          {hours.map((hour) => (
+            <option key={hour} value={hour}>
+              {hour}
+            </option>
+          ))}
+        </select>
+      }
+      {
+        <select
+          aria-label="Set agent"
+          defaultValue={item.agent ?? ''}
+          onChange={(event) =>
+            emit({ field: 'agent', agent: event.target.value || null })
+          }
+        >
+          <option value="">— agent —</option>
+          {[
+            ...new Set(
+              [item.agent, ...agents].filter(
+                (value): value is string => value !== null,
+              ),
+            ),
+          ].map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      }
+    </div>
+  );
+};
 
 export const StoryTabRowView = ({
   row,
   isExpanded,
   onToggle,
+  statusOptionNames = [],
+  agentNames = [],
+  storyOptions = [],
+  now = new Date(),
+  onTaskChange,
+  onOpenItem,
 }: {
-  row: StoryTabRowValue;
+  row: StoryTabRow;
   isExpanded: boolean;
   onToggle: () => void;
+  shownRowFields?: StoryTabRowField[];
+  statusOptionNames?: string[];
+  agentNames?: string[];
+  storyOptions?: { storyOptionId: string; name: string }[];
+  now?: Date;
+  onTaskChange?: (id: string, change: ChangeType) => void;
+  onOpenItem?: (id: string) => void;
+  revision?: number;
 }) => (
-  <li className="border-b border-[#30363d] py-2">
-    <div className="flex items-center gap-2">
-      <span
-        className="inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[0.8125rem] font-semibold"
-        style={colorTagStyle(row.color)}
-      >
+  <li className="console-story-list-row">
+    <div className="console-story-list-row-main">
+      <span className="console-storytag" style={{ color: tone(row.color) }}>
         <span
-          className="inline-block size-2 rounded-full"
-          style={{ backgroundColor: toneOf(row.color).dot }}
+          className="console-story-dot"
+          style={{ backgroundColor: tone(row.color) }}
         />
         {row.name}
       </span>
       <Badge>{String(row.badgeCount)}</Badge>
       <button
         type="button"
+        className="console-story-chevron"
         aria-label={isExpanded ? 'Hide tasks' : 'Show tasks'}
         onClick={onToggle}
-        className="ml-auto shrink-0 bg-transparent px-1 py-0.5 text-[0.625rem] leading-none text-[#8b949e] hover:text-[#e6edf3]"
       >
         {isExpanded ? '▾' : '▸'}
       </button>
     </div>
     {row.description !== '' && (
-      <p className="mt-1 text-[0.8125rem] text-[#8b949e]">{row.description}</p>
+      <p className="console-story-description">{row.description}</p>
     )}
     {isExpanded && (
-      <ul className="mt-2 flex flex-col gap-1 pl-4">
+      <ul className="console-story-task-list">
         {row.items.map((item) => (
           <li
             key={item.projectItemId}
-            className="text-[0.8125rem] text-[#e6edf3]"
+            className={`console-story-task-row${isStoryTabTaskReactivationPending(item, now) ? ' console-story-task-row--reactivation-pending' : ''}`}
           >
-            {item.title}
+            <button
+              type="button"
+              className="console-story-task-title"
+              onClick={() => onOpenItem?.(item.projectItemId)}
+            >
+              {item.title}
+            </button>
+            <TaskControls
+              item={item}
+              statuses={statusOptionNames}
+              agents={agentNames}
+              stories={storyOptions}
+              onChange={onTaskChange}
+            />
           </li>
         ))}
       </ul>
@@ -122,28 +264,172 @@ export const StoryTabRowView = ({
   </li>
 );
 
+export type StoryTabListProps = {
+  rows: StoryTabRow[];
+  summary: StoryTabSummaryValue;
+  filter?: StoryTabFilter;
+  shownRowFields?: StoryTabRowField[];
+  statusOptionNames?: string[];
+  agentNames?: string[];
+  expandedStoryIds: ReadonlySet<string> | string[];
+  storyOptions?: { storyOptionId: string; name: string }[];
+  now?: Date;
+  onToggleStory: (id: string) => void;
+  onFilterChange?: (filter: StoryTabFilter) => void;
+  onShownRowFieldsChange?: (fields: StoryTabRowField[]) => void;
+  onTaskChange?: (id: string, change: ChangeType) => void;
+  onOpenItem?: (id: string) => void;
+  revision?: number;
+};
+const toggleField = (fields: StoryTabRowField[], field: StoryTabRowField) =>
+  fields.includes(field)
+    ? fields.filter((value) => value !== field)
+    : [...fields, field];
+
 export const StoryTabList = ({
   rows,
   summary,
+  filter,
+  shownRowFields = DEFAULT_STORY_TAB_ROW_FIELDS,
+  statusOptionNames = [],
+  agentNames = [],
+  storyOptions = [],
   expandedStoryIds,
+  now = new Date(),
   onToggleStory,
-}: {
-  rows: StoryTabRowValue[];
-  summary: StoryTabSummaryValue;
-  expandedStoryIds: string[];
-  onToggleStory: (storyOptionId: string) => void;
-}) => (
-  <section className="flex flex-col gap-3 bg-[#0d1117] p-4">
-    <StoryTabSummary summary={summary} />
-    <ul className="flex flex-col">
-      {rows.map((row) => (
-        <StoryTabRowView
-          key={row.storyOptionId}
-          row={row}
-          isExpanded={expandedStoryIds.includes(row.storyOptionId)}
-          onToggle={() => onToggleStory(row.storyOptionId)}
-        />
-      ))}
-    </ul>
-  </section>
-);
+  onFilterChange,
+  onShownRowFieldsChange,
+  onTaskChange,
+  onOpenItem,
+  revision = 0,
+}: StoryTabListProps) => {
+  const current = filter ?? {
+    searchQuery: '',
+    selectedStatuses: null,
+    hideArchived: true,
+    hideTriggered: false,
+    hideEmpty: false,
+  };
+  const statuses =
+    current.selectedStatuses ??
+    statusOptionNames.filter((name) => name !== 'Done');
+  const expanded = (id: string) =>
+    expandedStoryIds instanceof Set
+      ? expandedStoryIds.has(id)
+      : Array.isArray(expandedStoryIds) && expandedStoryIds.includes(id);
+  const update = (next: StoryTabFilter) => onFilterChange?.(next);
+  return (
+    <section
+      className="console-story-list-container"
+      data-story-tab-revision={revision}
+    >
+      <div className="console-story-filter-bar">
+        <div className="console-story-search-input">
+          <input
+            type="search"
+            aria-label="ストーリーとタスクを検索"
+            value={current.searchQuery}
+            onChange={(event) =>
+              update({ ...current, searchQuery: event.target.value })
+            }
+          />
+          <button
+            type="button"
+            aria-label="検索をクリア"
+            onClick={() => update({ ...current, searchQuery: '' })}
+          >
+            ×
+          </button>
+        </div>
+        <fieldset className="console-story-status-filter">
+          <legend>Status</legend>
+          {statusOptionNames.map((name) => (
+            <label key={name}>
+              <input
+                type="checkbox"
+                aria-label={name}
+                checked={statuses.includes(name)}
+                onChange={() =>
+                  update({
+                    ...current,
+                    selectedStatuses: statuses.includes(name)
+                      ? statuses.filter((value) => value !== name)
+                      : [...statuses, name],
+                  })
+                }
+              />
+              {name}
+            </label>
+          ))}
+          <button
+            type="button"
+            onClick={() => update({ ...current, selectedStatuses: null })}
+          >
+            Clear
+          </button>
+        </fieldset>
+        <fieldset className="console-story-row-field-toggles">
+          <legend>Display items</legend>
+          {STORY_TAB_ROW_FIELDS.map((field) => (
+            <label key={field}>
+              <input
+                type="checkbox"
+                checked={shownRowFields.includes(field)}
+                onChange={() =>
+                  onShownRowFieldsChange?.(toggleField(shownRowFields, field))
+                }
+              />
+              {rowLabels[field]}
+            </label>
+          ))}
+        </fieldset>
+        {(['hideArchived', 'hideTriggered', 'hideEmpty'] as const).map(
+          (field) => (
+            <label key={field}>
+              <input
+                type="checkbox"
+                aria-label={
+                  field === 'hideArchived'
+                    ? 'Hide archived'
+                    : field === 'hideTriggered'
+                      ? 'Hide triggered'
+                      : 'Hide empty'
+                }
+                checked={current[field]}
+                onChange={() =>
+                  update({ ...current, [field]: !current[field] })
+                }
+              />
+              {field === 'hideArchived'
+                ? 'Hide archived'
+                : field === 'hideTriggered'
+                  ? 'Hide triggered'
+                  : 'Hide empty'}
+            </label>
+          ),
+        )}
+      </div>
+      <StoryTabSummary summary={summary} />
+      <ul className="console-story-list">
+        {rows.map((row) => (
+          <StoryTabRowView
+            key={row.storyOptionId}
+            row={row}
+            isExpanded={
+              expanded(row.storyOptionId) || (row.isSearchExpanded ?? false)
+            }
+            onToggle={() => onToggleStory(row.storyOptionId)}
+            shownRowFields={shownRowFields}
+            statusOptionNames={statusOptionNames}
+            agentNames={agentNames}
+            storyOptions={storyOptions}
+            now={now}
+            onTaskChange={onTaskChange}
+            onOpenItem={onOpenItem}
+          />
+        ))}
+      </ul>
+      {rows.length === 0 && <p>No active stories</p>}
+    </section>
+  );
+};
