@@ -60,7 +60,7 @@ describe('createWebServer V2 routing', () => {
         request(address.port, '/v2/projects/abc/todo'),
       ).resolves.toMatchObject({ statusCode: 200, body: 'v2-index' });
       await expect(
-        request(address.port, '/projects/abc/todo'),
+        request(address.port, '/projects/abc/todo-by-human'),
       ).resolves.toMatchObject({ statusCode: 200, body: 'v1-index' });
     } finally {
       await new Promise<void>((resolve, reject) =>
