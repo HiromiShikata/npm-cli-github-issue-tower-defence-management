@@ -1379,7 +1379,7 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
     { source: 'gmail', key: 'gmailLastSuccessAtIso' },
     { source: 'chat', key: 'chatLastSuccessAtIso' },
   ] as const)(
-    'records $key without processing while the search rate limit wait is open and nothing is delivered',
+    'does not record $key while a search-rate-limited delivery is pending',
     async ({ source, key }) => {
       const { deps, state, logs } = dependencies({
         processMessages: searchRateLimitedOutcome(source),
@@ -1388,6 +1388,23 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
           getMessage: jest.fn().mockResolvedValue(gmailResource('m1')),
         },
       });
+      deps.processMessages.execute
+        .mockResolvedValueOnce({
+          outcomes: [
+            {
+              messageKey: `${source}:m1`,
+              outcome: 'searchRateLimited',
+              reason:
+                'gh search failed with exit code 1: API rate limit exceeded',
+              resetAtEpochSeconds: null,
+            },
+          ],
+          triageUsages: [],
+        })
+        .mockResolvedValue({
+          outcomes: [{ messageKey: `${source}:m1`, outcome: 'ignored' }],
+          triageUsages: [],
+        });
       state.state.chatBaselineAtIso = '2026-12-12T23:00:00Z';
       const useCase = new ServeInboundMessagesUseCase(deps);
       await cycle(useCase, source, 1);
@@ -1398,10 +1415,115 @@ describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
       const logsBefore = logs.length;
       await cycle(useCase, source, 0);
       expect(deps.processMessages.execute).not.toHaveBeenCalled();
-      expect(state.state[key]).toBe(laterNow);
+      expect(state.state[key]).toBe('2026-12-12T23:59:00Z');
       expect(logs.slice(logsBefore).some((line) => /holding/.test(line))).toBe(
-        false,
+        true,
       );
+
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:00Z');
+      await cycle(useCase, source, 1);
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:10:30Z');
+      await cycle(useCase, source, 0);
+      expect(state.state[key]).toBe('2026-12-13T00:10:30Z');
+    },
+  );
+
+  it.each(['gmail', 'chat'] as const)(
+    'keeps an empty %s cycle pending after a delivery is held by unavailable triage',
+    async (source) => {
+      const { deps, state, logs } = dependencies({
+        triageAvailability: jest.fn().mockReturnValue(false),
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await cycle(useCase, source, 1);
+      deps.processMessages.execute.mockClear();
+      const logsBefore = logs.length;
+      await cycle(useCase, source, 0);
+      expect(deps.processMessages.execute).not.toHaveBeenCalled();
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-12T23:59:00Z');
+      expect(logs.slice(logsBefore).some((line) => /holding/.test(line))).toBe(
+        true,
+      );
+
+      deps.triageAvailability.mockReturnValue(true);
+      await cycle(useCase, source, 1);
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:02:00Z');
+      await cycle(useCase, source, 0);
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-13T00:02:00Z');
+    },
+  );
+
+  it.each(['gmail', 'chat'] as const)(
+    'keeps an empty %s cycle pending while the new-task cap remains full after a held delivery',
+    async (source) => {
+      const { deps, state } = dependencies({
+        project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },
+      });
+      fullNewTaskCap(state);
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await cycle(useCase, source, 1);
+      deps.processMessages.execute.mockClear();
+      await cycle(useCase, source, 0);
+      expect(deps.processMessages.execute).not.toHaveBeenCalled();
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-12T23:59:00Z');
+    },
+  );
+
+  it.each(['gmail', 'chat'] as const)(
+    'preserves pending %s delivery gating across a use-case restart',
+    async (source) => {
+      const { deps, state } = dependencies({
+        triageAvailability: jest.fn().mockReturnValue(false),
+      });
+      const firstUseCase = new ServeInboundMessagesUseCase(deps);
+      await cycle(firstUseCase, source, 1);
+      deps.processMessages.execute.mockClear();
+      const restartedUseCase = new ServeInboundMessagesUseCase(deps);
+      await cycle(restartedUseCase, source, 0);
+      expect(deps.processMessages.execute).not.toHaveBeenCalled();
+      expect(
+        state.state[
+          source === 'gmail' ? 'gmailLastSuccessAtIso' : 'chatLastSuccessAtIso'
+        ],
+      ).toBe('2026-12-12T23:59:00Z');
+    },
+  );
+
+  it('records Gmail success after a held sweep when the cap wait closes', async () => {
+    const { deps, state } = dependencies({
+      project: { ...dependencies().deps.project, maxNewTasksPer10Minutes: 2 },
+    });
+    fullNewTaskCap(state);
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await useCase.sweepGmail();
+    state.state.recentNewTaskCreatedAtIso = [];
+    await cycle(useCase, 'gmail', 0);
+    expect(state.state.gmailLastSuccessAtIso).toBe(now);
+  });
+
+  it.each(['gmail', 'chat'] as const)(
+    'does not write state for a dry-run empty %s cycle under a wait',
+    async (source) => {
+      const { deps, state } = dependencies({
+        dryRun: true,
+        triageAvailability: jest.fn().mockReturnValue(false),
+      });
+      const useCase = new ServeInboundMessagesUseCase(deps);
+      await cycle(useCase, source, 0);
+      expect(state.changes).toEqual([]);
+      expect(deps.processMessages.execute).not.toHaveBeenCalled();
     },
   );
 
