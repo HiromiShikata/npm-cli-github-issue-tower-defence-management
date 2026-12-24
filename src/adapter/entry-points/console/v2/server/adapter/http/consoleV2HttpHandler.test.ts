@@ -425,4 +425,56 @@ describe('createConsoleV2HttpHandler stream route', () => {
     ).resolves.toBeUndefined();
     expect(loopLogError).toHaveBeenCalledWith(loggedError);
   });
+
+  it('ends the stream and logs change log results that stop polling', async () => {
+    const cases = [
+      {
+        kind: 'unknownProject' as const,
+        result: { kind: 'unknownProject' as const },
+      },
+      {
+        kind: 'invalidCursorRevision' as const,
+        result: { kind: 'invalidCursorRevision' as const },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const readChangesAfter = jest
+        .fn()
+        .mockResolvedValueOnce({ kind: 'upToDate', latestRevision: 0 })
+        .mockResolvedValueOnce(testCase.result);
+      const waitMilliseconds = jest.fn().mockResolvedValue(undefined);
+      const logError = jest.fn();
+      const handler = createConsoleV2HttpHandler({
+        accessToken: 'secret-token',
+        readChangesAfter,
+        readFullSnapshot: jest.fn(),
+        streamPollIntervalMilliseconds: 25,
+        waitMilliseconds,
+        logError,
+      });
+      const response = await handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/stream?cursor=0',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      );
+      if (response.kind !== 'eventStream')
+        throw new Error('expected event stream');
+      const controller = new AbortController();
+      const write = jest.fn();
+
+      await expect(
+        response.start(write, controller.signal),
+      ).resolves.toBeUndefined();
+      expect(write).not.toHaveBeenCalled();
+      expect(logError).toHaveBeenCalledTimes(1);
+      expect(logError).toHaveBeenCalledWith(expect.any(Error));
+      const [error] = logError.mock.calls[0];
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe(
+        `console V2 change stream stopped: ${testCase.kind}`,
+      );
+    }
+  });
 });
