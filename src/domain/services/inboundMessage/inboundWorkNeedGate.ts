@@ -43,7 +43,6 @@ export const parseInboundWorkNeedGateReply = (
       typeof parsed.reason !== 'string'
     )
       return { ok: false, error: 'gate reply has invalid fields' };
-    const value = parsed;
     return {
       ok: true,
       judgement: {

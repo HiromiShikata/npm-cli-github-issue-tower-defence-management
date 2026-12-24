@@ -72,7 +72,7 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 import type { InboundWorkNeedGateConfig } from '../entities/inboundMessage/InboundWorkNeedGateConfig';
 import type { InboundWorkNeedGateRepository } from './adapter-interfaces/InboundWorkNeedGateRepository';
 import type { InboundWorkNeedGateDecisionLog, InboundWorkNeedGateSkippedMessageLog } from './adapter-interfaces/InboundWorkNeedGateDecisionLog';
-import { buildInboundWorkNeedGateSystemPrompt, buildInboundWorkNeedGateUserPrompt, parseInboundWorkNeedGateReply } from '../services/inboundMessage/inboundWorkNeedGate';
+import { buildInboundWorkNeedGateSystemPrompt, buildInboundWorkNeedGateUserPrompt, parseInboundWorkNeedGateReply, type InboundWorkNeedGateJudgement } from '../services/inboundMessage/inboundWorkNeedGate';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
@@ -325,6 +325,8 @@ export class ProcessInboundMessagesUseCase {
         const workNeedGate = this.dependencies.workNeedGate;
         if (workNeedGate !== undefined) {
           const timestamp = (this.dependencies.clock ?? (() => new Date()))().toISOString();
+          let gateRun: Awaited<ReturnType<InboundWorkNeedGateRepository['judge']>> | null = null;
+          let gateJudgement: InboundWorkNeedGateJudgement | null = null;
           try {
             const run = await workNeedGate.repository.judge({
               model: workNeedGate.config.model,
@@ -338,8 +340,14 @@ export class ProcessInboundMessagesUseCase {
             });
             const parsed = parseInboundWorkNeedGateReply(run.text);
             if (!parsed.ok) throw new Error(parsed.error);
-            await workNeedGate.decisionLog.append({ messageId: message.messageId, sender: message.senderAddress, subject: message.subject, outcome: 'judged', workNeeded: parsed.judgement.workNeeded, duty: parsed.judgement.duty, reason: parsed.judgement.reason, model: workNeedGate.config.model, inputTokens: run.inputTokens, outputTokens: run.outputTokens, latencyMs: run.latencyMs ?? 0, timestamp, error: null });
-            if (!parsed.judgement.workNeeded) {
+            gateRun = run;
+            gateJudgement = parsed.judgement;
+          } catch (error) {
+            await workNeedGate.decisionLog.append({ messageId: message.messageId, sender: message.senderAddress, subject: message.subject, outcome: 'failed', workNeeded: null, duty: null, reason: null, model: workNeedGate.config.model, inputTokens: null, outputTokens: null, latencyMs: null, timestamp, error: errorReasonOf(error) });
+          }
+          if (gateRun !== null && gateJudgement !== null) {
+            await workNeedGate.decisionLog.append({ messageId: message.messageId, sender: message.senderAddress, subject: message.subject, outcome: 'judged', workNeeded: gateJudgement.workNeeded, duty: gateJudgement.duty, reason: gateJudgement.reason, model: workNeedGate.config.model, inputTokens: gateRun.inputTokens, outputTokens: gateRun.outputTokens, latencyMs: gateRun.latencyMs ?? 0, timestamp, error: null });
+            if (!gateJudgement.workNeeded) {
               const tasks = await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(input.project.taskRepository, message.conversationId);
               if (tasks.length > 0) {
                 await this.dependencies.taskRepository.commentOnTask(tasks[0].issueUrl, inboundTaskCommentBodyOf(message));
@@ -352,8 +360,6 @@ export class ProcessInboundMessagesUseCase {
               notifyMessageSucceeded(messageKey);
               continue;
             }
-          } catch (error) {
-            await workNeedGate.decisionLog.append({ messageId: message.messageId, sender: message.senderAddress, subject: message.subject, outcome: 'failed', workNeeded: null, duty: null, reason: null, model: workNeedGate.config.model, inputTokens: null, outputTokens: null, latencyMs: null, timestamp, error: errorReasonOf(error) });
           }
         }
         const bodyDoneKey = `inbound-body-done:${messageKey}`;
@@ -1392,20 +1398,18 @@ export class ProcessInboundMessagesUseCase {
         outputTokens: run.outputTokens,
       });
       let triageText = run.rawText;
-      try {
-        const parsedTriage: unknown = JSON.parse(run.rawText);
-        if (isRecord(parsedTriage) && isUnknownArray(parsedTriage.judgements)) {
-          triageText = JSON.stringify({
-            ...parsedTriage,
-            judgements: parsedTriage.judgements.map((judgement) => {
-              if (!isRecord(judgement)) return judgement;
-              const destination = judgement.destination;
-              if (!isRecord(destination)) return judgement;
-              return { ...judgement, candidateIssueUrl: destination.kind === 'newTask' ? 'new' : destination.issueUrl ?? null };
-            }),
-          });
-        }
-      } catch { }
+      const parsedTriage: unknown = JSON.parse(run.rawText);
+      if (isRecord(parsedTriage) && isUnknownArray(parsedTriage.judgements)) {
+        triageText = JSON.stringify({
+          ...parsedTriage,
+          judgements: parsedTriage.judgements.map((judgement) => {
+            if (!isRecord(judgement)) return judgement;
+            const destination = judgement.destination;
+            if (!isRecord(destination)) return judgement;
+            return { ...judgement, candidateIssueUrl: destination.kind === 'newTask' ? 'new' : destination.issueUrl ?? null };
+          }),
+        });
+      }
       ({ judgements, unjudgedMessageIds } = parseInboundTriageOutput(triageText, aiItems));
     } catch (error) {
       const reason = errorReasonOf(error);

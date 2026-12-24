@@ -157,6 +157,17 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     expect(fakes.skippedRecords).toHaveLength(0);
   });
 
+  it('propagates a comment failure after a no-work judgement without falling back to triage', async () => {
+    const fakes = fakesWith({ text: '{"workNeeded":false,"duty":"Duty","reason":"Already recorded"}', inputTokens: 1, outputTokens: 1 });
+    fakes.searchRecording.mockResolvedValue([task]);
+    fakes.comment.mockRejectedValue(new Error('comment failed'));
+
+    await expect(run(fakes, true, [message('m1')])).rejects.toThrow('comment failed');
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.gate).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     { name: 'repository rejection', reply: undefined, error: new Error('gate failed') },
     { name: 'non-JSON reply', reply: { text: 'not json', inputTokens: 1, outputTokens: 1 }, error: undefined },
@@ -169,6 +180,19 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     expect(gated.outcomes).toEqual(baseline.outcomes);
     expect(gatedFakes.createTask).toHaveBeenCalledTimes(1);
     expect(gatedFakes.decisionRecords[0]).toEqual(expect.objectContaining({ outcome: 'failed', workNeeded: null, duty: null, reason: null, inputTokens: null, outputTokens: null, error: expect.any(String) }));
+  });
+
+  it('records the gate failure reason for each fallback failure', async () => {
+    const cases = [
+      { reply: undefined, error: new Error('gate failed'), expectedError: 'gate failed' },
+      { reply: { text: 'not json', inputTokens: 1, outputTokens: 1 }, error: undefined, expectedError: 'gate reply is not JSON' },
+      { reply: { text: '{"workNeeded":true,"duty":3,"reason":"Reason"}', inputTokens: 1, outputTokens: 1 }, error: undefined, expectedError: 'gate reply has invalid fields' },
+    ];
+    for (const testCase of cases) {
+      const fakes = fakesWith(testCase.reply, testCase.error);
+      await run(fakes, true, [message('m1')]);
+      expect(fakes.decisionRecords[0]).toEqual(expect.objectContaining({ outcome: 'failed', error: testCase.expectedError }));
+    }
   });
 
   it('calls the gate exactly once for each inbound message', async () => {

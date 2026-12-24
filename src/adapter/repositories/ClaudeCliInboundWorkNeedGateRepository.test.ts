@@ -73,4 +73,9 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
     const repository = new ClaudeCliInboundWorkNeedGateRepository(runner, tokenProvider, () => 1000);
     await expect(repository.judge(request)).rejects.toThrow();
   });
+
+  it('rejects an envelope with invalid JSON', async () => {
+    const { repository } = repositoryWith({ stdout: 'not json', stderr: '', exitCode: 0 });
+    await expect(repository.judge(request)).rejects.toThrow();
+  });
 });

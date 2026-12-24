@@ -361,6 +361,27 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.markProcessed).not.toHaveBeenCalled();
   });
 
+  it('maps a triage destination to the candidate issue URL contract', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'm1', category: 'action', destination: { kind: 'newTask' } },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const result = await run(fakes, [message('m1')]);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(result.outcomes[0]).toEqual({
+      messageKey: 'gmail:m1',
+      outcome: 'taskCreated',
+      issueUrl: 'https://github.com/o/r/issues/9',
+    });
+  });
+
   it('lists the tasks that hold a sent record of the thread and does not list a sender-only match', async () => {
     const sentRecordTask: CandidateTask = {
       issueUrl: 'https://github.com/o/r/issues/21',
