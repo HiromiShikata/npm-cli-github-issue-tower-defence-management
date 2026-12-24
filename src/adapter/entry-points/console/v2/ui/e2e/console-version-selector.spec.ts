@@ -74,3 +74,17 @@ test('shows the rejected operation count in the header', async ({ page }) => {
   await page.reload();
   await expect(page.getByTestId('rejected-operation-count')).toContainText('2');
 });
+
+test('redirects the V2 root to the V1 root when the stored version is v1', async ({
+  page,
+}) => {
+  await setStoredVersion(page, 'v1');
+  await page.goto('/v2/');
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+});
+
+test('keeps the V2 root when the stored version is v2', async ({ page }) => {
+  await setStoredVersion(page, 'v2');
+  await page.goto('/v2/');
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/v2/');
+});
