@@ -70,8 +70,28 @@ describe('persisted console action delivery with navigator.onLine false', () => 
     global.fetch = fetchMock as unknown as typeof fetch;
 
     await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const requestedUrls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(requestedUrls.filter((url) => url === action.apiPath)).toHaveLength(
+      1,
+    );
     expect(loadPersistedConsoleActions()).toEqual([]);
+  });
+
+  it('does not send a persisted submit while the browser reports offline and the server does not answer the probe', async () => {
+    const action = makeAction('online-flag-unreachable');
+    persistConsoleAction(action);
+    const fetchMock = jest
+      .fn()
+      .mockRejectedValue(new TypeError('fetch failed'));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await expect(flushPersistedConsoleActions()).resolves.toBe('offline');
+    const requestedUrls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(requestedUrls).not.toContain(action.apiPath);
+    expect(loadPersistedConsoleActions()).toEqual([
+      expect.objectContaining({ id: action.id }),
+    ]);
+    removePersistedConsoleAction(action.id);
   });
 
   it('keeps a persisted submit queued when the fetch fails', async () => {
