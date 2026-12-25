@@ -175,6 +175,15 @@ const makeTest = (processResult: {
   return { state, logs, deps };
 };
 
+const startSearchRateLimitWait = (
+  useCase: ServeInboundMessagesUseCase,
+  source: 'chat' | 'gmail',
+  delivery: InboundPushDelivery,
+) =>
+  source === 'chat'
+    ? useCase.handleGmailDeliveries([gmailDelivery])
+    : useCase.handleGmailDeliveries([delivery]);
+
 describe('ServeInboundMessagesUseCase search rate-limit wait', () => {
   it.each([
     ['chat', 'chatLastSuccessAtIso', chatDelivery],
@@ -231,5 +240,98 @@ describe('ServeInboundMessagesUseCase search rate-limit wait', () => {
     expect(body).toContain('rate limit');
     expect(body).toContain('held');
     expect(body).toContain(new Date(Date.parse(resetTime)).toISOString());
+  });
+
+  it.each([
+    ['chat', 'chatLastSuccessAtIso', chatDelivery],
+    ['gmail', 'gmailLastSuccessAtIso', gmailDelivery],
+  ] as const)(
+    'records success on each held %s pull cycle',
+    async (source, key, delivery) => {
+      const test = makeTest({ outcome: 'searchRateLimited' });
+      const useCase = new ServeInboundMessagesUseCase(test.deps);
+      await startSearchRateLimitWait(useCase, source, delivery);
+
+      test.deps.clock.nowIso.mockReturnValue('2026-12-25T00:30:00Z');
+      await (source === 'chat'
+        ? useCase.handleChatDeliveries([delivery])
+        : useCase.handleGmailDeliveries([delivery]));
+      expect(test.state.state[key]).toBe('2026-12-25T00:30:00Z');
+
+      test.deps.clock.nowIso.mockReturnValue('2026-12-25T00:35:00Z');
+      await (source === 'chat'
+        ? useCase.handleChatDeliveries([delivery])
+        : useCase.handleGmailDeliveries([delivery]));
+      expect(test.state.state[key]).toBe('2026-12-25T00:35:00Z');
+      expect(test.deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['chat', 'chatLastSuccessAtIso', chatDelivery],
+    ['gmail', 'gmailLastSuccessAtIso', gmailDelivery],
+  ] as const)(
+    'processes held %s deliveries after the wait and records a failure',
+    async (source, key, delivery) => {
+      const test = makeTest({ outcome: 'searchRateLimited' });
+      const useCase = new ServeInboundMessagesUseCase(test.deps);
+      await startSearchRateLimitWait(useCase, source, delivery);
+
+      test.deps.clock.nowIso.mockReturnValue('2026-12-25T00:30:00Z');
+      await (source === 'chat'
+        ? useCase.handleChatDeliveries([delivery])
+        : useCase.handleGmailDeliveries([delivery]));
+      test.deps.clock.nowIso.mockReturnValue('2026-12-25T01:01:00Z');
+      test.deps.processMessages.execute.mockResolvedValueOnce({
+        outcomes: [
+          {
+            messageKey: `${source}:m1`,
+            outcome: 'failed',
+            reason: 'processing failed',
+          },
+        ],
+        triageUsages: [],
+      });
+
+      await expect(
+        source === 'chat'
+          ? useCase.handleChatDeliveries([delivery])
+          : useCase.handleGmailDeliveries([delivery]),
+      ).rejects.toThrow();
+      expect(test.state.state[key]).toBe('2026-12-25T00:30:00Z');
+      expect(test.deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps Gmail sweep success time unchanged during the wait', async () => {
+    const test = makeTest({ outcome: 'searchRateLimited' });
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await useCase.handleGmailDeliveries([gmailDelivery]);
+    test.deps.clock.nowIso.mockReturnValue('2026-12-25T00:30:00Z');
+
+    await useCase.sweepGmail();
+
+    expect(test.state.state.gmailLastSuccessAtIso).toBe(
+      '2026-12-25T00:00:00Z',
+    );
+  });
+
+  it('keeps the chat baseline from construction when held chat delivery is later processed', async () => {
+    const test = makeTest({ outcome: 'searchRateLimited' });
+    test.state.state.chatLastSuccessAtIso = null;
+    test.state.state.chatBaselineAtIso = null;
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await startSearchRateLimitWait(useCase, 'chat', chatDelivery);
+    test.deps.clock.nowIso.mockReturnValue('2026-12-25T01:01:00Z');
+    test.deps.processMessages.execute.mockResolvedValueOnce({
+      outcomes: [
+        { messageKey: 'chat:m1', outcome: 'ignored' },
+      ],
+      triageUsages: [],
+    });
+
+    await useCase.handleChatDeliveries([chatDelivery]);
+
+    expect(test.state.state.chatBaselineAtIso).toBe('2026-12-25T00:30:00Z');
   });
 });
