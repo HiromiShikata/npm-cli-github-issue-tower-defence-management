@@ -2862,7 +2862,10 @@ const createConsoleRequestLogHandler =
             pathname: redactConsoleRequestLogPathname(
               new URL(request.url ?? '/', 'http://localhost').pathname,
             ),
-            statusCode: response.statusCode,
+            statusCode:
+              outcome === 'aborted' && !response.headersSent
+                ? null
+                : response.statusCode,
             bytesSent,
             durationMs: Math.round(
               Number(process.hrtime.bigint() - monotonicStartedAt) / 1_000_000,
