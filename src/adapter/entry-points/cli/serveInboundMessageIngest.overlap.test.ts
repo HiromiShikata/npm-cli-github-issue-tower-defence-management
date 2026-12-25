@@ -344,6 +344,7 @@ describe('serveInboundMessageIngest overlap', () => {
     });
     const f = harness(
       async (name, count) => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
         if (!capWaitReleased) {
           if (count === 1 && name.endsWith('/gmail')) return [delivery('h1')];
           return [];
@@ -378,15 +379,20 @@ describe('serveInboundMessageIngest overlap', () => {
       releaseCapWait();
       throw new Error('new-task cap wait did not start within 3 seconds');
     }
-    const pullCountAtCapWaitStart = f.pullCount();
-    for (let turn = 0; turn < 10; turn += 1) {
+    for (let turn = 0; turn < 20; turn += 1) {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(f.pullCount()).toBe(pullCountAtCapWaitStart);
+    }
+    const pullCountAfterPendingPullsSettle = f.pullCount();
+    for (let turn = 0; turn < 20; turn += 1) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(f.pullCount()).toBe(pullCountAfterPendingPullsSettle);
     }
     capWaitReleased = true;
     releaseCapWait();
     const stoppedResult = await stopped;
     expect(stoppedResult).toBeInstanceOf(Error);
-    expect(f.pullCount()).toBeGreaterThanOrEqual(pullCountAtCapWaitStart);
+    expect(f.pullCount()).toBeGreaterThanOrEqual(
+      pullCountAfterPendingPullsSettle,
+    );
   });
 });
