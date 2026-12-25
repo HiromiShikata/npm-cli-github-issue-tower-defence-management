@@ -5,28 +5,13 @@ import { useConsoleVersionPreference } from './useConsoleVersionPreference';
 const target = { pjcode: 'demo-project', tabName: 'prs' as ConsoleTabName };
 
 describe('useConsoleVersionPreference', () => {
-  const originalLocation = window.location;
-
   beforeEach(() => {
     localStorage.clear();
   });
 
   afterEach(() => {
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: originalLocation,
-    });
     jest.restoreAllMocks();
   });
-
-  const installLocationAssignMock = () => {
-    const assign = jest.fn();
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { ...originalLocation, assign },
-    });
-    return assign;
-  };
 
   it('defaults to V1 when nothing is stored', () => {
     const { result } = renderHook(() => useConsoleVersionPreference());
@@ -35,8 +20,8 @@ describe('useConsoleVersionPreference', () => {
   });
 
   it('stores V1 without navigating', () => {
-    const assign = installLocationAssignMock();
-    const { result } = renderHook(() => useConsoleVersionPreference());
+    const navigateTo = jest.fn();
+    const { result } = renderHook(() => useConsoleVersionPreference(navigateTo));
 
     act(() => {
       result.current.selectVersion('v1', target);
@@ -44,19 +29,22 @@ describe('useConsoleVersionPreference', () => {
 
     expect(localStorage.getItem('tdpm-console-version')).toBe('v1');
     expect(result.current.selectedVersion).toBe('v1');
-    expect(assign).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it('stores V2 and navigates to the same tab in V2', () => {
-    const assign = installLocationAssignMock();
-    const { result } = renderHook(() => useConsoleVersionPreference());
+    const navigateTo = jest.fn();
+    const { result } = renderHook(() => useConsoleVersionPreference(navigateTo));
 
     act(() => {
-      result.current.selectVersion('v2', target);
+      result.current.selectVersion('v2', {
+        ...target,
+        pjcode: 'demo project',
+      });
     });
 
     expect(localStorage.getItem('tdpm-console-version')).toBe('v2');
     expect(result.current.selectedVersion).toBe('v2');
-    expect(assign).toHaveBeenCalledWith('/v2/projects/demo-project/prs');
+    expect(navigateTo).toHaveBeenCalledWith('/v2/projects/demo%20project/prs');
   });
 });

@@ -1,10 +1,12 @@
 import type { ConsoleTabName } from '../logic/types';
+import type { ConsoleVersion } from './consoleVersionPreference';
 import {
   buildV2ConsoleTabPath,
   CONSOLE_VERSION_STORAGE_KEY,
   decideConsoleVersionStartupRedirect,
   parseConsoleTabPath,
   parseStoredConsoleVersion,
+  selectConsoleVersion,
 } from './consoleVersionPreference';
 
 describe('parseStoredConsoleVersion', () => {
@@ -56,4 +58,29 @@ describe('decideConsoleVersionStartupRedirect', () => {
 
 test('uses the agreed storage key', () => {
   expect(CONSOLE_VERSION_STORAGE_KEY).toBe('tdpm-console-version');
+});
+
+describe('selectConsoleVersion', () => {
+  test.each([
+    ['v1', false, undefined],
+    ['v2', true, '/v2/projects/project%20with%20spaces/prs'],
+  ] as [ConsoleVersion, boolean, string | undefined][])('%s stores the preference and navigates as required', (version, shouldNavigate, expectedPath) => {
+    const writeStoredValue = jest.fn();
+    const navigateTo = jest.fn();
+
+    selectConsoleVersion(
+      { writeStoredValue, navigateTo },
+      { version, pjcode: 'project with spaces', tabName: 'prs' },
+    );
+
+    expect(writeStoredValue).toHaveBeenCalledWith(version);
+    expect(writeStoredValue.mock.invocationCallOrder[0]).toBeLessThan(
+      navigateTo.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+    if (shouldNavigate) {
+      expect(navigateTo).toHaveBeenCalledWith(expectedPath);
+    } else {
+      expect(navigateTo).not.toHaveBeenCalled();
+    }
+  });
 });

@@ -3,9 +3,9 @@ import { ConsoleVersionSelector } from './ConsoleVersionSelector';
 
 describe('ConsoleVersionSelector', () => {
   test.each([
-    ['v1', 'V1'],
-    ['v2', 'V2'],
-  ] as const)('shows %s as selected', (selectedVersion, expectedLabel) => {
+    'v1',
+    'v2',
+  ] as const)('shows %s as selected', (selectedVersion) => {
     render(
       <ConsoleVersionSelector
         selectedVersion={selectedVersion}
@@ -13,7 +13,8 @@ describe('ConsoleVersionSelector', () => {
       />,
     );
 
-    expect(screen.getByRole('option', { name: expectedLabel })).toBeSelected();
+    const select = screen.getByRole('combobox', { name: 'Console version' });
+    expect((select as HTMLSelectElement).value).toBe(selectedVersion);
   });
 
   it('reports a V2 selection', () => {
