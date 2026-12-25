@@ -321,74 +321,99 @@ describe('console attachment outbox', () => {
     },
   );
 
-  test('a late upload is available to a restarted outbox for an immediate deferred write', async () => {
-    const directory = await mkdtemp(
-      join(tmpdir(), 'console-attachment-outbox-'),
-    );
-    let resolveUpload!: (result: IssueAttachmentUploadResult[]) => void;
-    try {
-      const first = new ConsoleAttachmentOutbox({
-        directory,
-        inlineUploadWaitMs: 0,
-      });
-      const upload = uploadMock()
-        .mockImplementationOnce(
-          () =>
-            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-              resolveUpload = resolve;
-            }),
-        )
-        .mockResolvedValue([]) satisfies jest.MockedFunction<
-        IssueAttachmentRepository['uploadAttachment']
-      >;
-      const responsePromise = handleAttachmentUpload(
-        makeContext(first, upload),
-        {
+  test.each([
+    { name: 'without a filesystem delay', delayMs: 0 },
+    { name: 'with the attachment record rename delayed', delayMs: 250 },
+  ])(
+    'a late upload is available to a restarted outbox for an immediate deferred write $name',
+    async ({ delayMs }) => {
+      const directory = await mkdtemp(
+        join(tmpdir(), 'console-attachment-outbox-'),
+      );
+      let resolveUpload!: (result: IssueAttachmentUploadResult[]) => void;
+      const rename = fs.rename;
+      let attachmentRecordRenames = 0;
+      const renameSpy =
+        delayMs === 0
+          ? null
+          : jest
+              .spyOn(fs, 'rename')
+              .mockImplementation(async (source, target) => {
+                if (
+                  String(target).endsWith('.json') &&
+                  String(target).includes('/attachments/') &&
+                  attachmentRecordRenames++ > 0
+                )
+                  await new Promise((resolve) => setTimeout(resolve, delayMs));
+                return rename(source, target);
+              });
+      try {
+        const first = new ConsoleAttachmentOutbox({
+          directory,
+          inlineUploadWaitMs: 0,
+        });
+        const upload = uploadMock()
+          .mockImplementationOnce(
+            () =>
+              new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+                resolveUpload = resolve;
+              }),
+          )
+          .mockResolvedValue([]) satisfies jest.MockedFunction<
+          IssueAttachmentRepository['uploadAttachment']
+        >;
+        const responsePromise = handleAttachmentUpload(
+          makeContext(first, upload),
+          {
+            pjcode: 'acme',
+            url: issueUrl,
+            files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+          },
+        );
+        const returnedImmediately = await Promise.race([
+          responsePromise.then(() => true),
+          new Promise<boolean>((resolve) =>
+            setTimeout(() => resolve(false), 50),
+          ),
+        ]);
+        expect(returnedImmediately).toBe(true);
+        const response = await responsePromise;
+        const placeholder = markdownFromUploadResponse(response);
+        await handleComment(makeContext(first, upload), {
           pjcode: 'acme',
           url: issueUrl,
-          files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
-        },
-      );
-      const returnedImmediately = await Promise.race([
-        responsePromise.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
-      ]);
-      expect(returnedImmediately).toBe(true);
-      const response = await responsePromise;
-      const placeholder = markdownFromUploadResponse(response);
-      await handleComment(makeContext(first, upload), {
-        pjcode: 'acme',
-        url: issueUrl,
-        body: `See ${placeholder}`,
-      });
-      resolveUpload([
-        {
-          fileName: 'image.png',
-          status: 'uploaded',
-          markdown: '![image.png](https://github.com/user-attachments/image)',
-        },
-      ]);
-      await new Promise((resolve) => setTimeout(resolve, 200));
+          body: `See ${placeholder}`,
+        });
+        resolveUpload([
+          {
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image.png](https://github.com/user-attachments/image)',
+          },
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 200));
 
-      const restarted = new ConsoleAttachmentOutbox({ directory });
-      const write = executeWrite();
-      await restarted.processDue({
-        uploadAttachment: upload,
-        executeWrite: write,
-      });
+        const restarted = new ConsoleAttachmentOutbox({ directory });
+        const write = executeWrite();
+        await restarted.processDue({
+          uploadAttachment: upload,
+          executeWrite: write,
+        });
 
-      expect(upload).toHaveBeenCalledTimes(1);
-      expect(write).toHaveBeenCalledWith(
-        '/api/comment',
-        expect.objectContaining({
-          body: 'See ![image.png](https://github.com/user-attachments/image)',
-        }),
-      );
-    } finally {
-      resolveUpload?.([]);
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
+        expect(upload).toHaveBeenCalledTimes(1);
+        expect(write).toHaveBeenCalledWith(
+          '/api/comment',
+          expect.objectContaining({
+            body: 'See ![image.png](https://github.com/user-attachments/image)',
+          }),
+        );
+      } finally {
+        resolveUpload?.([]);
+        renameSpy?.mockRestore();
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
 
   test('keeps concurrent uploads and deferred writes for a later processDue call', async () => {
     const directory = await mkdtemp(
