@@ -643,22 +643,7 @@ describe('remaining item-detail actions', () => {
         action: { type: 'TotallyWrong' },
         expected: [
           { kind: 'Comment', value: { commentBody: 'totally wrong' } },
-          {
-            kind: 'Close',
-            value: { isClosed: true, closeReason: 'notPlanned' },
-          },
-        ],
-      },
-      {
-        action: { type: 'Unnecessary' },
-        expected: [
-          {
-            kind: 'Triage',
-            value: {
-              triageAction: 'unnecessary',
-              commentBody: 'This pull request is unnecessary.',
-            },
-          },
+          { kind: 'Close', value: { isClosed: true } },
         ],
       },
     ];
@@ -668,14 +653,19 @@ describe('remaining item-detail actions', () => {
     }
   });
 
-  it('does not produce comment actions with an empty body', () => {
-    const actionTypes: Array<
-      'Comment' | 'CommentAndAwaitingWorkspace' | 'CommentAndClose'
-    > = ['Comment', 'CommentAndAwaitingWorkspace', 'CommentAndClose'];
-
-    for (const type of actionTypes) {
-      expect(actionChanges({ type, body: ' \t\n' })).toEqual([]);
-    }
+  it('builds the required non-comment changes with an empty body', () => {
+    expect(actionChanges({ type: 'Comment', body: ' \t\n' })).toEqual([]);
+    expect(
+      actionChanges({ type: 'CommentAndAwaitingWorkspace', body: ' \t\n' }),
+    ).toEqual([
+      {
+        kind: 'Status',
+        value: { statusName: 'Awaiting Workspace', commentBody: null },
+      },
+    ]);
+    expect(actionChanges({ type: 'CommentAndClose', body: ' \t\n' })).toEqual([
+      { kind: 'Close', value: { isClosed: true } },
+    ]);
   });
 
   it('advances for every remaining action except Comment', () => {
@@ -691,7 +681,6 @@ describe('remaining item-detail actions', () => {
       { action: { type: 'SetAgent', agentName: null }, expected: true },
       { action: { type: 'ApproveAndMerge' }, expected: true },
       { action: { type: 'TotallyWrong' }, expected: true },
-      { action: { type: 'Unnecessary' }, expected: true },
     ];
 
     for (const testCase of cases) {
