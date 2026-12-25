@@ -579,10 +579,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             keys.some(
               (requested) =>
                 requested.kind === key.kind && requested.value === key.value,
-            ) &&
-            !recordedCounterpartyKeys.some(
-              (record) =>
-                record.key.kind === key.kind && record.key.value === key.value,
             )
           )
             recordedCounterpartyKeys.push({

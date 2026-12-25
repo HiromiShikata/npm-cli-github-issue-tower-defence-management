@@ -221,35 +221,52 @@ export const counterpartyRecordOwnerIssueUrls = (
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
 ): string[] => {
-  const messageKeys = counterpartyKeysOfInboundMessage(message, ownDomains);
-  const receipt = Date.parse(message.sentAtIso);
-  const lateKeys = new Set(
-    tasks.flatMap((task) =>
-      (task.recordedCounterpartyKeys ?? [])
-        .filter((record) => Date.parse(record.recordedAtIso) > receipt)
-        .map((record) => `${record.key.kind}:${record.key.value}`),
+  const messageKeys = new Set(
+    counterpartyKeysOfInboundMessage(message, ownDomains).map(
+      (key) => `${key.kind}:${key.value}`,
     ),
   );
-  const latestRecordTimeByUrl = new Map<string, number>();
-  for (const task of tasks)
-    for (const record of task.recordedCounterpartyKeys ?? []) {
-      const recordTime = Date.parse(record.recordedAtIso);
-      if (
-        recordTime > receipt ||
-        lateKeys.has(`${record.key.kind}:${record.key.value}`) ||
-        !messageKeys.some(
-          (key) =>
-            key.kind === record.key.kind && key.value === record.key.value,
-        )
+  const receipt = Date.parse(message.sentAtIso);
+  const mentions = tasks.flatMap((task) =>
+    (task.recordedCounterpartyKeys ?? []).map((record) => ({
+      issueUrl: task.issueUrl,
+      key: `${record.key.kind}:${record.key.value}`,
+      time: Date.parse(record.recordedAtIso),
+    })),
+  );
+  const firstMentionTimeByTaskKey = new Map<string, number>();
+  for (const mention of mentions) {
+    const id = `${mention.issueUrl}\n${mention.key}`;
+    const previous = firstMentionTimeByTaskKey.get(id);
+    if (previous === undefined || mention.time < previous)
+      firstMentionTimeByTaskKey.set(id, mention.time);
+  }
+  const lateKeys = new Set(
+    mentions
+      .filter(
+        (mention) =>
+          (firstMentionTimeByTaskKey.get(
+            `${mention.issueUrl}\n${mention.key}`,
+          ) ?? 0) > receipt,
       )
-        continue;
-      const previous = latestRecordTimeByUrl.get(task.issueUrl);
-      if (previous === undefined || recordTime > previous)
-        latestRecordTimeByUrl.set(task.issueUrl, recordTime);
-    }
-  const latestTime = Math.max(...latestRecordTimeByUrl.values());
-  return [...latestRecordTimeByUrl.entries()]
-    .filter(([, recordTime]) => recordTime === latestTime)
+      .map((mention) => mention.key),
+  );
+  const latestMentionTimeByUrl = new Map<string, number>();
+  for (const mention of mentions) {
+    if (
+      mention.time > receipt ||
+      lateKeys.has(mention.key) ||
+      !messageKeys.has(mention.key)
+    )
+      continue;
+    const previous = latestMentionTimeByUrl.get(mention.issueUrl);
+    if (previous === undefined || mention.time > previous)
+      latestMentionTimeByUrl.set(mention.issueUrl, mention.time);
+  }
+  if (latestMentionTimeByUrl.size === 0) return [];
+  const latestTime = Math.max(...latestMentionTimeByUrl.values());
+  return [...latestMentionTimeByUrl.entries()]
+    .filter(([, time]) => time === latestTime)
     .map(([issueUrl]) => issueUrl)
     .sort();
 };
