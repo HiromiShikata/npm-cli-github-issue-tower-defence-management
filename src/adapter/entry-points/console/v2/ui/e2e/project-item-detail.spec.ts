@@ -615,16 +615,45 @@ test('submits pull request and operation menu actions', async ({ page }) => {
   );
   await seedLocalDatabase(page);
   await page.goto(detailUrl);
-  await page
-    .getByRole('button', { name: 'Reactivation Trigger', exact: true })
-    .click();
-  await page.getByLabel('Next Action Date', { exact: true }).fill('2026-12-30');
-  await assertSubmit(
+  const reactivationTriggerButton = page.getByRole('button', {
+    name: 'Reactivation Trigger',
+    exact: true,
+  });
+  await expect(reactivationTriggerButton).toBeVisible({ timeout: 3000 });
+  await reactivationTriggerButton.click();
+  const dependedIssueUrl = 'https://github.com/example/fictitious/issues/99';
+  const dependedIssueUrlField = page.getByLabel('Depended Issue URL', {
+    exact: true,
+  });
+  await expect(dependedIssueUrlField).toBeVisible({ timeout: 3000 });
+  await dependedIssueUrlField.fill(dependedIssueUrl);
+  const nextActionDateField = page.getByLabel('Next Action Date', {
+    exact: true,
+  });
+  await expect(nextActionDateField).toBeVisible({ timeout: 3000 });
+  await nextActionDateField.fill('2026-12-30');
+  await assertMultiSubmit(
     page,
     'Save',
-    'NextActionDate',
-    'Reactivation Trigger saved: no depended issue, 2026-12-30 (no hour)',
+    ['DependedIssue', 'NextActionDate'],
+    `Reactivation Trigger saved: depended issue ${dependedIssueUrl}, 2026-12-30 (no hour)`,
   );
+  const reactivationOperations = await readPendingOperations(page);
+  const dependedIssueOperation = reactivationOperations.find(
+    (operation) => operation.kind === 'DependedIssue',
+  );
+  const nextActionDateOperation = reactivationOperations.find(
+    (operation) => operation.kind === 'NextActionDate',
+  );
+  expect(JSON.parse(String(dependedIssueOperation?.valueJson))).toEqual({
+    kind: 'DependedIssue',
+    dependedIssueUrls: [dependedIssueUrl],
+    replaceExisting: true,
+  });
+  expect(JSON.parse(String(nextActionDateOperation?.valueJson))).toEqual({
+    kind: 'NextActionDate',
+    nextActionDate: '2026-12-30',
+  });
 });
 
 test('submits composer actions', async ({ page }) => {
