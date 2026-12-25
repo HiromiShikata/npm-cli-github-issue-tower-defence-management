@@ -2848,6 +2848,7 @@ const createConsoleRequestLogHandler =
   (listener: ConsoleHttpRequestListener): ConsoleHttpRequestListener =>
   (request, response) => {
     const startedAt = new Date();
+    const remoteAddress = request.socket.remoteAddress;
     const monotonicStartedAt = process.hrtime.bigint();
     let bytesSent = 0;
     let accessLogWritten = false;
@@ -2870,7 +2871,7 @@ const createConsoleRequestLogHandler =
             durationMs: Math.round(
               Number(process.hrtime.bigint() - monotonicStartedAt) / 1_000_000,
             ),
-            remoteAddress: request.socket.remoteAddress,
+            remoteAddress,
             outcome,
           }),
         );
