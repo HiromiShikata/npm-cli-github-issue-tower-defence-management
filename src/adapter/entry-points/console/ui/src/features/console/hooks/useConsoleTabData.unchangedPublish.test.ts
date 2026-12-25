@@ -87,7 +87,9 @@ describe('useConsoleTabData unchanged tab publishing', () => {
     }) as unknown as typeof fetch;
 
     const { result } = renderHook(() => useConsoleTabData('acme'));
+    await waitFor(() => expect(result.current.snapshots.prs).not.toBeNull());
     await waitFor(() => expect(result.current.lastRefreshedAt).toBe(1_000));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
     const visibleSnapshots = result.current.snapshots;
 
     await act(async () => {
@@ -99,6 +101,7 @@ describe('useConsoleTabData unchanged tab publishing', () => {
 
     releaseSecondPoll?.();
     await waitFor(() => expect(result.current.lastRefreshedAt).toBe(2_000));
+    await waitFor(() => expect(result.current.lastRefreshedAt).not.toBeNull());
 
     expect(stringify).not.toHaveBeenCalled();
     expect(result.current.snapshots).toBe(visibleSnapshots);
