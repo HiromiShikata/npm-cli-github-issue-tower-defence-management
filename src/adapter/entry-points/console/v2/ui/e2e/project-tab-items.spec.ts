@@ -842,3 +842,16 @@ test('matches V1 item tab font sizes at a 1280px viewport', async ({
     '21.125px',
   );
 });
+
+test('matches V1 queued item badge presentation at a 1280px viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Queued', 'queued', 'Beta Operations Story');
+
+  const badge = page.locator('.console-queued-item-badge').first();
+  await expect(badge).toHaveCSS('font-size', '11px');
+  await expect(badge).toHaveCSS('padding', '0px 4px');
+});
