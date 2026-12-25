@@ -5,16 +5,22 @@ import * as path from 'node:path';
 import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import type { CachedProjectIssues } from '../../repositories/ProjectIssuesCacheRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import type { GitHubConsoleOperationApplierContext } from './v2/server/adapter/repository/githubConsoleOperationApplierContext';
 import { mock } from 'jest-mock-extended';
 
-const mockApplierFactory = jest.fn(
-  (_context: GitHubConsoleOperationApplierContext) => ({
+type MockApplierContext = {
+  resolveContentRepository: (issueUrl: string) => IssueRepository;
+  resolveProjectRepository: unknown;
+};
+let mockApplierContext: MockApplierContext | undefined;
+
+const mockApplierFactory = jest.fn((context: MockApplierContext) => {
+  mockApplierContext = context;
+  return {
     kinds: [],
     apply: jest.fn(),
     readApplicationState: jest.fn(),
-  }),
-);
+  };
+});
 
 jest.mock(
   './v2/server/adapter/repository/githubConsoleOperationKindApplierFactories',
@@ -434,15 +440,24 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     });
 
     expect(mockApplierFactory).toHaveBeenCalledTimes(1);
-    const [context] = mockApplierFactory.mock.calls[0];
+    if (mockApplierContext === undefined)
+      throw new Error('operation applier context was not captured');
     expect(
-      context.resolveContentRepository('https://github.com/o/r/issues/1'),
+      mockApplierContext.resolveContentRepository(
+        'https://github.com/o/r/issues/1',
+      ),
     ).toBe(unqueuedContentRepository);
-    expect(context.resolveProjectRepository).toBe(unqueuedProjectRepository);
+    expect(mockApplierContext.resolveProjectRepository).toBe(
+      unqueuedProjectRepository,
+    );
     expect(
-      context.resolveContentRepository('https://github.com/o/r/issues/1'),
+      mockApplierContext.resolveContentRepository(
+        'https://github.com/o/r/issues/1',
+      ),
     ).not.toBe(queuedContentRepository);
-    expect(context.resolveProjectRepository).not.toBe(queuedProjectRepository);
+    expect(mockApplierContext.resolveProjectRepository).not.toBe(
+      queuedProjectRepository,
+    );
   });
 
   it('keeps operation POST unavailable without the unqueued content resolver', async () => {
