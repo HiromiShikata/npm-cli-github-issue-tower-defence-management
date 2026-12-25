@@ -6,12 +6,6 @@ import {
   type ConsoleRequestLogRecord,
 } from './consoleRequestLog';
 
-const formatConsoleRequestLogLineTyped = formatConsoleRequestLogLine as (
-  record: ConsoleRequestLogRecord,
-) => string;
-const redactConsoleRequestLogPathnameTyped =
-  redactConsoleRequestLogPathname as (pathname: string) => string;
-
 describe('console request log formatter', () => {
   afterEach(() => {
     jest.useRealTimers();
@@ -69,7 +63,7 @@ describe('console request log formatter', () => {
     },
   ])('$name', ({ record, expected }) => {
     process.env.TZ = 'Pacific/Honolulu';
-    expect(formatConsoleRequestLogLineTyped(record)).toBe(expected);
+    expect(formatConsoleRequestLogLine(record)).toBe(expected);
   });
 
   it('uses the exact UTC ISO timestamp supplied by the record', () => {
@@ -87,7 +81,7 @@ describe('console request log formatter', () => {
       outcome: 'completed',
     };
 
-    expect(formatConsoleRequestLogLineTyped(record)).toMatch(
+    expect(formatConsoleRequestLogLine(record)).toMatch(
       /^2026-12-25T01:02:03\.456Z consoleRequest:/,
     );
   });
@@ -104,7 +98,7 @@ describe('console request log formatter', () => {
       expected: '/api/:redacted/short-token',
     },
   ])('redacts credential-like pathname segments', ({ pathname, expected }) => {
-    expect(redactConsoleRequestLogPathnameTyped(pathname)).toBe(expected);
+    expect(redactConsoleRequestLogPathname(pathname)).toBe(expected);
   });
 
   it('formats the pathname exactly as supplied by the caller', () => {
@@ -119,7 +113,7 @@ describe('console request log formatter', () => {
       outcome: 'completed',
     };
 
-    expect(formatConsoleRequestLogLineTyped(record)).toContain(
+    expect(formatConsoleRequestLogLine(record)).toContain(
       'path=/api/:redacted',
     );
   });

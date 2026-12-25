@@ -136,7 +136,7 @@ describe('web server request access logging', () => {
     );
     fs.writeFileSync(
       path.join(temporaryDirectory, 'tdpm.txt'),
-      Buffer.alloc(8 * 1024 * 1024, 'x'),
+      Buffer.alloc(64 * 1024 * 1024, 'x'),
     );
     fs.mkdirSync(path.join(temporaryDirectory, 'ui-dist'));
     fs.writeFileSync(
@@ -158,13 +158,18 @@ describe('web server request access logging', () => {
       await new Promise<void>((resolve) => {
         const socket = net.connect(serverPort(server), '127.0.0.1', () => {
           socket.write(
-            `GET /tdpm.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n`,
+            `GET /tdpm.txt HTTP/1.1\r\nHost: localhost\r\nx-pv-token: ${testToken}\r\nConnection: close\r\n\r\n`,
           );
-          setImmediate(() => {
-            socket.destroy();
-            resolve();
-          });
         });
+        let responseBytes = Buffer.alloc(0);
+        socket.on('data', (chunk: Buffer) => {
+          responseBytes = Buffer.concat([responseBytes, chunk]);
+          const headerEnd = responseBytes.indexOf('\r\n\r\n');
+          if (headerEnd >= 0 && responseBytes.length > headerEnd + 4) {
+            socket.destroy();
+          }
+        });
+        socket.on('close', resolve);
         socket.on('error', () => resolve());
       });
       await new Promise((resolve) => setTimeout(resolve, 50));
