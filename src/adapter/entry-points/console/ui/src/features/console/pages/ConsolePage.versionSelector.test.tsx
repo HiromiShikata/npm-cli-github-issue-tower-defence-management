@@ -55,9 +55,9 @@ describe('ConsolePage version selector', () => {
     window.history.replaceState({}, '', '/projects/demo-project/prs');
     render(<ConsolePage />);
 
-    const selector = await screen.findByRole('combobox', { name: 'Console version' });
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    fireEvent.change(selector, { target: { value: 'v2' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Console version' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'V2' }));
 
     await waitFor(() => {
       expect(localStorage.getItem('tdpm-console-version')).toBe('v2');
@@ -75,6 +75,6 @@ describe('ConsolePage version selector', () => {
     window.history.replaceState({}, '', '/');
     render(<ConsolePage />);
 
-    expect(screen.queryByRole('combobox', { name: 'Console version' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Console version' })).toBeNull();
   });
 });

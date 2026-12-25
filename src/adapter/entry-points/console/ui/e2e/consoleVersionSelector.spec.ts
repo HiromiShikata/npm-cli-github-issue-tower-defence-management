@@ -8,7 +8,7 @@ test('a fresh V1 tab shows the selector and keeps its URL', async ({ page }) => 
   const harness = await startConsoleE2eHarness();
   try {
     await page.goto(harness.appUrl);
-    await expect(page.getByRole('combobox', { name: 'Console version' })).toHaveValue('v1');
+    await expect(page.getByRole('button', { name: 'Console version' })).toHaveText('V1');
     await expect(page.locator('.console-tab')).not.toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe(`/projects/${CONSOLE_E2E_PJCODE}/prs`);
   } finally {
@@ -22,8 +22,13 @@ test('choosing V2 stores the preference and navigates to the same tab', async ({
     await page.goto(harness.appUrl);
     await Promise.all([
       page.waitForURL(`**/v2/projects/${CONSOLE_E2E_PJCODE}/prs**`),
-      page.getByRole('combobox', { name: 'Console version' }).selectOption('v2'),
+      page.getByRole('button', { name: 'Console version' }).click().then(() =>
+        page.getByRole('menuitemradio', { name: 'V2' }).click(),
+      ),
     ]);
+    expect(new URL(page.url()).pathname).toBe(
+      `/v2/projects/${CONSOLE_E2E_PJCODE}/prs`,
+    );
     expect(await page.evaluate(() => localStorage.getItem('tdpm-console-version'))).toBe('v2');
   } finally {
     await harness.stop();
@@ -45,6 +50,7 @@ test('a stored V2 preference still attempts the redirect while offline', async (
   const harness = await startConsoleE2eHarness();
   try {
     await page.goto(harness.appUrl);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     await context.setOffline(true);
     await page.evaluate(() => localStorage.setItem('tdpm-console-version', 'v2'));
     const redirectRequest = page.waitForRequest((request) => {
