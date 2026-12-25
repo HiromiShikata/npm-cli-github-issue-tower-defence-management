@@ -23,10 +23,7 @@ import {
   forgetInFlightConsoleListRequests,
   listSyncInFlight,
 } from '../lib/consoleInFlightRequests';
-import {
-  enqueueConsoleItemDetailPrefetch,
-  warmStoredConsoleItemDetails,
-} from '../lib/consoleItemDetailPrefetch';
+import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
   readConsoleLastRefreshAt,
   writeConsoleLastRefreshAt,
@@ -539,16 +536,6 @@ export const useConsoleTabData = (
         stored.revision,
       );
       if (outcome === 'published') reportHydration('published', true);
-      for (const tab of CONSOLE_TABS) {
-        const storedTab = stored.tabs[tab.name];
-        if (storedTab === undefined) continue;
-        void warmStoredConsoleItemDetails(
-          buildConsoleTabPayload(storedTab),
-          tab.name,
-        ).catch((cause: unknown) =>
-          console.warn('Failed to warm stored console item details:', cause),
-        );
-      }
     };
 
     const syncFromServer = async (): Promise<void> => {
