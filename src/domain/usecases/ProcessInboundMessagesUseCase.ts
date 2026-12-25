@@ -1008,16 +1008,33 @@ export class ProcessInboundMessagesUseCase {
             ownMailboxDomains,
           )
         : [];
+    const recordedCounterpartyTasks = counterpartyTasks.filter(
+      (task) => task.recordedCounterpartyKeys !== undefined,
+    );
+    const unrecordedCounterpartyUrls = counterpartyTasks
+      .filter((task) => task.recordedCounterpartyKeys === undefined)
+      .map((task) => task.issueUrl);
     const counterpartyOwnerUrls = [
       ...new Set([
-        ...counterpartyTasks
-          .filter((task) => task.recordedCounterpartyKeys === undefined)
-          .map((task) => task.issueUrl),
+        ...unrecordedCounterpartyUrls,
         ...counterpartyRecordOwnerIssueUrls(
           message,
-          counterpartyTasks.filter(
-            (task) => task.recordedCounterpartyKeys !== undefined,
-          ),
+          recordedCounterpartyTasks,
+          ownMailboxDomains,
+        ),
+      ]),
+    ].sort();
+    const trustedCounterpartyOwnerUrls = [
+      ...new Set([
+        ...unrecordedCounterpartyUrls,
+        ...counterpartyRecordOwnerIssueUrls(
+          message,
+          recordedCounterpartyTasks.map((task) => ({
+            ...task,
+            recordedCounterpartyKeys: task.recordedCounterpartyKeys?.filter(
+              (record) => record.key.kind !== 'companyName',
+            ),
+          })),
           ownMailboxDomains,
         ),
       ]),
@@ -1031,6 +1048,8 @@ export class ProcessInboundMessagesUseCase {
     );
     if (
       counterpartyCandidateUrls.length === 1 &&
+      trustedCounterpartyOwnerUrls.length === 1 &&
+      trustedCounterpartyOwnerUrls[0] === counterpartyCandidateUrls[0] &&
       !hasConflictingSentRecordOwner
     ) {
       const issueUrl = counterpartyCandidateUrls[0];
