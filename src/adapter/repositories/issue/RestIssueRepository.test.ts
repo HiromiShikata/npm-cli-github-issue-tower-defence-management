@@ -1979,6 +1979,13 @@ describe('RestIssueRepository', () => {
     const issueUrl =
       'https://github.com/HiromiShikata/test-repository/issues/40';
 
+    const createReadTokenRepository = (): RestIssueRepository =>
+      new RestIssueRepository(
+        new LocalStorageRepository(),
+        'manager-token',
+        async () => ['app-token'],
+      );
+
     it('returns empty array when first page has no comments', async () => {
       mockGet.mockReturnValueOnce(mockJsonResponse([]));
 
@@ -2062,6 +2069,79 @@ describe('RestIssueRepository', () => {
         }),
       );
     });
+
+    test.each([
+      { status: 404, statusText: 'Not Found' },
+      { status: 403, statusText: 'Forbidden' },
+    ])(
+      'retries an App token HTTP $status refusal with the manager token and returns the manager comments',
+      async ({ status, statusText }) => {
+        const managerComments = [
+          {
+            id: 91004,
+            user: { login: 'manager' },
+            body: 'manager comment',
+            created_at: '2026-09-02T00:00:00Z',
+            html_url: `${issueUrl}#issuecomment-91004`,
+          },
+        ];
+        const commentsUrl =
+          'https://api.github.com/repos/HiromiShikata/test-repository/issues/40/comments?per_page=100&page=1';
+        mockGet.mockImplementation(
+          (url: string, options: { headers: { Authorization: string } }) => {
+            if (url === 'https://api.github.com/rate_limit') {
+              return mockJsonResponse({
+                resources: {
+                  core: { remaining: 100 },
+                  graphql: { remaining: 0 },
+                },
+              });
+            }
+            if (options.headers.Authorization === 'token app-token') {
+              return new Response(JSON.stringify({ message: statusText }), {
+                status,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            }
+            return new Response(JSON.stringify(managerComments), {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json',
+                ETag: '"manager-etag"',
+              },
+            });
+          },
+        );
+        const repository = createReadTokenRepository();
+
+        const result = await repository.getIssueOrPullRequestComments(issueUrl);
+
+        expect(result).toEqual([
+          {
+            id: 91004,
+            author: 'manager',
+            body: 'manager comment',
+            createdAt: new Date('2026-09-02T00:00:00Z'),
+          },
+        ]);
+        expect(mockGet).toHaveBeenNthCalledWith(
+          2,
+          commentsUrl,
+          expect.objectContaining({
+            headers: { Authorization: 'token app-token' },
+            throwHttpErrors: false,
+          }),
+        );
+        expect(mockGet).toHaveBeenNthCalledWith(
+          3,
+          commentsUrl,
+          expect.objectContaining({
+            headers: { Authorization: 'token manager-token' },
+            throwHttpErrors: false,
+          }),
+        );
+      },
+    );
   });
 
   describe('getIssueOrPullRequestComments reuse of the stored comment list', () => {
@@ -2531,20 +2611,49 @@ describe('RestIssueRepository label read token', () => {
     mockPost.mockReset();
   });
 
-  it('does not create the label when an App token answers 404 for the label read', async () => {
+  it('creates the label when an App token and the manager token answer 404 for the label read', async () => {
     mockGet.mockImplementation(() => {
       throw notFoundError();
     });
+    mockPost.mockResolvedValue({});
     const repository = new RestIssueRepository(
       new LocalStorageRepository(),
       'owner-token',
       async () => ['app-a'],
     );
 
-    await expect(
-      repository.getOrCreateLabel('HiromiShikata', 'repo', 'ai'),
-    ).rejects.toBeInstanceOf(MockHTTPError);
-    expect(mockPost).not.toHaveBeenCalled();
+    await repository.getOrCreateLabel('HiromiShikata', 'repo', 'ai');
+
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      'https://api.github.com/repos/HiromiShikata/repo/labels/ai',
+      expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: 'token app-a',
+        },
+      }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      3,
+      'https://api.github.com/repos/HiromiShikata/repo/labels/ai',
+      expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: 'token owner-token',
+        },
+      }),
+    );
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledWith(
+      'https://api.github.com/repos/HiromiShikata/repo/labels',
+      expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: 'token owner-token',
+        },
+      }),
+    );
   });
 
   it('creates the label when the manager token answers 404 for the label read', async () => {
