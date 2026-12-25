@@ -3,6 +3,7 @@ import {
   consoleOperationKindTargetsProject,
   consoleOperationKindParse,
   consoleOperationKinds,
+  consoleOperationRejectionReasons,
   consoleOperationLedgerRecord,
   consoleOperationOutcomeDecide,
   consoleOperationValueParse,
@@ -190,6 +191,17 @@ describe('consoleOperationKinds', () => {
         testCase.expected,
       );
     }
+  });
+});
+
+describe('consoleOperationRejectionReasons', () => {
+  it('lists rejection reasons in protocol order', () => {
+    expect(consoleOperationRejectionReasons).toEqual([
+      'projectItemClosedElsewhere',
+      'projectItemNotFound',
+      'projectFieldNotFound',
+      'projectFieldOptionNotFound',
+    ]);
   });
 });
 

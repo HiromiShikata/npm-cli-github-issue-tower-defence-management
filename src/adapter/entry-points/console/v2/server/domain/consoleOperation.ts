@@ -229,8 +229,20 @@ export type ConsoleOperation = {
   value?: ConsoleOperationValue;
 };
 
+export const consoleOperationRejectionReasons: readonly [
+  'projectItemClosedElsewhere',
+  'projectItemNotFound',
+  'projectFieldNotFound',
+  'projectFieldOptionNotFound',
+] = [
+  'projectItemClosedElsewhere',
+  'projectItemNotFound',
+  'projectFieldNotFound',
+  'projectFieldOptionNotFound',
+];
+
 export type ConsoleOperationRejectionReason =
-  'projectItemClosedElsewhere' | 'projectItemNotFound';
+  (typeof consoleOperationRejectionReasons)[number];
 
 export type ConsoleOperationOutcome =
   | { kind: 'applied' }
