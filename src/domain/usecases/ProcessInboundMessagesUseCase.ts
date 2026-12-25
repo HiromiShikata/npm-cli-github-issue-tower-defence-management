@@ -101,16 +101,11 @@ import {
 type InboundMessageLock = {
   release: () => void;
   contended: boolean;
-  waitForPrevious?: Promise<void>;
 };
 
 const inboundMessageLocks = new WeakMap<
   InboundProcessedStateRepository,
   Map<string, Promise<void>>
->();
-const contendedInboundMessageKeys = new WeakMap<
-  InboundProcessedStateRepository,
-  Set<string>
 >();
 const inboundMatterLocks = new WeakMap<
   InboundProcessedStateRepository,
@@ -128,16 +123,6 @@ const acquireInboundMessageLock = async (
   }
   const previousLock = locks.get(messageKey);
   const previous = previousLock ?? Promise.resolve();
-  if (previousLock !== undefined) {
-    let contendedKeys = contendedInboundMessageKeys.get(
-      processedStateRepository,
-    );
-    if (contendedKeys === undefined) {
-      contendedKeys = new Set();
-      contendedInboundMessageKeys.set(processedStateRepository, contendedKeys);
-    }
-    contendedKeys.add(messageKey);
-  }
   let releaseCurrent: () => void = () => undefined;
   const current = new Promise<void>((resolve) => {
     releaseCurrent = resolve;
@@ -149,12 +134,7 @@ const acquireInboundMessageLock = async (
     contended: previousLock !== undefined,
     release: () => {
       releaseCurrent();
-      if (locks?.get(messageKey) === queued) {
-        locks.delete(messageKey);
-        contendedInboundMessageKeys
-          .get(processedStateRepository)
-          ?.delete(messageKey);
-      }
+      if (locks?.get(messageKey) === queued) locks.delete(messageKey);
     },
   };
 };
@@ -810,7 +790,7 @@ export class ProcessInboundMessagesUseCase {
           continue;
         }
         try {
-          startCandidatePreparations();
+          if (messageBatch.length > 1) startCandidatePreparations();
           const prepared =
             candidatePreparationByMessageKey.get(messageKey) ??
             (async () => {
@@ -908,7 +888,7 @@ export class ProcessInboundMessagesUseCase {
             input.onTriageStarted,
             input.onTriageEnded,
             onGithubWritten,
-            !hasDuplicateDelivery && uniqueMessages.length > 1,
+            hasDuplicateDelivery,
             async () => {
               await previousTurn;
               return releaseTurn;
@@ -995,31 +975,6 @@ export class ProcessInboundMessagesUseCase {
         nextActionRepository.beginCycle();
       this.dependencies.taskRepository.beginSearchCycle?.();
       const result = await this.executeWithinCycle(input);
-      const contendedKeys = contendedInboundMessageKeys.get(
-        this.dependencies.processedStateRepository,
-      );
-      if (
-        messageLocks.some((lock) => lock.contended) ||
-        result.outcomes.some((outcome) =>
-          contendedKeys?.has(outcome.messageKey),
-        )
-      ) {
-        const messageByKey = new Map(
-          input.messages.map((message) => [
-            inboundMessageKeyOf(message),
-            message,
-          ]),
-        );
-        for (const outcome of result.outcomes) {
-          if (outcome.outcome !== 'taskCreated') continue;
-          const message = messageByKey.get(outcome.messageKey);
-          if (message === undefined) continue;
-          await this.dependencies.taskRepository.commentOnTask(
-            outcome.issueUrl,
-            inboundTaskCommentBodyOf(message),
-          );
-        }
-      }
       return result;
     } finally {
       if (issueStatusRepository?.endCycle !== undefined)
@@ -1728,7 +1683,7 @@ export class ProcessInboundMessagesUseCase {
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
     onGithubWritten?: (messageKey: string) => void,
-    retryUnjudgedWithoutCandidates = false,
+    skipUnjudgedRetry = false,
     acquireGithubTurn?: () => Promise<() => void>,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
@@ -1767,11 +1722,7 @@ export class ProcessInboundMessagesUseCase {
     } finally {
       onTriageEnded(triageMessageKeys);
     }
-    if (
-      unjudgedMessageIds.length > 0 &&
-      (retryUnjudgedWithoutCandidates ||
-        aiItems.some((item) => item.candidates.length > 0))
-    ) {
+    if (unjudgedMessageIds.length > 0 && !skipUnjudgedRetry) {
       const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
         (messageId) =>
           aiItems.some(

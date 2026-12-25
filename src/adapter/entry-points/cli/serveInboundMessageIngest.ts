@@ -473,7 +473,63 @@ export const serveInboundMessageIngest = async (
     if (capWait !== null) await capWait;
   };
   const inFlightPulls = new Set<Promise<void>>();
+  const inFlightGmailPulls = new Set<Promise<void>>();
+  const inFlightChatPulls = new Set<Promise<void>>();
   const inFlightBatches = new Set<Promise<void>>();
+  const inFlightGmailBatches = new Set<Promise<void>>();
+  const inFlightChatBatches = new Set<Promise<void>>();
+  let stopped = false;
+  const timers: NodeJS.Timeout[] = [];
+  let fail: (error: unknown) => void = () => undefined;
+  const fatal = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  type FailureHandler = {
+    failure: (error: unknown, fromBatch: boolean) => number;
+    reset: (successfulBatch: boolean) => void;
+    hasBatchFailure: () => boolean;
+  };
+  const createFailureHandler = (
+    label: string,
+    source: 'gmail' | 'chat',
+  ): FailureHandler => {
+    let authFailures = 0;
+    let batchFailurePending = false;
+    return {
+      failure: (error, fromBatch) => {
+        const message = error instanceof Error ? error.message : String(error);
+        adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
+        const cause = inboundOperationCause(inboundOperationCause(error));
+        serve.noteFailure(source, cause);
+        if (fromBatch) batchFailurePending = true;
+        authFailures = isAuthFailure(cause) ? authFailures + 1 : 0;
+        if (authFailures >= MAX_CONSECUTIVE_AUTH_FAILURES)
+          fail(
+            new Error(
+              `inbound serve ${label} stopped after ${authFailures} consecutive authentication failures: ${message}`,
+            ),
+          );
+        return isInboundApiRateLimit(cause)
+          ? INBOUND_API_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS
+          : PULL_RETRY_MILLISECONDS;
+      },
+      reset: (successfulBatch) => {
+        if (successfulBatch || !batchFailurePending) {
+          authFailures = 0;
+          if (successfulBatch) batchFailurePending = false;
+        }
+      },
+      hasBatchFailure: () => batchFailurePending,
+    };
+  };
+  const failureHandlers = {
+    gmail: createFailureHandler('Gmail pull', 'gmail'),
+    chat: createFailureHandler('Chat pull', 'chat'),
+  };
+  const batchFailureWaits: Record<'gmail' | 'chat', Promise<void> | null> = {
+    gmail: null,
+    chat: null,
+  };
   const track = (work: Promise<void>, inFlight: Set<Promise<void>>): void => {
     inFlight.add(work);
     void work.then(
@@ -481,44 +537,140 @@ export const serveInboundMessageIngest = async (
       () => inFlight.delete(work),
     );
   };
+  const waitForBatchSlot = async (
+    inFlight: Set<Promise<void>>,
+  ): Promise<void> => {
+    while (inFlight.size >= MAX_IN_FLIGHT_SOURCE_BATCHES)
+      await Promise.race([...inFlight]);
+  };
+  const acquirePullSlot = async (
+    inFlight: Set<Promise<void>>,
+  ): Promise<() => void> => {
+    while (inFlight.size >= MAX_IN_FLIGHT_SOURCE_BATCHES)
+      await Promise.race([...inFlight]);
+    let release: () => void = () => undefined;
+    const slot = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    inFlight.add(slot);
+    return () => {
+      release();
+      inFlight.delete(slot);
+    };
+  };
+  const waitForBatchCompletionOrOverlap = async (
+    batch: Promise<void>,
+  ): Promise<void> => {
+    const batchFinished = batch.then(
+      () => true,
+      () => true,
+    );
+    const finished = await Promise.race([
+      batchFinished,
+      new Promise<boolean>((resolve) => setImmediate(() => resolve(false))),
+    ]);
+    if (finished) await batch;
+  };
+  const skipEmptyBatchAfterFailure = async (
+    source: 'gmail' | 'chat',
+    deliveries: readonly unknown[],
+  ): Promise<boolean> => {
+    if (deliveries.length > 0) return false;
+    const otherBatches =
+      source === 'gmail' ? inFlightChatBatches : inFlightGmailBatches;
+    if (otherBatches.size > 0) await Promise.all([...otherBatches]);
+    const otherSource = source === 'gmail' ? 'chat' : 'gmail';
+    return failureHandlers[otherSource].hasBatchFailure();
+  };
+  const handleBatchFailure = async (
+    source: 'gmail' | 'chat',
+    error: unknown,
+  ): Promise<void> => {
+    const wait = failureHandlers[source].failure(error, true);
+    const failureWait = sleep(wait);
+    batchFailureWaits[source] = failureWait;
+    try {
+      await failureWait;
+    } finally {
+      if (batchFailureWaits[source] === failureWait)
+        batchFailureWaits[source] = null;
+    }
+  };
   const pullGmail = (): Promise<void> => {
     const work = (async (): Promise<void> => {
-      await waitForActiveNewTaskCap();
-      const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
-        adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
-      );
-      const batch = serve
-        .handleGmailDeliveries(deliveries)
-        .then(waitForNewTaskCap)
-        .catch((error: unknown) => {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          adapters.logWriter.write(
-            `inbound serve Gmail pull failed: ${message}`,
-          );
-        });
-      track(batch, inFlightBatches);
+      const releasePullSlot = await acquirePullSlot(inFlightGmailPulls);
+      let batchStarted = false;
+      try {
+        if (batchFailureWaits.gmail !== null) await batchFailureWaits.gmail;
+        await waitForActiveNewTaskCap();
+        const deliveries = await withInboundOperation(
+          'Pub/Sub pull',
+          null,
+          () =>
+            adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
+        );
+        if (
+          !options.dryRun &&
+          (await skipEmptyBatchAfterFailure('gmail', deliveries))
+        )
+          return;
+        await waitForBatchSlot(inFlightGmailBatches);
+        const batch = serve
+          .handleGmailDeliveries(deliveries)
+          .then(async () => {
+            failureHandlers.gmail.reset(true);
+            await waitForNewTaskCap();
+          })
+          .catch((error: unknown) => handleBatchFailure('gmail', error));
+        track(batch, inFlightBatches);
+        track(batch, inFlightGmailBatches);
+        batchStarted = true;
+        void batch.then(releasePullSlot, releasePullSlot);
+        await waitForBatchCompletionOrOverlap(batch);
+      } finally {
+        if (!batchStarted) releasePullSlot();
+      }
     })();
     track(work, inFlightPulls);
     return work;
   };
   const pullChat = (): Promise<void> => {
     const work = (async (): Promise<void> => {
-      await waitForActiveNewTaskCap();
-      const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
-        adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
-      );
-      const batch = serve
-        .handleChatDeliveries(deliveries)
-        .then(waitForNewTaskCap)
-        .catch((error: unknown) => {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          adapters.logWriter.write(
-            `inbound serve Chat pull failed: ${message}`,
-          );
-        });
-      track(batch, inFlightBatches);
+      const releasePullSlot = await acquirePullSlot(inFlightChatPulls);
+      let batchStarted = false;
+      try {
+        if (batchFailureWaits.chat !== null) await batchFailureWaits.chat;
+        await waitForActiveNewTaskCap();
+        const deliveries = await withInboundOperation(
+          'Pub/Sub pull',
+          null,
+          () =>
+            adapters.pushSubscription.pull(
+              config.chat.subscriptionPullName,
+              10,
+            ),
+        );
+        if (
+          !options.dryRun &&
+          (await skipEmptyBatchAfterFailure('chat', deliveries))
+        )
+          return;
+        await waitForBatchSlot(inFlightChatBatches);
+        const batch = serve
+          .handleChatDeliveries(deliveries)
+          .then(async () => {
+            failureHandlers.chat.reset(true);
+            await waitForNewTaskCap();
+          })
+          .catch((error: unknown) => handleBatchFailure('chat', error));
+        track(batch, inFlightBatches);
+        track(batch, inFlightChatBatches);
+        batchStarted = true;
+        void batch.then(releasePullSlot, releasePullSlot);
+        await waitForBatchCompletionOrOverlap(batch);
+      } finally {
+        if (!batchStarted) releasePullSlot();
+      }
     })();
     track(work, inFlightPulls);
     return work;
@@ -537,37 +689,21 @@ export const serveInboundMessageIngest = async (
     serve.renewGmailWatchIfNeeded(),
     serve.ensureChatSubscription(),
   ]);
-  let stopped = false;
-  const timers: NodeJS.Timeout[] = [];
-  let fail: (error: unknown) => void = () => undefined;
-  const fatal = new Promise<never>((_, reject) => {
-    fail = reject;
-  });
   const guarded = (
     label: string,
     source: 'gmail' | 'chat' | null,
   ): ((operation: () => Promise<void>) => Promise<number | null>) => {
-    let authFailures = 0;
+    const handler =
+      source === null
+        ? createFailureHandler(label, 'gmail')
+        : failureHandlers[source];
     return async (operation) => {
       try {
         await operation();
-        authFailures = 0;
+        handler.reset(false);
         return null;
       } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : String(error);
-        adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
-        const cause = inboundOperationCause(error);
-        if (source !== null) serve.noteFailure(source, cause);
-        authFailures = isAuthFailure(cause) ? authFailures + 1 : 0;
-        if (authFailures >= MAX_CONSECUTIVE_AUTH_FAILURES)
-          fail(
-            new Error(
-              `inbound serve ${label} stopped after ${authFailures} consecutive authentication failures: ${message}`,
-            ),
-          );
-        return isInboundApiRateLimit(cause)
-          ? INBOUND_API_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS
-          : PULL_RETRY_MILLISECONDS;
+        return handler.failure(error, false);
       }
     };
   };
@@ -621,6 +757,7 @@ export const serveInboundMessageIngest = async (
 };
 const PULL_RETRY_MILLISECONDS = 5000;
 const CAP_EXPIRY_MARGIN_MILLISECONDS = 1000;
+const MAX_IN_FLIGHT_SOURCE_BATCHES = 2;
 const NEW_TASK_CAP_RETRY_MILLISECONDS = 60000;
 const DRY_RUN_PULL_TIMEOUT_MILLISECONDS = 20000;
 const withTimeout = async (
