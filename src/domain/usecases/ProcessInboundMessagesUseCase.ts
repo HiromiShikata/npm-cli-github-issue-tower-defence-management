@@ -368,7 +368,10 @@ export class ProcessInboundMessagesUseCase {
                 throw new Error('duty list is empty');
               const run = await workNeedGate.repository.judge({
                 model: workNeedGate.config.model,
-                systemPrompt: buildInboundWorkNeedGateSystemPrompt(dutiesText),
+                systemPrompt: buildInboundWorkNeedGateSystemPrompt(
+                  dutiesText,
+                  input.criteriaText,
+                ),
                 userPrompt: buildInboundWorkNeedGateUserPrompt({
                   sender: message.senderAddress,
                   subject: message.subject,
