@@ -17,12 +17,6 @@ window.fetch = wrapFetchWithVersionObserver(
   reloadGate,
 );
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch((e: unknown) => {
-    console.warn('Service worker registration failed:', e);
-  });
-}
-
 const container = document.getElementById('root');
 if (container === null) {
   throw new Error('Root container #root not found');
@@ -51,7 +45,12 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', startMermaidFramePreload);
 }
 
-void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
+renderConsolePage();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch((e: unknown) => {
+    console.warn('Service worker registration failed:', e);
+  });
+}
+void hydrateConsoleActionQueue().catch((cause: unknown) => {
   console.error('Failed to load the saved submits:', cause);
-  renderConsolePage();
 });
