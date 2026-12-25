@@ -333,7 +333,7 @@ export class ProcessInboundMessagesUseCase {
       input.onMessageSucceeded?.(messageKey);
     };
     let githubWriteTurn = Promise.resolve();
-    const pendingTriagePromises: Promise<void>[] = [];
+    const pendingBatchCompletions: Promise<void>[] = [];
     const uniqueMessages = [
       ...new Map(
         input.messages.map((message) => [
@@ -342,6 +342,9 @@ export class ProcessInboundMessagesUseCase {
         ]),
       ).values(),
     ];
+    const hasDuplicateDelivery = input.messages.length !== uniqueMessages.length;
+    const overlapTriageBatches =
+      uniqueMessages.length <= INBOUND_TRIAGE_BATCH_MAX_MESSAGES * 2;
     const messageOrder = new Map(
       uniqueMessages.map((message, index) => [
         inboundMessageKeyOf(message),
@@ -377,6 +380,7 @@ export class ProcessInboundMessagesUseCase {
         let nextIndex = 0;
         const worker = async (): Promise<void> => {
           while (nextIndex < pending.length) {
+            if (searchRateLimitError !== null) return;
             const message = pending[nextIndex++];
             const preparation = (async () => {
               const candidateResult = await this.candidatesOf(
@@ -399,11 +403,24 @@ export class ProcessInboundMessagesUseCase {
               inboundMessageKeyOf(message),
               preparation,
             );
-            await preparation.catch(() => undefined);
+            await preparation.catch((error: unknown) => {
+              if (error instanceof InboundSearchRateLimitError)
+                searchRateLimitError = error;
+            });
           }
         };
         void Promise.all(
-          Array.from({ length: Math.min(8, pending.length) }, () => worker()),
+          Array.from(
+            {
+              length: Math.min(
+                uniqueMessages.length > INBOUND_TRIAGE_BATCH_MAX_MESSAGES
+                  ? 8
+                  : 1,
+                pending.length,
+              ),
+            },
+            () => worker(),
+          ),
         );
       };
       for (const message of messageBatch) {
@@ -803,45 +820,51 @@ export class ProcessInboundMessagesUseCase {
           input.onTriageStarted,
           input.onTriageEnded,
           onGithubWritten,
+          !hasDuplicateDelivery && uniqueMessages.length > 1,
           async () => {
             await previousTurn;
             return releaseTurn;
           },
         );
       });
-      pendingTriagePromises.push(...triagePromises);
-      const retryableOutcomes = new Set([
-        'failed',
-        'rateLimited',
-        'searchRateLimited',
-        'unjudged',
-      ]);
-      const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
-        (messageKey) =>
-          !outcomes.some(
-            (outcome) =>
-              outcome.messageKey === messageKey &&
-              retryableOutcomes.has(outcome.outcome),
-          ),
-      );
-      if (processedMessageKeys.length > 0) {
-        for (const messageKey of processedMessageKeys)
-          input.onBeforeProcessedMark?.(
-            messageKey,
-            outcomesOfMessage(outcomes, messageKey),
-          );
-        await state.markProcessed(processedMessageKeys);
-        for (const messageKey of processedMessageKeys)
-          notifyMessageSucceeded(messageKey);
-      }
-      deferredProcessedMessageKeys.clear();
-      await input.onBatchOutcomes?.({
-        messages: messageBatch,
-        outcomes: outcomes.slice(outcomesBeforeBatch),
-        triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
+      const deferredKeysForBatch = new Set(deferredProcessedMessageKeys);
+      const batchCompletion = Promise.all(triagePromises).then(async () => {
+        const retryableOutcomes = new Set([
+          'failed',
+          'rateLimited',
+          'searchRateLimited',
+          'unjudged',
+        ]);
+        const processedMessageKeys = [...deferredKeysForBatch].filter(
+          (messageKey) =>
+            !outcomes.some(
+              (outcome) =>
+                outcome.messageKey === messageKey &&
+                retryableOutcomes.has(outcome.outcome),
+            ),
+        );
+        if (processedMessageKeys.length > 0) {
+          for (const messageKey of processedMessageKeys)
+            input.onBeforeProcessedMark?.(
+              messageKey,
+              outcomesOfMessage(outcomes, messageKey),
+            );
+          await state.markProcessed(processedMessageKeys);
+          for (const messageKey of processedMessageKeys)
+            notifyMessageSucceeded(messageKey);
+        }
+        for (const messageKey of deferredKeysForBatch)
+          deferredProcessedMessageKeys.delete(messageKey);
+        await input.onBatchOutcomes?.({
+          messages: messageBatch,
+          outcomes: outcomes.slice(outcomesBeforeBatch),
+          triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
+        });
       });
+      if (overlapTriageBatches) pendingBatchCompletions.push(batchCompletion);
+      else await batchCompletion;
     }
-    await Promise.all(pendingTriagePromises);
+    await Promise.all(pendingBatchCompletions);
     return {
       outcomes: outcomes
         .map((outcome, index) => ({ outcome, index }))
@@ -1575,6 +1598,7 @@ export class ProcessInboundMessagesUseCase {
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
     onGithubWritten?: (messageKey: string) => void,
+    retryUnjudgedWithoutCandidates = false,
     acquireGithubTurn?: () => Promise<() => void>,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
@@ -1615,7 +1639,8 @@ export class ProcessInboundMessagesUseCase {
     }
     if (
       unjudgedMessageIds.length > 0 &&
-      aiItems.some((item) => item.candidates.length > 0)
+      (retryUnjudgedWithoutCandidates ||
+        aiItems.some((item) => item.candidates.length > 0))
     ) {
       const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
         (messageId) =>

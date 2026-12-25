@@ -454,18 +454,9 @@ export const serveInboundMessageIngest = async (
     );
     if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
   };
-  let gmailProcessingFailure: unknown = null;
-  let chatProcessingFailure: unknown = null;
   let gmailProcessing = Promise.resolve();
   let chatProcessing = Promise.resolve();
-  let failServe: (error: unknown) => void = () => undefined;
   const pullGmail = async (): Promise<void> => {
-    if (gmailProcessingFailure !== null)
-      throw gmailProcessingFailure instanceof Error
-        ? gmailProcessingFailure
-        : new Error(
-            JSON.stringify(gmailProcessingFailure) ?? 'Gmail processing failed',
-          );
     const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
       adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
     );
@@ -474,17 +465,11 @@ export const serveInboundMessageIngest = async (
       await waitForNewTaskCap();
     });
     void gmailProcessing.catch((error: unknown) => {
-      gmailProcessingFailure = error;
-      failServe(error);
+      const message = error instanceof Error ? error.message : String(error);
+      adapters.logWriter.write(`inbound serve Gmail pull failed: ${message}`);
     });
   };
   const pullChat = async (): Promise<void> => {
-    if (chatProcessingFailure !== null)
-      throw chatProcessingFailure instanceof Error
-        ? chatProcessingFailure
-        : new Error(
-            JSON.stringify(chatProcessingFailure) ?? 'Chat processing failed',
-          );
     const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
       adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
     );
@@ -493,8 +478,8 @@ export const serveInboundMessageIngest = async (
       await waitForNewTaskCap();
     });
     void chatProcessing.catch((error: unknown) => {
-      chatProcessingFailure = error;
-      failServe(error);
+      const message = error instanceof Error ? error.message : String(error);
+      adapters.logWriter.write(`inbound serve Chat pull failed: ${message}`);
     });
   };
   if (options.dryRun) {
@@ -516,7 +501,6 @@ export const serveInboundMessageIngest = async (
   const fatal = new Promise<never>((_, reject) => {
     fail = reject;
   });
-  failServe = fail;
   const guarded = (
     label: string,
     source: 'gmail' | 'chat' | null,
@@ -589,6 +573,7 @@ export const serveInboundMessageIngest = async (
   } finally {
     stopped = true;
     timers.forEach((timer) => clearInterval(timer));
+    await Promise.allSettled([gmailProcessing, chatProcessing]);
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
