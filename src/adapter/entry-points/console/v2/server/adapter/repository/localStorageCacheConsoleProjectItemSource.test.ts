@@ -215,17 +215,31 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
       resolveProjectId: async () => 'project-1',
       projectIssuesCacheReader: {
         read: async () =>
-          cached([], {}, {
-            ...project,
-            agent: {
-              name: 'Agent',
-              fieldId: 'agent-field-id',
-              options: [
-                { id: 'agent-a', name: 'Agent A', color: 'BLUE', description: '' },
-                { id: 'agent-b', name: 'Agent B', color: 'GREEN', description: '' },
-              ],
+          cached(
+            [],
+            {},
+            {
+              ...project,
+              agent: {
+                name: 'Agent',
+                fieldId: 'agent-field-id',
+                options: [
+                  {
+                    id: 'agent-a',
+                    name: 'Agent A',
+                    color: 'BLUE',
+                    description: '',
+                  },
+                  {
+                    id: 'agent-b',
+                    name: 'Agent B',
+                    color: 'GREEN',
+                    description: '',
+                  },
+                ],
+              },
             },
-          }),
+          ),
       },
     });
 
