@@ -61,6 +61,7 @@ type ResolvedTarget =
       project: Project;
       fieldId: string;
       optionId: string;
+      commentBody: string | null;
     }
   | {
       kind: 'Story';
@@ -74,15 +75,27 @@ type ResolvedTarget =
       fieldId: string;
       optionId: string;
     }
-  | { kind: 'NextActionDate'; project: Project; fieldId: string }
+  | {
+      kind: 'NextActionDate';
+      project: Project;
+      fieldId: string;
+      nextActionDate: string | null;
+    }
   | {
       kind: 'NextActionHour';
       project: Project & {
         nextActionHour: NonNullable<Project['nextActionHour']>;
       };
       fieldId: string;
+      nextActionHour: number | null;
     }
-  | { kind: 'DependedIssue'; project: Project; fieldId: string };
+  | {
+      kind: 'DependedIssue';
+      project: Project;
+      fieldId: string;
+      dependedIssueUrls: string[];
+      replaceExisting: boolean;
+    };
 type TargetResolution =
   | { kind: 'resolved'; target: ResolvedTarget }
   | { kind: 'projectFieldNotFound' }
@@ -101,47 +114,19 @@ const isSupportedValue = (
     value.kind === 'InTmuxByHuman');
 
 const isRetryableGitHubFailure = (error: unknown): boolean => {
-  if (
-    error instanceof GitHubRateLimitError ||
-    error instanceof TypeError ||
-    error instanceof TimeoutError
-  )
+  if (error instanceof GitHubRateLimitError || error instanceof TimeoutError)
     return true;
-  if (error instanceof HTTPError) {
-    const status = error.response.status;
-    return (
-      isTransientServerErrorStatus(status) ||
-      status === 429 ||
-      (status === 403 &&
-        (error.response.headers.get('x-ratelimit-remaining') === '0' ||
-          error.response.headers.has('retry-after')))
-    );
-  }
-  if (error instanceof Error && error.name === 'TimeoutError') return true;
-  if (
-    typeof error !== 'object' ||
-    error === null ||
-    !('status' in error) ||
-    typeof error.status !== 'number'
-  )
-    return false;
-  const status = error.status;
-  if (isTransientServerErrorStatus(status) || status === 429) return true;
-  if (status !== 403 || !('headers' in error) || !hasHeaderGet(error.headers))
-    return false;
+  if (error instanceof TypeError) return error.message === 'fetch failed';
+  if (!(error instanceof HTTPError)) return false;
+  const status = error.response.status;
   return (
-    error.headers.get('x-ratelimit-remaining') === '0' ||
-    error.headers.get('retry-after') !== null
+    isTransientServerErrorStatus(status) ||
+    status === 429 ||
+    (status === 403 &&
+      (error.response.headers.get('x-ratelimit-remaining') === '0' ||
+        error.response.headers.has('retry-after')))
   );
 };
-
-const hasHeaderGet = (
-  value: unknown,
-): value is { get: (name: string) => string | null } =>
-  typeof value === 'object' &&
-  value !== null &&
-  'get' in value &&
-  typeof value.get === 'function';
 
 const itemStub = (location: Location): Issue => ({
   nameWithOwner: '',
@@ -199,6 +184,7 @@ const resolveTarget = (
               project,
               fieldId: project.status.fieldId,
               optionId: id,
+              commentBody: value.kind === 'Status' ? value.commentBody : null,
             },
           };
     }
@@ -213,6 +199,7 @@ const resolveTarget = (
               project,
               fieldId: project.status.fieldId,
               optionId: id,
+              commentBody: null,
             },
           };
     }
@@ -254,6 +241,7 @@ const resolveTarget = (
               kind: value.kind,
               project,
               fieldId: project.nextActionDate.fieldId,
+              nextActionDate: value.nextActionDate,
             },
           };
     case 'NextActionHour':
@@ -265,6 +253,7 @@ const resolveTarget = (
               kind: value.kind,
               project: { ...project, nextActionHour: project.nextActionHour },
               fieldId: project.nextActionHour.fieldId,
+              nextActionHour: value.nextActionHour,
             },
           };
     case 'DependedIssue':
@@ -276,6 +265,8 @@ const resolveTarget = (
               kind: value.kind,
               project,
               fieldId: project.dependedIssueUrlSeparatedByComma.fieldId,
+              dependedIssueUrls: value.dependedIssueUrls,
+              replaceExisting: value.replaceExisting !== false,
             },
           };
   }
@@ -382,15 +373,6 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       if (resolution.kind !== 'resolved')
         return { kind: 'rejected', reason: resolution.kind };
     }
-    if (operation.value.kind === 'NextActionHour') {
-      const reread = await dependencies.projectRepository.getProject(
-        project.id,
-      );
-      if (reread !== null && reread.nextActionHour !== null) {
-        project = reread;
-        resolution = resolveTarget(project, operation.value);
-      }
-    }
     const repository = dependencies.resolveIssueRepository(location.url);
     const reference = await repository.getProjectItemById(
       location.projectItemId,
@@ -401,21 +383,18 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
     if (issue === null || issue.itemId !== location.projectItemId)
       return { kind: 'rejected', reason: 'projectItemNotFound' };
     const stub = itemStub(location);
-    if (resolution.kind !== 'resolved')
-      return { kind: 'rejected', reason: resolution.kind };
     try {
       const target = resolution.target;
       switch (target.kind) {
         case 'Status':
         case 'InTmuxByHuman':
           if (
-            operation.value.kind === 'Status' &&
-            operation.value.commentBody !== null &&
+            target.commentBody !== null &&
             !(await hasMarker(repository, location.url, operation.operationId))
           )
             await repository.createCommentByUrl(
               location.url,
-              `${operation.value.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
+              `${target.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
             );
           await repository.updateStatus(target.project, stub, target.optionId);
           break;
@@ -440,10 +419,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
             return { kind: 'rejected', reason: 'projectItemNotFound' };
           break;
         case 'NextActionDate': {
-          const nextActionDate =
-            operation.value.kind === 'NextActionDate'
-              ? operation.value.nextActionDate
-              : null;
+          const nextActionDate = target.nextActionDate;
           if (nextActionDate === null)
             await repository.clearProjectField(
               target.project,
@@ -460,10 +436,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
           break;
         }
         case 'NextActionHour': {
-          const nextActionHour =
-            operation.value.kind === 'NextActionHour'
-              ? operation.value.nextActionHour
-              : null;
+          const nextActionHour = target.nextActionHour;
           if (nextActionHour === null)
             await repository.clearProjectField(
               target.project,
@@ -481,14 +454,10 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
         case 'DependedIssue': {
           const urls = [
             ...new Set([
-              ...((operation.value.kind === 'DependedIssue'
-                ? operation.value.replaceExisting
-                : true) === false
+              ...(target.replaceExisting === false
                 ? issue.dependedIssueUrls
                 : []),
-              ...(operation.value.kind === 'DependedIssue'
-                ? operation.value.dependedIssueUrls
-                : []),
+              ...target.dependedIssueUrls,
             ]),
           ];
           await repository.replaceDependedIssueUrlField(
@@ -529,8 +498,6 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
         projectCode,
         operation,
       );
-      if (resolveTarget(project, operation.value).kind !== 'resolved')
-        return { kind: 'notApplied' };
       const repository = dependencies.resolveIssueRepository(location.url);
       const reference = await repository.getProjectItemById(
         location.projectItemId,
