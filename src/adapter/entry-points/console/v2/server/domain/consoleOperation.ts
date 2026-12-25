@@ -208,6 +208,27 @@ export type ConsoleClientDiagnosticsEvent = {
   bundleVersion: string;
 };
 
+const isConsoleClientDiagnosticsEventType = (
+  value: unknown,
+): value is ConsoleClientDiagnosticsEvent['type'] => {
+  switch (value) {
+    case 'submit_persisted':
+    case 'persist_threw':
+    case 'submit_held_offline':
+    case 'submit_removed':
+    case 'submit_marked_failed':
+    case 'submit_auto_retried':
+    case 'submit_resend_failed':
+    case 'mount_snapshot':
+    case 'queue_load_failed':
+    case 'connectivity_changed':
+    case 'media_shown':
+      return true;
+    default:
+      return false;
+  }
+};
+
 export const consoleOperationValueFieldNames: Record<
   ConsoleOperationKind,
   readonly string[]
@@ -460,19 +481,6 @@ export const consoleOperationValueParse = (
           }
         : { kind: 'invalid' };
     case 'ClientDiagnosticsBatch': {
-      const eventTypes = new Set<ConsoleClientDiagnosticsEvent['type']>([
-        'submit_persisted',
-        'persist_threw',
-        'submit_held_offline',
-        'submit_removed',
-        'submit_marked_failed',
-        'submit_auto_retried',
-        'submit_resend_failed',
-        'mount_snapshot',
-        'queue_load_failed',
-        'connectivity_changed',
-        'media_shown',
-      ]);
       if (
         !Array.isArray(raw.events) ||
         raw.events.length < 1 ||
@@ -488,16 +496,14 @@ export const consoleOperationValueParse = (
               !['type', 'at', 'pageLoadId', 'bundleVersion'].includes(key),
           ) ||
           !isString(event.type) ||
-          !eventTypes.has(
-            event.type as ConsoleClientDiagnosticsEvent['type'],
-          ) ||
+          !isConsoleClientDiagnosticsEventType(event.type) ||
           !isString(event.at) ||
           !isString(event.pageLoadId) ||
           !isString(event.bundleVersion)
         )
           return { kind: 'invalid' };
         events.push({
-          type: event.type as ConsoleClientDiagnosticsEvent['type'],
+          type: event.type,
           at: event.at,
           pageLoadId: event.pageLoadId,
           bundleVersion: event.bundleVersion,

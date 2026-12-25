@@ -148,7 +148,10 @@ export const createConsoleV2HttpHandler =
           return consoleV2Error('methodNotAllowed', 405);
         if (dependencies.operationApply === undefined)
           return consoleV2Error('methodNotAllowed', 405);
-        const operation = parseConsoleOperationRequestBody(request.body ?? '');
+        const operation = parseConsoleOperationRequestBody(
+          request.body ?? '',
+          request.headers['idempotency-key'] ?? null,
+        );
         if (operation === null) return consoleV2Error('invalidOperation', 400);
         try {
           const result = await dependencies.operationApply(

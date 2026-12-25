@@ -46,8 +46,11 @@ export const handleConsoleV2NodeHttpRequest = async (
     headers,
   };
   try {
-    const chunks: Buffer[] = [];
-    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of request) {
+      if (typeof chunk === 'string') chunks.push(Buffer.from(chunk));
+      else if (chunk instanceof Uint8Array) chunks.push(chunk);
+    }
     if (chunks.length > 0)
       consoleRequest.body = Buffer.concat(chunks).toString('utf8');
     const result = await input.handle(consoleRequest);
