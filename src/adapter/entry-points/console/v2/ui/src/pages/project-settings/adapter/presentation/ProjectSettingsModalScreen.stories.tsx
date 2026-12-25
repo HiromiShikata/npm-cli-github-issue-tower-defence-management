@@ -26,7 +26,6 @@ export const Default: Story = {
     ],
     isLoadingProjects: false,
     isSaving: false,
-    isClosing: false,
     onSave: async () => undefined,
     onClose: () => undefined,
     error: null,

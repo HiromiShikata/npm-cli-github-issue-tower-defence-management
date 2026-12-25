@@ -9,7 +9,6 @@ export type ProjectSettingsModalScreenProps = {
   projects: ProjectPreparationLimit[];
   isLoadingProjects: boolean;
   isSaving: boolean;
-  isClosing: boolean;
   onSave: (
     settings: ConsoleDeviceSettings,
     projectInputs: Record<string, string>,
@@ -33,7 +32,6 @@ export const ProjectSettingsModalScreen = ({
   projects,
   isLoadingProjects,
   isSaving,
-  isClosing,
   onSave,
   onClose,
   error,
@@ -67,8 +65,6 @@ export const ProjectSettingsModalScreen = ({
       parseProjectPreparationLimitInput(projectInputs[project.pjcode] ?? '')
         .kind === 'invalid',
   );
-
-  if (isClosing) return null;
 
   return (
     <div

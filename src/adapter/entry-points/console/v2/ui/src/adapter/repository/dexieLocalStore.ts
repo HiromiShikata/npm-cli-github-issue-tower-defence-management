@@ -22,6 +22,7 @@ import {
   toStoryRow,
   toSyncCursorRow,
 } from './dexieLocalStoreMapping';
+import { createDexieProjectPreparationLimitRepository } from './dexieProjectPreparationLimitRepository';
 import { screenSnapshotSaveNotify } from './screenSnapshotSaveEvents';
 
 export type DexieLocalStore = {
@@ -66,6 +67,8 @@ export const dexieOpenLocalStore = async (
     throw error;
   }
   const repositories: LocalStoreRepositories = {
+    projectPreparationLimitRepository:
+      createDexieProjectPreparationLimitRepository(database),
     projectRepository: {
       load: async (pjcode) => {
         const row = await database.projects.get(pjcode);

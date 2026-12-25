@@ -3,16 +3,21 @@ import { useCallback, useState } from 'react';
 import type { ConsoleDeviceSettings } from '../../adapter/repository/browserConsoleDeviceSettingsStorage';
 import { ProjectSettingsModalScreen } from './adapter/presentation/ProjectSettingsModalScreen';
 import { useConsoleDeviceSettings } from './adapter/repository/useConsoleDeviceSettings';
+import { useProjectPreparationLimits } from './adapter/repository/useProjectPreparationLimits';
 
 export const ProjectSettingsPage = () => {
   const { pjcode } = useParams({ from: '/projects/$pjcode/settings' });
   const navigate = useNavigate();
   const router = useRouter();
-  const { settings, projects, isLoadingProjects, loadError, saveSettings } =
-    useConsoleDeviceSettings();
+  const { settings, saveSettings } = useConsoleDeviceSettings();
+  const {
+    projects,
+    isLoadingProjects,
+    loadError,
+    saveProjectPreparationLimits,
+  } = useProjectPreparationLimits();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isClosing, setIsClosing] = useState(false);
 
   const onClose = useCallback(() => {
     if (router.history.canGoBack()) {
@@ -34,17 +39,16 @@ export const ProjectSettingsPage = () => {
       setIsSaving(true);
       setSaveError(null);
       try {
-        await saveSettings(nextSettings, projectInputs);
-        setIsClosing(true);
+        saveSettings(nextSettings);
+        await saveProjectPreparationLimits(projectInputs);
         onClose();
       } catch (error: unknown) {
         console.error(error);
         setSaveError('Failed to save settings');
         setIsSaving(false);
-        setIsClosing(false);
       }
     },
-    [onClose, saveSettings],
+    [onClose, saveProjectPreparationLimits, saveSettings],
   );
 
   return (
@@ -53,7 +57,6 @@ export const ProjectSettingsPage = () => {
       projects={projects}
       isLoadingProjects={isLoadingProjects}
       isSaving={isSaving}
-      isClosing={isClosing}
       onSave={onSave}
       onClose={onClose}
       error={saveError ?? loadError}
