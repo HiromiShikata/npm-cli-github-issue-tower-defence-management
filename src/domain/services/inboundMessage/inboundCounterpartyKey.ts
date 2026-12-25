@@ -8,7 +8,8 @@ export type CounterpartyKey =
   | { kind: 'emailDomain'; value: string }
   | { kind: 'platformDealNumber'; value: string }
   | { kind: 'platformRoomId'; value: string }
-  | { kind: 'callerPhoneNumber'; value: string };
+  | { kind: 'callerPhoneNumber'; value: string }
+  | { kind: 'companyName'; value: string };
 export type RecordedCounterpartyKey = {
   key: CounterpartyKey;
   recordedAtIso: string;
@@ -117,8 +118,27 @@ export const counterpartyKeysOfInboundMessage = (
     const phone = firstPhoneNumberOf(message);
     if (phone !== null)
       addKey(keys, { kind: 'callerPhoneNumber', value: phone });
+    const companyName = callNoticeCompanyNameOf(message.body);
+    if (companyName !== null)
+      addKey(keys, { kind: 'companyName', value: companyName });
   }
   return keys;
+};
+
+const COMPANY_NAME_PATTERN =
+  /(?:株式会社|有限会社|合同会社)\s*([^\s、。,，()（）「」『』【】[\]/:：]+?)(?=の|と|で|に|が|を|は|も|から|より|です|様|さん|御中|宛|へ|[\s、。,，()（）「」『』【】[\]/:：]|$)/g;
+
+const normalizedCompanyName = (raw: string): string | null => {
+  const value = raw.normalize('NFKC').replace(/\s/g, '');
+  return value.length > 0 ? value : null;
+};
+
+const callNoticeCompanyNameOf = (transcript: string): string | null => {
+  for (const match of transcript.matchAll(COMPANY_NAME_PATTERN)) {
+    const name = normalizedCompanyName(match[1]);
+    if (name !== null) return name;
+  }
+  return null;
 };
 
 const phonePattern =
@@ -177,6 +197,14 @@ export const counterpartyKeysInRecordText = (
   for (const key of normalizedPhoneKeys(text)) {
     const index = text.indexOf(key.value);
     found.push({ index: index < 0 ? text.length : index, key });
+  }
+  for (const match of text.matchAll(COMPANY_NAME_PATTERN)) {
+    const name = normalizedCompanyName(match[1]);
+    if (name !== null && match.index !== undefined)
+      found.push({
+        index: match.index,
+        key: { kind: 'companyName', value: name },
+      });
   }
   found.sort((a, b) => a.index - b.index);
   const keys: CounterpartyKey[] = [];
