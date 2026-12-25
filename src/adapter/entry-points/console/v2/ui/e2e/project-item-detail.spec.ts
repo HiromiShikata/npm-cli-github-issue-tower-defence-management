@@ -435,6 +435,12 @@ test('displays stored detail and ignores background updates', async ({
       exact: true,
     }),
   ).toBeVisible();
+  const descriptionPanel = page.getByRole('button', {
+    name: '▸ Description',
+    exact: true,
+  });
+  await expect(descriptionPanel).toHaveAttribute('aria-expanded', 'false');
+  await descriptionPanel.click();
   await expect(
     page.locator('strong', { hasText: 'Stored body text' }),
   ).toBeVisible();
