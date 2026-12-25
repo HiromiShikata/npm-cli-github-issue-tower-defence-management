@@ -375,11 +375,13 @@ describe('consoleOperationApply', () => {
   it('does not apply again when settling the ledger fails after GitHub applied the operation', async () => {
     let ledger: ConsoleOperationLedger = { entries: [] };
     let saveCount = 0;
+    const savedLedgers: ConsoleOperationLedger[] = [];
     const fakes = createFakes({
       load: async () => ledger,
       save: async (_projectCode, nextLedger) => {
         saveCount += 1;
-        if (saveCount === 1) ledger = nextLedger;
+        savedLedgers.push(nextLedger);
+        if (saveCount === 1 || saveCount === 3) ledger = nextLedger;
         else throw new Error('settled ledger save');
       },
       readApplicationState: async () => ({ kind: 'applied' }),
@@ -397,12 +399,16 @@ describe('consoleOperationApply', () => {
       consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(outcome);
     expect(fakes.applierCalls).toEqual([operation]);
+    expect(savedLedgers).toEqual([
+      { entries: [{ operation, outcome: applyingOutcome }] },
+      { entries: [{ operation, outcome }] },
+      { entries: [{ operation, outcome }] },
+    ]);
   });
 
-  it('keeps applying when the revision save or item re-read fails and retries without applying', async () => {
+  it('keeps applying when the item re-read fails and retries without applying', async () => {
     let ledger: ConsoleOperationLedger = { entries: [] };
     let readCount = 0;
-    let changeLogSaveCount = 0;
     const fakes = createFakes({
       load: async () => ledger,
       save: async (_projectCode, nextLedger) => {
@@ -421,6 +427,34 @@ describe('consoleOperationApply', () => {
         entries: [],
       },
     });
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).rejects.toThrow('item re-read');
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual(outcome);
+    expect(fakes.applierCalls).toEqual([operation]);
+    expect(ledger).toEqual({ entries: [{ operation, outcome }] });
+    expect(fakes.savedChangeLogs).toHaveLength(1);
+  });
+
+  it('keeps applying when the change-log save fails and retries without applying', async () => {
+    let ledger: ConsoleOperationLedger = { entries: [] };
+    let changeLogSaveCount = 0;
+    const fakes = createFakes({
+      load: async () => ledger,
+      save: async (_projectCode, nextLedger) => {
+        ledger = nextLedger;
+      },
+      readCurrent: async () => ({ kind: 'found', projectItems: [] }),
+      readApplicationState: async () => ({ kind: 'applied' }),
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 0,
+        entries: [],
+      },
+    });
     fakes.dependencies.changeLogRepository.save = async (log) => {
       changeLogSaveCount += 1;
       if (changeLogSaveCount === 1) throw new Error('change-log save');
@@ -429,10 +463,15 @@ describe('consoleOperationApply', () => {
     await expect(
       consoleOperationApply(fakes.dependencies)('project', operation),
     ).rejects.toThrow('change-log save');
+    expect(ledger).toEqual({
+      entries: [{ operation, outcome: applyingOutcome }],
+    });
     await expect(
       consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(outcome);
     expect(fakes.applierCalls).toEqual([operation]);
+    expect(ledger).toEqual({ entries: [{ operation, outcome }] });
+    expect(fakes.savedChangeLogs).toHaveLength(1);
   });
 
   it('applies concurrent duplicate operations once and records one revision', async () => {
@@ -529,6 +568,7 @@ describe('consoleOperationApply', () => {
     });
     let applyCount = 0;
     const fakes = createFakes({
+      readApplicationState: async () => ({ kind: 'notApplied' }),
       apply: async () => {
         applyCount += 1;
         if (applyCount === 1) {
@@ -549,7 +589,11 @@ describe('consoleOperationApply', () => {
       outcome,
     );
     expect(fakes.applierCalls).toEqual([operation, operation]);
-    expect(fakes.savedLedgers).toEqual([{ entries: [{ operation, outcome }] }]);
+    expect(fakes.savedLedgers).toEqual([
+      { entries: [{ operation, outcome: applyingOutcome }] },
+      { entries: [{ operation, outcome: applyingOutcome }] },
+      { entries: [{ operation, outcome }] },
+    ]);
   });
 
   it('applies different concurrent operations without serializing them', async () => {
@@ -612,10 +656,11 @@ describe('consoleOperationApply', () => {
     ).resolves.toEqual({ kind: 'applied' });
     expect(fakes.events).toEqual([
       'readCurrent',
-      'apply',
       'ledger',
+      'apply',
       'readCurrent',
       'changeLog',
+      'ledger',
     ]);
     expect(fakes.savedChangeLogs).toEqual([
       {
@@ -646,6 +691,7 @@ describe('consoleOperationApply', () => {
       consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(rejectedClosedElsewhere);
     expect(fakes.savedLedgers).toEqual([
+      { entries: [{ operation, outcome: applyingOutcome }] },
       { entries: [{ operation, outcome: rejectedClosedElsewhere }] },
     ]);
     expect(fakes.savedChangeLogs).toEqual([]);

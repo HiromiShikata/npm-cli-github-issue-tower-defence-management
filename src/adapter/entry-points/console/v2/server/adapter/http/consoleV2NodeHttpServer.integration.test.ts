@@ -140,7 +140,11 @@ describe('createConsoleV2NodeHttpServer', () => {
       },
     ];
     const handle = jest.fn().mockImplementation(async () => responses.shift());
-    server = createConsoleV2NodeHttpServer({ handle, logError: jest.fn() });
+    server = createConsoleV2NodeHttpServer({
+      handle,
+      logError: jest.fn(),
+      accessToken: 'secret-token',
+    });
     const port = await listen(server);
 
     const json = await request(port, '/json');
@@ -171,6 +175,7 @@ describe('createConsoleV2NodeHttpServer', () => {
     server = createConsoleV2NodeHttpServer({
       handle: jest.fn().mockRejectedValue(error),
       logError,
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     await expect(request(port, '/failure')).resolves.toMatchObject({
@@ -194,6 +199,7 @@ describe('createConsoleV2NodeHttpServer', () => {
         },
       }),
       logError: jest.fn(),
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     await new Promise<void>((resolve, reject) => {
@@ -231,6 +237,7 @@ describe('createConsoleV2NodeHttpServer', () => {
       server = createConsoleV2NodeHttpServer({
         handle,
         logError: jest.fn(),
+        accessToken: 'secret-token',
       });
       const port = await listen(server);
       await new Promise<void>((resolve, reject) => {
@@ -392,6 +399,7 @@ describe('real file-backed console V2 HTTP integration', () => {
     server = createConsoleV2NodeHttpServer({
       handle: handler,
       logError: jest.fn(),
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     const token = '&k=secret-token';
@@ -577,6 +585,7 @@ describe('real file-backed console V2 HTTP integration', () => {
     server = createConsoleV2NodeHttpServer({
       handle: handler,
       logError: jest.fn(),
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     const body = JSON.stringify({
@@ -646,6 +655,7 @@ describe('real file-backed console V2 HTTP integration', () => {
     server = createConsoleV2NodeHttpServer({
       handle: handler,
       logError: jest.fn(),
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     const operationValue = {

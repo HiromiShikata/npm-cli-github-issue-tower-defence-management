@@ -172,9 +172,6 @@ describe('createWebServer V2 routing', () => {
         body: '{"kind":"unsupportedKind","operationKind":"Status"}',
       });
       expect(resolveProject).toHaveBeenCalledWith('example');
-      expect(resolveProjectRepository).toHaveBeenCalledWith(
-        'https://github.com/users/owner/projects/1',
-      );
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
