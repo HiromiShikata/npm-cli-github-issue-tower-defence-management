@@ -426,12 +426,24 @@ describe('serveInboundMessageIngest', () => {
       inputTokens: 3,
       outputTokens: 1,
     });
-    await run(
-      writeConfig(tokenListJsonPath, {
-        skillsDirectoryPath,
-      }),
-      gated,
-    );
+    const originalRateLimitCacheDirectory =
+      process.env.TDPM_RATELIMIT_CACHE_DIR;
+    const homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(directory);
+    process.env.TDPM_RATELIMIT_CACHE_DIR = directory;
+    try {
+      await run(
+        writeConfig(tokenListJsonPath, undefined, {
+          skillsDirectoryPath,
+        }),
+        gated,
+      );
+    } finally {
+      homedirSpy.mockRestore();
+      if (originalRateLimitCacheDirectory === undefined)
+        delete process.env.TDPM_RATELIMIT_CACHE_DIR;
+      else
+        process.env.TDPM_RATELIMIT_CACHE_DIR = originalRateLimitCacheDirectory;
+    }
     expect(gated.createTask).not.toHaveBeenCalled();
     expect(gated.triageRun).not.toHaveBeenCalled();
     expect(runner.runCommand).toHaveBeenCalledWith(
