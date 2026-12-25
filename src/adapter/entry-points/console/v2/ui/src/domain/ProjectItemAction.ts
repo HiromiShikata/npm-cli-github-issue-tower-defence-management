@@ -39,7 +39,6 @@ export type ProjectItemAction =
   | { type: 'SetAgent'; agentName: string | null }
   | { type: 'ApproveAndMerge' }
   | { type: 'TotallyWrong' }
-  | { type: 'Unnecessary' }
   | { type: 'DeleteAllComments' }
   | {
       type: 'SaveReactivationTrigger';
@@ -134,7 +133,7 @@ const buildCommentChanges = (
   additionalChanges: ProjectItemActionChange[] = [],
 ): ProjectItemActionChange[] =>
   body.trim() === ''
-    ? []
+    ? additionalChanges
     : [{ kind: 'Comment', value: { commentBody: body } }, ...additionalChanges];
 
 export const buildProjectItemActionChanges = (
@@ -179,7 +178,15 @@ export const buildProjectItemActionChanges = (
       return buildCommentChanges(action.body);
     case 'CommentAndAwaitingWorkspace':
       return action.body.trim() === ''
-        ? []
+        ? [
+            {
+              kind: 'Status',
+              value: {
+                statusName: 'Awaiting Workspace',
+                commentBody: null,
+              },
+            },
+          ]
         : [
             {
               kind: 'Status',
@@ -214,19 +221,9 @@ export const buildProjectItemActionChanges = (
       return buildCommentChanges('totally wrong', [
         {
           kind: 'Close',
-          value: { isClosed: true, closeReason: 'notPlanned' },
+          value: { isClosed: true },
         },
       ]);
-    case 'Unnecessary':
-      return [
-        {
-          kind: 'Triage',
-          value: {
-            triageAction: 'unnecessary',
-            commentBody: 'This pull request is unnecessary.',
-          },
-        },
-      ];
     case 'DeleteAllComments':
       return [{ kind: 'DeleteAllComments', value: {} }];
     case 'SaveReactivationTrigger': {
