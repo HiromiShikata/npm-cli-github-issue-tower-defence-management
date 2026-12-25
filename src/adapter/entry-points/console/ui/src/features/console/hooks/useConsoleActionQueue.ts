@@ -42,7 +42,6 @@ import { networkRetryDelayMs } from '../logic/networkRetrySchedule';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
 import {
   actionDiagnosticFields,
-  browserReportsOffline,
   diagnoseOfflinePayloadsHeld,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
@@ -56,7 +55,6 @@ import {
   queueCountFields,
   releasePersistedConsoleActions,
   removePersistedConsoleAction,
-  requireServerReachableWhenBrowserOffline,
   retryFailedPersistedConsoleAction,
   sendableSubmitsInPressOrder,
   setPersistedSubmitFailureHandler,
@@ -605,16 +603,13 @@ export const useConsoleActionQueue = (
         return;
       }
       setWriteState({ status: 'unconfirmed', attempt });
-      const startCommit = (): Promise<unknown> =>
+      const commitAttempt: Promise<unknown> =
         action.commitWithActionId === undefined
           ? action.commit(sentStepCount)
           : action.commitWithActionId(
               sentStepCount,
               action.commitActionId ?? String(offlinePayloads[0]?.id ?? ''),
             );
-      const commitAttempt: Promise<unknown> = browserReportsOffline()
-        ? requireServerReachableWhenBrowserOffline().then(startCommit)
-        : startCommit();
       commitAttempt
         .then(() => {
           setError((prev) => prev.filter((error) => error.id !== errorId));
