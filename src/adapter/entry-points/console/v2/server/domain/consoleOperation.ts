@@ -64,10 +64,7 @@ export const consoleOperationKinds: readonly [
   'ClientDiagnosticsBatch',
 ];
 
-export type ConsoleOperationKind = Exclude<
-  (typeof consoleOperationKinds)[number],
-  'ClientDiagnosticsBatch'
->;
+export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
 export type ConsoleOperationKindName = (typeof consoleOperationKinds)[number];
 
 export const consoleOperationKindTargetsProject = (

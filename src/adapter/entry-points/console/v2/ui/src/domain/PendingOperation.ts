@@ -65,13 +65,8 @@ const pendingOperationValueKinds = [
   'ProjectMaximumPreparingIssues',
   'ClientDiagnosticsBatch',
 ] as const;
-export const PENDING_OPERATION_VALUE_KINDS: readonly Exclude<
-  (typeof pendingOperationValueKinds)[number],
-  'ClientDiagnosticsBatch'
->[] = pendingOperationValueKinds as unknown as readonly Exclude<
-  (typeof pendingOperationValueKinds)[number],
-  'ClientDiagnosticsBatch'
->[];
+export const PENDING_OPERATION_VALUE_KINDS: readonly (typeof pendingOperationValueKinds)[number][] =
+  pendingOperationValueKinds;
 
 export const PROJECT_TARGETED_PENDING_OPERATION_KINDS = [
   'DeleteStory',
