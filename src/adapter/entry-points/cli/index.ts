@@ -1789,6 +1789,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     isRepositoryConfigured: (owner, repository) =>
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
+    resolveProjectIssuesCacheRepository:
+      resolveProjectIssuesCacheRepositoryForPjcode,
     invalidateProject,
     updateProjectCacheEntry,
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
