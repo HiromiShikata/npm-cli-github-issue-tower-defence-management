@@ -108,4 +108,46 @@ describe('ConsoleStoryList while a story write is in flight', () => {
     expect(getByRole('menuitem', { name: 'Delete story' })).toBeEnabled();
     expect(getByRole('menuitem', { name: 'Edit description' })).toBeEnabled();
   });
+
+  it('keeps toolbar children in place when a write starts', () => {
+    const { getByRole, rerender } = render(
+      <ConsoleStoryList {...props} storyWriteInFlight={false} />,
+    );
+    const toolbarGroup = getByRole('button', { name: 'Sort by color' }).parentElement;
+    expect(toolbarGroup).not.toBeNull();
+    const initialChildren = Array.from(toolbarGroup?.children ?? []);
+
+    rerender(<ConsoleStoryList {...props} storyWriteInFlight={true} />);
+
+    const updatedChildren = Array.from(toolbarGroup?.children ?? []);
+    expect(updatedChildren).toHaveLength(initialChildren.length);
+    initialChildren.forEach((child, index) => {
+      expect(updatedChildren[index]).toBe(child);
+    });
+  });
+
+  it('keeps toolbar children in place when a write ends', () => {
+    const { getByRole, rerender } = render(
+      <ConsoleStoryList {...props} storyWriteInFlight={true} />,
+    );
+    const toolbarGroup = getByRole('button', { name: 'Sort by color' }).parentElement;
+    expect(toolbarGroup).not.toBeNull();
+    const initialChildren = Array.from(toolbarGroup?.children ?? []);
+
+    rerender(<ConsoleStoryList {...props} storyWriteInFlight={false} />);
+
+    const updatedChildren = Array.from(toolbarGroup?.children ?? []);
+    expect(updatedChildren).toHaveLength(initialChildren.length);
+    initialChildren.forEach((child, index) => {
+      expect(updatedChildren[index]).toBe(child);
+    });
+  });
+
+  it('announces an in-flight write with a status', () => {
+    const { getByRole } = render(
+      <ConsoleStoryList {...props} storyWriteInFlight={true} />,
+    );
+
+    expect(getByRole('status')).toBeInTheDocument();
+  });
 });
