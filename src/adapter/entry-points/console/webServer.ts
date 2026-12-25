@@ -75,7 +75,6 @@ import {
 import {
   type ConsoleGithubTokenByRepositoryResolver,
   type ConsoleGithubTokenResolver,
-  extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
 import {
@@ -154,9 +153,10 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
-import { startConsoleStatusLabelSync } from './consoleStatusLabelSync';
-import { PREPARATION_STATUS_NAME } from '../../../domain/entities/WorkflowStatus';
-import { UpdateIssueStatusByLabelUseCase } from '../../../domain/usecases/UpdateIssueStatusByLabelUseCase';
+import {
+  startConsoleStatusLabelSync,
+  syncStatusLabelsOfProject,
+} from './consoleStatusLabelSync';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -3139,36 +3139,6 @@ const safeStatusLabelSyncMessage = (value: unknown): string => {
     /gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+/g,
     '[redacted]',
   );
-};
-
-const syncStatusLabelsOfProject = async (
-  context: ConsoleOperationContext,
-  pjcode: string,
-): Promise<void> => {
-  const binding = await context.resolveProject(pjcode);
-  if (binding === null) {
-    return;
-  }
-  const projectOwner = extractProjectOwner(binding.project.url);
-  if (projectOwner === null) {
-    throw new Error(
-      `cannot determine project owner from project URL ${binding.project.url}`,
-    );
-  }
-  const issueRepository = context.resolveIssueRepository(
-    `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
-  );
-  const { issues, project } = await issueRepository.getAllIssues(
-    binding.project.id,
-    { refresh: true },
-  );
-  const issuesNotOwnedByDispatch = issues.filter(
-    (issue) => issue.status !== PREPARATION_STATUS_NAME,
-  );
-  await new UpdateIssueStatusByLabelUseCase(issueRepository).run({
-    project,
-    issues: issuesNotOwnedByDispatch,
-  });
 };
 
 const startConsoleStatusLabelSyncForWebServer = (

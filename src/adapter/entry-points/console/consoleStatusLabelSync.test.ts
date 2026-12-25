@@ -1,4 +1,12 @@
-import { startConsoleStatusLabelSync } from './consoleStatusLabelSync';
+import { mock } from 'jest-mock-extended';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { FieldOption, Project } from '../../../domain/entities/Project';
+import {
+  type ConsoleStatusLabelSyncContext,
+  type ConsoleStatusLabelSyncIssueRepository,
+  startConsoleStatusLabelSync,
+  syncStatusLabelsOfProject,
+} from './consoleStatusLabelSync';
 
 type Deferred = {
   promise: Promise<void>;
@@ -191,5 +199,190 @@ describe('startConsoleStatusLabelSync', () => {
     const calledTargets = runForTarget.mock.calls.map(([target]) => target);
     expect(calledTargets).toEqual(['alpha', 'beta', 'beta', 'beta', 'gamma']);
     stop();
+  });
+});
+
+describe('syncStatusLabelsOfProject', () => {
+  const projectUrl = 'https://github.com/users/example-owner/projects/3';
+  const issueRepositoryUrl =
+    'https://github.com/example-owner/example-owner/issues/0';
+  const awaitingWorkspaceOption: FieldOption = {
+    id: 'awaiting-workspace-option',
+    name: 'Awaiting Workspace',
+    color: 'GRAY',
+    description: '',
+  };
+  const todoByHumanOption: FieldOption = {
+    id: 'todo-by-human-option',
+    name: 'Todo by human',
+    color: 'GRAY',
+    description: '',
+  };
+  const preparationOption: FieldOption = {
+    id: 'preparation-option',
+    name: 'Preparation',
+    color: 'GRAY',
+    description: '',
+  };
+  const project = mock<Project>({
+    id: 'project-1',
+    url: projectUrl,
+    status: {
+      name: 'Status',
+      fieldId: 'status-field',
+      statuses: [
+        awaitingWorkspaceOption,
+        todoByHumanOption,
+        preparationOption,
+      ],
+    },
+  });
+  const issueOf = (input: {
+    url: string;
+    status: string;
+    labels: string[];
+  }): Issue =>
+    mock<Issue>({
+      url: input.url,
+      status: input.status,
+      labels: input.labels,
+    });
+
+  type SyncCase = {
+    name: string;
+    isProjectResolved: boolean;
+    issues: Issue[];
+    expected: {
+      thrown: string | null;
+      resolvedIssueUrls: string[];
+      updateStatus: { projectId: string; issueUrl: string; statusId: string }[];
+      removeLabel: { issueUrl: string; label: string }[];
+    };
+  };
+
+  const cases: SyncCase[] = [
+    {
+      name: 'Awaiting Workspace issue with status:todo-by-human gets Todo by human and its label removed',
+      isProjectResolved: true,
+      issues: [
+        issueOf({
+          url: 'https://github.com/example-owner/repo-a/issues/1',
+          status: 'Awaiting Workspace',
+          labels: ['status:todo-by-human'],
+        }),
+      ],
+      expected: {
+        thrown: null,
+        resolvedIssueUrls: [issueRepositoryUrl],
+        updateStatus: [
+          {
+            projectId: 'project-1',
+            issueUrl: 'https://github.com/example-owner/repo-a/issues/1',
+            statusId: 'todo-by-human-option',
+          },
+        ],
+        removeLabel: [
+          {
+            issueUrl: 'https://github.com/example-owner/repo-a/issues/1',
+            label: 'status:todo-by-human',
+          },
+        ],
+      },
+    },
+    {
+      name: 'Preparation issue with a status label gets no status write',
+      isProjectResolved: true,
+      issues: [
+        issueOf({
+          url: 'https://github.com/example-owner/repo-a/issues/2',
+          status: 'Preparation',
+          labels: ['status:todo-by-human'],
+        }),
+      ],
+      expected: {
+        thrown: null,
+        resolvedIssueUrls: [issueRepositoryUrl],
+        updateStatus: [],
+        removeLabel: [],
+      },
+    },
+    {
+      name: 'issue without a status label gets no write',
+      isProjectResolved: true,
+      issues: [
+        issueOf({
+          url: 'https://github.com/example-owner/repo-a/issues/3',
+          status: 'Awaiting Workspace',
+          labels: ['bug'],
+        }),
+      ],
+      expected: {
+        thrown: null,
+        resolvedIssueUrls: [issueRepositoryUrl],
+        updateStatus: [],
+        removeLabel: [],
+      },
+    },
+    {
+      name: 'unresolved project calls nothing and does not throw',
+      isProjectResolved: false,
+      issues: [],
+      expected: {
+        thrown: null,
+        resolvedIssueUrls: [],
+        updateStatus: [],
+        removeLabel: [],
+      },
+    },
+  ];
+
+  it('writes the status option and removes the label only for issues outside Preparation, and does nothing for an unresolved project', async () => {
+    for (const testCase of cases) {
+      const resolvedIssueUrls: string[] = [];
+      const updateStatus: SyncCase['expected']['updateStatus'] = [];
+      const removeLabel: SyncCase['expected']['removeLabel'] = [];
+      const issueRepository: ConsoleStatusLabelSyncIssueRepository = {
+        getAllIssues: async () => ({
+          issues: testCase.issues,
+          project,
+          cacheUsed: false,
+        }),
+        updateStatus: async (writtenProject, issue, statusId) => {
+          updateStatus.push({
+            projectId: writtenProject.id,
+            issueUrl: issue.url,
+            statusId,
+          });
+        },
+        removeLabel: async (issue, label) => {
+          removeLabel.push({ issueUrl: issue.url, label });
+        },
+      };
+      const context: ConsoleStatusLabelSyncContext = {
+        resolveProject: async () =>
+          testCase.isProjectResolved
+            ? { pjcode: 'pj', project }
+            : null,
+        resolveIssueRepository: (url) => {
+          resolvedIssueUrls.push(url);
+          return issueRepository;
+        },
+      };
+
+      let thrown: string | null = null;
+      try {
+        await syncStatusLabelsOfProject(context, 'pj');
+      } catch (error) {
+        thrown = error instanceof Error ? error.message : String(error);
+      }
+
+      expect({
+        name: testCase.name,
+        thrown,
+        resolvedIssueUrls,
+        updateStatus,
+        removeLabel,
+      }).toEqual({ name: testCase.name, ...testCase.expected });
+    }
   });
 });
