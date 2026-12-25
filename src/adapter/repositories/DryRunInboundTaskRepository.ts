@@ -63,11 +63,17 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     );
   }
   searchOpenTasksRecordingCounterpartyKeys(
-    _taskRepository: string,
-    _keys: readonly CounterpartyKey[],
-    _ownDomains: readonly string[],
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
   ): Promise<CounterpartyRecordTask[]> {
-    return Promise.resolve([]);
+    if (this.reader.searchOpenTasksRecordingCounterpartyKeys === undefined)
+      return Promise.resolve([]);
+    return this.reader.searchOpenTasksRecordingCounterpartyKeys(
+      taskRepository,
+      keys,
+      ownDomains,
+    );
   }
   searchOpenTasksMentioningSentMessages(
     taskRepository: string,

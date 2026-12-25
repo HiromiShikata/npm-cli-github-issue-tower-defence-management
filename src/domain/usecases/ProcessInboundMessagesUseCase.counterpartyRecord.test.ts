@@ -65,11 +65,7 @@ const executeWith = async (options: {
         {
           messageId: inboundMessage.messageId,
           category: 'record',
-          destination:
-            options.triageIssueUrl === null ||
-            options.triageIssueUrl === undefined
-              ? { kind: 'withoutDestination' }
-              : { kind: 'existingTask', issueUrl: options.triageIssueUrl },
+          candidateIssueUrl: options.triageIssueUrl ?? 'none',
         },
       ],
     }),
