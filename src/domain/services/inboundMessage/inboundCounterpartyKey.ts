@@ -133,11 +133,15 @@ const normalizedCompanyName = (raw: string): string | null => {
   return value.length > 0 ? value : null;
 };
 
+const BARE_COMPANY_NAME_PATTERN =
+  /([^\s、。,，()（）「」『』【】[\]/:：私弊当わたし]{2,30}社)(?=の|と|で|に|が|は|から|より|です|様)/g;
+
 const callNoticeCompanyNameOf = (transcript: string): string | null => {
-  for (const match of transcript.matchAll(COMPANY_NAME_PATTERN)) {
-    const name = normalizedCompanyName(match[1]);
-    if (name !== null) return name;
-  }
+  for (const pattern of [COMPANY_NAME_PATTERN, BARE_COMPANY_NAME_PATTERN])
+    for (const match of transcript.matchAll(pattern)) {
+      const name = normalizedCompanyName(match[1]);
+      if (name !== null) return name;
+    }
   return null;
 };
 
