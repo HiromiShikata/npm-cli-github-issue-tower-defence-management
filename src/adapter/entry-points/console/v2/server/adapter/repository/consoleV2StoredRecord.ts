@@ -6,6 +6,7 @@ import {
   type ConsoleOperationLedger,
 } from '../../domain/consoleOperation';
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import type { ConsoleStory } from '../../domain/consoleStory';
 
 export class ConsoleV2StoredRecordError extends Error {
   readonly filePath: string;
@@ -50,14 +51,33 @@ const isProjectItem = (value: unknown): value is ConsoleProjectItem => {
     (typeof value.nextActionHour === 'number' ||
       value.nextActionHour === null) &&
     (value.nextActionHour === null || Number.isInteger(value.nextActionHour)) &&
-    typeof value.updatedAt === 'string'
+    typeof value.updatedAt === 'string' &&
+    typeof value.isClosed === 'boolean' &&
+    Array.isArray(value.assigneeLogins) &&
+    value.assigneeLogins.every((login) => typeof login === 'string') &&
+    Array.isArray(value.dependedIssueUrls) &&
+    value.dependedIssueUrls.every((url) => typeof url === 'string') &&
+    (typeof value.statusLabelTargetStatus === 'string' ||
+      value.statusLabelTargetStatus === null) &&
+    typeof value.hasStatusLabelMismatch === 'boolean'
   );
 };
+
+const isStory = (value: unknown): value is ConsoleStory =>
+  isRecord(value) &&
+  isNonEmptyString(value.storyOptionId) &&
+  typeof value.name === 'string' &&
+  typeof value.color === 'string' &&
+  typeof value.description === 'string' &&
+  typeof value.order === 'number' &&
+  Number.isInteger(value.order);
 
 const isConsoleChange = (value: unknown): boolean => {
   if (!isRecord(value) || typeof value.kind !== 'string') return false;
   if (value.kind === 'delete') return isNonEmptyString(value.projectItemId);
-  return value.kind === 'upsert' && isProjectItem(value.projectItem);
+  if (value.kind === 'upsert') return isProjectItem(value.projectItem);
+  if (value.kind === 'upsertStory') return isStory(value.story);
+  return value.kind === 'deleteStory' && isNonEmptyString(value.storyOptionId);
 };
 
 export const isConsoleChangeLog = (
@@ -123,3 +143,6 @@ export const isConsoleProjectItemList = (
   value: unknown,
 ): value is ConsoleProjectItem[] =>
   Array.isArray(value) && value.every(isProjectItem);
+
+export const isConsoleStoryList = (value: unknown): value is ConsoleStory[] =>
+  Array.isArray(value) && value.every(isStory);

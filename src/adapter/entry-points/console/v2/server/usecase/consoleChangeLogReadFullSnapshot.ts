@@ -1,4 +1,6 @@
 import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
+import type { ConsoleProject } from '../domain/consoleProject';
+import type { ConsoleStory } from '../domain/consoleStory';
 import type {
   ConsoleChangeLogAppendDependencies,
   ConsoleChangeLogAppendResult,
@@ -9,6 +11,8 @@ export type ConsoleChangeLogReadFullSnapshotResult =
   | {
       kind: 'snapshot';
       latestRevision: number;
+      project: ConsoleProject;
+      stories: ConsoleStory[];
       projectItems: ConsoleProjectItem[];
     }
   | { kind: 'unknownProject' }
@@ -23,6 +27,10 @@ export const consoleChangeLogReadFullSnapshot =
   async (
     projectCode: string,
   ): Promise<ConsoleChangeLogReadFullSnapshotResult> => {
+    const sourceResult =
+      await dependencies.projectItemSource.readCurrent(projectCode);
+    if (sourceResult.kind === 'unknownProject') return sourceResult;
+    if (!('project' in sourceResult)) return { kind: 'recordedStateMissing' };
     const result: ConsoleChangeLogAppendResult =
       await consoleChangeLogAppendProjectItemChanges(
         dependencies,
@@ -32,6 +40,8 @@ export const consoleChangeLogReadFullSnapshot =
       return {
         kind: 'snapshot',
         latestRevision: result.latestRevision,
+        project: sourceResult.project,
+        stories: sourceResult.stories,
         projectItems: result.projectItems,
       };
     }

@@ -27,6 +27,10 @@ import { ensureProxyRunning } from '../../proxy/ensureProxyRunning';
 import { PROXY_PORT } from '../../proxy/RateLimitCache';
 import { GraphqlRateLimitError } from '../../repositories/issue/GraphqlProjectItemRepository';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import type { VoiceConsoleServerEventHandler } from '../../repositories/OpenAiLiveSessionSideband';
 import {
   attachVoiceConsoleBackendWithEnvironment,
@@ -130,6 +134,7 @@ import {
   resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
+import { createProjectIssuesCacheRepositoryResolver } from './consoleProjectResolver';
 import {
   handleComments,
   handleCrossReferences,
@@ -626,6 +631,10 @@ export type WebServerOptions = {
   v2UiDistDir?: string;
   consoleDataOutputDir: string | null;
   consoleSyncService?: ConsoleSyncService;
+  projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
+  projectIssuesCacheRepositoryResolver?: (
+    pjcode: string,
+  ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleActionStoreDir?: string | null;
   attachmentOutbox?: ConsoleAttachmentOutbox;
@@ -2827,6 +2836,31 @@ const createRequestHandler = (
   secure: boolean,
   redirectQueryToken = true,
 ) => {
+  const defaultProjectIssuesCacheRepository = new ProjectIssuesCacheRepository(
+    new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      projectCacheDirectory(options.dashboardProjectNames[0] ?? 'default'),
+    ),
+  );
+  const projectIssuesCacheRepository =
+    options.projectIssuesCacheRepository ?? defaultProjectIssuesCacheRepository;
+  const defaultProjectIssuesCacheRepositoryResolver =
+    createProjectIssuesCacheRepositoryResolver(
+      options.dashboardProjectNames[0] ?? 'default',
+      defaultProjectIssuesCacheRepository,
+      (pjcode) =>
+        new ProjectIssuesCacheRepository(
+          new LocalStorageCacheRepository(
+            new LocalStorageRepository(),
+            projectCacheDirectory(pjcode),
+          ),
+        ),
+    );
+  const projectIssuesCacheRepositoryResolver =
+    options.projectIssuesCacheRepositoryResolver ??
+    (options.projectIssuesCacheRepository === undefined
+      ? (pjcode) => defaultProjectIssuesCacheRepositoryResolver(pjcode)
+      : () => projectIssuesCacheRepository);
   const handleV1: ConsoleHttpRequestListener = (request, response) => {
     applyConsoleSecurityHeaders(response, options.uiDistDir);
     if (secure) {
@@ -2877,6 +2911,15 @@ const createRequestHandler = (
         options.v2UiDistDir ??
         path.join(path.dirname(options.uiDistDir), 'v2-ui-dist'),
       logError: (error) => console.error('console v2 request failed', error),
+      projectIssuesCacheRepository,
+      projectIssuesCacheRepositoryResolver,
+      resolveProjectId:
+        options.resolveProject === null || options.resolveProject === undefined
+          ? undefined
+          : async (projectCode) => {
+              const binding = await options.resolveProject?.(projectCode);
+              return binding?.project.id ?? null;
+            },
     },
   });
 };

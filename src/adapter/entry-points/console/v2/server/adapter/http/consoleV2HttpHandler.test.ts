@@ -14,6 +14,20 @@ const jsonResponse = (
   statusCode: number,
   body: unknown,
 ): ConsoleV2HttpResponse => ({ kind: 'json', statusCode, body });
+const project = {
+  pjcode: 'example-project',
+  name: 'Project',
+  githubProjectUrl: 'https://github.com/users/owner/projects/1',
+};
+const stories = [
+  {
+    storyOptionId: 'story-1',
+    name: 'Story',
+    color: 'RED',
+    description: 'Description',
+    order: 0,
+  },
+];
 const item = {
   projectItemId: 'item-1',
   kind: 'Issue' as const,
@@ -25,6 +39,11 @@ const item = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00.000Z',
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
 const handlerOf = (
   overrides: Partial<Parameters<typeof createConsoleV2HttpHandler>[0]> = {},
@@ -36,6 +55,8 @@ const handlerOf = (
   const readFullSnapshot = jest.fn().mockResolvedValue({
     kind: 'snapshot',
     latestRevision: 3,
+    project,
+    stories,
     projectItems: [item],
   });
   const handler = createConsoleV2HttpHandler({
@@ -228,7 +249,12 @@ describe('createConsoleV2HttpHandler snapshot route', () => {
         ),
       ),
     ).resolves.toEqual(
-      jsonResponse(200, { revision: 3, projectItems: [item] }),
+      jsonResponse(200, {
+        latestRevision: 3,
+        project,
+        stories,
+        projectItems: [item],
+      }),
     );
     expect(readFullSnapshot).toHaveBeenCalledWith('example-project');
 
@@ -328,7 +354,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('writes patches, resyncs, polls, waits, aborts, and logs loop errors', async () => {
     const entry = {
       revision: 2,
-      change: { kind: 'delete' as const, projectItemId: 'item-2' },
+      change: { kind: 'upsertStory' as const, story: stories[0] },
     };
     const controller = new AbortController();
     const writes: string[] = [];
@@ -366,7 +392,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
       controller.signal,
     );
     expect(writes).toEqual([
-      'id: 2\nevent: patch\ndata: {"revision":2,"change":{"kind":"delete","projectItemId":"item-2"}}\n\n',
+      'id: 2\nevent: patch\ndata: {"revision":2,"change":{"kind":"upsertStory","story":{"storyOptionId":"story-1","name":"Story","color":"RED","description":"Description","order":0}}}\n\n',
     ]);
     expect(waitMilliseconds).toHaveBeenCalledWith(25, controller.signal);
 

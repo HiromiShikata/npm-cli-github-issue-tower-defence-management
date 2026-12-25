@@ -1,5 +1,6 @@
 import type { ConsoleChangeLog } from '../domain/consoleChangeLog';
 import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
+import type { ConsoleStory } from '../domain/consoleStory';
 import type { ConsoleChangeLogAppendDependencies } from './consoleChangeLogAppendProjectItemChanges';
 import type { ConsoleChangeLogRepository } from './adapter-interface/consoleChangeLogRepository';
 import type { ConsoleProjectItemRecordRepository } from './adapter-interface/consoleProjectItemRecordRepository';
@@ -17,7 +18,27 @@ const item: ConsoleProjectItem = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00Z',
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
+
+const project = {
+  pjcode: 'project',
+  name: 'Project',
+  githubProjectUrl: 'https://github.com/users/owner/projects/1',
+};
+const stories: ConsoleStory[] = [
+  {
+    storyOptionId: 'story-1',
+    name: 'Story',
+    color: 'RED',
+    description: 'Description',
+    order: 0,
+  },
+];
 
 const dependencies = (
   source: ConsoleProjectItemSource,
@@ -29,12 +50,17 @@ const dependencies = (
       logs.push(log);
     },
   };
+  const storyRecordRepository = {
+    load: async () => undefined,
+    save: async () => undefined,
+  };
   const projectItemRecordRepository: ConsoleProjectItemRecordRepository = {
     load: async () => undefined,
     save: async () => undefined,
   };
   return {
     projectItemSource: source,
+    storyRecordRepository,
     changeLogRepository,
     projectItemRecordRepository,
   };
@@ -43,20 +69,32 @@ const dependencies = (
 describe('consoleChangeLogReadFullSnapshot', () => {
   it('returns a snapshot after appending the current item set', async () => {
     const source: ConsoleProjectItemSource = {
-      readCurrent: async () => ({ kind: 'found', projectItems: [item] }),
+      readCurrent: async () => ({
+        kind: 'found',
+        project,
+        stories,
+        projectItems: [item],
+      }),
     };
     await expect(
       consoleChangeLogReadFullSnapshot(dependencies(source), 3)('project'),
     ).resolves.toEqual({
       kind: 'snapshot',
-      latestRevision: 1,
+      latestRevision: 1 + stories.length,
+      project,
+      stories,
       projectItems: [item],
     });
   });
 
   it('passes through unknownProject and invalidRetainedEntryLimit', async () => {
     const source: ConsoleProjectItemSource = {
-      readCurrent: async () => ({ kind: 'found', projectItems: [] }),
+      readCurrent: async () => ({
+        kind: 'found',
+        project,
+        stories: [],
+        projectItems: [],
+      }),
     };
     const cases = [
       {
