@@ -8,9 +8,6 @@ import {
 
 export const MERMAID_FRAME_RESPONSE_TIMEOUT_MS = 15_000;
 
-const pendingMermaidFrameDocument: MermaidFrameDocumentState = {
-  status: 'pending',
-};
 const failedMermaidFrameDocument: MermaidFrameDocumentState = {
   status: 'failed',
 };
@@ -47,9 +44,10 @@ export const ConsoleMermaidFrame = ({
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
   const usesFrameDocument = frameSource.startsWith(MERMAID_FRAME_PATH);
-  const frameDocument = usesFrameDocument
-    ? (providedDocument ?? pendingMermaidFrameDocument)
-    : failedMermaidFrameDocument;
+  const frameDocument =
+    usesFrameDocument && providedDocument !== undefined
+      ? providedDocument
+      : failedMermaidFrameDocument;
   const shouldRenderFrame =
     !usesFrameDocument || frameDocument.status !== 'pending';
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);

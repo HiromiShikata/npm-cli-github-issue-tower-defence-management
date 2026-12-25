@@ -39,6 +39,13 @@ describe('ConsoleMermaidFrame', () => {
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   });
 
+  it('renders the frame from the frame source when no frame document is provided', () => {
+    render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+    const frame = getFrame();
+    expect(frame.getAttribute('src')).toBe('/mermaid-frame.html');
+    expect(frame.getAttribute('srcdoc')).toBeNull();
+  });
+
   it('sends the diagram to the frame only after the frame has loaded', () => {
     render(
       <ConsoleMermaidFrame
