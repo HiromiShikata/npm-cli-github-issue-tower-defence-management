@@ -199,3 +199,25 @@ export const sharedConsoleRequestPriorityGate =
     visibleBackgroundLimit: CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
     foregroundPriorityMs: CONSOLE_FOREGROUND_READ_LIMIT_MS,
   });
+
+export const runWhenConsoleForegroundIdle = (
+  task: () => void,
+  gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
+): (() => void) => {
+  if (!gate.isForegroundPending()) {
+    task();
+    return () => undefined;
+  }
+  const unsubscribe = gate.onBackgroundMayStart(() => {
+    if (gate.isForegroundPending()) return;
+    unsubscribe();
+    task();
+  });
+  return unsubscribe;
+};
+export const waitForConsoleForegroundIdle = (
+  gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
+): Promise<void> =>
+  new Promise((resolve) => {
+    runWhenConsoleForegroundIdle(resolve, gate);
+  });

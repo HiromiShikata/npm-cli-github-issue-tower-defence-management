@@ -49,6 +49,7 @@ import {
   isNetworkError,
 } from '../lib/consoleApi';
 import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
+import { runWhenConsoleForegroundIdle } from '../lib/consoleRequestPriorityGate';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
   isMarkdownCheckboxCheckedAtIndex,
@@ -1390,9 +1391,13 @@ export const ConsoleItemDetailContainer = ({
     ),
   ];
   const mermaidFrameDocument = useMermaidFrameDocument();
-  useEffect(() => {
-    void loadMermaidFrameDocument();
-  }, []);
+  useEffect(
+    () =>
+      runWhenConsoleForegroundIdle(() => {
+        void loadMermaidFrameDocument();
+      }),
+    [],
+  );
   const attachmentKinds = useAttachmentKinds(
     [...new Set(attachmentUrls)],
     item.url,

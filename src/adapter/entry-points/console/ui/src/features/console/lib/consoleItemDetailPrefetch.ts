@@ -30,6 +30,7 @@ import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
+  waitForConsoleForegroundIdle,
 } from './consoleRequestPriorityGate';
 import {
   prefetchAttachmentVideos,
@@ -955,21 +956,7 @@ export const warmStoredConsoleItemVideos = async (
     }
     proxyUrls.push(proxyUrl);
   }
-  const waitForForegroundIdle = (): Promise<void> =>
-    new Promise((resolve) => {
-      if (!sharedConsoleRequestPriorityGate.isForegroundPending()) {
-        resolve();
-        return;
-      }
-      const unsubscribe = sharedConsoleRequestPriorityGate.onBackgroundMayStart(
-        () => {
-          if (sharedConsoleRequestPriorityGate.isForegroundPending()) return;
-          unsubscribe();
-          resolve();
-        },
-      );
-    });
-  await waitForForegroundIdle();
+  await waitForConsoleForegroundIdle();
   for (const proxyUrl of proxyUrls) {
     retainStoredVideo(proxyUrl);
   }
