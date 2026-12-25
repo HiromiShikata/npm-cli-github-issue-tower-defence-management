@@ -461,85 +461,6 @@ describe('serveInboundMessageIngest', () => {
     );
   });
 
-  it('does not write work-need gate logs during a dry run', async () => {
-    fs.rmSync(path.join(directory, 'work-need-gate-decisions.jsonl'), {
-      force: true,
-    });
-    fs.rmSync(path.join(directory, 'work-need-gate-skipped-2026-12-13.jsonl'), {
-      force: true,
-    });
-    const tokenListJsonPath = path.join(directory, 'dry-run-gate-tokens.json');
-    fs.writeFileSync(tokenListJsonPath, JSON.stringify([{ token: 'token' }]));
-    const skillsDirectoryPath = path.join(directory, 'dry-run-skills');
-    fs.mkdirSync(skillsDirectoryPath, { recursive: true });
-    fs.mkdirSync(path.join(skillsDirectoryPath, 'sample-skill'));
-    fs.writeFileSync(
-      path.join(skillsDirectoryPath, 'sample-skill', 'SKILL.md'),
-      'description: duties',
-    );
-    runner.runCommand.mockResolvedValue({
-      stdout: JSON.stringify({
-        result: JSON.stringify({
-          workNeeded: false,
-          duty: 'none',
-          reason: 'no work',
-        }),
-        usage: { input_tokens: 1, output_tokens: 1 },
-      }),
-      stderr: '',
-      exitCode: 0,
-    });
-    let gmailPulls = 0;
-    const f = fakes(async (name) => {
-      if (!name.endsWith('/gmail')) return [];
-      gmailPulls += 1;
-      if (gmailPulls === 1) return [notification('h1')];
-      throw Object.assign(new Error('invalid_grant: token revoked'), {
-        code: 400,
-      });
-    });
-    f.triageRun.mockResolvedValue({
-      rawText: JSON.stringify({
-        judgements: [
-          { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
-        ],
-      }),
-      inputTokens: 3,
-      outputTokens: 1,
-    });
-    const originalRateLimitCacheDirectory =
-      process.env.TDPM_RATELIMIT_CACHE_DIR;
-    const homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(directory);
-    process.env.TDPM_RATELIMIT_CACHE_DIR = directory;
-    try {
-      await serveInboundMessageIngest(
-        {
-          configFilePath: writeConfig(tokenListJsonPath, undefined, {
-            skillsDirectoryPath,
-          }),
-          projectCode: 'example',
-          dryRun: true,
-        },
-        runner,
-        f.factory,
-      );
-    } finally {
-      homedirSpy.mockRestore();
-      if (originalRateLimitCacheDirectory === undefined)
-        delete process.env.TDPM_RATELIMIT_CACHE_DIR;
-      else
-        process.env.TDPM_RATELIMIT_CACHE_DIR = originalRateLimitCacheDirectory;
-    }
-    expect(
-      fs.existsSync(path.join(directory, 'work-need-gate-decisions.jsonl')),
-    ).toBe(false);
-    expect(
-      fs.existsSync(
-        path.join(directory, 'work-need-gate-skipped-2026-12-13.jsonl'),
-      ),
-    ).toBe(false);
-  });
-
   it.each(['gmail', 'chat'] as const)(
     'does not stop after repeated %s quota failures and waits before retrying that pull',
     async (rateLimitedSource) => {
@@ -763,6 +684,105 @@ describe('serveInboundMessageIngest', () => {
     expect(f.logs.join('\n')).toContain(
       'dryRun Gmail notification historyId=h1',
     );
+  });
+
+  it('runs the work-need gate but does not write its logs during a dry run', async () => {
+    const decisionLogPath = path.join(
+      directory,
+      'work-need-gate-decisions.jsonl',
+    );
+    const skippedLogPath = path.join(
+      directory,
+      'work-need-gate-skipped-2026-12-26.jsonl',
+    );
+    fs.rmSync(decisionLogPath, { force: true });
+    fs.rmSync(skippedLogPath, { force: true });
+    const tokenListJsonPath = path.join(directory, 'dry-run-gate-tokens.json');
+    fs.writeFileSync(tokenListJsonPath, JSON.stringify([{ token: 'token' }]));
+    const skillsDirectoryPath = path.join(directory, 'dry-run-gate-skills');
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'sample-skill'), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'sample-skill', 'SKILL.md'),
+      'description: duties',
+    );
+    runner.runCommand.mockReset();
+    runner.runCommand.mockResolvedValue({
+      stdout: JSON.stringify({
+        result: JSON.stringify({
+          workNeeded: false,
+          duty: 'none',
+          reason: 'no work',
+        }),
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+    const f = fakes(async (name) => {
+      if (name.endsWith('/gmail')) return [notification('h1')];
+      return [
+        {
+          ackId: 'ack-chat-1',
+          publishTimeIso: '2026-12-26T00:00:00Z',
+          attributes: { 'ce-type': 'google.workspace.chat.message.v1.created' },
+          dataBase64: Buffer.from(
+            JSON.stringify({
+              message: {
+                name: 'spaces/s/messages/m2',
+                sender: { name: 'users/2' },
+                createTime: '2026-12-26T00:03:00Z',
+                text: 'work needed gate test',
+              },
+            }),
+          ).toString('base64'),
+        },
+      ];
+    });
+    f.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'action',
+            candidateIssueUrl: 'new',
+          },
+        ],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+    const originalRateLimitCacheDirectory =
+      process.env.TDPM_RATELIMIT_CACHE_DIR;
+    const homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(directory);
+    process.env.TDPM_RATELIMIT_CACHE_DIR = directory;
+    try {
+      await serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(tokenListJsonPath, undefined, {
+            skillsDirectoryPath,
+          }),
+          projectCode: 'example',
+          dryRun: true,
+        },
+        runner,
+        f.factory,
+      );
+    } finally {
+      homedirSpy.mockRestore();
+      if (originalRateLimitCacheDirectory === undefined)
+        delete process.env.TDPM_RATELIMIT_CACHE_DIR;
+      else
+        process.env.TDPM_RATELIMIT_CACHE_DIR = originalRateLimitCacheDirectory;
+    }
+    expect(runner.runCommand).toHaveBeenCalledWith(
+      'claude',
+      expect.arrayContaining([expect.stringContaining('sample-skill: duties')]),
+      expect.anything(),
+    );
+    expect(fs.existsSync(decisionLogPath)).toBe(false);
+    expect(fs.existsSync(skippedLogPath)).toBe(false);
   });
 
   it('retries a cap-full pull after one minute instead of waiting for the reservation to expire', async () => {
