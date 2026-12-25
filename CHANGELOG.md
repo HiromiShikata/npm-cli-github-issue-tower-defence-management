@@ -1,3 +1,9 @@
+# [2.296.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.295.0...v2.296.0) (2026-12-25)
+
+### Features
+
+* **console-v2:** add item detail domain models ([#4361](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4361)) ([fabfa6c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fabfa6c4949fcc4a21051ca7f80e64993a0760dd))
+
 # [2.295.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.294.0...v2.295.0) (2026-12-25)
 
 ### Features
