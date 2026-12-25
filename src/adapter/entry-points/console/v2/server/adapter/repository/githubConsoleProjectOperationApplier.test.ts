@@ -763,7 +763,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       storyOptionId: 'story-a',
       description: 'Missing',
     }),
-    operation('StorySortByColor'),
+    operation('StorySortByColor', { kind: 'StorySortByColor' }),
     operation('ProjectMaximumPreparingIssues', {
       kind: 'ProjectMaximumPreparingIssues',
       maximumPreparingIssuesCount: 4,
