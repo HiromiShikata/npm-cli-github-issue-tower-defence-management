@@ -152,6 +152,7 @@ export type ProjectItemDetailScreenState = {
   notFound: boolean;
   notReached: boolean;
   notice: string | null;
+  descriptionInitiallyExpanded: boolean;
   submit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
 };
 
@@ -163,6 +164,8 @@ export const useProjectItemDetailScreen = (
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [notReached, setNotReached] = useState(false);
+  const [descriptionInitiallyExpanded, setDescriptionInitiallyExpanded] =
+    useState(false);
   const [repositories, setRepositories] =
     useState<LocalStoreRepositories | null>(null);
   const mountedRef = useRef(true);
@@ -210,6 +213,10 @@ export const useProjectItemDetailScreen = (
           (reloaded.screen.itemDetail === undefined ||
             reloaded.screen.itemDetail.detail === null)
         ) {
+          setDescriptionInitiallyExpanded(
+            reloaded.screen.itemDetail?.detail == null &&
+              (reloaded.screen.itemDetail?.comments.length ?? 0) === 0,
+          );
           const after = await screenSnapshotReload({
             localStore: store.repositories,
             clock: { now: () => new Date() },
@@ -363,5 +370,13 @@ export const useProjectItemDetailScreen = (
       return false;
     }
   };
-  return { screen, error, notFound, notReached, notice: null, submit };
+  return {
+    screen,
+    error,
+    notFound,
+    notReached,
+    notice: null,
+    descriptionInitiallyExpanded,
+    submit,
+  };
 };

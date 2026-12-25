@@ -19,6 +19,7 @@ export type ProjectItemDetailViewProps = {
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
+  descriptionInitiallyExpanded?: boolean;
 };
 type AnnouncementAction =
   ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
@@ -297,6 +298,7 @@ export const ProjectItemDetailView = ({
   foldSettings,
   onSubmit,
   notice,
+  descriptionInitiallyExpanded = false,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
@@ -306,6 +308,9 @@ export const ProjectItemDetailView = ({
   const [comment, setComment] = useState('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(
+    descriptionInitiallyExpanded,
+  );
   const item = screen.items.find(
     (candidate) => candidate.projectItemId === projectItemId,
   );
@@ -353,7 +358,11 @@ export const ProjectItemDetailView = ({
         },
       ]);
     }
-    return onSubmit(action);
+    return new Promise<boolean>((resolve) => {
+      setTimeout(() => {
+        void onSubmit(action).then(resolve);
+      }, 0);
+    });
   };
   const submitComment = async (action: ProjectItemAction) => {
     const body = commentBodyForAction(action);
@@ -467,13 +476,19 @@ export const ProjectItemDetailView = ({
         </div>
       ) : null}
       <div className="console-detail-body">
-        <details className="console-panel">
-          <summary>
-            <h2>Description</h2>
-            <span className="console-panel-open-link">open</span>
-          </summary>
-          <div className="console-markdown">{markdown(detail.body)}</div>
-        </details>
+        <section className="console-panel">
+          <button
+            aria-expanded={descriptionExpanded}
+            className="console-panel-toggle"
+            type="button"
+            onClick={() => setDescriptionExpanded((value) => !value)}
+          >
+            ▸ Description
+          </button>
+          {descriptionExpanded ? (
+            <div className="console-markdown">{markdown(detail.body)}</div>
+          ) : null}
+        </section>
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <section className="console-panel">
             <h2>
@@ -520,7 +535,7 @@ export const ProjectItemDetailView = ({
           foldSettings={foldSettings}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
-          <details className="console-panel">
+          <details className="console-panel" open>
             <summary>
               <h2 className="inline">
                 Commits <span>{detail.pullRequest.commits.length}</span>
