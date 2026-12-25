@@ -153,6 +153,7 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
+import { startConsoleStatusLabelSyncForProjects } from './consoleStatusLabelSync';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -3095,6 +3096,7 @@ export const createWebServer = (
     httpsServer: null,
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
+    stopConsoleStatusLabelSync: null,
     consoleSyncService: options.consoleSyncService,
   });
   return server;
@@ -3109,6 +3111,7 @@ type WebServerResources = {
   httpsServer: https.Server | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
+  stopConsoleStatusLabelSync: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
@@ -3261,6 +3264,46 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
   console.error('Console issue cache warm-up failed:', message);
 };
 
+const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+
+const safeStatusLabelSyncMessage = (value: unknown): string => {
+  const raw = value instanceof Error ? value.message : String(value);
+  const envTokens = [process.env.GH_TOKEN, process.env.GITHUB_TOKEN].filter(
+    (token): token is string => typeof token === 'string' && token.length > 0,
+  );
+  const withoutEnvTokens = envTokens.reduce(
+    (message, token) => message.replaceAll(token, '[redacted]'),
+    raw,
+  );
+  return withoutEnvTokens.replace(
+    /gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+/g,
+    '[redacted]',
+  );
+};
+
+const startConsoleStatusLabelSyncForWebServer = (
+  options: WebServerOptions,
+): (() => void) => {
+  const context = operationContextOf(options);
+  if (context === null) {
+    return () => undefined;
+  }
+  return startConsoleStatusLabelSyncForProjects({
+    intervalMs: CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS,
+    listPjcodes: () =>
+      options.dashboardProjectNames.filter(
+        (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
+      ),
+    context,
+    onError: (target, error) => {
+      const targetLabel = target === '' ? '' : ` for project ${target}`;
+      console.error(
+        `Console status label sync failed${targetLabel}: ${safeStatusLabelSyncMessage(error)}`,
+      );
+    },
+  });
+};
+
 export const startWebServer = async (
   options: StartWebServerOptions,
 ): Promise<http.Server> => {
@@ -3354,6 +3397,8 @@ export const startWebServer = async (
           (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
         ),
     });
+  const stopConsoleStatusLabelSync =
+    startConsoleStatusLabelSyncForWebServer(options);
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
@@ -3378,6 +3423,7 @@ export const startWebServer = async (
     httpsServer,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
+    stopConsoleStatusLabelSync,
     consoleSyncService: server.consoleSyncService,
   });
   return server;
@@ -3388,6 +3434,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
     clearInterval(resources.renewalTimer);
   resources?.stopConsoleTimeTrackingSelectionSync?.();
+  resources?.stopConsoleStatusLabelSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));
