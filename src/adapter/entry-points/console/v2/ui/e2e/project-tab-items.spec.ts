@@ -735,6 +735,7 @@ test('restores a row and reports a failed save', async ({ page }) => {
 });
 
 test('matches V1 status badge presentation', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
   await seedDatabase(page);
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Todo by human', 'todo', 'Alpha Delivery Story');
@@ -757,6 +758,7 @@ test('matches V1 status badge presentation', async ({ page }) => {
 });
 
 test('matches V1 Awaiting Owner vertical gaps', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
   await seedDatabase(page);
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
@@ -791,6 +793,7 @@ test('matches V1 Awaiting Owner vertical gaps', async ({ page }) => {
 test('matches V1 undo toast dismiss button content and size', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 412, height: 915 });
   await seedDatabase(page);
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
