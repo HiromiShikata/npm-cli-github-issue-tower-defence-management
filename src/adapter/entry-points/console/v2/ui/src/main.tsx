@@ -67,12 +67,16 @@ void new DexieLocalStoreDatabase(window.indexedDB)
     console.error(error);
   });
 
-void requestDurableStorage().catch((error: unknown) => {
-  console.error(error);
-});
-
 const projectCode = projectCodeFromPathname(window.location.pathname);
-if (isProjectSyncEnabled(window.localStorage) && projectCode !== null) {
+const projectSyncEnabled = isProjectSyncEnabled(window.localStorage);
+
+if (projectSyncEnabled) {
+  void requestDurableStorage().catch((error: unknown) => {
+    console.error(error);
+  });
+}
+
+if (projectSyncEnabled && projectCode !== null) {
   const signalSource = createScopeSyncWorkerSignalSource(window);
   const workerClient = startProjectSyncWorkerClient({
     pjcode: projectCode,
