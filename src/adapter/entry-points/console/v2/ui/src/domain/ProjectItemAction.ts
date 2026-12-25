@@ -36,7 +36,6 @@ export type ProjectItemAction =
   | { type: 'CommentAndClose'; body: string }
   | { type: 'ConfirmedAndClose' }
   | { type: 'CloseNotPlanned' }
-  | { type: 'SetAgent'; agentName: string | null }
   | { type: 'DeleteAllComments' }
   | {
       type: 'SaveReactivationTrigger';
@@ -206,8 +205,6 @@ export const buildProjectItemActionChanges = (
       return [
         { kind: 'Close', value: { isClosed: true, closeReason: 'notPlanned' } },
       ];
-    case 'SetAgent':
-      return [{ kind: 'Agent', value: { agentOptionId: action.agentName } }];
     case 'DeleteAllComments':
       return [{ kind: 'DeleteAllComments', value: {} }];
     case 'SaveReactivationTrigger': {

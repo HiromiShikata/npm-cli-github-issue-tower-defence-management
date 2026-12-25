@@ -622,14 +622,6 @@ describe('remaining item-detail actions', () => {
           },
         ],
       },
-      {
-        action: { type: 'SetAgent', agentName: 'agent-name' },
-        expected: [{ kind: 'Agent', value: { agentOptionId: 'agent-name' } }],
-      },
-      {
-        action: { type: 'SetAgent', agentName: null },
-        expected: [{ kind: 'Agent', value: { agentOptionId: null } }],
-      },
     ];
 
     for (const testCase of cases) {
@@ -662,7 +654,6 @@ describe('remaining item-detail actions', () => {
       { action: { type: 'CommentAndClose', body: 'close' }, expected: true },
       { action: { type: 'ConfirmedAndClose' }, expected: true },
       { action: { type: 'CloseNotPlanned' }, expected: true },
-      { action: { type: 'SetAgent', agentName: null }, expected: true },
     ];
 
     for (const testCase of cases) {
