@@ -470,7 +470,7 @@ export class ServeInboundMessagesUseCase {
       }
       const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
       if (searchWaitMilliseconds > 0) {
-        if (emptyCycle) {
+        if (deliveries.length === 0 && !sweep) {
           this.recordEmptyCycleSuccess(source);
           return;
         }
@@ -1059,7 +1059,19 @@ export class ServeInboundMessagesUseCase {
           ),
           triageUsages: result.triageUsages,
         });
-        if (searchRateLimited && !this.d.dryRun) break;
+        if (searchRateLimited && !this.d.dryRun) {
+          const currentHeldDeliveryKeys =
+            source === 'gmail'
+              ? (this.namedState.load().gmailHeldDeliveryKeys ?? [])
+              : (this.namedState.load().chatHeldDeliveryKeys ?? []);
+          this.setHeldDeliveryKeys(source, [
+            ...new Set([
+              ...currentHeldDeliveryKeys,
+              ...deliveries.map(heldDeliveryKey),
+            ]),
+          ]);
+          break;
+        }
         if (unitOk) ack.push(...unit.ackIds);
       }
       if (source === 'gmail' && !this.d.dryRun)
@@ -1648,10 +1660,26 @@ export class ServeInboundMessagesUseCase {
         body: stallIssueBody(
           stalledSources.map((source) => ({
             source,
-            lastError: this.lastErrors[source],
+            line: this.stallIssueLine(source, s),
           })),
         ),
       });
+  }
+  private stallIssueLine(
+    source: 'gmail' | 'chat',
+    state: InboundServeState,
+  ): string {
+    const heldDeliveryKeys =
+      source === 'gmail'
+        ? (state.gmailHeldDeliveryKeys ?? [])
+        : (state.chatHeldDeliveryKeys ?? []);
+    if (
+      heldDeliveryKeys.length > 0 &&
+      this.searchRateLimitWaitMilliseconds() > 0 &&
+      this.searchRateLimitedUntilMilliseconds !== null
+    )
+      return `deliveries held for the search rate limit until ${new Date(this.searchRateLimitedUntilMilliseconds).toISOString()}`;
+    return this.lastErrors[source] ?? 'no error recorded';
   }
 }
 const parseChatPayload = (dataBase64: string): unknown =>

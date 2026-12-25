@@ -416,11 +416,7 @@ export const serveInboundMessageIngest = async (
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   const waitForNewTaskCap = async (): Promise<void> => {
     const wait = Math.max(
-      Math.min(
-        serve.newTaskCapWaitMilliseconds(),
-        NEW_TASK_CAP_RETRY_MILLISECONDS,
-      ),
-      serve.searchRateLimitWaitMilliseconds(),
+      Math.min(serve.newTaskCapWaitMilliseconds(), NEW_TASK_CAP_RETRY_MILLISECONDS),
     );
     if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
   };
