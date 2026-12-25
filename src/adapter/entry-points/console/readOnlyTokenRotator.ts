@@ -16,9 +16,11 @@ import {
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
 import type { ConsoleGithubTokenByRepositoryResolver } from './consoleGithubTokenResolver';
-
-type ReadRemainingQuota = { core: number; graphql: number } | null;
-type ReadQuotaBucket = keyof Omit<NonNullable<ReadRemainingQuota>, never>;
+import {
+  orderIndicesByRemainingQuota,
+  type ReadQuotaBucket,
+  type ReadRemainingQuota,
+} from '../../repositories/githubReadQuotaOrdering';
 
 type RotatedReadMethodName =
   | 'getProjectItemById'
@@ -191,21 +193,9 @@ const orderReadRepositories = async (
       }
     }),
   );
-  return readRepositories
-    .map((repository, index) => ({
-      repository,
-      index,
-      remaining: quotas[index]?.[quotaBucket] ?? null,
-    }))
-    .sort((left, right) => {
-      if (left.remaining === null && right.remaining === null) {
-        return left.index - right.index;
-      }
-      if (left.remaining === null) return 1;
-      if (right.remaining === null) return -1;
-      return right.remaining - left.remaining || left.index - right.index;
-    })
-    .map(({ repository }) => repository);
+  return orderIndicesByRemainingQuota(quotas, quotaBucket).map(
+    (index) => readRepositories[index],
+  );
 };
 
 const withReadOnlyTokenRotationFallingBackToWriteRepository = async <T>(

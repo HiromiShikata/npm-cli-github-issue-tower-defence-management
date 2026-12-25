@@ -1,8 +1,5 @@
 import { BaseGitHubRepository } from './BaseGitHubRepository';
-import {
-  isMutationOperation,
-  postGithubGraphqlJson,
-} from './githubGraphqlClient';
+import { postGithubGraphqlJson } from './githubGraphqlClient';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
@@ -72,9 +69,8 @@ export class GraphqlProjectRepository
       LocalStorageCacheRepository,
       'getLatest' | 'set' | 'getSingle' | 'setSingle' | 'withLock'
     >,
-    readGhTokens: string[] = [],
   ) {
-    super(localStorageRepository, ghToken, readGhTokens);
+    super(localStorageRepository, ghToken);
     this.projectCache = projectCache;
     this.projectIssuesCacheRepository =
       projectCache === undefined
@@ -83,7 +79,6 @@ export class GraphqlProjectRepository
     this.restProjectRepository = new RestProjectRepository(
       localStorageRepository,
       ghToken,
-      readGhTokens,
     );
   }
 
@@ -293,9 +288,7 @@ export class GraphqlProjectRepository
         } | null;
         errors?: { message: string; type?: string }[];
       }>({
-        ghToken: isMutationOperation(graphqlQuery.query)
-          ? this.ghToken
-          : this.selectReadToken(),
+        ghToken: this.ghToken,
         query: graphqlQuery.query,
         variables: graphqlQuery.variables,
       });
@@ -453,11 +446,8 @@ export class GraphqlProjectRepository
       };
       errors?: { message: string; type?: string }[];
     };
-    const readToken = isMutationOperation(query)
-      ? this.ghToken
-      : this.selectReadToken();
     const response = await postGithubGraphqlJson<ProjectNodeResponse>({
-      ghToken: readToken,
+      ghToken: this.ghToken,
       query,
       variables,
     });
@@ -470,27 +460,7 @@ export class GraphqlProjectRepository
         `GitHub GraphQL API returned no data for getProject: ${errorMessages}`,
       );
     }
-    let project = response.data.node;
-    if (!project && readToken !== this.ghToken) {
-      const fallbackResponse = await postGithubGraphqlJson<ProjectNodeResponse>(
-        {
-          ghToken: this.ghToken,
-          query,
-          variables,
-        },
-      );
-      throwIfGraphqlRateLimitError(fallbackResponse);
-      if (fallbackResponse.data) {
-        project = fallbackResponse.data.node;
-      } else {
-        const fallbackErrors = fallbackResponse.errors
-          ? fallbackResponse.errors.map((e) => e.message).join('; ')
-          : 'no data field in response';
-        console.warn(
-          `GraphqlProjectRepository: write-token fallback for GetProjectV2 also failed: ${fallbackErrors}`,
-        );
-      }
-    }
+    const project = response.data.node;
     if (!project) {
       return null;
     }
@@ -581,9 +551,7 @@ export class GraphqlProjectRepository
       };
       errors?: { message: string; type?: string }[];
     }>({
-      ghToken: isMutationOperation(mutation)
-        ? this.ghToken
-        : this.selectReadToken(),
+      ghToken: this.ghToken,
       query: mutation,
       variables: {
         projectId: project.id,
@@ -664,9 +632,7 @@ export class GraphqlProjectRepository
       `updateStoryList: fieldId=${project.story.fieldId} optionCount=${newStoryList.length} names=${JSON.stringify(newStoryList.map((o) => o.name))}`,
     );
     const response = await postGithubGraphqlJson<UpdateFieldOptionsResponse>({
-      ghToken: isMutationOperation(mutation)
-        ? this.ghToken
-        : this.selectReadToken(),
+      ghToken: this.ghToken,
       query: mutation,
       variables,
     });
@@ -715,9 +681,7 @@ export class GraphqlProjectRepository
       })),
     };
     const response = await postGithubGraphqlJson<UpdateFieldOptionsResponse>({
-      ghToken: isMutationOperation(mutation)
-        ? this.ghToken
-        : this.selectReadToken(),
+      ghToken: this.ghToken,
       query: mutation,
       variables,
     });
@@ -760,9 +724,7 @@ export class GraphqlProjectRepository
       })),
     };
     const response = await postGithubGraphqlJson<UpdateFieldOptionsResponse>({
-      ghToken: isMutationOperation(mutation)
-        ? this.ghToken
-        : this.selectReadToken(),
+      ghToken: this.ghToken,
       query: mutation,
       variables,
     });
@@ -802,9 +764,7 @@ export class GraphqlProjectRepository
       })),
     };
     const response = await postGithubGraphqlJson<UpdateFieldOptionsResponse>({
-      ghToken: isMutationOperation(mutation)
-        ? this.ghToken
-        : this.selectReadToken(),
+      ghToken: this.ghToken,
       query: mutation,
       variables,
     });

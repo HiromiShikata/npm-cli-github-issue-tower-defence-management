@@ -1,4 +1,19 @@
+import ky from 'ky';
+
 export type GithubRateLimitQuota = { core: number; graphql: number };
+
+export const fetchGithubRateLimitJson = async (
+  token: string,
+): Promise<unknown> =>
+  ky
+    .get('https://api.github.com/rate_limit', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+    })
+    .json<unknown>();
 
 export const readGithubRateLimitQuota = async (
   token: string,

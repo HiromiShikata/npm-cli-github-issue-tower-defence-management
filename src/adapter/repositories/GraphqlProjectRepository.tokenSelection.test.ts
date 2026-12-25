@@ -71,13 +71,11 @@ describe('GraphqlProjectRepository token selection', () => {
     mockGet.mockReset();
   });
 
-  describe('query operations use selectReadToken', () => {
-    it('uses manager token for query when readGhTokens is empty', async () => {
+  describe('Projects v2 reads always use the owner token', () => {
+    it('uses the owner token for a project lookup', async () => {
       const repository = new GraphqlProjectRepository(
         localStorageRepository,
         'manager-token',
-        undefined,
-        [],
       );
       mockPost.mockReturnValueOnce(mockJsonResponse(fetchProjectIdResponse));
 
@@ -91,33 +89,34 @@ describe('GraphqlProjectRepository token selection', () => {
       );
     });
 
-    it('uses read token for query when readGhTokens has one entry', async () => {
+    it('uses the owner token for a project node read', async () => {
       const repository = new GraphqlProjectRepository(
         localStorageRepository,
         'manager-token',
-        undefined,
-        ['read-token-1'],
       );
       mockPost.mockReturnValueOnce(mockJsonResponse(fetchProjectIdResponse));
+      mockPost.mockReturnValueOnce(mockJsonResponse({ data: { node: null } }));
 
-      await repository.fetchProjectId('owner', 1);
+      await repository
+        .getByUrl('https://github.com/users/test/projects/1')
+        .catch(() => undefined);
 
-      expect(mockPost).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          headers: { Authorization: 'Bearer read-token-1' },
-        }),
-      );
+      expect(mockPost.mock.calls.length).toBeGreaterThan(0);
+      for (const [, options] of mockPost.mock.calls) {
+        expect(options).toEqual(
+          expect.objectContaining({
+            headers: { Authorization: 'Bearer manager-token' },
+          }),
+        );
+      }
     });
   });
 
-  describe('mutation operations always use manager token', () => {
-    it('uses manager token for mutation even when readGhTokens is set', async () => {
+  describe('mutation operations use the owner token', () => {
+    it('uses the owner token for a mutation', async () => {
       const repository = new GraphqlProjectRepository(
         localStorageRepository,
         'manager-token',
-        undefined,
-        ['read-token-1'],
       );
       mockPost.mockReturnValueOnce(mockJsonResponse(updateStoryListResponse));
 
@@ -132,7 +131,7 @@ describe('GraphqlProjectRepository token selection', () => {
     });
   });
 
-  describe('fetchProjectByGraphql falls back to write token when read token returns null node', () => {
+  describe('a project node that cannot be found is not retried with another token', () => {
     beforeEach(() => {
       const error403 = Object.assign(new Error('403'), {
         response: { status: 403 },
@@ -142,167 +141,19 @@ describe('GraphqlProjectRepository token selection', () => {
       });
     });
 
-    const projectNodeResponse = {
-      data: {
-        node: {
-          id: 'PVT_test',
-          databaseId: 1,
-          title: 'Test Project',
-          shortDescription: '',
-          public: false,
-          closed: false,
-          createdAt: '2024-01-01T00:00:00Z',
-          updatedAt: '2024-01-01T00:00:00Z',
-          number: 1,
-          url: 'https://github.com/users/test/projects/1',
-          fields: {
-            nodes: [
-              {
-                id: 'field_status',
-                databaseId: 10,
-                name: 'Status',
-                dataType: 'SINGLE_SELECT',
-                configuration: { iterations: [] },
-                options: [],
-              },
-            ],
-          },
-        },
-      },
-    };
-
-    it('returns project using write token when read token cannot access Projects V2', async () => {
+    it('does not retry when the project node is null', async () => {
       const repository = new GraphqlProjectRepository(
         localStorageRepository,
         'manager-token',
-        undefined,
-        ['read-token-1'],
       );
 
-      // First call: fetchProjectId with read token (returns project ID)
-      mockPost.mockReturnValueOnce(
-        mockJsonResponse({
-          data: {
-            organization: null,
-            user: { projectV2: { id: 'PVT_test', databaseId: 1 } },
-          },
-        }),
-      );
-      // Second call: fetchProjectByGraphql with read token → null node (no Projects V2 access)
-      mockPost.mockReturnValueOnce(mockJsonResponse({ data: { node: null } }));
-      // Third call: fetchProjectByGraphql with write token (fallback) → returns project
-      mockPost.mockReturnValueOnce(mockJsonResponse(projectNodeResponse));
-
-      const project = await repository.getByUrl(
-        'https://github.com/users/test/projects/1',
-      );
-
-      expect(project).not.toBeNull();
-      expect(project.id).toBe('PVT_test');
-      expect(project.name).toBe('Test Project');
-
-      // Verify the third call used the write token
-      expect(mockPost).toHaveBeenNthCalledWith(
-        3,
-        expect.any(String),
-        expect.objectContaining({
-          headers: { Authorization: 'Bearer manager-token' },
-        }),
-      );
-    });
-
-    it('returns null when both read token and write token cannot access the project', async () => {
-      const repository = new GraphqlProjectRepository(
-        localStorageRepository,
-        'manager-token',
-        undefined,
-        ['read-token-1'],
-      );
-
-      // fetchProjectId with read token
-      mockPost.mockReturnValueOnce(
-        mockJsonResponse({
-          data: {
-            organization: null,
-            user: { projectV2: { id: 'PVT_test', databaseId: 1 } },
-          },
-        }),
-      );
-      // fetchProjectByGraphql with read token → null
-      mockPost.mockReturnValueOnce(mockJsonResponse({ data: { node: null } }));
-      // fetchProjectByGraphql with write token → also null
-      mockPost.mockReturnValueOnce(mockJsonResponse({ data: { node: null } }));
-
-      await expect(
-        repository.getByUrl('https://github.com/users/test/projects/1'),
-      ).rejects.toThrow('Project not found for ID: PVT_test');
-    });
-
-    it('logs a warning when write-token fallback response has errors', async () => {
-      const consoleSpy = jest
-        .spyOn(console, 'warn')
-        .mockImplementation(() => {});
-      const repository = new GraphqlProjectRepository(
-        localStorageRepository,
-        'manager-token',
-        undefined,
-        ['read-token-1'],
-      );
-
-      // fetchProjectId
-      mockPost.mockReturnValueOnce(
-        mockJsonResponse({
-          data: {
-            organization: null,
-            user: { projectV2: { id: 'PVT_test', databaseId: 1 } },
-          },
-        }),
-      );
-      // fetchProjectByGraphql with read token → null node
-      mockPost.mockReturnValueOnce(mockJsonResponse({ data: { node: null } }));
-      // fetchProjectByGraphql with write token → errors, no data
-      mockPost.mockReturnValueOnce(
-        mockJsonResponse({ errors: [{ message: 'insufficient scope' }] }),
-      );
-
-      await expect(
-        repository.getByUrl('https://github.com/users/test/projects/1'),
-      ).rejects.toThrow('Project not found for ID: PVT_test');
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining(
-          'write-token fallback for GetProjectV2 also failed',
-        ),
-      );
-
-      consoleSpy.mockRestore();
-    });
-
-    it('does not retry when read token equals write token (no readGhTokens)', async () => {
-      const repository = new GraphqlProjectRepository(
-        localStorageRepository,
-        'manager-token',
-        undefined,
-        [], // no read tokens
-      );
-
-      // fetchProjectId
-      mockPost.mockReturnValueOnce(
-        mockJsonResponse({
-          data: {
-            organization: null,
-            user: { projectV2: { id: 'PVT_test', databaseId: 1 } },
-          },
-        }),
-      );
-      // fetchProjectByGraphql with write token (only token available) → null
+      mockPost.mockReturnValueOnce(mockJsonResponse(fetchProjectIdResponse));
       mockPost.mockReturnValueOnce(mockJsonResponse({ data: { node: null } }));
 
       await expect(
         repository.getByUrl('https://github.com/users/test/projects/1'),
       ).rejects.toThrow('Project not found for ID: PVT_test');
 
-      // Only 2 calls: fetchProjectId + fetchProjectByGraphql (no retry)
       expect(mockPost).toHaveBeenCalledTimes(2);
     });
   });

@@ -1979,6 +1979,13 @@ describe('RestIssueRepository', () => {
     const issueUrl =
       'https://github.com/HiromiShikata/test-repository/issues/40';
 
+    const createReadTokenRepository = (): RestIssueRepository =>
+      new RestIssueRepository(
+        new LocalStorageRepository(),
+        'manager-token',
+        async () => ['app-token'],
+      );
+
     it('returns empty array when first page has no comments', async () => {
       mockGet.mockReturnValueOnce(mockJsonResponse([]));
 
@@ -2062,6 +2069,79 @@ describe('RestIssueRepository', () => {
         }),
       );
     });
+
+    test.each([
+      { status: 404, statusText: 'Not Found' },
+      { status: 403, statusText: 'Forbidden' },
+    ])(
+      'retries an App token HTTP $status refusal with the manager token and returns the manager comments',
+      async ({ status, statusText }) => {
+        const managerComments = [
+          {
+            id: 91004,
+            user: { login: 'manager' },
+            body: 'manager comment',
+            created_at: '2026-09-02T00:00:00Z',
+            html_url: `${issueUrl}#issuecomment-91004`,
+          },
+        ];
+        const commentsUrl =
+          'https://api.github.com/repos/HiromiShikata/test-repository/issues/40/comments?per_page=100&page=1';
+        mockGet.mockImplementation(
+          (url: string, options: { headers: { Authorization: string } }) => {
+            if (url === 'https://api.github.com/rate_limit') {
+              return mockJsonResponse({
+                resources: {
+                  core: { remaining: 100 },
+                  graphql: { remaining: 0 },
+                },
+              });
+            }
+            if (options.headers.Authorization === 'token app-token') {
+              return new Response(JSON.stringify({ message: statusText }), {
+                status,
+                headers: { 'Content-Type': 'application/json' },
+              });
+            }
+            return new Response(JSON.stringify(managerComments), {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json',
+                ETag: '"manager-etag"',
+              },
+            });
+          },
+        );
+        const repository = createReadTokenRepository();
+
+        const result = await repository.getIssueOrPullRequestComments(issueUrl);
+
+        expect(result).toEqual([
+          {
+            id: 91004,
+            author: 'manager',
+            body: 'manager comment',
+            createdAt: new Date('2026-09-02T00:00:00Z'),
+          },
+        ]);
+        expect(mockGet).toHaveBeenNthCalledWith(
+          2,
+          commentsUrl,
+          expect.objectContaining({
+            headers: { Authorization: 'token app-token' },
+            throwHttpErrors: false,
+          }),
+        );
+        expect(mockGet).toHaveBeenNthCalledWith(
+          3,
+          commentsUrl,
+          expect.objectContaining({
+            headers: { Authorization: 'token manager-token' },
+            throwHttpErrors: false,
+          }),
+        );
+      },
+    );
   });
 
   describe('getIssueOrPullRequestComments reuse of the stored comment list', () => {
@@ -2514,5 +2594,202 @@ describe('RestIssueRepository', () => {
       );
       expect(result).toBe(archived);
     });
+  });
+});
+
+describe('RestIssueRepository label read token', () => {
+  const notFoundError = () =>
+    new MockHTTPError({
+      status: 404,
+      statusText: 'Not Found',
+      headers: new Headers(),
+      clone: () => ({ text: async () => '{"message":"Not Found"}' }),
+    });
+
+  beforeEach(() => {
+    mockGet.mockReset();
+    mockPost.mockReset();
+  });
+
+  it('creates the label when an App token and the manager token answer 404 for the label read', async () => {
+    mockGet.mockImplementation(() => {
+      throw notFoundError();
+    });
+    mockPost.mockResolvedValue({});
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a'],
+    );
+
+    await repository.getOrCreateLabel('HiromiShikata', 'repo', 'ai');
+
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      'https://api.github.com/repos/HiromiShikata/repo/labels/ai',
+      expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: 'token app-a',
+        },
+      }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      3,
+      'https://api.github.com/repos/HiromiShikata/repo/labels/ai',
+      expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: 'token owner-token',
+        },
+      }),
+    );
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledWith(
+      'https://api.github.com/repos/HiromiShikata/repo/labels',
+      expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: 'token owner-token',
+        },
+      }),
+    );
+  });
+
+  it('creates the label when the manager token answers 404 for the label read', async () => {
+    mockGet.mockImplementation(() => {
+      throw notFoundError();
+    });
+    mockPost.mockResolvedValue({});
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => [],
+    );
+
+    await repository.getOrCreateLabel('HiromiShikata', 'repo', 'ai');
+
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledWith(
+      'https://api.github.com/repos/HiromiShikata/repo/labels',
+      expect.objectContaining({
+        headers: {
+          Accept: 'application/vnd.github.v3+json',
+          Authorization: 'token owner-token',
+        },
+      }),
+    );
+  });
+});
+
+describe('RestIssueRepository read token rotation', () => {
+  const issueUrl = 'https://github.com/HiromiShikata/repo/issues/1';
+  const issueResponse = {
+    labels: [],
+    assignees: [],
+    title: 'title',
+    body: 'body',
+    number: 1,
+    state: 'open',
+    created_at: '2026-01-01T00:00:00Z',
+  };
+
+  beforeEach(() => {
+    mockGet.mockReset();
+  });
+
+  const stubGitHub = (
+    coreRemainingByAppToken: Record<string, number>,
+    rateLimitedAppTokens: string[],
+  ): string[] => {
+    const requestedTokens: string[] = [];
+    mockGet.mockImplementation(
+      (url: string, options: { headers: { Authorization: string } }) => ({
+        json: async () => {
+          if (url === 'https://api.github.com/rate_limit') {
+            const token = options.headers.Authorization.replace('Bearer ', '');
+            return {
+              resources: {
+                core: { remaining: coreRemainingByAppToken[token] },
+                graphql: { remaining: 0 },
+              },
+            };
+          }
+          const token = options.headers.Authorization.replace('token ', '');
+          requestedTokens.push(token);
+          if (rateLimitedAppTokens.includes(token)) {
+            throw new MockHTTPError({
+              status: 403,
+              statusText: 'Forbidden',
+              headers: new Headers({ 'x-ratelimit-remaining': '0' }),
+              clone: () => ({
+                text: async () => '{"message":"API rate limit exceeded"}',
+              }),
+            });
+          }
+          return issueResponse;
+        },
+      }),
+    );
+    return requestedTokens;
+  };
+
+  it('reads the issue with the App token that has the most core quota', async () => {
+    const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, []);
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a', 'app-b'],
+    );
+
+    await repository.getIssue(issueUrl);
+
+    expect(requestedTokens).toEqual(['app-b']);
+  });
+
+  it('moves to the next App token when the first one is rate-limited', async () => {
+    const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, [
+      'app-b',
+    ]);
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a', 'app-b'],
+    );
+
+    const issue = await repository.getIssue(issueUrl);
+
+    expect(issue.title).toBe('title');
+    expect(requestedTokens).toEqual(['app-b', 'app-a']);
+  });
+
+  it('falls back to the owner token after every App token is rate-limited', async () => {
+    const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, [
+      'app-a',
+      'app-b',
+    ]);
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => ['app-a', 'app-b'],
+    );
+
+    await repository.getIssue(issueUrl);
+
+    expect(requestedTokens).toEqual(['app-b', 'app-a', 'owner-token']);
+  });
+
+  it('uses the owner token and makes no quota request when no App token is configured', async () => {
+    const requestedTokens = stubGitHub({}, []);
+    const repository = new RestIssueRepository(
+      new LocalStorageRepository(),
+      'owner-token',
+      async () => [],
+    );
+
+    await repository.getIssue(issueUrl);
+
+    expect(requestedTokens).toEqual(['owner-token']);
+    expect(mockGet).toHaveBeenCalledTimes(1);
   });
 });

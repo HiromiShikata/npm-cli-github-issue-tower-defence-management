@@ -54,7 +54,12 @@ import {
   ProjectIssuesCacheRepository,
   StoryOptionEntry,
 } from '../ProjectIssuesCacheRepository';
-import { BaseGitHubRepository } from '../BaseGitHubRepository';
+import {
+  BaseGitHubRepository,
+  isExhaustedReadTokenResponse,
+  noReadTokens,
+  type ReadTokenSource,
+} from '../BaseGitHubRepository';
 import {
   fetchGithubGraphql,
   postGithubGraphqlJson,
@@ -73,6 +78,7 @@ import {
   GithubRestRequestInfo,
   computeRateLimitResetIso,
   hasRateLimitSignals,
+  GitHubAppReadRefusedError,
   GitHubRateLimitError,
 } from './githubRateLimitRetry';
 import { sanitizeRestPath } from '../githubRestClient';
@@ -1218,8 +1224,9 @@ export class ApiV3CheerioRestIssueRepository
     readonly localStorageRepository: LocalStorageRepository,
     readonly ghToken: string = process.env.GH_TOKEN || 'dummy',
     readonly sleep: Sleep = realSleep,
+    readTokenSource: ReadTokenSource = noReadTokens,
   ) {
-    super(localStorageRepository, ghToken);
+    super(localStorageRepository, ghToken, readTokenSource);
     this.projectIssuesCacheRepository = new ProjectIssuesCacheRepository(
       localStorageCacheRepository,
     );
@@ -1289,6 +1296,33 @@ export class ApiV3CheerioRestIssueRepository
    * the request so that a block discovered by one process immediately
    * silences all other processes on the host.
    */
+  private fetchReadWithRateLimitRetry = (
+    request: (token: string) => Promise<Response>,
+    requestInfo: GithubRestRequestInfo = {},
+  ): Promise<Response> =>
+    this.withReadToken('core', async (token) => {
+      const response = await this.fetchWithRateLimitRetry(
+        () => request(token),
+        requestInfo,
+      );
+      if (
+        token !== this.ghToken &&
+        response.status !== 304 &&
+        (await isExhaustedReadTokenResponse(response))
+      ) {
+        throw new GitHubRateLimitError(
+          `HTTP ${response.status} from a GitHub App read token for ${requestInfo.path ?? 'a GitHub REST read'}`,
+        );
+      }
+      if (token !== this.ghToken && response.status !== 304 && !response.ok) {
+        throw new GitHubAppReadRefusedError(
+          response.status,
+          requestInfo.path ?? 'a GitHub REST read',
+        );
+      }
+      return response;
+    });
+
   private fetchWithRateLimitRetryForWrite = (
     request: () => Promise<Response>,
     requestInfo: GithubRestRequestInfo = {},
@@ -2937,12 +2971,12 @@ export class ApiV3CheerioRestIssueRepository
     const requiredCheckNamesSet = new Set<string>();
 
     const rulesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/rules/branches/${branchSegment}?per_page=100`;
-    const rulesResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const rulesResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(rulesUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -2974,12 +3008,12 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const branchUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/branches/${branchSegment}`;
-    const branchResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const branchResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(branchUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -3067,12 +3101,12 @@ export class ApiV3CheerioRestIssueRepository
     const shaSegment = encodeURIComponent(commitSha);
 
     const checkSuitesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-suites`;
-    const checkSuitesResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const checkSuitesResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(checkSuitesUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -3106,12 +3140,12 @@ export class ApiV3CheerioRestIssueRepository
       let hasMore = true;
       while (hasMore) {
         const runsUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/check-suites/${suite.id}/check-runs?per_page=${perPage}&page=${page}`;
-        const runsResponse = await this.fetchWithRateLimitRetry(
-          () =>
+        const runsResponse = await this.fetchReadWithRateLimitRetry(
+          (token) =>
             fetch(runsUrl, {
               method: 'GET',
               headers: {
-                Authorization: `Bearer ${this.ghToken}`,
+                Authorization: `Bearer ${token}`,
                 Accept: 'application/vnd.github+json',
               },
             }),
@@ -3193,8 +3227,12 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const page1Url = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-runs?per_page=100&page=1`;
-    const page1Response = await this.fetchWithRateLimitRetry(
-      () => fetch(page1Url, { method: 'GET', headers: page1Headers }),
+    const page1Response = await this.fetchReadWithRateLimitRetry(
+      (token) =>
+        fetch(page1Url, {
+          method: 'GET',
+          headers: { ...page1Headers, Authorization: `Bearer ${token}` },
+        }),
       { method: 'GET', path: sanitizeRestPath(page1Url) },
     );
 
@@ -3289,12 +3327,12 @@ export class ApiV3CheerioRestIssueRepository
 
     while (hasMore) {
       const pageUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/check-runs?per_page=${perPage}&page=${page}`;
-      const pageResponse = await this.fetchWithRateLimitRetry(
-        () =>
+      const pageResponse = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(pageUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
@@ -3363,7 +3401,6 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const combinedStatusHeaders: Record<string, string> = {
-      Authorization: `Bearer ${this.ghToken}`,
       Accept: 'application/vnd.github+json',
     };
     if (diskCache?.combinedStatusEtag) {
@@ -3371,11 +3408,14 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const combinedStatusUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/commits/${shaSegment}/status?per_page=100`;
-    const combinedStatusResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const combinedStatusResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(combinedStatusUrl, {
           method: 'GET',
-          headers: combinedStatusHeaders,
+          headers: {
+            ...combinedStatusHeaders,
+            Authorization: `Bearer ${token}`,
+          },
         }),
       { method: 'GET', path: sanitizeRestPath(combinedStatusUrl) },
     );
@@ -4481,12 +4521,12 @@ export class ApiV3CheerioRestIssueRepository
         await this.sleep(retryDelayMilliseconds);
       }
       const prStatusUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(prStatusUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
@@ -5111,12 +5151,12 @@ export class ApiV3CheerioRestIssueRepository
     let latestReopenedEventAt: Date | null = null;
     while (hasNextPage) {
       const eventsUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/issues/${issueNumber}/events?per_page=${ISSUE_EVENTS_PAGE_SIZE}&page=${page}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(eventsUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
@@ -5244,12 +5284,12 @@ export class ApiV3CheerioRestIssueRepository
     let hasNextPage = true;
     while (hasNextPage) {
       const repositoryIssueEventFeedUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/issues/events?per_page=${ISSUE_EVENTS_PAGE_SIZE}&page=${page}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(repositoryIssueEventFeedUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
@@ -5296,12 +5336,12 @@ export class ApiV3CheerioRestIssueRepository
     let hasMore = true;
     while (hasMore) {
       const prFilesUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/files?per_page=${perPage}&page=${page}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(prFilesUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
@@ -5574,12 +5614,12 @@ export class ApiV3CheerioRestIssueRepository
     const ownerSegment = encodeURIComponent(owner);
     const repoSegment = encodeURIComponent(repo);
     const headShaUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/pulls/${prNumber}`;
-    const response = await this.fetchWithRateLimitRetry(
-      () =>
+    const response = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(headShaUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -5621,12 +5661,12 @@ export class ApiV3CheerioRestIssueRepository
       issueNumber: prNumber,
     } = this.parseIssueUrl(pullRequestUrl);
     const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/comments?per_page=100`;
-    const response = await this.fetchWithRateLimitRetry(
-      () =>
+    const response = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(commentsUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -5829,12 +5869,12 @@ export class ApiV3CheerioRestIssueRepository
     const { owner, repo, issueNumber } = this.parseIssueUrl(url);
     const issueBodyUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}`;
     return fetchConditionallyCachedIssueRead(issueBodyUrl, (headers) =>
-      this.fetchWithRateLimitRetry(
-        () =>
+      this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(issueBodyUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
               ...headers,
             },
@@ -5906,12 +5946,12 @@ export class ApiV3CheerioRestIssueRepository
       storedIssueCommentList,
       async (pageNumber, storedPage) => {
         const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}/comments?per_page=${ISSUE_COMMENTS_PER_PAGE}&page=${pageNumber}`;
-        const response = await this.fetchWithRateLimitRetry(
-          () =>
+        const response = await this.fetchReadWithRateLimitRetry(
+          (token) =>
             fetch(commentsUrl, {
               method: 'GET',
               headers: {
-                Authorization: `Bearer ${this.ghToken}`,
+                Authorization: `Bearer ${token}`,
                 Accept: 'application/vnd.github+json',
                 ...(storedPage?.etag
                   ? { 'If-None-Match': storedPage.etag }
@@ -6037,12 +6077,12 @@ export class ApiV3CheerioRestIssueRepository
       return null;
     }
     const prDetailUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}`;
-    const detailResponse = await this.fetchWithRateLimitRetry(
-      () =>
+    const detailResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(prDetailUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -6094,12 +6134,12 @@ export class ApiV3CheerioRestIssueRepository
     let hasMore = true;
     while (hasMore) {
       const prDetailFilesUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/files?per_page=${perPage}&page=${page}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(prDetailFilesUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
@@ -6157,12 +6197,12 @@ export class ApiV3CheerioRestIssueRepository
     let hasMore = true;
     while (hasMore) {
       const prCommitsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/commits?per_page=${perPage}&page=${page}`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(prCommitsUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
@@ -6212,12 +6252,12 @@ export class ApiV3CheerioRestIssueRepository
       const response = await fetchConditionallyCachedIssueRead(
         prStateUrl,
         (headers) =>
-          this.fetchWithRateLimitRetry(
-            () =>
+          this.fetchReadWithRateLimitRetry(
+            (token) =>
               fetch(prStateUrl, {
                 method: 'GET',
                 headers: {
-                  Authorization: `Bearer ${this.ghToken}`,
+                  Authorization: `Bearer ${token}`,
                   Accept: 'application/vnd.github+json',
                   ...headers,
                 },
@@ -6260,12 +6300,12 @@ export class ApiV3CheerioRestIssueRepository
     const response = await fetchConditionallyCachedIssueRead(
       issueStateUrl,
       (headers) =>
-        this.fetchWithRateLimitRetry(
-          () =>
+        this.fetchReadWithRateLimitRetry(
+          (token) =>
             fetch(issueStateUrl, {
               method: 'GET',
               headers: {
-                Authorization: `Bearer ${this.ghToken}`,
+                Authorization: `Bearer ${token}`,
                 Accept: 'application/vnd.github+json',
                 ...headers,
               },
@@ -6312,12 +6352,12 @@ export class ApiV3CheerioRestIssueRepository
       return null;
     }
     const prSummaryUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}`;
-    const response = await this.fetchWithRateLimitRetry(
-      () =>
+    const response = await this.fetchReadWithRateLimitRetry(
+      (token) =>
         fetch(prSummaryUrl, {
           method: 'GET',
           headers: {
-            Authorization: `Bearer ${this.ghToken}`,
+            Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',
           },
         }),
@@ -6398,12 +6438,12 @@ export class ApiV3CheerioRestIssueRepository
     }
     while (true) {
       const listCommentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}/comments?per_page=${perPage}&page=1`;
-      const response = await this.fetchWithRateLimitRetry(
-        () =>
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
           fetch(listCommentsUrl, {
             method: 'GET',
             headers: {
-              Authorization: `Bearer ${this.ghToken}`,
+              Authorization: `Bearer ${token}`,
               Accept: 'application/vnd.github+json',
             },
           }),
