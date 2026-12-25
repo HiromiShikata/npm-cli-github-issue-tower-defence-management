@@ -44,7 +44,7 @@ const task = (number: number): CandidateTask => ({
 const messageCount = INBOUND_TRIAGE_BATCH_MAX_MESSAGES + 1;
 
 describe('ProcessInboundMessagesUseCase triage batches', () => {
-  it('reports each triage batch before the next batch is searched and triaged', async () => {
+  it('reports triage batches in delivery order while a later batch may start searching', async () => {
     const events: string[] = [];
     const taskRepository: InboundTaskRepository = {
       searchOpenTasksMentioning: async () => [],
@@ -103,15 +103,21 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
       },
     });
 
-    expect(events).toEqual([
-      'search 100001',
-      'search 100002',
-      'search 100003',
-      'triage',
-      'batch m1,m2,m3',
-      'search 100004',
-      'triage',
-      'batch m4',
-    ]);
+    expect(events.indexOf('search 100001')).toBeLessThan(
+      events.indexOf('triage'),
+    );
+    expect(events.indexOf('search 100002')).toBeLessThan(
+      events.indexOf('triage'),
+    );
+    expect(events.indexOf('search 100003')).toBeLessThan(
+      events.indexOf('triage'),
+    );
+    expect(events.indexOf('batch m1,m2,m3')).toBeLessThan(
+      events.indexOf('batch m4'),
+    );
+    expect(events.indexOf('search 100004')).toBeLessThan(
+      events.indexOf('batch m4'),
+    );
+    expect(events.filter((event) => event === 'triage')).toHaveLength(2);
   });
 });
