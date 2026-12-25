@@ -183,6 +183,10 @@ import {
   createConsoleHttpRequestListener,
   type ConsoleHttpRequestListener,
 } from './consoleHttpHost';
+import {
+  formatConsoleRequestLogLine,
+  redactConsoleRequestLogPathname,
+} from './consoleRequestLog';
 
 export const DEFAULT_WEB_PORT = 9980;
 
@@ -431,7 +435,7 @@ export const formatRejectedConsoleAccessTokenLog = (input: {
   userAgent: string | undefined;
   remoteAddress?: string;
 }): string =>
-  `consoleAuth: rejected access token path=${input.pathname} via=${input.via} tokenSha256Prefix=${input.tokenSha256Prefix ?? 'none'} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+  `${new Date().toISOString()} consoleAuth: rejected access token path=${input.pathname} via=${input.via} tokenSha256Prefix=${input.tokenSha256Prefix ?? 'none'} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
 export const createConsoleRejectionLogLimiter = (input: {
   intervalMs: number;
@@ -536,7 +540,7 @@ export const formatPreviousConsoleAccessTokenLog = (input: {
   userAgent: string | undefined;
   remoteAddress?: string;
 }): string =>
-  `consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+  `${new Date().toISOString()} consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
@@ -555,7 +559,7 @@ const handoffCurrentAccessToken = (
   response.setHeader(CONSOLE_CURRENT_ACCESS_TOKEN_HEADER, options.accessToken);
   console.info(
     formatPreviousConsoleAccessTokenLog({
-      pathname: requestUrl.pathname,
+      pathname: redactConsoleRequestLogPathname(requestUrl.pathname),
       via: authorization.via,
       userAgent: request.headers['user-agent'],
       remoteAddress: request.socket.remoteAddress,
@@ -2828,6 +2832,129 @@ const applyStaticFileHeaders = (
   }
 };
 
+const byteLengthOfResponseChunk = (
+  chunk: unknown,
+  encoding: BufferEncoding | undefined,
+): number => {
+  if (typeof chunk === 'string') return Buffer.byteLength(chunk, encoding);
+  if (Buffer.isBuffer(chunk) || chunk instanceof Uint8Array) {
+    return chunk.byteLength;
+  }
+  return 0;
+};
+
+const createConsoleRequestLogHandler =
+  (listener: ConsoleHttpRequestListener): ConsoleHttpRequestListener =>
+  (request, response) => {
+    const startedAt = new Date();
+    const monotonicStartedAt = process.hrtime.bigint();
+    let bytesSent = 0;
+    let accessLogWritten = false;
+    const logRequest = (outcome: 'completed' | 'aborted'): void => {
+      if (accessLogWritten) return;
+      accessLogWritten = true;
+      try {
+        console.info(
+          formatConsoleRequestLogLine({
+            startedAt,
+            method: request.method ?? '',
+            pathname: redactConsoleRequestLogPathname(
+              new URL(request.url ?? '/', 'http://localhost').pathname,
+            ),
+            statusCode: response.statusCode,
+            bytesSent,
+            durationMs: Math.round(
+              Number(process.hrtime.bigint() - monotonicStartedAt) / 1_000_000,
+            ),
+            remoteAddress: request.socket.remoteAddress,
+            outcome,
+          }),
+        );
+      } catch (error) {
+        console.error(
+          `consoleRequest log failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
+    const responseWrite = response.write.bind(response);
+    function responseWriteWithByteCount(
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunk: Uint8Array | string,
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunk: Uint8Array | string,
+      encoding: BufferEncoding,
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunkOrCallback?:
+        Uint8Array | string | ((error: Error | null | undefined) => void),
+      encodingOrCallback?:
+        BufferEncoding | ((error: Error | null | undefined) => void),
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean {
+      const chunk =
+        typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
+      const result =
+        chunkOrCallback === undefined
+          ? responseWrite('')
+          : typeof chunkOrCallback === 'function'
+            ? responseWrite(chunkOrCallback)
+            : typeof encodingOrCallback === 'string'
+              ? responseWrite(chunkOrCallback, encodingOrCallback, callback)
+              : responseWrite(chunkOrCallback, encodingOrCallback);
+      bytesSent += byteLengthOfResponseChunk(
+        chunk,
+        typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined,
+      );
+      return result;
+    }
+    response.write = responseWriteWithByteCount;
+    const responseEnd = response.end.bind(response);
+    function responseEndWithByteCount(
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunk: Uint8Array | string,
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunk: Uint8Array | string,
+      encoding: BufferEncoding,
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunkOrCallback?: Uint8Array | string | (() => void),
+      encodingOrCallback?: BufferEncoding | (() => void),
+      callback?: () => void,
+    ): http.ServerResponse {
+      const chunk =
+        typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
+      const result =
+        typeof chunkOrCallback === 'function'
+          ? responseEnd(chunkOrCallback)
+          : chunkOrCallback === undefined
+            ? responseEnd(callback)
+            : typeof encodingOrCallback === 'string'
+              ? responseEnd(chunkOrCallback, encodingOrCallback, callback)
+              : responseEnd(chunkOrCallback, encodingOrCallback);
+      bytesSent += byteLengthOfResponseChunk(
+        chunk,
+        typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined,
+      );
+      return result;
+    }
+    response.end = responseEndWithByteCount;
+    response.once('finish', () => logRequest('completed'));
+    response.once('close', () => {
+      if (!response.writableFinished) logRequest('aborted');
+    });
+    listener(request, response);
+  };
+
 const createRequestHandler = (
   options: WebServerOptions,
   secure: boolean,
@@ -2896,7 +3023,7 @@ const createRequestHandler = (
       sendInternalServerError(response);
     });
   };
-  return createConsoleHttpRequestListener({
+  const requestHandler = createConsoleHttpRequestListener({
     handleV1,
     v2: {
       accessToken: options.accessToken,
@@ -2934,6 +3061,7 @@ const createRequestHandler = (
       issueRepository: options.issueRepository ?? undefined,
     },
   });
+  return createConsoleRequestLogHandler(requestHandler);
 };
 
 type ConsoleWebServer = http.Server & {
