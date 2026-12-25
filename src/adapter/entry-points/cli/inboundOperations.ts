@@ -45,6 +45,12 @@ import {
   NoOpInboundWorkNeedGateSkippedMessageLog,
 } from '../../repositories/NoOpInboundWorkNeedGateLogs';
 import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
+import { inboundOpusCheckFingerprintOf } from '../../repositories/inboundOpusCheckFingerprintHash';
+import { inboundOpusCheckFingerprintSourceOf } from '../../../domain/services/inboundMessage/inboundOpusCheckFingerprint';
+import {
+  buildInboundWorkNeedGateSystemPrompt,
+  INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+} from '../../../domain/services/inboundMessage/inboundWorkNeedGate';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
@@ -387,6 +393,25 @@ export const runInboundTriageCheck = async (
     'utf8',
   );
   const criteriaText = fs.readFileSync(ingest.criteriaFilePath, 'utf8');
+  const gateModel = config.ingest.workNeedGate?.model ?? null;
+  const dutiesText =
+    config.ingest.workNeedGate === undefined
+      ? null
+      : readInboundWorkNeedGateDutiesText(
+          config.ingest.workNeedGate.skillsDirectoryPath,
+        );
+  const gateSystemPrompt =
+    config.ingest.workNeedGate === undefined
+      ? null
+      : buildInboundWorkNeedGateSystemPrompt(dutiesText ?? '', criteriaText);
+  const checkFingerprint = inboundOpusCheckFingerprintOf(
+    inboundOpusCheckFingerprintSourceOf({
+      gateModel,
+      gateSystemPrompt,
+      gateUserPromptTemplate: INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+      rulesText,
+    }),
+  );
   const taskRepository = options.dryRun
     ? new DryRunInboundTaskRepository({
         reader: deps.taskRepository,
@@ -415,10 +440,7 @@ export const runInboundTriageCheck = async (
               ),
             ),
             config: config.ingest.workNeedGate,
-            readDutiesText: () =>
-              readInboundWorkNeedGateDutiesText(
-                config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
-              ),
+            readDutiesText: () => dutiesText ?? '',
             decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
               config.ingest.stateFilePath,
             ),
@@ -435,6 +457,7 @@ export const runInboundTriageCheck = async (
     criteriaText,
     project: ingest,
     dryRun: options.dryRun,
+    checkFingerprint,
   });
 };
 export const persistInboundIngestRecords = async (options: {

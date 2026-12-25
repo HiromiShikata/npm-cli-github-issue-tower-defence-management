@@ -14,6 +14,7 @@ import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from '../services/inboundMessage/inbo
 import {
   initialOpusCheckState,
   isOpusCheckDue,
+  opusCheckStateForFingerprint,
   opusCheckStateAfter,
 } from '../services/inboundMessage/inboundOpusCheckSchedule';
 import {
@@ -97,6 +98,8 @@ const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
 const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   isRecord(value) &&
   typeof value.startedAtIso === 'string' &&
+  (!('checkFingerprint' in value) ||
+    typeof value.checkFingerprint === 'string') &&
   typeof value.checksCompleted === 'number' &&
   Number.isFinite(value.checksCompleted) &&
   Object.hasOwn(value, 'lastCheckedAtIso') &&
@@ -156,18 +159,33 @@ export class RunInboundTriageCheckUseCase {
     criteriaText: string;
     project: InboundIngestProjectConfig;
     dryRun: boolean;
+    checkFingerprint: string;
   }): Promise<RunInboundTriageCheckResult> {
     const persistedState =
       await this.dependencies.opusCheckStateRepository.read();
     let state: OpusCheckState;
     if (persistedState === null) {
-      state = initialOpusCheckState(input.nowIso);
+      state = {
+        ...initialOpusCheckState(input.nowIso),
+        checkFingerprint: input.checkFingerprint,
+      };
       if (!input.dryRun)
         await this.dependencies.opusCheckStateRepository.write(state);
     } else {
       if (!isOpusCheckState(persistedState))
         throw new Error('inbound Opus state has an unexpected shape');
       state = persistedState;
+    }
+    const fingerprintState = opusCheckStateForFingerprint({
+      state,
+      checkFingerprint: input.checkFingerprint,
+      nowIso: input.nowIso,
+    });
+    if (fingerprintState.reset) {
+      state = fingerprintState.state;
+      if (!input.dryRun)
+        await this.dependencies.opusCheckStateRepository.write(state);
+      return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
     }
     if (state.stable && !hasPendingFollowUps(state)) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
