@@ -3,8 +3,8 @@ import {
   readCachedAttachmentKind,
 } from '../hooks/useAttachmentKinds';
 import {
-  CONSOLE_IMAGE_CACHE_NAME,
   buildAttachmentMediaUrl,
+  CONSOLE_IMAGE_CACHE_NAME,
   storedMediaCacheKeyOf,
 } from './attachmentMedia';
 import { recordClientDiagnostic } from './clientDiagnostics';

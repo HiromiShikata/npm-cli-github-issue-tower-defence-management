@@ -1,11 +1,11 @@
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import type { ConsoleTabName } from '../logic/types';
+import { CONSOLE_IMAGE_CACHE_NAME as IMAGE_CACHE_NAME } from './attachmentMedia';
 import { CONSOLE_SERVER_REACHABLE_EVENT } from './consoleApi';
 import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
 } from './consoleImageProtection';
-import { CONSOLE_IMAGE_CACHE_NAME as IMAGE_CACHE_NAME } from './attachmentMedia';
 import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
@@ -1278,6 +1278,7 @@ export const createImagePrefetcher = (options: {
 };
 
 export { CONSOLE_IMAGE_CACHE_NAME } from './attachmentMedia';
+
 let consoleImageCachePromise: Promise<Cache> | undefined;
 const storedImageCacheKeys = new Set<string>();
 

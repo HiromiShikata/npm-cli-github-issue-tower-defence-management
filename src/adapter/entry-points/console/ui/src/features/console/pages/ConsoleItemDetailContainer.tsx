@@ -49,12 +49,12 @@ import {
   isNetworkError,
 } from '../lib/consoleApi';
 import { buildImageProxyUrl } from '../lib/imageProxy';
+import { splitMarkdownSegments } from '../lib/markdown';
 import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
 import { loadMermaidFrameDocument } from '../lib/mermaidFrameDocumentLoader';
-import { splitMarkdownSegments } from '../lib/markdown';
 import {
   type ClaimedPendingUploads,
   claimPendingUploads,

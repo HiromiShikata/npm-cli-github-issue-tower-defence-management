@@ -28,6 +28,7 @@ import {
 import { useConsoleOverlay } from '../hooks/useConsoleOverlay';
 import { COMMENT_OPERATION_PATH, ConsoleNetworkError } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
+import * as mermaidFrameDocumentLoader from '../lib/mermaidFrameDocumentLoader';
 import { registerPendingUploadBatch } from '../lib/pendingUploads';
 import { ResourceCache } from '../lib/resourceCache';
 import { colorFromEnum } from '../logic/colors';
@@ -56,7 +57,6 @@ import {
   ConsoleItemDetailContainer,
   type ConsoleItemDetailContainerProps,
 } from './ConsoleItemDetailContainer';
-import * as mermaidFrameDocumentLoader from '../lib/mermaidFrameDocumentLoader';
 
 jest.mock(
   '../logic/unsentCommentSendStorage',
