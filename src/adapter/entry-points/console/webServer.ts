@@ -153,10 +153,7 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
-import {
-  startConsoleStatusLabelSync,
-  syncStatusLabelsOfProject,
-} from './consoleStatusLabelSync';
+import { startConsoleStatusLabelSyncForProjects } from './consoleStatusLabelSync';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -3148,13 +3145,13 @@ const startConsoleStatusLabelSyncForWebServer = (
   if (context === null) {
     return () => undefined;
   }
-  return startConsoleStatusLabelSync({
+  return startConsoleStatusLabelSyncForProjects({
     intervalMs: CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS,
-    listTargets: async () =>
+    listPjcodes: () =>
       options.dashboardProjectNames.filter(
         (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
       ),
-    runForTarget: (pjcode) => syncStatusLabelsOfProject(context, pjcode),
+    context,
     onError: (target, error) => {
       const targetLabel = target === '' ? '' : ` for project ${target}`;
       console.error(

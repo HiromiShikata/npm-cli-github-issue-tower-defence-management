@@ -6,7 +6,7 @@ import type { ConsoleOperationContext } from './consoleOperationApi';
 
 export type ConsoleStatusLabelSyncIssueRepository = Pick<
   IssueRepository,
-  'getAllIssues' | 'updateStatus' | 'removeLabel'
+  'getAllIssues' | 'updateStatus' | 'removeLabel' | 'getIssueByUrl'
 >;
 
 export type ConsoleStatusLabelSyncContext = {
@@ -15,6 +15,19 @@ export type ConsoleStatusLabelSyncContext = {
     issueOrPullRequestUrl: string,
   ) => ConsoleStatusLabelSyncIssueRepository;
 };
+
+const withPreparationWriteGuard = (
+  repository: ConsoleStatusLabelSyncIssueRepository,
+): Pick<IssueRepository, 'updateStatus' | 'removeLabel'> => ({
+  removeLabel: (issue, label) => repository.removeLabel(issue, label),
+  updateStatus: async (project, issue, statusId) => {
+    const freshIssue = await repository.getIssueByUrl(issue.url);
+    if (freshIssue === null || freshIssue.status === PREPARATION_STATUS_NAME) {
+      return;
+    }
+    await repository.updateStatus(project, issue, statusId);
+  },
+});
 
 export const syncStatusLabelsOfProject = async (
   context: ConsoleStatusLabelSyncContext,
@@ -40,11 +53,26 @@ export const syncStatusLabelsOfProject = async (
   const issuesNotOwnedByDispatch = issues.filter(
     (issue) => issue.status !== PREPARATION_STATUS_NAME,
   );
-  await new UpdateIssueStatusByLabelUseCase(issueRepository).run({
+  await new UpdateIssueStatusByLabelUseCase(
+    withPreparationWriteGuard(issueRepository),
+  ).run({
     project,
     issues: issuesNotOwnedByDispatch,
   });
 };
+
+export const startConsoleStatusLabelSyncForProjects = (input: {
+  intervalMs: number;
+  listPjcodes: () => readonly string[];
+  context: ConsoleStatusLabelSyncContext;
+  onError: (target: string, error: unknown) => void;
+}): (() => void) =>
+  startConsoleStatusLabelSync({
+    intervalMs: input.intervalMs,
+    listTargets: async () => input.listPjcodes(),
+    runForTarget: (pjcode) => syncStatusLabelsOfProject(input.context, pjcode),
+    onError: input.onError,
+  });
 
 export const startConsoleStatusLabelSync = (input: {
   intervalMs: number;

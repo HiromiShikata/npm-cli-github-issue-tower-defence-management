@@ -5,6 +5,7 @@ import {
   type ConsoleStatusLabelSyncContext,
   type ConsoleStatusLabelSyncIssueRepository,
   startConsoleStatusLabelSync,
+  startConsoleStatusLabelSyncForProjects,
   syncStatusLabelsOfProject,
 } from './consoleStatusLabelSync';
 
@@ -343,6 +344,8 @@ describe('syncStatusLabelsOfProject', () => {
           project,
           cacheUsed: false,
         }),
+        getIssueByUrl: async (url) =>
+          testCase.issues.find((issue) => issue.url === url) ?? null,
         updateStatus: async (writtenProject, issue, statusId) => {
           updateStatus.push({
             projectId: writtenProject.id,
@@ -378,5 +381,198 @@ describe('syncStatusLabelsOfProject', () => {
         removeLabel,
       }).toEqual({ name: testCase.name, ...testCase.expected });
     }
+  });
+
+  it('writes the status only when the fresh read of the issue is not Preparation, and writes nothing when the fresh read finds no issue', async () => {
+    const issueUrl = 'https://github.com/example-owner/repo-a/issues/10';
+    const cases: Array<{
+      name: string;
+      freshIssue: { status: string } | null;
+      expectedWrites: string[];
+    }> = [
+      {
+        name: 'fresh status Awaiting Workspace gets the write',
+        freshIssue: { status: 'Awaiting Workspace' },
+        expectedWrites: [`${issueUrl}:todo-by-human-option`],
+      },
+      {
+        name: 'fresh status Preparation gets no write',
+        freshIssue: { status: 'Preparation' },
+        expectedWrites: [],
+      },
+      {
+        name: 'fresh read returns null (issue gone) gets no write and no throw',
+        freshIssue: null,
+        expectedWrites: [],
+      },
+    ];
+
+    for (const testCase of cases) {
+      const writes: string[] = [];
+      const snapshotIssue = issueOf({
+        url: issueUrl,
+        status: 'Awaiting Workspace',
+        labels: ['status:todo-by-human'],
+      });
+      const issueRepository: ConsoleStatusLabelSyncIssueRepository = {
+        getAllIssues: async () => ({
+          issues: [snapshotIssue],
+          project,
+          cacheUsed: false,
+        }),
+        getIssueByUrl: async (url) =>
+          testCase.freshIssue === null
+            ? null
+            : issueOf({
+                url,
+                status: testCase.freshIssue.status,
+                labels: ['status:todo-by-human'],
+              }),
+        updateStatus: async (_writtenProject, issue, statusId) => {
+          writes.push(`${issue.url}:${statusId}`);
+        },
+        removeLabel: async () => undefined,
+      };
+      const context: ConsoleStatusLabelSyncContext = {
+        resolveProject: async () => ({ pjcode: 'pj', project }),
+        resolveIssueRepository: () => issueRepository,
+      };
+
+      let thrown: string | null = null;
+      try {
+        await syncStatusLabelsOfProject(context, 'pj');
+      } catch (error) {
+        thrown = error instanceof Error ? error.message : String(error);
+      }
+
+      expect({ name: testCase.name, thrown, writes }).toEqual({
+        name: testCase.name,
+        thrown: null,
+        writes: testCase.expectedWrites,
+      });
+    }
+  });
+});
+
+describe('startConsoleStatusLabelSyncForProjects', () => {
+  const projectUrl = 'https://github.com/users/example-owner/projects/3';
+  const issueUrlOf = (number: number) =>
+    `https://github.com/example-owner/repo-a/issues/${number}`;
+  const project = mock<Project>({
+    id: 'project-1',
+    url: projectUrl,
+    status: {
+      name: 'Status',
+      fieldId: 'status-field',
+      statuses: [
+        {
+          id: 'awaiting-workspace-option',
+          name: 'Awaiting Workspace',
+          color: 'GRAY',
+          description: '',
+        },
+        {
+          id: 'todo-by-human-option',
+          name: 'Todo by human',
+          color: 'GRAY',
+          description: '',
+        },
+        {
+          id: 'preparation-option',
+          name: 'Preparation',
+          color: 'GRAY',
+          description: '',
+        },
+      ],
+    },
+  });
+  // Built fresh on every read: the use case mutates issue.status on the objects it is given.
+  const snapshotIssues = (): Issue[] => [
+    mock<Issue>({
+      url: issueUrlOf(1),
+      status: 'Preparation',
+      labels: ['status:todo-by-human'],
+    }),
+    mock<Issue>({
+      url: issueUrlOf(2),
+      status: 'Awaiting Workspace',
+      labels: ['status:todo-by-human'],
+    }),
+  ];
+
+  it('runs one tick on start and one per interval, resolves every listed pjcode, writes no status for Preparation, and stops after the returned stop function is called', async () => {
+    let listCalls = 0;
+    const resolvedPjcodes: string[] = [];
+    const writes: string[] = [];
+    const onError = jest.fn((_target: string, _error: unknown) => undefined);
+    const issueRepository: ConsoleStatusLabelSyncIssueRepository = {
+      getAllIssues: async () => ({
+        issues: snapshotIssues(),
+        project,
+        cacheUsed: false,
+      }),
+      getIssueByUrl: async (url) =>
+        snapshotIssues().find((issue) => issue.url === url) ?? null,
+      updateStatus: async (_writtenProject, issue, statusId) => {
+        writes.push(`${issue.url}:${statusId}`);
+      },
+      removeLabel: async () => undefined,
+    };
+    const context: ConsoleStatusLabelSyncContext = {
+      resolveProject: async (pjcode: string) => {
+        resolvedPjcodes.push(pjcode);
+        return { pjcode, project };
+      },
+      resolveIssueRepository: () => issueRepository,
+    };
+
+    const stop = startConsoleStatusLabelSyncForProjects({
+      intervalMs: 60_000,
+      listPjcodes: () => {
+        listCalls += 1;
+        return ['pj-a', 'pj-b'];
+      },
+      context,
+      onError,
+    });
+
+    await flushMicrotasks();
+    expect({
+      listCalls,
+      resolvedPjcodes: [...resolvedPjcodes],
+      writes: [...writes],
+    }).toEqual({
+      listCalls: 1,
+      resolvedPjcodes: ['pj-a', 'pj-b'],
+      writes: [
+        `${issueUrlOf(2)}:todo-by-human-option`,
+        `${issueUrlOf(2)}:todo-by-human-option`,
+      ],
+    });
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect({
+      listCalls,
+      resolvedPjcodes: [...resolvedPjcodes],
+      writeCount: writes.length,
+    }).toEqual({
+      listCalls: 2,
+      resolvedPjcodes: ['pj-a', 'pj-b', 'pj-a', 'pj-b'],
+      writeCount: 4,
+    });
+
+    stop();
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect({
+      listCalls,
+      resolvedPjcodes: resolvedPjcodes.length,
+      writeCount: writes.length,
+      onErrorCalls: onError.mock.calls.length,
+    }).toEqual({
+      listCalls: 2,
+      resolvedPjcodes: 4,
+      writeCount: 4,
+      onErrorCalls: 0,
+    });
   });
 });
