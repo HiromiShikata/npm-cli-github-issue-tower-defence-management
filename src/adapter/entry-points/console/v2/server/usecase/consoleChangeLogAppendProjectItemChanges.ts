@@ -1,8 +1,7 @@
 import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
-import type {
-  ConsoleChangeLog,
-  ConsoleLogChange,
-} from '../domain/consoleChangeLog';
+import type { ConsoleProject } from '../domain/consoleProject';
+import type { ConsoleStory } from '../domain/consoleStory';
+import type { ConsoleLogChange } from '../domain/consoleChangeLog';
 import {
   consoleChangeLogAppend,
   consoleChangeLogCreate,
@@ -19,17 +18,6 @@ const appendPromises = new WeakMap<
   ConsoleChangeLogRepository,
   Map<string, Promise<void>>
 >();
-const latestAppendedLogs = new WeakMap<
-  ConsoleChangeLogRepository,
-  Map<string, ConsoleChangeLog<ConsoleLogChange>>
->();
-
-export const consoleChangeLogLatestAppendedLogGet = (
-  repository: ConsoleChangeLogRepository,
-  projectCode: string,
-): ConsoleChangeLog<ConsoleLogChange> | undefined =>
-  latestAppendedLogs.get(repository)?.get(projectCode);
-
 export type ConsoleChangeLogAppendDependencies = {
   changeLogRepository: ConsoleChangeLogRepository;
   projectItemRecordRepository: ConsoleProjectItemRecordRepository;
@@ -43,11 +31,17 @@ export type ConsoleChangeLogAppendResult =
       latestRevision: number;
       appendedChangeCount: number;
       projectItems: ConsoleProjectItem[];
+      project?: ConsoleProject;
+      stories?: ConsoleStory[];
+      generatedAt?: string;
     }
   | {
       kind: 'unchanged';
       latestRevision: number;
       projectItems: ConsoleProjectItem[];
+      project?: ConsoleProject;
+      stories?: ConsoleStory[];
+      generatedAt?: string;
     }
   | { kind: 'unknownProject' }
   | { kind: 'invalidRetainedEntryLimit' }
@@ -137,14 +131,16 @@ export const consoleChangeLogAppendProjectItemChanges =
             kind: 'unchanged',
             latestRevision: log.latestRevision,
             projectItems: sourceResult.projectItems,
+            ...('project' in sourceResult
+              ? {
+                  project: sourceResult.project,
+                  stories: sourceResult.stories,
+                  generatedAt: sourceResult.generatedAt,
+                }
+              : {}),
           };
         }
         await dependencies.changeLogRepository.save(log);
-        const latestLogs =
-          latestAppendedLogs.get(dependencies.changeLogRepository) ??
-          new Map<string, ConsoleChangeLog<ConsoleLogChange>>();
-        latestAppendedLogs.set(dependencies.changeLogRepository, latestLogs);
-        latestLogs.set(projectCode, log);
         await dependencies.projectItemRecordRepository.save(
           projectCode,
           sourceResult.projectItems,
@@ -154,6 +150,13 @@ export const consoleChangeLogAppendProjectItemChanges =
           latestRevision: log.latestRevision,
           appendedChangeCount: 0,
           projectItems: sourceResult.projectItems,
+          ...('project' in sourceResult
+            ? {
+                project: sourceResult.project,
+                stories: sourceResult.stories,
+                generatedAt: sourceResult.generatedAt,
+              }
+            : {}),
         };
       }
 
@@ -164,11 +167,6 @@ export const consoleChangeLogAppendProjectItemChanges =
       ];
       log = consoleChangeLogAppend(log, allChanges);
       await dependencies.changeLogRepository.save(log);
-      const latestLogs =
-        latestAppendedLogs.get(dependencies.changeLogRepository) ??
-        new Map<string, ConsoleChangeLog<ConsoleLogChange>>();
-      latestAppendedLogs.set(dependencies.changeLogRepository, latestLogs);
-      latestLogs.set(projectCode, log);
       if (changes.length > 0 || !logExisted) {
         await dependencies.projectItemRecordRepository.save(
           projectCode,
@@ -183,6 +181,13 @@ export const consoleChangeLogAppendProjectItemChanges =
         latestRevision: log.latestRevision,
         appendedChangeCount: allChanges.length,
         projectItems: sourceResult.projectItems,
+        ...('project' in sourceResult
+          ? {
+              project: sourceResult.project,
+              stories: sourceResult.stories,
+              generatedAt: sourceResult.generatedAt,
+            }
+          : {}),
       };
     } finally {
       resolveAppend?.();
