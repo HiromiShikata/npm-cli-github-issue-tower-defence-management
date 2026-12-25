@@ -68,22 +68,25 @@ const dependencies = (
 
 describe('consoleChangeLogReadFullSnapshot', () => {
   it('returns a snapshot after appending the current item set', async () => {
+    const generatedAt = '2026-12-25T00:00:00Z';
     const source: ConsoleProjectItemSource = {
       readCurrent: async () => ({
         kind: 'found',
         project,
         stories,
         projectItems: [item],
+        generatedAt,
       }),
     };
     await expect(
       consoleChangeLogReadFullSnapshot(dependencies(source), 3)('project'),
     ).resolves.toEqual({
       kind: 'snapshot',
-      latestRevision: 1 + stories.length,
+      latestRevision: 2 + stories.length,
       project,
       stories,
       projectItems: [item],
+      generatedAt,
     });
   });
 

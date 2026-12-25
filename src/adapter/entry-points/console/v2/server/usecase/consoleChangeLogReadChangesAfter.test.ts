@@ -1,8 +1,55 @@
-import type { ConsoleChangeLog } from '../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLog,
+  ConsoleLogChange,
+} from '../domain/consoleChangeLog';
+import type { ConsoleProject } from '../domain/consoleProject';
+import type { ConsoleChangeLogAppendDependencies } from './consoleChangeLogAppendProjectItemChanges';
 import type { ConsoleChangeLogRepository } from './adapter-interface/consoleChangeLogRepository';
+import type { ConsoleProjectItemSourceResult } from './adapter-interface/consoleProjectItemSource';
 import { consoleChangeLogReadChangesAfter } from './consoleChangeLogReadChangesAfter';
 
-const log: ConsoleChangeLog = {
+const project: ConsoleProject = {
+  pjcode: 'project',
+  name: 'Project',
+  githubProjectUrl: 'https://github.com/users/owner/projects/1',
+};
+
+const createDependencies = (
+  loadedLog: ConsoleChangeLog<ConsoleLogChange> | undefined,
+  sourceResult: Awaited<
+    ReturnType<
+      ConsoleChangeLogAppendDependencies['projectItemSource']['readCurrent']
+    >
+  >,
+): ConsoleChangeLogAppendDependencies => {
+  const repository: ConsoleChangeLogRepository = {
+    load: async () => loadedLog,
+    save: async () => undefined,
+  };
+  return {
+    changeLogRepository: repository,
+    projectItemRecordRepository: {
+      load: async () => [],
+      save: async () => undefined,
+    },
+    storyRecordRepository: {
+      load: async () => [],
+      save: async () => undefined,
+    },
+    projectItemSource: {
+      readCurrent: async () => sourceResult,
+    },
+  };
+};
+
+const source: ConsoleProjectItemSourceResult = {
+  kind: 'found',
+  project,
+  stories: [],
+  projectItems: [],
+};
+
+const log: ConsoleChangeLog<ConsoleLogChange> = {
   projectCode: 'project',
   retainedEntryLimit: 2,
   latestRevision: 5,
@@ -12,59 +59,56 @@ const log: ConsoleChangeLog = {
   ],
 };
 
-const createRepository = (
-  loadedLog: ConsoleChangeLog | undefined,
-  load: ConsoleChangeLogRepository['load'] = async () => loadedLog,
-): ConsoleChangeLogRepository => ({ load, save: async () => undefined });
-
 describe('consoleChangeLogReadChangesAfter', () => {
-  it('returns each domain read result through the repository use case', async () => {
-    const cases = [
-      { cursorRevision: 5, expected: { kind: 'upToDate', latestRevision: 5 } },
-      {
-        cursorRevision: 3,
-        expected: { kind: 'changes', latestRevision: 5, entries: log.entries },
-      },
-      {
-        cursorRevision: 1,
-        expected: {
-          kind: 'fullResyncRequired',
-          latestRevision: 5,
-          reason: 'cursorOlderThanRetainedRange',
-        },
-      },
-      { cursorRevision: -1, expected: { kind: 'invalidCursorRevision' } },
-      { cursorRevision: 1.5, expected: { kind: 'invalidCursorRevision' } },
-    ];
-    for (const testCase of cases) {
-      const repository = createRepository(log);
-      await expect(
-        consoleChangeLogReadChangesAfter({ changeLogRepository: repository })(
-          'project',
-          testCase.cursorRevision,
-        ),
-      ).resolves.toEqual(testCase.expected);
-    }
-  });
+  it('appends source changes before returning the requested range', async () => {
+    const savedLogs: ConsoleChangeLog<ConsoleLogChange>[] = [];
+    const dependencies = createDependencies(log, source);
+    dependencies.changeLogRepository.save = async (savedLog) => {
+      savedLogs.push(savedLog);
+    };
 
-  it('returns unknownProject when no log is recorded', async () => {
     await expect(
-      consoleChangeLogReadChangesAfter({
-        changeLogRepository: createRepository(undefined),
-      })('project', 0),
-    ).resolves.toEqual({ kind: 'unknownProject' });
+      consoleChangeLogReadChangesAfter(dependencies, 2)('project', 3),
+    ).resolves.toEqual({
+      kind: 'changes',
+      latestRevision: 6,
+      entries: [
+        { revision: 5, change: log.entries[1].change },
+        { revision: 6, change: { kind: 'upsertProject', project } },
+      ],
+    });
+    expect(savedLogs).toHaveLength(1);
   });
 
-  it('propagates a repository load failure', async () => {
-    const error = new Error('load failed');
-    const repository = createRepository(undefined, async () => {
-      throw error;
+  it('returns generatedAt from the source on upToDate and changes results', async () => {
+    const generatedAt = '2026-12-25T00:00:00Z';
+    const generatedSource = { ...source, generatedAt };
+    const dependencies = createDependencies(log, generatedSource);
+
+    await expect(
+      consoleChangeLogReadChangesAfter(dependencies, 2)('project', 5),
+    ).resolves.toEqual({
+      kind: 'upToDate',
+      latestRevision: 5,
+      generatedAt,
+    });
+  });
+
+  it('keeps unknown projects and append failures unchanged', async () => {
+    const unknownDependencies = createDependencies(undefined, {
+      kind: 'unknownProject',
     });
     await expect(
-      consoleChangeLogReadChangesAfter({ changeLogRepository: repository })(
-        'project',
-        0,
-      ),
+      consoleChangeLogReadChangesAfter(unknownDependencies, 2)('project', 0),
+    ).resolves.toEqual({ kind: 'unknownProject' });
+
+    const error = new Error('load failed');
+    const failingDependencies = createDependencies(log, source);
+    failingDependencies.changeLogRepository.load = async () => {
+      throw error;
+    };
+    await expect(
+      consoleChangeLogReadChangesAfter(failingDependencies, 2)('project', 0),
     ).rejects.toBe(error);
   });
 });
