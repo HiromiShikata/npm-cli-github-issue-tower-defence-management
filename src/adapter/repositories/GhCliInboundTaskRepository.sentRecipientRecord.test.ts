@@ -315,3 +315,50 @@ describe('GhCliInboundTaskRepository sent recipient record owner resolution', ()
     ]);
   });
 });
+
+describe('GhCliInboundTaskRepository sent record search query limits', () => {
+  it('keeps every search query within five OR operators and 256 characters', async () => {
+    const queries: string[] = [];
+    const runner = jest.fn(async (_program: string, args: string[]) => {
+      const query = args.find((arg) => arg.startsWith('q='));
+      if (query !== undefined) queries.push(query.slice(2));
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const sentMessages: SentMessage[] = [1, 2, 3, 4, 5].map((index) => ({
+      sentMessageId: `sent-message-${index}-${'x'.repeat(16)}`,
+      sentAtIso: '2026-12-24T07:18:51Z',
+      recipientAddresses: [
+        `recipient-${index}-${'a'.repeat(30)}@example.com`,
+        `second-${index}-${'b'.repeat(30)}@example.net`,
+      ],
+    }));
+
+    await new GhCliInboundTaskRepository(
+      {
+        runCommand: runner,
+        spawnInteractive: () => undefined,
+      } satisfies LocalCommandRunner,
+      'hs-test-login',
+    ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages);
+
+    expect(queries.length).toBeGreaterThan(1);
+    for (const query of queries) {
+      expect(query.split(' OR ').length - 1).toBeLessThanOrEqual(5);
+      expect(query.length).toBeLessThanOrEqual(256);
+    }
+    const searchedTerms = queries.flatMap((query) =>
+      [...query.matchAll(/"([^"]+)"/g)].map((match) => match[1]),
+    );
+    for (const sentMessage of sentMessages) {
+      expect(searchedTerms).toContain(sentMessage.sentMessageId);
+      for (const address of sentMessage.recipientAddresses ?? [])
+        expect(searchedTerms).toContain(address);
+    }
+  });
+});

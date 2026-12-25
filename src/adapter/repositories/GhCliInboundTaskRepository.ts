@@ -36,6 +36,37 @@ import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inbound
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
 
+// GitHub issue search accepts at most five OR operators and 256 characters per query.
+const SEARCH_QUERY_MAX_TERMS = 6;
+const SEARCH_QUERY_MAX_LENGTH = 256;
+
+const searchTermChunksOf = (
+  prefix: string,
+  terms: readonly string[],
+): string[][] => {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  for (const term of terms) {
+    const candidate = [...current, term];
+    const candidateLength =
+      prefix.length +
+      candidate.map((item) => `"${item}"`).join(' OR ').length +
+      ')'.length;
+    if (
+      current.length > 0 &&
+      (candidate.length > SEARCH_QUERY_MAX_TERMS ||
+        candidateLength > SEARCH_QUERY_MAX_LENGTH)
+    ) {
+      chunks.push(current);
+      current = [term];
+    } else {
+      current = candidate;
+    }
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+};
+
 type TimedRecordText = { createdAtIso: string; text: string };
 
 // The instant a task's recipient-and-time record became complete: the first
@@ -1051,16 +1082,26 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<SearchItem[]> {
     const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
     if (terms.length === 0) return [];
-    const query = `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
+    const prefix = `repo:${taskRepository} is:issue is:open (`;
     const items: SearchItem[] = [];
-    for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
-      const pageItems = await this.searchIssueItems(query, perPage, page);
-      items.push(...pageItems);
-      if (pageItems.length < perPage) return items;
+    const seenUrls = new Set<string>();
+    for (const chunk of searchTermChunksOf(prefix, terms)) {
+      const query = `${prefix}${chunk.map((term) => `"${term}"`).join(' OR ')})`;
+      for (let page = 1; ; page += 1) {
+        if (page > GITHUB_SEARCH_MAX_PAGES)
+          throw new Error(
+            `sent-record search has more than ${GITHUB_SEARCH_MAX_PAGES * perPage} results for ${chunk.length} search terms`,
+          );
+        const pageItems = await this.searchIssueItems(query, perPage, page);
+        for (const item of pageItems) {
+          if (seenUrls.has(item.htmlUrl)) continue;
+          seenUrls.add(item.htmlUrl);
+          items.push(item);
+        }
+        if (pageItems.length < perPage) break;
+      }
     }
-    throw new Error(
-      `sent-record search has more than ${GITHUB_SEARCH_MAX_PAGES * perPage} results for ${terms.length} sent ids`,
-    );
+    return items;
   }
 
   private async searchIssueItems(
