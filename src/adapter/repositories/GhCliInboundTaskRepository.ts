@@ -102,6 +102,9 @@ const escapeRegExp = (text: string): string =>
 
 type SearchComment = { body: string; createdAtIso: string };
 
+const inboundReplySentAtIsoOf = (comment: SearchComment): string =>
+  comment.body.match(/^Sent at \(UTC\): (\S+)$/m)?.[1] ?? comment.createdAtIso;
+
 const isMentionedAtOrAfterSentMessage = (
   sentMessage: SentMessage,
   mentionedAtIso: string,
@@ -587,6 +590,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         title: item.title,
         ...(item.body === null ? {} : { body: item.body }),
         recordedCounterpartyKeys,
+        repliedAtIsos: comments
+          .filter((comment) => isInboundTaskCommentBody(comment.body))
+          .map((comment) => inboundReplySentAtIsoOf(comment)),
       });
     }
     return result;

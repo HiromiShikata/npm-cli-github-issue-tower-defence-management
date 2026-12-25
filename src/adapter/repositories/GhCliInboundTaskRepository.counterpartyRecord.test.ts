@@ -90,6 +90,18 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
               body: '交渉 12345',
               createdAt: '2026-12-24T07:30:00Z',
             },
+            {
+              body: [
+                'Sender: counterparty@company.example',
+                'Sent at (UTC): 2026-12-24T07:45:00Z',
+                'Channel: gmail',
+                'Conversation id: thread0000000001',
+                'Subject: Reply',
+                '',
+                'Reply body',
+              ].join('\n'),
+              createdAt: '2026-12-24T07:50:00Z',
+            },
           ],
         },
         {
@@ -129,6 +141,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
             recordedAtIso: '2026-12-24T07:30:00Z',
           },
         ],
+        repliedAtIsos: ['2026-12-24T07:45:00Z'],
       },
     ]);
   });

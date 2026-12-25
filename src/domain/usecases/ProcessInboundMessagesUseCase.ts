@@ -1024,21 +1024,6 @@ export class ProcessInboundMessagesUseCase {
         ),
       ]),
     ].sort();
-    const trustedCounterpartyOwnerUrls = [
-      ...new Set([
-        ...unrecordedCounterpartyUrls,
-        ...counterpartyRecordOwnerIssueUrls(
-          message,
-          recordedCounterpartyTasks.map((task) => ({
-            ...task,
-            recordedCounterpartyKeys: task.recordedCounterpartyKeys?.filter(
-              (record) => record.key.kind !== 'companyName',
-            ),
-          })),
-          ownMailboxDomains,
-        ),
-      ]),
-    ].sort();
     const counterpartyCandidates: CandidateTask[] = counterpartyTasks
       .filter((task) => counterpartyOwnerUrls.includes(task.issueUrl))
       .map((task) => ({ issueUrl: task.issueUrl, title: task.title ?? '' }));
@@ -1048,8 +1033,6 @@ export class ProcessInboundMessagesUseCase {
     );
     if (
       counterpartyCandidateUrls.length === 1 &&
-      trustedCounterpartyOwnerUrls.length === 1 &&
-      trustedCounterpartyOwnerUrls[0] === counterpartyCandidateUrls[0] &&
       !hasConflictingSentRecordOwner
     ) {
       const issueUrl = counterpartyCandidateUrls[0];

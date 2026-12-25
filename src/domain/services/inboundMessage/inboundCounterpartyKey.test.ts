@@ -437,6 +437,77 @@ describe('counterparty record owner when several tasks record the same identifie
   });
 });
 
+describe('waiting task among several tasks recording the same identifier', () => {
+  const dealMessage = message({
+    subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+  });
+  const dealKey = { kind: 'platformDealNumber' as const, value: '90001' };
+  const recordOf = (
+    issueNumber: string,
+    recordedAtIso: string,
+    repliedAtIsos: string[],
+  ) => ({
+    issueUrl: `https://github.com/example/tasks/issues/${issueNumber}`,
+    recordedCounterpartyKeys: [{ key: dealKey, recordedAtIso }],
+    repliedAtIsos,
+  });
+
+  it('routes to the one task still waiting for a reply rather than to the later record', () => {
+    const cases = [
+      {
+        name: 'the later record already got a reply, the earlier one still waits',
+        tasks: [
+          recordOf('51', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+          recordOf('52', '2026-12-24T05:00:00Z', []),
+        ],
+        expected: ['https://github.com/example/tasks/issues/52'],
+      },
+      {
+        name: 'a reply arriving after the receipt does not end the wait',
+        tasks: [
+          recordOf('53', '2026-12-24T06:00:00Z', ['2026-12-24T08:30:00Z']),
+          recordOf('54', '2026-12-24T05:00:00Z', []),
+        ],
+        expected: ['https://github.com/example/tasks/issues/53'],
+      },
+      {
+        name: 'several tasks still waiting: the latest sent record wins',
+        tasks: [
+          recordOf('55', '2026-12-24T05:00:00Z', []),
+          recordOf('56', '2026-12-24T06:00:00Z', []),
+        ],
+        expected: ['https://github.com/example/tasks/issues/56'],
+      },
+      {
+        name: 'a single record already replied to still routes to that task',
+        tasks: [
+          recordOf('57', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+        ],
+        expected: ['https://github.com/example/tasks/issues/57'],
+      },
+      {
+        name: 'no record is waiting when every recording task already got a reply',
+        tasks: [
+          recordOf('58', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+          recordOf('59', '2026-12-24T05:00:00Z', ['2026-12-24T05:30:00Z']),
+        ],
+        expected: [],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect({
+        name: testCase.name,
+        owners: counterpartyRecordOwnerIssueUrls(
+          dealMessage,
+          testCase.tasks,
+          ownDomains,
+        ),
+      }).toEqual({ name: testCase.name, owners: testCase.expected });
+    }
+  });
+});
+
 describe('company name of a callback voicemail', () => {
   const voicemail = (body: string) =>
     message({

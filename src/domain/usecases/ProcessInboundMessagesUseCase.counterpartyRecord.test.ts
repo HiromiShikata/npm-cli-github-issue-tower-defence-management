@@ -183,14 +183,14 @@ describe('counterparty-record use case routing', () => {
   });
 });
 
-describe('company-name-only match on a call notice', () => {
-  it('leaves the judgement to triage instead of trusting the name alone', async () => {
+describe('company-name match on a call notice', () => {
+  it('routes the voicemail to the task that recorded the company name before the call', async () => {
     const callNotice: InboundMessage = {
       ...inboundMessage,
       messageId: 'message0000000009',
       senderAddress: 'notification@voicemail.example',
       subject: '(0312345678)さんから留守電メッセージ(17:27)',
-      body: 'お世話になりますサンプル工業の山田と申します。',
+      body: 'お世話になります株式会社サンプル工業の山田と申します。',
     };
     const nameOwner = owner('61');
     const actual = await executeWith({
@@ -210,10 +210,15 @@ describe('company-name-only match on a call notice', () => {
       message: callNotice,
       triageIssueUrl: null,
     });
-    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
       nameOwner.issueUrl,
       expect.any(String),
     );
-    expect(actual.triageRun).toHaveBeenCalled();
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: nameOwner.issueUrl,
+      }),
+    ]);
   });
 });

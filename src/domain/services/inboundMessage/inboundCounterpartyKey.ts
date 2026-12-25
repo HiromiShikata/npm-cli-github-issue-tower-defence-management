@@ -19,6 +19,7 @@ export type CounterpartyRecordTask = {
   title?: string;
   body?: string;
   recordedCounterpartyKeys?: readonly RecordedCounterpartyKey[];
+  repliedAtIsos?: readonly string[];
 };
 
 export const PUBLIC_WEBMAIL_DOMAINS: readonly string[] = [
@@ -264,8 +265,23 @@ export const counterpartyRecordOwnerIssueUrls = (
       latestMentionTimeByUrl.set(mention.issueUrl, mention.time);
   }
   if (latestMentionTimeByUrl.size === 0) return [];
-  const latestTime = Math.max(...latestMentionTimeByUrl.values());
-  return [...latestMentionTimeByUrl.entries()]
+  if (latestMentionTimeByUrl.size === 1)
+    return [...latestMentionTimeByUrl.keys()];
+  const repliedTimesByUrl = new Map<string, number[]>(
+    tasks.map((task) => [
+      task.issueUrl,
+      (task.repliedAtIsos ?? []).map((replyIso) => Date.parse(replyIso)),
+    ]),
+  );
+  const waitingEntries = [...latestMentionTimeByUrl.entries()].filter(
+    ([issueUrl, sentTime]) =>
+      !(repliedTimesByUrl.get(issueUrl) ?? []).some(
+        (replyTime) => replyTime > sentTime && replyTime <= receipt,
+      ),
+  );
+  if (waitingEntries.length === 0) return [];
+  const latestTime = Math.max(...waitingEntries.map(([, time]) => time));
+  return waitingEntries
     .filter(([, time]) => time === latestTime)
     .map(([issueUrl]) => issueUrl)
     .sort();
