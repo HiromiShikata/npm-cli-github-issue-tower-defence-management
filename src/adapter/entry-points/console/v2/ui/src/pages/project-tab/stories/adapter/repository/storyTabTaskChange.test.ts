@@ -151,6 +151,33 @@ describe('storyTabTaskChange', () => {
     ).toEqual([]);
   });
 
+  it('returns the changed story in the redrawn items', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectRepository.save(project);
+    await localStore.storyRepository.replaceAll(project.pjcode, stories);
+    await localStore.projectItemRepository.replaceAll(project.pjcode, [item]);
+
+    const result = await storyTabTaskChange({
+      localStore,
+      clock: createInMemoryClock(),
+      createOperationId: () => 'op-story-redraw',
+    })({
+      pjcode: project.pjcode,
+      screenUrl: '/v2/projects/pj-test/stories',
+      projectItemId: item.projectItemId,
+      change: { field: 'storyOptionId', storyOptionId: 'story-b' },
+    });
+
+    expect(result.kind).toBe('loaded');
+    if (result.kind === 'loaded') {
+      expect(
+        result.items.find(
+          (projectItem) => projectItem.projectItemId === item.projectItemId,
+        ),
+      ).toMatchObject({ storyOptionId: 'story-b' });
+    }
+  });
+
   it('returns a failed result and does not fabricate an operation when the project is absent', async () => {
     const localStore = createInMemoryLocalStore();
     const result = await storyTabTaskChange({

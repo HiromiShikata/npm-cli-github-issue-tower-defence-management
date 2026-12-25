@@ -204,6 +204,15 @@ const readPendingOperations = async (page: Page) =>
     return rows;
   });
 
+const readPendingOperationsByKind = async (page: Page, kind: string) =>
+  (await readPendingOperations(page)).filter(
+    (operation) =>
+      typeof operation === 'object' &&
+      operation !== null &&
+      'kind' in operation &&
+      operation.kind === kind,
+  );
+
 test('walks the V1 stories flow and records every task change within 50 ms', async ({
   page,
 }) => {
@@ -261,25 +270,43 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   await expect(statusControl).toHaveValue('In Progress');
 
   const storyControl = taskRow.getByLabel('Set story');
+  const triggeredStoryCard = page.locator('li.console-story-list-row').filter({
+    has: page.locator('.console-storytag').filter({ hasText: 'Triggered' }),
+  });
+  await triggeredStoryCard.getByLabel('Show tasks').click();
   await armRedrawMeasurement(storyControl);
-  await storyControl.selectOption({ label: 'Archived' });
+  await storyControl.selectOption({ label: 'Triggered' });
   await expectRedrawWithin50Milliseconds(page);
-  await expect(storyControl).toHaveValue('story-archived');
+  await expect(storyControl).toHaveValue('story-triggered');
+  await expect(
+    triggeredStoryCard.getByText('Release checklist', { exact: true }),
+  ).toBeVisible();
 
   const dependedIssueUrlControl = taskRow.getByLabel('Set depended issue URL');
-  await dependedIssueUrlControl.fill(
-    'https://github.com/example/acme/issues/42',
-  );
+  const dependedIssueUrl = 'https://github.com/example/acme/issues/42';
+  await dependedIssueUrlControl.pressSequentially(dependedIssueUrl);
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'DependedIssue'))
+    .toHaveLength(0);
   await armRedrawMeasurement(dependedIssueUrlControl);
   await dependedIssueUrlControl.press('Tab');
   await expectRedrawWithin50Milliseconds(page);
-  await expect(dependedIssueUrlControl).toHaveValue(
-    'https://github.com/example/acme/issues/42',
-  );
+  await expect(dependedIssueUrlControl).toHaveValue(dependedIssueUrl);
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'DependedIssue'))
+    .toHaveLength(1);
+  await dependedIssueUrlControl.focus();
+  await dependedIssueUrlControl.press('Tab');
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'DependedIssue'))
+    .toHaveLength(1);
 
   const nextActionDateControl = taskRow.getByLabel('Set next action date');
-  await armRedrawMeasurement(nextActionDateControl);
   await nextActionDateControl.fill('2026-12-25');
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'NextActionDate'))
+    .toHaveLength(0);
+  await armRedrawMeasurement(nextActionDateControl);
   await nextActionDateControl.press('Tab');
   await expectRedrawWithin50Milliseconds(page);
   await expect(nextActionDateControl).toHaveValue('2026-12-25');
@@ -301,7 +328,7 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
       expect.objectContaining({
         kind: 'Story',
         projectItemId: 'item-1',
-        value: { storyOptionId: 'story-archived' },
+        value: { storyOptionId: 'story-triggered' },
       }),
       expect.objectContaining({
         kind: 'DependedIssue',
