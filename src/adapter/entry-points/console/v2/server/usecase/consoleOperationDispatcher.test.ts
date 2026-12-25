@@ -28,7 +28,8 @@ const createApplier = (input: {
   applied: Array<{ projectCode: string; operation: ConsoleOperation }>;
   read: Array<{ projectCode: string; operation: ConsoleOperation }>;
 } => {
-  const applied: Array<{ projectCode: string; operation: ConsoleOperation }> = [];
+  const applied: Array<{ projectCode: string; operation: ConsoleOperation }> =
+    [];
   const read: Array<{ projectCode: string; operation: ConsoleOperation }> = [];
   return {
     applied,
@@ -51,7 +52,10 @@ describe('consoleOperationDispatcher', () => {
   it('supports only kinds listed by an applier', () => {
     const first = createApplier({ kinds: ['Status'] });
     const second = createApplier({ kinds: ['Story'] });
-    const dispatcher = consoleOperationDispatcher([first.applier, second.applier]);
+    const dispatcher = consoleOperationDispatcher([
+      first.applier,
+      second.applier,
+    ]);
 
     const cases: Array<{
       kind: ConsoleOperationKindName;
@@ -72,7 +76,10 @@ describe('consoleOperationDispatcher', () => {
       kinds: ['Story'],
       outcome: { kind: 'rejected', reason: 'projectItemNotFound' },
     });
-    const dispatcher = consoleOperationDispatcher([status.applier, story.applier]);
+    const dispatcher = consoleOperationDispatcher([
+      status.applier,
+      story.applier,
+    ]);
     const operation = createOperation('Story', {
       kind: 'Story',
       storyOptionId: 'story-option',
@@ -94,7 +101,9 @@ describe('consoleOperationDispatcher', () => {
     await expect(dispatcher.apply('project-code', operation)).resolves.toEqual({
       kind: 'applied',
     });
-    expect(status.applied).toEqual([{ projectCode: 'project-code', operation }]);
+    expect(status.applied).toEqual([
+      { projectCode: 'project-code', operation },
+    ]);
   });
 
   it('routes application-state reads to the matching applier', async () => {
@@ -112,17 +121,23 @@ describe('consoleOperationDispatcher', () => {
   });
 
   it.each([
-    { method: 'apply' as const, expected: { kind: 'unsupportedKind', operationKind: 'Comment' } },
-    { method: 'readApplicationState' as const, expected: { kind: 'unreadable' } },
+    {
+      method: 'apply' as const,
+      expected: { kind: 'unsupportedKind', operationKind: 'Comment' },
+    },
+    {
+      method: 'readApplicationState' as const,
+      expected: { kind: 'unreadable' },
+    },
   ])(
     'returns the contract result for an unsupported kind from $method',
     async ({ method, expected }) => {
       const dispatcher = consoleOperationDispatcher([]);
       const operation = createOperation('Comment');
 
-      await expect(dispatcher[method]('project-code', operation)).resolves.toEqual(
-        expected,
-      );
+      await expect(
+        dispatcher[method]('project-code', operation),
+      ).resolves.toEqual(expected);
     },
   );
 
