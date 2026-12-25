@@ -14,29 +14,86 @@ const commentBody = sources.join('\n\n');
 const fixture = path.join(__dirname, 'fixtures', 'csp-sample.webm');
 
 type StoredVideoMeasurement = {
-  clickTime: number;
+  clickTime: number | null;
   frameTimes: Record<string, number>;
   imagesLoaded: boolean;
+  lastMediaTime: number | null;
+  backgroundRequests: string[];
 };
 
 const installStoredVideoMeasurement = async (
   page: import('@playwright/test').Page,
+  openedItemUrl: string,
 ): Promise<void> => {
-  await page.evaluate(() => {
+  await page.evaluate((itemUrl) => {
     const state = window as unknown as {
       storedVideoMeasurement?: {
         clickTime: number | null;
         frameTimes: Record<string, number>;
         imagesLoaded: boolean;
+        lastMediaTime: number | null;
+        backgroundRequests: string[];
       };
     };
+    performance.setResourceTimingBufferSize(10_000);
     state.storedVideoMeasurement = {
       clickTime: null,
       frameTimes: {},
       imagesLoaded: false,
+      lastMediaTime: null,
+      backgroundRequests: [],
     };
     let detail: Element | null = null;
     let detailObserver: MutationObserver | null = null;
+    let lastImageLoadedTime: number | null = null;
+    const updateMeasurement = (): void => {
+      const measurement = state.storedVideoMeasurement;
+      measurement !== undefined &&
+        measurement.clickTime !== null &&
+        detail !== null &&
+        (() => {
+          const videos = Array.from(detail.querySelectorAll('video'));
+          const images = Array.from(
+            detail.querySelectorAll('img'),
+          ) as HTMLImageElement[];
+          measurement.imagesLoaded = images.every(
+            (image) => image.complete && image.naturalWidth > 0,
+          );
+          const allVideosLoaded =
+            videos.length === 8 &&
+            Object.keys(measurement.frameTimes).length === 8;
+          allVideosLoaded &&
+            measurement.imagesLoaded &&
+            lastImageLoadedTime !== null &&
+            ((measurement.lastMediaTime = Math.max(
+              ...Object.values(measurement.frameTimes),
+              lastImageLoadedTime,
+            )),
+            (measurement.backgroundRequests = performance
+              .getEntriesByType('resource')
+              .map((entry) => entry as PerformanceResourceTiming)
+              .filter(
+                (entry) =>
+                  entry.startTime >= measurement.clickTime! &&
+                  entry.startTime <= measurement.lastMediaTime!,
+              )
+              .filter((entry) => {
+                const url = new URL(entry.name);
+                const requestItemUrl = url.searchParams.get(
+                  url.pathname === '/api/media' ? 'itemUrl' : 'url',
+                );
+                return (
+                  [
+                    '/api/img',
+                    '/api/itembody',
+                    '/api/comments',
+                    '/api/media',
+                  ].includes(url.pathname) && requestItemUrl !== itemUrl
+                );
+              })
+              .map((entry) => entry.name)));
+        })();
+    };
     const recordVideo = (video: HTMLVideoElement): void => {
       const measurement = state.storedVideoMeasurement;
       const index =
@@ -48,32 +105,38 @@ const installStoredVideoMeasurement = async (
         index >= 0 &&
         video.readyState >= 2 &&
         (measurement.frameTimes[String(index)] ??= performance.now());
+      updateMeasurement();
     };
     const updateImages = (): void => {
-      const measurement = state.storedVideoMeasurement;
-      measurement !== undefined &&
-        detail !== null &&
-        (measurement.imagesLoaded = Array.from(
-          detail.querySelectorAll('img'),
-        ).every(
+      detail !== null &&
+        Array.from(detail.querySelectorAll('img')).every(
           (image) =>
             (image as HTMLImageElement).complete &&
             (image as HTMLImageElement).naturalWidth > 0,
-        ));
+        ) &&
+        (lastImageLoadedTime ??= performance.now());
+      updateMeasurement();
     };
     const observeElement = (element: Element): void => {
       element.matches('video') &&
         element.addEventListener('loadeddata', () =>
           recordVideo(element as HTMLVideoElement),
         );
-      element.matches('img') && element.addEventListener('load', updateImages);
+      element.matches('img') &&
+        element.addEventListener('load', () => {
+          lastImageLoadedTime = performance.now();
+          updateImages();
+        });
       element.querySelectorAll('video').forEach((video) => {
         video.addEventListener('loadeddata', () => recordVideo(video));
         recordVideo(video);
       });
-      element
-        .querySelectorAll('img')
-        .forEach((image) => image.addEventListener('load', updateImages));
+      element.querySelectorAll('img').forEach((image) =>
+        image.addEventListener('load', () => {
+          lastImageLoadedTime = performance.now();
+          updateImages();
+        }),
+      );
       updateImages();
     };
     const connectDetail = (): void => {
@@ -105,13 +168,16 @@ const installStoredVideoMeasurement = async (
           state.storedVideoMeasurement !== undefined &&
           ((state.storedVideoMeasurement.clickTime = performance.now()),
           (state.storedVideoMeasurement.frameTimes = {}),
+          (state.storedVideoMeasurement.lastMediaTime = null),
+          (state.storedVideoMeasurement.backgroundRequests = []),
+          (lastImageLoadedTime = null),
           connectDetail(),
           detail && observeElement(detail));
       },
       true,
     );
     connectDetail();
-  });
+  }, openedItemUrl);
 };
 
 test('opens every stored list video within 200 ms before background work resumes', async ({
@@ -120,25 +186,23 @@ test('opens every stored list video within 200 ms before background work resumes
   const harness = await startConsoleE2eHarness({
     itemBody: '',
     commentBody,
+    mediaResponseDelayMs: 2_000,
     mediaResponse: {
       body: fs.readFileSync(fixture),
       contentType: 'video/webm',
     },
     openedItemPriorityLoad: {
-      itemCount: 80,
-      backgroundTabItemCount: 80,
+      itemCount: 400,
+      backgroundTabItemCount: 400,
       imagesPerItem: 4,
       imageDelayMs: 20,
-      bodyDelayMs: 500,
-      commentDelayMs: 500,
+      bodyDelayMs: 0,
+      commentDelayMs: 0,
     },
   });
   const failedOnScreenMedia: string[] = [];
   const openedItemUrls = new Set<string>();
   let openedItemUrl = '';
-  const interferingRequests: string[] = [];
-  let measurementStarted = false;
-  let detailMediaLoaded = false;
   page.on('requestfailed', (request) => {
     const url = new URL(request.url());
     request.resourceType() === 'media' &&
@@ -151,17 +215,6 @@ test('opens every stored list video within 200 ms before background work resumes
       sources.includes(url.searchParams.get('url') ?? '') &&
       url.searchParams.get('itemUrl') !== null &&
       openedItemUrls.add(url.searchParams.get('itemUrl') ?? '');
-    const requestItemUrl = url.searchParams.get(
-      url.pathname === '/api/media' ? 'itemUrl' : 'url',
-    );
-    const isBackground =
-      ['/api/img', '/api/itembody', '/api/comments', '/api/media'].includes(
-        url.pathname,
-      ) && requestItemUrl !== openedItemUrl;
-    isBackground &&
-      measurementStarted &&
-      !detailMediaLoaded &&
-      interferingRequests.push(request.url());
   });
   try {
     await page.route('**/api/attachment-kind**', (route) =>
@@ -199,8 +252,7 @@ test('opens every stored list video within 200 ms before background work resumes
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();
     await expect(row).toBeVisible();
-    await installStoredVideoMeasurement(page);
-    measurementStarted = true;
+    await installStoredVideoMeasurement(page, openedItemUrl);
     await row.click();
     await expect
       .poll(() => page.locator('.console-detail-body video').count(), {
@@ -217,7 +269,8 @@ test('opens every stored list video within 200 ms before background work resumes
           ).storedVideoMeasurement;
           return value !== undefined &&
             Object.keys(value.frameTimes).length === 8 &&
-            value.imagesLoaded
+            value.imagesLoaded &&
+            value.lastMediaTime !== null
             ? value
             : null;
         },
@@ -227,13 +280,13 @@ test('opens every stored list video within 200 ms before background work resumes
       .then((handle) => handle.jsonValue() as Promise<StoredVideoMeasurement>);
     const elapsed =
       Math.max(...Object.values(measurement.frameTimes)) -
-      measurement.clickTime;
+      measurement.clickTime!;
     console.log(`stored-list-video-first-frame-ms: ${elapsed}`);
     expect(Object.keys(measurement.frameTimes)).toHaveLength(8);
     expect(elapsed).toBeLessThanOrEqual(200);
-    detailMediaLoaded = true;
     expect(failedOnScreenMedia).toEqual([]);
-    expect(interferingRequests).toEqual([]);
+    expect(measurement.lastMediaTime).not.toBeNull();
+    expect(measurement.backgroundRequests).toEqual([]);
   } finally {
     await harness.stop();
   }
