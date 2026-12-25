@@ -208,7 +208,7 @@ button {
 }
 .console-queued-item-badge {
   flex-shrink: 0;
-  font-size: 0.6875rem;
+  font-size: 11px;
   padding: 0 4px;
   border-radius: 6px;
   border: 1px solid currentColor;
