@@ -1570,6 +1570,7 @@ export const ConsoleItemDetailContainer = ({
         mermaidFrameDocument={mermaidFrameDocument}
         commentComposer={
           <ConsoleCommentComposer
+            key={commentDraftRevision}
             initiallyOpen
             initialDraft={initialCommentDraft}
             externalDraftRevision={commentDraftRevision}
