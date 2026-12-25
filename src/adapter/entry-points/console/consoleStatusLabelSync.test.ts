@@ -230,11 +230,7 @@ describe('syncStatusLabelsOfProject', () => {
     status: {
       name: 'Status',
       fieldId: 'status-field',
-      statuses: [
-        awaitingWorkspaceOption,
-        todoByHumanOption,
-        preparationOption,
-      ],
+      statuses: [awaitingWorkspaceOption, todoByHumanOption, preparationOption],
     },
   });
   const issueOf = (input: {
@@ -360,9 +356,7 @@ describe('syncStatusLabelsOfProject', () => {
       };
       const context: ConsoleStatusLabelSyncContext = {
         resolveProject: async () =>
-          testCase.isProjectResolved
-            ? { pjcode: 'pj', project }
-            : null,
+          testCase.isProjectResolved ? { pjcode: 'pj', project } : null,
         resolveIssueRepository: (url) => {
           resolvedIssueUrls.push(url);
           return issueRepository;
