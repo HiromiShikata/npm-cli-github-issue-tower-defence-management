@@ -13,7 +13,7 @@ export type ProjectItemDetailViewProps = {
   screen: ScreenData;
   projectItemId: string;
   foldSettings: { oldestCount: number; latestCount: number };
-  onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<void>;
+  onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
 };
 const dateText = (date: Date) =>
@@ -38,6 +38,16 @@ const markdown = (body: string): ReactNode => {
   ));
 };
 
+const commentBodyForAction = (
+  action: ProjectItemDetailSubmitAction,
+): string | null => {
+  if (action.type === 'Comment') return action.body;
+  if (action.type === 'CommentAndAwaitingWorkspace') return action.body;
+  if (action.type === 'CommentAndClose') return action.body;
+  if (action.type === 'ConfirmedAndClose') return 'confirmed';
+  return null;
+};
+
 const CommentPanel = ({
   comments,
   foldSettings,
@@ -56,7 +66,7 @@ const CommentPanel = ({
         ]
       : [...folded.oldestComments, ...folded.latestComments];
   return (
-    <section className="console-panel">
+    <section className="console-panel" data-v2-comment-panel="true">
       <h2>
         Comments <span>{comments.length}</span>
       </h2>
@@ -102,6 +112,7 @@ export const ProjectItemDetailView = ({
   notice,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
+  const [showDangerousActions, setShowDangerousActions] = useState(false);
   const [showTrigger, setShowTrigger] = useState(false);
   const [triggerDate, setTriggerDate] = useState('');
   const [comment, setComment] = useState('');
@@ -112,7 +123,9 @@ export const ProjectItemDetailView = ({
   if (!item || !detail)
     return <div role="status">Item detail is not available</div>;
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
-  const announce = (action: ProjectItemDetailSubmitAction) => {
+  const announce = (
+    action: ProjectItemDetailSubmitAction,
+  ): Promise<boolean> => {
     const announcement = document.createElement('span');
     announcement.setAttribute('role', 'status');
     const text = buildProjectItemDetailSubmitNotice(screen, action);
@@ -120,11 +133,32 @@ export const ProjectItemDetailView = ({
       announcement.textContent = text;
       document.querySelector('.console-detail-dock')?.append(announcement);
     }
-    void onSubmit(action);
+    const commentBody = commentBodyForAction(action);
+    let pendingComment: HTMLElement | null = null;
+    if (commentBody !== null && commentBody.trim().length > 0) {
+      pendingComment = document.createElement('article');
+      pendingComment.className = 'console-comment';
+      const author = document.createElement('strong');
+      author.className = 'console-comment-author';
+      author.textContent = 'You';
+      const body = document.createElement('p');
+      body.textContent = commentBody;
+      pendingComment.append(author, body);
+      document.querySelector('[data-v2-comment-panel]')?.append(pendingComment);
+    }
+    return onSubmit(action).then((succeeded) => {
+      if (succeeded) pendingComment?.remove();
+      return succeeded;
+    });
   };
-  const submitComment = (action: ProjectItemAction) => {
-    announce(action);
-    setComment('');
+  const submitComment = async (action: ProjectItemAction) => {
+    const body = commentBodyForAction(action);
+    if (body !== null) setComment('');
+    if (await announce(action)) {
+      setComment('');
+    } else if (body !== null) {
+      setComment(body);
+    }
   };
   return (
     <article className="console-detail pb-48">
@@ -290,10 +324,21 @@ export const ProjectItemDetailView = ({
           </button>
           <button
             type="button"
-            onClick={() => announce({ type: 'DeleteAllComments' })}
+            onClick={() => setShowDangerousActions((value) => !value)}
           >
             ⚠
           </button>
+          {showDangerousActions ? (
+            <button
+              type="button"
+              onClick={() => {
+                void announce({ type: 'DeleteAllComments' });
+                setShowDangerousActions(false);
+              }}
+            >
+              Delete All Comments
+            </button>
+          ) : null}
           <button type="button" onClick={() => setShowTrigger(true)}>
             Reactivation Trigger
           </button>

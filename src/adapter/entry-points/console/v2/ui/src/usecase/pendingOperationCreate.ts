@@ -31,11 +31,13 @@ export const pendingOperationCreate =
     screenUrl,
     itemDetailProjectItemId,
     draft,
+    baseScreen,
   }: {
     pjcode: string;
     screenUrl: string;
     itemDetailProjectItemId?: string;
     draft: PendingOperationDraft;
+    baseScreen?: ScreenData;
   }): Promise<PendingOperationCreateResult> => {
     const existing = await localStore.pendingOperationRepository.find(
       pjcode,
@@ -44,7 +46,8 @@ export const pendingOperationCreate =
     if (existing) {
       return { kind: 'duplicateOperationId', operationId: draft.operationId };
     }
-    const project = await localStore.projectRepository.load(pjcode);
+    const project =
+      baseScreen?.project ?? (await localStore.projectRepository.load(pjcode));
     if (!project) return { kind: 'projectNotCached', pjcode };
     const operation: PendingOperationValueOperation = {
       ...draft,
@@ -56,9 +59,13 @@ export const pendingOperationCreate =
     await localStore.pendingOperationRepository.save(pjcode, operation);
     const now = clock.now();
     const latestRevision =
-      (await localStore.syncCursorRepository.load(pjcode))?.revision ?? 0;
+      baseScreen?.snapshot.revision ??
+      (await localStore.syncCursorRepository.load(pjcode))?.revision ??
+      0;
     const storedScreen =
-      await localStore.screenSnapshotRepository.load(screenUrl);
+      baseScreen === undefined
+        ? await localStore.screenSnapshotRepository.load(screenUrl)
+        : null;
     const baseSnapshot =
       storedScreen?.snapshot ??
       pinScreenSnapshot(screenUrl, latestRevision, now);
@@ -68,13 +75,19 @@ export const pendingOperationCreate =
       latestRevision,
       now,
     );
-    const stories = await localStore.storyRepository.listByProject(pjcode);
-    const items = await localStore.projectItemRepository.listByProject(pjcode);
+    const stories = baseScreen
+      ? baseScreen.stories
+      : await localStore.storyRepository.listByProject(pjcode);
+    const items = baseScreen
+      ? baseScreen.items
+      : await localStore.projectItemRepository.listByProject(pjcode);
     const pendingOperations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
-    const itemDetail = itemDetailProjectItemId
-      ? await screenItemDetailLoad(localStore)(itemDetailProjectItemId)
-      : undefined;
+    const itemDetail =
+      baseScreen?.itemDetail ??
+      (itemDetailProjectItemId
+        ? await screenItemDetailLoad(localStore)(itemDetailProjectItemId)
+        : undefined);
     const screen = screenDataBuild(
       snapshot,
       project,

@@ -140,7 +140,7 @@ export type ProjectItemDetailScreenState = {
   notFound: boolean;
   notReached: boolean;
   notice: string | null;
-  submit: (action: ProjectItemDetailSubmitAction) => Promise<void>;
+  submit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
 };
 
 export const useProjectItemDetailScreen = (
@@ -213,12 +213,12 @@ export const useProjectItemDetailScreen = (
   }, [pjcode, projectItemId]);
 
   const submit = async (action: ProjectItemDetailSubmitAction) => {
-    if (!repositories || !screen) return;
+    if (!repositories || !screen) return false;
     try {
       const item = screen.items.find(
         (candidate) => candidate.projectItemId === projectItemId,
       );
-      if (!item) return;
+      if (!item) return false;
       const drafts: PendingOperationDraft[] =
         action.type === 'CommentAndClose'
           ? [
@@ -275,15 +275,18 @@ export const useProjectItemDetailScreen = (
           screenUrl: screenUrl(),
           itemDetailProjectItemId: projectItemId,
           draft,
+          baseScreen: latest,
         });
         if (result.kind === 'created') latest = result.screen;
       }
       setScreen(latest);
+      return true;
     } catch (caught) {
       const message =
         caught instanceof Error ? caught.message : 'Unable to submit operation';
       setError(message);
       console.error(caught);
+      return false;
     }
   };
   return { screen, error, notFound, notReached, notice: null, submit };

@@ -1,5 +1,5 @@
 import type { Comment } from '../domain/Comment';
-import { overlayCommentsWithPendingOperations } from '../domain/CommentOverlay';
+import { overlayCommentsWithPendingComments } from '../domain/CommentOverlay';
 import type { ProjectOrItemPendingOperation } from '../domain/PendingOperation';
 import type { Project } from '../domain/Project';
 import type { ProjectItem } from '../domain/ProjectItem';
@@ -39,10 +39,11 @@ export const screenDataBuild = (
   if (itemDetail)
     screen.itemDetail = {
       ...itemDetail,
-      comments: overlayCommentsWithPendingOperations(
+      comments: overlayCommentsWithPendingComments(
         itemDetail.projectItemId,
         itemDetail.comments,
         pendingOperations,
+        'You',
       ),
     };
   return screen;

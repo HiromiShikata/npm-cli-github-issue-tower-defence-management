@@ -49,7 +49,7 @@ export const Default: StoryObj<typeof meta> = {
     screen,
     projectItemId: item.projectItemId,
     foldSettings: { oldestCount: 2, latestCount: 2 },
-    onSubmit: async () => undefined,
+    onSubmit: async () => true,
     notice: null,
   },
 };
