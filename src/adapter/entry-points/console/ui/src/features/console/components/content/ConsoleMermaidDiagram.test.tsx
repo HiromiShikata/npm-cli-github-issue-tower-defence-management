@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ConsoleMermaidDiagram } from './ConsoleMermaidDiagram';
 
 describe('ConsoleMermaidDiagram', () => {
@@ -25,6 +25,50 @@ describe('ConsoleMermaidDiagram', () => {
     expect(
       dialog.querySelector('iframe[title="Mermaid diagram"]'),
     ).not.toBeNull();
+  });
+
+  it('does not re-render the enlarged frame after the inline frame is ready', () => {
+    render(
+      <ConsoleMermaidDiagram
+        code="graph TD; A-->B;"
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
+    const inlineFrame = screen.getByTitle('Mermaid diagram') as HTMLIFrameElement;
+    const inlineWindow = inlineFrame.contentWindow as Window;
+    const inlinePostMessage = jest
+      .spyOn(inlineWindow, 'postMessage')
+      .mockImplementation(() => undefined);
+
+    fireEvent.load(inlineFrame);
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'size', requestId: 1, height: 260 },
+          source: inlineWindow,
+        }),
+      );
+    });
+    expect(inlinePostMessage).toHaveBeenCalledWith(
+      { type: 'render', requestId: 1, code: 'graph TD; A-->B;', fillWidth: false },
+      '*',
+    );
+
+    fireEvent.click(screen.getByText('Enlarge diagram'));
+    const enlargedFrame = screen
+      .getByRole('dialog')
+      .querySelector('iframe[title="Mermaid diagram"]') as HTMLIFrameElement;
+    const enlargedWindow = enlargedFrame.contentWindow as Window;
+    const enlargedPostMessage = jest
+      .spyOn(enlargedWindow, 'postMessage')
+      .mockImplementation(() => undefined);
+
+    fireEvent.load(enlargedFrame);
+
+    expect(enlargedPostMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'render' }),
+      '*',
+    );
   });
 
   it('closes the enlarged view again', () => {
