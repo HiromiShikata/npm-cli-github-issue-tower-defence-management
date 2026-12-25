@@ -185,4 +185,91 @@ describe('ProcessInboundMessagesUseCase same-run identical messages', () => {
       expect(fakes.createTask).toHaveBeenCalledTimes(2);
     }
   });
+
+  it('creates separate tasks for empty-body Gmail messages with the same subject', async () => {
+    const fakes = fakesWith();
+    const useCase = useCaseWith(fakes);
+
+    await useCase.execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [
+        message('gmail-1', {
+          channel: 'gmail',
+          senderAddress: 'sender@example.com',
+          subject: 'Scan',
+          body: '  ',
+        }),
+        message('gmail-2', {
+          channel: 'gmail',
+          senderAddress: 'sender@example.com',
+          subject: 'Scan',
+          body: '',
+        }),
+      ],
+      reserveNewTask: () => true,
+    });
+
+    expect(fakes.createTask).toHaveBeenCalledTimes(2);
+    expect(fakes.commentOnTask).not.toHaveBeenCalled();
+  });
+
+  it('creates separate tasks for empty-body chat messages from different spaces', async () => {
+    const fakes = fakesWith();
+    const useCase = useCaseWith(fakes);
+
+    await useCase.execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [
+        message('chat-1', {
+          senderAddress: 'sender@example.com',
+          conversationId: 'spaces/space-a/threads/chat-1',
+          body: '\t',
+        }),
+        message('chat-2', {
+          senderAddress: 'sender@example.com',
+          conversationId: 'spaces/space-b/threads/chat-2',
+          body: '  \n',
+        }),
+      ],
+      reserveNewTask: () => true,
+    });
+
+    expect(fakes.createTask).toHaveBeenCalledTimes(2);
+    expect(fakes.commentOnTask).not.toHaveBeenCalled();
+  });
+
+  it('merges non-empty chat messages from different spaces into one task', async () => {
+    const fakes = fakesWith();
+    const useCase = useCaseWith(fakes);
+
+    await useCase.execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [
+        message('chat-1', {
+          senderAddress: 'sender@example.com',
+          conversationId: 'spaces/space-a/threads/chat-1',
+          body: 'Fictitious scan result',
+        }),
+        message('chat-2', {
+          senderAddress: 'sender@example.com',
+          conversationId: 'spaces/space-b/threads/chat-2',
+          body: 'Fictitious scan result',
+        }),
+      ],
+      reserveNewTask: () => true,
+    });
+
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      createdTask.issueUrl,
+      expect.any(String),
+    );
+  });
 });
