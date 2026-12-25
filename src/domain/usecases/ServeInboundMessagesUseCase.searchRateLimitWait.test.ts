@@ -286,7 +286,9 @@ describe('ServeInboundMessagesUseCase search rate-limit wait', () => {
         outcomes: [
           {
             messageKey:
-              source === 'chat' ? 'chat:spaces/example/messages/m1' : 'gmail:m1',
+              source === 'chat'
+                ? 'chat:spaces/example/messages/m1'
+                : 'gmail:m1',
             outcome: 'failed',
             reason: 'processing failed',
           },
@@ -312,9 +314,7 @@ describe('ServeInboundMessagesUseCase search rate-limit wait', () => {
 
     await useCase.sweepGmail();
 
-    expect(test.state.state.gmailLastSuccessAtIso).toBe(
-      '2026-12-25T00:00:00Z',
-    );
+    expect(test.state.state.gmailLastSuccessAtIso).toBe('2026-12-25T00:00:00Z');
   });
 
   it('keeps the chat baseline from construction when held chat delivery is later processed', async () => {
@@ -325,9 +325,7 @@ describe('ServeInboundMessagesUseCase search rate-limit wait', () => {
     await startSearchRateLimitWait(useCase, 'chat', chatDelivery);
     test.deps.clock.nowIso.mockReturnValue('2026-12-25T01:01:00Z');
     test.deps.processMessages.execute.mockResolvedValueOnce({
-      outcomes: [
-        { messageKey: 'chat:m1', outcome: 'ignored' },
-      ],
+      outcomes: [{ messageKey: 'chat:m1', outcome: 'ignored' }],
       triageUsages: [],
     });
 
