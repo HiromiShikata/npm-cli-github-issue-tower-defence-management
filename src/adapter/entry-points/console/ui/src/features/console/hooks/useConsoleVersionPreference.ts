@@ -17,7 +17,6 @@ export type ConsoleVersionPreference = {
 export const useConsoleVersionPreference = (
   navigateTo?: (path: string) => void,
 ): ConsoleVersionPreference => {
-  // The V1 console always renders V1, regardless of the stored preference.
   const [selectedVersion, setSelectedVersion] = useState<ConsoleVersion>('v1');
   const resolvedNavigateTo =
     navigateTo ?? ((path: string) => window.location.assign(path));
