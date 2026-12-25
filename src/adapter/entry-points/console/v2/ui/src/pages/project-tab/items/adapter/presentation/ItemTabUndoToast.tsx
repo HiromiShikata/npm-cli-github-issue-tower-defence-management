@@ -27,12 +27,7 @@ export const ItemTabUndoToast = ({
       aria-label="Dismiss"
       onClick={onDismiss}
     >
-      <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-        <path
-          fill="currentColor"
-          d="m3.3 2.2 4.7 4.7 4.7-4.7 1.1 1.1L9.1 8l4.7 4.7-1.1 1.1L8 9.1l-4.7 4.7-1.1-1.1L6.9 8 2.2 3.3Z"
-        />
-      </svg>
+      ✕
     </button>
     <span
       className="console-undo-toast-bar"
