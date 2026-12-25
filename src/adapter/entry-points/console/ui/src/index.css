@@ -75,6 +75,33 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+.console-tab-version-selector {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.console-version-selector {
+  display: block;
+  width: 56px;
+  height: 28px;
+}
+
+.console-version-selector select {
+  appearance: auto;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 4px;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  background: #161b22;
+  color: #e6edf3;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
 .console-tabbar-bottom {
   display: flex;
   flex-wrap: nowrap;

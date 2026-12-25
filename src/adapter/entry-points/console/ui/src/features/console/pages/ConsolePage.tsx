@@ -10,6 +10,7 @@ import { ConsoleProjectSettingsModalScreen } from '../components/layout/ConsoleP
 import { ConsoleProjectTimerBar } from '../components/layout/ConsoleProjectTimerBar';
 import { ConsoleTabList } from '../components/layout/ConsoleTabList';
 import { ConsoleTimerSettingsModalDialog } from '../components/layout/ConsoleTimerSettingsModalDialog';
+import { ConsoleVersionSelector } from '../components/layout/ConsoleVersionSelector';
 import {
   type IssueCreateDraft,
   IssueCreateModalDialog,
@@ -75,6 +76,7 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
+import { useConsoleVersionPreference } from '../hooks/useConsoleVersionPreference';
 import {
   AttachmentFilesMissingError,
   attachmentBlobStore,
@@ -861,6 +863,7 @@ type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 
 export const ConsolePage = () => {
   const pjcode = useConsolePjcode();
+  const { selectedVersion, selectVersion } = useConsoleVersionPreference();
   const pjcodeRef = useRef(pjcode);
   useEffect(() => {
     pjcodeRef.current = pjcode;
@@ -3293,6 +3296,16 @@ export const ConsolePage = () => {
         onSelectProject={selectProject}
         heldIndicator={
           offlineSubmitBarState === 'hidden' ? undefined : offlineSubmitBar
+        }
+        versionSelector={
+          pjcode === null ? undefined : (
+            <ConsoleVersionSelector
+              selectedVersion={selectedVersion}
+              onSelectVersion={(version) =>
+                selectVersion(version, { pjcode, tabName: activeTab })
+              }
+            />
+          )
         }
         settingsButton={
           <>

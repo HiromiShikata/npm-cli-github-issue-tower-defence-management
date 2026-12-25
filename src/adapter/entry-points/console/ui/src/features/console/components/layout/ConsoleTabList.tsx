@@ -23,6 +23,7 @@ export type ConsoleTabBarProps = {
   onSelectProject: (pjcode: string) => void;
   settingsButton?: ReactNode;
   heldIndicator?: ReactNode;
+  versionSelector?: ReactNode;
   projectUrl?: string | null;
   onFleetTaskCreate?: (() => void) | null;
   now?: number;
@@ -46,6 +47,7 @@ export const ConsoleTabList = ({
   onSelectProject,
   settingsButton,
   heldIndicator,
+  versionSelector,
   projectUrl = null,
   onFleetTaskCreate = null,
   now,
@@ -222,6 +224,9 @@ export const ConsoleTabList = ({
         )}
         {heldIndicator !== undefined && (
           <div className="console-tab-held-slot">{heldIndicator}</div>
+        )}
+        {versionSelector !== undefined && (
+          <div className="console-tab-version-selector">{versionSelector}</div>
         )}
       </div>
       <div className="console-tabbar-bottom">
