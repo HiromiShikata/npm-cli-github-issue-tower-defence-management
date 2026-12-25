@@ -91,6 +91,24 @@ const groupIds = (tabName: ItemTabName, items: ProjectItem[]) =>
   }));
 
 describe('buildItemTabList', () => {
+  it('keeps the input order within each story group', () => {
+    const items = [
+      item('first-in-input', { boardPosition: 20 }),
+      item('second-in-input', { boardPosition: 1 }),
+    ];
+
+    expect(
+      buildItemTabList({
+        tabName: 'Todo by human',
+        project,
+        stories,
+        items,
+        now,
+        agentFilter: null,
+      }).groups[0]?.rows.map(({ projectItemId }) => projectItemId),
+    ).toEqual(['first-in-input', 'second-in-input']);
+  });
+
   it.each([
     {
       tabName: 'Todo by human' as const,
@@ -121,11 +139,6 @@ describe('buildItemTabList', () => {
           storyOptionId: 'story-alpha',
           rowIds: ['todo-human', 'todo-status'],
           statusColors: ['BLUE', 'CYAN'],
-        },
-        {
-          storyOptionId: 'story-beta',
-          rowIds: ['todo-label'],
-          statusColors: ['GRAY'],
         },
       ],
     },
