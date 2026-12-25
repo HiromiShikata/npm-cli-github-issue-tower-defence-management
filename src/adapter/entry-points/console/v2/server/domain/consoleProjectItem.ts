@@ -1,6 +1,6 @@
 export type ConsoleProjectItemKind = 'Issue' | 'PullRequest';
 
-export type ConsoleProjectItem = {
+type ConsoleProjectItemCore = {
   projectItemId: string;
   kind: ConsoleProjectItemKind;
   number: number;
@@ -12,3 +12,15 @@ export type ConsoleProjectItem = {
   nextActionHour: number | null;
   updatedAt: string;
 };
+
+type ConsoleProjectItemOptionalFields = {
+  isClosed?: boolean;
+  assigneeLogins?: string[];
+  dependedIssueUrls?: string[];
+  statusLabelTargetStatus?: string | null;
+  hasStatusLabelMismatch?: boolean;
+};
+
+export type ConsoleProjectItem =
+  | ConsoleProjectItemCore
+  | (ConsoleProjectItemCore & ConsoleProjectItemOptionalFields);
