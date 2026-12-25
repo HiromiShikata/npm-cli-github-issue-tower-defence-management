@@ -329,20 +329,20 @@ describe('counterparty record owner when several tasks record the same identifie
       {
         name: 'latest record among several tasks before receipt',
         input: message({
-          subject: '売り案件No. 89552の交渉に新着メッセージがあります',
+          subject: '売り案件No. 90001の交渉に新着メッセージがあります',
         }),
         tasks: [
           task('21', '2026-12-24T06:00:00Z', {
             kind: 'platformDealNumber',
-            value: '89552',
+            value: '90001',
           }),
           task('22', '2026-12-24T07:30:00Z', {
             kind: 'platformDealNumber',
-            value: '89552',
+            value: '90001',
           }),
           task('23', '2026-12-24T05:00:00Z', {
             kind: 'platformDealNumber',
-            value: '89552',
+            value: '90001',
           }),
         ],
         expected: ['https://github.com/example/tasks/issues/22'],
@@ -350,16 +350,16 @@ describe('counterparty record owner when several tasks record the same identifie
       {
         name: 'latest record tied between two tasks stays ambiguous',
         input: message({
-          subject: '売り案件No. 89552の交渉に新着メッセージがあります',
+          subject: '売り案件No. 90001の交渉に新着メッセージがあります',
         }),
         tasks: [
           task('24', '2026-12-24T07:30:00Z', {
             kind: 'platformDealNumber',
-            value: '89552',
+            value: '90001',
           }),
           task('25', '2026-12-24T07:30:00Z', {
             kind: 'platformDealNumber',
-            value: '89552',
+            value: '90001',
           }),
         ],
         expected: [
@@ -449,33 +449,33 @@ describe('company name of a callback voicemail', () => {
     const cases = [
       {
         name: 'transcript names the company',
-        body: 'お世話になります株式会社大央ハウジングの山田と申します。折り返しをお願いします。',
+        body: 'お世話になります株式会社サンプル工業の山田と申します。折り返しをお願いします。',
         tasks: [
           task('31', '2026-12-24T07:00:00Z', {
             kind: 'companyName',
-            value: '大央ハウジング',
+            value: 'サンプル工業',
           }),
         ],
         expected: ['https://github.com/example/tasks/issues/31'],
       },
       {
         name: 'transcript names the company without the 株式会社 prefix',
-        body: '私映像機器システム社の上原と申します。折り返しをお願いします。',
+        body: '私例示システム社の上原と申します。折り返しをお願いします。',
         tasks: [
           task('34', '2026-12-24T07:00:00Z', {
             kind: 'companyName',
-            value: '映像機器システム社',
+            value: '例示システム社',
           }),
         ],
         expected: ['https://github.com/example/tasks/issues/34'],
       },
       {
         name: 'company name recorded after the call does not match',
-        body: 'お世話になります株式会社大央ハウジングの山田と申します。折り返しをお願いします。',
+        body: 'お世話になります株式会社サンプル工業の山田と申します。折り返しをお願いします。',
         tasks: [
           task('32', '2026-12-24T08:00:01Z', {
             kind: 'companyName',
-            value: '大央ハウジング',
+            value: 'サンプル工業',
           }),
         ],
         expected: [],
@@ -486,7 +486,7 @@ describe('company name of a callback voicemail', () => {
         tasks: [
           task('33', '2026-12-24T07:00:00Z', {
             kind: 'companyName',
-            value: '大央ハウジング',
+            value: 'サンプル工業',
           }),
         ],
         expected: [],
@@ -506,9 +506,9 @@ describe('company name of a callback voicemail', () => {
   it('extracts the company name from record text with or without a space after 株式会社', () => {
     expect(
       counterpartyKeysInRecordText(
-        '相手: 株式会社大央ハウジング（窓口）\n連絡: 株式会社 大央ハウジング様',
+        '相手: 株式会社サンプル工業（窓口）\n連絡: 株式会社 サンプル工業様',
         ownDomains,
       ).filter((key) => key.kind === 'companyName'),
-    ).toEqual([{ kind: 'companyName', value: '大央ハウジング' }]);
+    ).toEqual([{ kind: 'companyName', value: 'サンプル工業' }]);
   });
 });
