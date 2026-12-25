@@ -101,6 +101,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result.kind).toBe('notDue');
     expect(state.write).toHaveBeenCalledTimes(1);
@@ -136,6 +137,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({ kind: 'checked', recordsChecked: 1 }),
@@ -191,6 +193,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(first.kind).toBe('checked');
     if (first.kind !== 'checked') return;
@@ -261,6 +264,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     const firstBatchSize = [
@@ -289,6 +293,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(second).toEqual(
       expect.objectContaining({
@@ -344,6 +349,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
@@ -391,6 +397,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
@@ -411,6 +418,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(next).toEqual(
       expect.objectContaining({ kind: 'checked', leftoverRecordCount: 0 }),
@@ -450,6 +458,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -505,6 +514,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
@@ -540,6 +550,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -578,6 +589,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -590,8 +602,10 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(state.write).toHaveBeenLastCalledWith(
       expect.objectContaining({
         consumedRecordCount: 0,
-        checksCompleted: 1,
+        checksCompleted: 0,
+        stable: false,
         lastCheckedAtIso: '2026-12-13T01:00:00.000Z',
+        nextDueAtIso: '2026-12-13T02:00:00.000Z',
       }),
     );
   });
@@ -631,6 +645,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -705,6 +720,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(finalCheck).toEqual(expect.objectContaining({ kind: 'checked' }));
     expect(currentState).toEqual(
@@ -722,6 +738,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(beforeDue).toEqual(expect.objectContaining({ kind: 'notDue' }));
     expect(triage.runTriage).toHaveBeenCalledTimes(1);
@@ -733,6 +750,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(retry).toEqual(expect.objectContaining({ kind: 'checked' }));
     expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(2);
@@ -790,6 +808,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(1);
     expect(result).toEqual(
@@ -844,6 +863,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -916,6 +936,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(first).toEqual(expect.objectContaining({ kind: 'checked' }));
     if (first.kind !== 'checked') return;
@@ -937,6 +958,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(taskRepository.createTask).toHaveBeenCalledTimes(2);
     expect(second).toEqual(
@@ -1018,6 +1040,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(first).toEqual(
       expect.objectContaining({ kind: 'failed', reason: 'opus unavailable' }),
@@ -1051,6 +1074,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
     expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(3);
@@ -1131,6 +1155,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
@@ -1161,6 +1186,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
@@ -1217,6 +1243,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
@@ -1277,6 +1304,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
@@ -1365,6 +1393,7 @@ describe('RunInboundTriageCheckUseCase', () => {
           criteriaText: 'criteria',
           project,
           dryRun: false,
+          checkFingerprint: 'test-fingerprint',
         }),
       );
     }
@@ -1439,6 +1468,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project: projectOverride,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
   it('creates no message task and posts no comment for a record correction with no issue URL', async () => {
@@ -1594,6 +1624,7 @@ describe('RunInboundTriageCheckUseCase', () => {
         criteriaText: 'criteria',
         project,
         dryRun: false,
+      checkFingerprint: 'test-fingerprint',
       });
       expect(commentOnTask).toHaveBeenCalledWith(
         correctionIssueUrl,
@@ -1633,6 +1664,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(commentOnTask).not.toHaveBeenCalled();
     expect(result).toMatchObject({
@@ -1686,6 +1718,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     if (allowed)
       expect(commentOnTask).toHaveBeenCalledWith(issueUrl, expect.any(String));
@@ -1700,5 +1733,72 @@ describe('RunInboundTriageCheckUseCase', () => {
         ],
       });
     }
+  });
+
+  it('resets a changed fingerprint before due checks and does not call Opus', async () => {
+    const state = {
+      read: jest.fn(async () => ({ ...initialState(), checkFingerprint: 'old' })),
+      write: jest.fn(),
+    };
+    const triage = { runTriage: jest.fn() };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z', opusModel: 'opus', rulesText: 'rules',
+      criteriaText: 'criteria', project, dryRun: false, checkFingerprint: 'new',
+    });
+    expect(result).toEqual({ kind: 'notDue', nextDueAtIso: '2026-12-13T02:00:00.000Z' });
+    expect(state.write).toHaveBeenCalledWith(expect.objectContaining({
+      checksCompleted: 0, stable: false, nextDueAtIso: '2026-12-13T02:00:00.000Z', checkFingerprint: 'new',
+    }));
+    expect(triage.runTriage).not.toHaveBeenCalled();
+  });
+
+  it('resets legacy state once and proceeds on the next matching run', async () => {
+    let currentState: OpusCheckState | null = initialState();
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => { currentState = next; }),
+    };
+    const triage = { runTriage: jest.fn(async () => ({ rawText: '[]', inputTokens: 1, outputTokens: 1 })) };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    });
+    const first = await useCase.execute({
+      nowIso: '2026-12-13T01:00:00.000Z', opusModel: 'opus', rulesText: 'rules', criteriaText: 'criteria',
+      project, dryRun: false, checkFingerprint: 'new',
+    });
+    const second = await useCase.execute({
+      nowIso: '2026-12-13T02:00:00.000Z', opusModel: 'opus', rulesText: 'rules', criteriaText: 'criteria',
+      project, dryRun: false, checkFingerprint: 'new',
+    });
+    expect(first).toEqual({ kind: 'notDue', nextDueAtIso: '2026-12-13T02:00:00.000Z' });
+    expect(second).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(state.write).toHaveBeenLastCalledWith(expect.objectContaining({ checkFingerprint: 'new' }));
+  });
+
+  it('does not write a changed fingerprint during a dry run', async () => {
+    const state = {
+      read: jest.fn(async () => ({ ...initialState(), checkFingerprint: 'old' })),
+      write: jest.fn(),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: { runTriage: jest.fn() },
+      taskRepository: tasks,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z', opusModel: 'opus', rulesText: 'rules', criteriaText: 'criteria',
+      project, dryRun: true, checkFingerprint: 'new',
+    });
+    expect(result).toEqual({ kind: 'notDue', nextDueAtIso: '2026-12-13T02:00:00.000Z' });
+    expect(state.write).not.toHaveBeenCalled();
   });
 });
