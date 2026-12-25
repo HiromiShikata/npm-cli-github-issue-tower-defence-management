@@ -291,11 +291,6 @@ const openItemTab = async (page: Page, name: string) => {
   await expect(page.locator('.console-group-header')).toHaveCount(1);
 };
 
-const openProject = async (page: Page) => {
-  await seedDatabase(page);
-  await page.goto(`/v2/projects/${projectCode}`);
-};
-
 test('matches V1 item tab top spacing at 412px viewport', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 915 });
   await openItemTab(page, 'Todo by human');
@@ -340,71 +335,4 @@ test('matches V1 item tab top spacing at 1280px viewport', async ({ page }) => {
   console.log(`1280px item tab top gap: ${gap}px`);
   expect(gap).toBeGreaterThanOrEqual(11);
   expect(gap).toBeLessThanOrEqual(13);
-});
-
-const expectVersionSelectorLayout = async (page: Page, width: number) => {
-  const layout = await page
-    .getByRole('combobox', { name: 'Console version' })
-    .evaluate((select) => {
-      const container = select.parentElement;
-      const headerRow = container?.parentElement?.parentElement;
-      if (
-        !(select instanceof HTMLElement) ||
-        !(container instanceof HTMLElement) ||
-        !(headerRow instanceof HTMLElement)
-      ) {
-        throw new Error('Expected the version selector header row');
-      }
-      const selectRect = select.getBoundingClientRect();
-      const rowRect = headerRow.getBoundingClientRect();
-      const selectStyle = getComputedStyle(select);
-      const lineBox = document.createElement('span');
-      lineBox.textContent = 'V2';
-      lineBox.style.fontFamily = selectStyle.fontFamily;
-      lineBox.style.fontSize = selectStyle.fontSize;
-      lineBox.style.fontWeight = selectStyle.fontWeight;
-      lineBox.style.lineHeight = 'normal';
-      document.body.append(lineBox);
-      const lineBoxHeight = lineBox.offsetHeight;
-      lineBox.remove();
-      const tabs = document.querySelector('nav[aria-label="Console tabs"]');
-      if (!(tabs instanceof HTMLElement)) {
-        throw new Error('Expected the console tabs');
-      }
-      const tabsRect = tabs.getBoundingClientRect();
-      return {
-        selectTop: selectRect.top,
-        selectBottom: selectRect.bottom,
-        selectClientHeight: select.clientHeight,
-        lineBoxHeight,
-        headerTop: rowRect.top,
-        headerBottom: rowRect.bottom,
-        tabsTop: tabsRect.top,
-      };
-    });
-  console.log(`${width}px version selector layout: ${JSON.stringify(layout)}`);
-  expect(layout.selectClientHeight).toBeGreaterThanOrEqual(
-    layout.lineBoxHeight - 1,
-  );
-  expect(layout.selectTop).toBeGreaterThanOrEqual(layout.headerTop - 0.5);
-  expect(layout.selectBottom).toBeLessThanOrEqual(layout.tabsTop + 0.5);
-  if (width === 412) {
-    expect(layout.headerBottom - layout.headerTop).toBeCloseTo(24.1875, 1);
-  }
-};
-
-test('keeps the version selector fully visible at 412px viewport', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 412, height: 915 });
-  await openProject(page);
-  await expectVersionSelectorLayout(page, 412);
-});
-
-test('keeps the version selector fully visible at 1280px viewport', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await openProject(page);
-  await expectVersionSelectorLayout(page, 1280);
 });

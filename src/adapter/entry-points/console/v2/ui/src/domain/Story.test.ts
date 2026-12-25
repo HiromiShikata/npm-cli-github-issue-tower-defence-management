@@ -71,7 +71,7 @@ describe('Story', () => {
     ]);
   });
 
-  it('arranges project items by story while preserving input order', () => {
+  it('arranges project items by story and board position', () => {
     const stories = [
       story('story-b', 2),
       story('story-a', 1),
@@ -94,7 +94,7 @@ describe('Story', () => {
       },
       {
         story: stories[0],
-        items: [items[0], items[3], items[6]],
+        items: [items[3], items[0], items[6]],
       },
       {
         story: null,
