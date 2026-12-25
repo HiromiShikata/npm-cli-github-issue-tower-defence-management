@@ -24,9 +24,7 @@ describe('GmailInboundApi sent recipients', () => {
             internalDate: '1798096732000',
             labelIds: ['INBOX'],
             payload: {
-              headers: [
-                { name: 'To', value: 'ignored@example.org' },
-              ],
+              headers: [{ name: 'To', value: 'ignored@example.org' }],
             },
           },
           {

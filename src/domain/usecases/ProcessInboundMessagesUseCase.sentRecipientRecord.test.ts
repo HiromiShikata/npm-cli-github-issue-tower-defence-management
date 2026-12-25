@@ -61,7 +61,10 @@ const makeTriageRepository = (candidateIssueUrl: string | null) => {
     inputTokens: 1,
     outputTokens: 1,
   }));
-  return { repository: { runTriage } satisfies InboundTriageRepository, runTriage };
+  return {
+    repository: { runTriage } satisfies InboundTriageRepository,
+    runTriage,
+  };
 };
 
 const makeTaskRepository = (
@@ -83,8 +86,12 @@ test('does not add sent-record candidates when the inbound thread has no sent me
     async (_repository: string, sentMessages: unknown[]) =>
       sentMessages.length === 0 ? [] : [sentRecordTask],
   );
-  const searchOpenTasksMentioningConversationAfterSentMessages = jest.fn(async () => []);
-  const commentOnTask = jest.fn(async (_issueUrl: string, _body: string) => undefined);
+  const searchOpenTasksMentioningConversationAfterSentMessages = jest.fn(
+    async () => [],
+  );
+  const commentOnTask = jest.fn(
+    async (_issueUrl: string, _body: string) => undefined,
+  );
   const triage = makeTriageRepository(null);
   const taskRepository = makeTaskRepository(
     searchOpenTasksMentioningSentMessages,
@@ -113,9 +120,15 @@ test('does not add sent-record candidates when the inbound thread has no sent me
 });
 
 test('includes an open task recorded for a non-root sent message in inbound candidates', async () => {
-  const searchOpenTasksMentioningSentMessages = jest.fn(async () => [sentRecordTask]);
-  const searchOpenTasksMentioningConversationAfterSentMessages = jest.fn(async () => []);
-  const commentOnTask = jest.fn(async (_issueUrl: string, _body: string) => undefined);
+  const searchOpenTasksMentioningSentMessages = jest.fn(async () => [
+    sentRecordTask,
+  ]);
+  const searchOpenTasksMentioningConversationAfterSentMessages = jest.fn(
+    async () => [],
+  );
+  const commentOnTask = jest.fn(
+    async (_issueUrl: string, _body: string) => undefined,
+  );
   const triage = makeTriageRepository(sentRecordTask.issueUrl);
   const taskRepository = makeTaskRepository(
     searchOpenTasksMentioningSentMessages,
