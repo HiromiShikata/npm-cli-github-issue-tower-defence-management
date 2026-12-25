@@ -83,7 +83,9 @@ class FakeState {
   };
 }
 
-const makeTest = (processResult: { outcome: 'ignored' | 'searchRateLimited' }) => {
+const makeTest = (processResult: {
+  outcome: 'ignored' | 'searchRateLimited';
+}) => {
   const state = new FakeState();
   const logs: string[] = [];
   const processMessages = {
@@ -177,30 +179,34 @@ describe('ServeInboundMessagesUseCase search rate-limit wait', () => {
   it.each([
     ['chat', 'chatLastSuccessAtIso', chatDelivery],
     ['gmail', 'gmailLastSuccessAtIso', gmailDelivery],
-  ] as const)('%s records empty cycles and holds deliveries', async (source, key, delivery) => {
-    const test = makeTest({ outcome: 'searchRateLimited' });
-    const useCase = new ServeInboundMessagesUseCase(test.deps);
-    await useCase.handleGmailDeliveries([gmailDelivery]);
-    await (source === 'chat'
-      ? useCase.handleChatDeliveries([])
-      : useCase.handleGmailDeliveries([]));
-    expect(test.state.state[key]).toBe('2026-12-25T00:30:00Z');
-    await (source === 'chat'
-      ? useCase.handleChatDeliveries([delivery])
-      : useCase.handleGmailDeliveries([delivery]));
-    const heldKeys =
-      source === 'chat'
-        ? test.state.state.chatHeldDeliveryKeys
-        : test.state.state.gmailHeldDeliveryKeys;
-    expect(heldKeys).toEqual(expect.arrayContaining([expect.any(String)]));
-    expect(test.logs.join('\n')).toContain('holding');
-  });
+  ] as const)(
+    '%s records empty cycles and holds deliveries',
+    async (source, key, delivery) => {
+      const test = makeTest({ outcome: 'searchRateLimited' });
+      const useCase = new ServeInboundMessagesUseCase(test.deps);
+      await useCase.handleGmailDeliveries([gmailDelivery]);
+      await (source === 'chat'
+        ? useCase.handleChatDeliveries([])
+        : useCase.handleGmailDeliveries([]));
+      expect(test.state.state[key]).toBe('2026-12-25T00:30:00Z');
+      await (source === 'chat'
+        ? useCase.handleChatDeliveries([delivery])
+        : useCase.handleGmailDeliveries([delivery]));
+      const heldKeys =
+        source === 'chat'
+          ? test.state.state.chatHeldDeliveryKeys
+          : test.state.state.gmailHeldDeliveryKeys;
+      expect(heldKeys).toEqual(expect.arrayContaining([expect.any(String)]));
+      expect(test.logs.join('\n')).toContain('holding');
+    },
+  );
 
   it('describes held chat deliveries and the reset time in the stall alert', async () => {
     const rateLimitErrorText =
       'GitHub REST quota refusing until 2026-12-25T01:00:00Z';
     const resetMatch = /refusing until (\S+)/.exec(rateLimitErrorText);
-    if (resetMatch === null) throw new Error('reset time missing from fake error');
+    if (resetMatch === null)
+      throw new Error('reset time missing from fake error');
     const resetTime = resetMatch[1];
     const test = makeTest({ outcome: 'searchRateLimited' });
     test.deps.processMessages.execute.mockResolvedValueOnce({
