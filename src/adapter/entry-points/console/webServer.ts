@@ -2920,6 +2920,8 @@ const createRequestHandler = (
               const binding = await options.resolveProject?.(projectCode);
               return binding?.project.id ?? null;
             },
+      resolveContentRepository: options.resolveIssueRepository ?? undefined,
+      issueRepository: options.issueRepository ?? undefined,
     },
   });
 };

@@ -5,6 +5,7 @@ import type {
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
 import type { ConsoleProject } from '../../domain/consoleProject';
 import type { ConsoleStory } from '../../domain/consoleStory';
+import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
 
 export type ConsoleV2ProjectItemDto = {
   projectItemId: string;
@@ -118,4 +119,37 @@ export const consoleV2SnapshotBodyOf = (snapshot: {
   project: snapshot.project,
   stories: snapshot.stories,
   projectItems: snapshot.projectItems.map(consoleV2ProjectItemDtoOf),
+});
+
+export const consoleV2ProjectItemDetailDtoOf = (
+  detail: ConsoleProjectItemDetail,
+) => ({
+  ...detail,
+  pullRequest:
+    detail.pullRequest === null
+      ? null
+      : {
+          ...detail.pullRequest,
+          commits: detail.pullRequest.commits.map((commit) => ({
+            ...commit,
+            authoredAt: commit.authoredAt.toISOString(),
+          })),
+        },
+  comments: detail.comments.map((comment) => ({
+    ...comment,
+    createdAt: comment.createdAt.toISOString(),
+  })),
+  crossReferences: detail.crossReferences.map((reference) => ({
+    ...reference,
+    referencedAt: reference.referencedAt.toISOString(),
+  })),
+  relatedPullRequests: detail.relatedPullRequests.map((pullRequest) => ({
+    ...pullRequest,
+    createdAt: pullRequest.createdAt.toISOString(),
+    commits: pullRequest.commits.map((commit) => ({
+      ...commit,
+      authoredAt: commit.authoredAt.toISOString(),
+    })),
+  })),
+  updatedAt: detail.updatedAt.toISOString(),
 });

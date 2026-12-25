@@ -9,10 +9,13 @@ import { createNodeFsConsoleDurableFileSystem } from './v2/server/adapter/reposi
 import { createNodeFsConsoleProjectItemRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleProjectItemRecordRepository';
 import { createNodeFsConsoleStoryRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleStoryRecordRepository';
 import { createLocalStorageCacheConsoleProjectItemSource } from './v2/server/adapter/repository/localStorageCacheConsoleProjectItemSource';
-import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { consoleChangeLogReadChangesAfter } from './v2/server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from './v2/server/usecase/consoleChangeLogReadFullSnapshot';
 import { createConsoleV2HttpHandler as createHandler } from './v2/server/adapter/http/consoleV2HttpHandler';
+import { createTdpmCacheConsoleProjectItemLocator } from './v2/server/adapter/repository/tdpmCacheConsoleProjectItemLocator';
+import { consoleProjectItemDetailRead } from './v2/server/usecase/consoleProjectItemDetailRead';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 
 export type ConsoleHttpRequestListener = (
   request: http.IncomingMessage,
@@ -34,6 +37,8 @@ type ConsoleV2HostInput = {
     uiDistDir: string;
     logError: (error: unknown) => void;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
+    resolveContentRepository?: (url: string) => IssueRepository;
+    issueRepository?: IssueRepository | null;
   };
 };
 
@@ -44,7 +49,19 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     string,
     Pick<ProjectIssuesCacheRepository, 'read'>
   >();
-  const resolveProjectId = input.v2.resolveProjectId ?? (async () => null);
+  const resolveProjectId = async (projectCode: string) => {
+    const projectId = (await input.v2.resolveProjectId?.(projectCode)) ?? null;
+    if (
+      projectId !== null &&
+      input.projectIssuesCacheRepositoryResolver !== undefined
+    ) {
+      projectIssuesCacheRepositoryByProjectId.set(
+        projectId,
+        input.projectIssuesCacheRepositoryResolver(projectCode),
+      );
+    }
+    return projectId;
+  };
   const changeLogRepository =
     input.v2.changeLogBaseDirectory === null
       ? null
@@ -56,6 +73,25 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     changeLogRepository === null
       ? async () => ({ kind: 'unknownProject' as const })
       : consoleChangeLogReadChangesAfter({ changeLogRepository });
+  const projectIssuesCacheReader = {
+    read: async (projectId: string) => {
+      const existing = projectIssuesCacheRepositoryByProjectId.get(projectId);
+      const repository = existing ?? input.projectIssuesCacheRepository;
+      if (repository === undefined) return null;
+      if (existing === undefined) {
+        projectIssuesCacheRepositoryByProjectId.set(projectId, repository);
+      }
+      const cached = await repository.read(projectId);
+      if (cached === null) return null;
+      const itemUpdatedAtByItemId = {
+        ...cached.itemUpdatedAtByItemId,
+      };
+      for (const issue of cached.issues) {
+        itemUpdatedAtByItemId[issue.itemId] ??= cached.lastFetchedAt;
+      }
+      return { ...cached, itemUpdatedAtByItemId };
+    },
+  };
   const readFullSnapshot =
     changeLogRepository === null || input.v2.changeLogBaseDirectory === null
       ? async () => ({ kind: 'unknownProject' as const })
@@ -72,39 +108,9 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
               fileSystem: createNodeFsConsoleDurableFileSystem(),
             }),
             projectItemSource: createLocalStorageCacheConsoleProjectItemSource({
-              projectIssuesCacheReader: {
-                read: async (projectId) => {
-                  const projectIssuesCacheRepository =
-                    projectIssuesCacheRepositoryByProjectId.get(projectId) ??
-                    input.projectIssuesCacheRepository;
-                  if (projectIssuesCacheRepository === undefined) {
-                    return null;
-                  }
-                  const cached =
-                    await projectIssuesCacheRepository.read(projectId);
-                  if (cached === null) return null;
-                  const itemUpdatedAtByItemId = {
-                    ...cached.itemUpdatedAtByItemId,
-                  };
-                  for (const issue of cached.issues) {
-                    itemUpdatedAtByItemId[issue.itemId] ??=
-                      cached.lastFetchedAt;
-                  }
-                  return { ...cached, itemUpdatedAtByItemId };
-                },
-              },
+              projectIssuesCacheReader,
               resolveProjectId: async (projectCode) => {
-                const projectId = await resolveProjectId(projectCode);
-                if (
-                  projectId !== null &&
-                  input.projectIssuesCacheRepositoryResolver !== undefined
-                ) {
-                  projectIssuesCacheRepositoryByProjectId.set(
-                    projectId,
-                    input.projectIssuesCacheRepositoryResolver(projectCode),
-                  );
-                }
-                return projectId;
+                return resolveProjectId(projectCode);
               },
             }),
           },
@@ -117,6 +123,18 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     streamPollIntervalMilliseconds: 1000,
     waitMilliseconds: consoleV2WaitMilliseconds,
     logError: input.v2.logError,
+    readProjectItemDetail: consoleProjectItemDetailRead({
+      projectItemLocator: createTdpmCacheConsoleProjectItemLocator({
+        resolveProjectId,
+        projectIssuesCacheReader,
+      }),
+      resolveContentRepository: (url) =>
+        input.v2.resolveContentRepository?.(url) ??
+        input.v2.issueRepository ??
+        (() => {
+          throw new Error('Issue repository is unavailable');
+        })(),
+    }),
   });
   const v2UiListener = createConsoleV2UiStaticListener({
     uiDistDir: input.v2.uiDistDir,
@@ -181,6 +199,8 @@ export const createConsoleHttpRequestListener = (input: {
       pjcode: string,
     ) => Pick<ProjectIssuesCacheRepository, 'read'>;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
+    resolveContentRepository?: (url: string) => IssueRepository;
+    issueRepository?: IssueRepository | null;
   };
 }): ConsoleHttpRequestListener => {
   if (
