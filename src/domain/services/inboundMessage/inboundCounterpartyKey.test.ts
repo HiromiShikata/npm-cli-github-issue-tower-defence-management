@@ -239,7 +239,7 @@ describe('counterparty record owner resolution', () => {
         expected: ['https://github.com/example/tasks/issues/8'],
       },
       {
-        name: 'BATONZ bare number and late audit quote',
+        name: 'BATONZ bare number, a later record by another task does not suppress the earlier waiting task',
         input: message({
           subject: '売り案件No. 12345の交渉に新着メッセージがあります',
         }),
@@ -253,7 +253,7 @@ describe('counterparty record owner resolution', () => {
             value: '12345',
           }),
         ],
-        expected: [],
+        expected: ['https://github.com/example/tasks/issues/9'],
       },
       {
         name: 'TRANBI room',
@@ -520,6 +520,31 @@ describe('waiting task among several tasks recording the same identifier', () =>
         ),
       }).toEqual({ name: testCase.name, owners: testCase.expected });
     }
+  });
+});
+
+describe('waiting task when another task records the key after the receipt', () => {
+  it('keeps the waiting task as owner when a later task records the same key after the receipt', () => {
+    const laterReceipt = message({
+      sentAtIso: '2026-12-24T10:00:00Z',
+      subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+    });
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        laterReceipt,
+        [
+          task('71', '2026-12-24T09:00:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+          task('72', '2026-12-24T10:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/71']);
   });
 });
 

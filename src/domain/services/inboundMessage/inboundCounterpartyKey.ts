@@ -239,31 +239,9 @@ export const counterpartyRecordOwnerIssueUrls = (
       time: Date.parse(record.recordedAtIso),
     })),
   );
-  const firstMentionTimeByTaskKey = new Map<string, number>();
-  for (const mention of mentions) {
-    const id = `${mention.issueUrl}\n${mention.key}`;
-    const previous = firstMentionTimeByTaskKey.get(id);
-    if (previous === undefined || mention.time < previous)
-      firstMentionTimeByTaskKey.set(id, mention.time);
-  }
-  const lateKeys = new Set(
-    mentions
-      .filter(
-        (mention) =>
-          (firstMentionTimeByTaskKey.get(
-            `${mention.issueUrl}\n${mention.key}`,
-          ) ?? 0) > receipt,
-      )
-      .map((mention) => mention.key),
-  );
   const latestMentionTimeByUrl = new Map<string, number>();
   for (const mention of mentions) {
-    if (
-      mention.time > receipt ||
-      lateKeys.has(mention.key) ||
-      !messageKeys.has(mention.key)
-    )
-      continue;
+    if (mention.time > receipt || !messageKeys.has(mention.key)) continue;
     const previous = latestMentionTimeByUrl.get(mention.issueUrl);
     if (previous === undefined || mention.time > previous)
       latestMentionTimeByUrl.set(mention.issueUrl, mention.time);
