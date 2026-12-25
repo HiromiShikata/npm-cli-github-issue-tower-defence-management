@@ -449,7 +449,7 @@ button {
   color: #e6edf3;
   font-size: 0.875rem;
   width: 4rem;
-  text-align: right;
+  text-align: center;
 }
 .console-settings-modal-input:focus {
   outline: none;
