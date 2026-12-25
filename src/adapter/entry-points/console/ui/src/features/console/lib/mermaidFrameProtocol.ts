@@ -72,7 +72,13 @@ export const parseMermaidFrameResponse = (
     if (cssText !== undefined && typeof cssText !== 'string') {
       return null;
     }
-    return { type, requestId, height, ...(svg === undefined ? {} : { svg }), ...(cssText === undefined ? {} : { cssText }) };
+    return {
+      type,
+      requestId,
+      height,
+      ...(svg === undefined ? {} : { svg }),
+      ...(cssText === undefined ? {} : { cssText }),
+    };
   }
   if (type === 'failed') {
     const { message } = data;

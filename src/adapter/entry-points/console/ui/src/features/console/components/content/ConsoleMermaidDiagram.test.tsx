@@ -34,7 +34,9 @@ describe('ConsoleMermaidDiagram', () => {
         frameDocument={{ status: 'failed' }}
       />,
     );
-    const inlineFrame = screen.getByTitle('Mermaid diagram') as HTMLIFrameElement;
+    const inlineFrame = screen.getByTitle(
+      'Mermaid diagram',
+    ) as HTMLIFrameElement;
     const inlineWindow = inlineFrame.contentWindow as Window;
     const inlinePostMessage = jest
       .spyOn(inlineWindow, 'postMessage')
@@ -50,7 +52,12 @@ describe('ConsoleMermaidDiagram', () => {
       );
     });
     expect(inlinePostMessage).toHaveBeenCalledWith(
-      { type: 'render', requestId: 1, code: 'graph TD; A-->B;', fillWidth: false },
+      {
+        type: 'render',
+        requestId: 1,
+        code: 'graph TD; A-->B;',
+        fillWidth: false,
+      },
       '*',
     );
 
