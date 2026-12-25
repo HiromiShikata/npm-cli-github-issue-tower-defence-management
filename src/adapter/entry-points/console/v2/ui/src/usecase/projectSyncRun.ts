@@ -19,6 +19,26 @@ export type ProjectSyncRunResult = {
   fullSync: SyncCursorFullSyncResult;
 };
 
+type ProjectSyncRunOutcome<Value> =
+  { ok: true; value: Value } | { ok: false; error: unknown };
+
+const projectSyncRunOutcome = async <Value>(
+  operation: () => Promise<Value>,
+): Promise<ProjectSyncRunOutcome<Value>> => {
+  try {
+    return { ok: true, value: await operation() };
+  } catch (error) {
+    return { ok: false, error };
+  }
+};
+
+const projectSyncRunValue = <Value>(
+  outcome: ProjectSyncRunOutcome<Value>,
+): Value => {
+  if (outcome.ok) return outcome.value;
+  throw outcome.error;
+};
+
 export const projectSyncRun =
   ({ localStore, serverGateway, clock }: ProjectSyncRunDependencies) =>
   async (pjcode: string): Promise<ProjectSyncRunResult> => {
@@ -27,44 +47,32 @@ export const projectSyncRun =
       serverGateway,
       clock,
     });
-    let sendQueue: PendingOperationSendQueueResult | null = null;
-    let sendError: unknown = null;
-    try {
-      sendQueue = await pendingOperationSendQueue({
+    const sendQueue = await projectSyncRunOutcome(() =>
+      pendingOperationSendQueue({
         localStore,
         serverGateway,
-      })(pjcode);
-    } catch (error) {
-      sendError = error;
-    }
-    let patch: ProjectItemApplyPatchResult | null = null;
-    let patchError: unknown = null;
-    try {
-      patch = await projectItemApplyPatch({
+      })(pjcode),
+    );
+    const patch = await projectSyncRunOutcome(() =>
+      projectItemApplyPatch({
         localStore,
         serverGateway,
         clock,
         syncCursorFullSync: (input) =>
           fullSync(input ?? { pjcode, trigger: 'forced' }),
-      })(pjcode);
-    } catch (error) {
-      patchError = error;
-    }
-    let fullSyncResult: SyncCursorFullSyncResult | null = null;
-    let fullSyncError: unknown = null;
-    try {
-      fullSyncResult = await fullSync({ pjcode, trigger: 'whenDue' });
-    } catch (error) {
-      fullSyncError = error;
-    }
-    if (sendError !== null) throw sendError;
-    if (patchError !== null) throw patchError;
-    if (fullSyncError !== null) throw fullSyncError;
-    if (sendQueue === null || patch === null || fullSyncResult === null)
-      throw new Error('Project sync result invariant violated');
+      })(pjcode),
+    );
+    const fullSyncResult = await projectSyncRunOutcome(() =>
+      fullSync({ pjcode, trigger: 'whenDue' }),
+    );
+    const failures = [sendQueue, patch, fullSyncResult].flatMap((outcome) =>
+      outcome.ok ? [] : [outcome.error],
+    );
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures);
     return {
-      sendQueue,
-      patch,
-      fullSync: fullSyncResult,
+      sendQueue: projectSyncRunValue(sendQueue),
+      patch: projectSyncRunValue(patch),
+      fullSync: projectSyncRunValue(fullSyncResult),
     };
   };
