@@ -147,14 +147,27 @@ test('displays the first frame of a stored video within 200 ms from opening the 
         return;
       }
       await page.waitForTimeout(1500);
+      if (new URL(route.request().url()).pathname === '/api/attachment-kind') {
+        await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({ kind: 'video' }),
+        });
+        return;
+      }
       await route.continue();
     });
 
+    await page.evaluate(() =>
+      localStorage.removeItem('console-attachment-kinds-v1'),
+    );
     await page.reload({ waitUntil: 'commit' });
     const reloadElapsedMs = await readFirstFrameElapsedMs(page);
     console.log(`stored-video-first-frame-reload-ms: ${reloadElapsedMs}`);
     expect(reloadElapsedMs).toBeLessThanOrEqual(FRAME_DISPLAY_BUDGET_MS);
 
+    await page.evaluate(() =>
+      localStorage.removeItem('console-attachment-kinds-v1'),
+    );
     await page.goto(harness.appRootUrl);
     await expect(row).toBeVisible();
     await row.click();
