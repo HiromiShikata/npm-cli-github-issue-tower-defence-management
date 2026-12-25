@@ -1056,6 +1056,10 @@ describe('RunInboundTriageCheckUseCase', () => {
       ],
       pendingRuleFixTask: { title: 'pending rule fix', body: 'rule fix body' },
     };
+    const triageRecord = makeRecord(
+      'opus-check-record',
+      '2026-12-13T01:00:00.000Z',
+    );
     const state = {
       read: jest.fn(async () => currentState),
       write: jest.fn(async (next: OpusCheckState) => {
@@ -1087,7 +1091,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
-      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageLogRepository: { readAll: jest.fn(async () => [triageRecord]) },
       triageRepository: triage,
       taskRepository,
     });
@@ -1834,6 +1838,9 @@ describe('RunInboundTriageCheckUseCase', () => {
   it('resets legacy state once and proceeds on the next matching run', async () => {
     const legacyState = { ...initialState() };
     delete legacyState.checkFingerprint;
+    const records = [
+      makeRecord('legacy-state-record', '2026-12-13T01:00:00.000Z'),
+    ];
     let currentState: OpusCheckState | null = legacyState;
     const state = {
       read: jest.fn(async () => currentState),
@@ -1850,7 +1857,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
-      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageLogRepository: { readAll: jest.fn(async () => records) },
       triageRepository: triage,
       taskRepository: tasks,
     });
