@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
+import { readMermaidFrameDocumentLoadStatus } from '../../lib/mermaidFrameDocumentLoader';
 import {
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
@@ -40,9 +41,14 @@ export const ConsoleMermaidFrame = ({
   const responseTimerRef = useRef<number | null>(null);
   const usesFrameDocument = frameSource.startsWith(MERMAID_FRAME_PATH);
   const frameDocument = usesFrameDocument ? providedDocument : null;
-  const frameKey = frameDocument === null ? 'network' : 'document';
-  const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
-  const isFrameLoaded = loadedFrameKey === frameKey;
+  const frameDocumentStatus = usesFrameDocument
+    ? readMermaidFrameDocumentLoadStatus()
+    : 'ready';
+  const shouldRenderFrame =
+    !usesFrameDocument ||
+    frameDocument !== null ||
+    frameDocumentStatus !== 'pending';
+  const [isFrameLoaded, setIsFrameLoaded] = useState(false);
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
 
   useEffect(() => {
@@ -100,17 +106,18 @@ export const ConsoleMermaidFrame = ({
           Mermaid render error: {state.message}
         </div>
       )}
-      <iframe
-        key={frameKey}
-        ref={frameRef}
-        src={frameDocument === null ? frameSource : undefined}
-        srcDoc={frameDocument ?? undefined}
-        title="Mermaid diagram"
-        sandbox="allow-scripts"
-        className="console-mermaid-frame"
-        onLoad={() => setLoadedFrameKey(frameKey)}
-        style={{ height: state.status === 'ready' ? state.height : 0 }}
-      />
+      {shouldRenderFrame && (
+        <iframe
+          ref={frameRef}
+          src={frameDocument === null ? frameSource : undefined}
+          srcDoc={frameDocument ?? undefined}
+          title="Mermaid diagram"
+          sandbox="allow-scripts"
+          className="console-mermaid-frame"
+          onLoad={() => setIsFrameLoaded(true)}
+          style={{ height: state.status === 'ready' ? state.height : 0 }}
+        />
+      )}
       {state.status === 'failed' && (
         <pre className="console-mermaid-source">
           <code>{code}</code>

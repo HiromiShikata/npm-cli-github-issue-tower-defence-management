@@ -1,15 +1,26 @@
 import { useEffect, useState } from 'react';
 import {
+  loadMermaidFrameDocument,
+  markMermaidFrameDocumentLoadPending,
   readLoadedMermaidFrameDocument,
   subscribeMermaidFrameDocument,
 } from '../lib/mermaidFrameDocumentLoader';
 
 export const useMermaidFrameDocument = (): string | null => {
-  const [frameDocument, setFrameDocument] = useState<string | null>(
-    readLoadedMermaidFrameDocument(),
-  );
+  markMermaidFrameDocumentLoadPending();
+  const [frameDocument, setFrameDocument] = useState<{
+    value: string | null;
+  }>({ value: readLoadedMermaidFrameDocument() });
 
-  useEffect(() => subscribeMermaidFrameDocument(setFrameDocument), []);
+  useEffect(() => {
+    setFrameDocument({ value: readLoadedMermaidFrameDocument() });
+    return subscribeMermaidFrameDocument((value) =>
+      setFrameDocument({ value }),
+    );
+  }, []);
+  useEffect(() => {
+    void loadMermaidFrameDocument();
+  }, []);
 
-  return frameDocument;
+  return frameDocument.value;
 };

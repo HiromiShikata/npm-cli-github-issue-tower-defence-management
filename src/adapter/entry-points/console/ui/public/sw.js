@@ -342,21 +342,18 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  const groupPins = (await readImagePins(pins)).filter(
-    (pin) => pin.clientId === pinGroupId,
-  );
-  const groupImageKeys = new Set(groupPins.map((pin) => pin.imageKey));
   await Promise.all(
-    groupPins
-      .filter((pin) => releaseKeys.has(pin.imageKey))
-      .map((pin) => pins.delete(pin.request)),
+    Array.from(releaseKeys).map((key) =>
+      pins.delete(buildImagePinUrl(pinGroupId, key)),
+    ),
   );
   await Promise.all(
-    Array.from(addKeys)
-      .filter((key) => !groupImageKeys.has(key))
-      .map((key) =>
-        pins.put(buildImagePinUrl(pinGroupId, key), new Response(null)),
-      ),
+    Array.from(addKeys).map(async (key) => {
+      const request = buildImagePinUrl(pinGroupId, key);
+      if ((await pins.match(request)) === undefined) {
+        await pins.put(request, new Response(null));
+      }
+    }),
   );
 };
 
@@ -442,7 +439,6 @@ const trimImageCache = (cache, addedUrl) => {
   imageTrimAddedUrl = addedUrl;
   if (imageTrimRunning !== null) {
     imageTrimDirty = true;
-    imageCacheUrlSnapshot = null;
     return imageTrimRunning;
   }
   imageTrimRunning = (async () => {
@@ -569,12 +565,13 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
-  const next = new Set(
-    [...(protectedKeysByClient.get(pinGroupId) ?? []), ...addKeys].filter(
-      (key) => !releaseKeys.has(key),
-    ),
-  );
-  protectedKeysByClient.set(pinGroupId, next);
+  let protectedKeys = protectedKeysByClient.get(pinGroupId);
+  if (protectedKeys === undefined) {
+    protectedKeys = new Set();
+    protectedKeysByClient.set(pinGroupId, protectedKeys);
+  }
+  for (const key of releaseKeys) protectedKeys.delete(key);
+  for (const key of addKeys) protectedKeys.add(key);
   protectedKeysVersion += 1;
   event.waitUntil(
     enqueuePinsWrite(() =>
