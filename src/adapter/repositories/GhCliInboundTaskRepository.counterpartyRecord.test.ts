@@ -163,6 +163,39 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     ]);
   });
 
+  it('routes a reply by the recipient address and UTC send time of a send record without a Gmail id', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 81,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Sent to counterparty@company.example at 2026-12-24T07:00:00Z (UTC).',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(81)]);
+    expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'company.example' },
+        recordedAtIso: '2026-12-24T07:01:00Z',
+      },
+    ]);
+  });
+
   it('splits counterparty terms across queries within the GitHub search limits', async () => {
     const queries: string[] = [];
     const keys = Array.from({ length: 8 }, (_, index) => ({
