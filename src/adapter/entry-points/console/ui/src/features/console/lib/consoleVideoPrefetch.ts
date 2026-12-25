@@ -44,29 +44,14 @@ const downloadVideo = async (
   fetchUrl: ConsoleMediaFetch,
   gate: ConsoleRequestPriorityGate,
 ): Promise<void> => {
-  let retryAfterForeground = true;
-  while (retryAfterForeground) {
-    retryAfterForeground = false;
-    const release = await waitForBackgroundSlot(gate);
-    const controller = new AbortController();
-    let foregroundStarted = false;
-    const unsubscribeForeground = gate.onForegroundStart(() => {
-      foregroundStarted = true;
-      controller.abort();
-      release();
-    });
-    try {
-      const response = await fetchUrl(proxyUrl, controller.signal);
-      await response.blob();
-    } catch (cause: unknown) {
-      if (!foregroundStarted) {
-        console.warn('Failed to prefetch an attachment video:', cause);
-      }
-    } finally {
-      unsubscribeForeground();
-      release();
-    }
-    retryAfterForeground = foregroundStarted;
+  const release = await waitForBackgroundSlot(gate);
+  try {
+    const response = await fetchUrl(proxyUrl);
+    await response.blob();
+  } catch (cause: unknown) {
+    console.warn('Failed to prefetch an attachment video:', cause);
+  } finally {
+    release();
   }
 };
 
@@ -95,7 +80,7 @@ export const prefetchAttachmentVideos = async (
 };
 
 const retainedStoredVideos = new Map<string, HTMLVideoElement>();
-const RETAINED_STORED_VIDEO_LIMIT = 8;
+let retainedStoredVideoItemUrl: string | null = null;
 const storedVideoWarmupHost = document.createElement('div');
 storedVideoWarmupHost.style.position = 'fixed';
 storedVideoWarmupHost.style.left = '-10000px';
@@ -176,20 +161,17 @@ export const takeRetainedStoredVideo = (
 export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
   const retainedVideo = retainedStoredVideos.get(proxyUrl);
   if (retainedVideo !== undefined) return retainedVideo;
-  if (
-    !proxyUrl.includes('?') &&
-    retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT
-  ) {
-    const oldestUrl =
-      [...retainedStoredVideos.keys()].find((url) => !url.includes('?')) ??
-      retainedStoredVideos.keys().next().value;
-    if (oldestUrl !== undefined) {
-      const oldestVideo = retainedStoredVideos.get(oldestUrl);
-      retainedStoredVideos.delete(oldestUrl);
-      oldestVideo?.removeAttribute('src');
-      oldestVideo?.load();
-      oldestVideo?.remove();
+  const itemUrl = new URL(proxyUrl, window.location.href).searchParams.get(
+    'itemUrl',
+  );
+  if (retainedStoredVideoItemUrl !== itemUrl) {
+    for (const video of retainedStoredVideos.values()) {
+      video.removeAttribute('src');
+      video.load();
+      video.remove();
     }
+    retainedStoredVideos.clear();
+    retainedStoredVideoItemUrl = itemUrl;
   }
   const video = document.createElement('video');
   video.preload = 'auto';

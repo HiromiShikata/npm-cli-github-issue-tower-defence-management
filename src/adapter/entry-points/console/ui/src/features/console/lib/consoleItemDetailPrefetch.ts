@@ -3,6 +3,7 @@ import type { ConsoleTabName } from '../logic/types';
 import {
   buildAttachmentMediaUrl,
   collectBareAttachmentUrls,
+  readStoredVideoAttachmentKind,
 } from './attachmentMedia';
 import {
   CONSOLE_SERVER_REACHABLE_EVENT,
@@ -950,9 +951,13 @@ export const warmStoredConsoleItemVideos = async (
 ): Promise<void> => {
   const markdownSources = await readLocalItemMarkdownSources(itemUrl);
   if (markdownSources === null) return;
-  markdownSources.flatMap(collectBareAttachmentUrls).forEach((source) => {
-    retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
-  });
+  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
+    const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
+    if ((await readStoredVideoAttachmentKind(source, itemUrl)) !== 'video') {
+      continue;
+    }
+    retainStoredVideo(proxyUrl);
+  }
 };
 
 export const resumeConsoleItemDetailPrefetch = (): void => {

@@ -125,9 +125,11 @@ export const ConsoleMarkdownImage = ({
     foregroundMediaReleaseRef.current =
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
     const image = imageRef.current;
+    image?.setAttribute('data-console-foreground-media', 'true');
     if (image?.complete === true && image.naturalWidth > 0) {
       foregroundMediaReleaseRef.current?.();
       foregroundMediaReleaseRef.current = null;
+      image.removeAttribute('data-console-foreground-media');
       setStatus('loaded');
     }
     setInsideLink(anchorRef.current?.parentElement?.closest('a') != null);
@@ -140,6 +142,7 @@ export const ConsoleMarkdownImage = ({
   const releaseForegroundMedia = (): void => {
     foregroundMediaReleaseRef.current?.();
     foregroundMediaReleaseRef.current = null;
+    imageRef.current?.removeAttribute('data-console-foreground-media');
   };
 
   const opensInNewTab = status === 'loaded' && !insideLink;

@@ -272,15 +272,13 @@ const ConsoleMarkdownHtmlBlock = ({
     kindsSignature,
   ]);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [renderMediaRelease, setRenderMediaRelease] = useState<
-    (() => void) | null
-  >(() => sharedConsoleRequestPriorityGate.beginForegroundMedia());
   const [referenceMounts, setReferenceMounts] = useState<ReferenceMount[]>([]);
   const [codeBlockMounts, setCodeBlockMounts] = useState<CodeBlockMount[]>([]);
   const [inlineCodeMounts, setInlineCodeMounts] = useState<InlineCodeMount[]>(
     [],
   );
   const [imageMounts, setImageMounts] = useState<ImageMount[]>([]);
+  const [imageMountsReady, setImageMountsReady] = useState(false);
 
   const latestOnCheckboxToggleRef = useRef(onCheckboxToggle);
   useLayoutEffect(() => {
@@ -324,11 +322,13 @@ const ConsoleMarkdownHtmlBlock = ({
         video.replaceWith(retainedVideo);
       }
       const displayedVideo = retainedVideo ?? video;
+      displayedVideo.setAttribute('data-console-foreground-media', 'true');
       recordVideoShownWhenLoaded(displayedVideo);
       const releaseForegroundMedia =
         sharedConsoleRequestPriorityGate.beginForegroundMedia();
       const releaseWhenLoaded = (): void => {
         releaseForegroundMedia();
+        displayedVideo.removeAttribute('data-console-foreground-media');
         displayedVideo.removeEventListener('loadeddata', releaseWhenLoaded);
         displayedVideo.removeEventListener('error', releaseWhenLoaded);
       };
@@ -342,6 +342,7 @@ const ConsoleMarkdownHtmlBlock = ({
       foregroundMediaReleases.push(releaseForegroundMedia);
     });
     setImageMounts(collectImageMounts(container));
+    setImageMountsReady(true);
     setCodeBlockMounts(collectCodeBlockMounts(container));
     setInlineCodeMounts(collectInlineCodeMounts(container));
     setReferenceMounts(
@@ -364,10 +365,13 @@ const ConsoleMarkdownHtmlBlock = ({
     };
   }, [html, renderReferenceLink, isCheckboxToggleHandlerPresent]);
 
-  useEffect(() => {
-    renderMediaRelease?.();
-    setRenderMediaRelease(null);
-  }, [renderMediaRelease]);
+  useLayoutEffect(() => {
+    if (!imageMountsReady) return;
+    containerRef.current?.setAttribute(
+      'data-console-media-mounted',
+      String(imageMounts.length),
+    );
+  }, [imageMounts, imageMountsReady]);
 
   return (
     <div ref={containerRef} className="console-markdown">

@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
@@ -172,36 +178,43 @@ export const ConsoleItemDetail = ({
   useEffect(() => {
     return detailMediaRelease;
   }, [detailMediaRelease]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (bodyIsLoading || commentsAreLoading) return;
-    let releaseAllowed = false;
-    const releaseDelay = setTimeout(() => {
-      releaseAllowed = true;
-    }, 1000);
-    let animationFrame = 0;
-    const mediaIsLoaded = (): boolean => {
+    let released = false;
+    const releaseWhenMediaHoldsExist = (): void => {
       const detail = detailRef.current;
-      if (detail === null) return false;
-      const images = Array.from(detail.querySelectorAll('img'));
-      const videos = Array.from(detail.querySelectorAll('video'));
-      return (
-        images.every((image) => image.complete) &&
-        videos.every(
-          (video) => video.readyState >= 2 || video.networkState === 3,
-        )
+      if (detail === null || released) return;
+      const markdownBlocks = Array.from(
+        detail.querySelectorAll<HTMLElement>('.console-markdown'),
       );
-    };
-    const releaseWhenMediaIsLoaded = (): void => {
-      if (releaseAllowed && mediaIsLoaded()) {
+      const media = Array.from(detail.querySelectorAll('img, video'));
+      const markdownRendered = markdownBlocks.every((block) =>
+        block.hasAttribute('data-console-media-mounted'),
+      );
+      const mediaHoldsExist = media.every(
+        (element) =>
+          element.getAttribute('data-console-foreground-media') === 'true' ||
+          (element instanceof HTMLImageElement && element.complete) ||
+          (element instanceof HTMLVideoElement && element.readyState >= 2),
+      );
+      if (markdownRendered && mediaHoldsExist) {
+        released = true;
         detailMediaRelease();
         return;
       }
-      animationFrame = requestAnimationFrame(releaseWhenMediaIsLoaded);
     };
-    animationFrame = requestAnimationFrame(releaseWhenMediaIsLoaded);
+    const observer = new MutationObserver(releaseWhenMediaHoldsExist);
+    const detail = detailRef.current;
+    if (detail !== null) {
+      observer.observe(detail, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+      });
+    }
+    releaseWhenMediaHoldsExist();
     return () => {
-      clearTimeout(releaseDelay);
-      cancelAnimationFrame(animationFrame);
+      observer.disconnect();
     };
   }, [bodyIsLoading, commentsAreLoading, detailMediaRelease]);
   const resolvedState = state?.state ?? 'open';
