@@ -80,14 +80,14 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           issueNumber: 1,
           state: 'open',
           createdAt: '2026-12-23T00:00:00Z',
-          body: 'info@company.example',
+          body: 'info@company.example sent 2026-12-23T00:00:00Z',
           comments: [
             {
-              body: 'ドメイン: company.example',
+              body: 'ドメイン: company.example sent 2026-12-24T07:00:00Z',
               createdAt: '2026-12-24T07:00:00Z',
             },
             {
-              body: '交渉 12345',
+              body: '交渉 12345 sent 2026-12-24T07:30:00Z',
               createdAt: '2026-12-24T07:30:00Z',
             },
             {
@@ -111,6 +111,18 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           body: '090-1234-5678',
           comments: [],
         },
+        {
+          issueNumber: 3,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'company.example',
+          comments: [
+            {
+              body: 'ドメイン: company.example (mentioned without a send time)',
+              createdAt: '2026-12-24T08:00:00Z',
+            },
+          ],
+        },
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
@@ -126,7 +138,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       {
         issueUrl: taskUrl(1),
         title: 'Task 1',
-        body: 'info@company.example',
+        body: 'info@company.example sent 2026-12-23T00:00:00Z',
         recordedCounterpartyKeys: [
           {
             key: { kind: 'emailDomain', value: 'company.example' },
@@ -141,7 +153,12 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
             recordedAtIso: '2026-12-24T07:30:00Z',
           },
         ],
-        repliedAtIsos: ['2026-12-24T07:45:00Z'],
+        replies: [
+          {
+            key: { kind: 'emailDomain', value: 'company.example' },
+            repliedAtIso: '2026-12-24T07:45:00Z',
+          },
+        ],
       },
     ]);
   });
@@ -179,10 +196,10 @@ describe('counterparty record mentions of an open task', () => {
           issueNumber: 41,
           state: 'open',
           createdAt: '2026-12-22T09:00:00Z',
-          body: 'Room B000004 is being negotiated.',
+          body: 'Room B000004 is being negotiated, sent 2026-12-22T09:00:00Z.',
           comments: [
             {
-              body: 'Room B000004 has a new reply.',
+              body: 'Room B000004 has a new message sent 2026-12-25T04:25:00Z.',
               createdAt: '2026-12-25T04:25:00Z',
             },
           ],

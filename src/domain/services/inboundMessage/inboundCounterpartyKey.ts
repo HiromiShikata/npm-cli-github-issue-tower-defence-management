@@ -14,12 +14,16 @@ export type RecordedCounterpartyKey = {
   key: CounterpartyKey;
   recordedAtIso: string;
 };
+export type CounterpartyReply = {
+  key: CounterpartyKey;
+  repliedAtIso: string;
+};
 export type CounterpartyRecordTask = {
   issueUrl: string;
   title?: string;
   body?: string;
   recordedCounterpartyKeys?: readonly RecordedCounterpartyKey[];
-  repliedAtIsos?: readonly string[];
+  replies?: readonly CounterpartyReply[];
 };
 
 export const PUBLIC_WEBMAIL_DOMAINS: readonly string[] = [
@@ -267,15 +271,19 @@ export const counterpartyRecordOwnerIssueUrls = (
   if (latestMentionTimeByUrl.size === 0) return [];
   if (latestMentionTimeByUrl.size === 1)
     return [...latestMentionTimeByUrl.keys()];
-  const repliedTimesByUrl = new Map<string, number[]>(
+  const repliesByUrl = new Map<string, number[]>(
     tasks.map((task) => [
       task.issueUrl,
-      (task.repliedAtIsos ?? []).map((replyIso) => Date.parse(replyIso)),
+      (task.replies ?? [])
+        .filter((reply) =>
+          messageKeys.has(`${reply.key.kind}:${reply.key.value}`),
+        )
+        .map((reply) => Date.parse(reply.repliedAtIso)),
     ]),
   );
   const waitingEntries = [...latestMentionTimeByUrl.entries()].filter(
     ([issueUrl, sentTime]) =>
-      !(repliedTimesByUrl.get(issueUrl) ?? []).some(
+      !(repliesByUrl.get(issueUrl) ?? []).some(
         (replyTime) => replyTime > sentTime && replyTime <= receipt,
       ),
   );

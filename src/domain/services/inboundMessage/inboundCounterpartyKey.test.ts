@@ -446,10 +446,14 @@ describe('waiting task among several tasks recording the same identifier', () =>
     issueNumber: string,
     recordedAtIso: string,
     repliedAtIsos: string[],
+    replyKey: CounterpartyKey = dealKey,
   ) => ({
     issueUrl: `https://github.com/example/tasks/issues/${issueNumber}`,
     recordedCounterpartyKeys: [{ key: dealKey, recordedAtIso }],
-    repliedAtIsos,
+    replies: repliedAtIsos.map((repliedAtIso) => ({
+      key: replyKey,
+      repliedAtIso,
+    })),
   });
 
   it('routes to the one task still waiting for a reply rather than to the later record', () => {
@@ -469,6 +473,17 @@ describe('waiting task among several tasks recording the same identifier', () =>
           recordOf('54', '2026-12-24T05:00:00Z', []),
         ],
         expected: ['https://github.com/example/tasks/issues/53'],
+      },
+      {
+        name: 'a reply from another counterparty does not end the wait',
+        tasks: [
+          recordOf('60', '2026-12-24T05:00:00Z', ['2026-12-24T06:30:00Z'], {
+            kind: 'emailDomain',
+            value: 'other.example',
+          }),
+          recordOf('61', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+        ],
+        expected: ['https://github.com/example/tasks/issues/60'],
       },
       {
         name: 'several tasks still waiting: the latest sent record wins',

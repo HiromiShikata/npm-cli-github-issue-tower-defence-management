@@ -102,6 +102,11 @@ const escapeRegExp = (text: string): string =>
 
 type SearchComment = { body: string; createdAtIso: string };
 
+const UTC_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z/;
+
+const isFleetSendRecordText = (text: string): boolean =>
+  UTC_TIMESTAMP_PATTERN.test(text) && !/^Sent at \(UTC\): /m.test(text);
+
 const inboundReplySentAtIsoOf = (comment: SearchComment): string =>
   comment.body.match(/^Sent at \(UTC\): (\S+)$/m)?.[1] ?? comment.createdAtIso;
 
@@ -572,7 +577,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         key: CounterpartyKey;
         recordedAtIso: string;
       }[] = [];
-      for (const piece of pieces)
+      for (const piece of pieces.filter(({ text }) =>
+        isFleetSendRecordText(text),
+      ))
         for (const key of counterpartyKeysInRecordText(piece.text, ownDomains))
           if (
             keys.some(
@@ -590,9 +597,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         title: item.title,
         ...(item.body === null ? {} : { body: item.body }),
         recordedCounterpartyKeys,
-        repliedAtIsos: comments
+        replies: comments
           .filter((comment) => isInboundTaskCommentBody(comment.body))
-          .map((comment) => inboundReplySentAtIsoOf(comment)),
+          .flatMap((comment) =>
+            counterpartyKeysInRecordText(
+              comment.body
+                .split('\n')
+                .filter((line) => !line.startsWith('Conversation id: '))
+                .join('\n'),
+              ownDomains,
+            ).map((key) => ({
+              key,
+              repliedAtIso: inboundReplySentAtIsoOf(comment),
+            })),
+          ),
       });
     }
     return result;
