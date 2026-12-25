@@ -717,13 +717,9 @@ export const ConsoleStoryList = ({
             checked={hideEmptyStories}
             onChange={onToggleHideEmptyStories}
           />
-          {storyWriteInFlight && (
-            <span role="status" className="console-story-reorder-progress">
-              Saving story change...
-            </span>
-          )}
           <ConsoleStorySortByColorButton
             inProgress={sortByColorState.inProgress || storyWriteInFlight}
+            saving={storyWriteInFlight}
             error={sortByColorState.error}
             onSortByColor={() => void handleSortStoriesByColor()}
           />

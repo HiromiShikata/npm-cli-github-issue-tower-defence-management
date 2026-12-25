@@ -62,7 +62,7 @@ const props = {
 
 describe('ConsoleStoryList while a story write is in flight', () => {
   it('disables the sort and move controls and shows a pending state', () => {
-    const { getByRole, getAllByRole, getByText } = render(
+    const { getByRole, getAllByRole } = render(
       <ConsoleStoryList {...props} storyWriteInFlight={true} />,
     );
 
@@ -73,7 +73,7 @@ describe('ConsoleStoryList while a story write is in flight', () => {
     for (const button of getAllByRole('button', { name: 'Move down' })) {
       expect(button).toBeDisabled();
     }
-    expect(getByText('Saving story change...')).toBeInTheDocument();
+    expect(getByRole('status')).toHaveTextContent('Saving…');
   });
 
   it('enables the controls and shows no pending state when no write is in flight', () => {
@@ -113,7 +113,9 @@ describe('ConsoleStoryList while a story write is in flight', () => {
     const { getByRole, rerender } = render(
       <ConsoleStoryList {...props} storyWriteInFlight={false} />,
     );
-    const toolbarGroup = getByRole('button', { name: 'Sort by color' }).parentElement;
+    const toolbarGroup = getByRole('button', {
+      name: 'Sort by color',
+    }).parentElement;
     expect(toolbarGroup).not.toBeNull();
     const initialChildren = Array.from(toolbarGroup?.children ?? []);
 
@@ -130,7 +132,9 @@ describe('ConsoleStoryList while a story write is in flight', () => {
     const { getByRole, rerender } = render(
       <ConsoleStoryList {...props} storyWriteInFlight={true} />,
     );
-    const toolbarGroup = getByRole('button', { name: 'Sort by color' }).parentElement;
+    const toolbarGroup = getByRole('button', {
+      name: 'Sort by color',
+    }).parentElement;
     expect(toolbarGroup).not.toBeNull();
     const initialChildren = Array.from(toolbarGroup?.children ?? []);
 

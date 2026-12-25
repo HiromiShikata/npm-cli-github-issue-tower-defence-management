@@ -3391,14 +3391,21 @@ body {
   color: #e6edf3;
 }
 
-.console-story-reorder-progress {
-  font-size: 0.75rem;
-  color: #8b949e;
-}
-
 .console-story-reorder-error {
   color: #f85149;
   font-size: 0.875rem;
+}
+
+.console-story-sort-by-color-label {
+  display: grid;
+}
+
+.console-story-sort-by-color-label > span {
+  grid-area: 1 / 1;
+}
+
+.console-story-sort-by-color-label--hidden {
+  visibility: hidden;
 }
 
 .console-markdown-view {
