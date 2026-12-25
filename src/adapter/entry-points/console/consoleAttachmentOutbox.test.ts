@@ -118,6 +118,18 @@ const observeAttachmentRecordRenames = (delayMs = 0) => {
   };
 };
 
+const waitForAttachmentMarkdown = async (
+  outbox: ConsoleAttachmentOutbox,
+  id: string,
+  expected: string,
+): Promise<void> => {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if ((await outbox.markdownFor(id)) === expected) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`attachment markdown did not become ${expected}`);
+};
+
 describe('console attachment outbox', () => {
   const executeWrite = (): jest.MockedFunction<ExecuteWrite> =>
     jest
@@ -222,6 +234,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -250,6 +264,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
       });
+      await waitForAttachmentRecordRenames(1);
       const writes = executeWrite();
       now += 89_999;
       await outbox.processDue({ uploadAttachment, executeWrite: writes });
@@ -273,6 +288,7 @@ describe('console attachment outbox', () => {
       }
       expect(uploadAttachment).toHaveBeenCalled();
     } finally {
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -533,7 +549,6 @@ describe('console attachment outbox', () => {
   });
 
   const runDeferredWriteWithPendingUpload = async (
-    secondUploadCompletesAfterMs: number,
     filesystemDelayMs: number,
   ): Promise<void> => {
     const directory = await mkdtemp(
@@ -570,24 +585,12 @@ describe('console attachment outbox', () => {
               resolveFirst = resolve;
             }),
         )
-        .mockImplementationOnce(async () => {
-          if (filesystemDelayMs > 0 && secondUploadCompletesAfterMs === 0)
-            return new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+        .mockImplementationOnce(
+          () =>
+            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
               resolveSecondUpload = resolve;
-            });
-          if (secondUploadCompletesAfterMs > 0)
-            await new Promise((resolve) =>
-              setTimeout(resolve, secondUploadCompletesAfterMs),
-            );
-          return [
-            {
-              fileName: 'second.txt',
-              status: 'uploaded',
-              markdown:
-                '[second.txt](https://github.com/user-attachments/second)',
-            },
-          ];
-        }) satisfies jest.MockedFunction<
+            }),
+        ) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const context = makeContext(outbox, upload);
@@ -610,13 +613,6 @@ describe('console attachment outbox', () => {
         body: `Second ${secondPlaceholder}`,
       });
       expect(commentResponse.body).toMatchObject({ ok: true, deferred: true });
-      resolveSecondUpload?.([
-        {
-          fileName: 'second.txt',
-          status: 'uploaded',
-          markdown: '[second.txt](https://github.com/user-attachments/second)',
-        },
-      ]);
 
       let resolveWrite!: () => void;
       const writeCalled = new Promise<void>((resolve) => {
@@ -630,6 +626,13 @@ describe('console attachment outbox', () => {
         uploadAttachment: upload,
         executeWrite: write,
       });
+      resolveSecondUpload([
+        {
+          fileName: 'second.txt',
+          status: 'uploaded',
+          markdown: '[second.txt](https://github.com/user-attachments/second)',
+        },
+      ]);
       await writeCalled;
       expect(write).toHaveBeenCalledWith(
         '/api/comment',
@@ -653,12 +656,12 @@ describe('console attachment outbox', () => {
   ])(
     'does not let an upload that never resolves block another deferred write $name',
     async ({ delayMs }) => {
-      await runDeferredWriteWithPendingUpload(0, delayMs);
+      await runDeferredWriteWithPendingUpload(delayMs);
     },
   );
 
-  test('does not let an upload that never resolves block another deferred write whose upload completes late', async () => {
-    await runDeferredWriteWithPendingUpload(2_000, 0);
+  test('does not let an upload that completes late block another deferred write', async () => {
+    await runDeferredWriteWithPendingUpload(0);
   });
 
   test('does not let an upload that is still pending block another deferred write', async () => {
@@ -786,6 +789,8 @@ describe('console attachment outbox', () => {
     );
     let abandonedUpload: jest.MockedFunction<UploadAttachment> | undefined;
     let abandonedProcessing: Promise<void> | undefined;
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     let resolveAbandonedUpload!: (
       result: IssueAttachmentUploadResult[],
     ) => void;
@@ -815,6 +820,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `See ${placeholder}`,
       });
+      await waitForAttachmentRecordRenames(1);
       now += 30_000;
 
       let abandonedUploadStarted!: () => void;
@@ -860,6 +866,7 @@ describe('console attachment outbox', () => {
         }),
       );
     } finally {
+      renameSpy.mockRestore();
       resolveAbandonedUpload?.([]);
       if (abandonedProcessing) await abandonedProcessing;
       await rm(directory, { recursive: true, force: true });
@@ -1091,6 +1098,11 @@ describe('console attachment outbox', () => {
         body: `See ${placeholder}`,
       });
       await waitForAttachmentRecordRenames(2);
+      await waitForAttachmentMarkdown(
+        outbox,
+        placeholderMatch[1],
+        '(attachment upload failed: a.txt)',
+      );
 
       const write = executeWrite();
       await outbox.processDue({
