@@ -21,6 +21,18 @@ const readCachedImageUrls = (page: Page, expectedUrls: string[]) =>
     { cacheName: IMAGE_CACHE_NAME, expectedUrls },
   );
 
+const readCachedDetailCopyCount = (page: Page, expectedUrls: string[]) =>
+  page.evaluate(async (urls) => {
+    const cache = await caches.open('console-api-v1');
+    const keys = urls.flatMap((url) => [
+      `/api/itembody?url=${encodeURIComponent(url)}`,
+      `/api/comments?url=${encodeURIComponent(url)}`,
+    ]);
+    return (
+      await Promise.all(keys.map((key) => cache.match(key)))
+    ).filter((response) => response !== undefined).length;
+  }, expectedUrls);
+
 const waitForImageTiming = (
   page: Page,
   scope: 'comment' | 'detail',
@@ -128,6 +140,14 @@ test('shows cached detail and comment images within 200ms of reveal after reload
         },
       )
       .toBe(2);
+
+    const detailUrls = [4000, 4001, 4002].map(
+      (issueNumber) =>
+        `https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/${issueNumber}`,
+    );
+    await expect
+      .poll(() => readCachedDetailCopyCount(page, detailUrls), { timeout: 90_000 })
+      .toBe(detailUrls.length * 2);
 
     const storedRequests = harness.loadStats().consoleServerRequestsByPath;
     const storedAttachmentKindRequests = attachmentKindRequests;

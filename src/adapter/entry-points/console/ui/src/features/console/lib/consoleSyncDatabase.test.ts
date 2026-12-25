@@ -16,4 +16,16 @@ describe('openConsoleSyncDatabase', () => {
     ]);
     database.close();
   });
+
+  it('opens the sync database at most once for two consecutive reads', async () => {
+    const factory = new IDBFactory();
+    const open = jest.spyOn(factory, 'open');
+
+    const firstDatabase = await openConsoleSyncDatabase(factory);
+    firstDatabase.close();
+    const secondDatabase = await openConsoleSyncDatabase(factory);
+    secondDatabase.close();
+
+    expect(open).toHaveBeenCalledTimes(1);
+  });
 });
