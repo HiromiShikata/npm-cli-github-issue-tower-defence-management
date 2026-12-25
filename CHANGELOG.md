@@ -1,3 +1,14 @@
+# [2.300.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.299.0...v2.300.0) (2026-12-25)
+
+### Features
+
+* **console-v2:** add server write path for operations ([#4367](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4367)) ([a90879f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a90879f63d79a514e323a879a248ad48979a6f4e))
+* **inbound:** gate inbound messages on whether they need work ([#4280](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4280)) ([45d5ae2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/45d5ae2a22f2840e679fd2322b84b50d50be2478))
+
+### Performance Improvements
+
+* **console:** paint the leading list rows first and keep browser E2E jobs within their time limit ([#4380](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4380)) ([0a83100](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0a83100b69cd52d28fb6ccd07894cc501e297fe3))
+
 # [2.299.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.298.2...v2.299.0) (2026-12-25)
 
 ### Bug Fixes
