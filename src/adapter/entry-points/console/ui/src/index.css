@@ -80,26 +80,103 @@ body {
   flex: none;
   display: flex;
   align-items: center;
+  position: relative;
 }
 
 .console-version-selector {
+  position: relative;
   display: block;
   width: 56px;
   height: 28px;
 }
 
-.console-version-selector select {
-  appearance: auto;
+.console-version-selector-button {
   box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
   width: 100%;
   height: 100%;
-  padding: 0 4px;
+  padding: 0 6px;
   border: 1px solid #30363d;
   border-radius: 4px;
   background: #161b22;
   color: #e6edf3;
   font-size: 0.75rem;
   line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.console-version-selector-chevron {
+  color: #8b949e;
+  font-size: 0.875rem;
+}
+
+.console-version-selector-chevron::before {
+  content: '▾';
+}
+
+.console-version-selector-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 56px;
+  padding: 4px;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  background: #161b22;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.console-version-selector-menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #e6edf3;
+  font-size: 0.75rem;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+}
+
+.console-version-selector-menu-item[aria-checked='true'] {
+  background: rgba(47, 129, 247, 0.15);
+  color: #e6edf3;
+  font-weight: 700;
+}
+
+.console-version-selector-menu-item:hover {
+  background: rgba(47, 129, 247, 0.15);
+}
+
+.console-version-selector-menu-item:focus-visible,
+.console-version-selector-button:focus-visible {
+  outline: 2px solid #2f81f7;
+  outline-offset: 1px;
+}
+
+.console-version-selector-menu-item:active {
+  background: rgba(47, 129, 247, 0.25);
+}
+
+.console-version-selector-menu-item[aria-checked='true']:hover {
+  background: rgba(47, 129, 247, 0.25);
+}
+
+.console-version-selector-menu-item[aria-checked='true']:active {
+  background: rgba(47, 129, 247, 0.3);
+}
+
+.console-version-selector-menu-item[aria-checked='false'] {
+  font-weight: 400;
 }
 
 .console-tabbar-bottom {
