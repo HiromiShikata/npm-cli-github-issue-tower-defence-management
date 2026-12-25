@@ -19,7 +19,10 @@ const project: InboundIngestProjectConfig = {
   maxNewTasksPer10Minutes: 10,
 };
 
-const message = (messageId: string, conversationId = `thread-${messageId}`): InboundMessage => ({
+const message = (
+  messageId: string,
+  conversationId = `thread-${messageId}`,
+): InboundMessage => ({
   messageId,
   channel: 'gmail',
   conversationId,
@@ -55,17 +58,24 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
     outputTokens: 1,
   }));
   const recordingSearch = jest.fn(
-    async (_repository: string, _conversationId: string): Promise<CandidateTask[]> => [],
+    async (
+      _repository: string,
+      _conversationId: string,
+    ): Promise<CandidateTask[]> => [],
   );
   const mentionSearch = jest.fn(
-    async (_repository: string, _searchText: string): Promise<CandidateTask[]> => [],
+    async (
+      _repository: string,
+      _searchText: string,
+    ): Promise<CandidateTask[]> => [],
   );
   const comment = jest.fn(async () => undefined);
   const createTask = jest.fn(async () => task(99));
   const processedKeys = new Set<string>();
   const processed: InboundProcessedStateRepository = {
     isProcessed: async (key) => processedKeys.has(key),
-    markProcessed: async (keys) => keys.forEach((key) => processedKeys.add(key)),
+    markProcessed: async (keys) =>
+      keys.forEach((key) => processedKeys.add(key)),
   };
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: mentionSearch,
@@ -83,7 +93,16 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
     processedStateRepository: processed,
     threadIdOfRfcMessageId: async () => null,
   });
-  return { triage, recordingSearch, mentionSearch, comment, createTask, processed, useCase, ...overrides };
+  return {
+    triage,
+    recordingSearch,
+    mentionSearch,
+    comment,
+    createTask,
+    processed,
+    useCase,
+    ...overrides,
+  };
 };
 
 const execute = (fakes: Fakes, messages: InboundMessage[]) =>
@@ -102,19 +121,17 @@ describe('ProcessInboundMessagesUseCase concurrency', () => {
     let maximumInFlight = 0;
     let released = false;
     const pending: Array<() => void> = [];
-    fakes.recordingSearch.mockImplementation(
-      () => {
-        if (released) return Promise.resolve([]);
-        return new Promise<CandidateTask[]>((resolve) => {
-          inFlight += 1;
-          maximumInFlight = Math.max(maximumInFlight, inFlight);
-          pending.push(() => {
-            inFlight -= 1;
-            resolve([]);
-          });
+    fakes.recordingSearch.mockImplementation(() => {
+      if (released) return Promise.resolve([]);
+      return new Promise<CandidateTask[]>((resolve) => {
+        inFlight += 1;
+        maximumInFlight = Math.max(maximumInFlight, inFlight);
+        pending.push(() => {
+          inFlight -= 1;
+          resolve([]);
         });
-      },
-    );
+      });
+    });
     const execution = execute(
       fakes,
       Array.from({ length: 10 }, (_, index) => message(`m${index + 1}`)),
@@ -222,10 +239,12 @@ describe('ProcessInboundMessagesUseCase concurrency', () => {
 
   it('propagates one candidate lookup failure while processing independent messages', async () => {
     const fakes = fakesWith();
-    fakes.recordingSearch.mockImplementation(async (_repository: string, conversationId: string) => {
-      if (conversationId === 'thread-m1') throw new Error('lookup failed');
-      return [];
-    });
+    fakes.recordingSearch.mockImplementation(
+      async (_repository: string, conversationId: string) => {
+        if (conversationId === 'thread-m1') throw new Error('lookup failed');
+        return [];
+      },
+    );
     const result = await execute(fakes, [message('m1'), message('m2')]);
     expect(result.outcomes).toEqual(
       expect.arrayContaining([
@@ -242,6 +261,8 @@ describe('ProcessInboundMessagesUseCase concurrency', () => {
     const result = await execute(fakes, [duplicated, duplicated]);
     expect(fakes.triage).toHaveBeenCalledTimes(1);
     expect(result.outcomes).toHaveLength(1);
-    expect(result.outcomes[0]).toEqual(expect.objectContaining({ messageKey: 'gmail:m1' }));
+    expect(result.outcomes[0]).toEqual(
+      expect.objectContaining({ messageKey: 'gmail:m1' }),
+    );
   });
 });

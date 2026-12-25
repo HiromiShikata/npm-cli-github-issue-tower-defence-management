@@ -10,7 +10,9 @@ import {
   type ServeInboundMessageAdapterFactory,
 } from './serveInboundMessageIngest';
 
-const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-overlap-'));
+const directory = fs.mkdtempSync(
+  path.join(os.tmpdir(), 'serve-inbound-overlap-'),
+);
 
 const configPath = (): string => {
   const criteriaPath = path.join(directory, 'criteria.md');
@@ -18,7 +20,11 @@ const configPath = (): string => {
   const oauthPath = path.join(directory, 'oauth.json');
   fs.writeFileSync(
     oauthPath,
-    JSON.stringify({ client_id: 'client', client_secret: 'secret', refresh_token: 'refresh' }),
+    JSON.stringify({
+      client_id: 'client',
+      client_secret: 'secret',
+      refresh_token: 'refresh',
+    }),
   );
   fs.writeFileSync(path.join(directory, 'tokens.json'), '[]');
   const filePath = path.join(directory, 'config.yaml');
@@ -32,14 +38,16 @@ const configPath = (): string => {
         stateDirectoryPath: directory,
         triage: { model: 'model' },
         opusCheck: { model: 'model', rulesFilePath: criteriaPath },
-        projects: [{
-          projectCode: 'example',
-          projectUrl: 'https://github.com/orgs/example/projects/1',
-          taskRepository: 'example/tasks',
-          criteriaFilePath: criteriaPath,
-          skipLabelIds: [],
-          newTaskLabelNames: [],
-        }],
+        projects: [
+          {
+            projectCode: 'example',
+            projectUrl: 'https://github.com/orgs/example/projects/1',
+            taskRepository: 'example/tasks',
+            criteriaFilePath: criteriaPath,
+            skipLabelIds: [],
+            newTaskLabelNames: [],
+          },
+        ],
         serve: {
           stateFilePath: path.join(directory, 'serve.json'),
           sweepIntervalMinutes: 15,
@@ -51,7 +59,11 @@ const configPath = (): string => {
             subscriptionName: 'projects/example/subscriptions/gmail',
             serviceAccountKeyFilePath: '/unused',
             userOAuthCredentialsFilePath: oauthPath,
-            receivedLabelNames: { recorded: 'recorded', newTask: 'new-task', noAction: 'no-action' },
+            receivedLabelNames: {
+              recorded: 'recorded',
+              newTask: 'new-task',
+              noAction: 'no-action',
+            },
           },
           chat: {
             mailboxUserName: 'users/1',
@@ -70,11 +82,16 @@ const configPath = (): string => {
   return filePath;
 };
 
-const delivery = (historyId: string, ackId = `ack-${historyId}`): InboundPushDelivery => ({
+const delivery = (
+  historyId: string,
+  ackId = `ack-${historyId}`,
+): InboundPushDelivery => ({
   ackId,
   publishTimeIso: '2026-12-25T00:00:00Z',
   attributes: {},
-  dataBase64: Buffer.from(JSON.stringify({ emailAddress: 'user@example.com', historyId })).toString('base64'),
+  dataBase64: Buffer.from(
+    JSON.stringify({ emailAddress: 'user@example.com', historyId }),
+  ).toString('base64'),
 });
 
 const gmailResource = {
@@ -102,17 +119,29 @@ type Harness = {
 
 const harness = (
   pull: (name: string, count: number) => Promise<InboundPushDelivery[]>,
-  triage: () => Promise<{ rawText: string; inputTokens: number; outputTokens: number }> = async () => ({
-    rawText: JSON.stringify({ judgements: [{ messageId: 'message-1', category: 'ignore' }] }),
+  triage: () => Promise<{
+    rawText: string;
+    inputTokens: number;
+    outputTokens: number;
+  }> = async () => ({
+    rawText: JSON.stringify({
+      judgements: [{ messageId: 'message-1', category: 'ignore' }],
+    }),
     inputTokens: 1,
     outputTokens: 1,
   }),
 ): Harness => {
   const state: InboundServeState = {
     serviceStartedAtIso: '2026-12-25T00:00:00Z',
-    gmailHistoryId: 'h0', gmailLastSuccessAtIso: null, gmailMessagesListedAtIso: null,
-    chatLastSuccessAtIso: null, gmailWatchExpiresAtIso: null, chatSubscriptionName: null,
-    chatSubscriptionExpiresAtIso: null, lastSweepAtIso: null, chatBaselineAtIso: null,
+    gmailHistoryId: 'h0',
+    gmailLastSuccessAtIso: null,
+    gmailMessagesListedAtIso: null,
+    chatLastSuccessAtIso: null,
+    gmailWatchExpiresAtIso: null,
+    chatSubscriptionName: null,
+    chatSubscriptionExpiresAtIso: null,
+    lastSweepAtIso: null,
+    chatBaselineAtIso: null,
     recentNewTaskCreatedAtIso: ['2026-12-25T00:00:30Z'],
   };
   const processed = new Set<string>();
@@ -131,7 +160,11 @@ const harness = (
       },
     },
     gmailApi: {
-      listHistoryMessageIds: async () => ({ kind: 'ok', historyId: 'h2', messageIds: ['message-1'] }),
+      listHistoryMessageIds: async () => ({
+        kind: 'ok',
+        historyId: 'h2',
+        messageIds: ['message-1'],
+      }),
       listMessageIdsSince: async () => [],
       findThreadIdByRfcMessageId: async () => null,
       currentHistoryId: async () => 'h1',
@@ -141,16 +174,28 @@ const harness = (
       renewWatch: async () => ({ expiresAtIso: '2099-01-01T00:00:00Z' }),
     },
     chatSubscriptionApi: {
-      ensureSubscription: async () => ({ name: 'chat', expireTimeIso: '2099-01-01T00:00:00Z' }),
+      ensureSubscription: async () => ({
+        name: 'chat',
+        expireTimeIso: '2099-01-01T00:00:00Z',
+      }),
     },
-    stateRepository: { load: () => state, update: (change) => Object.assign(state, change(state)) },
-    stallIssueRepository: { findOpenStallIssueUrl: async () => null, createStallIssue: async () => 'https://github.com/example/tasks/issues/1' },
+    stateRepository: {
+      load: () => state,
+      update: (change) => Object.assign(state, change(state)),
+    },
+    stallIssueRepository: {
+      findOpenStallIssueUrl: async () => null,
+      createStallIssue: async () => 'https://github.com/example/tasks/issues/1',
+    },
     taskRepository: {
       searchOpenTasksMentioning: async () => [],
       searchOpenTasksRecordingConversation: async () => [],
       findTaskByExactTitleUpdatedSince: async () => null,
       commentOnTask: async () => undefined,
-      createTask: async (): Promise<CandidateTask> => ({ issueUrl: 'https://github.com/example/tasks/issues/1', title: 'task' }),
+      createTask: async (): Promise<CandidateTask> => ({
+        issueUrl: 'https://github.com/example/tasks/issues/1',
+        title: 'task',
+      }),
     },
     processedStateRepository: {
       isProcessed: async (key) => processed.has(key),
@@ -165,7 +210,10 @@ const harness = (
     clock: { nowIso: () => '2026-12-25T00:01:00Z' },
     logWriter: { write: () => undefined },
     recordIngestResult: async () => undefined,
-    pendingIngestRecordRepository: { load: async () => [], save: async () => undefined },
+    pendingIngestRecordRepository: {
+      load: async () => [],
+      save: async () => undefined,
+    },
     sleep: async () => new Promise<void>((resolve) => setImmediate(resolve)),
   });
   return { factory, pulls, triageCalls, acknowledgements, processed };
@@ -179,26 +227,48 @@ describe('serveInboundMessageIngest overlap', () => {
 
   it('pulls the next Gmail batch before the current batch finishes', async () => {
     let triageStarted: (() => void) | undefined;
-    const triageHasStarted = new Promise<void>((resolve) => { triageStarted = resolve; });
+    const triageHasStarted = new Promise<void>((resolve) => {
+      triageStarted = resolve;
+    });
     let release: (() => void) | undefined;
-    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let secondPull: (() => void) | undefined;
-    const secondPullIssued = new Promise<void>((resolve) => { secondPull = resolve; });
+    const secondPullIssued = new Promise<void>((resolve) => {
+      secondPull = resolve;
+    });
     let gmailPulls = 0;
     let triageStartedCount = 0;
-    const f = harness(async (name) => {
-      if (!name.endsWith('/gmail')) return [];
-      gmailPulls += 1;
-      if (gmailPulls === 1) return [delivery('h1')];
-      if (gmailPulls === 2) { secondPull?.(); return []; }
-      throw stopAfterAuthenticationFailures(gmailPulls);
-    }, async () => {
-      triageStartedCount += 1;
-      triageStarted?.();
-      await blocked;
-      return { rawText: JSON.stringify({ judgements: [{ messageId: 'message-1', category: 'ignore' }] }), inputTokens: 1, outputTokens: 1 };
-    });
-    const running = serveInboundMessageIngest({ configFilePath: configPath(), projectCode: 'example', dryRun: false }, { runCommand: jest.fn(), spawnInteractive: jest.fn() }, f.factory);
+    const f = harness(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        gmailPulls += 1;
+        if (gmailPulls === 1) return [delivery('h1')];
+        if (gmailPulls === 2) {
+          secondPull?.();
+          return [];
+        }
+        throw stopAfterAuthenticationFailures(gmailPulls);
+      },
+      async () => {
+        triageStartedCount += 1;
+        triageStarted?.();
+        await blocked;
+        return {
+          rawText: JSON.stringify({
+            judgements: [{ messageId: 'message-1', category: 'ignore' }],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      },
+    );
+    const running = serveInboundMessageIngest(
+      { configFilePath: configPath(), projectCode: 'example', dryRun: false },
+      { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+      f.factory,
+    );
     const stopped = running.catch((error: unknown) => error);
     await Promise.race([
       triageHasStarted,
@@ -223,16 +293,25 @@ describe('serveInboundMessageIngest overlap', () => {
     const f = harness(async (name) => {
       if (!name.endsWith('/gmail')) return [];
       gmailPulls += 1;
-      if (gmailPulls === 1) return [delivery('h1', 'ack-h1'), delivery('h2', 'ack-h2')];
+      if (gmailPulls === 1)
+        return [delivery('h1', 'ack-h1'), delivery('h2', 'ack-h2')];
       throw stopAfterAuthenticationFailures(gmailPulls);
     });
     const original = f.factory;
     const failingFactory: ServeInboundMessageAdapterFactory = async (input) => {
       const adapters = await original(input);
-      adapters.triageRepository = { runTriage: async () => { throw new Error('processing failed'); } };
+      adapters.triageRepository = {
+        runTriage: async () => {
+          throw new Error('processing failed');
+        },
+      };
       return adapters;
     };
-    const stopped = serveInboundMessageIngest({ configFilePath: configPath(), projectCode: 'example', dryRun: false }, { runCommand: jest.fn(), spawnInteractive: jest.fn() }, failingFactory).catch((error: unknown) => error);
+    const stopped = serveInboundMessageIngest(
+      { configFilePath: configPath(), projectCode: 'example', dryRun: false },
+      { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+      failingFactory,
+    ).catch((error: unknown) => error);
     await stopped;
     expect(f.acknowledgements).toEqual([]);
   });

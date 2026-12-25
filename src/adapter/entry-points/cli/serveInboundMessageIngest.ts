@@ -472,8 +472,11 @@ export const serveInboundMessageIngest = async (
         .handleGmailDeliveries(deliveries)
         .then(waitForNewTaskCap)
         .catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : String(error);
-          adapters.logWriter.write(`inbound serve Gmail pull failed: ${message}`);
+          const message =
+            error instanceof Error ? error.message : String(error);
+          adapters.logWriter.write(
+            `inbound serve Gmail pull failed: ${message}`,
+          );
         });
       track(batch, inFlightBatches);
     })();
@@ -489,8 +492,11 @@ export const serveInboundMessageIngest = async (
         .handleChatDeliveries(deliveries)
         .then(waitForNewTaskCap)
         .catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : String(error);
-          adapters.logWriter.write(`inbound serve Chat pull failed: ${message}`);
+          const message =
+            error instanceof Error ? error.message : String(error);
+          adapters.logWriter.write(
+            `inbound serve Chat pull failed: ${message}`,
+          );
         });
       track(batch, inFlightBatches);
     })();
