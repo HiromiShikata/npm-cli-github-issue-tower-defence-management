@@ -8,6 +8,7 @@ import {
 import {
   consoleOperationKinds,
   consoleOperationKindTargetsProject,
+  consoleOperationRejectionReasons,
   type ConsoleOperationKindName,
   type ConsoleOperationValue,
 } from '../../domain/consoleOperation';
@@ -293,6 +294,26 @@ describe('stored record guards', () => {
           ],
         }),
       ).toBe(false);
+    }
+  });
+
+  it('accepts every stored operation rejection reason', () => {
+    for (const reason of consoleOperationRejectionReasons) {
+      expect(
+        isConsoleOperationLedger({
+          entries: [
+            {
+              operation: {
+                operationId: `operation-${reason}`,
+                kind: 'Status',
+                value: operationValueByKind.Status,
+                projectItemId: 'item-1',
+              },
+              outcome: { kind: 'rejected', reason },
+            },
+          ],
+        }),
+      ).toBe(true);
     }
   });
 });
