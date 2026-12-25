@@ -24,7 +24,7 @@ const v1StatusBadge = {
   fontSize: '11.25px',
   lineHeight: 'normal',
   borderRadius: '6px',
-  borderColor: 'rgba(56, 139, 253, 0.4)',
+  borderColor: 'rgb(56, 139, 253)',
   backgroundColor: 'rgba(56, 139, 253, 0.1)',
   color: 'rgb(56, 139, 253)',
 };
@@ -813,6 +813,10 @@ test('matches V1 undo toast dismiss button content and size', async ({
     width: v1UndoDismissButton.width,
     height: v1UndoDismissButton.height,
   });
+  await expect(page.locator('.console-undo-toast')).toHaveJSProperty(
+    'offsetHeight',
+    52,
+  );
 });
 
 test('matches V1 item tab font sizes at a 1280px viewport', async ({
