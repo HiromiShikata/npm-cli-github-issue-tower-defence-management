@@ -110,6 +110,7 @@ const createNetworkEventSource = (token: string) => (url: string | URL) => {
     close: () => {
       closed = true;
     },
+    readyState: 1,
     onerror: null as (() => void) | null,
   };
   void fetch(url, { headers: { 'x-pv-token': token } })
@@ -170,6 +171,11 @@ describe('V2 server adapter integration', () => {
       nextActionDate: null,
       nextActionHour: null,
       updatedAt: '2026-12-25T00:00:00.000Z',
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
     };
     const changeLog: ConsoleChangeLog = {
       projectCode: 'known',
@@ -190,19 +196,25 @@ describe('V2 server adapter integration', () => {
         reason: 'cursorOlderThanRetainedRange',
       });
       let resyncs = 0;
+      let resolveResync: (() => void) | undefined;
+      const resync = new Promise<void>((resolve) => {
+        resolveResync = resolve;
+      });
       const stream = createSseServerChangeStream({
         baseUrl,
         readCursorRevision: () => 0,
         createEventSource: createNetworkEventSource('test-token'),
       });
-      stream.subscribe('known', {
+      const unsubscribe = stream.subscribe('known', {
         onPatch: () => undefined,
         onResync: () => {
           resyncs += 1;
+          resolveResync?.();
         },
       });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await resync;
       expect(resyncs).toBe(1);
+      unsubscribe();
     } finally {
       await fixture.close();
     }
