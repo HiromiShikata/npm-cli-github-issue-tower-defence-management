@@ -1,3 +1,4 @@
+import { useConsoleProgressiveListRows } from '../../hooks/useConsoleProgressiveListRows';
 import {
   type ConsoleListRow,
   resolveStoryColorEnum,
@@ -31,6 +32,8 @@ export const ConsoleQueuedList = ({
   error,
   onSelectItem,
 }: ConsoleQueuedListProps) => {
+  const visibleRows = useConsoleProgressiveListRows(rows);
+
   if (error !== null) {
     return (
       <p role="alert" className="console-list-message console-list-error">
@@ -49,7 +52,7 @@ export const ConsoleQueuedList = ({
 
   return (
     <ul className="console-list">
-      {rows.map((row) =>
+      {visibleRows.map((row) =>
         row.kind === 'group-header' ? (
           <li key={`group:${row.groupKey}`} className="console-list-group">
             <ConsoleStorySummary
