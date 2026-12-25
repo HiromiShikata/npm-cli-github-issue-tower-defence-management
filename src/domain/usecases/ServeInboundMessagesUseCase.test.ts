@@ -3986,6 +3986,10 @@ describe('ServeInboundMessagesUseCase', () => {
           ...gmailResource(),
           id,
           threadId: `thread-${id}`,
+          payload: {
+            ...gmailResource().payload,
+            body: { data: Buffer.from(`body ${id}`).toString('base64url') },
+          },
         })),
       },
     });
