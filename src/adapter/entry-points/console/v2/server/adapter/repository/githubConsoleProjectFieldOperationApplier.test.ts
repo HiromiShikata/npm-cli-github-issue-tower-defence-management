@@ -16,6 +16,27 @@ const projectCode = 'demo';
 const projectId = 'project-1';
 const itemId = 'item-1';
 const itemUrl = 'https://github.com/example/repository/issues/1';
+const storyField: NonNullable<Project['story']> = {
+  name: 'Story',
+  fieldId: 'story-field',
+  databaseId: 2,
+  stories: [
+    { id: 'story-1', name: 'Story One', color: 'BLUE', description: '' },
+  ],
+  workflowManagementStory: { id: 'workflow', name: 'Workflow' },
+};
+const nextActionHourField: NonNullable<Project['nextActionHour']> = {
+  name: 'Next Action Hour',
+  fieldId: 'hour-field',
+  options: [{ id: 'hour-9', name: '9', color: 'GRAY', description: '' }],
+};
+const agentField: NonNullable<Project['agent']> = {
+  name: 'Agent',
+  fieldId: 'agent-field',
+  options: [
+    { id: 'agent-1', name: 'Agent One', color: 'PURPLE', description: '' },
+  ],
+};
 
 const project = (changes: Partial<Project> = {}): Project => ({
   id: projectId,
@@ -43,33 +64,15 @@ const project = (changes: Partial<Project> = {}): Project => ({
     ],
   },
   nextActionDate: { name: 'Next Action Date', fieldId: 'date-field' },
-  nextActionHour: {
-    name: 'Next Action Hour',
-    fieldId: 'hour-field',
-    options: [{ id: 'hour-9', name: '9', color: 'GRAY', description: '' }],
-  },
-  story: {
-    name: 'Story',
-    fieldId: 'story-field',
-    databaseId: 2,
-    stories: [
-      { id: 'story-1', name: 'Story One', color: 'BLUE', description: '' },
-    ],
-    workflowManagementStory: { id: 'workflow', name: 'Workflow' },
-  },
+  nextActionHour: nextActionHourField,
+  story: storyField,
   remainingEstimationMinutes: null,
   dependedIssueUrlSeparatedByComma: {
     name: 'Depended Issues',
     fieldId: 'depended-field',
   },
   completionDate50PercentConfidence: null,
-  agent: {
-    name: 'Agent',
-    fieldId: 'agent-field',
-    options: [
-      { id: 'agent-1', name: 'Agent One', color: 'PURPLE', description: '' },
-    ],
-  },
+  agent: agentField,
   ...changes,
 });
 
@@ -142,10 +145,13 @@ const dependenciesFor = (
   repository.getIssueOrPullRequestComments.mockResolvedValue([]);
   const projectRepository = mock<ProjectRepository>();
   projectRepository.getProject.mockResolvedValue(project());
+  const resolveProject = jest
+    .fn<Promise<Project | null>, [projectCode: string]>()
+    .mockResolvedValue(project());
   return {
     dependencies: {
       projectItemLocator: locator,
-      resolveProject: jest.fn().mockResolvedValue(project()),
+      resolveProject,
       projectRepository,
       resolveIssueRepository: jest.fn().mockReturnValue(repository),
       ...changes,
@@ -153,6 +159,7 @@ const dependenciesFor = (
     locator,
     repository,
     projectRepository,
+    resolveProject,
   };
 };
 
@@ -399,9 +406,8 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
   it.each(missingFieldCases)(
     'rejects a missing %s field before writing that field',
     async (_, missingProject, missingFieldOperation, assertNoWrite) => {
-      const setup = dependenciesFor({
-        resolveProject: jest.fn().mockResolvedValue(missingProject),
-      });
+      const setup = dependenciesFor();
+      setup.resolveProject.mockResolvedValue(missingProject);
       const applier = createGitHubConsoleProjectFieldOperationApplier(
         setup.dependencies,
       );
@@ -435,6 +441,143 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
   });
 
   it.each([
+    [
+      'status name',
+      {
+        ...project(),
+        status: {
+          ...project().status,
+          statuses: [
+            { id: 'todo', name: 'Todo', color: 'GRAY', description: '' },
+          ],
+        },
+      },
+      project(),
+      { kind: 'Status', statusName: 'ok', commentBody: null },
+      (repository: IssueRepository) =>
+        expect(repository.updateStatus).toHaveBeenCalledWith(
+          project(),
+          expect.objectContaining({ itemId, url: itemUrl }),
+          'ok',
+        ),
+    ],
+    [
+      'story option id',
+      {
+        ...project(),
+        story: { ...storyField, stories: [] },
+      },
+      project(),
+      { kind: 'Story', storyOptionId: 'story-1' },
+      (repository: IssueRepository) =>
+        expect(repository.updateStory).toHaveBeenCalledWith(
+          expect.objectContaining({ story: project().story }),
+          expect.objectContaining({ itemId, url: itemUrl }),
+          'story-1',
+        ),
+    ],
+    [
+      'agent option id',
+      { ...project(), agent: { ...agentField, options: [] } },
+      project(),
+      { kind: 'Agent', agentOptionId: 'agent-1' },
+      (repository: IssueRepository) =>
+        expect(repository.setIssueAgentField).toHaveBeenCalledWith(
+          itemUrl,
+          project(),
+          'agent-1',
+        ),
+    ],
+  ] satisfies ReadonlyArray<
+    [
+      string,
+      Project,
+      Project,
+      NonNullable<ConsoleOperation['value']>,
+      (repository: IssueRepository) => void,
+    ]
+  >)(
+    'applies a %s option found by the project reread',
+    async (_, initialProject, rereadProject, fieldOperation, assertWrite) => {
+      const setup = dependenciesFor();
+      setup.resolveProject.mockResolvedValue(initialProject);
+      setup.projectRepository.getProject.mockResolvedValue(rereadProject);
+      const applier = createGitHubConsoleProjectFieldOperationApplier(
+        setup.dependencies,
+      );
+      await expect(
+        applier.apply(projectCode, operation(fieldOperation)),
+      ).resolves.toEqual({ kind: 'applied' });
+      assertWrite(setup.repository);
+      expect(setup.projectRepository.getProject).toHaveBeenCalledWith(
+        projectId,
+      );
+    },
+  );
+
+  it('rejects a failed write when the reread project no longer has the option', async () => {
+    const setup = dependenciesFor();
+    setup.resolveProject.mockResolvedValue({
+      ...project(),
+      status: { ...project().status, statuses: [] },
+    });
+    setup.projectRepository.getProject.mockResolvedValue({
+      ...project(),
+      status: { ...project().status, statuses: [] },
+    });
+    setup.repository.updateStatus.mockRejectedValue(new Error('write failed'));
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'Missing', commentBody: null }),
+      ),
+    ).resolves.toEqual({
+      kind: 'rejected',
+      reason: 'projectFieldOptionNotFound',
+    });
+  });
+
+  it('throws a failed write when the reread project still has the option', async () => {
+    const setup = dependenciesFor();
+    const writeError = new Error('write failed');
+    setup.repository.updateStatus.mockRejectedValue(writeError);
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'OK', commentBody: null }),
+      ),
+    ).rejects.toBe(writeError);
+  });
+
+  it('applies an integer next action hour when no matching option exists', async () => {
+    const setup = dependenciesFor();
+    setup.resolveProject.mockResolvedValue({
+      ...project(),
+      nextActionHour: { ...nextActionHourField, options: [] },
+    });
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'NextActionHour', nextActionHour: 17 }),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(setup.repository.updateNextActionHour).toHaveBeenCalledWith(
+      expect.objectContaining({ nextActionHour: project().nextActionHour }),
+      expect.objectContaining({ itemId, url: itemUrl }),
+      17,
+    );
+  });
+
+  it.each([
     new GitHubRateLimitError('rate limit'),
     Object.assign(new Error('server'), { status: 503 }),
     Object.assign(new Error('too many'), { status: 429 }),
@@ -463,9 +606,8 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
   });
 
   it('throws non-retryable errors and resolves missing projects or values as errors', async () => {
-    const setup = dependenciesFor({
-      resolveProject: jest.fn().mockResolvedValue(null),
-    });
+    const setup = dependenciesFor();
+    setup.resolveProject.mockResolvedValue(null);
     const applier = createGitHubConsoleProjectFieldOperationApplier(
       setup.dependencies,
     );
@@ -475,7 +617,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
         operation({ kind: 'Status', statusName: 'OK', commentBody: null }),
       ),
     ).rejects.toThrow(/demo.*operation-1/);
-    setup.dependencies.resolveProject.mockResolvedValue(project());
+    setup.resolveProject.mockResolvedValue(project());
     setup.locator.locate.mockResolvedValue({ kind: 'unknownProject' });
     await expect(
       applier.apply(
