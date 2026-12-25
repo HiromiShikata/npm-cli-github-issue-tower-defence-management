@@ -368,6 +368,42 @@ describe('counterparty record owner when several tasks record the same identifie
         ],
       },
       {
+        name: 'a task mentioned again later beats one whose first mention is later',
+        input: message({
+          subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+          body: '交渉ルーム B000003',
+        }),
+        tasks: [
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/41',
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-22T10:00:00Z',
+              },
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-25T04:25:00Z',
+              },
+            ],
+          },
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/42',
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-24T05:05:00Z',
+              },
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-25T00:34:00Z',
+              },
+            ],
+          },
+        ],
+        expected: ['https://github.com/example/tasks/issues/41'],
+      },
+      {
         name: 'TRANBI room with several records picks the latest',
         input: message({
           subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
