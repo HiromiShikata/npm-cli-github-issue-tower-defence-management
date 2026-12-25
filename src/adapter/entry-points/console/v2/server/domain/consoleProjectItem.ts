@@ -11,4 +11,9 @@ export type ConsoleProjectItem = {
   nextActionDate: string | null;
   nextActionHour: number | null;
   updatedAt: string;
+  isClosed?: boolean;
+  assigneeLogins?: string[];
+  dependedIssueUrls?: string[];
+  statusLabelTargetStatus?: string | null;
+  hasStatusLabelMismatch?: boolean;
 };
