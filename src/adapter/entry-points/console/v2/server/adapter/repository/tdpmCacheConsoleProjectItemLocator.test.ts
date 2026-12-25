@@ -39,7 +39,12 @@ const dependenciesOf = (
 ): TdpmCacheConsoleProjectItemLocatorDependencies => ({
   resolveProjectId: jest.fn().mockResolvedValue('project-1'),
   projectIssuesCacheReader: {
-    read: jest.fn().mockResolvedValue({ issues: [issueOf('item-7')] }),
+    read: jest.fn().mockResolvedValue({
+      issues: [issueOf('item-7')],
+      itemUpdatedAtByItemId: {
+        'item-7': new Date('2026-12-24T01:02:03.000Z'),
+      },
+    }),
   },
   ...overrides,
 });
@@ -56,7 +61,7 @@ describe('createTdpmCacheConsoleProjectItemLocator', () => {
         title: 'Issue title',
         labels: ['bug'],
         isPullRequest: false,
-        updatedAt: issueOf('item-7').updatedAt,
+        updatedAt: new Date('2026-12-24T01:02:03.000Z'),
       },
     });
     expect(dependencies.resolveProjectId).toHaveBeenCalledWith('example');
@@ -86,7 +91,10 @@ describe('createTdpmCacheConsoleProjectItemLocator', () => {
     const locator = createTdpmCacheConsoleProjectItemLocator(
       dependenciesOf({
         projectIssuesCacheReader: {
-          read: jest.fn().mockResolvedValue({ issues: [issueOf('item-8')] }),
+          read: jest.fn().mockResolvedValue({
+            issues: [issueOf('item-8')],
+            itemUpdatedAtByItemId: {},
+          }),
         },
       }),
     );
@@ -94,5 +102,22 @@ describe('createTdpmCacheConsoleProjectItemLocator', () => {
     await expect(locator.locate('example', 'item-7')).resolves.toEqual({
       kind: 'unknownItem',
     });
+  });
+
+  it('throws when a matching cache item has no updatedAt entry', async () => {
+    const locator = createTdpmCacheConsoleProjectItemLocator(
+      dependenciesOf({
+        projectIssuesCacheReader: {
+          read: jest.fn().mockResolvedValue({
+            issues: [issueOf('item-7')],
+            itemUpdatedAtByItemId: {},
+          }),
+        },
+      }),
+    );
+
+    await expect(locator.locate('example', 'item-7')).rejects.toThrow(
+      'Missing updatedAt for item item-7',
+    );
   });
 });

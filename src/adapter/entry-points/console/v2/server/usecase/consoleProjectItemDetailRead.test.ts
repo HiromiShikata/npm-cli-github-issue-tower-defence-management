@@ -224,7 +224,7 @@ describe('consoleProjectItemDetailRead', () => {
       updatedAt: location.updatedAt,
     };
 
-    await expect(result).resolves.toEqual({ kind: 'found', detail: expected });
+    expect(result).toEqual({ kind: 'found', detail: expected });
     expect(findRelatedOpenPRs).toHaveBeenCalledWith(location.url, {
       includeCiStatusUnavailable: true,
     });
