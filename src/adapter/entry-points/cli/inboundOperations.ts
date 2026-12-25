@@ -394,16 +394,10 @@ export const runInboundTriageCheck = async (
   );
   const criteriaText = fs.readFileSync(ingest.criteriaFilePath, 'utf8');
   const gateModel = config.ingest.workNeedGate?.model ?? null;
-  const dutiesText =
-    config.ingest.workNeedGate === undefined
-      ? null
-      : readInboundWorkNeedGateDutiesText(
-          config.ingest.workNeedGate.skillsDirectoryPath,
-        );
   const gateSystemPrompt =
     config.ingest.workNeedGate === undefined
       ? null
-      : buildInboundWorkNeedGateSystemPrompt(dutiesText ?? '', criteriaText);
+      : buildInboundWorkNeedGateSystemPrompt('', criteriaText);
   const checkFingerprint = inboundOpusCheckFingerprintOf(
     inboundOpusCheckFingerprintSourceOf({
       gateModel,
@@ -440,7 +434,10 @@ export const runInboundTriageCheck = async (
               ),
             ),
             config: config.ingest.workNeedGate,
-            readDutiesText: () => dutiesText ?? '',
+            readDutiesText: () =>
+              readInboundWorkNeedGateDutiesText(
+                config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
+              ),
             decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
               config.ingest.stateFilePath,
             ),
