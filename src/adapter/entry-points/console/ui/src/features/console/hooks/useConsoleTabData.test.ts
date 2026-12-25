@@ -243,6 +243,7 @@ describe('useConsoleTabData device copy and delta sync', () => {
         'Cached title',
       ),
     );
+    await waitFor(() => expect(result.current.lastRefreshedAt).not.toBeNull());
     await act(async () => {
       window.dispatchEvent(new Event('online'));
     });
