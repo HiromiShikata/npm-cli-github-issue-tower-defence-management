@@ -1,3 +1,9 @@
+## [2.300.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.300.0...v2.300.1) (2026-12-25)
+
+### Bug Fixes
+
+* **subagent-count:** count native-binary Codex and worker-session Agent subagents ([#4392](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4392)) ([0999ae8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0999ae82700e5d28426e7cc3f75f17ff0aea2438))
+
 # [2.300.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.299.0...v2.300.0) (2026-12-25)
 
 ### Features
