@@ -812,11 +812,16 @@ describe('dexieLocalStore', () => {
         await localStore.repositories.screenSnapshotRepository.load(
           '/projects/project-a/TodoByHuman',
         );
+      const pendingOperations =
+        await localStore.repositories.pendingOperationRepository.listByProject(
+          'project-a',
+        );
       localStore.close();
       if (result === null) throw new Error('Submit did not return a result');
       return {
         result,
         persisted,
+        pendingOperations,
         transactions,
         requests,
         fetchCallCount,
@@ -827,7 +832,7 @@ describe('dexieLocalStore', () => {
     };
 
     const small = await runSubmit(1);
-    const large = await runSubmit(30);
+    const large = await runSubmit(1347);
     const expectedTransactions = [
       'pendingOperations:readonly',
       'projects:readonly',
@@ -839,6 +844,7 @@ describe('dexieLocalStore', () => {
       'pendingOperations:readonly',
       'screenSnapshots:readwrite',
       'screenSnapshots:readonly',
+      'pendingOperations:readonly',
     ];
     const expectedRequests = [
       'pendingOperations:get',
@@ -863,10 +869,26 @@ describe('dexieLocalStore', () => {
       expect(outcome.result.kind).toBe('created');
       if (outcome.result.kind !== 'created') throw new Error('Submit failed');
       expect(outcome.result.screen.items).toHaveLength(
-        outcome === small ? 1 : 30,
+        outcome === small ? 1 : 1347,
       );
       expect(outcome.result.screen.stories).toHaveLength(65);
       expect(outcome.result.screen.items[0]?.status).toBe('Done');
+      expect(outcome.pendingOperations).toHaveLength(9);
+      expect(
+        outcome.pendingOperations.map(({ operationId }) => operationId),
+      ).toEqual(
+        expect.arrayContaining([
+          'pending-0',
+          'pending-1',
+          'pending-2',
+          'pending-3',
+          'pending-4',
+          'pending-5',
+          'pending-6',
+          'pending-7',
+          'submit-operation',
+        ]),
+      );
       expect(outcome.result.screen.snapshot).toEqual(
         outcome.persisted?.snapshot,
       );
