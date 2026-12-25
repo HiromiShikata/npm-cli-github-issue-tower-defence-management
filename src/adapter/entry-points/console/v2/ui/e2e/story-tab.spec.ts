@@ -187,6 +187,20 @@ const expectRedrawWithin50Milliseconds = async (page: Page) => {
   expect(elapsed).toBeLessThanOrEqual(50);
 };
 
+type PendingOperationRecord = {
+  kind: string;
+  value: unknown;
+};
+
+const isPendingOperationRecord = (
+  operation: unknown,
+): operation is PendingOperationRecord =>
+  typeof operation === 'object' &&
+  operation !== null &&
+  'kind' in operation &&
+  typeof operation.kind === 'string' &&
+  'value' in operation;
+
 const readPendingOperations = async (page: Page) =>
   page.evaluate(async () => {
     const request = indexedDB.open('tdpm-console-v2');
@@ -207,10 +221,7 @@ const readPendingOperations = async (page: Page) =>
 const readPendingOperationsByKind = async (page: Page, kind: string) =>
   (await readPendingOperations(page)).filter(
     (operation) =>
-      typeof operation === 'object' &&
-      operation !== null &&
-      'kind' in operation &&
-      operation.kind === kind,
+      isPendingOperationRecord(operation) && operation.kind === kind,
   );
 
 test('walks the V1 stories flow and records every task change within 50 ms', async ({
@@ -412,10 +423,16 @@ test('submits each story-level operation once with its contract value', async ({
     ]),
   );
   expect(
-    operations.filter((operation) => operation.kind === 'StoryAdd'),
+    operations.filter(
+      (operation): operation is PendingOperationRecord =>
+        isPendingOperationRecord(operation) && operation.kind === 'StoryAdd',
+    ),
   ).toHaveLength(1);
   expect(
-    operations.filter((operation) => operation.kind === 'StoryRename'),
+    operations.filter(
+      (operation): operation is PendingOperationRecord =>
+        isPendingOperationRecord(operation) && operation.kind === 'StoryRename',
+    ),
   ).toHaveLength(1);
 });
 
