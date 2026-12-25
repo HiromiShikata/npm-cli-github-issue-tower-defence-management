@@ -7,6 +7,8 @@ import {
   consoleOperationOutcomeDecide,
   consoleOperationValueParse,
   consoleOperationValueFieldNames,
+  CONSOLE_OPERATION_REJECTION_REASONS,
+  isConsoleOperationRejectionReason,
 } from './consoleOperation';
 import type {
   ConsoleOperation,
@@ -18,7 +20,52 @@ import type {
   ConsoleOperationKind,
   ConsoleOperationKindName,
   ConsoleOperationKindParseResult,
+  ConsoleOperationRejectionReason,
 } from './consoleOperation';
+
+const consoleOperationRejectionReasonCases: ReadonlyArray<{
+  value: unknown;
+  expected: boolean;
+}> = [
+  { value: 'projectItemClosedElsewhere', expected: true },
+  { value: 'projectItemNotFound', expected: true },
+  { value: 'projectNotConfigured', expected: true },
+  { value: 'operationValueInvalid', expected: true },
+  { value: 'storyFieldMissing', expected: true },
+  { value: 'storyOptionNotFound', expected: true },
+  { value: 'storyMoveNotPossible', expected: true },
+  { value: 'workflowManagementStoryNotDeletable', expected: true },
+  { value: 'projectItemClosedElsewhere ', expected: false },
+  { value: '', expected: false },
+  { value: null, expected: false },
+  { value: 1, expected: false },
+  { value: {}, expected: false },
+];
+
+describe('consoleOperationRejectionReason', () => {
+  it('lists the rejection reasons in contract order', () => {
+    const rejectionReasons: readonly ConsoleOperationRejectionReason[] =
+      CONSOLE_OPERATION_REJECTION_REASONS;
+
+    expect(rejectionReasons).toEqual([
+      'projectItemClosedElsewhere',
+      'projectItemNotFound',
+      'projectNotConfigured',
+      'operationValueInvalid',
+      'storyFieldMissing',
+      'storyOptionNotFound',
+      'storyMoveNotPossible',
+      'workflowManagementStoryNotDeletable',
+    ]);
+  });
+
+  it.each(consoleOperationRejectionReasonCases)(
+    'recognizes $value as $expected',
+    ({ value, expected }) => {
+      expect(isConsoleOperationRejectionReason(value)).toBe(expected);
+    },
+  );
+});
 
 const createDependedIssueValue = (
   dependedIssueUrls: string[],
