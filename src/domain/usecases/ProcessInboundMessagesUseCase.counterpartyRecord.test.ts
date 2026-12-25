@@ -10,6 +10,7 @@ import type {
   InboundTriageRunResult,
 } from './adapter-interfaces/InboundTriageRepository';
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
+import type { CounterpartyRecordTask } from '../services/inboundMessage/inboundCounterpartyKey';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -45,11 +46,15 @@ const makeProcessedStateRepository = (): InboundProcessedStateRepository => ({
 
 const executeWith = async (options: {
   counterpartyOwners: CandidateTask[];
+  counterpartyRecordTasks?: CounterpartyRecordTask[];
+  message?: InboundMessage;
   recipientOwners?: CandidateTask[];
   sentMessages?: SentMessage[];
   triageIssueUrl?: string | null;
 }) => {
-  const searchCounterparty = jest.fn(async () => options.counterpartyOwners);
+  const searchCounterparty = jest.fn(
+    async () => options.counterpartyRecordTasks ?? options.counterpartyOwners,
+  );
   const commentOnTask = jest.fn(async () => undefined);
   const triageRun = jest.fn<
     Promise<InboundTriageRunResult>,
@@ -97,7 +102,7 @@ const executeWith = async (options: {
     project,
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
-    messages: [inboundMessage],
+    messages: [options.message ?? inboundMessage],
     ownMailboxDomains: ownerDomains,
     reserveNewTask: () => true,
   });
@@ -175,5 +180,40 @@ describe('counterparty-record use case routing', () => {
     expect(actual.result.outcomes).not.toEqual([
       expect.objectContaining({ outcome: 'threadMatchedWoken' }),
     ]);
+  });
+});
+
+describe('company-name-only match on a call notice', () => {
+  it('leaves the judgement to triage instead of trusting the name alone', async () => {
+    const callNotice: InboundMessage = {
+      ...inboundMessage,
+      messageId: 'message0000000009',
+      senderAddress: 'notification@voicemail.example',
+      subject: '(0312345678)さんから留守電メッセージ(17:27)',
+      body: 'お世話になりますサンプル工業の山田と申します。',
+    };
+    const nameOwner = owner('61');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          issueUrl: nameOwner.issueUrl,
+          title: nameOwner.title,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'companyName', value: 'サンプル工業' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+            },
+          ],
+        },
+      ],
+      message: callNotice,
+      triageIssueUrl: null,
+    });
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      nameOwner.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.triageRun).toHaveBeenCalledTimes(1);
   });
 });
