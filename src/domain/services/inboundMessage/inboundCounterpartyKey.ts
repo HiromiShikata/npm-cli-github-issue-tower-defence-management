@@ -198,22 +198,26 @@ export const counterpartyRecordOwnerIssueUrls = (
         .map((record) => `${record.key.kind}:${record.key.value}`),
     ),
   );
-  return [
-    ...new Set(
-      tasks
-        .filter((task) =>
-          (task.recordedCounterpartyKeys ?? []).some(
-            (record) =>
-              Date.parse(record.recordedAtIso) <= receipt &&
-              !lateKeys.has(`${record.key.kind}:${record.key.value}`) &&
-              messageKeys.some(
-                (key) =>
-                  key.kind === record.key.kind &&
-                  key.value === record.key.value,
-              ),
-          ),
+  const latestRecordTimeByUrl = new Map<string, number>();
+  for (const task of tasks)
+    for (const record of task.recordedCounterpartyKeys ?? []) {
+      const recordTime = Date.parse(record.recordedAtIso);
+      if (
+        recordTime > receipt ||
+        lateKeys.has(`${record.key.kind}:${record.key.value}`) ||
+        !messageKeys.some(
+          (key) =>
+            key.kind === record.key.kind && key.value === record.key.value,
         )
-        .map((task) => task.issueUrl),
-    ),
-  ].sort();
+      )
+        continue;
+      const previous = latestRecordTimeByUrl.get(task.issueUrl);
+      if (previous === undefined || recordTime > previous)
+        latestRecordTimeByUrl.set(task.issueUrl, recordTime);
+    }
+  const latestTime = Math.max(...latestRecordTimeByUrl.values());
+  return [...latestRecordTimeByUrl.entries()]
+    .filter(([, recordTime]) => recordTime === latestTime)
+    .map(([issueUrl]) => issueUrl)
+    .sort();
 };
