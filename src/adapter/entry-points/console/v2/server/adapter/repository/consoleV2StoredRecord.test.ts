@@ -5,6 +5,10 @@ import {
   isConsoleProjectItemList,
   parseStoredRecordJson,
 } from './consoleV2StoredRecord';
+import {
+  consoleOperationKinds,
+  consoleOperationKindTargetsProject,
+} from '../../domain/consoleOperation';
 
 const projectItem = {
   projectItemId: 'item-1',
@@ -103,5 +107,51 @@ describe('stored record guards', () => {
     expect(isConsoleOperationLedger(cases[2])).toBe(false);
     expect(isConsoleProjectItemList(cases[3])).toBe(false);
     expect(isConsoleProjectItemList(cases[4])).toBe(false);
+  });
+
+  it('accepts null project item IDs only for project-targeting operations', () => {
+    for (const kind of consoleOperationKinds) {
+      const ledger = {
+        entries: [
+          {
+            operation: {
+              operationId: `operation-${kind}`,
+              kind,
+              projectItemId: null,
+            },
+            outcome: { kind: 'applied' as const },
+          },
+        ],
+      };
+
+      expect(isConsoleOperationLedger(ledger)).toBe(
+        consoleOperationKindTargetsProject(kind),
+      );
+    }
+  });
+
+  it('accepts non-empty project item IDs for every operation and rejects empty strings', () => {
+    for (const kind of consoleOperationKinds) {
+      const operation = {
+        operationId: `operation-${kind}`,
+        kind,
+        projectItemId: 'item-1',
+      };
+      const ledger = {
+        entries: [{ operation, outcome: { kind: 'applied' as const } }],
+      };
+
+      expect(isConsoleOperationLedger(ledger)).toBe(true);
+      expect(
+        isConsoleOperationLedger({
+          entries: [
+            {
+              operation: { ...operation, projectItemId: '' },
+              outcome: { kind: 'applied' as const },
+            },
+          ],
+        }),
+      ).toBe(false);
+    }
   });
 });

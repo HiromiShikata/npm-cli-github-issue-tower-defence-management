@@ -17,6 +17,19 @@ const ledger: ConsoleOperationLedger = {
   ],
 };
 
+const projectLedger: ConsoleOperationLedger = {
+  entries: [
+    {
+      operation: {
+        operationId: 'operation-project',
+        kind: 'DeleteStory',
+        projectItemId: null,
+      },
+      outcome: { kind: 'applied' },
+    },
+  ],
+};
+
 const createFileSystem = (
   readTextIfExists: ConsoleV2DurableFileSystem['readTextIfExists'],
 ) => {
@@ -64,6 +77,27 @@ describe('createNodeFsConsoleOperationLedgerRepository', () => {
         fileSystem: createFileSystem(async () => storedText).fileSystem,
       }).load('UMINO-1'),
     ).toEqual(ledger);
+  });
+
+  it('round-trips a saved project-level operation with a null project item ID', async () => {
+    let storedText: string | undefined;
+    const fileSystem = createFileSystem(async () => storedText);
+    fileSystem.fileSystem.writeText = async (_filePath, text) => {
+      storedText = text;
+    };
+    const repository = createNodeFsConsoleOperationLedgerRepository({
+      baseDirectory: '/base',
+      fileSystem: fileSystem.fileSystem,
+    });
+
+    await repository.save('UMINO-1', projectLedger);
+
+    await expect(
+      createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: '/base',
+        fileSystem: createFileSystem(async () => storedText).fileSystem,
+      }).load('UMINO-1'),
+    ).resolves.toEqual(projectLedger);
   });
 
   it('rejects invalid JSON, unknown operation kinds, and unknown rejection reasons', async () => {
