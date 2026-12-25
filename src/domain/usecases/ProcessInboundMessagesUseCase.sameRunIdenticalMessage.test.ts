@@ -158,8 +158,14 @@ describe('ProcessInboundMessagesUseCase same-run identical messages', () => {
       {
         name: 'different Gmail subjects',
         messages: [
-          message('m1', { channel: 'gmail', subject: 'First monitoring alert' }),
-          message('m2', { channel: 'gmail', subject: 'Second monitoring alert' }),
+          message('m1', {
+            channel: 'gmail',
+            subject: 'First monitoring alert',
+          }),
+          message('m2', {
+            channel: 'gmail',
+            subject: 'Second monitoring alert',
+          }),
         ],
       },
     ];
