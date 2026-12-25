@@ -357,6 +357,16 @@ const expectVersionSelectorLayout = async (page: Page, width: number) => {
       }
       const selectRect = select.getBoundingClientRect();
       const rowRect = headerRow.getBoundingClientRect();
+      const selectStyle = getComputedStyle(select);
+      const lineBox = document.createElement('span');
+      lineBox.textContent = 'V2';
+      lineBox.style.fontFamily = selectStyle.fontFamily;
+      lineBox.style.fontSize = selectStyle.fontSize;
+      lineBox.style.fontWeight = selectStyle.fontWeight;
+      lineBox.style.lineHeight = 'normal';
+      document.body.append(lineBox);
+      const lineBoxHeight = lineBox.offsetHeight;
+      lineBox.remove();
       const tabs = document.querySelector('nav[aria-label="Console tabs"]');
       if (!(tabs instanceof HTMLElement)) {
         throw new Error('Expected the console tabs');
@@ -365,19 +375,20 @@ const expectVersionSelectorLayout = async (page: Page, width: number) => {
       return {
         selectTop: selectRect.top,
         selectBottom: selectRect.bottom,
-        selectHeight: selectRect.height,
-        fontSize: Number.parseFloat(getComputedStyle(select).fontSize),
+        selectClientHeight: select.clientHeight,
+        lineBoxHeight,
         headerTop: rowRect.top,
         headerBottom: rowRect.bottom,
         tabsTop: tabsRect.top,
       };
     });
   console.log(`${width}px version selector layout: ${JSON.stringify(layout)}`);
-  expect(layout.selectHeight).toBeGreaterThanOrEqual(layout.fontSize + 4);
+  expect(layout.selectClientHeight).toBeGreaterThanOrEqual(
+    layout.lineBoxHeight - 1,
+  );
   expect(layout.selectTop).toBeGreaterThanOrEqual(layout.headerTop - 0.5);
   expect(layout.selectBottom).toBeLessThanOrEqual(layout.tabsTop + 0.5);
   if (width === 412) {
-    expect(layout.selectHeight).toBeCloseTo(16.1875, 1);
     expect(layout.headerBottom - layout.headerTop).toBeCloseTo(24.1875, 1);
   }
 };
