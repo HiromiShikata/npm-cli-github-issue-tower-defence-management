@@ -874,6 +874,13 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
         if (
           program === 'gh' &&
           args[0] === 'api' &&
+          args[1]?.startsWith('repos/') &&
+          args[1].includes('/issues?state=open')
+        )
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
           args.includes('search/issues')
         )
           return {
@@ -885,7 +892,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       });
       const { output } = await runIngestCli(fixture);
       if (workNeedGate) {
-        const gateCall = mockRunCommand.mock.calls.find(
+        const gateCall = [...mockRunCommand.mock.calls].reverse().find(
           ([program, args]) => program === 'claude' && args.includes('--tools'),
         );
         expect(gateCall?.[1]).toEqual(
@@ -902,6 +909,88 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     const withGate = await run(true);
     expect(withGate).toEqual(withoutGate);
   });
+
+  test.each([true, false])(
+    'writes work-need gate logs only when dryRun is false (dryRun=%s)',
+    async (dryRun) => {
+      const fixture = createFixture({
+        mode: 'bot',
+        cursors: { C_TEST_1: tsAt(600) },
+        workNeedGate: true,
+      });
+      slackAnswers = {
+        'users.conversations': () => ({
+          ok: true,
+          channels: [{ id: 'C_TEST_1' }],
+        }),
+        'conversations.history': () => ({
+          ok: true,
+          messages: [
+            {
+              ts: tsAt(60),
+              user: OTHER_USER_ID,
+              text: 'WORK_NEED_GATE_DRY_RUN_TEXT',
+            },
+          ],
+        }),
+      };
+      mockRunCommand.mockImplementation(async (program, args) => {
+        if (program === 'claude')
+          return {
+            stdout: JSON.stringify({
+              result: args.includes('--tools')
+                ? JSON.stringify({
+                    workNeeded: false,
+                    duty: 'none',
+                    reason: 'no work',
+                  })
+                : JSON.stringify({
+                    judgements: [
+                      {
+                        messageId: `C_TEST_1/${tsAt(60)}`,
+                        category: 'action',
+                        candidateIssueUrl: 'new',
+                      },
+                    ],
+                  }),
+              usage: { input_tokens: 1, output_tokens: 1 },
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args[1]?.startsWith('repos/') &&
+          args[1].includes('/issues?state=open')
+        )
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args.includes('search/issues')
+        )
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
+      });
+
+      await runIngestCli(fixture, dryRun ? ['--dryRun'] : []);
+
+      const decisionLogPath = path.join(
+        fixture.stateDirectoryPath,
+        'work-need-gate-decisions.jsonl',
+      );
+      const skippedLogPaths = fs
+        .readdirSync(fixture.stateDirectoryPath)
+        .filter((name) => name.startsWith('work-need-gate-skipped-'));
+      expect(fs.existsSync(decisionLogPath)).toBe(!dryRun);
+      expect(skippedLogPaths.length).toBe(dryRun ? 0 : 1);
+    },
+  );
 
   it('AC-F slack null: logs one skip line, exits 0, and makes no Slack, GitHub or state call', async () => {
     const fixture = createFixture({ mode: 'null' });

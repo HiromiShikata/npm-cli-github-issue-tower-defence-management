@@ -79,7 +79,7 @@ const issue: Issue = {
   stateReason: null,
 };
 
-const createFixture = () => {
+const createFixture = (workNeedGate = false) => {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'inbound-operations-'),
   );
@@ -88,12 +88,22 @@ const createFixture = () => {
   const criteriaFilePath = path.join(directory, 'criteria.md');
   const rulesFilePath = path.join(directory, 'rules.md');
   const tokenListJsonPath = path.join(directory, 'tokens.json');
+  const skillsDirectoryPath = path.join(directory, 'skills');
   fs.writeFileSync(criteriaFilePath, 'criteria placeholder');
   fs.writeFileSync(rulesFilePath, 'rules placeholder');
   fs.writeFileSync(
     tokenListJsonPath,
     JSON.stringify([{ name: 'test', token: 'TRIAGE-OAUTH-TOKEN' }]),
   );
+  if (workNeedGate) {
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'gate-skill'), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'gate-skill', 'SKILL.md'),
+      'description: Gate duties.',
+    );
+  }
   const configFilePath = path.join(directory, 'config.yaml');
   fs.writeFileSync(
     configFilePath,
@@ -103,6 +113,7 @@ inboundMessageIngest:
   stateDirectoryPath: '${stateDirectoryPath}'
   triage:
     model: claude-haiku-5-5
+${workNeedGate ? `  workNeedGate:\n    model: claude-haiku-5-5\n    skillsDirectoryPath: '${skillsDirectoryPath}'\n` : ''}
   opusCheck:
     model: claude-opus-5-5
     rulesFilePath: '${rulesFilePath}'
@@ -469,6 +480,76 @@ describe('inbound operation command wrappers', () => {
       } else {
         expect(readOpusCheckState(statePath).lastCheckedAtIso).toBe(nowIso);
       }
+    },
+  );
+
+  test.each([true, false])(
+    'writes no work-need gate logs during a dry-run triage check (dryRun=%s)',
+    async (dryRun) => {
+    const fixture = createFixture(true);
+    createState(fixture.stateDirectoryPath);
+    createTriageLog(fixture.stateDirectoryPath);
+    const runCommand = jest
+      .fn()
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          result: JSON.stringify({
+            workNeeded: true,
+            duty: 'create task',
+            reason: 'needs work',
+          }),
+          usage: { input_tokens: 3, output_tokens: 2 },
+        }),
+        stderr: '',
+        exitCode: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          result: JSON.stringify([
+            {
+              messageId: 'message-1',
+              correctCategory: 'action',
+              correctIssueUrl: null,
+              reason: 'The record should be actionable',
+            },
+          ]),
+          usage: { input_tokens: 3, output_tokens: 2 },
+        }),
+        stderr: '',
+        exitCode: 0,
+      });
+    const commandRunner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: jest.fn(),
+    };
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(),
+      searchOpenTasksRecordingConversation: jest.fn(),
+      findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+
+    await runInboundTriageCheck(
+      {
+        configFilePath: fixture.configFilePath,
+        projectCode: 'example',
+        dryRun,
+        nowIso,
+      },
+      { commandRunner, taskRepository },
+    );
+
+    expect(
+      fs.existsSync(
+        path.join(fixture.stateDirectoryPath, 'work-need-gate-decisions.jsonl'),
+      ),
+    ).toBe(!dryRun);
+    expect(
+      fs
+        .readdirSync(fixture.stateDirectoryPath)
+        .some((name) => name.startsWith('work-need-gate-skipped-')),
+    ).toBe(!dryRun);
     },
   );
 });
