@@ -3,7 +3,7 @@ import type { ServerChangeStream } from '../../usecase/adapter-interface/serverC
 type EventSourceLike = {
   addEventListener: (
     type: string,
-    listener: (event?: { lastEventId?: string }) => void,
+    listener: (event?: { data?: string; lastEventId?: string }) => void,
   ) => void;
   close: () => void;
   onerror: ((event: Event) => void) | null;
@@ -22,29 +22,44 @@ export const createSseServerChangeStream = ({
 }: SseServerChangeStreamDependencies): ServerChangeStream => ({
   subscribe: (pjcode, handlers) => {
     let active = true;
-    let resynced = false;
+    let invalidResync = false;
     let lastPatchRevision = readCursorRevision(pjcode);
     let source: EventSourceLike | null = null;
     const open = (cursorRevision: number): void => {
-      if (!active || resynced) return;
+      if (!active || invalidResync) return;
       source?.close();
       source = createEventSource(
         `${baseUrl.replace(/\/$/, '')}/v2/api/projects/${encodeURIComponent(pjcode)}/stream?cursor=${cursorRevision}`,
       );
       source.addEventListener('patch', (event) => {
-        if (!active || resynced) return;
+        if (!active || invalidResync) return;
         const revision = Number(event?.lastEventId);
         if (Number.isInteger(revision)) lastPatchRevision = revision;
         handlers.onPatch();
       });
-      source.addEventListener('resync', () => {
-        if (!active || resynced) return;
-        resynced = true;
+      source.addEventListener('resync', (event) => {
+        if (!active || invalidResync) return;
+        let latestRevision: unknown;
+        try {
+          latestRevision = JSON.parse(event?.data ?? '').latestRevision;
+        } catch {
+          latestRevision = undefined;
+        }
         source?.close();
         handlers.onResync();
+        if (
+          typeof latestRevision !== 'number' ||
+          !Number.isInteger(latestRevision)
+        ) {
+          invalidResync = true;
+          console.error('Invalid SSE resync latestRevision', event?.data);
+          return;
+        }
+        lastPatchRevision = latestRevision;
+        open(latestRevision);
       });
       source.onerror = () => {
-        if (active && !resynced) open(lastPatchRevision);
+        if (active && !invalidResync) open(lastPatchRevision);
       };
     };
     open(lastPatchRevision);
