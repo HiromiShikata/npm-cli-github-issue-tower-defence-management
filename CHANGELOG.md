@@ -1,3 +1,10 @@
+## [2.301.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.4...v2.301.5) (2026-12-25)
+
+### Bug Fixes
+
+* **console-ui:** make offline submit bar header e2e deterministic ([#4402](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4402)) ([ad77f48](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ad77f484c45638f367061c5d7a8a4aec399be9ca))
+* **inbound:** treat service outage and end-of-support notices as needing work ([#4403](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4403)) ([764ad1a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/764ad1a654445fdbcbbb8ed4b51f261a9d3487a9))
+
 ## [2.301.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.3...v2.301.4) (2026-12-25)
 
 ### Bug Fixes
