@@ -1,6 +1,9 @@
+import type { Comment } from '../domain/Comment';
+import { overlayCommentsWithPendingOperations } from '../domain/CommentOverlay';
 import type { PendingOperation } from '../domain/PendingOperation';
 import type { Project } from '../domain/Project';
 import type { ProjectItem } from '../domain/ProjectItem';
+import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
 import type { ScreenSnapshot } from '../domain/ScreenSnapshot';
 import type { Story } from '../domain/Story';
 import { reconcileProjectItemsWithServer } from '../domain/SyncReconciliation';
@@ -10,6 +13,13 @@ export type ScreenData = {
   project: Project;
   stories: Story[];
   items: ProjectItem[];
+  itemDetail?: ScreenItemDetail;
+};
+
+export type ScreenItemDetail = {
+  projectItemId: string;
+  detail: ProjectItemDetail | null;
+  comments: Comment[];
 };
 
 export const screenDataBuild = (
@@ -18,9 +28,22 @@ export const screenDataBuild = (
   stories: Story[],
   items: ProjectItem[],
   pendingOperations: PendingOperation[],
-): ScreenData => ({
-  snapshot,
-  project,
-  stories,
-  items: reconcileProjectItemsWithServer(items, pendingOperations),
-});
+  itemDetail?: ScreenItemDetail,
+): ScreenData => {
+  const screen: ScreenData = {
+    snapshot,
+    project,
+    stories,
+    items: reconcileProjectItemsWithServer(items, pendingOperations),
+  };
+  if (itemDetail)
+    screen.itemDetail = {
+      ...itemDetail,
+      comments: overlayCommentsWithPendingOperations(
+        itemDetail.projectItemId,
+        itemDetail.comments,
+        pendingOperations,
+      ),
+    };
+  return screen;
+};

@@ -5080,7 +5080,6 @@ describe('GraphqlProjectItemRepository', () => {
         const repository = new GraphqlProjectItemRepository(
           new LocalStorageRepository(),
           'dummy-token',
-          [],
           getCurrentTimeMilliseconds,
         );
         const warn = jest

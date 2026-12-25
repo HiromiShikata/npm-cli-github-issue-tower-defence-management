@@ -55,23 +55,44 @@ export const projectItemApplyPatch =
         fullSync: await syncCursorFullSync({ pjcode, trigger: 'forced' }),
       };
     }
-    const latestChangesByProjectItemId = new Map<
+    const latestItemChangesByProjectItemId = new Map<
+      string,
+      (typeof result.entries)[number]['change']
+    >();
+    const latestStoryChangesByStoryOptionId = new Map<
       string,
       (typeof result.entries)[number]['change']
     >();
     for (const entry of result.entries) {
-      const projectItemId =
-        entry.change.kind === 'upsert'
-          ? entry.change.projectItem.projectItemId
-          : entry.change.projectItemId;
-      latestChangesByProjectItemId.set(projectItemId, entry.change);
+      if (entry.change.kind === 'upsert' || entry.change.kind === 'delete') {
+        const projectItemId =
+          entry.change.kind === 'upsert'
+            ? entry.change.projectItem.projectItemId
+            : entry.change.projectItemId;
+        latestItemChangesByProjectItemId.set(projectItemId, entry.change);
+      } else {
+        const storyOptionId =
+          entry.change.kind === 'upsertStory'
+            ? entry.change.story.storyOptionId
+            : entry.change.storyOptionId;
+        latestStoryChangesByStoryOptionId.set(storyOptionId, entry.change);
+      }
     }
-    const survivingChanges = [...latestChangesByProjectItemId.values()];
-    const upsertedItems = survivingChanges.flatMap((change) =>
+    const survivingItemChanges = [...latestItemChangesByProjectItemId.values()];
+    const survivingStoryChanges = [
+      ...latestStoryChangesByStoryOptionId.values(),
+    ];
+    const upsertedItems = survivingItemChanges.flatMap((change) =>
       change.kind === 'upsert' ? [change.projectItem] : [],
     );
-    const deletedProjectItemIds = survivingChanges.flatMap((change) =>
+    const deletedProjectItemIds = survivingItemChanges.flatMap((change) =>
       change.kind === 'delete' ? [change.projectItemId] : [],
+    );
+    const storyUpserts = survivingStoryChanges.flatMap((change) =>
+      change.kind === 'upsertStory' ? [change.story] : [],
+    );
+    const deletedStoryOptionIds = survivingStoryChanges.flatMap((change) =>
+      change.kind === 'deleteStory' ? [change.storyOptionId] : [],
     );
     const pendingOperations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
@@ -88,6 +109,8 @@ export const projectItemApplyPatch =
     await localStore.syncPatchRepository.applySyncPatch(pjcode, {
       upserts: reconciledUpsertedItems,
       deletedProjectItemIds,
+      storyUpserts,
+      deletedStoryOptionIds,
       cursor: {
         pjcode,
         revision: result.latestRevision,

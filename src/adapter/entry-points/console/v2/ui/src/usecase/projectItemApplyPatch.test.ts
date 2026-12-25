@@ -24,6 +24,13 @@ const item = (id: string) => ({
   statusLabelTargetStatus: null,
   hasStatusLabelMismatch: false,
 });
+const story = (storyOptionId: string, name = storyOptionId) => ({
+  storyOptionId,
+  name,
+  color: 'BLUE',
+  description: `Description ${storyOptionId}`,
+  order: 1,
+});
 const deps = (
   localStore: ReturnType<typeof createInMemoryLocalStore>,
   gateway: ReturnType<typeof createInMemoryServerGateway>,
@@ -215,6 +222,132 @@ describe('projectItemApplyPatch', () => {
     });
     expect(applySyncPatchCallCount).toBe(1);
   });
+  it('stores the latest story change and removes a story deleted later in the patch', async () => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 6,
+          entries: [
+            {
+              revision: 3,
+              change: { kind: 'upsertStory', story: story('story-a', 'old') },
+            },
+            {
+              revision: 4,
+              change: {
+                kind: 'upsertStory',
+                story: story('story-a', 'latest'),
+              },
+            },
+            {
+              revision: 5,
+              change: { kind: 'upsertStory', story: story('story-b') },
+            },
+            {
+              revision: 6,
+              change: { kind: 'deleteStory', storyOptionId: 'story-b' },
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 6,
+      upsertedCount: 0,
+      deletedCount: 0,
+    });
+    await expect(
+      localStore.storyRepository.listByProject('p'),
+    ).resolves.toEqual([story('story-a', 'latest')]);
+  });
+  it('applies item and story changes together and advances the cursor', async () => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 8,
+          entries: [
+            { revision: 7, change: { kind: 'upsert', projectItem: item('x') } },
+            {
+              revision: 8,
+              change: { kind: 'upsertStory', story: story('story-a') },
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 8,
+      upsertedCount: 1,
+      deletedCount: 0,
+    });
+    await expect(
+      localStore.projectItemRepository.listByProject('p'),
+    ).resolves.toEqual([item('x')]);
+    await expect(
+      localStore.storyRepository.listByProject('p'),
+    ).resolves.toEqual([story('story-a')]);
+    await expect(localStore.syncCursorRepository.load('p')).resolves.toEqual({
+      pjcode: 'p',
+      revision: 8,
+      lastFullSyncAt: null,
+    });
+  });
+  it('keeps stories and cursor unchanged when a mixed patch contains a malformed item', async () => {
+    const localStore = createInMemoryLocalStore();
+    const previousCursor = {
+      pjcode: 'p',
+      revision: 2,
+      lastFullSyncAt: null,
+    } as const;
+    await localStore.storyRepository.replaceAll('p', [story('existing')]);
+    await localStore.syncCursorRepository.save(previousCursor);
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 3,
+          entries: [
+            {
+              revision: 3,
+              change: {
+                kind: 'upsert',
+                projectItem: {
+                  ...item('invalid'),
+                  updatedAt: new Date('invalid'),
+                },
+              },
+            },
+            {
+              revision: 3,
+              change: { kind: 'upsertStory', story: story('new') },
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).rejects.toThrow();
+    await expect(
+      localStore.storyRepository.listByProject('p'),
+    ).resolves.toEqual([story('existing')]);
+    await expect(localStore.syncCursorRepository.load('p')).resolves.toEqual(
+      previousCursor,
+    );
+  });
   it('keeps pending device values on top of upserted server items', async () => {
     const localStore = createInMemoryLocalStore();
     const serverItem = {
@@ -230,9 +363,9 @@ describe('projectItemApplyPatch', () => {
     };
     await localStore.pendingOperationRepository.save('p', {
       operationId: 'operation-x',
-      kind: 'SetStatus',
+      kind: 'Status',
       projectItemId: 'x',
-      change: { field: 'status', status: 'B' },
+      value: { statusName: 'B', commentBody: null },
       state: 'Queued',
       attemptCount: 0,
       rejectionReason: null,

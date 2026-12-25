@@ -2,12 +2,12 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Comment } from '../../domain/Comment';
-import type { PendingOperation } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import type { ScreenData } from '../../usecase/screenData';
 import { dexieOpenLocalStore } from './dexieLocalStore';
 
@@ -58,11 +58,11 @@ const comment = (commentId: string, projectItemId: string): Comment => ({
 const operation = (
   operationId: string,
   createdAt: string,
-): PendingOperation => ({
+): PendingOperationValueOperation => ({
   operationId,
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-a',
-  change: { field: 'status', status: 'Preparation' },
+  value: { statusName: 'Preparation', commentBody: null },
   state: 'Queued',
   attemptCount: 0,
   rejectionReason: null,
@@ -178,6 +178,8 @@ describe('dexieLocalStore', () => {
     await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
       upserts: [{ ...item('a1'), title: 'Updated' }, item('a3')],
       deletedProjectItemIds: ['a2', 'missing'],
+      storyUpserts: [],
+      deletedStoryOptionIds: [],
       cursor: patchCursor,
     });
 
@@ -206,6 +208,8 @@ describe('dexieLocalStore', () => {
           { ...item('invalid'), updatedAt: new Date('invalid') },
         ],
         deletedProjectItemIds: ['original'],
+        storyUpserts: [],
+        deletedStoryOptionIds: [],
         cursor: { ...previousCursor, revision: 8 },
       }),
     ).rejects.toThrow();
@@ -226,9 +230,43 @@ describe('dexieLocalStore', () => {
     await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
       upserts: [],
       deletedProjectItemIds: [],
+      storyUpserts: [],
+      deletedStoryOptionIds: [],
       cursor: patchCursor,
     });
 
+    await expect(
+      store.repositories.syncCursorRepository.load('project-a'),
+    ).resolves.toEqual(patchCursor);
+  });
+  it('applies story changes atomically for one project without touching another project', async () => {
+    await store.repositories.storyRepository.replaceAll('project-a', [
+      story('old-a'),
+      story('keep-a'),
+    ]);
+    await store.repositories.storyRepository.replaceAll('project-b', [
+      story('keep-b'),
+    ]);
+    const patchCursor = {
+      pjcode: 'project-a',
+      revision: 9,
+      lastFullSyncAt: null,
+    };
+
+    await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
+      upserts: [],
+      deletedProjectItemIds: [],
+      storyUpserts: [story('new-a')],
+      deletedStoryOptionIds: ['old-a'],
+      cursor: patchCursor,
+    });
+
+    await expect(
+      store.repositories.storyRepository.listByProject('project-a'),
+    ).resolves.toEqual([story('keep-a'), story('new-a')]);
+    await expect(
+      store.repositories.storyRepository.listByProject('project-b'),
+    ).resolves.toEqual([story('keep-b')]);
     await expect(
       store.repositories.syncCursorRepository.load('project-a'),
     ).resolves.toEqual(patchCursor);

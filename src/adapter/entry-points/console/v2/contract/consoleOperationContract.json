@@ -1,0 +1,144 @@
+{
+  "kinds": [
+    {
+      "kind": "Status",
+      "valueFields": ["statusName", "commentBody"]
+    },
+    {
+      "kind": "Story",
+      "valueFields": ["storyOptionId"]
+    },
+    {
+      "kind": "DeleteStory",
+      "valueFields": ["storyOptionId"]
+    },
+    {
+      "kind": "Agent",
+      "valueFields": ["agentOptionId"]
+    },
+    {
+      "kind": "NextActionDate",
+      "valueFields": ["nextActionDate"]
+    },
+    {
+      "kind": "NextActionHour",
+      "valueFields": ["nextActionHour"]
+    },
+    {
+      "kind": "DependedIssue",
+      "valueFields": ["dependedIssueUrls", "replaceExisting"]
+    },
+    {
+      "kind": "InTmuxByHuman",
+      "valueFields": []
+    },
+    {
+      "kind": "Close",
+      "valueFields": ["isClosed", "closeReason"]
+    },
+    {
+      "kind": "Review",
+      "valueFields": ["reviewAction", "commentBody"]
+    },
+    {
+      "kind": "Triage",
+      "valueFields": ["triageAction", "commentBody"]
+    },
+    {
+      "kind": "Comment",
+      "valueFields": ["commentBody"]
+    },
+    {
+      "kind": "DeleteAllComments",
+      "valueFields": []
+    },
+    {
+      "kind": "IssueRename",
+      "valueFields": ["newTitle"]
+    },
+    {
+      "kind": "IssueBodyUpdate",
+      "valueFields": ["body"]
+    },
+    {
+      "kind": "IssueCommentBodyUpdate",
+      "valueFields": ["commentId", "body"]
+    },
+    {
+      "kind": "ReviewComment",
+      "valueFields": ["path", "line", "side", "body"]
+    },
+    {
+      "kind": "AttachmentUpload",
+      "valueFields": ["fileName", "contentBase64"]
+    },
+    {
+      "kind": "StoryAdd",
+      "valueFields": ["storyName", "color"]
+    },
+    {
+      "kind": "StoryRename",
+      "valueFields": ["storyOptionId", "newName"]
+    },
+    {
+      "kind": "StoryColor",
+      "valueFields": ["storyOptionId", "newColor"]
+    },
+    {
+      "kind": "StoryDescription",
+      "valueFields": ["storyOptionId", "description"]
+    },
+    {
+      "kind": "StoryReorder",
+      "valueFields": ["storyOptionId", "direction", "targetStoryOptionId"]
+    },
+    {
+      "kind": "StorySortByColor",
+      "valueFields": []
+    },
+    {
+      "kind": "CreateIssue",
+      "valueFields": [
+        "nameWithOwner",
+        "title",
+        "body",
+        "storyName",
+        "agentOptionId",
+        "referenceUrl"
+      ]
+    },
+    {
+      "kind": "CreateWorkflowIssue",
+      "valueFields": ["nameWithOwner", "title", "body"]
+    },
+    {
+      "kind": "CreateTaskStatus",
+      "valueFields": ["nameWithOwner", "title"]
+    },
+    {
+      "kind": "Timer",
+      "valueFields": ["durationSeconds"]
+    },
+    {
+      "kind": "TimerSettings",
+      "valueFields": ["timerMode", "projectMinutes"]
+    },
+    {
+      "kind": "ProjectMaximumPreparingIssues",
+      "valueFields": ["maximumPreparingIssuesCount"]
+    }
+  ],
+  "aliases": [
+    { "alias": "SetStatus", "kind": "Status" },
+    { "alias": "SetStory", "kind": "Story" },
+    { "alias": "SetAgent", "kind": "Agent" },
+    {
+      "alias": "SetNextActionDate",
+      "kinds": ["NextActionDate", "NextActionHour"]
+    },
+    { "alias": "SetInTmuxByHuman", "kind": "InTmuxByHuman" },
+    { "alias": "SetDependedIssueUrl", "kind": "DependedIssue" },
+    { "alias": "OkAndAwaitingWorkspace", "kind": "Status" },
+    { "alias": "DeleteComment", "kind": "DeleteAllComments" }
+  ]
+}

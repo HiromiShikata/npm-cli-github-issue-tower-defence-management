@@ -532,10 +532,9 @@ export class GraphqlProjectItemRepository extends BaseGitHubRepository {
   constructor(
     localStorageRepository: LocalStorageRepository,
     ghToken: string = process.env.GH_TOKEN || 'dummy',
-    readGhTokens: string[] = [],
     private readonly getCurrentTimeMilliseconds: () => number = Date.now,
   ) {
-    super(localStorageRepository, ghToken, readGhTokens);
+    super(localStorageRepository, ghToken);
   }
 
   private readonly olderSummaryCommentsByItemKey = new Map<

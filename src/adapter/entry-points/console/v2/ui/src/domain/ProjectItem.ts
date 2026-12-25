@@ -18,4 +18,21 @@ export type ProjectItem = {
   dependedIssueUrls: string[];
   statusLabelTargetStatus: string | null;
   hasStatusLabelMismatch: boolean;
+  repositoryNameWithOwner?: string;
+  createdAt?: Date;
+  executiveSummary?: string | null;
+  boardPosition?: number;
+};
+
+export const restrictProjectItemsToVisibleAssignees = (
+  items: ProjectItem[],
+  visibleAssigneeLogins: string[] | null,
+): ProjectItem[] => {
+  if (visibleAssigneeLogins == null || visibleAssigneeLogins.length === 0) {
+    return items;
+  }
+
+  return items.filter((item) =>
+    item.assigneeLogins.some((login) => visibleAssigneeLogins.includes(login)),
+  );
 };

@@ -2,6 +2,7 @@ import { pinScreenSnapshot } from '../domain/ScreenSnapshot';
 import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import { type ScreenData, screenDataBuild } from './screenData';
+import { screenItemDetailLoad } from './screenItemDetailLoad';
 export type ScreenDataReadLatestDependencies = {
   localStore: LocalStoreRepositories;
   clock: Clock;
@@ -14,9 +15,11 @@ export const screenDataReadLatest =
   async ({
     pjcode,
     screenUrl,
+    itemDetailProjectItemId,
   }: {
     pjcode: string;
     screenUrl: string;
+    itemDetailProjectItemId?: string;
   }): Promise<ScreenDataReadLatestResult> => {
     const project = await localStore.projectRepository.load(pjcode);
     if (!project) return { kind: 'projectNotCached', pjcode };
@@ -27,12 +30,16 @@ export const screenDataReadLatest =
     const items = await localStore.projectItemRepository.listByProject(pjcode);
     const pendingOperations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
+    const itemDetail = itemDetailProjectItemId
+      ? await screenItemDetailLoad(localStore)(itemDetailProjectItemId)
+      : undefined;
     const screen = screenDataBuild(
       snapshot,
       project,
       stories,
       items,
       pendingOperations,
+      itemDetail,
     );
     await localStore.screenSnapshotRepository.save(screen);
     return { kind: 'read', screen };

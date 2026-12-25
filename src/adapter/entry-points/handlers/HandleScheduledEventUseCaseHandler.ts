@@ -49,6 +49,7 @@ import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueReposit
 import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
 import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
+import { createGithubAppReadTokenSource } from '../cli/githubAppTokenMinter';
 import { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
@@ -139,6 +140,25 @@ const readSilentSeconds = (
     }
   }
   return defaultValue;
+};
+
+const githubAppPrivateKeyPathsOf = (input: unknown): string[] => {
+  if (
+    typeof input !== 'object' ||
+    input === null ||
+    !('githubAppPrivateKeyPaths' in input) ||
+    input.githubAppPrivateKeyPaths === undefined
+  )
+    return [];
+  const paths = input.githubAppPrivateKeyPaths;
+  if (
+    Array.isArray(paths) &&
+    paths.every((path): path is string => typeof path === 'string')
+  )
+    return paths;
+  throw new Error(
+    'githubAppPrivateKeyPaths must be a list of GitHub App private key file paths',
+  );
 };
 
 export class HandleScheduledEventUseCaseHandler {
@@ -515,15 +535,20 @@ export class HandleScheduledEventUseCaseHandler {
       localStorageRepository,
       input.credentials.bot.github.token,
     ];
+    const readTokenSource = createGithubAppReadTokenSource(
+      githubAppPrivateKeyPathsOf(input),
+    );
     const projectRepository = new GraphqlProjectRepository(
       ...githubRepositoryParams,
       localStorageCacheRepository,
     );
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
       ...githubRepositoryParams,
@@ -536,6 +561,8 @@ export class HandleScheduledEventUseCaseHandler {
       projectRepository,
       systemDateRepository,
       ...githubRepositoryParams,
+      undefined,
+      readTokenSource,
     );
     const browserGitHubProjectRepository = new BrowserGitHubProjectRepository(
       process.env.GITHUB_USERNAME,

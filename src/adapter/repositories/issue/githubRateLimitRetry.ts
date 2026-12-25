@@ -8,6 +8,24 @@ import {
   writeSecondaryRateLimitState,
 } from './githubSecondaryRateLimitBreaker';
 
+/**
+ * A GitHub App read token answered with a refusal that is not a rate limit
+ * (HTTP 401, 403 or 404). The App cannot serve the read, so the manager token
+ * retries it once.
+ */
+export class GitHubAppReadRefusedError extends Error {
+  readonly name = 'GitHubAppReadRefusedError';
+
+  constructor(
+    readonly status: number,
+    path: string,
+  ) {
+    super(
+      `HTTP ${status} from a GitHub App read token for ${path}; retrying once with the manager token`,
+    );
+  }
+}
+
 export class GitHubRateLimitError extends Error {
   readonly name = 'GitHubRateLimitError';
   readonly rateLimitResetAt: string | null;

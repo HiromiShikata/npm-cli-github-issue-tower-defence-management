@@ -1,5 +1,10 @@
-import type { ConsoleChange, ConsoleChangeLog } from './consoleChangeLog';
+import type {
+  ConsoleChange,
+  ConsoleChangeLog,
+  ConsoleLogChange,
+} from './consoleChangeLog';
 import type { ConsoleProjectItem } from './consoleProjectItem';
+import type { ConsoleStory } from './consoleStory';
 import {
   consoleChangeLogAppend,
   consoleChangeLogCreate,
@@ -26,6 +31,14 @@ const projectItem: ConsoleProjectItem = {
 
 const upsertChange: ConsoleChange = { kind: 'upsert', projectItem };
 const deleteChange: ConsoleChange = { kind: 'delete', projectItemId: 'item-1' };
+const story: ConsoleStory = {
+  storyOptionId: 'story-1',
+  name: 'Story',
+  color: '#ffffff',
+  description: 'Description',
+  order: 1,
+};
+const storyChange: ConsoleLogChange = { kind: 'upsertStory', story };
 
 describe('consoleChangeLogCreate', () => {
   it('returns each creation result required by the contract', () => {
@@ -215,6 +228,26 @@ describe('consoleChangeLogReadAfter', () => {
       kind: 'changes',
       latestRevision: 3,
       entries: [],
+    });
+  });
+});
+
+describe('consoleChangeLog with story changes', () => {
+  it('creates, appends, and reads logs containing story changes', () => {
+    const creation = consoleChangeLogCreate<ConsoleLogChange>('project', 2);
+    if (creation.kind !== 'created') {
+      throw new Error('Expected a created change log');
+    }
+
+    const log: ConsoleChangeLog<ConsoleLogChange> = consoleChangeLogAppend(
+      creation.log,
+      [storyChange],
+    );
+
+    expect(consoleChangeLogReadAfter(log, 0)).toEqual({
+      kind: 'changes',
+      latestRevision: 1,
+      entries: [{ revision: 1, change: storyChange }],
     });
   });
 });

@@ -1,19 +1,20 @@
-import type { PendingOperation } from '../domain/PendingOperation';
+import type { PendingOperationValue } from '../domain/PendingOperation';
 import {
   advanceScreenSnapshot,
   pinScreenSnapshot,
 } from '../domain/ScreenSnapshot';
 import type { Clock } from './adapter-interface/clock';
+import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import { type ScreenData, screenDataBuild } from './screenData';
+import { screenItemDetailLoad } from './screenItemDetailLoad';
 
-type DistributiveOmit<Value, Keys extends PropertyKey> = Value extends unknown
-  ? Omit<Value, Keys>
-  : never;
-export type PendingOperationDraft = DistributiveOmit<
-  PendingOperation,
-  'state' | 'attemptCount' | 'rejectionReason' | 'createdAt'
->;
+export type PendingOperationDraft = {
+  [Kind in PendingOperationValue['kind']]: Omit<
+    Extract<PendingOperationValueOperation, { kind: Kind }>,
+    'state' | 'attemptCount' | 'rejectionReason' | 'createdAt'
+  >;
+}[PendingOperationValue['kind']];
 export type PendingOperationCreateDependencies = {
   localStore: LocalStoreRepositories;
   clock: Clock;
@@ -28,10 +29,12 @@ export const pendingOperationCreate =
   async ({
     pjcode,
     screenUrl,
+    itemDetailProjectItemId,
     draft,
   }: {
     pjcode: string;
     screenUrl: string;
+    itemDetailProjectItemId?: string;
     draft: PendingOperationDraft;
   }): Promise<PendingOperationCreateResult> => {
     const existing = await localStore.pendingOperationRepository.find(
@@ -43,7 +46,7 @@ export const pendingOperationCreate =
     }
     const project = await localStore.projectRepository.load(pjcode);
     if (!project) return { kind: 'projectNotCached', pjcode };
-    const operation: PendingOperation = {
+    const operation: PendingOperationValueOperation = {
       ...draft,
       state: 'Queued',
       attemptCount: 0,
@@ -69,12 +72,16 @@ export const pendingOperationCreate =
     const items = await localStore.projectItemRepository.listByProject(pjcode);
     const pendingOperations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
+    const itemDetail = itemDetailProjectItemId
+      ? await screenItemDetailLoad(localStore)(itemDetailProjectItemId)
+      : undefined;
     const screen = screenDataBuild(
       snapshot,
       project,
       stories,
       items,
       pendingOperations,
+      itemDetail,
     );
     await localStore.screenSnapshotRepository.save(screen);
     return { kind: 'created', screen };

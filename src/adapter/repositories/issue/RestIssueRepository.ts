@@ -1,6 +1,9 @@
 import path from 'node:path';
 import ky, { HTTPError, KyResponse } from 'ky';
-import { BaseGitHubRepository } from '../BaseGitHubRepository';
+import {
+  BaseGitHubRepository,
+  isExhaustedReadTokenResponse,
+} from '../BaseGitHubRepository';
 
 export class RestIssueCreationError extends Error {
   readonly status: number;
@@ -23,6 +26,7 @@ import {
   computeRateLimitResetIso,
   computeSecondaryRateLimitBackoffMs,
   fetchWithGitHubRateLimitRetry,
+  GitHubAppReadRefusedError,
   GitHubRateLimitError,
   hasRateLimitSignals,
   isSecondaryRateLimit,
@@ -416,25 +420,27 @@ export class RestIssueRepository
     created_at: string;
   }> => {
     const { owner, repo, issueNumber } = this.extractIssueFromUrl(issueUrl);
-    const response = await ky
-      .get(
-        `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}`,
-        {
-          headers: {
-            Authorization: `token ${this.selectReadToken()}`,
-            Accept: 'application/vnd.github.v3+json',
+    const response = await this.withReadToken('core', (token) =>
+      ky
+        .get(
+          `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}`,
+          {
+            headers: {
+              Authorization: `token ${token}`,
+              Accept: 'application/vnd.github.v3+json',
+            },
           },
-        },
-      )
-      .json<{
-        labels: Array<{ name: string }>;
-        assignees: Array<{ login: string }>;
-        title: string;
-        body: string;
-        number: number;
-        state: string;
-        created_at: string;
-      }>();
+        )
+        .json<{
+          labels: Array<{ name: string }>;
+          assignees: Array<{ login: string }>;
+          title: string;
+          body: string;
+          number: number;
+          state: string;
+          created_at: string;
+        }>(),
+    );
     return {
       labels: response.labels.map((label) => label.name),
       assignees: response.assignees.map((assignee) => assignee.login),
@@ -609,18 +615,26 @@ export class RestIssueRepository
     repo: string,
     labelName: string,
   ): Promise<void> => {
+    let labelReadToken = this.ghToken;
     try {
-      await ky.get(
-        `https://api.github.com/repos/${org}/${repo}/labels/${encodeURIComponent(labelName)}`,
-        {
-          headers: {
-            Authorization: `token ${this.selectReadToken()}`,
-            Accept: 'application/vnd.github.v3+json',
+      await this.withReadToken('core', (token) => {
+        labelReadToken = token;
+        return ky.get(
+          `https://api.github.com/repos/${org}/${repo}/labels/${encodeURIComponent(labelName)}`,
+          {
+            headers: {
+              Authorization: `token ${token}`,
+              Accept: 'application/vnd.github.v3+json',
+            },
           },
-        },
-      );
+        );
+      });
     } catch (e) {
-      if (e instanceof HTTPError && e.response.status === 404) {
+      if (
+        e instanceof HTTPError &&
+        e.response.status === 404 &&
+        labelReadToken === this.ghToken
+      ) {
         this.checkBreakerOrThrow();
         try {
           await ky.post(`https://api.github.com/repos/${org}/${repo}/labels`, {
@@ -663,11 +677,13 @@ export class RestIssueRepository
     org: string,
     repo: string,
   ): Promise<boolean> => {
-    const response = await ky
-      .get(`https://api.github.com/repos/${org}/${repo}`, {
-        headers: { Authorization: `token ${this.selectReadToken()}` },
-      })
-      .json<{ archived: boolean }>();
+    const response = await this.withReadToken('core', (token) =>
+      ky
+        .get(`https://api.github.com/repos/${org}/${repo}`, {
+          headers: { Authorization: `token ${token}` },
+        })
+        .json<{ archived: boolean }>(),
+    );
     return response.archived;
   };
 
@@ -676,17 +692,19 @@ export class RestIssueRepository
     const maxPageCount = 10;
     const searchedIssues: SearchedIssue[] = [];
     for (let page = 1; page <= maxPageCount; page++) {
-      const response = await ky
-        .get('https://api.github.com/search/issues', {
-          searchParams: {
-            q: query,
-            per_page: perPage,
-            page,
-            advanced_search: 'true',
-          },
-          headers: { Authorization: `token ${this.selectReadToken()}` },
-        })
-        .json<SearchIssuesResponse>();
+      const response = await this.withReadToken('core', (token) =>
+        ky
+          .get('https://api.github.com/search/issues', {
+            searchParams: {
+              q: query,
+              per_page: perPage,
+              page,
+              advanced_search: 'true',
+            },
+            headers: { Authorization: `token ${token}` },
+          })
+          .json<SearchIssuesResponse>(),
+      );
       for (const item of response.items) {
         const parsed = this.parseSearchedIssue(item);
         if (parsed) {
@@ -773,29 +791,31 @@ export class RestIssueRepository
     pageNumber: number,
     storedPage: StoredIssueSummaryPage | null,
   ): Promise<StoredIssueSummaryPage> => {
-    const response = await ky.get(
-      `https://api.github.com/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repositoryName)}/issues`,
-      {
-        searchParams: {
-          labels: params.label,
-          state: params.state,
-          per_page: ISSUE_SUMMARIES_PER_PAGE,
-          page: pageNumber,
+    return this.withReadToken('core', async (token) => {
+      const response = await ky.get(
+        `https://api.github.com/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repositoryName)}/issues`,
+        {
+          searchParams: {
+            labels: params.label,
+            state: params.state,
+            per_page: ISSUE_SUMMARIES_PER_PAGE,
+            page: pageNumber,
+          },
+          headers: {
+            Authorization: `token ${token}`,
+            ...(storedPage?.etag ? { 'If-None-Match': storedPage.etag } : {}),
+          },
+          throwHttpErrors: (status) => status !== 304,
         },
-        headers: {
-          Authorization: `token ${this.selectReadToken()}`,
-          ...(storedPage?.etag ? { 'If-None-Match': storedPage.etag } : {}),
-        },
-        throwHttpErrors: (status) => status !== 304,
-      },
-    );
-    if (response.status === 304 && storedPage !== null) {
-      return storedPage;
-    }
-    return convertIssueListResponseItemsToStoredIssueSummaryPage(
-      response.headers.get('ETag'),
-      await response.json<IssueListResponseItem[]>(),
-    );
+      );
+      if (response.status === 304 && storedPage !== null) {
+        return storedPage;
+      }
+      return convertIssueListResponseItemsToStoredIssueSummaryPage(
+        response.headers.get('ETag'),
+        await response.json<IssueListResponseItem[]>(),
+      );
+    });
   };
 
   private readonly storedIssueCommentListByIssueUrl = new Map<
@@ -857,16 +877,35 @@ export class RestIssueRepository
       storedIssueCommentList,
       async (pageNumber, storedPage) => {
         const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}/comments?per_page=${ISSUE_COMMENTS_PER_PAGE}&page=${pageNumber}`;
-        const response = await ky.get(commentsUrl, {
-          headers: {
-            Authorization: `token ${this.ghToken}`,
-            ...(storedPage?.etag ? { 'If-None-Match': storedPage.etag } : {}),
-          },
-          throwHttpErrors: false,
+        return this.withReadToken('core', async (token) => {
+          const response = await ky.get(commentsUrl, {
+            headers: {
+              Authorization: `token ${token}`,
+              ...(storedPage?.etag ? { 'If-None-Match': storedPage.etag } : {}),
+            },
+            throwHttpErrors: false,
+          });
+          if (
+            token !== this.ghToken &&
+            !response.ok &&
+            response.status !== 304 &&
+            (await isExhaustedReadTokenResponse(response))
+          ) {
+            throw new GitHubRateLimitError(
+              `HTTP ${response.status} from a GitHub App read token while fetching comments for ${url}`,
+            );
+          }
+          if (
+            token !== this.ghToken &&
+            response.status !== 304 &&
+            !response.ok
+          ) {
+            throw new GitHubAppReadRefusedError(response.status, url);
+          }
+          return response.status === 304 && storedPage !== null
+            ? storedPage
+            : this.parseIssueCommentsPageResponse(url, response);
         });
-        return response.status === 304 && storedPage !== null
-          ? storedPage
-          : this.parseIssueCommentsPageResponse(url, response);
       },
     );
     this.storedIssueCommentListByIssueUrl.set(url, {

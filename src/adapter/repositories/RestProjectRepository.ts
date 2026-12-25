@@ -75,7 +75,7 @@ export class RestProjectRepository extends BaseGitHubRepository {
     `https://api.github.com/${location.ownerType}/${location.owner}/projectsV2/${location.projectNumber}`;
 
   private requestHeaders = (): Record<string, string> => ({
-    Authorization: `token ${this.selectReadToken()}`,
+    Authorization: `token ${this.ghToken}`,
     Accept: 'application/vnd.github+json',
   });
 

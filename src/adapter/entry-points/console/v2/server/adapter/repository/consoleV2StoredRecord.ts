@@ -1,6 +1,8 @@
 import type { ConsoleChangeLog } from '../../domain/consoleChangeLog';
 import {
+  consoleOperationKindTargetsProject,
   consoleOperationKinds,
+  consoleOperationValueParse,
   type ConsoleOperationLedger,
 } from '../../domain/consoleOperation';
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
@@ -117,11 +119,18 @@ export const isConsoleOperationLedger = (
       return false;
     const operation = entry.operation;
     const outcome = entry.outcome;
+    const operationKind = consoleOperationKinds.find(
+      (kind) => kind === operation.kind,
+    );
+    if (!operationKind) return false;
+    const parsedValue = consoleOperationValueParse(operation.value);
     return (
       isNonEmptyString(operation.operationId) &&
-      typeof operation.kind === 'string' &&
-      consoleOperationKinds.some((kind) => kind === operation.kind) &&
-      isNonEmptyString(operation.projectItemId) &&
+      (isNonEmptyString(operation.projectItemId) ||
+        (operation.projectItemId === null &&
+          consoleOperationKindTargetsProject(operationKind))) &&
+      parsedValue.kind === 'parsed' &&
+      parsedValue.value.kind === operationKind &&
       (outcome.kind === 'applied' ||
         (outcome.kind === 'rejected' &&
           (outcome.reason === 'projectItemClosedElsewhere' ||

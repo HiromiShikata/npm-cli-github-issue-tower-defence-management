@@ -9,7 +9,18 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => event.respondWith(fetch(event.request)));
 `;
 
+const pagesWithV2Preference = new WeakSet<Page>();
+
+const saveV2Preference = async (page: Page) => {
+  await page.goto('/v2/icon.svg');
+  await page.evaluate(() => localStorage.setItem('tdpm-console-version', 'v2'));
+  pagesWithV2Preference.add(page);
+};
+
 const waitForControlledPage = async (page: Page) => {
+  if (!pagesWithV2Preference.has(page)) {
+    await saveV2Preference(page);
+  }
   await page.goto('./');
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -58,6 +69,7 @@ test('loads the V2 shell offline after its first online visit', async ({
   context,
   page,
 }) => {
+  await saveV2Preference(page);
   await waitForControlledPage(page);
   const serviceWorkerPaths = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
@@ -83,6 +95,7 @@ test('a changed service worker is not taken over while a V2 page is open', async
   context,
   page,
 }) => {
+  await saveV2Preference(page);
   const originalServiceWorkerBytes = await readFile('dist/sw.js');
   const versionBServiceWorkerBytes = Buffer.concat([
     originalServiceWorkerBytes,
@@ -139,6 +152,7 @@ test('a changed service worker is not taken over while a V2 page is open', async
 test('a changed service worker takes effect on reload of the only open V2 page', async ({
   page,
 }) => {
+  await saveV2Preference(page);
   const originalServiceWorkerBytes = await readFile('dist/sw.js');
   const versionBServiceWorkerBytes = Buffer.concat([
     originalServiceWorkerBytes,
@@ -163,6 +177,7 @@ test('a changed service worker takes effect on reload of the only open V2 page',
 test('a changed service worker that is still installing takes effect on a reload that happens during install', async ({
   page,
 }) => {
+  await saveV2Preference(page);
   const originalServiceWorkerBytes = await readFile('dist/sw.js');
   const versionBServiceWorkerBytes = Buffer.concat([
     originalServiceWorkerBytes,
@@ -188,6 +203,7 @@ test('a changed service worker takes effect when all V2 pages are closed and reo
   context,
   page,
 }) => {
+  await saveV2Preference(page);
   const originalServiceWorkerBytes = await readFile('dist/sw.js');
   const versionBServiceWorkerBytes = Buffer.concat([
     originalServiceWorkerBytes,

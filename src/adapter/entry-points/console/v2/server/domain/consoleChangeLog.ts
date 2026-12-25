@@ -6,24 +6,33 @@ export type ConsoleChange =
   | { kind: 'delete'; projectItemId: string }
   | ConsoleStoryChange;
 
-export type ConsoleChangeLogEntry = { revision: number; change: ConsoleChange };
+export type ConsoleLogChange = ConsoleChange | ConsoleStoryChange;
 
-export type ConsoleChangeLog = {
-  projectCode: string;
-  retainedEntryLimit: number;
-  latestRevision: number;
-  entries: ConsoleChangeLogEntry[];
-};
+export type ConsoleChangeLogEntry<
+  Change extends ConsoleLogChange = ConsoleChange,
+> = { revision: number; change: Change };
 
-export type ConsoleChangeLogCreation =
-  | { kind: 'created'; log: ConsoleChangeLog }
+export type ConsoleChangeLog<Change extends ConsoleLogChange = ConsoleChange> =
+  {
+    projectCode: string;
+    retainedEntryLimit: number;
+    latestRevision: number;
+    entries: ConsoleChangeLogEntry<Change>[];
+  };
+
+export type ConsoleChangeLogCreation<
+  Change extends ConsoleLogChange = ConsoleChange,
+> =
+  | { kind: 'created'; log: ConsoleChangeLog<Change> }
   | { kind: 'emptyProjectCode' }
   | { kind: 'invalidRetainedEntryLimit' };
 
-export const consoleChangeLogCreate = (
+export const consoleChangeLogCreate = <
+  Change extends ConsoleLogChange = ConsoleChange,
+>(
   projectCode: string,
   retainedEntryLimit: number,
-): ConsoleChangeLogCreation => {
+): ConsoleChangeLogCreation<Change> => {
   if (projectCode.trim() === '') {
     return { kind: 'emptyProjectCode' };
   }
@@ -36,10 +45,12 @@ export const consoleChangeLogCreate = (
   };
 };
 
-export const consoleChangeLogAppend = (
-  log: ConsoleChangeLog,
-  changes: ConsoleChange[],
-): ConsoleChangeLog => {
+export const consoleChangeLogAppend = <
+  Change extends ConsoleLogChange = ConsoleChange,
+>(
+  log: ConsoleChangeLog<Change>,
+  changes: Change[],
+): ConsoleChangeLog<Change> => {
   const appendedEntries = changes.map((change, changeIndex) => ({
     revision: log.latestRevision + changeIndex + 1,
     change,
@@ -55,12 +66,14 @@ export const consoleChangeLogAppend = (
   };
 };
 
-export type ConsoleChangeLogReadResult =
+export type ConsoleChangeLogReadResult<
+  Change extends ConsoleLogChange = ConsoleChange,
+> =
   | { kind: 'upToDate'; latestRevision: number }
   | {
       kind: 'changes';
       latestRevision: number;
-      entries: ConsoleChangeLogEntry[];
+      entries: ConsoleChangeLogEntry<Change>[];
     }
   | {
       kind: 'fullResyncRequired';
@@ -69,10 +82,12 @@ export type ConsoleChangeLogReadResult =
     }
   | { kind: 'invalidCursorRevision' };
 
-export const consoleChangeLogReadAfter = (
-  log: ConsoleChangeLog,
+export const consoleChangeLogReadAfter = <
+  Change extends ConsoleLogChange = ConsoleChange,
+>(
+  log: ConsoleChangeLog<Change>,
   cursorRevision: number,
-): ConsoleChangeLogReadResult => {
+): ConsoleChangeLogReadResult<Change> => {
   if (!Number.isInteger(cursorRevision) || cursorRevision < 0) {
     return { kind: 'invalidCursorRevision' };
   }

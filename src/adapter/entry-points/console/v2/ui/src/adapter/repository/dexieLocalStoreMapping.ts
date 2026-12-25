@@ -1,20 +1,24 @@
 import type { Comment } from '../../domain/Comment';
 import type {
-  PendingOperation,
-  PendingOperationKind,
   PendingOperationState,
+  PendingOperationValue,
 } from '../../domain/PendingOperation';
 import {
-  PENDING_OPERATION_KINDS,
   PENDING_OPERATION_STATES,
+  PENDING_OPERATION_VALUE_KINDS,
 } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
 import { PROJECT_ITEM_KINDS } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
+import type {
+  ProjectPreparationLimit,
+  ProjectPreparationLimitList,
+} from '../../domain/ProjectPreparationLimit';
 import type { ScreenSnapshot } from '../../domain/ScreenSnapshot';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import type { ScreenData } from '../../usecase/screenData';
 
 export type ProjectRow = Project;
@@ -31,9 +35,14 @@ export type ProjectItemDetailRow = Omit<ProjectItemDetail, 'updatedAt'> & {
   updatedAt: string;
 };
 export type CommentRow = Omit<Comment, 'createdAt'> & { createdAt: string };
+export type ScreenItemDetailRow = {
+  projectItemId: string;
+  detail: ProjectItemDetailRow | null;
+  comments: CommentRow[];
+};
 export type PendingOperationRow = {
   pjcode: string;
-  changeJson?: string;
+  valueJson?: string;
   createdAt: string;
   [key: string]: unknown;
 };
@@ -46,7 +55,13 @@ export type ScreenSnapshotRow = {
   project?: ProjectRow;
   stories?: StoryRow[];
   items?: ProjectItemRow[];
+  itemDetail?: ScreenItemDetailRow;
   [key: string]: unknown;
+};
+export type ProjectPreparationLimitListRow = {
+  id: string;
+  projects: ProjectPreparationLimit[];
+  syncedAt: string;
 };
 export const rememberProjectItemRows = (
   _items: ProjectItem[],
@@ -99,6 +114,21 @@ export const fromProjectRow = (row: ProjectRow): Project => {
     githubProjectUrl: string(value.githubProjectUrl),
   };
 };
+
+export const toProjectPreparationLimitListRow = (
+  list: ProjectPreparationLimitList,
+): ProjectPreparationLimitListRow => ({
+  id: 'current',
+  projects: list.projects,
+  syncedAt: dateToIso(list.syncedAt),
+});
+
+export const fromProjectPreparationLimitListRow = (
+  row: ProjectPreparationLimitListRow,
+): ProjectPreparationLimitList => ({
+  projects: row.projects,
+  syncedAt: isoToDate(row.syncedAt),
+});
 
 export const toStoryRow = (pjcode: string, story: Story): StoryRow => {
   const row = { pjcode, ...story };
@@ -182,14 +212,16 @@ export const fromCommentRow = (row: CommentRow): Comment => {
 
 export const toPendingOperationRow = (
   pjcode: string,
-  operation: PendingOperation,
+  operation: PendingOperationValueOperation,
 ): PendingOperationRow => ({
   pjcode,
   operationId: operation.operationId,
   kind: operation.kind,
   projectItemId: operation.projectItemId,
-  changeJson: JSON.stringify(operation.change, (_key, value: unknown) =>
-    value instanceof Date ? dateToIso(value) : value,
+  valueJson: JSON.stringify(
+    { kind: operation.kind, ...operation.value },
+    (_key, value: unknown) =>
+      value instanceof Date ? dateToIso(value) : value,
   ),
   state: operation.state,
   attemptCount: operation.attemptCount,
@@ -198,35 +230,37 @@ export const toPendingOperationRow = (
 });
 export const fromPendingOperationRow = (
   row: PendingOperationRow,
-): PendingOperation => {
+): PendingOperationValueOperation => {
   const value = record(row);
-  const kind = oneOf<PendingOperationKind>(value.kind, PENDING_OPERATION_KINDS);
+  const kind = oneOf<(typeof PENDING_OPERATION_VALUE_KINDS)[number]>(
+    value.kind,
+    PENDING_OPERATION_VALUE_KINDS,
+  );
   const state = oneOf<PendingOperationState>(
     value.state,
     PENDING_OPERATION_STATES,
   );
-  let change: unknown;
+  let operationValue: unknown;
   try {
-    change = JSON.parse(string(value.changeJson));
+    operationValue = JSON.parse(string(value.valueJson));
   } catch {
     throw new Error('Malformed row');
   }
-  const changeRecord = record(change);
-  if (changeRecord.field === 'nextActionDate')
-    changeRecord.nextActionDate = nullableIsoToDate(
-      changeRecord.nextActionDate,
-    );
-  if (typeof changeRecord.field !== 'string') throw new Error('Malformed row');
+  const operationValueRecord = record(operationValue);
+  if (string(operationValueRecord.kind) !== kind)
+    throw new Error('Malformed row');
   return {
     operationId: string(value.operationId),
     kind,
     projectItemId: string(value.projectItemId),
-    change: changeRecord as PendingOperation['change'],
+    value: Object.fromEntries(
+      Object.entries(operationValueRecord).filter(([key]) => key !== 'kind'),
+    ) as Omit<PendingOperationValue, 'kind'>,
     state,
     attemptCount: number(value.attemptCount),
     rejectionReason: nullableString(value.rejectionReason),
     createdAt: isoToDate(value.createdAt),
-  } as PendingOperation;
+  } as PendingOperationValueOperation;
 };
 
 export const toSyncCursorRow = (cursor: SyncCursor): SyncCursorRow => ({
@@ -250,7 +284,7 @@ export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
   const items = new Array<ProjectItemRow>(screen.items.length);
   for (let index = 0; index < screen.items.length; index += 1)
     items[index] = toProjectItemRow(screen.project.pjcode, screen.items[index]);
-  return {
+  const row: ScreenSnapshotRow = {
     screenUrl: screen.snapshot.screenUrl,
     snapshot: {
       ...screen.snapshot,
@@ -260,6 +294,16 @@ export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
     stories,
     items,
   };
+  if (screen.itemDetail)
+    row.itemDetail = {
+      projectItemId: screen.itemDetail.projectItemId,
+      detail:
+        screen.itemDetail.detail === null
+          ? null
+          : toProjectItemDetailRow(screen.itemDetail.detail),
+      comments: screen.itemDetail.comments.map(toCommentRow),
+    };
+  return row;
 };
 export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
   const value = record(row);
@@ -268,7 +312,7 @@ export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
   const items = value.items;
   if (!Array.isArray(stories) || !Array.isArray(items))
     throw new Error('Malformed row');
-  return {
+  const screen: ScreenData = {
     snapshot: {
       screenUrl: string(snapshot.screenUrl),
       revision: number(snapshot.revision),
@@ -280,4 +324,31 @@ export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
       fromProjectItemRow(record(entry) as ProjectItemRow),
     ),
   };
+  if (value.itemDetail !== undefined) {
+    const itemDetail = record(value.itemDetail);
+    const comments = itemDetail.comments;
+    if (!Array.isArray(comments)) throw new Error('Malformed row');
+    const detail = itemDetail.detail;
+    screen.itemDetail = {
+      projectItemId: string(itemDetail.projectItemId),
+      detail:
+        detail === null
+          ? null
+          : fromProjectItemDetailRow({
+              projectItemId: string(record(detail).projectItemId),
+              body: string(record(detail).body),
+              updatedAt: string(record(detail).updatedAt),
+            }),
+      comments: comments.map((entry) =>
+        fromCommentRow({
+          commentId: string(record(entry).commentId),
+          projectItemId: string(record(entry).projectItemId),
+          author: string(record(entry).author),
+          body: string(record(entry).body),
+          createdAt: string(record(entry).createdAt),
+        }),
+      ),
+    };
+  }
+  return screen;
 };

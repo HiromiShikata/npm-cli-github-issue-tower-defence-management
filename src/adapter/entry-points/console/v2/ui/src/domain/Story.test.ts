@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectItem } from './ProjectItem';
 import type { Story } from './Story';
-import { groupProjectItemsByStory } from './Story';
+import { groupProjectItemsByStory, projectItemsArrangeByStory } from './Story';
 
 const item = (
   projectItemId: string,
@@ -22,6 +22,23 @@ const item = (
   dependedIssueUrls: [],
   statusLabelTargetStatus: null,
   hasStatusLabelMismatch: false,
+});
+
+const story = (storyOptionId: string, order: number): Story => ({
+  storyOptionId,
+  name: storyOptionId,
+  color: 'BLUE',
+  description: '',
+  order,
+});
+
+const itemWithBoardPosition = (
+  projectItemId: string,
+  storyOptionId: string | null,
+  boardPosition?: number,
+): ProjectItem => ({
+  ...item(projectItemId, storyOptionId),
+  ...(boardPosition === undefined ? {} : { boardPosition }),
 });
 
 describe('Story', () => {
@@ -52,5 +69,62 @@ describe('Story', () => {
       { story: stories[1], items: [items[1]] },
       { story: stories[0], items: [items[0], items[2]] },
     ]);
+  });
+
+  it('arranges project items by story and board position', () => {
+    const stories = [
+      story('story-b', 2),
+      story('story-a', 1),
+      story('story-empty', 3),
+    ];
+    const items = [
+      itemWithBoardPosition('item-b-without-position', 'story-b'),
+      itemWithBoardPosition('item-unmatched', 'story-missing', 0),
+      itemWithBoardPosition('item-a-late', 'story-a', 5),
+      itemWithBoardPosition('item-b-first', 'story-b', 1),
+      itemWithBoardPosition('item-a-first', 'story-a', 0),
+      itemWithBoardPosition('item-unassigned', null, 2),
+      itemWithBoardPosition('item-b-without-position-later', 'story-b'),
+    ];
+
+    expect(projectItemsArrangeByStory(stories, items)).toEqual([
+      {
+        story: stories[1],
+        items: [items[4], items[2]],
+      },
+      {
+        story: stories[0],
+        items: [items[3], items[0], items[6]],
+      },
+      {
+        story: null,
+        items: [items[1], items[5]],
+      },
+    ]);
+  });
+
+  it('omits empty stories and returns no entries for no items', () => {
+    const stories = [story('story-a', 1), story('story-empty', 2)];
+    const items = [itemWithBoardPosition('item-a', 'story-a')];
+
+    expect(projectItemsArrangeByStory(stories, [])).toEqual([]);
+    expect(projectItemsArrangeByStory(stories, items)).toEqual([
+      { story: stories[0], items },
+    ]);
+  });
+
+  it('does not mutate the input arrays or their item order', () => {
+    const stories = [story('story-b', 2), story('story-a', 1)];
+    const items = [
+      itemWithBoardPosition('item-b', 'story-b', 1),
+      itemWithBoardPosition('item-a', 'story-a', 0),
+    ];
+    const storiesBefore = [...stories];
+    const itemsBefore = [...items];
+
+    projectItemsArrangeByStory(stories, items);
+
+    expect(stories).toEqual(storiesBefore);
+    expect(items).toEqual(itemsBefore);
   });
 });
