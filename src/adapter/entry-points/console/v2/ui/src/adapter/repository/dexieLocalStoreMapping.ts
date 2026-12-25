@@ -6,6 +6,7 @@ import type {
 import {
   PENDING_OPERATION_STATES,
   PENDING_OPERATION_VALUE_KINDS,
+  PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
@@ -252,7 +253,17 @@ export const fromPendingOperationRow = (
   return {
     operationId: string(value.operationId),
     kind,
-    projectItemId: string(value.projectItemId),
+    projectItemId: (() => {
+      const projectItemId = value.projectItemId;
+      const isProjectTargeted = PROJECT_TARGETED_PENDING_OPERATION_KINDS.some(
+        (candidate) => candidate === kind,
+      );
+      if (projectItemId === null) {
+        if (!isProjectTargeted) throw new Error('Malformed row');
+        return null;
+      }
+      return string(projectItemId);
+    })(),
     value: Object.fromEntries(
       Object.entries(operationValueRecord).filter(([key]) => key !== 'kind'),
     ) as Omit<PendingOperationValue, 'kind'>,

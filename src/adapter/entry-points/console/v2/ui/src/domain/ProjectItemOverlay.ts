@@ -1,6 +1,6 @@
 import type {
-  PendingOperation,
   ProjectItemFieldChange,
+  ProjectOrItemPendingOperation,
 } from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 
@@ -30,7 +30,7 @@ export const applyProjectItemFieldChange = (
 
 const applyPendingOperation = (
   item: ProjectItem,
-  operation: PendingOperation,
+  operation: ProjectOrItemPendingOperation,
 ): ProjectItem => {
   if ('value' in operation && operation.value !== undefined) {
     switch (operation.kind) {
@@ -86,12 +86,13 @@ const applyPendingOperation = (
         return item;
     }
   }
+  if (!('change' in operation)) return item;
   return applyProjectItemFieldChange(item, operation.change);
 };
 
 export const overlayProjectItemWithPendingOperations = (
   serverItem: ProjectItem,
-  pendingOperations: PendingOperation[],
+  pendingOperations: ProjectOrItemPendingOperation[],
 ): ProjectItem => {
   const applicableOperations = pendingOperations.filter(
     (operation) =>
