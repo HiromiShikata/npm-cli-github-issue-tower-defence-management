@@ -1,12 +1,20 @@
 import type { ProjectItemFieldChange } from '../../../../../domain/PendingOperation';
 import type { Clock } from '../../../../../usecase/adapter-interface/clock';
 import type { LocalStoreRepositories } from '../../../../../usecase/adapter-interface/localStoreRepositories';
-import { pendingOperationCreate } from '../../../../../usecase/pendingOperationCreate';
+import {
+  type PendingOperationDraft,
+  pendingOperationCreate,
+} from '../../../../../usecase/pendingOperationCreate';
 import { storyTabScreenLoad } from './storyTabScreenLoad';
 
 export type StoryTabTaskChange =
   | Exclude<ProjectItemFieldChange, { field: 'isClosed' } | { field: 'none' }>
   | { field: 'dependedIssueUrls'; dependedIssueUrls: readonly string[] };
+type StoryTabTaskOperation = PendingOperationDraft extends infer Draft
+  ? Draft extends { operationId: string; projectItemId: string }
+    ? Omit<Draft, 'operationId' | 'projectItemId'>
+    : never
+  : never;
 export const storyTabTaskChange =
   ({
     localStore,
@@ -56,7 +64,7 @@ export const storyTabTaskChange =
         items: created.screen.items,
       };
     }
-    const operation =
+    const operation: StoryTabTaskOperation =
       change.field === 'status'
         ? {
             kind: 'Status' as const,
