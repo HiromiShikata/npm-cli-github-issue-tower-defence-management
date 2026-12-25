@@ -346,6 +346,23 @@ describe('dexieLocalStoreMapping', () => {
     }
   });
 
+  it('round-trips a project-targeted operation with a null project item id', () => {
+    const operation: PendingOperationValueOperation = {
+      operationId: 'project-operation',
+      kind: 'ProjectMaximumPreparingIssues',
+      projectItemId: null,
+      value: { maximumPreparingIssuesCount: 4 },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: date,
+    };
+
+    expect(
+      fromPendingOperationRow(toPendingOperationRow('project-a', operation)),
+    ).toEqual(operation);
+  });
+
   it('maps every client operation to the server ledger value shape', () => {
     for (const kind of PENDING_OPERATION_VALUE_KINDS) {
       const operation = pendingOperationForKind(kind);
@@ -423,6 +440,37 @@ describe('dexieLocalStoreMapping', () => {
           operationId: 'operation-a',
           kind: 'Status',
           projectItemId: 'item-a',
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: date.toISOString(),
+        } as Parameters<typeof fromPendingOperationRow>[0]),
+      () =>
+        fromPendingOperationRow({
+          pjcode: 'project-a',
+          operationId: 'operation-a',
+          kind: 'Status',
+          projectItemId: null,
+          valueJson: JSON.stringify({
+            kind: 'Status',
+            statusName: 'Preparation',
+            commentBody: null,
+          }),
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: date.toISOString(),
+        } as Parameters<typeof fromPendingOperationRow>[0]),
+      () =>
+        fromPendingOperationRow({
+          pjcode: 'project-a',
+          operationId: 'operation-a',
+          kind: 'ProjectMaximumPreparingIssues',
+          projectItemId: 1,
+          valueJson: JSON.stringify({
+            kind: 'ProjectMaximumPreparingIssues',
+            maximumPreparingIssuesCount: 4,
+          }),
           state: 'Queued',
           attemptCount: 0,
           rejectionReason: null,

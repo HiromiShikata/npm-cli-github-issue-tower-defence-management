@@ -138,6 +138,47 @@ describe('pendingOperationSendQueue', () => {
     }
   });
 
+  it('submits a project-targeted operation with a null project item id', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.pendingOperationRepository.save('project-a', {
+      operationId: 'project-limit',
+      kind: 'ProjectMaximumPreparingIssues',
+      projectItemId: null,
+      value: { maximumPreparingIssuesCount: 4 },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: new Date('2026-12-24T00:00:00Z'),
+    });
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'applied' }],
+    });
+
+    await expect(
+      pendingOperationSendQueue({ localStore, serverGateway: gateway })(
+        'project-a',
+      ),
+    ).resolves.toEqual({
+      kind: 'sent',
+      appliedOperationIds: ['project-limit'],
+      rejectedOperationIds: [],
+      unreachedOperationId: null,
+    });
+    expect(gateway.calls.submitOperation).toEqual([
+      [
+        'project-a',
+        {
+          operationId: 'project-limit',
+          projectItemId: null,
+          value: {
+            kind: 'ProjectMaximumPreparingIssues',
+            maximumPreparingIssuesCount: 4,
+          },
+        },
+      ],
+    ]);
+  });
+
   it('resends interrupted Sending before queued operations and records gateway calls in order', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.pendingOperationRepository.save(

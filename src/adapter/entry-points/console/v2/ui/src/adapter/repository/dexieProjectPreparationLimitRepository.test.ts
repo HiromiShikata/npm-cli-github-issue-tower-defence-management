@@ -12,7 +12,11 @@ import { createDexieProjectPreparationLimitRepository } from './dexieProjectPrep
 const date = (value: string) => new Date(value);
 const list = (syncedAt: string): ProjectPreparationLimitList => ({
   projects: [
-    { pjcode: 'project-a', maximumPreparingIssuesCount: 3 },
+    {
+      pjcode: 'project-a',
+      repositoryNameWithOwner: 'owner/repository-a',
+      maximumPreparingIssuesCount: 3,
+    },
     { pjcode: 'project-b', maximumPreparingIssuesCount: null },
   ],
   syncedAt: date(syncedAt),

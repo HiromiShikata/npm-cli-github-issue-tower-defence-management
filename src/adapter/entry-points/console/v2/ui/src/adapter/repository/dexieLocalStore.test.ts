@@ -355,6 +355,31 @@ describe('dexieLocalStore', () => {
     ).resolves.toEqual([operation('other', '2026-12-24T00:00:00Z')]);
   });
 
+  it('stores and loads a project-targeted pending operation with a null item id', async () => {
+    const projectOperation: PendingOperationValueOperation = {
+      operationId: 'project-limit',
+      kind: 'ProjectMaximumPreparingIssues',
+      projectItemId: null,
+      value: { maximumPreparingIssuesCount: 4 },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: date('2026-12-24T00:00:00Z'),
+    };
+
+    await store.repositories.pendingOperationRepository.save(
+      'project-a',
+      projectOperation,
+    );
+
+    await expect(
+      store.repositories.pendingOperationRepository.find(
+        'project-a',
+        'project-limit',
+      ),
+    ).resolves.toEqual(projectOperation);
+  });
+
   it('loads and saves sync cursors', async () => {
     expect(
       await store.repositories.syncCursorRepository.load('project-a'),
