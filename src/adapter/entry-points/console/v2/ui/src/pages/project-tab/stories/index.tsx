@@ -113,7 +113,7 @@ export const StoryTabPage = ({
             case 'status':
               return { ...item, status: change.status };
             case 'storyOptionId':
-              return item;
+              return { ...item, storyOptionId: change.storyOptionId };
             case 'agent':
               return { ...item, agent: change.agent };
             case 'nextActionDate':
@@ -138,7 +138,8 @@ export const StoryTabPage = ({
       createOperationId: () => crypto.randomUUID(),
     })({ pjcode, screenUrl, projectItemId, change });
     store.close();
-    if (result.kind === 'failed') setRevision((value) => value + 1);
+    if (result.kind === 'loaded') setDisplayItems(result.items);
+    else setRevision((value) => value + 1);
   };
   void revision;
   const statusOptionNames =

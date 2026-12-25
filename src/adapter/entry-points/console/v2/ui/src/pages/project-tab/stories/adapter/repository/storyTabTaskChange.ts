@@ -83,5 +83,10 @@ export const storyTabTaskChange =
             ? `Project ${created.pjcode} is not cached locally`
             : 'Could not create pending operation',
       };
-    return storyTabScreenLoad({ localStore, clock, pjcode, screenUrl });
+    return {
+      kind: 'loaded' as const,
+      project: created.screen.project,
+      stories: created.screen.stories,
+      items: created.screen.items,
+    };
   };

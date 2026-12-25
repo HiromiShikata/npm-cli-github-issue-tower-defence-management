@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ProjectItemFieldChange } from '../../../../../domain/PendingOperation';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import { Badge } from '../../../../../shared/ui/Badge';
@@ -87,6 +87,10 @@ const TaskControls = ({
   );
   const availableAgents =
     agents.length === 0 ? (item.agent === null ? [] : [item.agent]) : agents;
+  const dependedIssueUrlsText = item.dependedIssueUrls.join(', ');
+  const committedDependedIssueUrlsText = useRef(dependedIssueUrlsText);
+  const storedDateValue = item.nextActionDate?.toISOString().slice(0, 10) ?? '';
+  const committedDateValue = useRef(storedDateValue);
   const selectedStatus =
     item.status !== null && statuses.includes(item.status) ? item.status : '';
   const selectedHour =
@@ -98,6 +102,31 @@ const TaskControls = ({
       ? item.agent
       : '';
   const emit = (change: ChangeType) => onChange?.(item.projectItemId, change);
+  const commitDependedIssueUrls = (value: string) => {
+    const dependedIssueUrls = value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    const normalizedValue = dependedIssueUrls.join(', ');
+    if (normalizedValue === committedDependedIssueUrlsText.current) return;
+    committedDependedIssueUrlsText.current = normalizedValue;
+    emit({ field: 'dependedIssueUrls', dependedIssueUrls });
+  };
+  const commitNextActionDate = (input: HTMLInputElement) => {
+    if (input.value === committedDateValue.current) return;
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(input.value) ||
+      Number.isNaN(Date.parse(input.value))
+    ) {
+      input.value = committedDateValue.current;
+      return;
+    }
+    committedDateValue.current = input.value;
+    emit({
+      field: 'nextActionDate',
+      nextActionDate: new Date(`${input.value}T00:00:00Z`),
+    });
+  };
   return (
     <div className="console-story-task-ops">
       <select
@@ -141,58 +170,28 @@ const TaskControls = ({
       <input
         hidden={!shownRowFields.includes('dependedIssueUrl')}
         aria-label="Set depended issue URL"
-        defaultValue={item.dependedIssueUrls.join(', ')}
-        onChange={(event) =>
-          emit({
-            field: 'dependedIssueUrls',
-            dependedIssueUrls: event.currentTarget.value
-              .split(',')
-              .map((value) => value.trim())
-              .filter(Boolean),
-          })
-        }
-        onChangeCapture={(event) =>
-          emit({
-            field: 'dependedIssueUrls',
-            dependedIssueUrls: event.currentTarget.value
-              .split(',')
-              .map((value) => value.trim())
-              .filter(Boolean),
-          })
-        }
-        onBlur={(event) =>
-          emit({
-            field: 'dependedIssueUrls',
-            dependedIssueUrls: event.currentTarget.value
-              .split(',')
-              .map((value) => value.trim())
-              .filter(Boolean),
-          })
-        }
+        defaultValue={dependedIssueUrlsText}
+        onBlur={(event) => commitDependedIssueUrls(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
       />
       <div hidden={!shownRowFields.includes('nextActionDate')}>
         <input
           type="date"
           aria-label="Set next action date"
-          defaultValue={item.nextActionDate?.toISOString().slice(0, 10) ?? ''}
-          onBlur={(event) =>
-            emit({
-              field: 'nextActionDate',
-              nextActionDate:
-                event.target.value === ''
-                  ? null
-                  : new Date(`${event.target.value}T00:00:00Z`),
-            })
-          }
+          defaultValue={storedDateValue}
+          onBlur={(event) => {
+            event.currentTarget.dispatchEvent(
+              new Event('change', { bubbles: true }),
+            );
+            commitNextActionDate(event.currentTarget);
+          }}
           onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
             if (event.key === 'Tab') {
-              emit({
-                field: 'nextActionDate',
-                nextActionDate:
-                  event.currentTarget.value === ''
-                    ? null
-                    : new Date(`${event.currentTarget.value}T00:00:00Z`),
-              });
+              event.preventDefault();
+              event.currentTarget.blur();
             }
           }}
         />
