@@ -703,12 +703,17 @@ export const createItemDetailPrefetcher = (options: {
     (itemUrl: string, markdownSources: string[]): void => {
       onMarkdownFetched?.(itemUrl, markdownSources);
       queueStoredItemImageWarmup(itemUrl, markdownSources);
-      queueStoredItemVideoWarmup(itemUrl, markdownSources);
       if (
         (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
         ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
       ) {
+        void retainStoredItemVideosForImmediateDisplay(
+          itemUrl,
+          markdownSources,
+        );
         onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
+      } else {
+        queueStoredItemVideoWarmup(itemUrl, markdownSources);
       }
     };
 

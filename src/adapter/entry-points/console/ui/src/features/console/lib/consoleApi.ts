@@ -242,6 +242,24 @@ export const readLocalItemDetailCopies = async (
   }
 };
 
+export const readLocalItemBodyCopy = async (
+  itemUrl: string,
+): Promise<string | null> => {
+  if (!('caches' in globalThis)) return null;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    const response = await cache.match(
+      consoleItemDetailCacheKey('/api/itembody', itemUrl),
+    );
+    if (response === undefined) return null;
+    const payload = await response.json();
+    return isRecord(payload) ? getString(payload.body) : '';
+  } catch (cause: unknown) {
+    console.warn('Failed to read the local item body copy:', cause);
+    return null;
+  }
+};
+
 export class ConsoleNetworkError extends Error {
   constructor(message: string) {
     super(message);

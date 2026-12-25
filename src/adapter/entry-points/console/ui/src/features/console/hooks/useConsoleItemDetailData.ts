@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
-import { isConsoleServerSideFailure } from '../lib/consoleApi';
+import {
+  isConsoleServerSideFailure,
+  readLocalItemBodyCopy,
+} from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
@@ -98,15 +101,13 @@ export const useConsoleItemDetailData = (
   const [storedDetailReady, setStoredDetailReady] = useState(
     item === null || typeof item.projectItemId !== 'string',
   );
-  const resourceKey = key;
   const hasInMemoryDetail =
     key !== null &&
     (caches.body.peek(key) !== undefined ||
       caches.comments.peek(key) !== undefined);
   const isStoredDetailLoading =
     pjcode !== null && pjcode !== undefined && !storedDetailReady;
-  const storedDetailResourceKey =
-    hasInMemoryDetail || !isStoredDetailLoading ? key : null;
+  const resourceKey = hasInMemoryDetail || !isStoredDetailLoading ? key : null;
   const commentsResourceKey = key;
   useEffect(() => {
     if (
@@ -127,6 +128,14 @@ export const useConsoleItemDetailData = (
       };
     }
     setStoredDetailReady(false);
+    void readLocalItemBodyCopy(item.url)
+      .then((body) => {
+        if (!active || body === null) return;
+        if (caches.body.peek(key ?? '') === undefined)
+          caches.body.seed(key ?? '', body, true);
+        setStoredDetailReady(true);
+      })
+      .catch(() => undefined);
     void readStoredConsoleDetail(pjcode, item.projectItemId)
       .then((record: unknown) => {
         if (!active || record === null || typeof record !== 'object') return;
@@ -221,7 +230,7 @@ export const useConsoleItemDetailData = (
   );
   const state = useConsoleResource(
     caches.state,
-    storedDetailResourceKey,
+    resourceKey,
     url,
     DEFAULT_STATE,
     undefined,
@@ -238,7 +247,7 @@ export const useConsoleItemDetailData = (
 
   const crossReferences = useConsoleResource(
     caches.crossReferences,
-    storedDetailResourceKey,
+    resourceKey,
     url,
     EMPTY_CROSS_REFERENCES,
     undefined,
@@ -246,7 +255,7 @@ export const useConsoleItemDetailData = (
   );
   const files = useConsoleResource(
     caches.files,
-    isPr ? storedDetailResourceKey : null,
+    isPr ? resourceKey : null,
     isPr ? url : null,
     EMPTY_FILES,
     undefined,
@@ -254,7 +263,7 @@ export const useConsoleItemDetailData = (
   );
   const commits = useConsoleResource(
     caches.commits,
-    isPr ? storedDetailResourceKey : null,
+    isPr ? resourceKey : null,
     isPr ? url : null,
     EMPTY_COMMITS,
     undefined,
@@ -262,7 +271,7 @@ export const useConsoleItemDetailData = (
   );
   const prStatus = useConsoleResource(
     caches.prStatus,
-    isPr ? storedDetailResourceKey : null,
+    isPr ? resourceKey : null,
     isPr ? url : null,
     DEFAULT_PR_STATUS,
     undefined,
@@ -275,7 +284,7 @@ export const useConsoleItemDetailData = (
   });
   const relatedPrs = useConsoleResource(
     caches.relatedPrs,
-    boardListsRelatedPullRequests ? storedDetailResourceKey : null,
+    boardListsRelatedPullRequests ? resourceKey : null,
     boardListsRelatedPullRequests ? url : null,
     EMPTY_RELATED,
     undefined,
