@@ -1,3 +1,15 @@
+# [2.292.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.291.0...v2.292.0) (2026-12-24)
+
+### Features
+
+* **console-v2-client:** add the value-carrying operations ([#4326](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4326)) ([e2a560f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e2a560f2cf9e5163d192e8e29a60eeeea16ad87c))
+* **console-v2-client:** apply Story changes from sync patches ([#4348](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4348)) ([aeb0398](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aeb0398d06540bf4d991012f73281635b8fd1f40))
+* **console-v2-client:** produce value-carrying operations from item actions ([#4344](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4344)) ([1c030b8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1c030b83456a3d60abfac58adf68086b2f23286b))
+* **console-v2-server:** add project settings and list row domain members ([#4350](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4350)) ([a1f461b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a1f461bb1ee048060fa835955546ffaa884c186c))
+* **console-v2:** add item detail action rules ([#4341](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4341)) ([f773b7e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f773b7e5406ab0e6e7aaecce35431d80b9f839c3))
+* **console-v2:** add the project preparation limit domain ([#4347](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4347)) ([223dc13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/223dc139f3b524276245a3e06c8fbd85237897b2))
+* **console-v2:** add the V2 device settings domain ([#4342](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4342)) ([4d502f8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4d502f8fc1435270926bd2df0ae0d2ebbdb59cdb))
+
 # [2.291.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.290.0...v2.291.0) (2026-12-24)
 
 ### Features

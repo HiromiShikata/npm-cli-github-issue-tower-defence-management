@@ -4,6 +4,7 @@ import type {
   PendingOperationRow,
   ProjectItemDetailRow,
   ProjectItemRow,
+  ProjectPreparationLimitListRow,
   ProjectRow,
   ScreenSnapshotRow,
   StoryRow,
@@ -11,7 +12,7 @@ import type {
 } from './dexieLocalStoreMapping';
 
 export const V2_LOCAL_DATABASE_NAME = 'tdpm-console-v2';
-export const V2_LOCAL_DATABASE_VERSION = 1;
+export const V2_LOCAL_DATABASE_VERSION = 2;
 
 export class DexieLocalStoreDatabase extends Dexie {
   projects!: Table<ProjectRow, string>;
@@ -22,6 +23,7 @@ export class DexieLocalStoreDatabase extends Dexie {
   pendingOperations!: Table<PendingOperationRow, [string, string]>;
   syncCursors!: Table<SyncCursorRow, string>;
   screenSnapshots!: Table<ScreenSnapshotRow, string>;
+  projectPreparationLimitLists!: Table<ProjectPreparationLimitListRow, string>;
 
   constructor(indexedDB: IDBFactory) {
     super(V2_LOCAL_DATABASE_NAME, { indexedDB });
@@ -35,6 +37,7 @@ export class DexieLocalStoreDatabase extends Dexie {
         '[pjcode+operationId], [pjcode+createdAt+operationId], pjcode',
       syncCursors: 'pjcode',
       screenSnapshots: 'screenUrl',
+      projectPreparationLimitLists: 'id',
     });
   }
 }

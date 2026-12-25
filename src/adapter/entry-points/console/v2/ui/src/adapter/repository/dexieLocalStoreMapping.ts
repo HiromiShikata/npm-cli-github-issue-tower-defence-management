@@ -11,6 +11,10 @@ import type { Project } from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
 import { PROJECT_ITEM_KINDS } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
+import type {
+  ProjectPreparationLimit,
+  ProjectPreparationLimitList,
+} from '../../domain/ProjectPreparationLimit';
 import type { ScreenSnapshot } from '../../domain/ScreenSnapshot';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
@@ -53,6 +57,11 @@ export type ScreenSnapshotRow = {
   items?: ProjectItemRow[];
   itemDetail?: ScreenItemDetailRow;
   [key: string]: unknown;
+};
+export type ProjectPreparationLimitListRow = {
+  id: string;
+  projects: ProjectPreparationLimit[];
+  syncedAt: string;
 };
 export const rememberProjectItemRows = (
   _items: ProjectItem[],
@@ -105,6 +114,21 @@ export const fromProjectRow = (row: ProjectRow): Project => {
     githubProjectUrl: string(value.githubProjectUrl),
   };
 };
+
+export const toProjectPreparationLimitListRow = (
+  list: ProjectPreparationLimitList,
+): ProjectPreparationLimitListRow => ({
+  id: 'current',
+  projects: list.projects,
+  syncedAt: dateToIso(list.syncedAt),
+});
+
+export const fromProjectPreparationLimitListRow = (
+  row: ProjectPreparationLimitListRow,
+): ProjectPreparationLimitList => ({
+  projects: row.projects,
+  syncedAt: isoToDate(row.syncedAt),
+});
 
 export const toStoryRow = (pjcode: string, story: Story): StoryRow => {
   const row = { pjcode, ...story };
