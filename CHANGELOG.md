@@ -1,3 +1,9 @@
+## [2.301.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.0...v2.301.1) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** sync Status from status labels every minute ([#4393](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4393)) ([c4a08b0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c4a08b040f9ffcc7ff29a3f978d8af38f18c3da4))
+
 # [2.301.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.300.1...v2.301.0) (2026-12-25)
 
 ### Features
