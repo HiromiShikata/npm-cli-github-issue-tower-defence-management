@@ -1080,8 +1080,8 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
 
     const result = await run(fakes, [
-      message('m1', { conversationId: '' }),
-      message('m2', { conversationId: '' }),
+      message('m1', { conversationId: '', body: 'body m1' }),
+      message('m2', { conversationId: '', body: 'body m2' }),
     ]);
 
     expect(fakes.createTask).toHaveBeenCalledTimes(2);
@@ -2490,10 +2490,10 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
     };
     const messages = [
       message('s0', sameMatter),
-      message('o1'),
-      message('o2'),
-      message('o3'),
-      message('o4'),
+      message('o1', { body: 'body o1' }),
+      message('o2', { body: 'body o2' }),
+      message('o3', { body: 'body o3' }),
+      message('o4', { body: 'body o4' }),
       message('s5', sameMatter),
     ];
     const result = await run(fakes, messages);
