@@ -281,8 +281,37 @@ export type ConsoleOperation = {
   value?: ConsoleOperationValue;
 };
 
+export const CONSOLE_OPERATION_REJECTION_REASONS = [
+  'projectItemClosedElsewhere',
+  'projectItemNotFound',
+  'projectNotConfigured',
+  'operationValueInvalid',
+  'storyFieldMissing',
+  'storyOptionNotFound',
+  'storyMoveNotPossible',
+  'workflowManagementStoryNotDeletable',
+] as const;
+
 export type ConsoleOperationRejectionReason =
-  'projectItemClosedElsewhere' | 'projectItemNotFound';
+  (typeof CONSOLE_OPERATION_REJECTION_REASONS)[number];
+
+export const isConsoleOperationRejectionReason = (
+  value: unknown,
+): value is ConsoleOperationRejectionReason => {
+  switch (value) {
+    case 'projectItemClosedElsewhere':
+    case 'projectItemNotFound':
+    case 'projectNotConfigured':
+    case 'operationValueInvalid':
+    case 'storyFieldMissing':
+    case 'storyOptionNotFound':
+    case 'storyMoveNotPossible':
+    case 'workflowManagementStoryNotDeletable':
+      return true;
+    default:
+      return false;
+  }
+};
 
 export type ConsoleOperationOutcome =
   | { kind: 'applied' }
