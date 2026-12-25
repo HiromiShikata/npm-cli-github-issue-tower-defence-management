@@ -47,8 +47,14 @@ test('a stored V2 preference still attempts the redirect while offline', async (
     await page.goto(harness.appUrl);
     await context.setOffline(true);
     await page.evaluate(() => localStorage.setItem('tdpm-console-version', 'v2'));
+    const redirectRequest = page.waitForRequest((request) => {
+      return new URL(request.url()).pathname === `/v2/projects/${CONSOLE_E2E_PJCODE}/prs`;
+    });
     await page.reload({ waitUntil: 'commit' }).catch(() => undefined);
-    await page.waitForURL(`**/v2/projects/${CONSOLE_E2E_PJCODE}/prs**`);
+    const request = await redirectRequest;
+    expect(new URL(request.url()).pathname).toBe(
+      `/v2/projects/${CONSOLE_E2E_PJCODE}/prs`,
+    );
   } finally {
     await context.setOffline(false);
     await harness.stop();

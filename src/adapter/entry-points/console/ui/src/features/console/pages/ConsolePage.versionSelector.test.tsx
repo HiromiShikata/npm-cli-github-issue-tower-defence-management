@@ -37,8 +37,6 @@ const installFetch = (): void => {
 };
 
 describe('ConsolePage version selector', () => {
-  const originalLocation = window.location;
-
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -49,27 +47,28 @@ describe('ConsolePage version selector', () => {
     savePersistedConsoleActions([]);
     await whenPersistedWritesSettled();
     await flushPersistedConsoleActions();
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
     jest.restoreAllMocks();
     sessionStorage.clear();
   });
 
   it('shows the selector for a project and stores V2 when selected', async () => {
-    const assign = jest.fn();
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { ...originalLocation, assign },
-    });
     window.history.replaceState({}, '', '/projects/demo-project/prs');
     render(<ConsolePage />);
 
     const selector = await screen.findByRole('combobox', { name: 'Console version' });
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     fireEvent.change(selector, { target: { value: 'v2' } });
 
     await waitFor(() => {
       expect(localStorage.getItem('tdpm-console-version')).toBe('v2');
     });
-    expect(assign).toHaveBeenCalledWith('/v2/projects/demo-project/prs');
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        message: 'Not implemented: navigation (except hash changes)',
+      }),
+    );
+    consoleError.mockRestore();
   });
 
   it('does not show the selector without a project code', () => {

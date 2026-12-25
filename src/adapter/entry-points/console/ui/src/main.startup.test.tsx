@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { redirectToStoredConsoleVersion } from '@/features/console/lib/consoleVersionStartup';
 
 jest.mock('react-dom/client', () => ({
   createRoot: jest.fn(() => ({ render: jest.fn() })),
@@ -22,60 +23,40 @@ jest.mock('@/features/console/pages/ConsolePage', () => ({
   ConsolePage: () => null,
 }));
 jest.mock('@/features/console/lib/consoleVersionStartup', () => ({
-  redirectToStoredConsoleVersion: jest.fn(() => {
-    if (
-      window.localStorage.getItem('tdpm-console-version') === 'v2' &&
-      window.location.pathname === '/projects/acme/prs'
-    ) {
-      window.location.replace('/v2/projects/acme/prs');
-      return true;
-    }
-    return false;
-  }),
+  redirectToStoredConsoleVersion: jest.fn(),
 }));
 
 describe('console startup version redirect', () => {
-  const originalLocation = window.location;
-
   beforeEach(() => {
     jest.clearAllMocks();
-    localStorage.clear();
     document.body.innerHTML = '<div id="root"></div>';
     window.fetch = jest.fn() as unknown as typeof fetch;
   });
 
   afterEach(() => {
-    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
     jest.restoreAllMocks();
   });
 
-  it('redirects before creating the root when V2 is stored', () => {
-    const replace = jest.fn();
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { ...originalLocation, pathname: '/projects/acme/prs', replace },
-    });
-    localStorage.setItem('tdpm-console-version', 'v2');
+  it('does not create the root when a stored version redirects', () => {
+    jest.mocked(redirectToStoredConsoleVersion).mockReturnValueOnce(true);
 
     jest.isolateModules(() => {
       require('./main');
     });
 
-    expect(replace).toHaveBeenCalledWith('/v2/projects/acme/prs');
+    expect(redirectToStoredConsoleVersion).toHaveBeenCalledWith(window);
     expect(createRoot).not.toHaveBeenCalled();
   });
 
-  it('creates the root when no version is stored', async () => {
-    Object.defineProperty(window, 'location', {
-      configurable: true,
-      value: { ...originalLocation, pathname: '/projects/acme/prs' },
-    });
+  it('creates the root when the stored version does not redirect', async () => {
+    jest.mocked(redirectToStoredConsoleVersion).mockReturnValueOnce(false);
 
     jest.isolateModules(() => {
       require('./main');
     });
     await Promise.resolve();
 
+    expect(redirectToStoredConsoleVersion).toHaveBeenCalledWith(window);
     expect(createRoot).toHaveBeenCalledTimes(1);
   });
 });
