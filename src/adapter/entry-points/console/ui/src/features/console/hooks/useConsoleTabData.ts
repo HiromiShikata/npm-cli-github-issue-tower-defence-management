@@ -384,32 +384,6 @@ const snapshotsFromStored = (
 
 const FAST_STORED_LISTS_KEY_PREFIX = 'console-fast-stored-lists:';
 
-const readFastStoredSnapshots = (
-  pjcode: string | null,
-): Record<ConsoleTabName, ConsoleTabSnapshot | null> => {
-  if (
-    pjcode === null ||
-    typeof window === 'undefined' ||
-    !window.location.pathname.startsWith('/projects/')
-  ) {
-    return emptySnapshots();
-  }
-  try {
-    const raw = window.localStorage.getItem(
-      `${FAST_STORED_LISTS_KEY_PREFIX}${pjcode}`,
-    );
-    if (raw === null) return emptySnapshots();
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) {
-      return emptySnapshots();
-    }
-    return snapshotsFromStored(parsed as ConsoleStoredLists, true);
-  } catch (cause: unknown) {
-    console.warn('Failed to read the fast console list copy:', cause);
-    return emptySnapshots();
-  }
-};
-
 const writeFastStoredLists = (stored: ConsoleStoredLists): void => {
   if (!window.location.pathname.startsWith('/projects/')) return;
   try {
