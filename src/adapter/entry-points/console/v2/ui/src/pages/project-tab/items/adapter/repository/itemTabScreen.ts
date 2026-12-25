@@ -1,4 +1,5 @@
 import type { ProjectItemKind } from '../../../../../domain/ProjectItem';
+import { buildProjectItemActionChanges } from '../../../../../domain/ProjectItemAction';
 import type { Clock } from '../../../../../usecase/adapter-interface/clock';
 import type { LocalStoreRepositories } from '../../../../../usecase/adapter-interface/localStoreRepositories';
 import type { PendingOperationDraft } from '../../../../../usecase/pendingOperationCreate';
@@ -41,14 +42,25 @@ export const itemTabScreenOk =
       awaitingWorkspaceStatus?: string;
     },
   ) => {
+    const projectItem = (
+      await localStore.projectItemRepository.listByProject(input.pjcode)
+    ).find((item) => item.projectItemId === input.projectItemId);
+    if (!projectItem) {
+      throw new Error(`Project item not found: ${input.projectItemId}`);
+    }
+    const [change] = buildProjectItemActionChanges(
+      { type: 'OkAndAwaitingWorkspace' },
+      projectItem,
+      clock.now(),
+    );
+    if (change.kind !== 'Status' || !('value' in change)) {
+      throw new Error('OkAndAwaitingWorkspace must produce a value change');
+    }
     const draft: PendingOperationDraft = {
       operationId: input.operationId ?? randomUUID(),
-      kind: 'OkAndAwaitingWorkspace',
+      kind: change.kind,
       projectItemId: input.projectItemId,
-      change: {
-        field: 'status',
-        status: input.awaitingWorkspaceStatus ?? 'Awaiting Workspace',
-      },
+      value: change.value,
     };
     return pendingOperationCreate({ localStore, clock })({
       pjcode: input.pjcode,

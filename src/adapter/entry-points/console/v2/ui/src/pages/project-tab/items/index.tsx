@@ -26,6 +26,16 @@ export const ItemTabPage = ({
     undo,
     setToast,
   } = useItemTabScreen({ pjcode, screenUrl, tabName });
+  let showSummaryAndAction = true;
+  try {
+    showSummaryAndAction =
+      JSON.parse(
+        localStorage.getItem('tdpm-awaiting-owner-list-visibility-settings') ??
+          '{"showExecutiveSummaryAndActionButton":true}',
+      ).showExecutiveSummaryAndActionButton !== false;
+  } catch {
+    showSummaryAndAction = true;
+  }
   const handleItemSelect = useCallback(
     (projectItemId: string) =>
       void navigate({
@@ -71,16 +81,6 @@ export const ItemTabPage = ({
     );
   if (!screen || !displayedList)
     return <p className="console-list-message">Loading list...</p>;
-  let showSummaryAndAction = true;
-  try {
-    showSummaryAndAction =
-      JSON.parse(
-        localStorage.getItem('tdpm-awaiting-owner-list-visibility-settings') ??
-          '{"showExecutiveSummaryAndActionButton":true}',
-      ).showExecutiveSummaryAndActionButton !== false;
-  } catch {
-    showSummaryAndAction = true;
-  }
   return (
     <>
       {saveError && (
