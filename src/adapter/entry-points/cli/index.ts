@@ -1784,11 +1784,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     liveSessionCloser: liveSessionSidebandInstance,
     liveSessionSideband: liveSessionSidebandInstance,
     resolveIssueRepository,
+    resolveUnqueuedIssueRepository: rawResolveIssueRepository,
     resolveProject,
     isPjcodeConfigured,
     isRepositoryConfigured: (owner, repository) =>
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
+    resolveUnqueuedProjectRepository: rawResolveProjectRepository,
     invalidateProject,
     updateProjectCacheEntry,
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(

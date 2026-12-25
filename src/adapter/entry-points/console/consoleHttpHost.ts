@@ -49,7 +49,13 @@ type ConsoleV2HostInput = {
           projectUrl: string,
         ) => Pick<ProjectRepository, 'updateStoryList' | 'getProject'>)
       | null;
+    resolveUnqueuedProjectRepository?:
+      | ((
+          projectUrl: string,
+        ) => Pick<ProjectRepository, 'updateStoryList' | 'getProject'>)
+      | null;
     resolveContentRepository?: (url: string) => IssueRepository;
+    resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
   };
 };
@@ -108,6 +114,8 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     projectIssuesCacheReader,
     resolveProjectId,
   });
+  const resolveUnqueuedContentRepository =
+    input.v2.resolveUnqueuedContentRepository;
   const resolveContentRepository = (url: string): IssueRepository =>
     input.v2.resolveContentRepository?.(url) ??
     input.v2.issueRepository ??
@@ -123,7 +131,8 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     if (
       changeLogRepository === null ||
       input.v2.changeLogBaseDirectory === null ||
-      input.v2.resolveProject === undefined
+      input.v2.resolveProject === undefined ||
+      resolveUnqueuedContentRepository === undefined
     )
       return undefined;
     const resolveProject = input.v2.resolveProject;
@@ -133,8 +142,9 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
         githubConsoleOperationKindApplierFactories.map((factory) =>
           factory({
             resolveProject,
-            resolveContentRepository,
-            resolveProjectRepository: input.v2.resolveProjectRepository ?? null,
+            resolveContentRepository: resolveUnqueuedContentRepository,
+            resolveProjectRepository:
+              input.v2.resolveUnqueuedProjectRepository ?? null,
             projectItemLocator,
           }),
         ),
@@ -254,7 +264,13 @@ export const createConsoleHttpRequestListener = (input: {
           projectUrl: string,
         ) => Pick<ProjectRepository, 'updateStoryList' | 'getProject'>)
       | null;
+    resolveUnqueuedProjectRepository?:
+      | ((
+          projectUrl: string,
+        ) => Pick<ProjectRepository, 'updateStoryList' | 'getProject'>)
+      | null;
     resolveContentRepository?: (url: string) => IssueRepository;
+    resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
   };
 }): ConsoleHttpRequestListener => {
