@@ -353,6 +353,68 @@ describe('serveInboundMessageIngest', () => {
     });
   });
 
+  it('counts authentication failures thrown by Gmail batch handling', async () => {
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      gmailPulls += 1;
+      if (gmailPulls <= 7) return [notification(`h${gmailPulls}`)];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    f.recordIngestResult.mockRejectedValue(
+      Object.assign(new Error('invalid_grant: token revoked'), { code: 400 }),
+    );
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.recordIngestResult).toHaveBeenCalledTimes(5);
+  });
+
+  it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      gmailPulls += 1;
+      if (gmailPulls === 1) return [notification('h1')];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    f.recordIngestResult.mockRejectedValue(
+      Object.assign(new Error('Quota exceeded: rate limit exceeded'), {
+        code: 403,
+        response: {
+          status: 403,
+          data: { error: { errors: [{ reason: 'rateLimitExceeded' }] } },
+        },
+      }),
+    );
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.sleepCalls[0]).toBe(60000);
+  });
+
   it('skips task creation when the configured work-need gate judges an inbound message unnecessary', async () => {
     const run = async (configFilePath: string, f: ReturnType<typeof fakes>) => {
       await expect(

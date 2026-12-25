@@ -2342,6 +2342,29 @@ describe('ProcessInboundMessagesUseCase', () => {
     ]);
   });
 
+  it('retries one unjudged message once before recording it as unjudged', async () => {
+    const triage = jest.fn(async () => ({
+      rawText: '{"judgements":[]}',
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const fakes = fakesWith({ triage });
+
+    const result = await run(fakes, [message('m1')]);
+
+    expect(triage).toHaveBeenCalledTimes(2);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.processed).toEqual(new Set());
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
+      },
+    ]);
+  });
+
   it('collects a failure for one message and still processes the rest', async () => {
     const fakes = fakesWith({
       recordingSearch: jest.fn(async (_repo: string, text: string) => {
