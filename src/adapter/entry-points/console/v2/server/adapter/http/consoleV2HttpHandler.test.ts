@@ -6,6 +6,7 @@ import type {
   ConsoleV2HttpResponse,
 } from './consoleV2HttpRequest';
 import { createConsoleV2HttpHandler } from './consoleV2HttpHandler';
+import { consoleProjectPreparationLimitList } from '../../usecase/consoleProjectPreparationLimitList';
 
 const requestOf = (
   url: string,
@@ -93,6 +94,42 @@ const validOperationBody = JSON.stringify({
 });
 
 describe('createConsoleV2HttpHandler authentication and routing', () => {
+  it('serves the preparation limit list at the V2 project settings route', async () => {
+    const readProjectPreparationLimits = consoleProjectPreparationLimitList({
+      projectPreparationLimitSource: {
+        listProjectCodes: async () => ['project-a', 'project-b'],
+        readMaximumPreparingIssuesCount: async (projectCode) =>
+          projectCode === 'project-a' ? 8 : null,
+      },
+    });
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn(),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: jest.fn(),
+      logError: jest.fn(),
+      readProjectPreparationLimits,
+    } as Parameters<typeof createConsoleV2HttpHandler>[0] & {
+      readProjectPreparationLimits: typeof readProjectPreparationLimits;
+    });
+
+    await expect(
+      handler(
+        requestOf('http://example.test/v2/api/projects', {
+          'x-pv-token': 'secret-token',
+        }),
+      ),
+    ).resolves.toEqual(
+      jsonResponse(200, {
+        projects: [
+          { pjcode: 'project-a', maximumPreparingIssuesCount: 8 },
+          { pjcode: 'project-b', maximumPreparingIssuesCount: null },
+        ],
+      }),
+    );
+  });
+
   it('applies authentication before route matching and maps route methods', async () => {
     const cases = [
       {

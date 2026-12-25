@@ -382,6 +382,38 @@ test('saves only changed preparation limits as queued operations and reopens off
   page,
 }) => {
   await prepareStoredVersion(page);
+  const submittedOperations: Array<{
+    method: string;
+    body: unknown;
+  }> = [];
+  await page.route(
+    (url) => new URL(url).pathname === '/v2/api/projects',
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          projects: [
+            { pjcode: 'acme', maximumPreparingIssuesCount: 8 },
+          ],
+        }),
+      });
+    },
+  );
+  await page.route(
+    (url) => new URL(url).pathname === '/v2/api/projects/acme/operations',
+    async (route) => {
+      submittedOperations.push({
+        method: route.request().method(),
+        body: route.request().postDataJSON(),
+      });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'applied' }),
+      });
+    },
+  );
   await openSeededSettings(page, [
     { pjcode: 'acme', maximumPreparingIssuesCount: 5 },
     { pjcode: 'umbrella', maximumPreparingIssuesCount: null },
@@ -414,6 +446,34 @@ test('saves only changed preparation limits as queued operations and reopens off
     ),
   });
 
+  await expect.poll(() => submittedOperations).toEqual([
+    {
+      method: 'POST',
+      body: expect.objectContaining({
+        kind: 'ProjectMaximumPreparingIssues',
+        value: { maximumPreparingIssuesCount: 8 },
+      }),
+    },
+  ]);
+
+  await page.evaluate(async () => {
+    const request = indexedDB.open('tdpm-console-v2');
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = database.transaction(
+      'projectPreparationLimitLists',
+      'readwrite',
+    );
+    transaction.objectStore('projectPreparationLimitLists').clear();
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    database.close();
+  });
   await page.goto('/v2/projects/acme/settings');
   await expect(
     page.getByRole('spinbutton', {
