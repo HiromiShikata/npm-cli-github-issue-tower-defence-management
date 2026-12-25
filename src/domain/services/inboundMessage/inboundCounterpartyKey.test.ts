@@ -37,7 +37,7 @@ describe('counterparty keys of inbound messages', () => {
     const cases: {
       name: string;
       input: Partial<InboundMessage>;
-    expected: CounterpartyKey[];
+      expected: CounterpartyKey[];
     }[] = [
       {
         name: 'ordinary sender domain',
@@ -108,9 +108,9 @@ describe('counterparty keys of inbound messages', () => {
     ];
 
     for (const testCase of cases) {
-      expect(counterpartyKeysOfInboundMessage(message(testCase.input), ownDomains)).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysOfInboundMessage(message(testCase.input), ownDomains),
+      ).toEqual(testCase.expected);
     }
   });
 });
@@ -328,7 +328,9 @@ describe('counterparty record owner when several tasks record the same identifie
     const cases = [
       {
         name: 'latest record among several tasks before receipt',
-        input: message({ subject: '売り案件No. 89552の交渉に新着メッセージがあります' }),
+        input: message({
+          subject: '売り案件No. 89552の交渉に新着メッセージがあります',
+        }),
         tasks: [
           task('21', '2026-12-24T06:00:00Z', {
             kind: 'platformDealNumber',
@@ -347,7 +349,9 @@ describe('counterparty record owner when several tasks record the same identifie
       },
       {
         name: 'latest record tied between two tasks stays ambiguous',
-        input: message({ subject: '売り案件No. 89552の交渉に新着メッセージがあります' }),
+        input: message({
+          subject: '売り案件No. 89552の交渉に新着メッセージがあります',
+        }),
         tasks: [
           task('24', '2026-12-24T07:30:00Z', {
             kind: 'platformDealNumber',
@@ -393,5 +397,70 @@ describe('counterparty record owner when several tasks record the same identifie
         ),
       }).toEqual({ name: testCase.name, owners: testCase.expected });
     }
+  });
+});
+
+describe('company name of a callback voicemail', () => {
+  const voicemail = (body: string) =>
+    message({
+      subject: '(0312345678)さんから留守電メッセージ(17:27)',
+      body,
+      senderAddress: 'notification@smarusu.com',
+    });
+
+  it('takes the company name from the transcript and matches a task that recorded the name before the call', () => {
+    const cases = [
+      {
+        name: 'transcript names the company',
+        body: 'お世話になります株式会社大央ハウジングの山田と申します。折り返しをお願いします。',
+        tasks: [
+          task('31', '2026-12-24T07:00:00Z', {
+            kind: 'companyName',
+            value: '大央ハウジング',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/31'],
+      },
+      {
+        name: 'company name recorded after the call does not match',
+        body: 'お世話になります株式会社大央ハウジングの山田と申します。折り返しをお願いします。',
+        tasks: [
+          task('32', '2026-12-24T08:00:01Z', {
+            kind: 'companyName',
+            value: '大央ハウジング',
+          }),
+        ],
+        expected: [],
+      },
+      {
+        name: 'no company name in the transcript',
+        body: '折り返しの電話をお願いします。',
+        tasks: [
+          task('33', '2026-12-24T07:00:00Z', {
+            kind: 'companyName',
+            value: '大央ハウジング',
+          }),
+        ],
+        expected: [],
+      },
+    ];
+    for (const testCase of cases)
+      expect({
+        name: testCase.name,
+        owners: counterpartyRecordOwnerIssueUrls(
+          voicemail(testCase.body),
+          testCase.tasks,
+          ownDomains,
+        ),
+      }).toEqual({ name: testCase.name, owners: testCase.expected });
+  });
+
+  it('extracts the company name from record text with or without a space after 株式会社', () => {
+    expect(
+      counterpartyKeysInRecordText(
+        '相手: 株式会社大央ハウジング（窓口）\n連絡: 株式会社 大央ハウジング様',
+        ownDomains,
+      ).filter((key) => key.kind === 'companyName'),
+    ).toEqual([{ kind: 'companyName', value: '大央ハウジング' }]);
   });
 });
