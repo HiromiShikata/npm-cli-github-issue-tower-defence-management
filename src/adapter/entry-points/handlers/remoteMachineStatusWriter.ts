@@ -102,6 +102,16 @@ sub env_values {
   $value =~ s/\n+\z//;
   return $value;
 }
+sub start_seconds {
+  my ($stat, $proc) = @_;
+  $stat =~ s/\n+\z//;
+  $stat =~ s/.*\) //;
+  my @fields = split / /, $stat;
+  my $ticks = $fields[19];
+  my $boot = slurp("$proc/stat");
+  return undef unless defined $ticks && $ticks =~ /\A\d+\z/ && $boot =~ /^btime (\d+)$/m;
+  return $1 + $ticks / 100;
+}
 sub ppid_of {
   my ($stat) = @_;
   $stat =~ s/\n+\z//;
@@ -156,23 +166,31 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
     }
     my $config = env_values($environ, q{CLAUDE_CONFIG_DIR});
     $config = env_values($environ, q{HOME}) . q{/.claude} if $config eq q{};
-    my $session = env_values($environ, q{CLAUDE_CODE_SESSION_ID});
-    for my $project (map { "$config/projects/$_" } visible_names("$config/projects")) {
-      next unless -d $project;
-      my @sessions = $session ne q{} ? word_paths("$project/$session") : word_paths("$project/*");
-      for my $session_directory (@sessions) {
-        next unless -d "$session_directory/subagents";
-        for my $meta (meta_files("$session_directory/subagents")) {
-          my $data = slurp($meta);
-          my $encoded = defined $data ? base64($data) : q{};
-          $encoded = q{!} if $encoded eq q{};
-          print "$name\tmeta\t$encoded\n";
-        }
+    my $started = start_seconds($stat, $proc);
+    my $cwd = readlink("$dir/cwd");
+    if (!defined $started || !defined $cwd) {
+      print "$name\tmeta\t!\n";
+      next;
+    }
+    (my $encoded_cwd = $cwd) =~ s/[^A-Za-z0-9]/-/g;
+    my $project = "$config/projects/$encoded_cwd";
+    for my $session (visible_names($project)) {
+      my $transcript_modified = (stat("$project/$session.jsonl"))[9];
+      next unless defined $transcript_modified && $transcript_modified >= $started;
+      my $session_directory = "$project/$session";
+      next unless -d "$session_directory/subagents";
+      for my $meta (meta_files("$session_directory/subagents")) {
+        my $data = slurp($meta);
+        my $encoded = defined $data ? base64($data) : q{};
+        $encoded = q{!} if $encoded eq q{};
+        print "$name\tmeta\t$encoded\n";
       }
     }
     next;
   }
-  if ($base eq q{node} && defined $lines[1] && $lines[1] =~ m{/codex\z} && defined $lines[2] && $lines[2] eq q{exec}) {
+  my $node_codex = $base eq q{node} && defined $lines[1] && $lines[1] =~ m{/codex\z} && defined $lines[2] && $lines[2] eq q{exec};
+  my $native_codex = $base eq q{codex} && defined $lines[1] && $lines[1] eq q{exec};
+  if ($node_codex || $native_codex) {
     print "$name\t$ppid\tcodex-launcher\t-\t-\n";
   } else {
     print "$name\t$ppid\tother\t-\t-\n";
