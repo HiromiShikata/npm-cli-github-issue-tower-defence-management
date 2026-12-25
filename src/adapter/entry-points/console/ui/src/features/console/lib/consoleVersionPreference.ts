@@ -4,8 +4,9 @@ export const CONSOLE_VERSION_STORAGE_KEY = 'tdpm-console-version';
 
 export type ConsoleVersion = 'v1' | 'v2';
 
-export const parseStoredConsoleVersion = (raw: string | null): ConsoleVersion =>
-  raw === 'v2' ? 'v2' : 'v1';
+export const parseStoredConsoleVersion = (
+  raw: string | null,
+): ConsoleVersion => (raw === 'v2' ? 'v2' : 'v1');
 
 export const buildV2ConsoleTabPath = ({
   pjcode,
@@ -38,7 +39,10 @@ export const parseConsoleTabPath = (
   if (!CONSOLE_TABS.some((tab) => tab.name === tabName)) return null;
 
   try {
-    return { pjcode: decodeURIComponent(match[1]), tabName: tabName as ConsoleTabName };
+    return {
+      pjcode: decodeURIComponent(match[1]),
+      tabName: tabName as ConsoleTabName,
+    };
   } catch {
     return null;
   }

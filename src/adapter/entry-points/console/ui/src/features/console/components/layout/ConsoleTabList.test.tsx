@@ -839,8 +839,12 @@ describe('ConsoleTabList held indicator placement', () => {
       />,
     );
     const topRow = container.querySelector('.console-tabbar-top');
-    expect(topRow?.lastElementChild).toHaveClass('console-tab-version-selector');
-    expect(topRow?.lastElementChild).toContainElement(getByTestId('version-selector'));
+    expect(topRow?.lastElementChild).toHaveClass(
+      'console-tab-version-selector',
+    );
+    expect(topRow?.lastElementChild).toContainElement(
+      getByTestId('version-selector'),
+    );
   });
 
   it('does not render a version selector slot when it is absent', () => {

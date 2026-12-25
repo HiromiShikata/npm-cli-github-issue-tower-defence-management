@@ -16,7 +16,11 @@ jest.mock('../lib/navigation', () => ({
 const installFetch = (): void => {
   global.fetch = jest.fn(async (url: string) => {
     if (url === '/api/projects') {
-      return { ok: true, status: 200, json: async () => ({ pjcodes: ['demo-project'], disabledPjcodes: [] }) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ pjcodes: ['demo-project'], disabledPjcodes: [] }),
+      };
     }
     return {
       ok: true,
@@ -55,8 +59,12 @@ describe('ConsolePage version selector', () => {
     window.history.replaceState({}, '', '/projects/demo-project/prs');
     render(<ConsolePage />);
 
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    fireEvent.click(await screen.findByRole('button', { name: 'Console version' }));
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Console version' }),
+    );
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'V2' }));
 
     await waitFor(() => {
@@ -75,6 +83,8 @@ describe('ConsolePage version selector', () => {
     window.history.replaceState({}, '', '/');
     render(<ConsolePage />);
 
-    expect(screen.queryByRole('button', { name: 'Console version' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Console version' }),
+    ).toBeNull();
   });
 });
