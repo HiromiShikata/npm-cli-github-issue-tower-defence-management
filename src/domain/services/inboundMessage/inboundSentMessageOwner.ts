@@ -80,3 +80,26 @@ export const sentMessageOwnersOf = (
   }
   return [...owners].sort();
 };
+
+export type RecipientRecordCandidate = {
+  issueUrl: string;
+  recordCompletedAtIso: string;
+};
+
+export const recipientRecordOwnerOf = (
+  candidates: readonly RecipientRecordCandidate[],
+): string | null => {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0].issueUrl;
+  const times = candidates.map((candidate) =>
+    Date.parse(candidate.recordCompletedAtIso),
+  );
+  if (times.some((time) => Number.isNaN(time))) return null;
+  const earliest = Math.min(...times);
+  const earliestCandidates = candidates.filter(
+    (_candidate, index) => times[index] === earliest,
+  );
+  return earliestCandidates.length === 1
+    ? earliestCandidates[0].issueUrl
+    : null;
+};

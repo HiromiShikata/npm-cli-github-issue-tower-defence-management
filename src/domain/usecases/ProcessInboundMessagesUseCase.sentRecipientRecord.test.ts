@@ -167,3 +167,96 @@ test('includes an open task recorded for a non-root sent message in inbound cand
     expect.any(String),
   );
 });
+
+describe('recipient-recorded send owner routing', () => {
+  const recipientOwnerTask: CandidateTask = {
+    issueUrl: 'https://github.com/example/tasks/issues/10',
+    title: 'Task that recorded the send by recipient and time',
+    recipientRecordedSentMessageIds: ['non-root-sent-message'],
+  };
+  const otherRecipientOwnerTask: CandidateTask = {
+    issueUrl: 'https://github.com/example/tasks/issues/11',
+    title: 'Task that recorded another send by recipient and time',
+    recipientRecordedSentMessageIds: ['other-sent-message'],
+  };
+  const sentMessage = {
+    sentMessageId: 'non-root-sent-message',
+    sentAtIso: '2026-12-24T07:18:51Z',
+    recipientAddresses: ['sender@example.com'],
+  };
+  const otherSentMessage = {
+    sentMessageId: 'other-sent-message',
+    sentAtIso: '2026-12-23T07:18:51Z',
+    recipientAddresses: ['sender@example.com'],
+  };
+
+  it('routes the reply to the single recipient-recorded owner without the triage choosing it', async () => {
+    const commentOnTask = jest.fn(
+      async (_issueUrl: string, _body: string) => undefined,
+    );
+    const triage = makeTriageRepository(null);
+    const taskRepository = makeTaskRepository(
+      jest.fn(async () => [recipientOwnerTask]),
+      jest.fn(async () => []),
+      commentOnTask,
+    );
+
+    const result = await new ProcessInboundMessagesUseCase({
+      taskRepository,
+      triageRepository: triage.repository,
+      processedStateRepository: makeProcessedStateRepository(),
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => [sentMessage]),
+    }).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [inboundReply],
+      reserveNewTask: () => true,
+    });
+
+    expect(commentOnTask).toHaveBeenCalledWith(
+      recipientOwnerTask.issueUrl,
+      expect.any(String),
+    );
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: recipientOwnerTask.issueUrl,
+      }),
+    ]);
+  });
+
+  it('does not route deterministically when two tasks each own a different send in the thread', async () => {
+    const commentOnTask = jest.fn(
+      async (_issueUrl: string, _body: string) => undefined,
+    );
+    const triage = makeTriageRepository(null);
+    const taskRepository = makeTaskRepository(
+      jest.fn(async () => [recipientOwnerTask, otherRecipientOwnerTask]),
+      jest.fn(async () => []),
+      commentOnTask,
+    );
+
+    await new ProcessInboundMessagesUseCase({
+      taskRepository,
+      triageRepository: triage.repository,
+      processedStateRepository: makeProcessedStateRepository(),
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => [
+        sentMessage,
+        otherSentMessage,
+      ]),
+    }).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [inboundReply],
+      reserveNewTask: () => true,
+    });
+
+    const prompt = triage.runTriage.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).toContain(recipientOwnerTask.issueUrl);
+    expect(prompt).toContain(otherRecipientOwnerTask.issueUrl);
+  });
+});

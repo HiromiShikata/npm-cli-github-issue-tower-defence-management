@@ -264,6 +264,32 @@ export type ProcessInboundMessagesInput = {
   onGithubWritten?: (messageKey: string) => void;
 };
 
+// A reply in a thread whose sent message one open task recorded by recipient
+// address and UTC send time is routed to that task without the triage choosing
+// it. When several tasks own sends in the thread, or a thread task already
+// matches, nothing is routed here and the triage chooses among the candidates.
+const uniqueRecipientRecordOwnerTaskOf = (
+  message: InboundMessage,
+  sentRecordTasks: readonly CandidateTask[],
+  identifierMatchedTasks: readonly CandidateTask[],
+  threadMatchedTasks: readonly CandidateTask[],
+): CandidateTask | null => {
+  if (message.channel !== 'gmail' || isCallNoticeInboundMessage(message))
+    return null;
+  if (identifierMatchedTasks.length === 1) return null;
+  if (
+    findSingleThreadMatchedTask(message, threadMatchedTasks).kind ===
+    'singleThreadMatch'
+  )
+    return null;
+  const owners = sentRecordTasks.filter(
+    (task) => (task.recipientRecordedSentMessageIds?.length ?? 0) > 0,
+  );
+  const ownerIssueUrls = new Set(owners.map((task) => task.issueUrl));
+  if (ownerIssueUrls.size !== 1) return null;
+  return owners[0];
+};
+
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -1301,6 +1327,21 @@ export class ProcessInboundMessagesUseCase {
       filteredThreadMatched,
       sentRecordTasks,
     );
+    const recipientRecordOwnerTask = uniqueRecipientRecordOwnerTaskOf(
+      message,
+      sentRecordTasks,
+      identifierMatchedTasks,
+      filteredThreadMatched,
+    );
+    if (recipientRecordOwnerTask !== null)
+      return {
+        item: { message, candidates: [recipientRecordOwnerTask] },
+        singleThreadMatchUrl: recipientRecordOwnerTask.issueUrl,
+        singleThreadMatchIsActual: true,
+        trustedSentThreadMatch: true,
+        phoneMatchUrls: [],
+        sentRecordTasks,
+      };
     if (initialCandidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
       return {
         item: {

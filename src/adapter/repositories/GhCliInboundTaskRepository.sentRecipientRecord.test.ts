@@ -120,6 +120,7 @@ describe('GhCliInboundTaskRepository sent recipient records', () => {
               issueUrl: task.html_url,
               title: task.title,
               body,
+              recipientRecordedSentMessageIds: [sentMessage.sentMessageId],
             },
           ]
         : [],
@@ -177,5 +178,140 @@ describe('GhCliInboundTaskRepository sent recipient record uniqueness', () => {
     expect(result).toEqual([]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('sent-message'));
     warn.mockRestore();
+  });
+});
+
+describe('GhCliInboundTaskRepository sent recipient record owner resolution', () => {
+  const issueUrlOf = (number: number) =>
+    `https://github.com/example/tasks/issues/${number}`;
+  const recordingRunner = (
+    items: {
+      number: number;
+      createdAt: string;
+      body: string;
+      comments: { body: string; createdAt: string }[];
+    }[],
+  ) =>
+    jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: { issue: { userContentEdits: { totalCount: 0 } } },
+            },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: items.length,
+            items: items.map((item) => ({
+              ...task,
+              html_url: issueUrlOf(item.number),
+              body: item.body,
+              created_at: item.createdAt,
+            })),
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      const commentsPath = args.find((arg) => arg.endsWith('/comments'));
+      const item = items.find(
+        (candidate) =>
+          commentsPath ===
+          `repos/example/tasks/issues/${candidate.number}/comments`,
+      );
+      if (item !== undefined) {
+        return {
+          stdout: JSON.stringify(
+            item.comments.map((comment) => ({
+              body: comment.body,
+              created_at: comment.createdAt,
+            })),
+          ),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+  const lookup = (items: Parameters<typeof recordingRunner>[0]) =>
+    new GhCliInboundTaskRepository(
+      {
+        runCommand: recordingRunner(items),
+        spawnInteractive: () => undefined,
+      } satisfies LocalCommandRunner,
+      'hs-test-login',
+    ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessage]);
+
+  it('attributes the send to the task whose record was completed first and marks it as recipient-recorded', async () => {
+    const result = await lookup([
+      {
+        number: 1,
+        createdAt: '2026-12-23T16:00:00Z',
+        body: 'Task body',
+        comments: [
+          {
+            body: 'Recipient recipient@example.com',
+            createdAt: '2026-12-23T16:25:58Z',
+          },
+          {
+            body: 'Sent at 2026-12-24T07:18:51Z',
+            createdAt: '2026-12-25T06:20:29Z',
+          },
+        ],
+      },
+      {
+        number: 2,
+        createdAt: '2026-12-25T08:00:00Z',
+        body: 'Task body',
+        comments: [
+          {
+            body: 'Quote recipient@example.com 2026-12-24T07:18:51Z',
+            createdAt: '2026-12-25T08:25:02Z',
+          },
+        ],
+      },
+    ]);
+
+    expect(result).toEqual([
+      {
+        issueUrl: issueUrlOf(1),
+        title: task.title,
+        body: 'Task body',
+        recipientRecordedSentMessageIds: ['sent-message-1'],
+      },
+    ]);
+  });
+
+  it('does not let a later task that quotes the record take the send', async () => {
+    const result = await lookup([
+      {
+        number: 1,
+        createdAt: '2026-12-23T16:00:00Z',
+        body: 'Task body',
+        comments: [
+          {
+            body: 'Recipient recipient@example.com 2026-12-24T07:18:51Z',
+            createdAt: '2026-12-24T08:00:00Z',
+          },
+        ],
+      },
+      {
+        number: 2,
+        createdAt: '2026-12-25T08:00:00Z',
+        body: 'Quote recipient@example.com 2026-12-24T07:18:51Z',
+        comments: [],
+      },
+    ]);
+
+    expect(result.map((candidate) => candidate.issueUrl)).toEqual([
+      issueUrlOf(1),
+    ]);
   });
 });

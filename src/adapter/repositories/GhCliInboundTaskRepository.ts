@@ -14,10 +14,14 @@ import { redactInboundReason } from '../../domain/services/inboundMessage/inboun
 import {
   isSentMessageRecordedByRecipientAndTime,
   mentionsSentMessageId,
+  recipientRecordOwnerOf,
   sentMessageOwnersOf,
   type SentMessageMention,
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
-import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type {
+  RecipientRecordCandidate,
+  SentMessage,
+} from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import {
   inboundTaskBodyPartsOf,
   isInboundTaskCommentBody,
@@ -31,6 +35,35 @@ import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inbound
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
+
+type TimedRecordText = { createdAtIso: string; text: string };
+
+// The instant a task's recipient-and-time record became complete: the first
+// text, in creation order, at which the accumulated body and comments hold both
+// the recipient address and the UTC send time of the sent message.
+const recipientRecordCompletedAtOf = (
+  pieces: readonly TimedRecordText[],
+  sentMessage: SentMessage,
+): string | null => {
+  if (
+    !isSentMessageRecordedByRecipientAndTime(
+      pieces.map(({ text }) => text).join('\n'),
+      sentMessage,
+    )
+  )
+    return null;
+  const inCreationOrder = [...pieces].sort(
+    (a, b) => Date.parse(a.createdAtIso) - Date.parse(b.createdAtIso),
+  );
+  let accumulated = '';
+  for (const piece of inCreationOrder) {
+    accumulated =
+      accumulated === '' ? piece.text : `${accumulated}\n${piece.text}`;
+    if (isSentMessageRecordedByRecipientAndTime(accumulated, sentMessage))
+      return piece.createdAtIso;
+  }
+  return null;
+};
 
 const escapeRegExp = (text: string): string =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -554,7 +587,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const mentions: SentMessageMention[] = [];
     const recipientRecordsBySentMessageId = new Map<
       string,
-      { sentMessage: SentMessage; issueUrls: Set<string> }
+      { sentMessage: SentMessage; candidates: RecipientRecordCandidate[] }
     >();
     for (
       let start = 0;
@@ -593,24 +626,32 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             creationBodyUnknownUrls,
           );
           if (conversationId === undefined) {
-            const recipientRecordText = [
-              ...mentionDecidingBodies,
+            const recipientRecordPieces: TimedRecordText[] = [
+              {
+                createdAtIso: item.createdAtIso,
+                text: mentionDecidingBodies.join('\n'),
+              },
               ...comments
                 .filter((comment) => !isInboundTaskCommentBody(comment.body))
-                .map((comment) => comment.body),
-            ].join('\n');
+                .map((comment) => ({
+                  createdAtIso: comment.createdAtIso,
+                  text: comment.body,
+                })),
+            ];
             for (const sentMessage of batch) {
               const { sentMessageId } = sentMessage;
-              if (
-                isSentMessageRecordedByRecipientAndTime(
-                  recipientRecordText,
-                  sentMessage,
-                )
-              ) {
+              const completedAtIso = recipientRecordCompletedAtOf(
+                recipientRecordPieces,
+                sentMessage,
+              );
+              if (completedAtIso !== null) {
                 const record = recipientRecordsBySentMessageId.get(
                   sentMessageId,
-                ) ?? { sentMessage, issueUrls: new Set<string>() };
-                record.issueUrls.add(item.htmlUrl);
+                ) ?? { sentMessage, candidates: [] };
+                record.candidates.push({
+                  issueUrl: item.htmlUrl,
+                  recordCompletedAtIso: completedAtIso,
+                });
                 recipientRecordsBySentMessageId.set(sentMessageId, record);
               }
               const isMentioned = mentionDecidingBodies.some(
@@ -716,22 +757,27 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         }
       }
     }
+    const recipientOwnedSentMessageIdsByUrl = new Map<string, string[]>();
     for (const {
       sentMessage,
-      issueUrls,
+      candidates,
     } of recipientRecordsBySentMessageId.values()) {
-      if (issueUrls.size === 1) {
-        const [issueUrl] = issueUrls;
-        mentions.push({
-          sentMessageId: sentMessage.sentMessageId,
-          issueUrl,
-          mentionedAtIso: sentMessage.sentAtIso,
-        });
+      const issueUrl = recipientRecordOwnerOf(candidates);
+      if (issueUrl === null) {
+        console.warn(
+          `GhCliInboundTaskRepository: sent message ${sentMessage.sentMessageId} to its recipient at ${sentMessage.sentAtIso} is recorded by ${candidates.length} open tasks (${candidates.map((candidate) => candidate.issueUrl).join(', ')}) and none of them recorded it first; none is attributed by the recipient and send time`,
+        );
         continue;
       }
-      console.warn(
-        `GhCliInboundTaskRepository: sent message ${sentMessage.sentMessageId} to its recipient at ${sentMessage.sentAtIso} is recorded by ${issueUrls.size} open tasks (${[...issueUrls].join(', ')}); none is attributed by the recipient and send time`,
-      );
+      mentions.push({
+        sentMessageId: sentMessage.sentMessageId,
+        issueUrl,
+        mentionedAtIso: sentMessage.sentAtIso,
+      });
+      const sentMessageIds =
+        recipientOwnedSentMessageIdsByUrl.get(issueUrl) ?? [];
+      sentMessageIds.push(sentMessage.sentMessageId);
+      recipientOwnedSentMessageIdsByUrl.set(issueUrl, sentMessageIds);
     }
     const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
@@ -746,6 +792,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           title: item.title,
         };
         if (item.body !== null) task.body = item.body;
+        const recipientRecordedSentMessageIds =
+          recipientOwnedSentMessageIdsByUrl.get(item.htmlUrl);
+        if (recipientRecordedSentMessageIds !== undefined)
+          task.recipientRecordedSentMessageIds =
+            recipientRecordedSentMessageIds;
         return task;
       });
   }
