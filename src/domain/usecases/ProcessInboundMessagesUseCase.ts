@@ -213,12 +213,17 @@ const completedBodyRetryOutcomeOf = (
     : { messageKey, outcome: 'recorded', issueUrl };
 };
 
-const inboundIdenticalMessageKeyOf = (message: InboundMessage): string =>
-  JSON.stringify([
+const inboundIdenticalMessageKeyOf = (
+  message: InboundMessage,
+): string | null => {
+  const body = message.body.trim();
+  if (body.length === 0) return null;
+  return JSON.stringify([
     message.senderAddress,
-    message.body.trim(),
+    body,
     message.channel === 'gmail' ? message.subject : null,
   ]);
+};
 
 export type ProcessInboundMessagesInput = {
   project: InboundIngestProjectConfig;
@@ -2160,9 +2165,11 @@ export class ProcessInboundMessagesUseCase {
         onGithubWritten,
       );
     }
-    const identicalMessageTask = createdByIdenticalMessage.get(
-      inboundIdenticalMessageKeyOf(message),
-    );
+    const identicalMessageKey = inboundIdenticalMessageKeyOf(message);
+    const identicalMessageTask =
+      identicalMessageKey === null
+        ? undefined
+        : createdByIdenticalMessage.get(identicalMessageKey);
     if (identicalMessageTask !== undefined) {
       return await this.commentOnAlreadyCreatedTask(
         message,
@@ -2226,10 +2233,8 @@ export class ProcessInboundMessagesUseCase {
       throw error;
     }
     if (matterKey !== null) createdBySameMatter.set(matterKey, created);
-    createdByIdenticalMessage.set(
-      inboundIdenticalMessageKeyOf(message),
-      created,
-    );
+    if (identicalMessageKey !== null)
+      createdByIdenticalMessage.set(identicalMessageKey, created);
     return threadMatchIsActual
       ? {
           outcome: 'threadMatchedWoken',
