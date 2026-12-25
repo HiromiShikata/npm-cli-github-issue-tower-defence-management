@@ -113,6 +113,13 @@ const strings = (value: unknown): string[] => {
   if (!Array.isArray(value)) throw new Error('Malformed row');
   return value.map(string);
 };
+const options = (value: unknown): { name: string; color: string }[] => {
+  if (!Array.isArray(value)) throw new Error('Malformed row');
+  return value.map((entry) => {
+    const option = record(entry);
+    return { name: string(option.name), color: string(option.color) };
+  });
+};
 const oneOf = <T extends string>(value: unknown, values: readonly T[]): T => {
   const candidate = string(value);
   if (!values.includes(candidate as T)) throw new Error('Malformed row');
@@ -168,6 +175,26 @@ export const fromProjectRow = (row: ProjectRow): Project => {
     pjcode: string(value.pjcode),
     name: string(value.name),
     githubProjectUrl: string(value.githubProjectUrl),
+    assigneeLogin:
+      value.assigneeLogin === undefined
+        ? undefined
+        : string(value.assigneeLogin),
+    visibleAssigneeLogins:
+      value.visibleAssigneeLogins === undefined
+        ? undefined
+        : strings(value.visibleAssigneeLogins),
+    workflowBlockerStoryName:
+      value.workflowBlockerStoryName === undefined
+        ? undefined
+        : nullableString(value.workflowBlockerStoryName),
+    statusOptions:
+      value.statusOptions === undefined
+        ? undefined
+        : options(value.statusOptions),
+    agentOptions:
+      value.agentOptions === undefined
+        ? undefined
+        : options(value.agentOptions),
   };
 };
 
@@ -231,6 +258,20 @@ export const fromProjectItemRow = (row: ProjectItemRow): ProjectItem => {
     dependedIssueUrls: strings(value.dependedIssueUrls),
     statusLabelTargetStatus: nullableString(value.statusLabelTargetStatus),
     hasStatusLabelMismatch: boolean(value.hasStatusLabelMismatch),
+    repositoryNameWithOwner:
+      value.repositoryNameWithOwner === undefined
+        ? undefined
+        : string(value.repositoryNameWithOwner),
+    createdAt:
+      value.createdAt === undefined ? undefined : isoToDate(value.createdAt),
+    executiveSummary:
+      value.executiveSummary === undefined
+        ? undefined
+        : nullableString(value.executiveSummary),
+    boardPosition:
+      value.boardPosition === undefined
+        ? undefined
+        : number(value.boardPosition),
   };
 };
 
