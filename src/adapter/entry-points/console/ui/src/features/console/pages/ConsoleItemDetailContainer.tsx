@@ -49,7 +49,6 @@ import {
   isNetworkError,
 } from '../lib/consoleApi';
 import { buildImageProxyUrl } from '../lib/imageProxy';
-import { splitMarkdownSegments } from '../lib/markdown';
 import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
@@ -1387,20 +1386,9 @@ export const ConsoleItemDetailContainer = ({
     ),
   ];
   const mermaidFrameDocument = useMermaidFrameDocument();
-  const containsMermaid = useMemo(
-    () =>
-      [displayedBody, ...displayedComments.map((comment) => comment.body)].some(
-        (source) =>
-          splitMarkdownSegments(source).some(
-            (segment) => segment.kind === 'mermaid',
-          ),
-      ),
-    [displayedBody, displayedComments],
-  );
   useEffect(() => {
-    if (!containsMermaid) return;
     void loadMermaidFrameDocument();
-  }, [containsMermaid]);
+  }, []);
   const attachmentKinds = useAttachmentKinds(
     [...new Set(attachmentUrls)],
     item.url,
