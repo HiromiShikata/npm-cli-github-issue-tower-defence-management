@@ -271,10 +271,6 @@ export type ProcessInboundMessagesInput = {
   onGithubWritten?: (messageKey: string) => void;
 };
 
-// A reply in a thread whose sent message one open task recorded by recipient
-// address and UTC send time is routed to that task without the triage choosing
-// it. When several tasks own sends in the thread, or a thread task already
-// matches, nothing is routed here and the triage chooses among the candidates.
 const uniqueRecipientRecordOwnerTaskOf = (
   message: InboundMessage,
   sentRecordTasks: readonly CandidateTask[],

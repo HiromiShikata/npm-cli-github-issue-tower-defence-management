@@ -41,7 +41,6 @@ import {
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
 
-// GitHub issue search accepts at most five OR operators and 256 characters per query.
 const SEARCH_QUERY_MAX_TERMS = 6;
 const SEARCH_QUERY_MAX_LENGTH = 256;
 
@@ -74,9 +73,6 @@ const searchTermChunksOf = (
 
 type TimedRecordText = { createdAtIso: string; text: string };
 
-// The instant a task's recipient-and-time record became complete: the first
-// text, in creation order, at which the accumulated body and comments hold both
-// the recipient address and the UTC send time of the sent message.
 const recipientRecordCompletedAtOf = (
   pieces: readonly TimedRecordText[],
   sentMessage: SentMessage,
