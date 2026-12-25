@@ -373,8 +373,6 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       if (resolution.kind !== 'resolved')
         return { kind: 'rejected', reason: resolution.kind };
     }
-    if (resolution.kind !== 'resolved')
-      return { kind: 'rejected', reason: resolution.kind };
     const repository = dependencies.resolveIssueRepository(location.url);
     const reference = await repository.getProjectItemById(
       location.projectItemId,
