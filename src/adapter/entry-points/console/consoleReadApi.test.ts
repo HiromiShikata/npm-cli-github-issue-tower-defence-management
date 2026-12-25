@@ -244,6 +244,56 @@ describe('consoleReadApi', () => {
   });
 
   describe('handleComments', () => {
+    it('keeps the comment read successful when one attachment rewrite fails', async () => {
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+        {
+          id: 42001,
+          author: 'octocat',
+          body: '![file](server-attachment:attachment-id)',
+          createdAt: new Date('2026-01-02T03:04:05Z'),
+        },
+      ]);
+      issueRepository.updateIssueCommentBody.mockRejectedValue(
+        new Error('GitHub write failed'),
+      );
+      const attachmentOutbox = {
+        resolveText: jest.fn().mockResolvedValue({
+          ids: ['attachment-id'],
+          pending: false,
+          text: '![file](https://github.com/user-attachments/file)',
+        }),
+      } as never;
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        const response = await handleComments(
+          issueRepository,
+          'https://github.com/o/r/issues/1',
+          attachmentOutbox,
+        );
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual({
+          comments: [
+            {
+              id: 42001,
+              author: 'octocat',
+              body: '![file](https://github.com/user-attachments/file)',
+              createdAt: '2026-01-02T03:04:05.000Z',
+            },
+          ],
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          'console comment rewrite failed:',
+          { url: 'https://github.com/o/r/issues/1', commentId: 42001 },
+          expect.any(Error),
+        );
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('serializes comment createdAt to ISO string', async () => {
       const issueRepository = mock<IssueRepository>();
       issueRepository.getIssueOrPullRequestComments.mockResolvedValue([

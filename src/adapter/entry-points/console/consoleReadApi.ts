@@ -293,10 +293,18 @@ export const handleComments = async (
               `could not identify the GitHub repository for ${url}`,
             );
           }
-          await issueRepository.updateIssueCommentBody(
-            { org: match[1], repo: match[2], commentId: comment.id },
-            resolved.text,
-          );
+          try {
+            await issueRepository.updateIssueCommentBody(
+              { org: match[1], repo: match[2], commentId: comment.id },
+              resolved.text,
+            );
+          } catch (error) {
+            console.error(
+              'console comment rewrite failed:',
+              { url, commentId: comment.id },
+              error,
+            );
+          }
         }
         return { ...comment, body: resolved.text };
       }),

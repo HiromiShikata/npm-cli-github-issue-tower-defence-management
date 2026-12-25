@@ -41,6 +41,7 @@ const errorCodeOf = (error: unknown): string | undefined =>
   isRecord(error) && typeof error.code === 'string' ? error.code : undefined;
 const backoffMs = (attempt: number): number =>
   Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
+const PROCESS_DUE_UPLOAD_WAIT_MS = 1_000;
 const placeholderPattern = /server-attachment:([0-9a-f-]+)/g;
 const isAttachmentRecord = (value: unknown): value is AttachmentRecord =>
   isRecord(value) &&
@@ -468,7 +469,12 @@ export class ConsoleAttachmentOutbox {
       await processReadyWrites();
       await Promise.all(
         uploads.map(async (upload) => {
-          await upload;
+          await Promise.race([
+            upload,
+            new Promise<null>((resolve) =>
+              setTimeout(resolve, PROCESS_DUE_UPLOAD_WAIT_MS),
+            ),
+          ]);
           await processReadyWrites();
         }),
       );

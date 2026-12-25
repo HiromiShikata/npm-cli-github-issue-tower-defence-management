@@ -427,14 +427,15 @@ const recordResourceSource = (
 
 export const readJsonWithLocalCopy = async (
   url: string,
-  readFromNetwork: () => Promise<unknown>,
+  readFromNetwork: (signal?: AbortSignal) => Promise<unknown>,
   serveOnNetworkFailure = true,
   onSource?: (isLocalCopy: boolean) => void,
   onNetworkSource?: (value: unknown) => void,
   onNetworkFailure?: (cause: unknown) => void,
 ): Promise<unknown> => {
   const requestStartedAt = performance.now();
-  const networkResult = readFromNetwork().then(
+  const networkController = new AbortController();
+  const networkResult = readFromNetwork(networkController.signal).then(
     (value) => ({ ok: true as const, value }),
     (cause: unknown) => ({ ok: false as const, cause }),
   );
@@ -458,6 +459,7 @@ export const readJsonWithLocalCopy = async (
   }
 
   if ('localCopy' in firstResult && firstResult.localCopy !== undefined) {
+    networkController.abort();
     onSource?.(true);
     announceLocalCopyServed();
     void networkResult.then((result) => {
@@ -510,7 +512,7 @@ const requestJson = async (
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
   return readJsonWithLocalCopy(
     url,
-    () =>
+    (networkSignal) =>
       runWithNetworkTimeout(
         async (timedSignal) => {
           const response = await fetchResponseOrNetworkError(url, timedSignal);
@@ -548,7 +550,11 @@ const requestJson = async (
           return response.json();
         },
         CONSOLE_DETAIL_READ_TIMEOUT_MS,
-        signal,
+        signal === undefined
+          ? networkSignal
+          : networkSignal === undefined
+            ? signal
+            : AbortSignal.any([signal, networkSignal]),
       ),
     serveOnNetworkFailure && !(signal?.aborted ?? false),
     (isLocalCopy) => recordResourceSource(url, isLocalCopy),

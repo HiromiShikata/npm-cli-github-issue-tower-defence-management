@@ -382,6 +382,46 @@ const snapshotsFromStored = (
   return snapshots;
 };
 
+const FAST_STORED_LISTS_KEY_PREFIX = 'console-fast-stored-lists:';
+
+const readFastStoredSnapshots = (
+  pjcode: string | null,
+): Record<ConsoleTabName, ConsoleTabSnapshot | null> => {
+  if (
+    pjcode === null ||
+    typeof window === 'undefined' ||
+    !window.location.pathname.startsWith('/projects/')
+  ) {
+    return emptySnapshots();
+  }
+  try {
+    const raw = window.localStorage.getItem(
+      `${FAST_STORED_LISTS_KEY_PREFIX}${pjcode}`,
+    );
+    if (raw === null) return emptySnapshots();
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return emptySnapshots();
+    }
+    return snapshotsFromStored(parsed as ConsoleStoredLists, true);
+  } catch (cause: unknown) {
+    console.warn('Failed to read the fast console list copy:', cause);
+    return emptySnapshots();
+  }
+};
+
+const writeFastStoredLists = (stored: ConsoleStoredLists): void => {
+  if (!window.location.pathname.startsWith('/projects/')) return;
+  try {
+    window.localStorage.setItem(
+      `${FAST_STORED_LISTS_KEY_PREFIX}${stored.pjcode}`,
+      JSON.stringify(stored),
+    );
+  } catch (cause: unknown) {
+    console.warn('Failed to write the fast console list copy:', cause);
+  }
+};
+
 const prefetchChangedTabs = (
   stored: ConsoleStoredLists,
   changedTabs: string[],
@@ -433,7 +473,7 @@ export const useConsoleTabData = (
   const publishedRevisions = useRef<Map<string, number>>(new Map());
   const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => ({
     pjcode,
-    snapshots: emptySnapshots(),
+    snapshots: readFastStoredSnapshots(pjcode),
   }));
   const snapshots = visible.snapshots;
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -454,6 +494,9 @@ export const useConsoleTabData = (
     const registryEntry =
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
+    if (registryEntry === null) {
+      setVisible({ pjcode, snapshots: readFastStoredSnapshots(pjcode) });
+    }
     setSettledTabs(emptySettledTabs(pjcode === null));
     if (
       registryEntry !== null &&
@@ -534,6 +577,7 @@ export const useConsoleTabData = (
       });
       if (cancelled || stored === null) return;
       rememberStoredConsoleLists(stored);
+      writeFastStoredLists(stored);
       const outcome = publish(
         snapshotsFromStored(stored, true),
         stored.revision,
@@ -562,6 +606,7 @@ export const useConsoleTabData = (
         if (outcome === 'published') {
           reportHydration('network_published', true);
         }
+        writeFastStoredLists(applied.stored);
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
