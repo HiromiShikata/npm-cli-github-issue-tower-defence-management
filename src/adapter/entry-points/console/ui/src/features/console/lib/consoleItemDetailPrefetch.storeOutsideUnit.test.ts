@@ -7,6 +7,7 @@ import {
   type ItemDetailPrefetchTarget,
   type ItemDetailSignatureStore,
 } from './consoleItemDetailPrefetch';
+import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 jest.mock('./consoleApi', () => ({
   ...jest.requireActual('./consoleApi'),
@@ -96,5 +97,51 @@ describe('item detail prefetch local store concurrency', () => {
     );
     expect(prefetcher.pendingCount()).toBe(0);
     warning.mockRestore();
+  });
+
+  it('does not requeue a target whose local store is pending at foreground interruption', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    let resolveStore!: () => void;
+    mockStoreLocalItemDetailCopies.mockImplementation(
+      () => new Promise<void>((resolve) => {
+        resolveStore = resolve;
+      }),
+    );
+    const bodyFetchCountByUrl = new Map<string, number>();
+    const client = createClient([]);
+    client.fetchItemBody = jest.fn(async (url: string) => {
+      bodyFetchCountByUrl.set(
+        url,
+        (bodyFetchCountByUrl.get(url) ?? 0) + 1,
+      );
+      return `body-${url}`;
+    });
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      gate,
+    });
+
+    await prefetcher.enqueue([target('pending-store')]);
+    await flushMicrotasks();
+
+    let resolveForeground!: () => void;
+    const foreground = gate.runForeground(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveForeground = resolve;
+        }),
+    );
+    resolveForeground();
+    await foreground;
+    resolveStore();
+    await flushMicrotasks();
+
+    expect(bodyFetchCountByUrl.get('pending-store')).toBe(1);
+    expect(mockStoreLocalItemDetailCopies).toHaveBeenCalledTimes(1);
+    expect(prefetcher.pendingCount()).toBe(0);
   });
 });
