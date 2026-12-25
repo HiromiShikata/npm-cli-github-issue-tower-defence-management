@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import type { ConsoleListItem } from '../logic/types';
 import type { ConsoleCaches } from './useConsoleCaches';
 
@@ -49,6 +50,12 @@ export const useConsoleDetailPrefetch = (
   selectedItem: ConsoleListItem | null,
   orderedPendingItems: ConsoleListItem[],
 ): void => {
+  useEffect(() => {
+    if (selectedItem !== null) {
+      sharedConsoleImagePrefetcher.prioritize(selectedItem.url);
+    }
+  }, [selectedItem]);
+
   useEffect(() => {
     if (selectedItem === null) {
       return;

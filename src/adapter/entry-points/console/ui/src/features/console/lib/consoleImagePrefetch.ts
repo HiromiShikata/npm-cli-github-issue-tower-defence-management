@@ -1159,7 +1159,13 @@ export const createImagePrefetcher = (options: {
   };
   const prioritize = (itemUrl: string): void => {
     priorityItemUrl = itemUrl;
-    reorderQueue();
+    const prioritized: (typeof queue)[number][] = [];
+    const remaining: (typeof queue)[number][] = [];
+    for (const item of queue) {
+      if (item.itemUrls.has(itemUrl)) prioritized.push(item);
+      else remaining.push(item);
+    }
+    queue.splice(0, queue.length, ...prioritized, ...remaining);
   };
   return {
     enqueue: (itemUrl, markdownSources) => {
