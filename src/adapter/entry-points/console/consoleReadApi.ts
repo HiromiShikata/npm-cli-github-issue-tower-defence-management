@@ -1,18 +1,19 @@
-import {
-  IssueRepository,
+import type {
   IssueComment,
   IssueCrossReference,
+  IssueRepository,
   PullRequestCiStatusAvailability,
   PullRequestCommit,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { describeGithubReadFailure } from './readFailureLog';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   fetchProjectReadme,
   parseProjectReadmeConfig,
 } from '../cli/projectConfig';
-import type { ConsoleProjectResolver } from './consoleOperationApi';
+import type { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
 import { extractProjectOwner } from './consoleGithubTokenResolver';
+import type { ConsoleProjectResolver } from './consoleOperationApi';
+import { describeGithubReadFailure } from './readFailureLog';
 
 export const ISSUE_TITLE_CACHE_TTL_MS = 300 * 1000;
 
@@ -272,13 +273,35 @@ export const handleCrossReferences = async (
 export const handleComments = async (
   issueRepository: IssueRepository,
   url: string | null,
+  attachmentOutbox?: ConsoleAttachmentOutbox,
 ): Promise<ConsoleReadApiResponse> => {
   if (!url) {
     return badRequest('url query parameter is required');
   }
   try {
     const comments = await issueRepository.getIssueOrPullRequestComments(url);
-    return ok({ comments: serializeComments(comments) });
+    if (attachmentOutbox === undefined) {
+      return ok({ comments: serializeComments(comments) });
+    }
+    const resolvedComments = await Promise.all(
+      comments.map(async (comment) => {
+        const resolved = await attachmentOutbox.resolveText(comment.body);
+        if (resolved.text !== comment.body) {
+          const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\//.exec(url);
+          if (match === null) {
+            throw new Error(
+              `could not identify the GitHub repository for ${url}`,
+            );
+          }
+          await issueRepository.updateIssueCommentBody(
+            { org: match[1], repo: match[2], commentId: comment.id },
+            resolved.text,
+          );
+        }
+        return { ...comment, body: resolved.text };
+      }),
+    );
+    return ok({ comments: serializeComments(resolvedComments) });
   } catch (error) {
     if (isGitHubRateLimitError(error)) {
       return rateLimited(url, error);

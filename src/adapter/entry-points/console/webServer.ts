@@ -1717,7 +1717,7 @@ const handleReadApi = async (
     case '/api/itembody':
       return handleItemBody(issueRepository, url);
     case '/api/comments':
-      return handleComments(issueRepository, url);
+      return handleComments(issueRepository, url, options.attachmentOutbox);
     case '/api/crossreferences':
       return handleCrossReferences(issueRepository, url);
     case '/api/prfiles':
@@ -3381,15 +3381,6 @@ export const startWebServer = async (
           }
         );
       },
-      listPostedComments: async (issueOrPullRequestUrl: string) =>
-        (
-          await retryContext
-            .resolveIssueRepository(issueOrPullRequestUrl)
-            .getIssueOrPullRequestComments(issueOrPullRequestUrl)
-        ).map((comment) => ({
-          commentId: comment.id,
-          body: comment.body,
-        })),
     };
     void retryContext.attachmentOutbox
       .processDue(attachmentOutboxDependencies)
