@@ -454,35 +454,55 @@ export const serveInboundMessageIngest = async (
     );
     if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
   };
-  const pullGmail = async (): Promise<void> => {
-    const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
-      adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
+  const inFlightPulls = new Set<Promise<void>>();
+  const inFlightBatches = new Set<Promise<void>>();
+  const track = (work: Promise<void>, inFlight: Set<Promise<void>>): void => {
+    inFlight.add(work);
+    void work.then(
+      () => inFlight.delete(work),
+      () => inFlight.delete(work),
     );
-    void serve
-      .handleGmailDeliveries(deliveries)
-      .then(waitForNewTaskCap)
-      .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        adapters.logWriter.write(`inbound serve Gmail pull failed: ${message}`);
-      });
   };
-  const pullChat = async (): Promise<void> => {
-    const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
-      adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
-    );
-    void serve
-      .handleChatDeliveries(deliveries)
-      .then(waitForNewTaskCap)
-      .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        adapters.logWriter.write(`inbound serve Chat pull failed: ${message}`);
-      });
+  const pullGmail = (): Promise<void> => {
+    const work = (async (): Promise<void> => {
+      const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
+        adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
+      );
+      const batch = serve
+        .handleGmailDeliveries(deliveries)
+        .then(waitForNewTaskCap)
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          adapters.logWriter.write(`inbound serve Gmail pull failed: ${message}`);
+        });
+      track(batch, inFlightBatches);
+    })();
+    track(work, inFlightPulls);
+    return work;
+  };
+  const pullChat = (): Promise<void> => {
+    const work = (async (): Promise<void> => {
+      const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
+        adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
+      );
+      const batch = serve
+        .handleChatDeliveries(deliveries)
+        .then(waitForNewTaskCap)
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          adapters.logWriter.write(`inbound serve Chat pull failed: ${message}`);
+        });
+      track(batch, inFlightBatches);
+    })();
+    track(work, inFlightPulls);
+    return work;
   };
   if (options.dryRun) {
     await Promise.all([
       withTimeout(pullGmail(), DRY_RUN_PULL_TIMEOUT_MILLISECONDS),
       withTimeout(pullChat(), DRY_RUN_PULL_TIMEOUT_MILLISECONDS),
     ]);
+    await Promise.all([...inFlightBatches]);
     await serve.sweepGmail();
     return;
   }
@@ -569,6 +589,8 @@ export const serveInboundMessageIngest = async (
   } finally {
     stopped = true;
     timers.forEach((timer) => clearInterval(timer));
+    await Promise.all([...inFlightPulls]);
+    await Promise.all([...inFlightBatches]);
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
