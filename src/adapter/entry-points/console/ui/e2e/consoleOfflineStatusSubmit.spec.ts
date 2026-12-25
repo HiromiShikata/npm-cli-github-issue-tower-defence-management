@@ -169,7 +169,7 @@ test.describe('console offline submit is queued until the server confirms it', (
         ) {
           sessionStorage.setItem('held', '1');
           window.addEventListener('pagehide', () => {
-            for (let attempt = 0; attempt < 2; attempt += 1) {
+            for (let attempt = 0; attempt < 100; attempt += 1) {
               void realFetch(input, { ...init, signal: null }).catch(
                 () => undefined,
               );
