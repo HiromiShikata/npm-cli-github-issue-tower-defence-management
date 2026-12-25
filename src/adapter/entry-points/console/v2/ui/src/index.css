@@ -174,7 +174,7 @@ body {
   color: #e6edf3;
   font-size: 0.875rem;
   width: 4rem;
-  text-align: center;
+  text-align: right;
 }
 .console-settings-modal-input:focus {
   outline: none;
