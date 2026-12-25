@@ -1,4 +1,5 @@
 import type { ConsoleProjectItem } from './consoleProjectItem';
+import type { ConsoleProjectChange } from './consoleProjectChange';
 import type { ConsoleStoryChange } from './consoleStoryChange';
 
 export type ConsoleChange =
@@ -6,7 +7,7 @@ export type ConsoleChange =
   | { kind: 'delete'; projectItemId: string }
   | ConsoleStoryChange;
 
-export type ConsoleLogChange = ConsoleChange | ConsoleStoryChange;
+export type ConsoleLogChange = ConsoleChange | ConsoleProjectChange;
 
 export type ConsoleChangeLogEntry<
   Change extends ConsoleLogChange = ConsoleChange,

@@ -4,4 +4,6 @@ export type ConsoleStory = {
   color: string;
   description: string;
   order: number;
+  openItemCount?: number;
+  storyViewUrl?: string | null;
 };

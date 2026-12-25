@@ -16,4 +16,10 @@ export type ConsoleProjectItem = {
   dependedIssueUrls: string[];
   statusLabelTargetStatus: string | null;
   hasStatusLabelMismatch: boolean;
+  url?: string;
+  repositoryNameWithOwner?: string;
+  labels?: string[];
+  relatedOpenPullRequestUrls?: string[];
+  createdAt?: string;
+  executiveSummary?: string | null;
 };
