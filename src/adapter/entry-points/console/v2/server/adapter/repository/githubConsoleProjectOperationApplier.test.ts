@@ -4,6 +4,8 @@ import type { ConsoleOperation } from '../../domain/consoleOperation';
 import type { IssueRepository } from '../../../../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../../../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { Issue } from '../../../../../../../domain/entities/Issue';
+import { consoleOperationDispatcher } from '../../usecase/consoleOperationDispatcher';
+import type { ConsoleOperationKindApplier } from '../../usecase/adapter-interface/consoleOperationApplier';
 import {
   createGithubConsoleProjectOperationApplier,
   type ConsoleProjectOperationApplierDependencies,
@@ -70,14 +72,14 @@ type IssueRepositoryFake = {
 type TestDependencies = Omit<
   ConsoleProjectOperationApplierDependencies,
   | 'resolveProjectRepository'
-  | 'resolveIssueRepository'
+  | 'resolveContentRepository'
   | 'projectReadmeGateway'
   | 'onProjectStoriesChanged'
 > & {
   resolveProjectRepository: jest.MockedFunction<
     (projectUrl: string) => ProjectRepositoryFake
   >;
-  resolveIssueRepository: jest.MockedFunction<
+  resolveContentRepository: jest.MockedFunction<
     (issueUrl: string) => IssueRepositoryFake
   >;
   projectReadmeGateway: {
@@ -133,7 +135,7 @@ const makeDependencies = (
     resolveProjectRepository: jest.fn(
       (_projectUrl: string) => projectRepository,
     ),
-    resolveIssueRepository: jest.fn((_issueUrl: string) => issueRepository),
+    resolveContentRepository: jest.fn((_issueUrl: string) => issueRepository),
     projectReadmeGateway: {
       fetchReadme: jest.fn(
         async (_project) =>
@@ -152,6 +154,43 @@ const makeDependencies = (
 };
 
 describe('createGithubConsoleProjectOperationApplier apply', () => {
+  it('implements the shared console operation kind applier contract', () => {
+    const applier: ConsoleOperationKindApplier =
+      createGithubConsoleProjectOperationApplier(makeDependencies());
+
+    expect(applier.kinds).toEqual([
+      'StoryAdd',
+      'StoryRename',
+      'StoryColor',
+      'StoryDescription',
+      'StoryReorder',
+      'StorySortByColor',
+      'DeleteStory',
+      'TimerSettings',
+      'ProjectMaximumPreparingIssues',
+    ]);
+  });
+
+  it('routes StoryAdd through the console operation dispatcher', async () => {
+    const applier =
+      createGithubConsoleProjectOperationApplier(makeDependencies());
+    const apply = jest
+      .spyOn(applier, 'apply')
+      .mockResolvedValue({ kind: 'applied' });
+    const dispatcher = consoleOperationDispatcher([applier]);
+    const requested = operation('StoryAdd', {
+      kind: 'StoryAdd',
+      storyName: 'New',
+      color: 'BLUE',
+    });
+
+    await expect(dispatcher.apply('acme', requested)).resolves.toEqual({
+      kind: 'applied',
+    });
+    expect(apply).toHaveBeenCalledWith('acme', requested);
+    expect(dispatcher.supports('Timer')).toBe(false);
+  });
+
   it.each([
     {
       name: 'unknown project',
@@ -293,7 +332,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const dependencies = makeDependencies();
     const projectRepository =
       dependencies.resolveProjectRepository('project-url');
-    const issueRepository = dependencies.resolveIssueRepository('issue-url');
+    const issueRepository = dependencies.resolveContentRepository('issue-url');
     projectRepository.updateStoryList.mockImplementation(
       async (_project, updatedStories) =>
         updatedStories.map((story) => ({
@@ -314,7 +353,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const dependencies = makeDependencies();
     const projectRepository =
       dependencies.resolveProjectRepository('project-url');
-    const issueRepository = dependencies.resolveIssueRepository('issue-url');
+    const issueRepository = dependencies.resolveContentRepository('issue-url');
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
 
     await expect(
@@ -403,7 +442,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
 
   it('closes the story issue found in the story object map when deleting', async () => {
     const dependencies = makeDependencies();
-    const issueRepository = dependencies.resolveIssueRepository('issue-url');
+    const issueRepository = dependencies.resolveContentRepository('issue-url');
     const storyIssue: Issue = {
       nameWithOwner: 'org/repo',
       number: 1,
@@ -720,7 +759,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
   ])('judges %s as applied when current state matches', async (requested) => {
     const applier =
       createGithubConsoleProjectOperationApplier(makeDependencies());
-    await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
+    await expect(
+      applier.readApplicationState('acme', requested),
+    ).resolves.toEqual({
       kind: 'applied',
     });
   });
@@ -735,7 +776,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     );
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
     await expect(
-      applier.judgeApplied(
+      applier.readApplicationState(
         'acme',
         operation('StorySortByColor', { kind: 'StorySortByColor' }),
       ),
@@ -776,7 +817,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
   ])('judges a changed current state as notApplied', async (requested) => {
     const applier =
       createGithubConsoleProjectOperationApplier(makeDependencies());
-    await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
+    await expect(
+      applier.readApplicationState('acme', requested),
+    ).resolves.toEqual({
       kind: 'notApplied',
     });
   });
@@ -797,7 +840,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
   ])('judges an adjacent reorder as applied', async (requested) => {
     const applier =
       createGithubConsoleProjectOperationApplier(makeDependencies());
-    await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
+    await expect(
+      applier.readApplicationState('acme', requested),
+    ).resolves.toEqual({
       kind: 'applied',
     });
   });
@@ -818,7 +863,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
   ])('judges a non-adjacent reorder as notApplied', async (requested) => {
     const applier =
       createGithubConsoleProjectOperationApplier(makeDependencies());
-    await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
+    await expect(
+      applier.readApplicationState('acme', requested),
+    ).resolves.toEqual({
       kind: 'notApplied',
     });
   });
@@ -827,7 +874,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const applier =
       createGithubConsoleProjectOperationApplier(makeDependencies());
     await expect(
-      applier.judgeApplied(
+      applier.readApplicationState(
         'acme',
         operation('StoryReorder', {
           kind: 'StoryReorder',
@@ -846,7 +893,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     });
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
     await expect(
-      applier.judgeApplied(
+      applier.readApplicationState(
         'acme',
         operation('ProjectMaximumPreparingIssues', {
           kind: 'ProjectMaximumPreparingIssues',
@@ -870,17 +917,19 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     }),
     operation('StoryAdd'),
   ])(
-    'returns indeterminate when the judgement has no usable current-state evidence',
+    'returns unreadable when the judgement has no usable current-state evidence',
     async (requested) => {
       const applier =
         createGithubConsoleProjectOperationApplier(makeDependencies());
-      await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
-        kind: 'indeterminate',
+      await expect(
+        applier.readApplicationState('acme', requested),
+      ).resolves.toEqual({
+        kind: 'unreadable',
       });
     },
   );
 
-  it('returns retryable when a current-state read fails', async () => {
+  it('returns unreadable when a current-state read fails', async () => {
     const dependencies = makeDependencies();
     dependencies.resolveProject = jest.fn(async () => {
       throw new Error('read failed');
@@ -891,7 +940,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     try {
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
       await expect(
-        applier.judgeApplied(
+        applier.readApplicationState(
           'acme',
           operation('StoryAdd', {
             kind: 'StoryAdd',
@@ -899,7 +948,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
             color: 'BLUE',
           }),
         ),
-      ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+      ).resolves.toEqual({ kind: 'unreadable' });
       expect(consoleError).toHaveBeenCalled();
     } finally {
       consoleError.mockRestore();
