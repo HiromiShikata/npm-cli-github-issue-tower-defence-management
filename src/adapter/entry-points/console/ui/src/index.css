@@ -87,6 +87,15 @@ body {
   z-index: 1;
 }
 
+.console-tabbar-top:has(.console-tab-held-slot) .console-tab-version-selector {
+  display: none;
+}
+
+.console-tabbar-top:has(.console-tab-held-slot)::after {
+  content: '';
+  flex: 0 0 56px;
+}
+
 .console-version-selector {
   position: relative;
   display: block;
