@@ -343,9 +343,12 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
         v2: v2Input,
       }),
     );
-    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', resolve),
+    );
     const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('server did not bind');
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
     const body = JSON.stringify({
       operationId: 'operation-1',
       kind: 'Status',
@@ -369,13 +372,21 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
           (response) => {
             const chunks: Buffer[] = [];
             response.on('data', (chunk: Buffer) => chunks.push(chunk));
-            response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+            response.on('end', () =>
+              resolve({
+                statusCode: response.statusCode ?? 0,
+                body: Buffer.concat(chunks).toString('utf8'),
+              }),
+            );
           },
         );
         clientRequest.on('error', reject);
         clientRequest.end(body);
       }),
-    ).resolves.toEqual({ statusCode: 501, body: '{"kind":"unsupportedKind","operationKind":"Status"}' });
+    ).resolves.toEqual({
+      statusCode: 501,
+      body: '{"kind":"unsupportedKind","operationKind":"Status"}',
+    });
   });
 
   it('returns unknownProject when the project id cannot be resolved', async () => {
