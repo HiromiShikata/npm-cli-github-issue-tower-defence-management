@@ -1,23 +1,33 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import type { Project } from '../../../../../domain/Project';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import type { StoryTabRow, StoryTabSummary } from '../../domain/storyTabRows';
-import { StoryTabList } from './StoryTabList';
+import { StoryTabList, type StoryTabListProps } from './StoryTabList';
 
-const storyTabPageTestState = vi.hoisted(() => ({
-  capturedProps: null as Record<string, unknown> | null,
-  project: {
-    pjcode: 'project-a',
-    name: 'Project A',
-    githubProjectUrl: 'https://github.com/orgs/acme/projects/7',
-  },
-  operationDrafts: [] as Record<string, unknown>[],
-}));
+const storyTabPageTestState = vi.hoisted(
+  (): {
+    capturedProps: StoryTabListProps | null;
+    project: Project;
+    operationDrafts: Record<string, unknown>[];
+  } => ({
+    capturedProps: null,
+    project: {
+      pjcode: 'project-a',
+      name: 'Project A',
+      githubProjectUrl: 'https://github.com/orgs/acme/projects/7',
+    },
+    operationDrafts: [],
+  }),
+);
+
+const getCapturedProps = (): StoryTabListProps | null =>
+  storyTabPageTestState.capturedProps;
 
 const renderStoryTabPage = async () => {
   vi.doMock('./StoryTabList', () => ({
-    StoryTabList: (props: Record<string, unknown>) => {
+    StoryTabList: (props: StoryTabListProps) => {
       storyTabPageTestState.capturedProps = props;
       return null;
     },
@@ -116,10 +126,13 @@ const renderStories = (
 
 describe('StoryTabList story-level operations', () => {
   it('renders controls for adding, renaming, recolouring, describing, reordering, deleting, and sorting stories', () => {
-    const markup = renderStories([
-      row(),
-      row({ storyOptionId: 'story-b', name: 'Delivery', color: 'RED' }),
-    ]);
+    const markup = renderStories(
+      [
+        row(),
+        row({ storyOptionId: 'story-b', name: 'Delivery', color: 'RED' }),
+      ],
+      { projectNameWithOwner: 'acme/tasks' },
+    );
 
     for (const label of [
       'Add story',
@@ -148,7 +161,10 @@ describe('StoryTabList story-level operations', () => {
 
     const markup = renderStories([row()], { onCreateIssue: undefined });
     expect(markup).not.toContain('+ Add task');
-    expect(storyTabPageTestState.capturedProps?.onCreateIssue).toBeUndefined();
+    const capturedProps = getCapturedProps();
+    if (capturedProps === null)
+      throw new Error('StoryTabList props were not captured');
+    expect(capturedProps.onCreateIssue).toBeUndefined();
   });
 
   it('records one CreateIssue with the project repository name when the add-task form is submitted', async () => {
@@ -163,15 +179,16 @@ describe('StoryTabList story-level operations', () => {
 
     await renderStoryTabPage();
 
-    const onCreateIssue = storyTabPageTestState.capturedProps
-      ?.onCreateIssue as (
-      storyName: string,
-      title: string,
-      body: string,
-      agentOptionId: string | null,
-      referenceUrl: string | null,
-    ) => Promise<void>;
-    await onCreateIssue('Planning', 'Task title', 'Task body', null, null);
+    const capturedProps = getCapturedProps();
+    if (capturedProps === null || capturedProps.onCreateIssue === undefined)
+      throw new Error('StoryTabList add-task handler was not captured');
+    await capturedProps.onCreateIssue(
+      'Planning',
+      'Task title',
+      'Task body',
+      null,
+      null,
+    );
 
     expect(storyTabPageTestState.operationDrafts).toHaveLength(1);
     expect(storyTabPageTestState.operationDrafts[0]).toMatchObject({
