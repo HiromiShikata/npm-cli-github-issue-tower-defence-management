@@ -174,7 +174,7 @@ test('opens, edits, saves, and closes max settings from a project screen', async
       name: 'Show executive summary & action button on Awaiting Owner list (all projects)',
     })
     .click();
-  await dialog.getByRole('spinbutton', { name: 'Oldest' }).fill('12 comments');
+  await dialog.getByRole('spinbutton', { name: 'Oldest' }).fill('12');
   await dialog.getByRole('spinbutton', { name: 'Latest' }).fill('0');
 
   const pendingRequests: string[] = [];
