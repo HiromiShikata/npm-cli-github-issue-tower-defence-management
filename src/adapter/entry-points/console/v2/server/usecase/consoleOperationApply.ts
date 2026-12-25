@@ -140,25 +140,28 @@ export const consoleOperationApply = (
     operation: ConsoleOperation,
   ): Promise<ConsoleOperationApplyResult> => {
     if (operation.projectItemId !== null) {
-      const currentResult =
-        await dependencies.projectItemSource.readCurrent(projectCode);
-      if (currentResult.kind === 'unknownProject')
-        return { kind: 'unknownProject' };
-      const currentItem = currentResult.projectItems.find(
-        (projectItem) => projectItem.projectItemId === operation.projectItemId,
-      );
-      const log = await dependencies.changeLogRepository.load(projectCode);
-      const createdLog = consoleChangeLogCreate(projectCode, 10);
-      const baseLog =
-        log ?? (createdLog.kind === 'created' ? createdLog.log : undefined);
-      if (baseLog === undefined) throw new Error('Unable to create change log');
-      await dependencies.changeLogRepository.save(
-        consoleChangeLogAppend(baseLog, [
-          currentItem === undefined
-            ? { kind: 'delete', projectItemId: operation.projectItemId }
-            : { kind: 'upsert', projectItem: currentItem },
-        ]),
-      );
+      const projectItemId = operation.projectItemId;
+      await withProjectLedgerLock(projectCode, async () => {
+        const currentResult =
+          await dependencies.projectItemSource.readCurrent(projectCode);
+        if (currentResult.kind === 'unknownProject') return;
+        const currentItem = currentResult.projectItems.find(
+          (projectItem) => projectItem.projectItemId === projectItemId,
+        );
+        const log = await dependencies.changeLogRepository.load(projectCode);
+        const createdLog = consoleChangeLogCreate(projectCode, 1000);
+        const baseLog =
+          log ?? (createdLog.kind === 'created' ? createdLog.log : undefined);
+        if (baseLog === undefined)
+          throw new Error('Unable to create change log');
+        await dependencies.changeLogRepository.save(
+          consoleChangeLogAppend(baseLog, [
+            currentItem === undefined
+              ? { kind: 'delete', projectItemId }
+              : { kind: 'upsert', projectItem: currentItem },
+          ]),
+        );
+      });
     }
     await settleLedger(projectCode, operation, { kind: 'applied' });
     return { kind: 'applied' };

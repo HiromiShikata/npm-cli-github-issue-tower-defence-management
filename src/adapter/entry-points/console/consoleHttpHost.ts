@@ -126,9 +126,9 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       input.v2.resolveProject === undefined
     )
       return undefined;
-    const changeLogBaseDirectory = input.v2.changeLogBaseDirectory;
     const resolveProject = input.v2.resolveProject;
-    const apply = consoleOperationApply({
+    const changeLogBaseDirectory = input.v2.changeLogBaseDirectory;
+    return consoleOperationApply({
       operationApplier: consoleOperationDispatcher(
         githubConsoleOperationKindApplierFactories.map((factory) =>
           factory({
@@ -146,14 +146,6 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       projectItemSource,
       changeLogRepository,
     });
-    return async (
-      projectCode: string,
-      operation: import('./v2/server/domain/consoleOperation').ConsoleOperation,
-    ) => {
-      const project = await resolveProject(projectCode);
-      if (project !== null) input.v2.resolveProjectRepository?.(project.url);
-      return apply(projectCode, operation);
-    };
   };
   const readFullSnapshot =
     changeLogRepository === null || input.v2.changeLogBaseDirectory === null
