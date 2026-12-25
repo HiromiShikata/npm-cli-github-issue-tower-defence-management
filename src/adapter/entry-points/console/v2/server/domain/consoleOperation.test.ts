@@ -888,6 +888,19 @@ describe('consoleOperationKindParse', () => {
 });
 
 describe('consoleOperationOutcomeDecide', () => {
+  it('accepts each additional operation rejection reason', () => {
+    const reasons = [
+      'pullRequestNotMergeable',
+      'operationNotApplicable',
+    ] as const;
+
+    for (const reason of reasons) {
+      const outcome: ConsoleOperationOutcome = { kind: 'rejected', reason };
+
+      expect(outcome).toEqual({ kind: 'rejected', reason });
+    }
+  });
+
   it('maps every availability to its outcome', () => {
     const cases: ReadonlyArray<{
       availability: ConsoleProjectItemAvailability;
