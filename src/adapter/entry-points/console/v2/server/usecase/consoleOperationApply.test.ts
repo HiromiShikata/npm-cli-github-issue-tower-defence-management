@@ -749,7 +749,9 @@ describe('consoleOperationApply', () => {
       readCurrent: async () => ({ kind: 'found', projectItems }),
     });
     fakes.dependencies.changeLogRepository.load = async () => {
-      return currentLog;
+      const loadedLog = currentLog;
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      return loadedLog;
     };
     fakes.dependencies.changeLogRepository.save = async (log) => {
       await Promise.resolve();
