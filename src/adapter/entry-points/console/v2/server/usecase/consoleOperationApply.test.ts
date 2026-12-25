@@ -696,4 +696,97 @@ describe('consoleOperationApply', () => {
     ]);
     expect(fakes.savedChangeLogs).toEqual([]);
   });
+
+  it('keeps revisions from concurrent operations in one project', async () => {
+    const secondOperation: ConsoleOperation = {
+      ...operation,
+      operationId: 'operation-2',
+      projectItemId: 'item-2',
+    };
+    const projectItems: ConsoleProjectItem[] = [
+      {
+        projectItemId: 'item-1',
+        kind: 'Issue',
+        number: 1,
+        title: 'First item',
+        status: 'Preparation',
+        storyOptionId: null,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        updatedAt: '2026-12-25T00:00:00.000Z',
+        isClosed: false,
+        assigneeLogins: [],
+        dependedIssueUrls: [],
+        statusLabelTargetStatus: null,
+        hasStatusLabelMismatch: false,
+      },
+      {
+        projectItemId: 'item-2',
+        kind: 'Issue',
+        number: 2,
+        title: 'Second item',
+        status: 'Preparation',
+        storyOptionId: null,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        updatedAt: '2026-12-25T00:00:00.000Z',
+        isClosed: false,
+        assigneeLogins: [],
+        dependedIssueUrls: [],
+        statusLabelTargetStatus: null,
+        hasStatusLabelMismatch: false,
+      },
+    ];
+    let currentLog: ConsoleChangeLog | undefined = {
+      projectCode: 'project',
+      retainedEntryLimit: 1000,
+      latestRevision: 0,
+      entries: [],
+    };
+    const fakes = createFakes({
+      readCurrent: async () => ({ kind: 'found', projectItems }),
+    });
+    fakes.dependencies.changeLogRepository.load = async () => {
+      return currentLog;
+    };
+    fakes.dependencies.changeLogRepository.save = async (log) => {
+      await Promise.resolve();
+      currentLog = log;
+      fakes.savedChangeLogs.push(log);
+    };
+
+    const applyOperation = consoleOperationApply(fakes.dependencies);
+    const firstCall = applyOperation('project', operation);
+    const secondCall = applyOperation('project', secondOperation);
+
+    await expect(firstCall).resolves.toEqual(outcome);
+    await expect(secondCall).resolves.toEqual(outcome);
+    expect(currentLog).toEqual({
+      projectCode: 'project',
+      retainedEntryLimit: 1000,
+      latestRevision: 2,
+      entries: [
+        {
+          revision: 1,
+          change: { kind: 'upsert', projectItem: projectItems[0] },
+        },
+        {
+          revision: 2,
+          change: { kind: 'upsert', projectItem: projectItems[1] },
+        },
+      ],
+    });
+  });
+
+  it('retains 1000 entries when creating a change log during apply', async () => {
+    const fakes = createFakes({});
+
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual(outcome);
+    expect(fakes.savedChangeLogs).toHaveLength(1);
+    expect(fakes.savedChangeLogs[0]?.retainedEntryLimit).toBe(1000);
+  });
 });
