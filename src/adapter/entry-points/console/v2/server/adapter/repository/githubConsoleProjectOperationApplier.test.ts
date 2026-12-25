@@ -1,6 +1,9 @@
 import type { Project } from '../../../../../../../domain/entities/Project';
 import type { ConsoleTimeTrackingSettings } from '../../../../../../../domain/usecases/ConsoleTimeTrackingSelectionApplyUseCase';
 import type { ConsoleOperation } from '../../domain/consoleOperation';
+import type { IssueRepository } from '../../../../../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectRepository } from '../../../../../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import type { Issue } from '../../../../../../../domain/entities/Issue';
 import {
   createGithubConsoleProjectOperationApplier,
   type ConsoleProjectOperationApplierDependencies,
@@ -45,48 +48,106 @@ const operation = (
   ...(value === undefined ? {} : { value }),
 });
 
+type ProjectRepositoryFake = {
+  getProject: jest.MockedFunction<ProjectRepository['getProject']>;
+  updateStoryList: jest.MockedFunction<ProjectRepository['updateStoryList']>;
+};
+
+type IssueRepositoryFake = {
+  [
+    methodName in keyof Pick<
+      IssueRepository,
+      | 'updateStoryOptionColor'
+      | 'getStoryObjectMap'
+      | 'getAllIssues'
+      | 'updateIssue'
+      | 'closeIssueByUrl'
+      | 'clearProjectField'
+    >
+  ]: jest.MockedFunction<IssueRepository[methodName]>;
+};
+
+type TestDependencies = Omit<
+  ConsoleProjectOperationApplierDependencies,
+  | 'resolveProjectRepository'
+  | 'resolveIssueRepository'
+  | 'projectReadmeGateway'
+  | 'onProjectStoriesChanged'
+> & {
+  resolveProjectRepository: jest.MockedFunction<
+    (projectUrl: string) => ProjectRepositoryFake
+  >;
+  resolveIssueRepository: jest.MockedFunction<
+    (issueUrl: string) => IssueRepositoryFake
+  >;
+  projectReadmeGateway: {
+    fetchReadme: jest.MockedFunction<
+      (project: Project) => Promise<string | null>
+    >;
+    updateReadme: jest.MockedFunction<
+      (project: Project, readme: string) => Promise<void>
+    >;
+  };
+  onProjectStoriesChanged: jest.MockedFunction<
+    ConsoleProjectOperationApplierDependencies['onProjectStoriesChanged']
+  >;
+};
+
 const makeDependencies = (
   project: Project | null = projectWithStories(stories),
-): ConsoleProjectOperationApplierDependencies => {
-  const projectRepository = {
-    getProject: jest.fn(async () => project),
-    updateStoryList: jest.fn(async () => project?.story?.stories ?? []),
+): TestDependencies => {
+  const projectRepository: ProjectRepositoryFake = {
+    getProject: jest.fn(async (_projectId: string) => project),
+    updateStoryList: jest.fn(
+      async (
+        _projectId: Project,
+        _stories: Parameters<ProjectRepository['updateStoryList']>[1],
+      ) => project?.story?.stories ?? [],
+    ),
   };
-  const issueRepository = {
-    updateStoryOptionColor: jest.fn(async () => undefined),
-    getStoryObjectMap: jest.fn(async () => new Map()),
-    getAllIssues: jest.fn(async () => ({
+  const issueRepository: IssueRepositoryFake = {
+    updateStoryOptionColor: jest.fn(
+      async (_project, _optionId, _color) => undefined,
+    ),
+    getStoryObjectMap: jest.fn(async (_project) => new Map()),
+    getAllIssues: jest.fn(async (_projectId: string, _options) => ({
       issues: [],
       project: project ?? projectWithStories([]),
       cacheUsed: false,
     })),
-    updateIssue: jest.fn(async () => undefined),
-    closeIssueByUrl: jest.fn(async () => undefined),
-    clearProjectField: jest.fn(async () => undefined),
+    updateIssue: jest.fn(async (_issue) => undefined),
+    closeIssueByUrl: jest.fn(async (_url: string, _reason) => undefined),
+    clearProjectField: jest.fn(async (_project, _fieldId, _issue) => undefined),
   };
   const timerSettings: ConsoleTimeTrackingSettings = {
     timerMode: true,
     projectMinutes: { acme: 15 },
   };
   return {
-    resolveProject: jest.fn(async (projectCode) =>
+    resolveProject: jest.fn(async (projectCode: string) =>
       projectCode === 'acme' ? project : null,
     ),
-    isProjectCodeConfigured: jest.fn((projectCode) => projectCode === 'acme'),
-    resolveProjectRepository: jest.fn(() => projectRepository),
-    resolveIssueRepository: jest.fn(() => issueRepository),
+    isProjectCodeConfigured: jest.fn(
+      (projectCode: string) => projectCode === 'acme',
+    ),
+    resolveProjectRepository: jest.fn(
+      (_projectUrl: string) => projectRepository,
+    ),
+    resolveIssueRepository: jest.fn((_issueUrl: string) => issueRepository),
     projectReadmeGateway: {
       fetchReadme: jest.fn(
-        async () =>
+        async (_project) =>
           '<details><summary>config</summary>maximumPreparingIssuesCount: 3</details>',
       ),
-      updateReadme: jest.fn(async () => undefined),
+      updateReadme: jest.fn(async (_project, _readme) => undefined),
     },
     timerSettingsStore: {
       read: jest.fn(() => timerSettings),
       write: jest.fn(),
     },
-    onProjectStoriesChanged: jest.fn(async () => undefined),
+    onProjectStoriesChanged: jest.fn(
+      async (_projectCode: string, _project: Project) => undefined,
+    ),
   };
 };
 
@@ -194,12 +255,13 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     );
 
     expect(outcome).toEqual({ kind: 'applied' });
+    const callbackProject =
+      dependencies.onProjectStoriesChanged.mock.calls[0]?.[1];
     expect(dependencies.onProjectStoriesChanged).toHaveBeenCalledWith(
       'acme',
-      expect.objectContaining({
-        story: expect.objectContaining({ stories: expect.any(Array) }),
-      }),
+      callbackProject,
     );
+    expect(callbackProject?.story?.stories).toEqual(expect.any(Array));
   });
 
   it.each([
@@ -220,14 +282,6 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       }),
     ],
     [
-      'StoryColor',
-      operation('StoryColor', {
-        kind: 'StoryColor',
-        storyOptionId: 'story-a',
-        newColor: 'RED',
-      }),
-    ],
-    [
       'StoryDescription',
       operation('StoryDescription', {
         kind: 'StoryDescription',
@@ -240,29 +294,55 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const projectRepository =
       dependencies.resolveProjectRepository('project-url');
     const issueRepository = dependencies.resolveIssueRepository('issue-url');
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, updatedStories) =>
+        updatedStories.map((story) => ({
+          ...story,
+          id: story.id ?? 'new-story',
+        })),
+    );
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
 
     await expect(applier.apply('acme', requested)).resolves.toEqual({
       kind: 'applied',
     });
     expect(projectRepository.updateStoryList).toHaveBeenCalled();
-    if (requested.value?.kind === 'StoryColor') {
-      expect(issueRepository.updateStoryOptionColor).toHaveBeenCalledWith(
-        expect.anything(),
-        'story-a',
-        'RED',
-      );
-    }
+    expect(issueRepository.updateStoryOptionColor).not.toHaveBeenCalled();
   });
 
-  it.each([
+  it('applies StoryColor with the requested write', async () => {
+    const dependencies = makeDependencies();
+    const projectRepository =
+      dependencies.resolveProjectRepository('project-url');
+    const issueRepository = dependencies.resolveIssueRepository('issue-url');
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+    await expect(
+      applier.apply(
+        'acme',
+        operation('StoryColor', {
+          kind: 'StoryColor',
+          storyOptionId: 'story-a',
+          newColor: 'RED',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(projectRepository.updateStoryList).not.toHaveBeenCalled();
+    expect(issueRepository.updateStoryOptionColor).toHaveBeenCalledWith(
+      expect.anything(),
+      'story-a',
+      'RED',
+    );
+  });
+
+  it.each<['up' | 'down', string | null, string[]]>([
     ['up', null, ['story-b', 'story-a', 'story-c']],
     ['down', null, ['story-a', 'story-c', 'story-b']],
     ['up', 'story-c', ['story-a', 'story-b', 'story-c']],
     ['down', 'story-a', ['story-a', 'story-b', 'story-c']],
   ])(
     'writes the exact order for StoryReorder %s',
-    async (direction, target, ids) => {
+    async (direction: 'up' | 'down', target: string | null, ids: string[]) => {
       const dependencies = makeDependencies();
       const projectRepository =
         dependencies.resolveProjectRepository('project-url');
@@ -298,6 +378,79 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     expect(projectRepository.updateStoryList).not.toHaveBeenCalled();
   });
 
+  it('rejects reorder when the moved option is absent from the live list', async () => {
+    const dependencies = makeDependencies();
+    const projectRepository =
+      dependencies.resolveProjectRepository('project-url');
+    projectRepository.getProject.mockResolvedValue(projectWithStories(stories));
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+    await expect(
+      applier.apply(
+        'acme',
+        operation('StoryReorder', {
+          kind: 'StoryReorder',
+          storyOptionId: 'missing',
+          direction: 'up',
+          targetStoryOptionId: null,
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'storyOptionNotFound' });
+  });
+
+  it('closes the story issue found in the story object map when deleting', async () => {
+    const dependencies = makeDependencies();
+    const issueRepository = dependencies.resolveIssueRepository('issue-url');
+    const storyIssue: Issue = {
+      nameWithOwner: 'org/repo',
+      number: 1,
+      title: 'Beta',
+      state: 'OPEN',
+      status: null,
+      story: 'Beta',
+      storyOptionId: 'story-b',
+      nextActionDate: null,
+      nextActionHour: null,
+      estimationMinutes: null,
+      dependedIssueUrls: [],
+      completionDate50PercentConfidence: null,
+      url: 'https://github.com/org/repo/issues/1',
+      assignees: [],
+      labels: ['story'],
+      org: 'org',
+      repo: 'repo',
+      body: '',
+      itemId: 'item-1',
+      isPr: false,
+      isInProgress: false,
+      isClosed: false,
+      createdAt: new Date(0),
+      author: '',
+      closingIssueReferenceUrls: [],
+      plainCrossRepoIssueReferenceUrls: [],
+      agent: null,
+      stateReason: null,
+    };
+    issueRepository.getStoryObjectMap.mockResolvedValue(
+      new Map([['story-b', { story: stories[1], storyIssue, issues: [] }]]),
+    );
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+    await expect(
+      applier.apply(
+        'acme',
+        operation('DeleteStory', {
+          kind: 'DeleteStory',
+          storyOptionId: 'story-b',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+      storyIssue.url,
+      'completed',
+    );
+  });
+
   it('updates the README with the exact maximum-preparing-issues text', async () => {
     const dependencies = makeDependencies();
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
@@ -316,14 +469,34 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
 
   it('writes timer settings exactly', async () => {
     const dependencies = makeDependencies();
-    const value = {
-      kind: 'TimerSettings',
-      timerMode: false,
-      projectMinutes: { acme: 30 },
-    };
+    const value: Extract<ConsoleOperation['value'], { kind: 'TimerSettings' }> =
+      {
+        kind: 'TimerSettings',
+        timerMode: false,
+        projectMinutes: { acme: 30 },
+      };
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
     await applier.apply('acme', operation('TimerSettings', value));
-    expect(dependencies.timerSettingsStore.write).toHaveBeenCalledWith(value);
+    expect(dependencies.timerSettingsStore.write).toHaveBeenCalledWith({
+      timerMode: false,
+      projectMinutes: { acme: 30 },
+    });
+  });
+
+  it('rejects timer settings without a resolvable project', async () => {
+    const dependencies = makeDependencies(null);
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+    await expect(
+      applier.apply(
+        'acme',
+        operation('TimerSettings', {
+          kind: 'TimerSettings',
+          timerMode: true,
+          projectMinutes: { acme: 10 },
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'projectNotConfigured' });
+    expect(dependencies.timerSettingsStore.write).not.toHaveBeenCalled();
   });
 
   it('uses the live project rather than the resolved cached project', async () => {
@@ -337,6 +510,13 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const projectRepository =
       dependencies.resolveProjectRepository('project-url');
     projectRepository.getProject.mockResolvedValue(live);
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, updatedStories) =>
+        updatedStories.map((story) => ({
+          ...story,
+          id: story.id ?? 'new-story',
+        })),
+    );
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
     await applier.apply(
       'acme',
@@ -348,15 +528,15 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     );
     expect(
       projectRepository.updateStoryList.mock.calls[0]?.[1]?.map(
-        (story) => story.id,
+        (story) => story.name,
       ),
-    ).toEqual(['live', expect.any(String)]);
+    ).toEqual(['Live', 'New']);
   });
 
   it.each([
     [
       'getProject returns null',
-      async (dependencies: ConsoleProjectOperationApplierDependencies) => {
+      async (dependencies: TestDependencies) => {
         dependencies
           .resolveProjectRepository('project-url')
           .getProject.mockResolvedValue(null);
@@ -364,7 +544,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     ],
     [
       'updateStoryList throws',
-      async (dependencies: ConsoleProjectOperationApplierDependencies) => {
+      async (dependencies: TestDependencies) => {
         dependencies
           .resolveProjectRepository('project-url')
           .updateStoryList.mockRejectedValue(new Error('write failed'));
@@ -372,7 +552,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     ],
     [
       'README update throws',
-      async (dependencies: ConsoleProjectOperationApplierDependencies) => {
+      async (dependencies: TestDependencies) => {
         dependencies.projectReadmeGateway.updateReadme.mockRejectedValue(
           new Error('write failed'),
         );
@@ -408,9 +588,11 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
 
   it('keeps the applied result when the story-change callback throws', async () => {
     const dependencies = makeDependencies();
-    dependencies.onProjectStoriesChanged = jest.fn(async () => {
-      throw new Error('callback failed');
-    });
+    dependencies.onProjectStoriesChanged = jest.fn(
+      async (_projectCode: string, _project: Project) => {
+        throw new Error('callback failed');
+      },
+    );
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
     await expect(
       applier.apply(
@@ -427,7 +609,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
   it('serializes concurrent story writes', async () => {
     const dependencies = makeDependencies();
     const repository = dependencies.resolveProjectRepository('project-url');
-    let releaseFirstWrite: (() => void) | null = null;
+    let releaseFirstWrite: () => void = () => undefined;
     const firstWriteSettled = new Promise<void>((resolve) => {
       releaseFirstWrite = resolve;
     });
@@ -452,9 +634,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         description: 'two',
       }),
     );
-    await Promise.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(repository.getProject).toHaveBeenCalledTimes(1);
-    releaseFirstWrite?.();
+    releaseFirstWrite();
     await Promise.all([first, second]);
     expect(repository.getProject).toHaveBeenCalledTimes(2);
   });
@@ -502,34 +684,56 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     ).resolves.toEqual({ kind: 'rejected', reason: 'operationValueInvalid' });
   });
 
-  it.each([
-    ['StoryAdd', { kind: 'StoryAdd', storyName: 'Alpha', color: 'BLUE' }],
-    [
-      'StoryRename',
-      { kind: 'StoryRename', storyOptionId: 'story-a', newName: 'Alpha' },
-    ],
-    [
-      'StoryColor',
-      { kind: 'StoryColor', storyOptionId: 'story-a', newColor: 'BLUE' },
-    ],
-    [
-      'StoryDescription',
-      { kind: 'StoryDescription', storyOptionId: 'story-a', description: '' },
-    ],
-    ['StorySortByColor', { kind: 'StorySortByColor' }],
-    [
-      'ProjectMaximumPreparingIssues',
-      { kind: 'ProjectMaximumPreparingIssues', maximumPreparingIssuesCount: 3 },
-    ],
-    [
-      'TimerSettings',
-      { kind: 'TimerSettings', timerMode: true, projectMinutes: { acme: 15 } },
-    ],
-  ])('judges %s as applied when current state matches', async (kind, value) => {
+  it.each<ConsoleOperation>([
+    operation('StoryAdd', {
+      kind: 'StoryAdd',
+      storyName: 'Alpha',
+      color: 'BLUE',
+    }),
+    operation('StoryRename', {
+      kind: 'StoryRename',
+      storyOptionId: 'story-a',
+      newName: 'Alpha',
+    }),
+    operation('StoryColor', {
+      kind: 'StoryColor',
+      storyOptionId: 'story-a',
+      newColor: 'BLUE',
+    }),
+    operation('StoryDescription', {
+      kind: 'StoryDescription',
+      storyOptionId: 'story-a',
+      description: '',
+    }),
+    operation('ProjectMaximumPreparingIssues', {
+      kind: 'ProjectMaximumPreparingIssues',
+      maximumPreparingIssuesCount: 3,
+    }),
+    operation('TimerSettings', {
+      kind: 'TimerSettings',
+      timerMode: true,
+      projectMinutes: { acme: 15 },
+    }),
+  ])('judges %s as applied when current state matches', async (requested) => {
     const applier =
       createGithubConsoleProjectOperationApplier(makeDependencies());
-    const outcome = await applier.judgeApplied('acme', operation(kind, value));
-    expect(outcome).toEqual({ kind: 'applied' });
+    await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
+      kind: 'applied',
+    });
+  });
+
+  it('judges an already color-sorted story list as applied', async () => {
+    const dependencies = makeDependencies(
+      projectWithStories([
+        { id: 'story-b', name: 'Beta', color: 'RED', description: 'old' },
+        { id: 'story-a', name: 'Alpha', color: 'BLUE', description: '' },
+        { id: 'story-c', name: 'Gamma', color: 'GREEN', description: '' },
+      ]),
+    );
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+    await expect(
+      applier.judgeApplied('acme', operation('StorySortByColor')),
+    ).resolves.toEqual({ kind: 'applied' });
   });
 
   it.each([
@@ -574,6 +778,27 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
   it.each([
     operation('StoryReorder', {
       kind: 'StoryReorder',
+      storyOptionId: 'story-a',
+      direction: 'up',
+      targetStoryOptionId: 'story-b',
+    }),
+    operation('StoryReorder', {
+      kind: 'StoryReorder',
+      storyOptionId: 'story-c',
+      direction: 'down',
+      targetStoryOptionId: 'story-b',
+    }),
+  ])('judges an adjacent reorder as applied', async (requested) => {
+    const applier =
+      createGithubConsoleProjectOperationApplier(makeDependencies());
+    await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
+      kind: 'applied',
+    });
+  });
+
+  it.each([
+    operation('StoryReorder', {
+      kind: 'StoryReorder',
       storyOptionId: 'story-b',
       direction: 'up',
       targetStoryOptionId: 'story-a',
@@ -584,12 +809,45 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       direction: 'down',
       targetStoryOptionId: 'story-c',
     }),
-  ])('judges an adjacent reorder as applied', async (requested) => {
+  ])('judges a non-adjacent reorder as notApplied', async (requested) => {
     const applier =
       createGithubConsoleProjectOperationApplier(makeDependencies());
     await expect(applier.judgeApplied('acme', requested)).resolves.toEqual({
-      kind: 'applied',
+      kind: 'notApplied',
     });
+  });
+
+  it('judges reorder with an absent target as notApplied', async () => {
+    const applier =
+      createGithubConsoleProjectOperationApplier(makeDependencies());
+    await expect(
+      applier.judgeApplied(
+        'acme',
+        operation('StoryReorder', {
+          kind: 'StoryReorder',
+          storyOptionId: 'story-b',
+          direction: 'up',
+          targetStoryOptionId: 'missing',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'notApplied' });
+  });
+
+  it('judges maximum preparing issues without a story field', async () => {
+    const dependencies = makeDependencies({
+      ...projectWithStories(stories),
+      story: null,
+    });
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+    await expect(
+      applier.judgeApplied(
+        'acme',
+        operation('ProjectMaximumPreparingIssues', {
+          kind: 'ProjectMaximumPreparingIssues',
+          maximumPreparingIssuesCount: 3,
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
   });
 
   it.each([
@@ -660,11 +918,11 @@ describe('createGithubProjectReadmeGateway', () => {
     const project = projectWithStories([]);
     await gateway.fetchReadme(project);
     await gateway.updateReadme(project, 'new readme');
-    expect(fetchReadme).toHaveBeenCalledWith(project.url, 'token-org');
+    expect(fetchReadme).toHaveBeenCalledWith(project.url, 'token-acme');
     expect(updateReadme).toHaveBeenCalledWith(
       project.id,
       'new readme',
-      'token-org',
+      'token-acme',
     );
   });
 });
