@@ -26,6 +26,7 @@ import {
   computeRateLimitResetIso,
   computeSecondaryRateLimitBackoffMs,
   fetchWithGitHubRateLimitRetry,
+  GitHubAppReadRefusedError,
   GitHubRateLimitError,
   hasRateLimitSignals,
   isSecondaryRateLimit,
@@ -893,6 +894,13 @@ export class RestIssueRepository
             throw new GitHubRateLimitError(
               `HTTP ${response.status} from a GitHub App read token while fetching comments for ${url}`,
             );
+          }
+          if (
+            token !== this.ghToken &&
+            response.status !== 304 &&
+            !response.ok
+          ) {
+            throw new GitHubAppReadRefusedError(response.status, url);
           }
           return response.status === 304 && storedPage !== null
             ? storedPage
