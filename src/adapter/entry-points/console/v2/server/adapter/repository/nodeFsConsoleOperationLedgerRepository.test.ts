@@ -10,9 +10,24 @@ const ledger: ConsoleOperationLedger = {
       operation: {
         operationId: 'operation-1',
         kind: 'Status',
+        value: { kind: 'Status', statusName: 'Preparation', commentBody: null },
         projectItemId: 'item-1',
       },
       outcome: { kind: 'rejected', reason: 'projectItemClosedElsewhere' },
+    },
+  ],
+};
+
+const projectLedger: ConsoleOperationLedger = {
+  entries: [
+    {
+      operation: {
+        operationId: 'operation-project',
+        kind: 'DeleteStory',
+        value: { kind: 'DeleteStory', storyOptionId: 'story-1' },
+        projectItemId: null,
+      },
+      outcome: { kind: 'applied' },
     },
   ],
 };
@@ -66,6 +81,27 @@ describe('createNodeFsConsoleOperationLedgerRepository', () => {
     ).toEqual(ledger);
   });
 
+  it('round-trips a saved project-level operation with a null project item ID', async () => {
+    let storedText: string | undefined;
+    const fileSystem = createFileSystem(async () => storedText);
+    fileSystem.fileSystem.writeText = async (_filePath, text) => {
+      storedText = text;
+    };
+    const repository = createNodeFsConsoleOperationLedgerRepository({
+      baseDirectory: '/base',
+      fileSystem: fileSystem.fileSystem,
+    });
+
+    await repository.save('UMINO-1', projectLedger);
+
+    await expect(
+      createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: '/base',
+        fileSystem: createFileSystem(async () => storedText).fileSystem,
+      }).load('UMINO-1'),
+    ).resolves.toEqual(projectLedger);
+  });
+
   it('rejects invalid JSON, unknown operation kinds, and unknown rejection reasons', async () => {
     const cases = [
       '{',
@@ -100,6 +136,36 @@ describe('createNodeFsConsoleOperationLedgerRepository', () => {
         ConsoleV2StoredRecordError,
       );
     }
+  });
+
+  it.each([
+    {
+      operation: {
+        operationId: 'id',
+        kind: 'Status',
+        projectItemId: 'item',
+      },
+      outcome: { kind: 'applied' },
+    },
+    {
+      operation: {
+        operationId: 'id',
+        kind: 'Status',
+        value: { kind: 'Story', storyOptionId: 'story-a' },
+        projectItemId: 'item',
+      },
+      outcome: { kind: 'applied' },
+    },
+  ])('rejects an operation with an invalid value: %#', async (entry) => {
+    const repository = createNodeFsConsoleOperationLedgerRepository({
+      baseDirectory: '/base',
+      fileSystem: createFileSystem(async () =>
+        JSON.stringify({ entries: [entry] }),
+      ).fileSystem,
+    });
+    await expect(repository.load('UMINO-1')).rejects.toBeInstanceOf(
+      ConsoleV2StoredRecordError,
+    );
   });
 
   it('treats ENOENT as an empty ledger and guards the project code before reading', async () => {

@@ -4,6 +4,7 @@ import type {
   PendingOperationRow,
   ProjectItemDetailRow,
   ProjectItemRow,
+  ProjectPreparationLimitListRow,
   ProjectRow,
   ScreenSnapshotRow,
   StoryRow,
@@ -22,21 +23,21 @@ export class DexieLocalStoreDatabase extends Dexie {
   pendingOperations!: Table<PendingOperationRow, [string, string]>;
   syncCursors!: Table<SyncCursorRow, string>;
   screenSnapshots!: Table<ScreenSnapshotRow, string>;
+  projectPreparationLimitLists!: Table<ProjectPreparationLimitListRow, string>;
 
   constructor(indexedDB: IDBFactory) {
     super(V2_LOCAL_DATABASE_NAME, { indexedDB });
-    this.version(V2_LOCAL_DATABASE_VERSION)
-      .stores({
-        projects: 'pjcode',
-        stories: '[pjcode+storyOptionId], pjcode',
-        projectItems: '[pjcode+projectItemId], [pjcode+storyOptionId], pjcode',
-        projectItemDetails: 'projectItemId',
-        comments: '[projectItemId+commentId], projectItemId',
-        pendingOperations:
-          '[pjcode+operationId], [pjcode+createdAt+operationId], pjcode',
-        syncCursors: 'pjcode',
-        screenSnapshots: 'screenUrl',
-      })
-      .upgrade((transaction) => transaction.table('screenSnapshots').clear());
+    this.version(V2_LOCAL_DATABASE_VERSION).stores({
+      projects: 'pjcode',
+      stories: '[pjcode+storyOptionId], pjcode',
+      projectItems: '[pjcode+projectItemId], [pjcode+storyOptionId], pjcode',
+      projectItemDetails: 'projectItemId',
+      comments: '[projectItemId+commentId], projectItemId',
+      pendingOperations:
+        '[pjcode+operationId], [pjcode+createdAt+operationId], pjcode',
+      syncCursors: 'pjcode',
+      screenSnapshots: 'screenUrl',
+      projectPreparationLimitLists: 'id',
+    });
   }
 }

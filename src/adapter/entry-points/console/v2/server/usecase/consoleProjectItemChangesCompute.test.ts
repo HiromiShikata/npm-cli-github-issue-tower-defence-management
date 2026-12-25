@@ -45,6 +45,11 @@ describe('consoleProjectItemEquals', () => {
       nextActionDate: '2026-12-25',
       nextActionHour: 10,
       updatedAt: '2026-12-25T00:00:00Z',
+      isClosed: true,
+      assigneeLogins: ['user-2'],
+      dependedIssueUrls: ['https://github.com/example/repo/issues/2'],
+      statusLabelTargetStatus: 'Done',
+      hasStatusLabelMismatch: true,
     };
 
     for (const field of cases) {

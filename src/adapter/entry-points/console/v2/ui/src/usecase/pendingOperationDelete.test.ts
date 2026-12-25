@@ -11,9 +11,9 @@ const project = {
 
 const operation = (state: 'Rejected' | 'Queued' | 'Sending') => ({
   operationId: 'operation-1',
-  kind: 'SetStatus' as const,
+  kind: 'Status' as const,
   projectItemId: 'item-1',
-  change: { field: 'status' as const, status: 'new' },
+  value: { statusName: 'new', commentBody: null },
   state,
   attemptCount: 1,
   rejectionReason: 'bad',

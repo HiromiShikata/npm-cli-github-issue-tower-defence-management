@@ -6,6 +6,7 @@ import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueReposit
 import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
 import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
+import { createGithubAppReadTokenSource } from '../cli/githubAppTokenMinter';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
@@ -14,6 +15,25 @@ import { Project } from '../../../domain/entities/Project';
 
 import { GetStoryObjectMapUseCase } from '../../../domain/usecases/GetStoryObjectMapUseCase';
 import { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
+
+const githubAppPrivateKeyPathsOf = (input: unknown): string[] => {
+  if (
+    typeof input !== 'object' ||
+    input === null ||
+    !('githubAppPrivateKeyPaths' in input) ||
+    input.githubAppPrivateKeyPaths === undefined
+  )
+    return [];
+  const paths = input.githubAppPrivateKeyPaths;
+  if (
+    Array.isArray(paths) &&
+    paths.every((path): path is string => typeof path === 'string')
+  )
+    return paths;
+  throw new Error(
+    'githubAppPrivateKeyPaths must be a list of GitHub App private key file paths',
+  );
+};
 
 export class GetStoryObjectMapUseCaseHandler {
   handle = async (
@@ -118,6 +138,9 @@ export class GetStoryObjectMapUseCaseHandler {
       localStorageRepository,
       input.credentials.bot.github.token,
     ];
+    const readTokenSource = createGithubAppReadTokenSource(
+      githubAppPrivateKeyPathsOf(input),
+    );
     const projectRepository = {
       ...new GraphqlProjectRepository(
         ...githubRepositoryParams,
@@ -126,9 +149,11 @@ export class GetStoryObjectMapUseCaseHandler {
     };
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
       ...githubRepositoryParams,
@@ -141,6 +166,8 @@ export class GetStoryObjectMapUseCaseHandler {
       projectRepository,
       new SystemDateRepository(),
       ...githubRepositoryParams,
+      undefined,
+      readTokenSource,
     );
 
     const getStoryObjectMapUseCase = new GetStoryObjectMapUseCase(

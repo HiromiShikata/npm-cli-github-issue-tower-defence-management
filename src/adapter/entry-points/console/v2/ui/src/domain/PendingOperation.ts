@@ -110,7 +110,7 @@ export const PENDING_OPERATION_VALUE_FIELD_NAMES = {
 
 type PendingOperationValueShapeMap = {
   Status: { statusName: string; commentBody: string | null };
-  Story: { storyOptionId: string };
+  Story: { storyOptionId: string | null };
   DeleteStory: { storyOptionId: string };
   Agent: { agentOptionId: string };
   NextActionDate: { nextActionDate: string | null };

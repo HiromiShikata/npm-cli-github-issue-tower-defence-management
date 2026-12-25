@@ -196,6 +196,7 @@ export const dexieOpenLocalStore = async (
         database.transaction(
           'rw',
           database.projectItems,
+          database.stories,
           database.syncCursors,
           async () => {
             const itemRows = patch.upserts.map((item) =>
@@ -204,9 +205,17 @@ export const dexieOpenLocalStore = async (
             const deletedItemKeys = patch.deletedProjectItemIds.map(
               (projectItemId) => [pjcode, projectItemId] as [string, string],
             );
+            const storyRows = patch.storyUpserts.map((story) =>
+              toStoryRow(pjcode, story),
+            );
+            const deletedStoryKeys = patch.deletedStoryOptionIds.map(
+              (storyOptionId) => [pjcode, storyOptionId] as [string, string],
+            );
             const cursorRow = toSyncCursorRow(patch.cursor);
             await database.projectItems.bulkPut(itemRows);
             await database.projectItems.bulkDelete(deletedItemKeys);
+            await database.stories.bulkPut(storyRows);
+            await database.stories.bulkDelete(deletedStoryKeys);
             await database.syncCursors.put(cursorRow);
           },
         ),
@@ -214,7 +223,9 @@ export const dexieOpenLocalStore = async (
     screenSnapshotRepository: {
       load: async (screenUrl) => {
         const row = await database.screenSnapshots.get(screenUrl);
-        return row === undefined ? undefined : fromScreenSnapshotRow(row);
+        if (row === undefined || typeof row.rejectedOperationCount !== 'number')
+          return undefined;
+        return fromScreenSnapshotRow(row);
       },
       save: async (screen) => {
         await database.screenSnapshots.put(toScreenSnapshotRow(screen));

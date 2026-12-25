@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
-import ky from 'ky';
 import fs from 'fs';
 import os from 'os';
 import {
@@ -43,6 +42,7 @@ import {
   runInboundInterimReplyTimer,
   runWakeInboundRecordedIssues,
   inboundGithubRepositories,
+  inboundReadTokenSourceOf,
 } from './inboundOperations';
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
@@ -124,9 +124,15 @@ import {
 import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
-import { readGithubRateLimitQuota } from '../console/githubRateLimitQuota';
+import {
+  fetchGithubRateLimitJson,
+  readGithubRateLimitQuota,
+} from '../../repositories/githubRateLimitQuota';
 import { buildProjectItemRepositoryFromGraphqlProjectItemRepository } from './buildProjectItemRepositoryFromGraphqlProjectItemRepository';
-import { mintReadOnlyTokensFromKeyPaths } from './githubAppTokenMinter';
+import {
+  createGithubAppReadTokenSource,
+  mintReadOnlyTokensFromKeyPaths,
+} from './githubAppTokenMinter';
 import { unresumableSessionArchive } from './unresumableSessionArchive';
 import { resumableSessionSelect } from './resumableSessionSelect';
 import { checkIssueSilentDispatchAllowed } from './checkIssueSilentDispatchAllowed';
@@ -192,17 +198,6 @@ import {
 import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
 import { redactSecrets } from '../../../domain/services/secretRedaction';
 import { installConsoleLogSanitizer } from '../console/consoleLogSanitizer';
-
-const fetchGithubRateLimitJson = async (token: string): Promise<unknown> =>
-  ky
-    .get('https://api.github.com/rate_limit', {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-    })
-    .json<unknown>();
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -777,20 +772,20 @@ program
       localStorageRepository,
       token,
     );
-    const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+    const readTokenSource = createGithubAppReadTokenSource(
       config.githubAppPrivateKeyPaths ?? [],
     );
     const projectRepository = new GraphqlProjectRepository(
       ...githubRepositoryParams,
       localStorageCacheRepository,
-      readGhTokens,
     );
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
-      readGhTokens,
+      readTokenSource,
     );
     const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
       ...githubRepositoryParams,
@@ -803,6 +798,8 @@ program
       projectRepository,
       new SystemDateRepository(),
       ...githubRepositoryParams,
+      realSleep,
+      readTokenSource,
     );
     const localCommandRunner = new NodeLocalCommandRunner();
 
@@ -1123,20 +1120,20 @@ program
           localStorageRepository,
           token,
         );
-        const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+        const readTokenSource = createGithubAppReadTokenSource(
           config.githubAppPrivateKeyPaths ?? [],
         );
         const projectRepository = new GraphqlProjectRepository(
           ...githubRepositoryParams,
           localStorageCacheRepository,
-          readGhTokens,
         );
         const apiV3IssueRepository = new ApiV3IssueRepository(
           ...githubRepositoryParams,
+          readTokenSource,
         );
         const restIssueRepository = new RestIssueRepository(
           ...githubRepositoryParams,
-          readGhTokens,
+          readTokenSource,
         );
         const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
           ...githubRepositoryParams,
@@ -1149,6 +1146,8 @@ program
           projectRepository,
           new SystemDateRepository(),
           ...githubRepositoryParams,
+          realSleep,
+          readTokenSource,
         );
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
@@ -1307,15 +1306,16 @@ program
       localStorageRepository,
       token,
     );
-    const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+    const readTokenSource = createGithubAppReadTokenSource(
       config.githubAppPrivateKeyPaths ?? [],
     );
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
-      readGhTokens,
+      readTokenSource,
     );
     const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
       ...githubRepositoryParams,
@@ -1323,7 +1323,6 @@ program
     const projectRepository = new GraphqlProjectRepository(
       ...githubRepositoryParams,
       localStorageCacheRepository,
-      readGhTokens,
     );
     const issueRepository = new ApiV3CheerioRestIssueRepository(
       apiV3IssueRepository,
@@ -1333,6 +1332,8 @@ program
       projectRepository,
       new SystemDateRepository(),
       ...githubRepositoryParams,
+      realSleep,
+      readTokenSource,
     );
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
@@ -1528,20 +1529,20 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     localStorageRepository,
     token,
   );
-  const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+  const readTokenSource = createGithubAppReadTokenSource(
     config.githubAppPrivateKeyPaths ?? [],
   );
   const projectRepository = new GraphqlProjectRepository(
     ...githubRepositoryParams,
     localStorageCacheRepository,
-    readGhTokens,
   );
   const apiV3IssueRepository = new ApiV3IssueRepository(
     ...githubRepositoryParams,
+    readTokenSource,
   );
   const restIssueRepository = new RestIssueRepository(
     ...githubRepositoryParams,
-    readGhTokens,
+    readTokenSource,
   );
   const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
     ...githubRepositoryParams,
@@ -1554,6 +1555,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     projectRepository,
     new SystemDateRepository(),
     ...githubRepositoryParams,
+    realSleep,
+    readTokenSource,
   );
 
   const resolveGithubToken = createConsoleGithubTokenResolver(
@@ -2147,20 +2150,20 @@ program
       localStorageRepository,
       token,
     );
-    const readGhTokens = await mintReadOnlyTokensFromKeyPaths(
+    const readTokenSource = createGithubAppReadTokenSource(
       config.githubAppPrivateKeyPaths ?? [],
     );
     const projectRepository = new GraphqlProjectRepository(
       ...githubRepositoryParams,
       localStorageCacheRepository,
-      readGhTokens,
     );
     const apiV3IssueRepository = new ApiV3IssueRepository(
       ...githubRepositoryParams,
+      readTokenSource,
     );
     const restIssueRepository = new RestIssueRepository(
       ...githubRepositoryParams,
-      readGhTokens,
+      readTokenSource,
     );
     const graphqlProjectItemRepository = new GraphqlProjectItemRepository(
       ...githubRepositoryParams,
@@ -2173,6 +2176,8 @@ program
       projectRepository,
       new SystemDateRepository(),
       ...githubRepositoryParams,
+      realSleep,
+      readTokenSource,
     );
 
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
@@ -2637,7 +2642,9 @@ const inboundOperationCommand = (name: string) =>
 
 inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {
-    const repositories = inboundGithubRepositories();
+    const repositories = inboundGithubRepositories(
+      inboundReadTokenSourceOf(options),
+    );
     const nowIso = new Date().toISOString();
     const result = await runWakeInboundRecordedIssues(
       { ...options, nowIso },

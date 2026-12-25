@@ -1,20 +1,19 @@
 import 'fake-indexeddb/auto';
-import Dexie from 'dexie';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Comment } from '../../domain/Comment';
-import type { PendingOperation } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import type { ScreenData } from '../../usecase/screenData';
 import { screenSnapshotRead } from '../../usecase/screenSnapshotRead';
 import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
 import { dexieOpenLocalStore } from './dexieLocalStore';
-import { V2_LOCAL_DATABASE_NAME } from './dexieLocalStoreDatabase';
+import { DexieLocalStoreDatabase } from './dexieLocalStoreDatabase';
 
 type LocalStore = Awaited<ReturnType<typeof dexieOpenLocalStore>>;
 const date = (value: string) => new Date(value);
@@ -63,11 +62,11 @@ const comment = (commentId: string, projectItemId: string): Comment => ({
 const operation = (
   operationId: string,
   createdAt: string,
-): PendingOperation => ({
+): PendingOperationValueOperation => ({
   operationId,
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-a',
-  change: { field: 'status', status: 'Preparation' },
+  value: { statusName: 'Preparation', commentBody: null },
   state: 'Queued',
   attemptCount: 0,
   rejectionReason: null,
@@ -102,35 +101,13 @@ describe('dexieLocalStore', () => {
   });
   afterEach(() => store.close());
 
-  it('clears a version 1 snapshot row while preserving pending operations', async () => {
+  it('treats a screen snapshot row saved before the rejected count as not cached', async () => {
     store.close();
     const indexedDB = new IDBFactory();
-    const legacyDatabase = new Dexie(V2_LOCAL_DATABASE_NAME, { indexedDB });
-    legacyDatabase.version(1).stores({
-      projects: 'pjcode',
-      stories: '[pjcode+storyOptionId], pjcode',
-      projectItems: '[pjcode+projectItemId], [pjcode+storyOptionId], pjcode',
-      projectItemDetails: 'projectItemId',
-      comments: '[projectItemId+commentId], projectItemId',
-      pendingOperations:
-        '[pjcode+operationId], [pjcode+createdAt+operationId], pjcode',
-      syncCursors: 'pjcode',
-      screenSnapshots: 'screenUrl',
-    });
-    await legacyDatabase.open();
-    await legacyDatabase.table('projects').put(project('project-a'));
-    await legacyDatabase.table('pendingOperations').put({
-      pjcode: 'project-a',
-      operationId: 'legacy-operation',
-      kind: 'SetStatus',
-      projectItemId: 'item-a',
-      changeJson: JSON.stringify({ field: 'status', status: 'Preparation' }),
-      state: 'Queued',
-      attemptCount: 0,
-      rejectionReason: null,
-      createdAt: '2026-12-24T00:00:00.000Z',
-    });
-    await legacyDatabase.table('screenSnapshots').put({
+    const database = new DexieLocalStoreDatabase(indexedDB);
+    await database.open();
+    await database.projects.put(project('project-a'));
+    await database.table('screenSnapshots').put({
       screenUrl: '/project-a/queued',
       snapshot: {
         screenUrl: '/project-a/queued',
@@ -141,7 +118,7 @@ describe('dexieLocalStore', () => {
       stories: [],
       items: [],
     });
-    legacyDatabase.close();
+    database.close();
 
     store = await dexieOpenLocalStore({ indexedDB });
     await expect(
@@ -149,15 +126,6 @@ describe('dexieLocalStore', () => {
         '/project-a/queued',
       ),
     ).resolves.toEqual({ kind: 'notPinned', screenUrl: '/project-a/queued' });
-    await expect(
-      store.repositories.pendingOperationRepository.find(
-        'project-a',
-        'legacy-operation',
-      ),
-    ).resolves.toMatchObject({
-      operationId: 'legacy-operation',
-      state: 'Queued',
-    });
     await expect(
       screenSnapshotReload({
         localStore: store.repositories,
@@ -248,6 +216,8 @@ describe('dexieLocalStore', () => {
     await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
       upserts: [{ ...item('a1'), title: 'Updated' }, item('a3')],
       deletedProjectItemIds: ['a2', 'missing'],
+      storyUpserts: [],
+      deletedStoryOptionIds: [],
       cursor: patchCursor,
     });
 
@@ -276,6 +246,8 @@ describe('dexieLocalStore', () => {
           { ...item('invalid'), updatedAt: new Date('invalid') },
         ],
         deletedProjectItemIds: ['original'],
+        storyUpserts: [],
+        deletedStoryOptionIds: [],
         cursor: { ...previousCursor, revision: 8 },
       }),
     ).rejects.toThrow();
@@ -296,9 +268,43 @@ describe('dexieLocalStore', () => {
     await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
       upserts: [],
       deletedProjectItemIds: [],
+      storyUpserts: [],
+      deletedStoryOptionIds: [],
       cursor: patchCursor,
     });
 
+    await expect(
+      store.repositories.syncCursorRepository.load('project-a'),
+    ).resolves.toEqual(patchCursor);
+  });
+  it('applies story changes atomically for one project without touching another project', async () => {
+    await store.repositories.storyRepository.replaceAll('project-a', [
+      story('old-a'),
+      story('keep-a'),
+    ]);
+    await store.repositories.storyRepository.replaceAll('project-b', [
+      story('keep-b'),
+    ]);
+    const patchCursor = {
+      pjcode: 'project-a',
+      revision: 9,
+      lastFullSyncAt: null,
+    };
+
+    await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
+      upserts: [],
+      deletedProjectItemIds: [],
+      storyUpserts: [story('new-a')],
+      deletedStoryOptionIds: ['old-a'],
+      cursor: patchCursor,
+    });
+
+    await expect(
+      store.repositories.storyRepository.listByProject('project-a'),
+    ).resolves.toEqual([story('keep-a'), story('new-a')]);
+    await expect(
+      store.repositories.storyRepository.listByProject('project-b'),
+    ).resolves.toEqual([story('keep-b')]);
     await expect(
       store.repositories.syncCursorRepository.load('project-a'),
     ).resolves.toEqual(patchCursor);

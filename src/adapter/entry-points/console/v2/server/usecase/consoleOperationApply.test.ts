@@ -11,6 +11,7 @@ import { consoleOperationApply } from './consoleOperationApply';
 const operation: ConsoleOperation = {
   operationId: 'operation-1',
   kind: 'Status',
+  value: { kind: 'Status', statusName: 'Preparation', commentBody: null },
   projectItemId: 'item-1',
 };
 const outcome: ConsoleOperationOutcome = { kind: 'applied' };

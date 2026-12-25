@@ -16,9 +16,9 @@ describe('screenDataReadLatest', () => {
     });
     await localStore.pendingOperationRepository.save('p', {
       operationId: 'rejected',
-      kind: 'SetStatus',
+      kind: 'Status',
       projectItemId: 'item-1',
-      change: { field: 'status', status: 'Done' },
+      value: { statusName: 'Done', commentBody: null },
       state: 'Rejected',
       attemptCount: 1,
       rejectionReason: 'invalid',

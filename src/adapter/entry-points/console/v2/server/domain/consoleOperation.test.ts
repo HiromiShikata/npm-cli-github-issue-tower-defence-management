@@ -1,5 +1,6 @@
 import {
   consoleOperationCreate,
+  consoleOperationKindTargetsProject,
   consoleOperationKindParse,
   consoleOperationKinds,
   consoleOperationLedgerRecord,
@@ -146,6 +147,50 @@ describe('consoleOperationKinds', () => {
       'ProjectMaximumPreparingIssues',
     ]);
   });
+
+  it('identifies exactly the project-targeting operation kinds', () => {
+    const cases: ReadonlyArray<{
+      kind: ConsoleOperationKind;
+      expected: boolean;
+    }> = [
+      { kind: 'Status', expected: false },
+      { kind: 'Story', expected: false },
+      { kind: 'DeleteStory', expected: true },
+      { kind: 'Agent', expected: false },
+      { kind: 'NextActionDate', expected: false },
+      { kind: 'NextActionHour', expected: false },
+      { kind: 'DependedIssue', expected: false },
+      { kind: 'InTmuxByHuman', expected: false },
+      { kind: 'Close', expected: false },
+      { kind: 'Review', expected: false },
+      { kind: 'Triage', expected: false },
+      { kind: 'Comment', expected: false },
+      { kind: 'DeleteAllComments', expected: false },
+      { kind: 'IssueRename', expected: false },
+      { kind: 'IssueBodyUpdate', expected: false },
+      { kind: 'IssueCommentBodyUpdate', expected: false },
+      { kind: 'ReviewComment', expected: false },
+      { kind: 'AttachmentUpload', expected: false },
+      { kind: 'StoryAdd', expected: true },
+      { kind: 'StoryRename', expected: true },
+      { kind: 'StoryColor', expected: true },
+      { kind: 'StoryDescription', expected: true },
+      { kind: 'StoryReorder', expected: true },
+      { kind: 'StorySortByColor', expected: true },
+      { kind: 'CreateIssue', expected: true },
+      { kind: 'CreateWorkflowIssue', expected: true },
+      { kind: 'CreateTaskStatus', expected: true },
+      { kind: 'Timer', expected: true },
+      { kind: 'TimerSettings', expected: true },
+      { kind: 'ProjectMaximumPreparingIssues', expected: true },
+    ];
+
+    for (const testCase of cases) {
+      expect(consoleOperationKindTargetsProject(testCase.kind)).toBe(
+        testCase.expected,
+      );
+    }
+  });
 });
 
 describe('consoleOperationValueFieldNames', () => {
@@ -267,10 +312,72 @@ describe('consoleOperationCreate', () => {
         operation: {
           operationId: `operation-${index}`,
           kind: value.kind,
-          projectItemId: `item-${index}`,
+          projectItemId: consoleOperationKindTargetsProject(value.kind)
+            ? null
+            : `item-${index}`,
           value,
         },
       });
+    }
+  });
+
+  it('creates project-targeting operations without a project item for every input', () => {
+    const projectTargetingKinds = consoleOperationKinds.filter(
+      consoleOperationKindTargetsProject,
+    );
+    const projectItemIds = [null, '', 'item-project-target'];
+
+    for (const kind of projectTargetingKinds) {
+      const value = canonicalOperationValues.find(
+        (operationValue) => operationValue.kind === kind,
+      );
+      if (value === undefined) {
+        throw new Error(`Missing canonical value for ${kind}`);
+      }
+
+      for (const projectItemId of projectItemIds) {
+        expect(
+          consoleOperationCreate({
+            operationId: `operation-${kind}-${String(projectItemId)}`,
+            projectItemId,
+            value,
+          }),
+        ).toEqual({
+          kind: 'created',
+          operation: {
+            operationId: `operation-${kind}-${String(projectItemId)}`,
+            kind,
+            projectItemId: null,
+            value,
+          },
+        });
+      }
+    }
+  });
+
+  it('rejects null and blank project item IDs for every non-project-targeting kind', () => {
+    const nonProjectTargetingKinds = consoleOperationKinds.filter(
+      (kind) => !consoleOperationKindTargetsProject(kind),
+    );
+    const projectItemIds = [null, ''];
+
+    for (const kind of nonProjectTargetingKinds) {
+      const value = canonicalOperationValues.find(
+        (operationValue) => operationValue.kind === kind,
+      );
+      if (value === undefined) {
+        throw new Error(`Missing canonical value for ${kind}`);
+      }
+
+      for (const projectItemId of projectItemIds) {
+        expect(
+          consoleOperationCreate({
+            operationId: `operation-${kind}-${String(projectItemId)}`,
+            projectItemId,
+            value,
+          }),
+        ).toEqual({ kind: 'emptyProjectItemId' });
+      }
     }
   });
 
@@ -664,7 +771,9 @@ describe('consoleOperationCreate', () => {
         operation: {
           operationId: `operation-${index}`,
           kind: value.kind,
-          projectItemId: `item-${index}`,
+          projectItemId: consoleOperationKindTargetsProject(value.kind)
+            ? null
+            : `item-${index}`,
           value,
         },
       });

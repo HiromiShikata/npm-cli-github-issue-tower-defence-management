@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PendingOperation } from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 import {
   buildProjectItemActionChanges,
@@ -8,6 +9,7 @@ import {
   selectNextNonEmptyProjectTab,
   selectNextProjectItem,
 } from './ProjectItemAction';
+import { overlayProjectItemWithPendingOperations } from './ProjectItemOverlay';
 import type { ProjectTabContext, ProjectTabName } from './ProjectTab';
 
 const now = new Date('2026-12-24T23:30:00Z');
@@ -37,25 +39,117 @@ const actionChanges = (
 ): ProjectItemActionChange[] =>
   buildProjectItemActionChanges(action, projectItem, now);
 
+const applyAction = (action: ProjectItemAction): ProjectItem => {
+  const pendingOperations = actionChanges(action).map(
+    (actionChange, index): PendingOperation => {
+      if ('value' in actionChange) {
+        return {
+          operationId: `${action.type}-${index}`,
+          kind: actionChange.kind,
+          projectItemId: 'item-1',
+          value: actionChange.value,
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: now,
+        } as PendingOperation;
+      }
+      return {
+        operationId: `${action.type}-${index}`,
+        kind: actionChange.kind,
+        projectItemId: 'item-1',
+        change: actionChange.change,
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: now,
+      } as PendingOperation;
+    },
+  );
+  return overlayProjectItemWithPendingOperations(item(), pendingOperations);
+};
+
 describe('ProjectItemAction', () => {
+  it('keeps each action effect on the project item while its operation representation changes', () => {
+    const cases: Array<{
+      action: ProjectItemAction;
+      expected: ProjectItem;
+    }> = [
+      {
+        action: { type: 'Snooze', preset: '+1h' },
+        expected: {
+          ...item(),
+          nextActionHour: 0,
+          nextActionDate: new Date('2026-12-25T00:00:00Z'),
+        },
+      },
+      {
+        action: { type: 'Snooze', preset: '+1d' },
+        expected: {
+          ...item(),
+          nextActionDate: new Date('2026-12-25T00:00:00Z'),
+        },
+      },
+      {
+        action: { type: 'SetStatus', statusName: 'Preparation' },
+        expected: { ...item(), status: 'Preparation' },
+      },
+      {
+        action: { type: 'SetInTmuxByHuman' },
+        expected: { ...item(), status: 'In Tmux by human' },
+      },
+      {
+        action: { type: 'SetStory', storyOptionId: 'story-2' },
+        expected: { ...item(), storyOptionId: 'story-2' },
+      },
+      {
+        action: { type: 'Close' },
+        expected: { ...item(), isClosed: true },
+      },
+      {
+        action: { type: 'OkAndAwaitingWorkspace' },
+        expected: { ...item(), status: 'Awaiting Workspace' },
+      },
+      {
+        action: { type: 'DeleteAllComments' },
+        expected: item(),
+      },
+      {
+        action: {
+          type: 'SaveReactivationTrigger',
+          dependedIssueUrls: ['https://example.test/2'],
+          nextActionDate: new Date('2026-12-30T00:00:00Z'),
+          nextActionHour: 8,
+        },
+        expected: {
+          ...item(),
+          dependedIssueUrls: ['https://example.test/2'],
+          nextActionDate: new Date('2026-12-30T00:00:00Z'),
+          nextActionHour: 8,
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(applyAction(testCase.action)).toEqual(testCase.expected);
+    }
+  });
+
   it('builds UTC snooze changes from every preset', () => {
     const cases: Array<{
       action: ProjectItemAction;
-      expected: ProjectItemActionChange[];
+      expected: unknown;
     }> = [
       {
         action: { type: 'Snooze', preset: '+1h' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionHour', nextActionHour: 0 },
+            kind: 'NextActionHour',
+            value: { nextActionHour: 0 },
           },
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-25T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -63,15 +157,12 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+3h' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionHour', nextActionHour: 2 },
+            kind: 'NextActionHour',
+            value: { nextActionHour: 2 },
           },
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-25T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -79,15 +170,12 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+6h' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionHour', nextActionHour: 5 },
+            kind: 'NextActionHour',
+            value: { nextActionHour: 5 },
           },
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-25T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -95,11 +183,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+1d' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-25T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-25' },
           },
         ],
       },
@@ -107,11 +192,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+2d' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-26T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-26' },
           },
         ],
       },
@@ -119,11 +201,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+3d' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-27T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-27' },
           },
         ],
       },
@@ -131,11 +210,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+5d' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-29T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-29' },
           },
         ],
       },
@@ -143,11 +219,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+1w' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2026-12-31T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2026-12-31' },
           },
         ],
       },
@@ -155,11 +228,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'Snooze', preset: '+1mo' },
         expected: [
           {
-            kind: 'SetNextActionDate',
-            change: {
-              field: 'nextActionDate',
-              nextActionDate: new Date('2027-01-24T00:00:00Z'),
-            },
+            kind: 'NextActionDate',
+            value: { nextActionDate: '2027-01-24' },
           },
         ],
       },
@@ -179,11 +249,8 @@ describe('ProjectItemAction', () => {
       ),
     ).toEqual([
       {
-        kind: 'SetNextActionDate',
-        change: {
-          field: 'nextActionDate',
-          nextActionDate: new Date('2026-02-28T00:00:00Z'),
-        },
+        kind: 'NextActionDate',
+        value: { nextActionDate: '2026-02-28' },
       },
     ]);
   });
@@ -191,14 +258,14 @@ describe('ProjectItemAction', () => {
   it('builds the non-snooze action changes', () => {
     const cases: Array<{
       action: ProjectItemAction;
-      expected: ProjectItemActionChange[];
+      expected: unknown;
     }> = [
       {
         action: { type: 'SetStatus', statusName: 'Preparation' },
         expected: [
           {
-            kind: 'SetStatus',
-            change: { field: 'status', status: 'Preparation' },
+            kind: 'Status',
+            value: { statusName: 'Preparation', commentBody: null },
           },
         ],
       },
@@ -206,8 +273,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'SetInTmuxByHuman' },
         expected: [
           {
-            kind: 'SetInTmuxByHuman',
-            change: { field: 'status', status: 'In Tmux by human' },
+            kind: 'InTmuxByHuman',
+            value: {},
           },
         ],
       },
@@ -215,8 +282,8 @@ describe('ProjectItemAction', () => {
         action: { type: 'SetStory', storyOptionId: 'story-1' },
         expected: [
           {
-            kind: 'SetStory',
-            change: { field: 'storyOptionId', storyOptionId: 'story-1' },
+            kind: 'Story',
+            value: { storyOptionId: 'story-1' },
           },
         ],
       },
@@ -224,29 +291,30 @@ describe('ProjectItemAction', () => {
         action: { type: 'SetStory', storyOptionId: null },
         expected: [
           {
-            kind: 'SetStory',
-            change: { field: 'storyOptionId', storyOptionId: null },
+            kind: 'Story',
+            value: { storyOptionId: null },
           },
         ],
       },
       {
         action: { type: 'Close' },
-        expected: [
-          { kind: 'Close', change: { field: 'isClosed', isClosed: true } },
-        ],
+        expected: [{ kind: 'Close', value: { isClosed: true } }],
       },
       {
         action: { type: 'OkAndAwaitingWorkspace' },
         expected: [
           {
-            kind: 'OkAndAwaitingWorkspace',
-            change: { field: 'status', status: 'Awaiting Workspace' },
+            kind: 'Status',
+            value: {
+              statusName: 'Awaiting Workspace',
+              commentBody: 'ok',
+            },
           },
         ],
       },
       {
         action: { type: 'DeleteAllComments' },
-        expected: [{ kind: 'DeleteAllComments', change: { field: 'none' } }],
+        expected: [{ kind: 'DeleteAllComments', value: {} }],
       },
     ];
 
@@ -260,7 +328,7 @@ describe('ProjectItemAction', () => {
     const cases: Array<{
       projectItem: ProjectItem;
       action: ProjectItemAction;
-      expected: ProjectItemActionChange[];
+      expected: unknown;
     }> = [
       {
         projectItem: item(),
@@ -272,19 +340,19 @@ describe('ProjectItemAction', () => {
         },
         expected: [
           {
-            kind: 'SetDependedIssueUrl',
-            change: {
-              field: 'dependedIssueUrls',
+            kind: 'DependedIssue',
+            value: {
               dependedIssueUrls: ['https://example.test/1'],
+              replaceExisting: true,
             },
           },
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionDate', nextActionDate: date },
+            kind: 'NextActionDate',
+            value: { nextActionDate: date.toISOString().slice(0, 10) },
           },
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionHour', nextActionHour: 8 },
+            kind: 'NextActionHour',
+            value: { nextActionHour: 8 },
           },
         ],
       },
@@ -302,15 +370,15 @@ describe('ProjectItemAction', () => {
         },
         expected: [
           {
-            kind: 'SetDependedIssueUrl',
-            change: {
-              field: 'dependedIssueUrls',
+            kind: 'DependedIssue',
+            value: {
               dependedIssueUrls: ['https://example.test/2'],
+              replaceExisting: true,
             },
           },
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionHour', nextActionHour: 9 },
+            kind: 'NextActionHour',
+            value: { nextActionHour: 9 },
           },
         ],
       },
@@ -342,16 +410,16 @@ describe('ProjectItemAction', () => {
         },
         expected: [
           {
-            kind: 'SetDependedIssueUrl',
-            change: { field: 'dependedIssueUrls', dependedIssueUrls: [] },
+            kind: 'DependedIssue',
+            value: { dependedIssueUrls: [], replaceExisting: true },
           },
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionDate', nextActionDate: null },
+            kind: 'NextActionDate',
+            value: { nextActionDate: null },
           },
           {
-            kind: 'SetNextActionDate',
-            change: { field: 'nextActionHour', nextActionHour: null },
+            kind: 'NextActionHour',
+            value: { nextActionHour: null },
           },
         ],
       },
@@ -502,6 +570,96 @@ describe('ProjectItemAction', () => {
       expect(
         selectNextNonEmptyProjectTab(testCase.tab, testCase.items, context),
       ).toBe(testCase.expected);
+    }
+  });
+});
+
+describe('remaining item-detail actions', () => {
+  it('builds the operation changes for each remaining action', () => {
+    const cases: Array<{
+      action: ProjectItemAction;
+      expected: unknown;
+    }> = [
+      {
+        action: { type: 'Comment', body: 'comment body' },
+        expected: [{ kind: 'Comment', value: { commentBody: 'comment body' } }],
+      },
+      {
+        action: {
+          type: 'CommentAndAwaitingWorkspace',
+          body: 'workspace body',
+        },
+        expected: [
+          {
+            kind: 'Status',
+            value: {
+              statusName: 'Awaiting Workspace',
+              commentBody: 'workspace body',
+            },
+          },
+        ],
+      },
+      {
+        action: { type: 'CommentAndClose', body: 'close body' },
+        expected: [
+          { kind: 'Comment', value: { commentBody: 'close body' } },
+          { kind: 'Close', value: { isClosed: true } },
+        ],
+      },
+      {
+        action: { type: 'ConfirmedAndClose' },
+        expected: [
+          { kind: 'Comment', value: { commentBody: 'confirmed' } },
+          { kind: 'Close', value: { isClosed: true } },
+        ],
+      },
+      {
+        action: { type: 'CloseNotPlanned' },
+        expected: [
+          {
+            kind: 'Close',
+            value: { isClosed: true, closeReason: 'notPlanned' },
+          },
+        ],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(actionChanges(testCase.action)).toEqual(testCase.expected);
+    }
+  });
+
+  it('builds the required non-comment changes with an empty body', () => {
+    expect(actionChanges({ type: 'Comment', body: ' \t\n' })).toEqual([]);
+    expect(
+      actionChanges({ type: 'CommentAndAwaitingWorkspace', body: ' \t\n' }),
+    ).toEqual([
+      {
+        kind: 'Status',
+        value: { statusName: 'Awaiting Workspace', commentBody: null },
+      },
+    ]);
+    expect(actionChanges({ type: 'CommentAndClose', body: ' \t\n' })).toEqual([
+      { kind: 'Close', value: { isClosed: true } },
+    ]);
+  });
+
+  it('advances for every remaining action except Comment', () => {
+    const cases: Array<{ action: ProjectItemAction; expected: boolean }> = [
+      { action: { type: 'Comment', body: 'comment' }, expected: false },
+      {
+        action: { type: 'CommentAndAwaitingWorkspace', body: 'workspace' },
+        expected: true,
+      },
+      { action: { type: 'CommentAndClose', body: 'close' }, expected: true },
+      { action: { type: 'ConfirmedAndClose' }, expected: true },
+      { action: { type: 'CloseNotPlanned' }, expected: true },
+    ];
+
+    for (const testCase of cases) {
+      expect(doesProjectItemActionAdvance(testCase.action, 'TodoByHuman')).toBe(
+        testCase.expected,
+      );
     }
   });
 });

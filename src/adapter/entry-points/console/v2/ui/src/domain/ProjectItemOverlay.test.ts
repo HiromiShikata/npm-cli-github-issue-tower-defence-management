@@ -312,7 +312,7 @@ describe('ProjectItemOverlay', () => {
       },
       {
         operation: valueOperation('in-tmux-by-human', 'InTmuxByHuman', {}),
-        expected: { ...item, status: 'in tmux by human' },
+        expected: { ...item, status: 'In Tmux by human' },
       },
       {
         operation: valueOperation('close-completed', 'Close', {

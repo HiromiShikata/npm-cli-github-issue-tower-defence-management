@@ -30,6 +30,8 @@ import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueReposit
 import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
 import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
+import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
+import * as githubAppTokenMinter from '../cli/githubAppTokenMinter';
 
 const MockedGraphqlProjectRepository = jest.mocked(GraphqlProjectRepository);
 const MockedApiV3IssueRepository = jest.mocked(ApiV3IssueRepository);
@@ -52,6 +54,12 @@ const validConfig = {
     },
   },
 };
+
+const isReadTokenSource = (value: unknown): value is ReadTokenSource =>
+  typeof value === 'function';
+
+const readTokenSourcesOf = (constructorCalls: unknown[][]): ReadTokenSource[] =>
+  constructorCalls.flatMap((args) => args.filter(isReadTokenSource));
 
 describe('GetStoryObjectMapUseCaseHandler', () => {
   beforeEach(() => {
@@ -114,10 +122,18 @@ describe('GetStoryObjectMapUseCaseHandler', () => {
     for (const MockedClass of [
       MockedApiV3IssueRepository,
       MockedRestIssueRepository,
-      MockedGraphqlProjectItemRepository,
     ]) {
-      expect(MockedClass).toHaveBeenCalledWith(expect.anything(), 'test-token');
+      expect(MockedClass).toHaveBeenCalledWith(
+        expect.anything(),
+        'test-token',
+        expect.any(Function),
+      );
     }
+
+    expect(MockedGraphqlProjectItemRepository).toHaveBeenCalledWith(
+      expect.anything(),
+      'test-token',
+    );
 
     expect(MockedGraphqlProjectRepository).toHaveBeenCalledWith(
       expect.anything(),
@@ -134,6 +150,77 @@ describe('GetStoryObjectMapUseCaseHandler', () => {
       expect.anything(),
       expect.anything(),
       'test-token',
+      undefined,
+      expect.any(Function),
     );
+  });
+
+  describe('daemon read token source', () => {
+    const appPrivateKeyPaths = [
+      '/keys/app-a-private-key.pem',
+      '/keys/app-b-private-key.pem',
+    ];
+    let mintSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      mintSpy = jest
+        .spyOn(githubAppTokenMinter, 'mintReadOnlyTokensFromKeyPaths')
+        .mockResolvedValue([]);
+    });
+
+    afterEach(() => {
+      mintSpy.mockRestore();
+    });
+
+    it.each([
+      ['ApiV3IssueRepository', MockedApiV3IssueRepository],
+      ['RestIssueRepository', MockedRestIssueRepository],
+      [
+        'ApiV3CheerioRestIssueRepository',
+        MockedApiV3CheerioRestIssueRepository,
+      ],
+    ])(
+      'hands %s a read token source that yields the App tokens in the order minted',
+      async (_name, MockedClass) => {
+        mintSpy.mockResolvedValue(['app-a', 'app-b']);
+        jest.mocked(fs.readFileSync).mockReturnValue(
+          YAML.stringify({
+            ...validConfig,
+            githubAppPrivateKeyPaths: appPrivateKeyPaths,
+          }),
+        );
+        const handler = new GetStoryObjectMapUseCaseHandler();
+        await handler.handle('config.yml', false);
+
+        const readTokenSources = readTokenSourcesOf(MockedClass.mock.calls);
+        expect(readTokenSources).toHaveLength(1);
+        expect(
+          await Promise.all(
+            readTokenSources.map((readTokenSource) => readTokenSource()),
+          ),
+        ).toEqual([['app-a', 'app-b']]);
+        expect(mintSpy).toHaveBeenCalledWith(appPrivateKeyPaths);
+      },
+    );
+
+    it('keeps the manager token only and mints nothing when no App key path is configured', async () => {
+      const handler = new GetStoryObjectMapUseCaseHandler();
+      await handler.handle('config.yml', false);
+
+      expect(mintSpy).not.toHaveBeenCalled();
+      for (const MockedClass of [
+        MockedApiV3IssueRepository,
+        MockedRestIssueRepository,
+        MockedApiV3CheerioRestIssueRepository,
+      ]) {
+        expect(MockedClass.mock.calls[0]).toContain('test-token');
+        const readTokenSources = readTokenSourcesOf(MockedClass.mock.calls);
+        expect(
+          await Promise.all(
+            readTokenSources.map((readTokenSource) => readTokenSource()),
+          ),
+        ).toEqual(readTokenSources.map(() => []));
+      }
+    });
   });
 });

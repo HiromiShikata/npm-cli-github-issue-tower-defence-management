@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PendingOperation } from '../../domain/PendingOperation';
 import type { ProjectItem } from '../../domain/ProjectItem';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
 import { pendingOperationDelete } from '../../usecase/pendingOperationDelete';
@@ -38,11 +39,11 @@ const item: ProjectItem = {
 const operation = (
   operationId: string,
   state: PendingOperation['state'],
-): PendingOperation => ({
+): PendingOperationValueOperation => ({
   operationId,
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-a',
-  change: { field: 'status', status: 'Preparation' },
+  value: { statusName: 'Preparation', commentBody: null },
   state,
   attemptCount: 0,
   rejectionReason: state === 'Rejected' ? 'invalid' : null,
@@ -118,9 +119,9 @@ describe('rejectedOperationCountWatch', () => {
       screenUrl: '/project-a/queued',
       draft: {
         operationId: 'queued-1',
-        kind: 'SetStatus',
+        kind: 'Status',
         projectItemId: 'item-a',
-        change: { field: 'status', status: 'Done' },
+        value: { statusName: 'Done', commentBody: null },
       },
     });
 
@@ -246,9 +247,9 @@ describe('rejectedOperationCountWatch', () => {
       screenUrl: '/project-a/queued',
       draft: {
         operationId: 'queued-1',
-        kind: 'SetStatus',
+        kind: 'Status',
         projectItemId: 'item-a',
-        change: { field: 'status', status: 'Done' },
+        value: { statusName: 'Done', commentBody: null },
       },
     });
     releaseFirstSave();

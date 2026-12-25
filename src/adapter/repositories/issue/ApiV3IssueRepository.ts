@@ -53,20 +53,22 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       url += `&assignee=${encodeURIComponent(query.assignee)}`;
     }
 
-    const response = await ky
-      .get(url, {
-        headers: {
-          Authorization: `token ${this.ghToken}`,
-          Accept: 'application/vnd.github.v3+json',
-        },
-      })
-      .json<{
-        items: {
-          html_url: string;
-          title: string;
-          number: string;
-        }[];
-      }>();
+    const response = await this.withReadToken('core', (token) =>
+      ky
+        .get(url, {
+          headers: {
+            Authorization: `token ${token}`,
+            Accept: 'application/vnd.github.v3+json',
+          },
+        })
+        .json<{
+          items: {
+            html_url: string;
+            title: string;
+            number: string;
+          }[];
+        }>(),
+    );
     return response.items.map((item) => ({
       url: item.html_url,
       title: item.title,
@@ -109,12 +111,15 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     let pageUrl: string | null =
       `https://api.github.com/repos/${encodeURIComponent(query.owner)}/${encodeURIComponent(query.repositoryName)}/issues?${firstPageParams.toString()}`;
     while (pageUrl !== null) {
-      const response = await ky.get(pageUrl, {
-        headers: {
-          Authorization: `token ${this.ghToken}`,
-          Accept: 'application/vnd.github.v3+json',
-        },
-      });
+      const currentPageUrl: string = pageUrl;
+      const response = await this.withReadToken('core', (token) =>
+        ky.get(currentPageUrl, {
+          headers: {
+            Authorization: `token ${token}`,
+            Accept: 'application/vnd.github.v3+json',
+          },
+        }),
+      );
       const nextPageUrl = nextPageUrlOfLinkHeader(response.headers.get('Link'));
       const pageItems = await response.json<typeof items>();
       items.push(...pageItems);
@@ -162,20 +167,22 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     }[]
   > => {
     const url = `https://api.github.com/search/issues?q=${query}`;
-    const response = await ky
-      .get(url, {
-        headers: {
-          Authorization: `token ${this.ghToken}`,
-          Accept: 'application/vnd.github.v3+json',
-        },
-      })
-      .json<{
-        items: {
-          html_url: string;
-          title: string;
-          number: string;
-        }[];
-      }>();
+    const response = await this.withReadToken('core', (token) =>
+      ky
+        .get(url, {
+          headers: {
+            Authorization: `token ${token}`,
+            Accept: 'application/vnd.github.v3+json',
+          },
+        })
+        .json<{
+          items: {
+            html_url: string;
+            title: string;
+            number: string;
+          }[];
+        }>(),
+    );
     return response.items.map((item) => ({
       url: item.html_url,
       title: item.title,

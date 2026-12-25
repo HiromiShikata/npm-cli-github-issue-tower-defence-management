@@ -29,9 +29,9 @@ describe('screenSnapshotReload', () => {
     await localStore.projectItemRepository.replaceAll('p', [item]);
     await localStore.pendingOperationRepository.save('p', {
       operationId: 'rejected',
-      kind: 'SetStatus',
+      kind: 'Status',
       projectItemId: 'i',
-      change: { field: 'status', status: 'Done' },
+      value: { statusName: 'Done', commentBody: null },
       state: 'Rejected',
       attemptCount: 1,
       rejectionReason: 'invalid',

@@ -97,7 +97,12 @@ describe('statusLabelTargetNameOf', () => {
       {
         issue: { status: 'Todo', labels: ['status:Todo', 'status:Done'] },
         statuses: [{ name: 'Todo' }, { name: 'Done' }],
-        expected: 'Done',
+        expected: 'Todo',
+      },
+      {
+        issue: { status: 'Done', labels: ['status:Todo', 'status:Done'] },
+        statuses: [{ name: 'Todo' }, { name: 'Done' }],
+        expected: 'Todo',
       },
       {
         issue: { status: 'Todo', labels: ['status:Todo'] },

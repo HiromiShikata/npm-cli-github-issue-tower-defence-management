@@ -1,3 +1,31 @@
+# [2.293.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.292.0...v2.293.0) (2026-12-25)
+
+### Bug Fixes
+
+* **console-v2:** complete the test fixture for optional project item fields ([#4358](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4358)) ([6ab9dd4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6ab9dd4d1e1f4a5aaab6565001b379eae9111d15))
+* **console-v2:** persist value-carrying operations on the client and the server ledger ([#4346](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4346)) ([d3aa4e4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d3aa4e4f7a2ac5879f95b51a1a90a630db54615d))
+* **tdpm:** read issues and pull requests with GitHub App tokens ([#4279](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4279)) ([70a0fa4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/70a0fa4a961d9410b46d1a40386316b18e986468))
+
+### Features
+
+* **console-v2-server:** expand the domain for Story changes and item values ([#4355](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4355)) ([a8b963e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a8b963e0ced8488eb34513788d40e37608a2d93f))
+* **console-v2-server:** let project-level operations target the project ([#4349](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4349)) ([bac3d97](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bac3d972c55365b18e0b6a35d86e9b3be2239615))
+* **console-v2:** add comment and close item actions ([#4354](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4354)) ([010d52d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/010d52d7b5c32da6a1b35cc2fce58328b5189e81))
+* **console-v2:** add the project preparation limit device adapters ([#4353](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4353)) ([8aa231f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8aa231f41d88b89920c60396ef58bcd94796dfdb))
+* **console-v2:** add the project preparation limit use cases ([#4351](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4351)) ([c58d01a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c58d01a2b70b8408a2cca17f8565fd653b96f5b2))
+
+# [2.292.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.291.0...v2.292.0) (2026-12-24)
+
+### Features
+
+* **console-v2-client:** add the value-carrying operations ([#4326](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4326)) ([e2a560f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e2a560f2cf9e5163d192e8e29a60eeeea16ad87c))
+* **console-v2-client:** apply Story changes from sync patches ([#4348](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4348)) ([aeb0398](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/aeb0398d06540bf4d991012f73281635b8fd1f40))
+* **console-v2-client:** produce value-carrying operations from item actions ([#4344](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4344)) ([1c030b8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1c030b83456a3d60abfac58adf68086b2f23286b))
+* **console-v2-server:** add project settings and list row domain members ([#4350](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4350)) ([a1f461b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a1f461bb1ee048060fa835955546ffaa884c186c))
+* **console-v2:** add item detail action rules ([#4341](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4341)) ([f773b7e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f773b7e5406ab0e6e7aaecce35431d80b9f839c3))
+* **console-v2:** add the project preparation limit domain ([#4347](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4347)) ([223dc13](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/223dc139f3b524276245a3e06c8fbd85237897b2))
+* **console-v2:** add the V2 device settings domain ([#4342](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4342)) ([4d502f8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4d502f8fc1435270926bd2df0ae0d2ebbdb59cdb))
+
 # [2.291.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.290.0...v2.291.0) (2026-12-24)
 
 ### Features

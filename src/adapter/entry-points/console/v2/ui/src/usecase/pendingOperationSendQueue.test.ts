@@ -1,22 +1,143 @@
 import { describe, expect, it } from 'vitest';
+import { consoleOperationCreate } from '../../../server/domain/consoleOperation';
+import type { PendingOperationValue } from '../domain/PendingOperation';
+import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { createInMemoryServerGateway } from './inMemoryServerGateway';
 import { pendingOperationSendQueue } from './pendingOperationSendQueue';
+
+const canonicalOperationValues = [
+  { kind: 'Status', statusName: 'status', commentBody: null },
+  { kind: 'Story', storyOptionId: 'story-option' },
+  { kind: 'DeleteStory', storyOptionId: 'story-option' },
+  { kind: 'Agent', agentOptionId: 'agent-option' },
+  { kind: 'NextActionDate', nextActionDate: '2026-12-24' },
+  { kind: 'NextActionHour', nextActionHour: 9 },
+  {
+    kind: 'DependedIssue',
+    dependedIssueUrls: ['https://example.com/issue'],
+    replaceExisting: false,
+  },
+  { kind: 'InTmuxByHuman' },
+  { kind: 'Close', isClosed: false },
+  { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
+  { kind: 'Triage', triageAction: 'unnecessary', commentBody: null },
+  { kind: 'Comment', commentBody: 'comment' },
+  { kind: 'DeleteAllComments' },
+  { kind: 'IssueRename', newTitle: 'title' },
+  { kind: 'IssueBodyUpdate', body: 'body' },
+  { kind: 'IssueCommentBodyUpdate', commentId: 'comment-id', body: 'body' },
+  {
+    kind: 'ReviewComment',
+    path: 'file.ts',
+    line: 1,
+    side: 'RIGHT',
+    body: 'body',
+  },
+  { kind: 'AttachmentUpload', fileName: 'file.txt', contentBase64: 'ZmlsZQ==' },
+  { kind: 'StoryAdd', storyName: 'story', color: '#ffffff' },
+  { kind: 'StoryRename', storyOptionId: 'story-option', newName: 'new story' },
+  { kind: 'StoryColor', storyOptionId: 'story-option', newColor: '#000000' },
+  {
+    kind: 'StoryDescription',
+    storyOptionId: 'story-option',
+    description: 'description',
+  },
+  {
+    kind: 'StoryReorder',
+    storyOptionId: 'story-option',
+    direction: 'down',
+    targetStoryOptionId: null,
+  },
+  { kind: 'StorySortByColor' },
+  {
+    kind: 'CreateIssue',
+    nameWithOwner: 'owner/repository',
+    title: 'title',
+    body: 'body',
+    storyName: null,
+    agentOptionId: null,
+    referenceUrl: null,
+  },
+  {
+    kind: 'CreateWorkflowIssue',
+    nameWithOwner: 'owner/repository',
+    title: 'title',
+    body: 'body',
+  },
+  {
+    kind: 'CreateTaskStatus',
+    nameWithOwner: 'owner/repository',
+    title: 'title',
+  },
+  { kind: 'Timer', durationSeconds: 60 },
+  { kind: 'TimerSettings', timerMode: true, projectMinutes: { project: 60 } },
+  { kind: 'ProjectMaximumPreparingIssues', maximumPreparingIssuesCount: 3 },
+] as const satisfies readonly PendingOperationValue[];
+
+const operationWithValue = (
+  operationId: string,
+  value: PendingOperationValue,
+): PendingOperationValueOperation => {
+  const { kind, ...payload } = value;
+  return {
+    operationId,
+    kind,
+    projectItemId: `item-${operationId}`,
+    value: payload,
+    state: 'Queued',
+    attemptCount: 0,
+    rejectionReason: null,
+    createdAt: new Date('2026-12-24T00:00:01Z'),
+  } as PendingOperationValueOperation;
+};
 
 const operation = (
   operationId: string,
   state: 'Queued' | 'Sending' | 'Rejected' = 'Queued',
 ) => ({
   operationId,
-  kind: 'SetStatus' as const,
+  kind: 'Status' as const,
   projectItemId: 'item-1',
-  change: { field: 'status' as const, status: operationId },
+  value: { statusName: operationId, commentBody: null },
   state,
   attemptCount: 0,
   rejectionReason: state === 'Rejected' ? 'old reason' : null,
   createdAt: new Date(`2026-12-24T00:00:0${operationId === 'a' ? '1' : '2'}Z`),
 });
 describe('pendingOperationSendQueue', () => {
+  it('submits every value-carrying operation as a server-accepted value', async () => {
+    const localStore = createInMemoryLocalStore();
+    for (const [index, value] of canonicalOperationValues.entries()) {
+      await localStore.pendingOperationRepository.save(
+        'p',
+        operationWithValue(`operation-${index}`, value),
+      );
+    }
+    const queuedOperations =
+      await localStore.pendingOperationRepository.listByProject('p');
+    const gateway = createInMemoryServerGateway({
+      submissions: canonicalOperationValues.map(() => ({ kind: 'applied' })),
+    });
+
+    await pendingOperationSendQueue({ localStore, serverGateway: gateway })(
+      'p',
+    );
+
+    expect(gateway.calls.submitOperation).toHaveLength(
+      canonicalOperationValues.length,
+    );
+    for (const [
+      index,
+      [, submitted],
+    ] of gateway.calls.submitOperation.entries()) {
+      const result = consoleOperationCreate(submitted);
+      expect(result.kind).toBe('created');
+      if (result.kind !== 'created') continue;
+      expect(result.operation.kind).toBe(queuedOperations[index]?.kind);
+    }
+  });
+
   it('resends interrupted Sending before queued operations and records gateway calls in order', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.pendingOperationRepository.save(
