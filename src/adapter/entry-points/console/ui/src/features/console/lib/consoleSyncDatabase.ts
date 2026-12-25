@@ -74,6 +74,10 @@ export const openConsoleSyncDatabase = (
     };
     request.onsuccess = () => {
       const database = request.result;
+      database.onclose = () => {
+        if (syncDatabases.get(factory) === openingDatabase)
+          syncDatabases.delete(factory);
+      };
       const closeDatabase = database.close.bind(database);
       database.onversionchange = () => {
         closeDatabase();
