@@ -662,8 +662,6 @@ export type WebServerOptions = {
   isRepositoryConfigured?:
     ((owner: string, repository: string) => boolean) | null;
   resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
-  resolveProjectIssuesCacheRepository?:
-    ((pjcode: string) => Pick<ProjectIssuesCacheRepository, 'read'>) | null;
   invalidateProject?: ((pjcode: string) => void) | null;
   issueAttachmentRepository?: IssueAttachmentRepository | null;
   updateProjectCacheEntry?:
