@@ -447,8 +447,12 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
       }),
   );
   expect(pendingAfterOk).toMatchObject({
-    kind: 'OkAndAwaitingWorkspace',
+    kind: 'Status',
     projectItemId: 'item-awaiting-00',
+    value: {
+      statusName: 'Awaiting Workspace',
+      commentBody: 'ok',
+    },
   });
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   const undoElapsed = await page.evaluate(() => {
@@ -608,9 +612,15 @@ test('keeps both rows hidden when two ok actions are clicked back to back', asyn
   await expect(page.locator('[data-item-id="item-awaiting-01"]')).toHaveCount(
     0,
   );
-  const pendingItemIds = await page.evaluate(
+  const pendingOperations = await page.evaluate(
     (code) =>
-      new Promise<string[]>((resolve, reject) => {
+      new Promise<
+        Array<{
+          projectItemId: string;
+          kind: string;
+          value: { statusName: string; commentBody: string | null };
+        }>
+      >((resolve, reject) => {
         const request = indexedDB.open('tdpm-console-v2');
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
@@ -626,15 +636,35 @@ test('keeps both rows hidden when two ok actions are clicked back to back', asyn
             resolve(
               getAll.result
                 .filter((row: { pjcode: string }) => row.pjcode === code)
-                .map((row: { projectItemId: string }) => row.projectItemId),
+                .map(
+                  (row: {
+                    projectItemId: string;
+                    kind: string;
+                    value: {
+                      statusName: string;
+                      commentBody: string | null;
+                    };
+                  }) => row,
+                ),
             );
           };
         };
       }),
     projectCode,
   );
-  expect(pendingItemIds).toEqual(
-    expect.arrayContaining(['item-awaiting-00', 'item-awaiting-01']),
+  expect(pendingOperations).toEqual(
+    expect.arrayContaining([
+      {
+        projectItemId: 'item-awaiting-00',
+        kind: 'Status',
+        value: { statusName: 'Awaiting Workspace', commentBody: 'ok' },
+      },
+      {
+        projectItemId: 'item-awaiting-01',
+        kind: 'Status',
+        value: { statusName: 'Awaiting Workspace', commentBody: 'ok' },
+      },
+    ]),
   );
 });
 

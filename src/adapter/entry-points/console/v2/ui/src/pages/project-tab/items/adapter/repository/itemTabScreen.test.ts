@@ -106,10 +106,13 @@ describe('item tab screen repository functions', () => {
     );
     expect(operation).toMatchObject({
       operationId: 'operation-a',
-      kind: 'OkAndAwaitingWorkspace',
+      kind: 'Status',
       projectItemId: item.projectItemId,
       state: 'Queued',
-      change: { field: 'status', status: 'Awaiting Workspace' },
+      value: {
+        statusName: 'Awaiting Workspace',
+        commentBody: 'ok',
+      },
     });
     expect(result.kind).toBe('created');
     if (!('screen' in result)) throw new Error('Expected submitted screen');
