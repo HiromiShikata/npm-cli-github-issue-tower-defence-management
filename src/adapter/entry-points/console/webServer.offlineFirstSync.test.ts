@@ -373,10 +373,7 @@ describe('console offline-first sync routes', () => {
     }
   });
 
-  it.each([
-    '/projects/acme/lists',
-    '/projects/acme/details',
-  ])(
+  it.each(['/projects/acme/lists', '/projects/acme/details'])(
     'keeps the identity %s response uncompressed with its cache headers',
     async (requestPath) => {
       const expectedIdentity = await requestServer(server, requestPath);
@@ -388,10 +385,7 @@ describe('console offline-first sync routes', () => {
     },
   );
 
-  it.each([
-    '/projects/acme/lists',
-    '/projects/acme/details',
-  ])(
+  it.each(['/projects/acme/lists', '/projects/acme/details'])(
     'compresses and preserves the JSON body for %s when accepted',
     async (requestPath) => {
       const identity = await requestServer(server, requestPath);
@@ -403,9 +397,7 @@ describe('console offline-first sync routes', () => {
         throw new Error(`unexpected content encoding: ${encoding}`);
       }
       expect(encoded.headers.vary).toContain('Accept-Encoding');
-      expect(
-        decompressResponseBody(encoded, encoding),
-      ).toEqual(identity.body);
+      expect(decompressResponseBody(encoded, encoding)).toEqual(identity.body);
       expect(encoded.headers['cache-control']).toBe('private, no-cache');
     },
   );
