@@ -1,11 +1,12 @@
 import { useState } from 'react';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import { ConsoleMermaidDiagramModalScreen } from './ConsoleMermaidDiagramModalScreen';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
 
 export type ConsoleMermaidDiagramProps = {
   code: string;
   frameSource?: string;
-  frameDocument?: string | null;
+  frameDocument?: MermaidFrameDocumentState;
 };
 
 export const ConsoleMermaidDiagram = ({

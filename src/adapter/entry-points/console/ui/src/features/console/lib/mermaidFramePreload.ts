@@ -15,11 +15,15 @@ export const preloadMermaidFrame = ({
   isOnline,
   schedule,
 }: MermaidFramePreloadEnvironment): void => {
-  schedule(() => {
+  const preload = (): void => {
     if (!isOnline()) {
       return;
     }
     void loadMermaidFrameDocument();
+    if (document.querySelector('.console-mermaid') !== null) {
+      schedule(preload, MERMAID_FRAME_PRELOAD_DELAY_MS);
+      return;
+    }
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('src', MERMAID_FRAME_SOURCE);
@@ -28,5 +32,6 @@ export const preloadMermaidFrame = ({
     frame.tabIndex = -1;
     frame.hidden = true;
     document.body.appendChild(frame);
-  }, MERMAID_FRAME_PRELOAD_DELAY_MS);
+  };
+  schedule(preload, MERMAID_FRAME_PRELOAD_DELAY_MS);
 };

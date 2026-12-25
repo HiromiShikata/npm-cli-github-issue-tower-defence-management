@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
   formatMermaidZoomScale,
   isMermaidZoomScaleAtMaximum,
@@ -13,7 +14,7 @@ import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
 export type ConsoleMermaidDiagramModalScreenProps = {
   code: string;
   frameSource?: string;
-  frameDocument?: string | null;
+  frameDocument?: MermaidFrameDocumentState;
   onClose: () => void;
 };
 

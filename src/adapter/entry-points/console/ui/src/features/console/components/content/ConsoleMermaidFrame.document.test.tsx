@@ -1,17 +1,19 @@
-import { render, waitFor } from '@testing-library/react';
-import { useEffect } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
-import {
-  loadMermaidFrameDocument,
-  resetMermaidFrameDocumentLoaderForTest,
-} from '../../lib/mermaidFrameDocumentLoader';
+import { resetMermaidFrameDocumentLoaderForTest } from '../../lib/mermaidFrameDocumentLoader';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
+
+const javascriptResponse = (body: string): Response => {
+  const response = new Response(body);
+  Object.assign(response, {
+    ok: true,
+    headers: new Headers({ 'content-type': 'text/javascript' }),
+  });
+  return response;
+};
 
 const FrameWithLoadedDocument = ({ frameSource }: { frameSource?: string }) => {
   const frameDocument = useMermaidFrameDocument();
-  useEffect(() => {
-    void loadMermaidFrameDocument();
-  }, []);
   return (
     <ConsoleMermaidFrame
       code="graph TD; A-->B;"
@@ -44,25 +46,31 @@ describe('ConsoleMermaidFrame frame document', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('switches to a document built from the cached frame script, still in the scripts-only sandbox', async () => {
-    globalThis.fetch = jest.fn(() =>
-      Promise.resolve({
-        ok: true,
-        headers: new Headers({ 'content-type': 'text/javascript' }),
-        text: () => Promise.resolve('window.frameScriptRan = true;'),
-      } as Response),
+  it('mounts only the resolved document and keeps its iframe element', async () => {
+    let resolveFetch: (response: Response) => void = () => undefined;
+    globalThis.fetch = jest.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
     );
 
-    renderFrame();
-    expect(getFrame().getAttribute('src')).toBe('/mermaid-frame.html');
+    const rendered = renderFrame();
+    expect(screen.queryByTitle('Mermaid diagram')).toBeNull();
+
+    resolveFetch(javascriptResponse('window.frameScriptRan = true;'));
 
     await waitFor(() => {
       expect(getFrame().getAttribute('srcdoc')).toContain(
         '<script>window.frameScriptRan = true;</script>',
       );
     });
+    const frame = getFrame();
     expect(getFrame().getAttribute('src')).toBeNull();
     expect(getFrame().getAttribute('sandbox')).toBe('allow-scripts');
+
+    rendered.rerender(<FrameWithLoadedDocument />);
+    expect(getFrame()).toBe(frame);
   });
 
   it('keeps loading the frame from the network when the script cannot be fetched', async () => {
@@ -70,6 +78,7 @@ describe('ConsoleMermaidFrame frame document', () => {
     globalThis.fetch = jest.fn(() => Promise.reject(new Error('offline')));
 
     renderFrame();
+    expect(screen.queryByTitle('Mermaid diagram')).toBeNull();
     await waitFor(() => {
       expect(warn).toHaveBeenCalled();
     });
@@ -85,7 +94,7 @@ describe('ConsoleMermaidFrame frame document', () => {
         code="graph TD; A-->B;"
         fillWidth={false}
         frameSource="data:text/html,mock"
-        frameDocument="<html></html>"
+        frameDocument={{ status: 'ready', document: '<html></html>' }}
       />,
     );
 
