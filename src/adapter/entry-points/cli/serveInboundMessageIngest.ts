@@ -36,6 +36,14 @@ import {
   withInboundOperation,
 } from '../../../domain/services/inboundMessage/inboundOperationError';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
+import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
+import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
+import {
+  NoOpInboundWorkNeedGateDecisionLog,
+  NoOpInboundWorkNeedGateSkippedMessageLog,
+} from '../../repositories/NoOpInboundWorkNeedGateLogs';
+import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
@@ -349,6 +357,31 @@ export const serveInboundMessageIngest = async (
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
     triageRepository: adapters.triageRepository,
+    ...(ingest.workNeedGate === undefined
+      ? {}
+      : {
+          workNeedGate: {
+            repository: new ClaudeCliInboundWorkNeedGateRepository(
+              runner,
+              new OauthTokenSelectForTriage(tokenListJsonPath),
+            ),
+            config: ingest.workNeedGate,
+            readDutiesText: () =>
+              readInboundWorkNeedGateDutiesText(
+                ingest.workNeedGate?.skillsDirectoryPath ?? '',
+              ),
+            decisionLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateDecisionLog()
+              : new NodeFileInboundWorkNeedGateDecisionLog(
+                  ingest.stateFilePath,
+                ),
+            skippedMessageLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateSkippedMessageLog()
+              : new NodeFileInboundWorkNeedGateSkippedMessageLog(
+                  ingest.stateFilePath,
+                ),
+          },
+        }),
     taskRepository: options.dryRun
       ? dryTaskRepository(adapters.logWriter)
       : adapters.taskRepository,

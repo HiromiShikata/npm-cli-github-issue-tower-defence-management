@@ -3,6 +3,7 @@ import type {
   InboundIngestProjectConfig,
   InboundNewTaskLabelRule,
 } from '../../entities/inboundMessage/InboundIngestConfig';
+import { parseInboundWorkNeedGateConfig } from './inboundWorkNeedGateConfigParse';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -119,9 +120,11 @@ export const parseInboundIngestConfig = (raw: unknown): InboundIngestConfig => {
     projectCodes.add(parsed.projectCode);
     return parsed;
   });
+  const workNeedGate = parseInboundWorkNeedGateConfig(raw.workNeedGate);
   return {
     stateFilePath: requiredString(raw, 'stateFilePath', 'inboundMessageIngest'),
     triageModel: requiredString(triage, 'model', 'inboundMessageIngest.triage'),
     projects: parsedProjects,
+    ...(workNeedGate === null ? {} : { workNeedGate }),
   };
 };

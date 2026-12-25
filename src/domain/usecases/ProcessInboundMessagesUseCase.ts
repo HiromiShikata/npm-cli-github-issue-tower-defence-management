@@ -69,6 +69,18 @@ import type { InboundProcessedStateRepository } from './adapter-interfaces/Inbou
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type { InboundWorkNeedGateConfig } from '../entities/inboundMessage/InboundWorkNeedGateConfig';
+import type { InboundWorkNeedGateRepository } from './adapter-interfaces/InboundWorkNeedGateRepository';
+import type {
+  InboundWorkNeedGateDecisionLog,
+  InboundWorkNeedGateSkippedMessageLog,
+} from './adapter-interfaces/InboundWorkNeedGateDecisionLog';
+import {
+  buildInboundWorkNeedGateSystemPrompt,
+  buildInboundWorkNeedGateUserPrompt,
+  parseInboundWorkNeedGateReply,
+  type InboundWorkNeedGateJudgement,
+} from '../services/inboundMessage/inboundWorkNeedGate';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
@@ -146,6 +158,13 @@ export type ProcessInboundMessagesDependencies = {
   ownerReplyTask?: { bodyNote: string };
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
   threadIdOfRfcMessageId: (rfcMessageId: string) => Promise<string | null>;
+  workNeedGate?: {
+    repository: InboundWorkNeedGateRepository;
+    config: InboundWorkNeedGateConfig;
+    readDutiesText: () => string;
+    decisionLog: InboundWorkNeedGateDecisionLog;
+    skippedMessageLog: InboundWorkNeedGateSkippedMessageLog;
+  };
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -313,6 +332,121 @@ export class ProcessInboundMessagesUseCase {
           (await state.isProcessed(messageKey))
         )
           continue;
+        const workNeedGate = this.dependencies.workNeedGate;
+        const isOwnerSideMessage =
+          message.isSentByMailbox ||
+          (input.ownerSenderIds ?? []).includes(message.senderAddress);
+        if (workNeedGate !== undefined && !isOwnerSideMessage) {
+          const timestamp = (
+            this.dependencies.clock ?? (() => new Date())
+          )().toISOString();
+          let gateRun: Awaited<
+            ReturnType<InboundWorkNeedGateRepository['judge']>
+          > | null = null;
+          let gateJudgement: InboundWorkNeedGateJudgement | null = null;
+          let gateError: unknown = null;
+          let inputTokens = 0;
+          let outputTokens = 0;
+          let latencyMs = 0;
+          for (
+            let attempt = 0;
+            attempt < 2 && gateJudgement === null;
+            attempt += 1
+          ) {
+            try {
+              const dutiesText = workNeedGate.readDutiesText();
+              if (dutiesText.trim() === '')
+                throw new Error('duty list is empty');
+              const run = await workNeedGate.repository.judge({
+                model: workNeedGate.config.model,
+                systemPrompt: buildInboundWorkNeedGateSystemPrompt(dutiesText),
+                userPrompt: buildInboundWorkNeedGateUserPrompt({
+                  sender: message.senderAddress,
+                  subject: message.subject,
+                  body: message.body,
+                }),
+              });
+              inputTokens += run.inputTokens;
+              outputTokens += run.outputTokens;
+              latencyMs += run.latencyMs ?? 0;
+              const parsed = parseInboundWorkNeedGateReply(run.text);
+              if (!parsed.ok) throw new Error(parsed.error);
+              gateRun = {
+                ...run,
+                inputTokens,
+                outputTokens,
+                latencyMs,
+              };
+              gateJudgement = parsed.judgement;
+            } catch (error) {
+              gateError = error;
+            }
+          }
+          if (gateRun === null || gateJudgement === null) {
+            await workNeedGate.decisionLog.append({
+              messageId: message.messageId,
+              sender: message.senderAddress,
+              subject: message.subject,
+              outcome: 'failed',
+              workNeeded: null,
+              duty: null,
+              reason: null,
+              model: workNeedGate.config.model,
+              inputTokens: null,
+              outputTokens: null,
+              latencyMs: null,
+              timestamp,
+              error: errorReasonOf(gateError),
+            });
+          }
+          if (gateRun !== null && gateJudgement !== null) {
+            await workNeedGate.decisionLog.append({
+              messageId: message.messageId,
+              sender: message.senderAddress,
+              subject: message.subject,
+              outcome: 'judged',
+              workNeeded: gateJudgement.workNeeded,
+              duty: gateJudgement.duty,
+              reason: gateJudgement.reason,
+              model: workNeedGate.config.model,
+              inputTokens: gateRun.inputTokens,
+              outputTokens: gateRun.outputTokens,
+              latencyMs: gateRun.latencyMs ?? 0,
+              timestamp,
+              error: null,
+            });
+            if (!gateJudgement.workNeeded) {
+              const tasks =
+                await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+                  input.project.taskRepository,
+                  message.conversationId,
+                );
+              if (tasks.length > 0) {
+                await this.dependencies.taskRepository.commentOnTask(
+                  tasks[0].issueUrl,
+                  inboundTaskCommentBodyOf(message),
+                );
+                outcomes.push({
+                  messageKey,
+                  outcome: 'threadMatchedNotWoken',
+                  issueUrl: tasks[0].issueUrl,
+                  category: 'record',
+                });
+              } else {
+                await workNeedGate.skippedMessageLog.append({
+                  messageId: message.messageId,
+                  sender: message.senderAddress,
+                  subject: message.subject,
+                  receivedAt: message.sentAtIso,
+                });
+                outcomes.push({ messageKey, outcome: 'ignored' });
+              }
+              await state.markProcessed([messageKey]);
+              notifyMessageSucceeded(messageKey);
+              continue;
+            }
+          }
+        }
         const bodyDoneKey = `inbound-body-done:${messageKey}`;
         if (await this.isRetryMarkerProcessed(bodyDoneKey)) {
           try {

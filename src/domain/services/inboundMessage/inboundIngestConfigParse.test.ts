@@ -25,6 +25,25 @@ describe('parseInboundIngestConfig', () => {
     });
   });
 
+  it('omits the work-need gate when its section is absent', () => {
+    expect('workNeedGate' in parseInboundIngestConfig(validRaw)).toBe(false);
+  });
+
+  it('returns the work-need gate section when it is present', () => {
+    expect(
+      parseInboundIngestConfig({
+        ...validRaw,
+        workNeedGate: {
+          model: 'claude-opus-5-5',
+          skillsDirectoryPath: '/etc/example/skills',
+        },
+      }).workNeedGate,
+    ).toEqual({
+      model: 'claude-opus-5-5',
+      skillsDirectoryPath: '/etc/example/skills',
+    });
+  });
+
   it('defaults the new-task rate limit when it is absent', () => {
     const projectWithoutRate = { ...validProject };
     const raw = { ...validRaw, projects: [projectWithoutRate] };
@@ -130,6 +149,11 @@ describe('parseInboundIngestConfig', () => {
       name: 'duplicate project code',
       raw: { ...validRaw, projects: [validProject, validProject] },
       message: 'duplicate projectCode: example',
+    },
+    {
+      name: 'work-need gate that is not an object',
+      raw: { ...validRaw, workNeedGate: 'opus' },
+      message: 'inboundMessageIngest.workNeedGate must be an object',
     },
     {
       name: 'empty state file path',
