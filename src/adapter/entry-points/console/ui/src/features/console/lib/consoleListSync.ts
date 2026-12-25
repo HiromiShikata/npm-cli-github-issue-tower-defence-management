@@ -159,7 +159,6 @@ export const isConsoleListsResponse = (
 
 export type ConsoleListsSyncInput = {
   pjcode: string;
-  /** The newest lists already known in memory; null when none is known yet. */
   knownStored: ConsoleStoredLists | null;
   writeStored: (stored: ConsoleStoredLists) => Promise<void>;
   fetchLists: (
@@ -171,9 +170,8 @@ export type ConsoleListsSyncInput = {
 };
 
 /**
- * Fetches only the changes after the known revision, falling back to the full
- * state when no revision is known or the server says it is no longer retained.
- * It never waits for the device copy, so the request starts at once.
+ * Fetches only the changes after the stored revision, falling back to the full
+ * state when the server says the stored revision is no longer retained.
  */
 export const syncConsoleProjectLists = async (
   input: ConsoleListsSyncInput,

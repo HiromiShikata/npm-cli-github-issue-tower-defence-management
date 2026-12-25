@@ -1,9 +1,7 @@
 import type { ConsoleStoredLists } from './consoleListSync';
 
-/** The newest list revision this page holds per project, read from memory. */
 const newestByProject = new Map<string, ConsoleStoredLists>();
 
-/** Keeps the stored lists whose revision is newest; an older one never replaces it. */
 export const rememberStoredConsoleLists = (
   stored: ConsoleStoredLists,
 ): void => {

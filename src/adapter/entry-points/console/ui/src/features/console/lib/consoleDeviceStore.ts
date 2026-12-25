@@ -51,10 +51,6 @@ export type ConsoleListHydrationPhaseReporter = (
   storedRevisionPresent?: boolean,
 ) => void;
 
-/**
- * Reads one project's device copy and reports each step of the read so a stall
- * shows which step it stopped at.
- */
 export const readStoredConsoleLists = async (
   pjcode: string,
   reportPhase: ConsoleListHydrationPhaseReporter = () => undefined,
