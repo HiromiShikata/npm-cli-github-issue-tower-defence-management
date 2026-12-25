@@ -606,6 +606,7 @@ export const createItemDetailPrefetcher = (options: {
           ? () => {
               if (activeEntry !== undefined) activeEntry.storePending = true;
               releaseUnit();
+              pump();
             }
           : undefined,
       ).then(
@@ -949,11 +950,9 @@ export const warmStoredConsoleItemVideos = async (
 ): Promise<void> => {
   const markdownSources = await readLocalItemMarkdownSources(itemUrl);
   if (markdownSources === null) return;
-  markdownSources
-    .flatMap(collectBareAttachmentUrls)
-    .forEach((source) =>
-      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl)),
-    );
+  markdownSources.flatMap(collectBareAttachmentUrls).forEach((source) => {
+    retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+  });
 };
 
 export const resumeConsoleItemDetailPrefetch = (): void => {

@@ -42,13 +42,13 @@ import {
 } from '../hooks/useConsoleOperations';
 import { useMermaidFrameDocument } from '../hooks/useMermaidFrameDocument';
 import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
-import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import {
   COMMENT_OPERATION_PATH,
   ConsoleAttachmentTransientFailureError,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
   isNetworkError,
 } from '../lib/consoleApi';
+import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
   isMarkdownCheckboxCheckedAtIndex,

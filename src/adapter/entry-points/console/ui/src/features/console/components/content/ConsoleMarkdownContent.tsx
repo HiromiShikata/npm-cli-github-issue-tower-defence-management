@@ -13,7 +13,6 @@ import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriori
 import {
   recordVideoShownWhenLoaded,
   retainStoredVideo,
-  takeRetainedStoredVideo,
 } from '../../lib/consoleVideoPrefetch';
 import {
   type ImageProxyUrlBuilder,
@@ -307,8 +306,7 @@ const ConsoleMarkdownHtmlBlock = ({
     const foregroundMediaReleases: Array<() => void> = [];
     container.querySelectorAll('video').forEach((video) => {
       const proxyUrl = video.getAttribute('data-console-video-src') ?? '';
-      const retainedVideo =
-        takeRetainedStoredVideo(proxyUrl) ?? retainStoredVideo(proxyUrl);
+      const retainedVideo = retainStoredVideo(proxyUrl);
       if (retainedVideo !== null) {
         for (const attribute of Array.from(retainedVideo.attributes)) {
           if (attribute.name !== 'src') {
@@ -369,7 +367,7 @@ const ConsoleMarkdownHtmlBlock = ({
   useEffect(() => {
     renderMediaRelease?.();
     setRenderMediaRelease(null);
-  }, [html, renderMediaRelease]);
+  }, [renderMediaRelease]);
 
   return (
     <div ref={containerRef} className="console-markdown">

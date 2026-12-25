@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
 import {
@@ -164,6 +165,45 @@ export const ConsoleItemDetail = ({
   attachmentKinds,
   mermaidFrameDocument,
 }: ConsoleItemDetailProps) => {
+  const [detailMediaRelease] = useState(() =>
+    sharedConsoleRequestPriorityGate.beginForegroundMedia(),
+  );
+  const detailRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    return detailMediaRelease;
+  }, [detailMediaRelease]);
+  useEffect(() => {
+    if (bodyIsLoading || commentsAreLoading) return;
+    let releaseAllowed = false;
+    const releaseDelay = setTimeout(() => {
+      releaseAllowed = true;
+    }, 1000);
+    let animationFrame = 0;
+    const mediaIsLoaded = (): boolean => {
+      const detail = detailRef.current;
+      if (detail === null) return false;
+      const images = Array.from(detail.querySelectorAll('img'));
+      const videos = Array.from(detail.querySelectorAll('video'));
+      return (
+        images.every((image) => image.complete) &&
+        videos.every(
+          (video) => video.readyState >= 2 || video.networkState === 3,
+        )
+      );
+    };
+    const releaseWhenMediaIsLoaded = (): void => {
+      if (releaseAllowed && mediaIsLoaded()) {
+        detailMediaRelease();
+        return;
+      }
+      animationFrame = requestAnimationFrame(releaseWhenMediaIsLoaded);
+    };
+    animationFrame = requestAnimationFrame(releaseWhenMediaIsLoaded);
+    return () => {
+      clearTimeout(releaseDelay);
+      cancelAnimationFrame(animationFrame);
+    };
+  }, [bodyIsLoading, commentsAreLoading, detailMediaRelease]);
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
   const resolvedStateReason = state?.stateReason ?? '';
@@ -246,7 +286,7 @@ export const ConsoleItemDetail = ({
       : [];
 
   return (
-    <article className="console-detail">
+    <article ref={detailRef} className="console-detail">
       <div className="console-detail-header">
         <h2 className="console-detail-title">
           <ConsoleItemIcon
@@ -418,16 +458,14 @@ export const ConsoleItemDetail = ({
           title="Description"
           defaultCollapsed={descriptionInitiallyCollapsed}
           headerAction={
-            <>
-              <a
-                href={item.url}
-                className="console-panel-open-link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                open
-              </a>
-            </>
+            <a
+              href={item.url}
+              className="console-panel-open-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              open
+            </a>
           }
         >
           {descriptionCrossReferences.length > 0 && (
