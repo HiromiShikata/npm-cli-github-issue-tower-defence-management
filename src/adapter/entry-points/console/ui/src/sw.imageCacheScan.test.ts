@@ -45,14 +45,19 @@ function createHarness(): {
   listeners: Record<string, (event: unknown) => void>;
   fetch: jest.Mock;
   imageCache: CacheEntry;
-  releaseInitialScan: () => void;
+  waitForFirstEviction: Promise<void>;
+  releaseFirstEviction: () => void;
 } {
   const listeners: Record<string, (event: unknown) => void> = {};
-  let releaseInitialScan: () => void = () => undefined;
-  const initialScan = new Promise<void>((resolve) => {
-    releaseInitialScan = resolve;
+  let markFirstEvictionStarted: () => void = () => undefined;
+  const waitForFirstEviction = new Promise<void>((resolve) => {
+    markFirstEvictionStarted = resolve;
   });
-  const createCache = (waitForInitialScan: boolean): CacheEntry => {
+  let releaseFirstEviction: () => void = () => undefined;
+  const firstEvictionRelease = new Promise<void>((resolve) => {
+    releaseFirstEviction = resolve;
+  });
+  const createCache = (): CacheEntry => {
     const store = new Map<string, unknown>();
     const cache: CacheEntry = {
       store,
@@ -62,21 +67,20 @@ function createHarness(): {
       put: jest.fn(async (request: FetchRequest | string, response: unknown) => {
         store.set(requestKey(request), response);
       }),
-      delete: jest.fn(async (request: FetchRequest | string) =>
-        store.delete(requestKey(request)),
-      ),
-      keys: jest.fn(async () => {
-        if (waitForInitialScan && cache.keys.mock.calls.length === 1) {
-          await initialScan;
+      delete: jest.fn(async (request: FetchRequest | string) => {
+        if (cache.delete.mock.calls.length === 1) {
+          markFirstEvictionStarted();
+          await firstEvictionRelease;
         }
-        return Array.from(store.keys(), (url) => ({ url }));
+        return store.delete(requestKey(request));
       }),
+      keys: jest.fn(async () => Array.from(store.keys(), (url) => ({ url }))),
     };
     return cache;
   };
-  const imageCache = createCache(true);
+  const imageCache = createCache();
   // The pins cache is separate and empty so pin hydration follows the production cache boundary.
-  const pinsCache = createCache(false);
+  const pinsCache = createCache();
   const fetch = jest.fn();
   const cachesByName = new Map<string, CacheEntry>([
     ['console-image-v1', imageCache],
@@ -86,7 +90,7 @@ function createHarness(): {
     open: jest.fn((name: string) => {
       let cache = cachesByName.get(name);
       if (cache === undefined) {
-        cache = createCache(false);
+        cache = createCache();
         cachesByName.set(name, cache);
       }
       return Promise.resolve(cache);
@@ -119,7 +123,8 @@ function createHarness(): {
     listeners,
     fetch,
     imageCache,
-    releaseInitialScan,
+    waitForFirstEviction,
+    releaseFirstEviction,
   };
 }
 
@@ -149,12 +154,20 @@ function imageRequest(imageNumber: number): FetchRequest {
   };
 }
 
+function imageCacheKey(imageNumber: number): string {
+  const requestUrl = new URL(imageRequest(imageNumber).url);
+  return new URL(
+    `/api/img?url=${encodeURIComponent(requestUrl.searchParams.get('url') ?? '')}&repo=${encodeURIComponent('acme/repo')}`,
+    requestUrl.origin,
+  ).href;
+}
+
 describe('sw.js image cache scan behavior', () => {
   it('does not rescan the image cache for stores overlapping a trim', async () => {
     const harness = createHarness();
-    for (let imageNumber = 0; imageNumber < 301; imageNumber += 1) {
+    for (let imageNumber = 0; imageNumber < 300; imageNumber += 1) {
       harness.imageCache.store.set(
-        `http://localhost/api/img?url=seed-${imageNumber}`,
+        imageCacheKey(imageNumber),
         new UndiciResponse('seed', { headers: { 'content-type': 'image/png' } }),
       );
     }
@@ -169,20 +182,14 @@ describe('sw.js image cache scan behavior', () => {
       throw new Error('sw.js did not register a fetch listener');
     }
 
-    const firstStore = dispatchFetch(handler, imageRequest(301));
+    const firstStore = dispatchFetch(handler, imageRequest(300));
     await firstStore.response;
-    await Promise.resolve();
-    expect(harness.imageCache.keys).toHaveBeenCalledTimes(1);
+    await harness.waitForFirstEviction;
 
-    const overlappingStores = [302, 303, 304].map((imageNumber) =>
-      dispatchFetch(handler, imageRequest(imageNumber)),
-    );
-    await Promise.all(overlappingStores.map(({ response }) => response));
-    harness.releaseInitialScan();
-    await Promise.all([
-      ...firstStore.waitUntil,
-      ...overlappingStores.flatMap(({ waitUntil }) => waitUntil),
-    ]);
+    const secondStore = dispatchFetch(handler, imageRequest(301));
+    await secondStore.response;
+    harness.releaseFirstEviction();
+    await Promise.all([...firstStore.waitUntil, ...secondStore.waitUntil]);
 
     expect(harness.imageCache.keys).toHaveBeenCalledTimes(1);
   });
