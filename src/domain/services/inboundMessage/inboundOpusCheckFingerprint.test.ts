@@ -24,11 +24,8 @@ describe('inbound Opus check fingerprint source', () => {
     const source = inboundOpusCheckFingerprintSourceOf(base);
     expect(source).toBe(inboundOpusCheckFingerprintSourceOf({ ...base }));
     expect(JSON.parse(source)).toEqual(base);
-    expect(Object.keys(JSON.parse(source))).toEqual([
-      'gateModel',
-      'gateSystemPrompt',
-      'gateUserPromptTemplate',
-      'rulesText',
-    ]);
+    expect(source).toBe(
+      '{"gateModel":"gate-model","gateSystemPrompt":"gate-system-prompt","gateUserPromptTemplate":"gate-user-prompt","rulesText":"rules"}',
+    );
   });
 });
