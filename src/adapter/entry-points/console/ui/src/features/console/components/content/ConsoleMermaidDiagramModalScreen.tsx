@@ -20,9 +20,6 @@ export type ConsoleMermaidDiagramModalScreenProps = {
   isEnlarged?: boolean;
 };
 
-// One frame serves both the inline and the enlarged view. The enlarged view
-// only changes the frame's layout through a fill message, so the frame never
-// reloads the Mermaid bundle or renders the diagram again on enlarge.
 export const ConsoleMermaidDiagramModalScreen = ({
   code,
   frameSource,
