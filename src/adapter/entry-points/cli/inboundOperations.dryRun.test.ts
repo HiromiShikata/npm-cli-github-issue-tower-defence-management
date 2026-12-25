@@ -17,7 +17,10 @@ import {
 } from './inboundOperations';
 import { inboundOpusCheckFingerprintOf } from '../../repositories/inboundOpusCheckFingerprintHash';
 import { inboundOpusCheckFingerprintSourceOf } from '../../../domain/services/inboundMessage/inboundOpusCheckFingerprint';
-import { INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE } from '../../../domain/services/inboundMessage/inboundWorkNeedGate';
+import {
+  buildInboundWorkNeedGateSystemPrompt,
+  INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+} from '../../../domain/services/inboundMessage/inboundWorkNeedGate';
 
 const nowIso = '2026-12-13T02:00:00.000Z';
 const projectUrl = 'https://github.com/orgs/example/projects/1';
@@ -82,7 +85,7 @@ const issue: Issue = {
   stateReason: null,
 };
 
-const createFixture = () => {
+const createFixture = (withWorkNeedGate = false) => {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), 'inbound-operations-'),
   );
@@ -91,6 +94,8 @@ const createFixture = () => {
   const criteriaFilePath = path.join(directory, 'criteria.md');
   const rulesFilePath = path.join(directory, 'rules.md');
   const tokenListJsonPath = path.join(directory, 'tokens.json');
+  const skillsDirectoryPath = path.join(directory, 'skills');
+  if (withWorkNeedGate) fs.mkdirSync(skillsDirectoryPath);
   fs.writeFileSync(criteriaFilePath, 'criteria placeholder');
   fs.writeFileSync(rulesFilePath, 'rules placeholder');
   fs.writeFileSync(
@@ -109,7 +114,14 @@ inboundMessageIngest:
   opusCheck:
     model: claude-opus-5-5
     rulesFilePath: '${rulesFilePath}'
-  slack:
+${
+  withWorkNeedGate
+    ? `  workNeedGate:
+    model: gate-model
+    skillsDirectoryPath: '${skillsDirectoryPath}'
+`
+    : ''
+}  slack:
     botTokenFilePath: '${path.join(directory, 'slack-token')}'
     botUserId: U0EXAMPLE
     channelTypes: [private_channel]
@@ -122,10 +134,13 @@ inboundMessageIngest:
       newTaskLabelNames: [inbound-message]
 `,
   );
-  return { directory, stateDirectoryPath, configFilePath };
+  return { directory, stateDirectoryPath, configFilePath, skillsDirectoryPath };
 };
 
-const createState = (stateDirectoryPath: string) => {
+const createState = (
+  stateDirectoryPath: string,
+  checkFingerprint = fingerprintForFixture('rules placeholder'),
+) => {
   fs.writeFileSync(
     path.join(stateDirectoryPath, 'opus-check-state.json'),
     JSON.stringify({
@@ -140,16 +155,20 @@ const createState = (stateDirectoryPath: string) => {
       consumedRecordCount: 0,
       pendingFollowUps: [],
       pendingRuleFixTask: null,
-      checkFingerprint: fingerprintForFixture('rules placeholder'),
+      checkFingerprint,
     }),
   );
 };
 
-const fingerprintForFixture = (rulesText: string): string =>
+const fingerprintForFixture = (
+  rulesText: string,
+  gateSystemPrompt: string | null = null,
+  gateModel: string | null = null,
+): string =>
   inboundOpusCheckFingerprintOf(
     inboundOpusCheckFingerprintSourceOf({
-      gateModel: null,
-      gateSystemPrompt: null,
+      gateModel,
+      gateSystemPrompt,
       gateUserPromptTemplate: INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
       rulesText,
     }),
@@ -553,6 +572,110 @@ describe('inbound operation command wrappers', () => {
         taskRepository: mock<InboundTaskRepository>(),
       },
     );
+    expect(result).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T03:00:00.000Z',
+    });
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  test('does not reset when a configured gate skill description changes', async () => {
+    const fixture = createFixture(true);
+    const criteriaText = fs.readFileSync(
+      path.join(fixture.directory, 'criteria.md'),
+      'utf8',
+    );
+    createState(
+      fixture.stateDirectoryPath,
+      fingerprintForFixture(
+        'rules placeholder',
+        buildInboundWorkNeedGateSystemPrompt('', criteriaText),
+        'gate-model',
+      ),
+    );
+    createTriageLog(fixture.stateDirectoryPath);
+    const skillPath = path.join(
+      fixture.skillsDirectoryPath,
+      'sample-skill',
+      'SKILL.md',
+    );
+    fs.mkdirSync(path.dirname(skillPath));
+    fs.writeFileSync(skillPath, 'description: initial duty');
+    fs.writeFileSync(skillPath, 'description: changed duty');
+    const runCommand = jest
+      .fn()
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          result: JSON.stringify({
+            workNeeded: true,
+            duty: 'sample-skill',
+            reason: 'new work',
+          }),
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        stderr: '',
+        exitCode: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: JSON.stringify({
+          result: JSON.stringify([]),
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        stderr: '',
+        exitCode: 0,
+      });
+
+    const result = await runInboundTriageCheck(
+      {
+        configFilePath: fixture.configFilePath,
+        projectCode: 'example',
+        dryRun: true,
+        nowIso,
+      },
+      {
+        commandRunner: { runCommand, spawnInteractive: jest.fn() },
+        taskRepository: mock<InboundTaskRepository>(),
+      },
+    );
+
+    expect(result.kind).toBe('checked');
+    expect(runCommand).toHaveBeenCalledTimes(2);
+  });
+
+  test('resets before Opus when the configured gate criteria changes', async () => {
+    const fixture = createFixture(true);
+    const criteriaText = fs.readFileSync(
+      path.join(fixture.directory, 'criteria.md'),
+      'utf8',
+    );
+    createState(
+      fixture.stateDirectoryPath,
+      fingerprintForFixture(
+        'rules placeholder',
+        buildInboundWorkNeedGateSystemPrompt('', criteriaText),
+        'gate-model',
+      ),
+    );
+    createTriageLog(fixture.stateDirectoryPath);
+    fs.writeFileSync(
+      path.join(fixture.directory, 'criteria.md'),
+      'changed criteria',
+    );
+    const runCommand = jest.fn();
+
+    const result = await runInboundTriageCheck(
+      {
+        configFilePath: fixture.configFilePath,
+        projectCode: 'example',
+        dryRun: true,
+        nowIso,
+      },
+      {
+        commandRunner: { runCommand, spawnInteractive: jest.fn() },
+        taskRepository: mock<InboundTaskRepository>(),
+      },
+    );
+
     expect(result).toEqual({
       kind: 'notDue',
       nextDueAtIso: '2026-12-13T03:00:00.000Z',
