@@ -1,3 +1,9 @@
+## [2.301.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.3...v2.301.4) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** record remote address when the request is received ([#4401](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4401)) ([d6ca101](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d6ca10138810eddf124eacf07fa8f11a62755876))
+
 ## [2.301.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.2...v2.301.3) (2026-12-25)
 
 ### Bug Fixes
