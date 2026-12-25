@@ -1,3 +1,11 @@
+# [2.294.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.293.1...v2.294.0) (2026-12-25)
+
+### Features
+
+* **console-v2:** add the header timer domain rules ([#4359](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4359)) ([e39711e](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e39711ea590c88724c8a6d28da2bb1332e98c52a))
+* **console-v2:** describe project-targeted pending operations ([#4360](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4360)) ([61dc9ab](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/61dc9ab6f341e3682c21fa5f0b45d52a62679f83))
+* **console-v2:** read project, stories and item values from the TDPM cache ([#4335](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4335)) ([a88f499](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a88f4990bb2c5a3b4e415a06205df51ed82565ef))
+
 ## [2.293.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.293.0...v2.293.1) (2026-12-25)
 
 ### Bug Fixes
