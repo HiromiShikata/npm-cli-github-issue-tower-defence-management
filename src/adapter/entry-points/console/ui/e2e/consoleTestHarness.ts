@@ -2215,28 +2215,17 @@ export const startConsoleE2eHarness = async (options?: {
     fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
     port: 0,
   });
+  server.on('request', load.observeRequest);
   let networkCut = false;
   const requestListeners = server.listeners('request');
-  const upgradeListeners = server.listeners('upgrade');
   server.removeAllListeners('request');
-  server.removeAllListeners('upgrade');
   server.on('request', (request, response) => {
     if (networkCut) {
       request.socket.destroy();
       return;
     }
-    load.observeRequest(request, response);
     for (const listener of requestListeners) {
       listener(request, response);
-    }
-  });
-  server.on('upgrade', (request, socket, head) => {
-    if (networkCut) {
-      socket.destroy();
-      return;
-    }
-    for (const listener of upgradeListeners) {
-      listener(request, socket, head);
     }
   });
 
