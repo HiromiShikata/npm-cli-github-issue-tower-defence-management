@@ -42,6 +42,8 @@ const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   'checksCompleted' in value &&
   typeof value.checksCompleted === 'number' &&
   Number.isFinite(value.checksCompleted) &&
+  (!('checkFingerprint' in value) ||
+    typeof value.checkFingerprint === 'string') &&
   'lastCheckedAtIso' in value &&
   isNullableString(value.lastCheckedAtIso) &&
   'nextDueAtIso' in value &&
