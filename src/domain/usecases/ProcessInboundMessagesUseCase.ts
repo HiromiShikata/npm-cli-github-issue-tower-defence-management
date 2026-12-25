@@ -98,6 +98,62 @@ import {
   isInboundOwnerHeldStatus,
 } from '../services/inboundMessage/inboundOwnerReplyTask';
 
+type InboundMessageLock = {
+  release: () => void;
+  contended: boolean;
+};
+
+const inboundMessageLocks = new WeakMap<
+  InboundProcessedStateRepository,
+  Map<string, Promise<void>>
+>();
+const contendedInboundMessageKeys = new WeakMap<
+  InboundProcessedStateRepository,
+  Set<string>
+>();
+
+const acquireInboundMessageLock = async (
+  processedStateRepository: InboundProcessedStateRepository,
+  messageKey: string,
+): Promise<InboundMessageLock> => {
+  let locks = inboundMessageLocks.get(processedStateRepository);
+  if (locks === undefined) {
+    locks = new Map();
+    inboundMessageLocks.set(processedStateRepository, locks);
+  }
+  const previousLock = locks.get(messageKey);
+  const previous = previousLock ?? Promise.resolve();
+  if (previousLock !== undefined) {
+    let contendedKeys = contendedInboundMessageKeys.get(
+      processedStateRepository,
+    );
+    if (contendedKeys === undefined) {
+      contendedKeys = new Set();
+      contendedInboundMessageKeys.set(processedStateRepository, contendedKeys);
+    }
+    contendedKeys.add(messageKey);
+  }
+  let releaseCurrent: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+  const queued = previous.then(() => current);
+  locks.set(messageKey, queued);
+  await previous;
+  return {
+    contended: previousLock !== undefined,
+    release: () => {
+      releaseCurrent();
+      if (locks?.get(messageKey) === queued) {
+        locks.delete(messageKey);
+        contendedInboundMessageKeys
+          .get(processedStateRepository)
+          ?.delete(messageKey);
+      }
+    },
+  };
+};
+
 export type InboundOutcomeBody =
   | { outcome: 'skipped'; reason: InboundSkipReason }
   | { outcome: 'calendarNotificationExcluded' }
@@ -887,21 +943,59 @@ export class ProcessInboundMessagesUseCase {
   async execute(
     input: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
+    const messageKeys = [
+      ...new Set(input.messages.map(inboundMessageKeyOf)),
+    ].sort();
+    const messageLocks = await Promise.all(
+      messageKeys.map((messageKey) =>
+        acquireInboundMessageLock(
+          this.dependencies.processedStateRepository,
+          messageKey,
+        ),
+      ),
+    );
     const issueStatusRepository = this.dependencies.issueStatusRepository;
     const nextActionRepository = this.dependencies.nextActionRepository;
-    if (issueStatusRepository?.beginCycle !== undefined)
-      issueStatusRepository.beginCycle();
-    if (nextActionRepository?.beginCycle !== undefined)
-      nextActionRepository.beginCycle();
-    this.dependencies.taskRepository.beginSearchCycle?.();
     try {
-      return await this.executeWithinCycle(input);
+      if (issueStatusRepository?.beginCycle !== undefined)
+        issueStatusRepository.beginCycle();
+      if (nextActionRepository?.beginCycle !== undefined)
+        nextActionRepository.beginCycle();
+      this.dependencies.taskRepository.beginSearchCycle?.();
+      const result = await this.executeWithinCycle(input);
+      const contendedKeys = contendedInboundMessageKeys.get(
+        this.dependencies.processedStateRepository,
+      );
+      if (
+        messageLocks.some((lock) => lock.contended) ||
+        result.outcomes.some((outcome) =>
+          contendedKeys?.has(outcome.messageKey),
+        )
+      ) {
+        const messageByKey = new Map(
+          input.messages.map((message) => [
+            inboundMessageKeyOf(message),
+            message,
+          ]),
+        );
+        for (const outcome of result.outcomes) {
+          if (outcome.outcome !== 'taskCreated') continue;
+          const message = messageByKey.get(outcome.messageKey);
+          if (message === undefined) continue;
+          await this.dependencies.taskRepository.commentOnTask(
+            outcome.issueUrl,
+            inboundTaskCommentBodyOf(message),
+          );
+        }
+      }
+      return result;
     } finally {
       if (issueStatusRepository?.endCycle !== undefined)
         issueStatusRepository.endCycle();
       if (nextActionRepository?.endCycle !== undefined)
         nextActionRepository.endCycle();
       this.dependencies.taskRepository.endSearchCycle?.();
+      messageLocks.forEach((lock) => lock.release());
     }
   }
 
