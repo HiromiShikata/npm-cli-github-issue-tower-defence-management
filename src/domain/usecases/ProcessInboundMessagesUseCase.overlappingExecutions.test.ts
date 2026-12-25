@@ -187,26 +187,35 @@ describe('ProcessInboundMessagesUseCase overlapping executions', () => {
         processedStateRepository,
         threadIdOfRfcMessageId: jest.fn(async () => null),
       });
-    let secondExecution: ReturnType<ProcessInboundMessagesUseCase['execute']>;
+    let resolveSecondExecution!: (result: { outcomes: unknown[] }) => void;
+    let rejectSecondExecution!: (error: unknown) => void;
+    const secondExecutionFinished = new Promise<{ outcomes: unknown[] }>(
+      (resolve, reject) => {
+        resolveSecondExecution = resolve;
+        rejectSecondExecution = reject;
+      },
+    );
     const firstInput = {
       project,
       triageModel: 'model',
       criteriaText: 'criteria',
       messages: [message('m1')],
       reserveNewTask: () => {
-        secondExecution = useCase().execute({
-          project,
-          triageModel: 'model',
-          criteriaText: 'criteria',
-          messages: [message('m2')],
-          reserveNewTask: () => true,
-        });
+        void useCase()
+          .execute({
+            project,
+            triageModel: 'model',
+            criteriaText: 'criteria',
+            messages: [message('m2')],
+            reserveNewTask: () => true,
+          })
+          .then(resolveSecondExecution, rejectSecondExecution);
         return false;
       },
     };
 
     const firstResult = await useCase().execute(firstInput);
-    const secondResult = await secondExecution!;
+    const secondResult = await secondExecutionFinished;
 
     expect(firstResult.outcomes).toEqual([
       expect.objectContaining({

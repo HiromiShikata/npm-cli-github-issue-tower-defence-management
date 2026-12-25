@@ -48,12 +48,11 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
     const events: string[] = [];
     let releaseFirstReport!: () => void;
     const firstReportGate = new Promise<void>((resolve) => {
-      let timer: NodeJS.Timeout;
+      const timer = setTimeout(resolve, 3000);
       releaseFirstReport = () => {
         clearTimeout(timer);
         resolve();
       };
-      timer = setTimeout(releaseFirstReport, 3000);
     });
     const taskRepository: InboundTaskRepository = {
       searchOpenTasksMentioning: async () => [],
