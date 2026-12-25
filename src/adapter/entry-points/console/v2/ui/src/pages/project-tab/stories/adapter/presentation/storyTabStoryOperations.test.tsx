@@ -1,9 +1,69 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import type { StoryTabRow, StoryTabSummary } from '../../domain/storyTabRows';
 import { StoryTabList } from './StoryTabList';
+
+const storyTabPageTestState = vi.hoisted(() => ({
+  capturedProps: null as Record<string, unknown> | null,
+  project: {
+    pjcode: 'project-a',
+    name: 'Project A',
+    githubProjectUrl: 'https://github.com/orgs/acme/projects/7',
+  },
+  operationDrafts: [] as Record<string, unknown>[],
+}));
+
+const renderStoryTabPage = async () => {
+  vi.doMock('./StoryTabList', () => ({
+    StoryTabList: (props: Record<string, unknown>) => {
+      storyTabPageTestState.capturedProps = props;
+      return null;
+    },
+  }));
+  vi.doMock('../repository/useStoryTabScreen', () => ({
+    useStoryTabScreen: () => ({
+      kind: 'loaded',
+      project: storyTabPageTestState.project,
+      stories: [
+        {
+          storyOptionId: 'story-a',
+          name: 'Planning',
+          color: 'BLUE',
+          description: 'Release planning',
+        },
+      ],
+      items: [],
+    }),
+  }));
+  vi.doMock('../../../../../adapter/repository/dexieLocalStore', () => ({
+    dexieOpenLocalStore: async () => ({
+      repositories: {},
+      close: () => undefined,
+    }),
+  }));
+  vi.doMock('../repository/storyTabStoryOperation', () => ({
+    storyTabStoryOperation:
+      () =>
+      async ({ draft }: { draft: Record<string, unknown> }) => {
+        storyTabPageTestState.operationDrafts.push(draft);
+        return {
+          kind: 'created',
+          screen: { stories: [], items: [] },
+        };
+      },
+  }));
+  const { StoryTabPage } = await import('../../index');
+  vi.stubGlobal('window', { location: { search: '' } });
+  vi.stubGlobal('crypto', { randomUUID: () => 'operation-1' });
+  renderToStaticMarkup(
+    createElement(StoryTabPage, {
+      pjcode: 'project-a',
+      screenUrl: '/v2/projects/project-a/stories',
+    }),
+  );
+};
 
 const row = (overrides: Partial<StoryTabRow> = {}): StoryTabRow => ({
   storyOptionId: 'story-a',
@@ -74,6 +134,53 @@ describe('StoryTabList story-level operations', () => {
     ]) {
       expect(markup, label).toContain(label);
     }
+  });
+
+  it('does not render the add-task control when the project has no repository name', async () => {
+    storyTabPageTestState.capturedProps = null;
+    storyTabPageTestState.project = {
+      pjcode: 'project-a',
+      name: 'Project A',
+      githubProjectUrl: 'https://github.com/orgs/acme/projects/7',
+    };
+
+    await renderStoryTabPage();
+
+    const markup = renderStories([row()], { onCreateIssue: undefined });
+    expect(markup).not.toContain('+ Add task');
+    expect(storyTabPageTestState.capturedProps?.onCreateIssue).toBeUndefined();
+  });
+
+  it('records one CreateIssue with the project repository name when the add-task form is submitted', async () => {
+    storyTabPageTestState.capturedProps = null;
+    storyTabPageTestState.operationDrafts = [];
+    storyTabPageTestState.project = {
+      pjcode: 'project-a',
+      name: 'Project A',
+      githubProjectUrl: 'https://github.com/orgs/acme/projects/7',
+      nameWithOwner: 'acme/tasks',
+    };
+
+    await renderStoryTabPage();
+
+    const onCreateIssue = storyTabPageTestState.capturedProps
+      ?.onCreateIssue as (
+      storyName: string,
+      title: string,
+      body: string,
+      agentOptionId: string | null,
+      referenceUrl: string | null,
+    ) => Promise<void>;
+    await onCreateIssue('Planning', 'Task title', 'Task body', null, null);
+
+    expect(storyTabPageTestState.operationDrafts).toHaveLength(1);
+    expect(storyTabPageTestState.operationDrafts[0]).toMatchObject({
+      kind: 'CreateIssue',
+      value: {
+        nameWithOwner: 'acme/tasks',
+        storyName: 'Planning',
+      },
+    });
   });
 
   it('renders the agent option id and name for every task-row agent option in order', () => {
