@@ -90,7 +90,6 @@ const observeAttachmentRecordRenames = (delayMs = 0) => {
       if (
         String(target).endsWith('.json') &&
         String(target).includes('/attachments/') &&
-        attachmentRecordRenames > 0 &&
         delayMs > 0
       )
         await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -116,18 +115,6 @@ const observeAttachmentRecordRenames = (delayMs = 0) => {
       return new Promise((resolve) => waiters.set(expected, resolve));
     },
   };
-};
-
-const waitForAttachmentMarkdown = async (
-  outbox: ConsoleAttachmentOutbox,
-  id: string,
-  expected: string,
-): Promise<void> => {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if ((await outbox.markdownFor(id)) === expected) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error(`attachment markdown did not become ${expected}`);
 };
 
 describe('console attachment outbox', () => {
@@ -264,7 +251,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
       });
-      await waitForAttachmentRecordRenames(1);
+      await waitForAttachmentRecordRenames(2);
       const writes = executeWrite();
       now += 89_999;
       await outbox.processDue({ uploadAttachment, executeWrite: writes });
@@ -484,6 +471,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `First ${firstPlaceholder}`,
       });
+      await waitForAttachmentRecordRenames(2);
       now += 30_000;
       const write = executeWrite();
       const processing = outbox.processDue({
@@ -519,8 +507,8 @@ describe('console attachment outbox', () => {
           markdown: '[first.txt](https://github.com/user-attachments/first)',
         },
       ]);
-      await waitForAttachmentRecordRenames(4);
       await processing;
+      await waitForAttachmentRecordRenames(4);
 
       await outbox.processDue({
         uploadAttachment: upload,
@@ -550,6 +538,7 @@ describe('console attachment outbox', () => {
 
   const runDeferredWriteWithPendingUpload = async (
     filesystemDelayMs: number,
+    releaseSecondBeforeProcessDue: boolean,
   ): Promise<void> => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
@@ -622,17 +611,21 @@ describe('console attachment outbox', () => {
         resolveWrite();
         return { statusCode: 200, body: { ok: true } };
       });
+      const secondUploadResult = [
+        {
+          fileName: 'second.txt',
+          status: 'uploaded' as const,
+          markdown: '[second.txt](https://github.com/user-attachments/second)',
+        },
+      ];
+      if (releaseSecondBeforeProcessDue)
+        resolveSecondUpload(secondUploadResult);
       const processing = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
-      resolveSecondUpload([
-        {
-          fileName: 'second.txt',
-          status: 'uploaded',
-          markdown: '[second.txt](https://github.com/user-attachments/second)',
-        },
-      ]);
+      if (!releaseSecondBeforeProcessDue)
+        resolveSecondUpload(secondUploadResult);
       await writeCalled;
       expect(write).toHaveBeenCalledWith(
         '/api/comment',
@@ -656,12 +649,12 @@ describe('console attachment outbox', () => {
   ])(
     'does not let an upload that never resolves block another deferred write $name',
     async ({ delayMs }) => {
-      await runDeferredWriteWithPendingUpload(delayMs);
+      await runDeferredWriteWithPendingUpload(delayMs, true);
     },
   );
 
-  test('does not let an upload that completes late block another deferred write', async () => {
-    await runDeferredWriteWithPendingUpload(0);
+  test('does not let an upload that never resolves block another deferred write whose upload completes late', async () => {
+    await runDeferredWriteWithPendingUpload(0, false);
   });
 
   test('does not let an upload that is still pending block another deferred write', async () => {
@@ -820,7 +813,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `See ${placeholder}`,
       });
-      await waitForAttachmentRecordRenames(1);
+      await waitForAttachmentRecordRenames(2);
       now += 30_000;
 
       let abandonedUploadStarted!: () => void;
@@ -1098,9 +1091,7 @@ describe('console attachment outbox', () => {
         body: `See ${placeholder}`,
       });
       await waitForAttachmentRecordRenames(2);
-      await waitForAttachmentMarkdown(
-        outbox,
-        placeholderMatch[1],
+      expect(await outbox.markdownFor(placeholderMatch[1])).toBe(
         '(attachment upload failed: a.txt)',
       );
 
