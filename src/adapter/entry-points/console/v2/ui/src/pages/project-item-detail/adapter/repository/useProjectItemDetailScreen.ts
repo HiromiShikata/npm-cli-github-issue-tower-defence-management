@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { dexieOpenLocalStore } from '../../../../adapter/repository/dexieLocalStore';
 import { createHttpServerProjectItemDetailGateway } from '../../../../adapter/repository/httpServerProjectItemDetailGateway';
 import type { ProjectItem } from '../../../../domain/ProjectItem';
@@ -12,6 +12,7 @@ import {
 import { projectItemDetailSync } from '../../../../usecase/projectItemDetailSync';
 import type { ScreenData } from '../../../../usecase/screenData';
 import { screenSnapshotReload } from '../../../../usecase/screenSnapshotReload';
+import type { ProjectItemDetailAction } from '../../domain/projectItemDetailActionView';
 import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
 
 const TOKEN_KEY = 'tdpm-console-v2-token';
@@ -94,21 +95,6 @@ const createActionDraft = (
   projectItemId: string,
   operationId: string,
 ): PendingOperationDraft => {
-  if (
-    action.type === 'Comment' &&
-    ['unnecessary', 'totally wrong', 'approved & merged'].includes(action.body)
-  ) {
-    const reviewAction =
-      action.body === 'approved & merged'
-        ? 'approveAndMerge'
-        : 'requestChanges';
-    return {
-      operationId,
-      projectItemId,
-      kind: 'Review',
-      value: { reviewAction, commentBody: action.body },
-    };
-  }
   if (action.type === 'Comment')
     return {
       operationId,
@@ -144,6 +130,22 @@ const createNextActionHourDraft = (
   value: { nextActionHour },
 });
 
+const createReviewDraft = (
+  action: Extract<ProjectItemDetailAction, { type: 'SubmitPullRequestReview' }>,
+  projectItemId: string,
+): PendingOperationDraft => ({
+  operationId: crypto.randomUUID(),
+  projectItemId,
+  kind: 'Review',
+  value: {
+    reviewAction:
+      action.action === 'approved & merged'
+        ? 'approveAndMerge'
+        : 'requestChanges',
+    commentBody: action.action,
+  },
+});
+
 export type ProjectItemDetailScreenState = {
   screen: ScreenData | null;
   error: string | null;
@@ -163,6 +165,14 @@ export const useProjectItemDetailScreen = (
   const [notReached, setNotReached] = useState(false);
   const [repositories, setRepositories] =
     useState<LocalStoreRepositories | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -186,14 +196,20 @@ export const useProjectItemDetailScreen = (
         });
         if (reloaded.kind === 'projectNotCached')
           throw new Error(`Project ${pjcode} is not cached`);
+        if (!active) return;
         setScreen(reloaded.screen);
         const result = await projectItemDetailSync(
           createHttpServerProjectItemDetailGateway(fetch, readToken()),
           store.repositories,
         )(pjcode, projectItemId);
+        if (!active) return;
         if (result === 'notFound') setNotFound(true);
         if (result === 'notReached') setNotReached(true);
-        if (result === 'found' && reloaded.screen.itemDetail === undefined) {
+        if (
+          result === 'found' &&
+          (reloaded.screen.itemDetail === undefined ||
+            reloaded.screen.itemDetail.detail === null)
+        ) {
           const after = await screenSnapshotReload({
             localStore: store.repositories,
             clock: { now: () => new Date() },
@@ -259,28 +275,15 @@ export const useProjectItemDetailScreen = (
                     ),
                   ]),
             ]
-          : action.type === 'CommentAndClose'
-            ? [
-                {
-                  operationId: crypto.randomUUID(),
-                  projectItemId,
-                  kind: 'Comment',
-                  value: { commentBody: action.body },
-                },
-                {
-                  operationId: crypto.randomUUID(),
-                  projectItemId,
-                  kind: 'Close',
-                  value: { isClosed: true },
-                },
-              ]
-            : action.type === 'ConfirmedAndClose'
+          : action.type === 'SubmitPullRequestReview'
+            ? [createReviewDraft(action, projectItemId)]
+            : action.type === 'CommentAndClose'
               ? [
                   {
                     operationId: crypto.randomUUID(),
                     projectItemId,
                     kind: 'Comment',
-                    value: { commentBody: 'confirmed' },
+                    value: { commentBody: action.body },
                   },
                   {
                     operationId: crypto.randomUUID(),
@@ -289,21 +292,36 @@ export const useProjectItemDetailScreen = (
                     value: { isClosed: true },
                   },
                 ]
-              : [
-                  action.type === 'SetAgent'
-                    ? {
-                        operationId: crypto.randomUUID(),
-                        projectItemId,
-                        kind: 'Agent',
-                        value: { agentOptionId: action.agentOptionId },
-                      }
-                    : createActionDraft(
-                        action,
-                        item,
-                        projectItemId,
-                        crypto.randomUUID(),
-                      ),
-                ];
+              : action.type === 'ConfirmedAndClose'
+                ? [
+                    {
+                      operationId: crypto.randomUUID(),
+                      projectItemId,
+                      kind: 'Comment',
+                      value: { commentBody: 'confirmed' },
+                    },
+                    {
+                      operationId: crypto.randomUUID(),
+                      projectItemId,
+                      kind: 'Close',
+                      value: { isClosed: true },
+                    },
+                  ]
+                : [
+                    action.type === 'SetAgent'
+                      ? {
+                          operationId: crypto.randomUUID(),
+                          projectItemId,
+                          kind: 'Agent',
+                          value: { agentOptionId: action.agentOptionId },
+                        }
+                      : createActionDraft(
+                          action,
+                          item,
+                          projectItemId,
+                          crypto.randomUUID(),
+                        ),
+                  ];
       let latest = screen;
       for (const draft of drafts) {
         const result = await pendingOperationCreate({
@@ -322,6 +340,7 @@ export const useProjectItemDetailScreen = (
           .filter((draft) => draft.kind === 'Comment')
           .map((draft) => draft.operationId),
       );
+      if (!mountedRef.current) return true;
       setScreen(
         commentOperationIds.size === 0 || latest.itemDetail === undefined
           ? latest
@@ -339,7 +358,7 @@ export const useProjectItemDetailScreen = (
     } catch (caught) {
       const message =
         caught instanceof Error ? caught.message : 'Unable to submit operation';
-      setError(message);
+      if (mountedRef.current) setError(message);
       console.error(caught);
       return false;
     }

@@ -1,8 +1,8 @@
-import type { ProjectItemAction } from '../../../domain/ProjectItemAction';
 import type { ScreenData } from '../../../usecase/screenData';
+import type { ProjectItemDetailAction } from './projectItemDetailActionView';
 
 export type ProjectItemDetailSubmitAction =
-  ProjectItemAction | { type: 'SetAgent'; agentOptionId: string };
+  ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
 
 export const buildProjectItemDetailSubmitNotice = (
   screen: ScreenData,
@@ -10,6 +10,11 @@ export const buildProjectItemDetailSubmitNotice = (
   isManualTriage = false,
 ): string | null => {
   if (action.type === 'SetAgent') return `Agent → ${action.agentOptionId}`;
+  if (action.type === 'SubmitPullRequestReview') {
+    if (action.action === 'approved & merged') return 'Approved & Merged';
+    if (action.action === 'totally wrong') return 'Marked totally wrong';
+    return 'Marked unnecessary';
+  }
   if (action.type === 'Comment') {
     if (action.body === 'unnecessary') return 'Marked unnecessary';
     if (action.body === 'totally wrong') return 'Marked totally wrong';

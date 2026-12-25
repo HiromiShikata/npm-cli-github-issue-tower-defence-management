@@ -2,9 +2,16 @@ import type { Project } from '../../../domain/Project';
 import type { ProjectItem } from '../../../domain/ProjectItem';
 import type { ProjectItemAction } from '../../../domain/ProjectItemAction';
 
+export type ProjectItemDetailAction =
+  | ProjectItemAction
+  | {
+      type: 'SubmitPullRequestReview';
+      action: 'unnecessary' | 'totally wrong' | 'approved & merged';
+    };
+
 export type ProjectItemDetailActionView = {
   label: string;
-  action: ProjectItemAction;
+  action: ProjectItemDetailAction;
 };
 
 export const buildProjectItemDetailActionViews = (
@@ -35,15 +42,18 @@ export const buildProjectItemDetailActionViews = (
     actions.push(
       {
         label: 'Unnecessary',
-        action: { type: 'Comment', body: 'unnecessary' },
+        action: { type: 'SubmitPullRequestReview', action: 'unnecessary' },
       },
       {
         label: 'Totally wrong',
-        action: { type: 'Comment', body: 'totally wrong' },
+        action: { type: 'SubmitPullRequestReview', action: 'totally wrong' },
       },
       {
         label: 'Approve & Merge',
-        action: { type: 'Comment', body: 'approved & merged' },
+        action: {
+          type: 'SubmitPullRequestReview',
+          action: 'approved & merged',
+        },
       },
     );
   }

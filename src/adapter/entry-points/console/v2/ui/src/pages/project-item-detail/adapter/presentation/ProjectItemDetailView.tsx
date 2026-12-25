@@ -3,7 +3,10 @@ import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import type { ScreenData } from '../../../../usecase/screenData';
-import { buildProjectItemDetailActionViews } from '../../domain/projectItemDetailActionView';
+import {
+  buildProjectItemDetailActionViews,
+  type ProjectItemDetailAction,
+} from '../../domain/projectItemDetailActionView';
 import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
@@ -126,7 +129,9 @@ export const ProjectItemDetailView = ({
     return <div role="status">Item detail is not available</div>;
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
   const announce = (
-    action: ProjectItemDetailSubmitAction,
+    action:
+      | ProjectItemDetailAction
+      | { type: 'SetAgent'; agentOptionId: string },
   ): Promise<boolean> => {
     const announcement = document.createElement('span');
     announcement.setAttribute('role', 'status');
@@ -187,6 +192,17 @@ export const ProjectItemDetailView = ({
               : `#${item.number}`}
           </span>
         </h1>
+        <h2
+          style={{
+            clip: 'rect(0 0 0 0)',
+            height: 1,
+            overflow: 'hidden',
+            position: 'absolute',
+            width: 1,
+          }}
+        >
+          {detail.title ?? item.title}
+        </h2>
         <div className="console-detail-topline">
           <span className="console-detail-status-chip">
             {item.status ?? detail.state}
