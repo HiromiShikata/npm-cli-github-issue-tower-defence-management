@@ -446,13 +446,16 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
         };
       }),
   );
+  const pendingValueAfterOk = JSON.parse(
+    (pendingAfterOk as { valueJson: string }).valueJson,
+  ) as { statusName: string; commentBody: string | null };
   expect(pendingAfterOk).toMatchObject({
     kind: 'Status',
     projectItemId: 'item-awaiting-00',
-    value: {
-      statusName: 'Awaiting Workspace',
-      commentBody: 'ok',
-    },
+  });
+  expect(pendingValueAfterOk).toMatchObject({
+    statusName: 'Awaiting Workspace',
+    commentBody: 'ok',
   });
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   const undoElapsed = await page.evaluate(() => {
@@ -640,11 +643,15 @@ test('keeps both rows hidden when two ok actions are clicked back to back', asyn
                   (row: {
                     projectItemId: string;
                     kind: string;
-                    value: {
+                    valueJson: string;
+                  }) => ({
+                    projectItemId: row.projectItemId,
+                    kind: row.kind,
+                    value: JSON.parse(row.valueJson) as {
                       statusName: string;
                       commentBody: string | null;
-                    };
-                  }) => row,
+                    },
+                  }),
                 ),
             );
           };
@@ -657,12 +664,18 @@ test('keeps both rows hidden when two ok actions are clicked back to back', asyn
       {
         projectItemId: 'item-awaiting-00',
         kind: 'Status',
-        value: { statusName: 'Awaiting Workspace', commentBody: 'ok' },
+        value: expect.objectContaining({
+          statusName: 'Awaiting Workspace',
+          commentBody: 'ok',
+        }),
       },
       {
         projectItemId: 'item-awaiting-01',
         kind: 'Status',
-        value: { statusName: 'Awaiting Workspace', commentBody: 'ok' },
+        value: expect.objectContaining({
+          statusName: 'Awaiting Workspace',
+          commentBody: 'ok',
+        }),
       },
     ]),
   );
