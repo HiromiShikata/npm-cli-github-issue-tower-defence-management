@@ -101,6 +101,7 @@ import {
 type InboundMessageLock = {
   release: () => void;
   contended: boolean;
+  waitForPrevious?: Promise<void>;
 };
 
 const inboundMessageLocks = new WeakMap<
@@ -110,6 +111,10 @@ const inboundMessageLocks = new WeakMap<
 const contendedInboundMessageKeys = new WeakMap<
   InboundProcessedStateRepository,
   Set<string>
+>();
+const inboundMatterLocks = new WeakMap<
+  InboundProcessedStateRepository,
+  Map<string, Promise<void>>
 >();
 
 const acquireInboundMessageLock = async (
@@ -150,6 +155,36 @@ const acquireInboundMessageLock = async (
           .get(processedStateRepository)
           ?.delete(messageKey);
       }
+    },
+  };
+};
+
+const acquireInboundMatterLock = async (
+  processedStateRepository: InboundProcessedStateRepository,
+  matterKey: string,
+): Promise<InboundMessageLock> => {
+  let locks = inboundMatterLocks.get(processedStateRepository);
+  if (locks === undefined) {
+    locks = new Map();
+    inboundMatterLocks.set(processedStateRepository, locks);
+  }
+  const previousLock = locks.get(matterKey);
+  if (previousLock !== undefined)
+    return {
+      contended: true,
+      waitForPrevious: previousLock,
+      release: () => undefined,
+    };
+  let releaseCurrent: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+  locks.set(matterKey, current);
+  return {
+    contended: false,
+    release: () => {
+      releaseCurrent();
+      if (locks?.get(matterKey) === current) locks.delete(matterKey);
     },
   };
 };
@@ -2532,94 +2567,131 @@ export class ProcessInboundMessagesUseCase {
               .sort()
               .join('\n')}`
           : matterKeyBase;
-    const alreadyCreated =
-      matterKey === null ? undefined : createdBySameMatter.get(matterKey);
-    if (alreadyCreated !== undefined) {
-      return await this.commentOnAlreadyCreatedTask(
-        message,
-        judgement,
-        alreadyCreated,
-        threadMatchIsActual,
-        onGithubWritten,
-      );
+    const matterLock =
+      matterKey === null
+        ? null
+        : await acquireInboundMatterLock(
+            this.dependencies.processedStateRepository,
+            matterKey,
+          );
+    if (matterLock?.contended) {
+      void matterLock.waitForPrevious
+        ?.then(async () => {
+          const createdTask = (
+            await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+              project.taskRepository,
+              message.conversationId,
+            )
+          )[0];
+          if (createdTask !== undefined)
+            await this.commentOnAlreadyCreatedTask(
+              message,
+              judgement,
+              createdTask,
+              threadMatchIsActual,
+              onGithubWritten,
+            );
+        })
+        .catch((error: unknown) => this.dependencies.errorSink?.(error));
+      return { outcome: 'ignored' };
     }
-    const identicalMessageKey = inboundIdenticalMessageKeyOf(message);
-    const identicalMessageTask =
-      identicalMessageKey === null
-        ? undefined
-        : createdByIdenticalMessage.get(identicalMessageKey);
-    if (identicalMessageTask !== undefined) {
-      return await this.commentOnAlreadyCreatedTask(
-        message,
-        judgement,
-        identicalMessageTask,
-        threadMatchIsActual,
-        onGithubWritten,
-      );
-    }
-    if (
-      judgement.category === 'record' &&
-      judgement.destination.kind === 'withoutDestination'
-    ) {
-      const dateKey = (this.dependencies.clock?.() ?? new Date())
-        .toISOString()
-        .slice(0, 10);
-      const cacheKey = `${project.taskRepository}\n${dateKey}`;
-      let issueUrl = this.digestIssueUrlByDate.get(cacheKey);
-      if (issueUrl === undefined) {
-        const title = inboundDigestIssueTitleOf(dateKey);
-        const existing =
-          await this.dependencies.taskRepository.findTaskByExactTitleUpdatedSince(
-            {
+    try {
+      const alreadyCreated =
+        matterKey === null ? undefined : createdBySameMatter.get(matterKey);
+      if (
+        matterKey !== null &&
+        alreadyCreated !== undefined &&
+        alreadyCreated !== null
+      ) {
+        createdBySameMatter.set(matterKey, alreadyCreated);
+        return await this.commentOnAlreadyCreatedTask(
+          message,
+          judgement,
+          alreadyCreated,
+          threadMatchIsActual,
+          onGithubWritten,
+        );
+      }
+      const identicalMessageKey = inboundIdenticalMessageKeyOf(message);
+      const identicalMessageTask =
+        identicalMessageKey === null
+          ? undefined
+          : createdByIdenticalMessage.get(identicalMessageKey);
+      if (identicalMessageTask !== undefined) {
+        return await this.commentOnAlreadyCreatedTask(
+          message,
+          judgement,
+          identicalMessageTask,
+          threadMatchIsActual,
+          onGithubWritten,
+        );
+      }
+      if (
+        judgement.category === 'record' &&
+        judgement.destination.kind === 'withoutDestination'
+      ) {
+        const dateKey = (this.dependencies.clock?.() ?? new Date())
+          .toISOString()
+          .slice(0, 10);
+        const cacheKey = `${project.taskRepository}\n${dateKey}`;
+        let issueUrl = this.digestIssueUrlByDate.get(cacheKey);
+        if (issueUrl === undefined) {
+          const title = inboundDigestIssueTitleOf(dateKey);
+          const existing =
+            await this.dependencies.taskRepository.findTaskByExactTitleUpdatedSince(
+              {
+                taskRepository: project.taskRepository,
+                title,
+                updatedSinceIso: `${dateKey}T00:00:00Z`,
+              },
+            );
+          if (existing === null) {
+            const created = await this.dependencies.taskRepository.createTask({
               taskRepository: project.taskRepository,
               title,
-              updatedSinceIso: `${dateKey}T00:00:00Z`,
-            },
-          );
-        if (existing === null) {
-          const created = await this.dependencies.taskRepository.createTask({
-            taskRepository: project.taskRepository,
-            title,
-            body: inboundDigestIssueBody,
-            labelNames: newTaskLabelNamesOf({ title, project }),
-          });
-          onGithubWritten?.(messageKey);
-          issueUrl = created.issueUrl;
-        } else issueUrl = existing.issueUrl;
-        this.digestIssueUrlByDate.set(cacheKey, issueUrl);
-      }
-      await this.dependencies.taskRepository.commentOnTask(
-        issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
-      onGithubWritten?.(messageKey);
-      return { outcome: 'recordedToDigest', issueUrl };
-    }
-    if (!reserveNewTask()) return { outcome: 'rateLimited' };
-    let created: CandidateTask;
-    try {
-      const title = inboundNewTaskTitleOf(message);
-      created = await this.dependencies.taskRepository.createTask({
-        taskRepository: project.taskRepository,
-        title,
-        body: inboundNewTaskBodyOf(message),
-        labelNames: newTaskLabelNamesOf({ title, project }),
-      });
-      onGithubWritten?.(messageKey);
-    } catch (error) {
-      releaseNewTaskReservation?.();
-      throw error;
-    }
-    if (matterKey !== null) createdBySameMatter.set(matterKey, created);
-    if (identicalMessageKey !== null)
-      createdByIdenticalMessage.set(identicalMessageKey, created);
-    return threadMatchIsActual
-      ? {
-          outcome: 'threadMatchedWoken',
-          issueUrl: created.issueUrl,
-          createdTask: true,
+              body: inboundDigestIssueBody,
+              labelNames: newTaskLabelNamesOf({ title, project }),
+            });
+            onGithubWritten?.(messageKey);
+            issueUrl = created.issueUrl;
+          } else issueUrl = existing.issueUrl;
+          this.digestIssueUrlByDate.set(cacheKey, issueUrl);
         }
-      : { outcome: 'taskCreated', issueUrl: created.issueUrl };
+        await this.dependencies.taskRepository.commentOnTask(
+          issueUrl,
+          inboundTaskCommentBodyOf(message),
+        );
+        onGithubWritten?.(messageKey);
+        return { outcome: 'recordedToDigest', issueUrl };
+      }
+      if (!reserveNewTask()) return { outcome: 'rateLimited' };
+      let created: CandidateTask;
+      try {
+        const title = inboundNewTaskTitleOf(message);
+        created = await this.dependencies.taskRepository.createTask({
+          taskRepository: project.taskRepository,
+          title,
+          body: inboundNewTaskBodyOf(message),
+          labelNames: newTaskLabelNamesOf({ title, project }),
+        });
+        onGithubWritten?.(messageKey);
+      } catch (error) {
+        releaseNewTaskReservation?.();
+        throw error;
+      }
+      if (matterKey !== null) createdBySameMatter.set(matterKey, created);
+      if (identicalMessageKey !== null)
+        createdByIdenticalMessage.set(identicalMessageKey, created);
+      return threadMatchIsActual
+        ? {
+            outcome: 'threadMatchedWoken',
+            issueUrl: created.issueUrl,
+            createdTask: true,
+          }
+        : { outcome: 'taskCreated', issueUrl: created.issueUrl };
+    } finally {
+      matterLock?.release();
+    }
   }
 
   private async commentOnAlreadyCreatedTask(
