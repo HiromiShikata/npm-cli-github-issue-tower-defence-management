@@ -272,16 +272,16 @@ const runHeaderPlacementScenario = async (
   await openFixtureItem(page, harness);
   const baseline = await measureLayout(page);
 
-  const setNetwork = async (offline: boolean): Promise<void> => {
-    await context.setOffline(offline);
-    if (offline) {
-      harness.cutNetwork();
-    } else {
-      harness.restoreNetwork();
-    }
+  const goOffline = async (): Promise<void> => {
+    await context.setOffline(true);
+    harness.cutNetwork();
+  };
+  const goOnline = async (): Promise<void> => {
+    await context.setOffline(false);
+    harness.restoreNetwork();
   };
 
-  await setNetwork(true);
+  await goOffline();
   await expect(
     page.locator('.console-offline-bar[data-state="offline"]'),
   ).toBeVisible();
@@ -308,7 +308,7 @@ const runHeaderPlacementScenario = async (
     page.locator('.console-offline-bar[data-state="offline"]'),
   ).toBeVisible();
 
-  await setNetwork(false);
+  await goOnline();
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('.console-offline-bar')).toHaveCount(0);
   expect(await measureLayout(page)).toEqual(baseline);
@@ -319,14 +319,7 @@ const runHeaderPlacementScenario = async (
   const flushingCommentReleased = new Promise<void>((resolve) => {
     releaseFlushingComment = resolve;
   });
-  let holdFlushingComment = false;
-  await page.route('**/api/comment', async (route) => {
-    if (holdFlushingComment) {
-      await flushingCommentReleased;
-    }
-    await route.continue();
-  });
-  await setNetwork(true);
+  await goOffline();
   await pressComment(page, 'flushing comment');
   await expect(
     page.locator('.console-offline-bar[data-state="offline"]'),
@@ -335,8 +328,11 @@ const runHeaderPlacementScenario = async (
     offlineSummaryWithOneQueued(page),
     { useInnerText: true },
   );
-  holdFlushingComment = true;
-  await setNetwork(false);
+  await page.route('**/api/comment', async (route) => {
+    await flushingCommentReleased;
+    await route.continue();
+  });
+  await goOnline();
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   const flushing = page.locator('.console-offline-bar[data-state="flushing"]');
   await expect(flushing).toBeVisible();
@@ -354,7 +350,7 @@ const runHeaderPlacementScenario = async (
   expect(await measureLayout(page)).toEqual(baseline);
   await page.unroute('**/api/comment');
 
-  await setNetwork(true);
+  await goOffline();
   await pressComment(page, 'permanently rejected comment');
   await expect(page.locator('.console-offline-bar-summary')).toContainText(
     '1 queued',
@@ -367,7 +363,7 @@ const runHeaderPlacementScenario = async (
       body: JSON.stringify({ error: 'permanent rejection' }),
     });
   });
-  await setNetwork(false);
+  await goOnline();
   const failed = page.locator('.console-offline-bar[data-state="failed"]');
   await expect(failed).toBeVisible();
   await expect(failed.locator('.console-offline-bar-summary')).toHaveText(
