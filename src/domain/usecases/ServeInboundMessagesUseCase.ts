@@ -470,7 +470,7 @@ export class ServeInboundMessagesUseCase {
       }
       const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
       if (searchWaitMilliseconds > 0) {
-        if (deliveries.length === 0 && !sweep) {
+        if (emptyCycle) {
           this.recordEmptyCycleSuccess(source);
           return;
         }
@@ -1660,15 +1660,15 @@ export class ServeInboundMessagesUseCase {
         body: stallIssueBody(
           stalledSources.map((source) => ({
             source,
-            line: this.stallIssueLine(source, s),
+            lastError: this.stallIssueLastError(source, s),
           })),
         ),
       });
   }
-  private stallIssueLine(
+  private stallIssueLastError(
     source: 'gmail' | 'chat',
     state: InboundServeState,
-  ): string {
+  ): string | null {
     const heldDeliveryKeys =
       source === 'gmail'
         ? (state.gmailHeldDeliveryKeys ?? [])
@@ -1679,7 +1679,7 @@ export class ServeInboundMessagesUseCase {
       this.searchRateLimitedUntilMilliseconds !== null
     )
       return `deliveries held for the search rate limit until ${new Date(this.searchRateLimitedUntilMilliseconds).toISOString()}`;
-    return this.lastErrors[source] ?? 'no error recorded';
+    return this.lastErrors[source];
   }
 }
 const parseChatPayload = (dataBase64: string): unknown =>
