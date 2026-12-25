@@ -115,6 +115,10 @@ describe('ProjectItemAction', () => {
         expected: item(),
       },
       {
+        action: { type: 'Unnecessary' },
+        expected: item(),
+      },
+      {
         action: {
           type: 'SaveReactivationTrigger',
           dependedIssueUrls: ['https://example.test/2'],
@@ -316,6 +320,18 @@ describe('ProjectItemAction', () => {
         action: { type: 'DeleteAllComments' },
         expected: [{ kind: 'DeleteAllComments', value: {} }],
       },
+      {
+        action: { type: 'Unnecessary' },
+        expected: [
+          {
+            kind: 'Triage',
+            value: {
+              triageAction: 'unnecessary',
+              commentBody: 'This pull request is unnecessary.',
+            },
+          },
+        ],
+      },
     ];
 
     for (const testCase of cases) {
@@ -441,6 +457,7 @@ describe('ProjectItemAction', () => {
       { type: 'Close' },
       { type: 'OkAndAwaitingWorkspace' },
       { type: 'DeleteAllComments' },
+      { type: 'Unnecessary' },
       {
         type: 'SaveReactivationTrigger',
         dependedIssueUrls: [],

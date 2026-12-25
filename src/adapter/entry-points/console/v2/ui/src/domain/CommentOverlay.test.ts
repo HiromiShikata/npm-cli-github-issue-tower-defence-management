@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Comment } from './Comment';
-import { overlayCommentsWithPendingOperations } from './CommentOverlay';
+import {
+  overlayCommentsWithPendingComments,
+  overlayCommentsWithPendingOperations,
+} from './CommentOverlay';
 import type { PendingOperation } from './PendingOperation';
 
 const comments: Comment[] = [
@@ -136,7 +139,7 @@ describe('overlayCommentsWithPendingOperations', () => {
     ];
 
     expect(
-      overlayCommentsWithPendingOperations(
+      overlayCommentsWithPendingComments(
         'item-1',
         comments,
         pendingOperations,
@@ -157,32 +160,6 @@ describe('overlayCommentsWithPendingOperations', () => {
         author: 'pending-author',
         body: 'Sending comment',
         createdAt: new Date('2026-12-24T00:04:00Z'),
-      },
-    ]);
-  });
-
-  it('uses an empty author when pendingAuthor is not given', () => {
-    const operation: PendingOperation = {
-      operationId: 'queued-comment',
-      kind: 'Comment',
-      projectItemId: 'item-1',
-      value: { commentBody: 'Pending comment' },
-      state: 'Queued',
-      attemptCount: 0,
-      rejectionReason: null,
-      createdAt: new Date('2026-12-24T00:03:00Z'),
-    };
-
-    expect(
-      overlayCommentsWithPendingOperations('item-1', comments, [operation]),
-    ).toEqual([
-      ...comments,
-      {
-        commentId: 'queued-comment',
-        projectItemId: 'item-1',
-        author: '',
-        body: 'Pending comment',
-        createdAt: new Date('2026-12-24T00:03:00Z'),
       },
     ]);
   });
@@ -213,16 +190,17 @@ describe('overlayCommentsWithPendingOperations', () => {
     ];
 
     expect(
-      overlayCommentsWithPendingOperations(
+      overlayCommentsWithPendingComments(
         'item-1',
         comments,
         pendingOperations,
+        'pending-author',
       ),
     ).toEqual([
       {
         commentId: 'comment-after-delete',
         projectItemId: 'item-1',
-        author: '',
+        author: 'pending-author',
         body: 'After delete',
         createdAt: new Date('2026-12-24T00:03:00Z'),
       },
