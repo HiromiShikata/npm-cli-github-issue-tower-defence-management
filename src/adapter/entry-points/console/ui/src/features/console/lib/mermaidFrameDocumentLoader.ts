@@ -60,12 +60,11 @@ export const loadMermaidFrameDocument = (
     return Promise.resolve(null);
   }
   const load = settleWithin(
-    fetcher(MERMAID_FRAME_SCRIPT_URL),
+    fetcher(MERMAID_FRAME_SCRIPT_URL).then((response) =>
+      response.ok && isJavaScriptResponse(response) ? response.text() : null,
+    ),
     MERMAID_FRAME_SCRIPT_TIMEOUT_MS,
   )
-    .then((response) =>
-      response.ok && isJavaScriptResponse(response) ? response.text() : null,
-    )
     .then((scriptText) => {
       if (scriptText === null) {
         return null;
