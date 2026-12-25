@@ -18,6 +18,28 @@ const itemStatuses = [
   },
 ] as const;
 
+const v1StatusBadge = {
+  height: 17,
+  padding: '0px 6px',
+  fontSize: '11.25px',
+  lineHeight: 'normal',
+  borderRadius: '6px',
+  borderColor: 'rgba(56, 139, 253, 0.4)',
+  backgroundColor: 'rgba(56, 139, 253, 0.1)',
+  color: 'rgb(56, 139, 253)',
+};
+
+const v1AwaitingOwnerGaps = {
+  summaryToAction: 0,
+  actionToStoryBorder: 0,
+};
+
+const v1UndoDismissButton = {
+  text: '✕',
+  width: 34.203125,
+  height: 22,
+};
+
 const waitForLocalDatabase = async (page: Page) => {
   await page.waitForFunction(async () => {
     const databases = await indexedDB.databases();
@@ -710,4 +732,82 @@ test('restores a row and reports a failed save', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveText(
     'Failed to save: pending operation storage unavailable',
   );
+});
+
+test('matches V1 status badge presentation', async ({ page }) => {
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Todo by human', 'todo', 'Alpha Delivery Story');
+
+  const badge = page
+    .locator('[data-item-id="item-todo-00"]')
+    .locator('.console-item-status-badge');
+  await expect(badge).toHaveCount(1);
+  await expect(badge).toHaveCSS('padding', v1StatusBadge.padding);
+  await expect(badge).toHaveCSS('font-size', v1StatusBadge.fontSize);
+  await expect(badge).toHaveCSS('line-height', v1StatusBadge.lineHeight);
+  await expect(badge).toHaveCSS('border-radius', v1StatusBadge.borderRadius);
+  await expect(badge).toHaveCSS('border-color', v1StatusBadge.borderColor);
+  await expect(badge).toHaveCSS(
+    'background-color',
+    v1StatusBadge.backgroundColor,
+  );
+  await expect(badge).toHaveCSS('color', v1StatusBadge.color);
+  await expect(badge).toHaveJSProperty('offsetHeight', v1StatusBadge.height);
+});
+
+test('matches V1 Awaiting Owner vertical gaps', async ({ page }) => {
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
+
+  const gaps = await page
+    .locator('[data-item-id="item-awaiting-00"]')
+    .evaluate((row) => {
+      const summary = row.querySelector('.console-item-executive-summary');
+      const action = row.querySelector('.console-op-button');
+      if (
+        !(summary instanceof HTMLElement) ||
+        !(action instanceof HTMLElement)
+      ) {
+        throw new Error('Expected the summary and action button');
+      }
+      const summaryRect = summary.getBoundingClientRect();
+      const actionRect = action.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      const styles = getComputedStyle(row);
+      return {
+        summaryToAction: actionRect.top - summaryRect.bottom,
+        actionToStoryBorder:
+          rowRect.bottom -
+          actionRect.bottom -
+          Number.parseFloat(styles.borderBottomWidth),
+      };
+    });
+
+  expect(gaps).toEqual(v1AwaitingOwnerGaps);
+});
+
+test('matches V1 undo toast dismiss button content and size', async ({
+  page,
+}) => {
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
+  await page
+    .locator('[data-item-id="item-awaiting-00"]')
+    .getByRole('button', { name: 'ok & Awaiting Workspace' })
+    .click();
+
+  const dismissButton = page.locator('.console-undo-toast-dismiss');
+  await expect(dismissButton).toHaveCount(1);
+  await expect(dismissButton).toHaveText(v1UndoDismissButton.text);
+  const dismissButtonRect = await dismissButton.evaluate((button) => {
+    const { width, height } = button.getBoundingClientRect();
+    return { width, height };
+  });
+  expect(dismissButtonRect).toEqual({
+    width: v1UndoDismissButton.width,
+    height: v1UndoDismissButton.height,
+  });
 });
