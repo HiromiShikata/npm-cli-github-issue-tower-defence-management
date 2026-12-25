@@ -130,8 +130,7 @@ export const ProjectItemDetailView = ({
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
   const announce = (
     action:
-      | ProjectItemDetailAction
-      | { type: 'SetAgent'; agentOptionId: string },
+      ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string },
   ): Promise<boolean> => {
     const announcement = document.createElement('span');
     announcement.setAttribute('role', 'status');
