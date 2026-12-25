@@ -602,28 +602,14 @@ describe('inbound operation command wrappers', () => {
     fs.mkdirSync(path.dirname(skillPath));
     fs.writeFileSync(skillPath, 'description: initial duty');
     fs.writeFileSync(skillPath, 'description: changed duty');
-    const runCommand = jest
-      .fn()
-      .mockResolvedValueOnce({
-        stdout: JSON.stringify({
-          result: JSON.stringify({
-            workNeeded: true,
-            duty: 'sample-skill',
-            reason: 'new work',
-          }),
-          usage: { input_tokens: 1, output_tokens: 1 },
-        }),
-        stderr: '',
-        exitCode: 0,
-      })
-      .mockResolvedValueOnce({
-        stdout: JSON.stringify({
-          result: JSON.stringify([]),
-          usage: { input_tokens: 1, output_tokens: 1 },
-        }),
-        stderr: '',
-        exitCode: 0,
-      });
+    const runCommand = jest.fn().mockResolvedValueOnce({
+      stdout: JSON.stringify({
+        result: JSON.stringify([]),
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
 
     const result = await runInboundTriageCheck(
       {
@@ -639,7 +625,7 @@ describe('inbound operation command wrappers', () => {
     );
 
     expect(result.kind).toBe('checked');
-    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(runCommand).toHaveBeenCalledTimes(1);
   });
 
   test('resets before Opus when the configured gate criteria changes', async () => {
