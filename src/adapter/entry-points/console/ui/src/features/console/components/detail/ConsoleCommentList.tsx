@@ -70,7 +70,6 @@ type ConsoleCommentBodyExpandedProps = {
   ) => void;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
   mermaidFrameDocument?: MermaidFrameDocumentState;
-  videoPreload?: 'auto' | 'metadata' | 'none';
 };
 
 const ConsoleCommentBodyExpanded = ({

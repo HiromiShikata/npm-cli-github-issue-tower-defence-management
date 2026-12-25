@@ -607,7 +607,6 @@ export const createItemDetailPrefetcher = (options: {
           ? () => {
               if (activeEntry !== undefined) activeEntry.storePending = true;
               releaseUnit();
-              pump();
             }
           : undefined,
       ).then(
@@ -812,13 +811,13 @@ export const createItemDetailPrefetcher = (options: {
     },
     pause: (): void => {
       paused = true;
-      const interrupted = [...active.values()];
+      const interrupted = [...active.values()].filter(
+        (entry) => !entry.storePending,
+      );
       for (const { controller } of interrupted) controller.abort();
       for (const { target, stage } of interrupted.reverse()) {
         queues[stage].unshift(target);
         headRequeues.add(target.url);
-        inFlight -= 1;
-        inFlightWeight -= weightOf(stage);
       }
       interrupted.forEach(({ target, release }) => {
         active.delete(target.url);

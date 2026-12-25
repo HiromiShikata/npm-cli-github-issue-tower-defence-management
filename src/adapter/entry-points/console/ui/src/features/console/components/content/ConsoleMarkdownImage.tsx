@@ -126,6 +126,8 @@ export const ConsoleMarkdownImage = ({
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
     const image = imageRef.current;
     if (image?.complete === true && image.naturalWidth > 0) {
+      foregroundMediaReleaseRef.current?.();
+      foregroundMediaReleaseRef.current = null;
       setStatus('loaded');
     }
     setInsideLink(anchorRef.current?.parentElement?.closest('a') != null);

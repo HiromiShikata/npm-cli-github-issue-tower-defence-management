@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import {
   recordVideoShownWhenLoaded,
   takeRetainedStoredVideo,
@@ -290,6 +291,7 @@ const ConsoleMarkdownHtmlBlock = ({
       return;
     }
     container.innerHTML = html;
+    const foregroundMediaReleases: Array<() => void> = [];
     container.querySelectorAll('video').forEach((video) => {
       const retainedVideo = takeRetainedStoredVideo(
         video.getAttribute('src') ?? '',
@@ -309,6 +311,21 @@ const ConsoleMarkdownHtmlBlock = ({
       }
       const displayedVideo = retainedVideo ?? video;
       recordVideoShownWhenLoaded(displayedVideo);
+      const releaseForegroundMedia =
+        sharedConsoleRequestPriorityGate.beginForegroundMedia();
+      const releaseWhenLoaded = (): void => {
+        releaseForegroundMedia();
+        displayedVideo.removeEventListener('loadeddata', releaseWhenLoaded);
+        displayedVideo.removeEventListener('error', releaseWhenLoaded);
+      };
+      displayedVideo.addEventListener('loadeddata', releaseWhenLoaded, {
+        once: true,
+      });
+      displayedVideo.addEventListener('error', releaseWhenLoaded, {
+        once: true,
+      });
+      if (displayedVideo.readyState >= 2) releaseWhenLoaded();
+      foregroundMediaReleases.push(releaseForegroundMedia);
     });
     setImageMounts(collectImageMounts(container));
     setCodeBlockMounts(collectCodeBlockMounts(container));
@@ -327,6 +344,9 @@ const ConsoleMarkdownHtmlBlock = ({
     );
     return () => {
       detachCheckboxClickHandlers();
+      foregroundMediaReleases.forEach((release) => {
+        release();
+      });
     };
   }, [html, renderReferenceLink, isCheckboxToggleHandlerPresent]);
 

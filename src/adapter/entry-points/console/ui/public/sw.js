@@ -209,6 +209,7 @@ const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
   return buildImageCacheKey(
     parsed.searchParams.get('url'),
     parsed.searchParams.get('itemUrl'),
+    parsed.pathname === '/api/media' ? '/api/media' : '/api/img',
   );
 };
 
