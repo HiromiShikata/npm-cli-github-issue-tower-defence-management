@@ -799,32 +799,36 @@ export class ProcessInboundMessagesUseCase {
         githubWriteTurn = new Promise<void>((resolve) => {
           releaseTurn = resolve;
         });
-        await this.triageAndAct(
-          input,
-          batch,
-          outcomes,
-          triageUsages,
-          createdBySameMatter,
-          createdByIdenticalMessage,
-          threadTaskByMessageKey,
-          threadMatchIsActualByMessageKey,
-          trustedSentThreadMatchByMessageKey,
-          phoneTaskUrlsByMessageKey,
-          sentRecordTasksByMessageKey,
-          ownerReplyTaskUrlByThread,
-          input.reserveNewTask,
-          input.releaseNewTaskReservation,
-          deferredProcessedMessageKeys,
-          notifyMessageSucceeded,
-          input.onTriageStarted,
-          input.onTriageEnded,
-          onGithubWritten,
-          !hasDuplicateDelivery && uniqueMessages.length > 1,
-          async () => {
-            await previousTurn;
-            return releaseTurn;
-          },
-        );
+        try {
+          await this.triageAndAct(
+            input,
+            batch,
+            outcomes,
+            triageUsages,
+            createdBySameMatter,
+            createdByIdenticalMessage,
+            threadTaskByMessageKey,
+            threadMatchIsActualByMessageKey,
+            trustedSentThreadMatchByMessageKey,
+            phoneTaskUrlsByMessageKey,
+            sentRecordTasksByMessageKey,
+            ownerReplyTaskUrlByThread,
+            input.reserveNewTask,
+            input.releaseNewTaskReservation,
+            deferredProcessedMessageKeys,
+            notifyMessageSucceeded,
+            input.onTriageStarted,
+            input.onTriageEnded,
+            onGithubWritten,
+            !hasDuplicateDelivery && uniqueMessages.length > 1,
+            async () => {
+              await previousTurn;
+              return releaseTurn;
+            },
+          );
+        } finally {
+          releaseTurn();
+        }
       });
       const deferredKeysForBatch = new Set(deferredProcessedMessageKeys);
       const previousBatchReport = previousBatchCompletion;
