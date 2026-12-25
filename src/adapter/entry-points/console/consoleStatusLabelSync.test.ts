@@ -189,13 +189,7 @@ describe('startConsoleStatusLabelSync', () => {
     await jest.advanceTimersByTimeAsync(1000);
 
     const calledTargets = runForTarget.mock.calls.map(([target]) => target);
-    expect(calledTargets).toEqual([
-      'alpha',
-      'beta',
-      'beta',
-      'beta',
-      'gamma',
-    ]);
+    expect(calledTargets).toEqual(['alpha', 'beta', 'beta', 'beta', 'gamma']);
     stop();
   });
 });
