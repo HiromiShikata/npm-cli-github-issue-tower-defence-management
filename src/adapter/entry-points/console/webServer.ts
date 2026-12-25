@@ -1265,6 +1265,7 @@ const sendDataResponse = async (
   statusCode: number,
   contentType: string,
   body: string,
+  extraHeaders: Record<string, string> = {},
 ): Promise<void> => {
   const isRevalidatable = statusCode >= 200 && statusCode < 300;
   const cacheControl = isRevalidatable
@@ -1276,6 +1277,7 @@ const sendDataResponse = async (
       'Cache-Control': cacheControl,
       ETag: entityTag,
       Vary: 'Accept-Encoding',
+      ...extraHeaders,
     });
     response.end();
   };
@@ -1307,6 +1309,7 @@ const sendDataResponse = async (
         'Content-Length': String(compressed.length),
         Vary: 'Accept-Encoding',
         ...buildEntityTagHeaders(compressionEntityTag),
+        ...extraHeaders,
       });
       response.end(compressed);
       return;
@@ -1324,33 +1327,25 @@ const sendDataResponse = async (
     'Cache-Control': cacheControl,
     Vary: 'Accept-Encoding',
     ...buildEntityTagHeaders(identityEntityTag),
-  });
-  response.end(body);
-};
-
-const sendConsoleSyncResponse = (
-  request: http.IncomingMessage,
-  response: http.ServerResponse,
-  body: string,
-  extraHeaders: Record<string, string> = {},
-): void => {
-  const entityTag = `"${createHash('sha256').update(body).digest('hex')}"`;
-  if (doesIfNoneMatchMatch(request.headers['if-none-match'], entityTag)) {
-    response.writeHead(304, {
-      ETag: entityTag,
-      'Cache-Control': 'private, no-cache',
-    });
-    response.end();
-    return;
-  }
-  response.writeHead(200, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'private, no-cache',
-    ETag: entityTag,
     ...extraHeaders,
   });
   response.end(body);
 };
+
+const sendConsoleSyncResponse = async (
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  body: string,
+  extraHeaders: Record<string, string> = {},
+): Promise<void> =>
+  sendDataResponse(
+    request,
+    response,
+    200,
+    'application/json; charset=utf-8',
+    body,
+    extraHeaders,
+  );
 
 const sendReadApiJsonResponse = async (
   request: http.IncomingMessage,
@@ -2360,7 +2355,7 @@ const handleTokenedRequest = async (
           sendJson(response, 400, { error: result.message });
           return;
         }
-        sendConsoleSyncResponse(
+        await sendConsoleSyncResponse(
           request,
           response,
           JSON.stringify(result.body),
