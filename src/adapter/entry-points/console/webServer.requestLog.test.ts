@@ -184,4 +184,37 @@ describe('web server request access logging', () => {
       fs.rmSync(temporaryDirectory, { recursive: true, force: true });
     }
   });
+
+  it('records no status when the client closes before the response headers are sent', async () => {
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => undefined);
+    const { server, temporaryDirectory } = await createServer();
+    try {
+      await new Promise<void>((resolve) => {
+        const socket = net.connect(serverPort(server), '127.0.0.1', () => {
+          socket.write(
+            `POST /api/clientdiagnostics?k=${testToken} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n`,
+          );
+          setTimeout(() => socket.destroy(), 10);
+        });
+        socket.on('close', resolve);
+        socket.on('error', () => resolve());
+      });
+
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if (requestLogLines(consoleInfoSpy).length > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+
+      expect(requestLogLines(consoleInfoSpy)).toEqual([
+        expect.stringMatching(
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z consoleRequest: method=POST path=\/api\/clientdiagnostics status=- bytes=\d+ durationMs=\d+ remote=.+ outcome=aborted$/,
+        ),
+      ]);
+    } finally {
+      await stopWebServer(server);
+      fs.rmSync(temporaryDirectory, { recursive: true, force: true });
+    }
+  });
 });

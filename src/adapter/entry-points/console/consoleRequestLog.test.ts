@@ -66,6 +66,24 @@ describe('console request log formatter', () => {
     expect(formatConsoleRequestLogLine(record)).toBe(expected);
   });
 
+  it('formats a request without a response status', () => {
+    const record: ConsoleRequestLogRecord = {
+      startedAt: new Date('2026-12-25T23:59:59.999Z'),
+      method: 'GET',
+      pathname: '/tdpm.txt',
+      statusCode: 200,
+      bytesSent: 0,
+      durationMs: 1,
+      remoteAddress: '203.0.113.9',
+      outcome: 'aborted',
+    };
+    Object.assign(record, { statusCode: null });
+
+    expect(formatConsoleRequestLogLine(record)).toBe(
+      '2026-12-25T23:59:59.999Z consoleRequest: method=GET path=/tdpm.txt status=- bytes=0 durationMs=1 remote=203.0.113.9 outcome=aborted',
+    );
+  });
+
   it('uses the exact UTC ISO timestamp supplied by the record', () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-12-25T01:02:03.456Z'));
