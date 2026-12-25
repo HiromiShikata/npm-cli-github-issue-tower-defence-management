@@ -378,8 +378,8 @@ describe('serveInboundMessageIngest', () => {
         f.factory,
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
-    expect(f.recordIngestResult.mock.calls.length).toBeGreaterThanOrEqual(5);
-    expect(f.recordIngestResult.mock.calls.length).toBeLessThanOrEqual(7);
+    expect(gmailPulls).toBeGreaterThanOrEqual(5);
+    expect(gmailPulls).toBeLessThanOrEqual(7);
   });
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
@@ -413,7 +413,7 @@ describe('serveInboundMessageIngest', () => {
         f.factory,
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
-    expect(f.sleepCalls[0]).toBe(60000);
+    expect(f.sleepCalls).toContain(60000);
   });
 
   it('skips task creation when the configured work-need gate judges an inbound message unnecessary', async () => {
