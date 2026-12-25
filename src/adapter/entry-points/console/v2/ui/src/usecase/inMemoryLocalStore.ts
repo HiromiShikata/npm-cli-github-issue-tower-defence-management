@@ -66,6 +66,9 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
       save: async (detail) => {
         details.set(detail.projectItemId, detail);
       },
+      delete: async (id) => {
+        details.delete(id);
+      },
     },
     commentRepository: {
       listByProjectItem: async (id) => [...(comments.get(id) ?? [])],

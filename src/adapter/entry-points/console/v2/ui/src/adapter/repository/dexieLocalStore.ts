@@ -138,6 +138,9 @@ export const dexieOpenLocalStore = async (
       save: async (detail) => {
         await database.projectItemDetails.put(toProjectItemDetailRow(detail));
       },
+      delete: async (projectItemId) => {
+        await database.projectItemDetails.delete(projectItemId);
+      },
     },
     commentRepository: {
       listByProjectItem: async (projectItemId) =>
