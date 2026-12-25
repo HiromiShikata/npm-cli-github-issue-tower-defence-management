@@ -98,6 +98,7 @@ export const useConsoleItemDetailData = (
   const [storedDetailReady, setStoredDetailReady] = useState(
     item === null || typeof item.projectItemId !== 'string',
   );
+  const resourceKey = key;
   const hasInMemoryDetail =
     key !== null &&
     (caches.body.peek(key) !== undefined ||
@@ -215,7 +216,7 @@ export const useConsoleItemDetailData = (
 
   const body = useConsoleResource(
     caches.body,
-    storedDetailResourceKey,
+    resourceKey,
     url,
     '',
     undefined,
