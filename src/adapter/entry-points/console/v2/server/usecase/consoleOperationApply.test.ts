@@ -5,7 +5,12 @@ import type {
 } from '../domain/consoleOperation';
 import type { ConsoleOperationApplier } from './adapter-interface/consoleOperationApplier';
 import type { ConsoleOperationLedgerRepository } from './adapter-interface/consoleOperationLedgerRepository';
-import type { ConsoleProjectItemSource } from './adapter-interface/consoleProjectItemSource';
+import type {
+  ConsoleProjectItemSource,
+  ConsoleProjectItemSourceResult,
+} from './adapter-interface/consoleProjectItemSource';
+import type { ConsoleChangeLog } from '../domain/consoleChangeLog';
+import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
 import { consoleOperationApply } from './consoleOperationApply';
 
 const operation: ConsoleOperation = {
@@ -27,13 +32,18 @@ type OperationFakes = {
     operationApplier: ConsoleOperationApplier;
     operationLedgerRepository: ConsoleOperationLedgerRepository;
     projectItemSource: ConsoleProjectItemSource;
+    changeLogRepository: {
+      load: (projectCode: string) => Promise<ConsoleChangeLog | undefined>;
+      save: (log: ConsoleChangeLog) => Promise<void>;
+    };
   };
+  savedChangeLogs: ConsoleChangeLog[];
+  events: string[];
 };
 
 const createFakes = (input: {
   ledger?: ConsoleOperationLedger;
-  sourceResult?:
-    { kind: 'found'; projectItems: [] } | { kind: 'unknownProject' };
+  sourceResult?: ConsoleProjectItemSourceResult;
   load?: () => Promise<ConsoleOperationLedger>;
   save?: (projectCode: string, ledger: ConsoleOperationLedger) => Promise<void>;
   apply?: (
@@ -42,12 +52,13 @@ const createFakes = (input: {
   ) => Promise<ConsoleOperationOutcome>;
   readCurrent?: (
     projectCode: string,
-  ) => Promise<
-    { kind: 'found'; projectItems: [] } | { kind: 'unknownProject' }
-  >;
+  ) => Promise<ConsoleProjectItemSourceResult>;
+  loadedChangeLog?: ConsoleChangeLog;
 }): OperationFakes => {
   const applierCalls: ConsoleOperation[] = [];
   const savedLedgers: ConsoleOperationLedger[] = [];
+  const savedChangeLogs: ConsoleChangeLog[] = [];
+  const events: string[] = [];
   return {
     applierCalls,
     savedLedgers,
@@ -55,6 +66,7 @@ const createFakes = (input: {
       operationApplier: {
         apply: async (projectCode, currentOperation) => {
           applierCalls.push(currentOperation);
+          events.push('apply');
           return input.apply
             ? input.apply(projectCode, currentOperation)
             : outcome;
@@ -66,15 +78,27 @@ const createFakes = (input: {
           input.save ??
           (async (_projectCode, ledger) => {
             savedLedgers.push(ledger);
+            events.push('ledger');
           }),
       },
       projectItemSource: {
-        readCurrent:
-          input.readCurrent ??
-          (async () =>
-            input.sourceResult ?? { kind: 'found', projectItems: [] }),
+        readCurrent: async (projectCode) => {
+          events.push('readCurrent');
+          return input.readCurrent
+            ? input.readCurrent(projectCode)
+            : (input.sourceResult ?? { kind: 'found', projectItems: [] });
+        },
       },
-    },
+      changeLogRepository: {
+        load: async () => input.loadedChangeLog,
+        save: async (log) => {
+          savedChangeLogs.push(log);
+          events.push('changeLog');
+        },
+      },
+    } as OperationFakes['dependencies'],
+    savedChangeLogs,
+    events,
   };
 };
 
@@ -197,5 +221,91 @@ describe('consoleOperationApply', () => {
         expect(fakes.applierCalls).toEqual([operation]);
       }
     }
+  });
+
+  it('returns retryable without recording anything and retries the same operation', async () => {
+    const retryableOutcome = {
+      kind: 'retryable' as const,
+      reason: 'githubRequestFailed' as const,
+    } as unknown as ConsoleOperationOutcome;
+    const fakes = createFakes({
+      apply: async () => retryableOutcome,
+    });
+
+    await expect(
+      consoleOperationApply(fakes.dependencies as never)('project', operation),
+    ).resolves.toEqual(retryableOutcome);
+    await expect(
+      consoleOperationApply(fakes.dependencies as never)('project', operation),
+    ).resolves.toEqual(retryableOutcome);
+    expect(fakes.applierCalls).toEqual([operation, operation]);
+    expect(fakes.savedLedgers).toEqual([]);
+    expect(fakes.savedChangeLogs).toEqual([]);
+  });
+
+  it('records one upsert revision from the item read after an applied operation', async () => {
+    const currentItem: ConsoleProjectItem = {
+      projectItemId: 'item-1',
+      kind: 'Issue',
+      number: 1,
+      title: 'Mutated after apply',
+      status: 'Done',
+      storyOptionId: null,
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: '2026-12-25T00:00:00.000Z',
+    };
+    const fakes = createFakes({
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 4,
+        entries: [],
+      },
+      readCurrent: async () => ({ kind: 'found', projectItems: [currentItem] }),
+    });
+
+    await expect(
+      consoleOperationApply(fakes.dependencies as never)('project', operation),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(fakes.events).toEqual([
+      'readCurrent',
+      'apply',
+      'ledger',
+      'readCurrent',
+      'changeLog',
+    ]);
+    expect(fakes.savedChangeLogs).toEqual([
+      {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 5,
+        entries: [
+          {
+            revision: 5,
+            change: { kind: 'upsert', projectItem: currentItem },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('records a closed-elsewhere rejection without appending a revision', async () => {
+    const rejectedClosedElsewhere = {
+      kind: 'rejected' as const,
+      reason: 'projectItemClosedElsewhere' as const,
+    } as unknown as ConsoleOperationOutcome;
+    const fakes = createFakes({
+      apply: async () => rejectedClosedElsewhere,
+    });
+
+    await expect(
+      consoleOperationApply(fakes.dependencies as never)('project', operation),
+    ).resolves.toEqual(rejectedClosedElsewhere);
+    expect(fakes.savedLedgers).toEqual([
+      { entries: [{ operation, outcome: rejectedClosedElsewhere }] },
+    ]);
+    expect(fakes.savedChangeLogs).toEqual([]);
   });
 });
