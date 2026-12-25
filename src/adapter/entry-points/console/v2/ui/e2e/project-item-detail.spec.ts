@@ -741,6 +741,30 @@ test('loads server detail when no stored detail or comments exist', async ({
     });
   }, projectItemId);
   await page.goto(detailUrl);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (seededProjectItemId) =>
+          new Promise<boolean>((resolve, reject) => {
+            const request = indexedDB.open('tdpm-console-v2');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const database = request.result;
+              const getRequest = database
+                .transaction('projectItemDetails', 'readonly')
+                .objectStore('projectItemDetails')
+                .get(seededProjectItemId);
+              getRequest.onsuccess = () => {
+                database.close();
+                resolve(getRequest.result !== undefined);
+              };
+              getRequest.onerror = () => reject(getRequest.error);
+            };
+          }),
+        projectItemId,
+      ),
+    )
+    .toBe(true);
   await page.reload();
   await expect(
     page.getByRole('heading', { name: 'Server title', exact: true }),
