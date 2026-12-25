@@ -32,6 +32,11 @@ import type {
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
+import {
+  counterpartyKeysInRecordText,
+  type CounterpartyKey,
+  type CounterpartyRecordTask,
+} from '../../domain/services/inboundMessage/inboundCounterpartyKey';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
@@ -410,6 +415,7 @@ const itemMentionsTerm = (
 };
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
+  private readonly timedBodyPiecesByUrl = new Map<string, TimedRecordText[]>();
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -535,6 +541,65 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return matchingCandidates;
   }
 
+  async searchOpenTasksRecordingCounterpartyKeys(
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+  ): Promise<CounterpartyRecordTask[]> {
+    const terms = [...new Set(keys.map((key) => key.value))];
+    if (terms.length === 0) return [];
+    const items = await this.searchOpenTasksByAnyTerm(
+      taskRepository,
+      terms,
+      100,
+    );
+    const result: CounterpartyRecordTask[] = [];
+    for (const item of items) {
+      if (item.state !== 'open') continue;
+      const comments = await this.issueCommentsOf(item.htmlUrl);
+      const bodyPieces = this.timedBodyPiecesByUrl.get(item.htmlUrl) ?? [
+        { createdAtIso: item.createdAtIso, text: item.body ?? '' },
+      ];
+      const pieces = [
+        ...bodyPieces,
+        ...comments
+          .filter((comment) => !isInboundTaskCommentBody(comment.body))
+          .map((comment) => ({
+            createdAtIso: comment.createdAtIso,
+            text: comment.body,
+          })),
+      ];
+      const recordedCounterpartyKeys: {
+        key: CounterpartyKey;
+        recordedAtIso: string;
+      }[] = [];
+      for (const piece of pieces)
+        for (const key of counterpartyKeysInRecordText(piece.text, ownDomains))
+          if (
+            keys.some(
+              (requested) =>
+                requested.kind === key.kind && requested.value === key.value,
+            ) &&
+            !recordedCounterpartyKeys.some(
+              (record) =>
+                record.key.kind === key.kind && record.key.value === key.value,
+            )
+          )
+            recordedCounterpartyKeys.push({
+              key,
+              recordedAtIso: piece.createdAtIso,
+            });
+      if (recordedCounterpartyKeys.length === 0) continue;
+      result.push({
+        issueUrl: item.htmlUrl,
+        title: item.title,
+        ...(item.body === null ? {} : { body: item.body }),
+        recordedCounterpartyKeys,
+      });
+    }
+    return result;
+  }
+
   async searchOpenTasksRecordingSender(
     taskRepository: string,
     senderAddress: string,
@@ -653,6 +718,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           const mentionDecidingBodies = await this.mentionDecidingBodiesOf(
             item.htmlUrl,
             body,
+            item.createdAtIso,
             mentionDecidingBodiesByUrl,
             creationBodyUnknownUrls,
           );
@@ -835,6 +901,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async mentionDecidingBodiesOf(
     htmlUrl: string,
     currentBody: string,
+    currentCreatedAtIso: string,
     cache: Map<string, string[]>,
     creationBodyUnknownUrls: Set<string>,
   ): Promise<string[]> {
@@ -899,6 +966,23 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           : oldest === null
             ? [currentBody]
             : [oldest.diff];
+    this.timedBodyPiecesByUrl.set(
+      htmlUrl,
+      firstPageTotalCount === 0
+        ? [{ createdAtIso: currentCreatedAtIso, text: currentBody }]
+        : oldest?.diff === null
+          ? [
+              ...edits.flatMap((edit) =>
+                edit.diff === null
+                  ? []
+                  : [{ createdAtIso: edit.createdAtIso, text: edit.diff }],
+              ),
+              { createdAtIso: currentCreatedAtIso, text: currentBody },
+            ]
+          : oldest === null
+            ? [{ createdAtIso: currentCreatedAtIso, text: currentBody }]
+            : [{ createdAtIso: oldest.createdAtIso, text: oldest.diff ?? '' }],
+    );
     if (firstPageTotalCount !== 0 && oldest?.diff === null)
       creationBodyUnknownUrls.add(htmlUrl);
     if (firstPageTotalCount !== 0 && oldest?.diff === null)

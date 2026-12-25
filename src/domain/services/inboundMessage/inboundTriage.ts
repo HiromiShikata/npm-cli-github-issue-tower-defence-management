@@ -169,6 +169,15 @@ const judgementOf = (
       : { messageId, category: 'action', destination };
   }
   if (category === 'record') {
+    if (
+      isRecord(raw.destination) &&
+      raw.destination.kind === 'withoutDestination'
+    )
+      return {
+        messageId,
+        category: 'record',
+        destination: { kind: 'withoutDestination' },
+      };
     if (candidateIssueUrl === null || candidateIssueUrl === 'none')
       return {
         messageId,

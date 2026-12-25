@@ -4,6 +4,10 @@ import type {
   InboundTaskSearchOptions,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type {
+  CounterpartyKey,
+  CounterpartyRecordTask,
+} from '../../domain/services/inboundMessage/inboundCounterpartyKey';
 export class DryRunInboundTaskRepository implements InboundTaskRepository {
   private readonly reader: InboundTaskRepository;
   private readonly intendedActions: string[];
@@ -57,6 +61,13 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       taskRepository,
       senderAddress,
     );
+  }
+  searchOpenTasksRecordingCounterpartyKeys(
+    _taskRepository: string,
+    _keys: readonly CounterpartyKey[],
+    _ownDomains: readonly string[],
+  ): Promise<CounterpartyRecordTask[]> {
+    return Promise.resolve([]);
   }
   searchOpenTasksMentioningSentMessages(
     taskRepository: string,

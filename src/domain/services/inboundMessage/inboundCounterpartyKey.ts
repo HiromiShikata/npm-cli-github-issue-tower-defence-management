@@ -1,0 +1,209 @@
+import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import {
+  firstPhoneNumberOf,
+  isCallNoticeInboundMessage,
+} from './inboundCandidateSearchTerms';
+
+export type CounterpartyKey =
+  | { kind: 'emailDomain'; value: string }
+  | { kind: 'platformDealNumber'; value: string }
+  | { kind: 'platformRoomId'; value: string }
+  | { kind: 'callerPhoneNumber'; value: string };
+export type RecordedCounterpartyKey = {
+  key: CounterpartyKey;
+  recordedAtIso: string;
+};
+export type CounterpartyRecordTask = {
+  issueUrl: string;
+  title?: string;
+  body?: string;
+  recordedCounterpartyKeys?: readonly RecordedCounterpartyKey[];
+};
+
+export const PUBLIC_WEBMAIL_DOMAINS: readonly string[] = [
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.co.jp',
+  'yahoo.com',
+  'outlook.jp',
+  'outlook.com',
+  'hotmail.com',
+  'hotmail.co.jp',
+  'live.jp',
+  'live.com',
+  'icloud.com',
+  'me.com',
+  'docomo.ne.jp',
+  'ezweb.ne.jp',
+  'softbank.ne.jp',
+  'nifty.com',
+  'biglobe.ne.jp',
+  'ocn.ne.jp',
+  'so-net.ne.jp',
+  'au.com',
+  'aol.com',
+  'protonmail.com',
+];
+export const SERVICE_DOMAINS: readonly string[] = [
+  'github.com',
+  'google.com',
+  'amazon.com',
+  'amazonses.com',
+  'microsoft.com',
+  'slack.com',
+  'zoom.us',
+  'line.me',
+  'facebookmail.com',
+  'linkedin.com',
+];
+
+const excludedDomain = (
+  domain: string,
+  ownDomains: readonly string[],
+): boolean => {
+  const excluded = new Set(
+    [...PUBLIC_WEBMAIL_DOMAINS, ...SERVICE_DOMAINS, ...ownDomains].map(
+      (value) => value.toLowerCase(),
+    ),
+  );
+  return excluded.has(domain.toLowerCase());
+};
+const domainKey = (
+  domain: string,
+  ownDomains: readonly string[],
+): CounterpartyKey | null => {
+  const value = domain.toLowerCase();
+  return excludedDomain(value, ownDomains)
+    ? null
+    : { kind: 'emailDomain', value };
+};
+const addKey = (keys: CounterpartyKey[], key: CounterpartyKey | null): void => {
+  if (
+    key !== null &&
+    !keys.some(
+      (existing) => existing.kind === key.kind && existing.value === key.value,
+    )
+  )
+    keys.push(key);
+};
+
+export const counterpartyKeysOfInboundMessage = (
+  message: InboundMessage,
+  ownDomains: readonly string[],
+): CounterpartyKey[] => {
+  if (message.channel !== 'gmail') return [];
+  const keys: CounterpartyKey[] = [];
+  if (!message.isSentByMailbox) {
+    const domain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
+    if (domain !== undefined) addKey(keys, domainKey(domain, ownDomains));
+  }
+  const deal = message.subject.match(
+    /^売り案件No\.\s*(\d+)の交渉に新着メッセージがあります$/,
+  );
+  if (deal !== null)
+    addKey(keys, { kind: 'platformDealNumber', value: deal[1] });
+  if (
+    /^【TRANBI】.*交渉ルームに新着メッセージがあります$/.test(message.subject)
+  ) {
+    for (const match of message.body.matchAll(
+      /(?:交渉ルーム|トークルーム|ルーム)\s*([A-Z]\d{5,8})(?![A-Za-z0-9])/g,
+    ))
+      addKey(keys, { kind: 'platformRoomId', value: match[1] });
+  }
+  if (isCallNoticeInboundMessage(message)) {
+    const phone = firstPhoneNumberOf(message);
+    if (phone !== null)
+      addKey(keys, { kind: 'callerPhoneNumber', value: phone });
+  }
+  return keys;
+};
+
+const phonePattern =
+  /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g;
+const normalizedPhoneKeys = (text: string): CounterpartyKey[] =>
+  [...text.matchAll(phonePattern)].flatMap((match) => {
+    const digits = match[0].replace(/\D/g, '');
+    const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
+    return /^0\d{9,10}$/.test(value)
+      ? [{ kind: 'callerPhoneNumber' as const, value }]
+      : [];
+  });
+
+export const counterpartyKeysInRecordText = (
+  text: string,
+  ownDomains: readonly string[],
+): CounterpartyKey[] => {
+  const found: { index: number; key: CounterpartyKey }[] = [];
+  for (const match of text.matchAll(
+    /[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g,
+  )) {
+    const key = domainKey(match[1], ownDomains);
+    if (key !== null && match.index !== undefined)
+      found.push({ index: match.index, key });
+  }
+  for (const match of text.matchAll(
+    /(?:ドメイン|domain)\s*[:：=]?\s*([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi,
+  )) {
+    const key = domainKey(match[1], ownDomains);
+    if (key !== null && match.index !== undefined)
+      found.push({ index: match.index, key });
+  }
+  for (const match of text.matchAll(
+    /(?:売り案件\s*No\.?|交渉\s*(?:No\.?\s*)?)(\d{4,10})(?!\d)/g,
+  ))
+    if (match.index !== undefined)
+      found.push({
+        index: match.index,
+        key: { kind: 'platformDealNumber', value: match[1] },
+      });
+  for (const match of text.matchAll(
+    /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*)?([A-Z]\d{5,8})(?![A-Za-z0-9])|room\s*([A-Z]\d{5,8})(?![A-Za-z0-9])/gi,
+  ))
+    if (match.index !== undefined)
+      found.push({
+        index: match.index,
+        key: { kind: 'platformRoomId', value: match[1] ?? match[2] },
+      });
+  for (const key of normalizedPhoneKeys(text)) {
+    const index = text.indexOf(key.value);
+    found.push({ index: index < 0 ? text.length : index, key });
+  }
+  found.sort((a, b) => a.index - b.index);
+  const keys: CounterpartyKey[] = [];
+  for (const item of found) addKey(keys, item.key);
+  return keys;
+};
+
+export const counterpartyRecordOwnerIssueUrls = (
+  message: InboundMessage,
+  tasks: readonly CounterpartyRecordTask[],
+  ownDomains: readonly string[],
+): string[] => {
+  const messageKeys = counterpartyKeysOfInboundMessage(message, ownDomains);
+  const receipt = Date.parse(message.sentAtIso);
+  const lateKeys = new Set(
+    tasks.flatMap((task) =>
+      (task.recordedCounterpartyKeys ?? [])
+        .filter((record) => Date.parse(record.recordedAtIso) > receipt)
+        .map((record) => `${record.key.kind}:${record.key.value}`),
+    ),
+  );
+  return [
+    ...new Set(
+      tasks
+        .filter((task) =>
+          (task.recordedCounterpartyKeys ?? []).some(
+            (record) =>
+              Date.parse(record.recordedAtIso) <= receipt &&
+              !lateKeys.has(`${record.key.kind}:${record.key.value}`) &&
+              messageKeys.some(
+                (key) =>
+                  key.kind === record.key.kind &&
+                  key.value === record.key.value,
+              ),
+          ),
+        )
+        .map((task) => task.issueUrl),
+    ),
+  ].sort();
+};

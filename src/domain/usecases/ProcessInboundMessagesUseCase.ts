@@ -97,6 +97,11 @@ import {
   inboundOwnerReplyTaskOf,
   isInboundOwnerHeldStatus,
 } from '../services/inboundMessage/inboundOwnerReplyTask';
+import {
+  counterpartyKeysOfInboundMessage,
+  counterpartyRecordOwnerIssueUrls,
+  type CounterpartyRecordTask,
+} from '../services/inboundMessage/inboundCounterpartyKey';
 
 export type InboundOutcomeBody =
   | { outcome: 'skipped'; reason: InboundSkipReason }
@@ -156,6 +161,7 @@ export type ProcessInboundMessagesDependencies = {
   chatSpaceRepository?: InboundChatSpaceRepository;
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
+  ownMailboxDomains?: readonly string[];
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
   threadIdOfRfcMessageId: (rfcMessageId: string) => Promise<string | null>;
   workNeedGate?: {
@@ -252,6 +258,7 @@ export type ProcessInboundMessagesInput = {
   reserveNewTask: () => boolean;
   releaseNewTaskReservation?: () => void;
   ownerSenderIds?: readonly string[];
+  ownMailboxDomains?: readonly string[];
   pendingRetryMessageKeys?: ReadonlySet<string>;
   onBeforeProcessedMark?: (
     messageKey: string,
@@ -652,6 +659,9 @@ export class ProcessInboundMessagesUseCase {
           const candidateResult = await this.candidatesOf(
             message,
             input.project,
+            input.ownMailboxDomains ??
+              this.dependencies.ownMailboxDomains ??
+              [],
           );
           const item = await this.appendDistinctiveNameCandidates(
             message,
@@ -661,6 +671,23 @@ export class ProcessInboundMessagesUseCase {
           );
           if (item.usage !== null) triageUsages.push(item.usage);
           const candidateItem = item.item;
+          if (candidateResult.trustedCounterpartyOwnerUrl !== undefined) {
+            await this.dependencies.taskRepository.commentOnTask(
+              candidateResult.trustedCounterpartyOwnerUrl,
+              inboundTaskCommentBodyOf(message),
+            );
+            onGithubWritten?.(messageKey);
+            await this.clearNextActionAfterRecord(
+              candidateResult.trustedCounterpartyOwnerUrl,
+            );
+            outcomes.push({
+              messageKey,
+              outcome: 'threadMatchedWoken',
+              issueUrl: candidateResult.trustedCounterpartyOwnerUrl,
+              createdTask: false,
+            });
+            continue;
+          }
           if (candidateResult.singleThreadMatchUrl !== null)
             threadTaskByMessageKey.set(
               messageKey,
@@ -907,6 +934,7 @@ export class ProcessInboundMessagesUseCase {
   private async candidatesOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
+    ownMailboxDomains: readonly string[],
   ): Promise<{
     item: InboundTriageBatchItem;
     singleThreadMatchUrl: string | null;
@@ -914,6 +942,7 @@ export class ProcessInboundMessagesUseCase {
     trustedSentThreadMatch: boolean;
     phoneMatchUrls: string[];
     sentRecordTasks: CandidateTask[];
+    trustedCounterpartyOwnerUrl?: string;
   }> {
     const terms = candidateSearchTermsOf(message);
     const isCallNotice = isCallNoticeInboundMessage(message);
@@ -969,6 +998,38 @@ export class ProcessInboundMessagesUseCase {
           (identifier) => task.body?.includes(identifier) === true,
         ),
     );
+    const counterpartyKeys = counterpartyKeysOfInboundMessage(
+      message,
+      ownMailboxDomains,
+    );
+    const counterpartyTasks: CounterpartyRecordTask[] =
+      counterpartyKeys.length > 0 &&
+      this.dependencies.taskRepository
+        .searchOpenTasksRecordingCounterpartyKeys !== undefined
+        ? await this.dependencies.taskRepository.searchOpenTasksRecordingCounterpartyKeys(
+            project.taskRepository,
+            counterpartyKeys,
+            ownMailboxDomains,
+          )
+        : [];
+    const counterpartyOwnerUrls = [
+      ...new Set([
+        ...counterpartyTasks
+          .filter((task) => task.recordedCounterpartyKeys === undefined)
+          .map((task) => task.issueUrl),
+        ...counterpartyRecordOwnerIssueUrls(
+          message,
+          counterpartyTasks.filter(
+            (task) => task.recordedCounterpartyKeys !== undefined,
+          ),
+          ownMailboxDomains,
+        ),
+      ]),
+    ].sort();
+    const counterpartyCandidates: CandidateTask[] = counterpartyTasks
+      .filter((task) => counterpartyOwnerUrls.includes(task.issueUrl))
+      .map((task) => ({ issueUrl: task.issueUrl, title: task.title ?? '' }));
+    const counterpartyCandidateUrls = counterpartyOwnerUrls;
     const rootSentRecordTasks = conversationOccurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
@@ -1285,6 +1346,7 @@ export class ProcessInboundMessagesUseCase {
     let initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
+      counterpartyCandidates,
     );
     if (
       !excludesUntrustedThreadMatches &&
@@ -1326,6 +1388,7 @@ export class ProcessInboundMessagesUseCase {
     initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
+      counterpartyCandidates,
     );
     const recipientRecordOwnerTask = uniqueRecipientRecordOwnerTaskOf(
       message,
@@ -1333,7 +1396,42 @@ export class ProcessInboundMessagesUseCase {
       identifierMatchedTasks,
       filteredThreadMatched,
     );
-    if (recipientRecordOwnerTask !== null)
+    const recipientOwnerUrl =
+      recipientRecordOwnerTask?.issueUrl ??
+      (sentMessagesForTrustedThread?.length === 1 &&
+      sentRecordTasks.length === 1
+        ? sentRecordTasks[0].issueUrl
+        : null);
+    const hasConflictingRecipientOwner =
+      counterpartyCandidateUrls.length === 1 &&
+      ((recipientOwnerUrl !== null &&
+        recipientOwnerUrl !== counterpartyCandidateUrls[0]) ||
+        sentRecordTasks.some(
+          (task) => task.issueUrl !== counterpartyCandidateUrls[0],
+        ));
+    if (
+      counterpartyCandidateUrls.length === 1 &&
+      !hasConflictingRecipientOwner
+    ) {
+      const issueUrl = counterpartyCandidateUrls[0];
+      const task = counterpartyCandidates.find(
+        (candidate) => candidate.issueUrl === issueUrl,
+      );
+      if (task !== undefined)
+        return {
+          item: { message, candidates: [task] },
+          singleThreadMatchUrl: issueUrl,
+          singleThreadMatchIsActual: true,
+          trustedSentThreadMatch: true,
+          phoneMatchUrls: [],
+          sentRecordTasks,
+          trustedCounterpartyOwnerUrl: issueUrl,
+        };
+    }
+    if (
+      recipientRecordOwnerTask !== null &&
+      counterpartyCandidateUrls.length === 0
+    )
       return {
         item: { message, candidates: [recipientRecordOwnerTask] },
         singleThreadMatchUrl: recipientRecordOwnerTask.issueUrl,
@@ -1384,6 +1482,7 @@ export class ProcessInboundMessagesUseCase {
     const candidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
+      counterpartyCandidates,
     );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const excludeUntrustedThreadMatches = (tasks: CandidateTask[]) =>

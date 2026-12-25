@@ -100,6 +100,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
       [
         { kind: 'emailDomain', value: 'company.example' },
         { kind: 'platformDealNumber', value: '12345' },
@@ -133,6 +134,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       value: `company-${index}-${'x'.repeat(30)}.example`,
     }));
     await repositoryFor([], queries).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
       keys,
       ownDomains,
     );
