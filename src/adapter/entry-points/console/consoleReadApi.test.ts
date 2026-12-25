@@ -245,6 +245,70 @@ describe('consoleReadApi', () => {
   });
 
   describe('handleComments', () => {
+    it('keeps every comment when resolving one attachment placeholder fails', async () => {
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+        {
+          id: 42001,
+          author: 'octocat',
+          body: '![file](server-attachment:failed-attachment-id)',
+          createdAt: new Date('2026-01-02T03:04:05Z'),
+        },
+        {
+          id: 42002,
+          author: 'octocat',
+          body: '![file](server-attachment:successful-attachment-id)',
+          createdAt: new Date('2026-01-03T03:04:05Z'),
+        },
+      ]);
+      const attachmentOutbox = mock<ConsoleAttachmentOutbox>();
+      attachmentOutbox.resolveText
+        .mockRejectedValueOnce(new Error('Attachment resolution failed'))
+        .mockResolvedValue({
+          ids: [],
+          pending: false,
+          text: '![file](https://github.com/user-attachments/file)',
+        });
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        const response = await handleComments(
+          issueRepository,
+          'https://github.com/o/r/issues/1',
+          attachmentOutbox,
+        );
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual({
+          comments: [
+            {
+              id: 42001,
+              author: 'octocat',
+              body: '![file](server-attachment:failed-attachment-id)',
+              createdAt: '2026-01-02T03:04:05.000Z',
+            },
+            {
+              id: 42002,
+              author: 'octocat',
+              body: '![file](https://github.com/user-attachments/file)',
+              createdAt: '2026-01-03T03:04:05.000Z',
+            },
+          ],
+        });
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          { org: 'o', repo: 'r', commentId: 42002 },
+          '![file](https://github.com/user-attachments/file)',
+        );
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          'console comment rewrite failed:',
+          { url: 'https://github.com/o/r/issues/1', commentId: 42001 },
+          expect.any(Error),
+        );
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('keeps every comment and attempts the other rewrites when one attachment rewrite fails', async () => {
       const issueRepository = mock<IssueRepository>();
       issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
