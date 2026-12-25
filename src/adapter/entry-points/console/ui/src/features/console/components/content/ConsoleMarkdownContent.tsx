@@ -8,8 +8,13 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
-import type { AttachmentKind } from '../../lib/attachmentMedia';
 import {
+  buildAttachmentMediaUrl,
+  collectBareAttachmentUrls,
+  type AttachmentKind,
+} from '../../lib/attachmentMedia';
+import {
+  prefetchStoredMediaCopy,
   recordVideoShownWhenLoaded,
   takeRetainedStoredVideo,
 } from '../../lib/consoleVideoPrefetch';
@@ -291,9 +296,9 @@ const ConsoleMarkdownHtmlBlock = ({
     }
     container.innerHTML = html;
     container.querySelectorAll('video').forEach((video) => {
-      const retainedVideo = takeRetainedStoredVideo(
-        video.getAttribute('src') ?? '',
-      );
+      const videoSrc = video.getAttribute('src');
+      if (videoSrc !== null) void prefetchStoredMediaCopy(videoSrc);
+      const retainedVideo = takeRetainedStoredVideo(videoSrc ?? '');
       if (retainedVideo !== null) {
         for (const attribute of Array.from(retainedVideo.attributes)) {
           if (attribute.name !== 'src') {
@@ -380,6 +385,14 @@ export const ConsoleMarkdownContent = ({
 }: ConsoleMarkdownViewProps) => {
   const [isDeferredRenderDue, setIsDeferredRenderDue] =
     useState(!deferRendering);
+  useEffect(() => {
+    if (itemUrl === undefined) return;
+    collectBareAttachmentUrls(body).forEach((attachmentUrl) => {
+      void prefetchStoredMediaCopy(
+        buildAttachmentMediaUrl(attachmentUrl, itemUrl),
+      );
+    });
+  }, [body, itemUrl]);
   useEffect(() => {
     if (!isDeferredRenderDue) {
       setIsDeferredRenderDue(true);

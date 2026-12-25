@@ -41,7 +41,10 @@ import {
   TRIAGE_OPERATION_PATH,
 } from '../hooks/useConsoleOperations';
 import { useMermaidFrameDocument } from '../hooks/useMermaidFrameDocument';
-import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
+import {
+  buildAttachmentMediaUrl,
+  collectBareAttachmentUrls,
+} from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
   ConsoleAttachmentTransientFailureError,
@@ -49,6 +52,7 @@ import {
   isNetworkError,
 } from '../lib/consoleApi';
 import { buildImageProxyUrl } from '../lib/imageProxy';
+import { prefetchStoredMediaCopy } from '../lib/consoleVideoPrefetch';
 import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
@@ -1385,6 +1389,13 @@ export const ConsoleItemDetailContainer = ({
       collectBareAttachmentUrls(comment.body),
     ),
   ];
+  useEffect(() => {
+    [...new Set(attachmentUrls)].forEach((attachmentUrl) => {
+      void prefetchStoredMediaCopy(
+        buildAttachmentMediaUrl(attachmentUrl, item.url),
+      );
+    });
+  }, [attachmentUrls, item.url]);
   const mermaidFrameDocument = useMermaidFrameDocument();
   useEffect(() => {
     void loadMermaidFrameDocument();
