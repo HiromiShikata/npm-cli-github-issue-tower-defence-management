@@ -43,19 +43,21 @@ button {
   margin: 0;
   padding: 0;
 }
-.console-story-list-container {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+.console-story-list-container > .console-list {
   padding: 12px 18px 18px;
+}
+.console-story-list-container {
+  padding: 0;
+  margin-left: -1rem;
+  margin-right: -1rem;
 }
 .console-group-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 0;
+  padding: 6px 12px;
   margin: 0;
-  background: transparent;
+  background: #0b0f14;
   border-bottom: 1px solid #21262d;
 }
 .console-storytag {
@@ -65,7 +67,9 @@ button {
   font-size: 0.8125rem;
   font-weight: 700;
   color: #e6edf3;
-  padding: 2px 0;
+  padding: 2px 8px 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   white-space: nowrap;
 }
 .console-story-dot {
@@ -132,7 +136,7 @@ button {
 .console-item-status-badge {
   font-size: 0.75rem;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid #30363d;
 }
 .console-item-fields,
@@ -159,7 +163,7 @@ button {
 }
 .console-item-executive-summary {
   display: block;
-  margin: 6px 16px;
+  margin: 6px 0;
   padding: 6px 8px;
   background: #0d1117;
   border-left: 2px solid #30363d;
@@ -172,15 +176,18 @@ button {
 .console-list-row {
   border-bottom: 1px solid #21262d;
 }
+.console-group-row {
+  border-bottom: 0;
+}
 .console-queued-item-row {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  margin-bottom: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  margin-bottom: 10px;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  background: #161b22;
 }
 .console-queued-item-title {
   flex: 1 1 0;
@@ -200,17 +207,19 @@ button {
 }
 .console-queued-item-badge {
   flex-shrink: 0;
-  font-size: 0.75rem;
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid #30363d;
+  font-size: 11px;
+  padding: 0 4px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
   white-space: nowrap;
 }
 .console-prs-agent-filter {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 4px 8px;
 }
 .console-prs-agent-filter select {
   padding: 0;
@@ -218,8 +227,6 @@ button {
   border-radius: 0;
   background: transparent;
   color: #e6edf3;
-  font-size: 0.8125rem;
-  font-weight: 600;
 }
 .console-op-group {
   display: flex;
@@ -227,7 +234,7 @@ button {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin: 0 16px 10px;
+  margin: 0 0 10px;
 }
 .console-op-button {
   padding: 9px 16px;
