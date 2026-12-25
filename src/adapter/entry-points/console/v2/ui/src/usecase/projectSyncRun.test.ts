@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHttpServerGateway } from '../adapter/repository/httpServerGateway';
 import { createInMemoryClock } from './inMemoryClock';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { createInMemoryServerGateway } from './inMemoryServerGateway';
@@ -150,5 +151,45 @@ describe('projectSyncRun', () => {
     ).rejects.toBe(failure);
     expect(gateway.calls.readChangesAfter).toEqual([['p', 1]]);
     expect(gateway.calls.readFullSnapshot).toEqual([['p']]);
+  });
+
+  it('keeps a 405 operation queued while patch and full reads continue through the HTTP gateway', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: new Date('2026-12-24T00:00:00Z'),
+    });
+    await localStore.pendingOperationRepository.save('p', operation);
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch: async (input) => {
+        const url = new URL(input.toString());
+        if (url.pathname.endsWith('/operations'))
+          return new Response('{}', { status: 405 });
+        if (url.pathname.endsWith('/changes'))
+          return new Response(
+            JSON.stringify({ kind: 'upToDate', latestRevision: 2 }),
+            { status: 200 },
+          );
+        return new Response(JSON.stringify(snapshot), { status: 200 });
+      },
+    });
+
+    await expect(
+      projectSyncRun({ localStore, serverGateway: gateway, clock })('p'),
+    ).rejects.toThrow('405');
+    expect(
+      await localStore.pendingOperationRepository.find(
+        'p',
+        operation.operationId,
+      ),
+    ).toMatchObject({ state: 'Queued' });
+    await expect(
+      localStore.syncCursorRepository.load('p'),
+    ).resolves.toMatchObject({
+      revision: 4,
+    });
   });
 });

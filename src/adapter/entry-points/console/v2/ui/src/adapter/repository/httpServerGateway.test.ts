@@ -281,7 +281,7 @@ describe('createHttpServerGateway submitOperation', () => {
     ['applied', response(200, { kind: 'applied' }), { kind: 'applied' }],
     [
       'rejected',
-      response(422, { kind: 'rejected', reason: 'closed' }),
+      response(200, { kind: 'rejected', reason: 'closed' }),
       { kind: 'rejected', reason: 'closed' },
     ],
   ])(
@@ -312,6 +312,7 @@ describe('createHttpServerGateway submitOperation', () => {
     expect(requests[0].headers.get('idempotency-key')).toBe('op-1');
     expect(await requests[0].json()).toEqual({
       operationId: 'op-1',
+      kind: 'Close',
       projectItemId: 'item-1',
       value: { kind: 'Close', isClosed: true },
     });
@@ -328,7 +329,7 @@ describe('createHttpServerGateway submitOperation', () => {
     ).resolves.toEqual({ kind: 'notReached' });
   });
 
-  it('throws for an unsupported operation status', async () => {
+  it('returns notReached for a temporarily unavailable operation endpoint', async () => {
     const { gateway } = createGateway([response(503, {})]);
     await expect(
       gateway.submitOperation('P', {
@@ -336,6 +337,20 @@ describe('createHttpServerGateway submitOperation', () => {
         projectItemId: 'item-1',
         value: { kind: 'Close', isClosed: true },
       }),
-    ).rejects.toThrow('503');
+    ).resolves.toEqual({ kind: 'notReached' });
   });
+
+  it.each([405, 422])(
+    'throws for operation status %s outside the server contract',
+    async (status) => {
+      const { gateway } = createGateway([response(status, {})]);
+      await expect(
+        gateway.submitOperation('P', {
+          operationId: 'op-1',
+          projectItemId: 'item-1',
+          value: { kind: 'Close', isClosed: true },
+        }),
+      ).rejects.toThrow(String(status));
+    },
+  );
 });
