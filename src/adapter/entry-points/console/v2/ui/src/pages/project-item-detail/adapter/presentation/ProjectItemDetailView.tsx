@@ -24,6 +24,15 @@ type AnnouncementAction =
   ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
 const dateText = (date: Date) =>
   date.toISOString().replace('T', ' ').slice(0, 16);
+const relativeTime = (date: Date) => {
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+};
 const inlineMarkdown = (text: string): ReactNode[] => {
   const tokens =
     /(!?\[[^\]]+\]\([^\s)]+\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
@@ -244,10 +253,13 @@ const CommentPanel = ({
         Comments <span>{displayedComments.length}</span>
       </h2>
       {visible.map((comment) => (
-        <article className="console-comment" key={comment.commentId}>
+        <article
+          className={`console-comment ${folded.latestComments.some((latest) => latest.commentId === comment.commentId) ? 'console-comment-latest' : ''}`}
+          key={comment.commentId}
+        >
           <strong className="console-comment-author">{comment.author}</strong>
           <time className="console-comment-time">
-            {dateText(comment.createdAt)}
+            {relativeTime(comment.createdAt)}
           </time>
           <p>{markdown(comment.body)}</p>
         </article>
@@ -306,6 +318,18 @@ export const ProjectItemDetailView = ({
         ?.name
     : null;
   const mergeStatus = detail.pullRequest?.mergeStatus;
+  const fileDirectories = detail.pullRequest
+    ? Array.from(
+        new Set(
+          detail.pullRequest.files.flatMap((file) => {
+            const parts = file.path.split('/');
+            return parts
+              .slice(0, -1)
+              .map((_, index) => parts.slice(0, index + 1).join('/'));
+          }),
+        ),
+      )
+    : [];
   const announce = (action: AnnouncementAction): Promise<boolean> => {
     const text = buildProjectItemDetailSubmitNotice(screen, action);
     setLocalNotice(text);
@@ -377,7 +401,12 @@ export const ProjectItemDetailView = ({
             <span className="console-detail-agent-chip">{item.agent}</span>
           ) : null}
           {storyName ? (
-            <span className="console-detail-story-chip">{storyName}</span>
+            <span className="console-detail-story-chip">
+              <span className="console-story-dot" aria-hidden="true">
+                ●
+              </span>
+              {storyName}
+            </span>
           ) : null}
           {mergeStatus?.isCiStateSuccess ? (
             <span className="console-detail-ci-chip">CI passing</span>
@@ -401,8 +430,8 @@ export const ProjectItemDetailView = ({
           <span className="console-detail-createdat">
             opened{' '}
             {item.createdAt
-              ? dateText(item.createdAt)
-              : dateText(detail.updatedAt)}
+              ? relativeTime(item.createdAt)
+              : relativeTime(detail.updatedAt)}
           </span>
           <button
             type="button"
@@ -438,7 +467,7 @@ export const ProjectItemDetailView = ({
         </div>
       ) : null}
       <div className="console-detail-body">
-        <details className="console-panel" open>
+        <details className="console-panel">
           <summary>
             <h2>Description</h2>
             <span className="console-panel-open-link">open</span>
@@ -451,21 +480,35 @@ export const ProjectItemDetailView = ({
               Changed files <span>{detail.pullRequest.files.length}</span>
             </h2>
             <ul className="console-file-tree">
+              {fileDirectories.map((directory) => (
+                <li className="console-file-directory" key={directory}>
+                  <span aria-hidden="true">📁</span> {directory}
+                </li>
+              ))}
               {detail.pullRequest.files.map((file) => (
-                <li className="console-file-row" key={file.path}>
-                  <span className="console-file-path">
-                    <span className="console-file-caret">▸</span>📄 {file.path}
-                  </span>
-                  <span
-                    className={`console-file-badge console-file-badge-${file.status.toLowerCase()}`}
-                  >
-                    {file.status.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="console-file-add">+{file.additions}</span>
-                  <span className="console-file-del">-{file.deletions}</span>
-                  {file.patch ? (
-                    <pre className="console-file-diff">{file.patch}</pre>
-                  ) : null}
+                <li key={file.path}>
+                  <details className="console-file-row">
+                    <summary>
+                      <span className="console-file-path">
+                        <span className="console-file-caret">▸</span>📄{' '}
+                        {file.path}
+                      </span>
+                      <span
+                        className={`console-file-badge console-file-badge-${file.status.toLowerCase()}`}
+                      >
+                        {file.status.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="console-file-add">
+                        +{file.additions}
+                      </span>
+                      <span className="console-file-del">
+                        -{file.deletions}
+                      </span>
+                    </summary>
+                    {file.patch ? (
+                      <pre className="console-file-diff">{file.patch}</pre>
+                    ) : null}
+                  </details>
                 </li>
               ))}
             </ul>
@@ -477,7 +520,7 @@ export const ProjectItemDetailView = ({
           foldSettings={foldSettings}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
-          <details className="console-panel" open>
+          <details className="console-panel">
             <summary>
               <h2 className="inline">
                 Commits <span>{detail.pullRequest.commits.length}</span>
@@ -546,7 +589,13 @@ export const ProjectItemDetailView = ({
         <div className="console-operation-bar">
           {actionViews.map((view) => (
             <button
-              className={`console-action-button ${view.action.type === 'SubmitPullRequestReview' ? 'console-action-review' : view.action.type === 'Snooze' ? 'console-action-snooze' : 'console-action-green'}`}
+              className={`console-action-button ${view.action.type === 'SubmitPullRequestReview' ? (view.action.action === 'unnecessary' ? 'console-action-neutral' : view.action.action === 'totally wrong' ? 'console-action-review' : 'console-action-green') : view.action.type === 'Snooze' ? 'console-action-snooze' : view.action.type === 'Close' || view.action.type === 'CloseNotPlanned' || view.action.type === 'OkAndAwaitingWorkspace' || view.action.type === 'SetStatus' || view.action.type === 'SetInTmuxByHuman' ? 'console-action-green' : 'console-action-green'}`}
+              data-action={view.action.type}
+              data-review-action={
+                view.action.type === 'SubmitPullRequestReview'
+                  ? view.action.action
+                  : undefined
+              }
               type="button"
               key={view.label}
               onClick={() => announce(view.action)}
