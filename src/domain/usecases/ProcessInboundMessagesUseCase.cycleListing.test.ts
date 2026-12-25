@@ -1,0 +1,72 @@
+import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
+import { GhCliInboundTaskRepository } from '../../adapter/repositories/GhCliInboundTaskRepository';
+import { GitHubSearchPacer } from '../../adapter/repositories/GitHubSearchPacer';
+
+describe('ProcessInboundMessagesUseCase cycle task listing', () => {
+  it('shows a task created by an earlier batch to a later batch search', async () => {
+    let listingCalls = 0;
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (args.some((arg) => arg.includes('/issues?state=open'))) {
+        listingCalls += 1;
+        return {
+          stdout: JSON.stringify(
+            listingCalls === 1
+              ? []
+              : [
+                  {
+                    html_url: 'https://github.com/o/r/issues/9',
+                    title: 'Matter alpha task',
+                    body: 'Matter alpha and Matter beta',
+                  },
+                ],
+          ),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (args[0] === 'issue' && args[1] === 'create')
+        return {
+          stdout: 'https://github.com/o/r/issues/9\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      {
+        runCommand,
+        spawnInteractive: () => undefined,
+      } satisfies LocalCommandRunner,
+      'test-login',
+      () => new Date('2026-12-25T00:00:00Z'),
+      new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
+    );
+
+    repository.beginSearchCycle();
+    await repository.searchOpenTasksMentioning('o/r', 'Matter alpha');
+    await repository.createTask({
+      taskRepository: 'o/r',
+      title: 'Matter alpha task',
+      body: 'Matter alpha',
+      labelNames: [],
+    });
+    const laterBatchTasks = await repository.searchOpenTasksMentioning(
+      'o/r',
+      'Matter beta',
+    );
+
+    expect(laterBatchTasks).toEqual([
+      expect.objectContaining({
+        issueUrl: 'https://github.com/o/r/issues/9',
+        title: 'Matter alpha task',
+      }),
+    ]);
+  });
+});
