@@ -73,6 +73,25 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     changeLogRepository === null
       ? async () => ({ kind: 'unknownProject' as const })
       : consoleChangeLogReadChangesAfter({ changeLogRepository });
+  const projectIssuesCacheReader = {
+    read: async (projectId: string) => {
+      const existing = projectIssuesCacheRepositoryByProjectId.get(projectId);
+      const repository = existing ?? input.projectIssuesCacheRepository;
+      if (repository === undefined) return null;
+      if (existing === undefined) {
+        projectIssuesCacheRepositoryByProjectId.set(projectId, repository);
+      }
+      const cached = await repository.read(projectId);
+      if (cached === null) return null;
+      const itemUpdatedAtByItemId = {
+        ...cached.itemUpdatedAtByItemId,
+      };
+      for (const issue of cached.issues) {
+        itemUpdatedAtByItemId[issue.itemId] ??= cached.lastFetchedAt;
+      }
+      return { ...cached, itemUpdatedAtByItemId };
+    },
+  };
   const readFullSnapshot =
     changeLogRepository === null || input.v2.changeLogBaseDirectory === null
       ? async () => ({ kind: 'unknownProject' as const })
@@ -89,27 +108,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
               fileSystem: createNodeFsConsoleDurableFileSystem(),
             }),
             projectItemSource: createLocalStorageCacheConsoleProjectItemSource({
-              projectIssuesCacheReader: {
-                read: async (projectId) => {
-                  const projectIssuesCacheRepository =
-                    projectIssuesCacheRepositoryByProjectId.get(projectId) ??
-                    input.projectIssuesCacheRepository;
-                  if (projectIssuesCacheRepository === undefined) {
-                    return null;
-                  }
-                  const cached =
-                    await projectIssuesCacheRepository.read(projectId);
-                  if (cached === null) return null;
-                  const itemUpdatedAtByItemId = {
-                    ...cached.itemUpdatedAtByItemId,
-                  };
-                  for (const issue of cached.issues) {
-                    itemUpdatedAtByItemId[issue.itemId] ??=
-                      cached.lastFetchedAt;
-                  }
-                  return { ...cached, itemUpdatedAtByItemId };
-                },
-              },
+              projectIssuesCacheReader,
               resolveProjectId: async (projectCode) => {
                 return resolveProjectId(projectCode);
               },
@@ -117,16 +116,6 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
           },
           1000,
         );
-  const projectIssuesCacheReader = {
-    read: async (projectId: string) => {
-      const existing = projectIssuesCacheRepositoryByProjectId.get(projectId);
-      if (existing !== undefined) return existing.read(projectId);
-      const repository = input.projectIssuesCacheRepository;
-      if (repository === undefined) return null;
-      projectIssuesCacheRepositoryByProjectId.set(projectId, repository);
-      return repository.read(projectId);
-    },
-  };
   const v2Handler = createHandler({
     accessToken: input.v2.accessToken,
     readChangesAfter,
