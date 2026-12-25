@@ -114,56 +114,6 @@ describe('parseInboundTriageOutput', () => {
       expectedUnjudged: [],
     },
     {
-      name: 'record with an explicit withoutDestination destination is valid with no candidates',
-      rawText: JSON.stringify({
-        judgements: [
-          {
-            messageId: 'm1',
-            category: 'record',
-            destination: { kind: 'withoutDestination' },
-          },
-          { messageId: 'm2', category: 'record', candidateIssueUrl: 'none' },
-        ],
-      }),
-      expectedJudgements: [
-        {
-          messageId: 'm1',
-          category: 'record',
-          destination: { kind: 'withoutDestination' },
-        },
-        {
-          messageId: 'm2',
-          category: 'record',
-          destination: { kind: 'withoutDestination' },
-        },
-      ],
-      expectedUnjudged: [],
-    },
-    {
-      name: 'record with an explicit withoutDestination keeps a listed candidate URL',
-      rawText: JSON.stringify({
-        judgements: [
-          {
-            messageId: 'm1',
-            category: 'record',
-            candidateIssueUrl: 'https://github.com/o/r/issues/1',
-            destination: { kind: 'withoutDestination' },
-          },
-        ],
-      }),
-      expectedJudgements: [
-        {
-          messageId: 'm1',
-          category: 'record',
-          destination: {
-            kind: 'existingTask',
-            issueUrl: 'https://github.com/o/r/issues/1',
-          },
-        },
-      ],
-      expectedUnjudged: ['m2'],
-    },
-    {
       name: 'record with an unlisted URL remains invalid',
       rawText: JSON.stringify({
         judgements: [
