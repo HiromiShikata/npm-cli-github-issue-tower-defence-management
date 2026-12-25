@@ -47,10 +47,27 @@ describe('inbound work-need gate prompt builders', () => {
     expect(buildInboundWorkNeedGateDuties(sources)).toBe(expected);
   });
 
-  it('builds the exact system prompt with trimmed duties', () => {
-    expect(buildInboundWorkNeedGateSystemPrompt('  Duty text  ')).toBe(
-      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nDuty text`,
+  it('builds the exact system prompt with trimmed duties and criteria', () => {
+    const criteriaText = '  Criteria line one  \nCriteria line two  ';
+
+    expect(
+      buildInboundWorkNeedGateSystemPrompt('  Duty text  ', criteriaText),
+    ).toBe(
+      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nDuty text\n\n受信メールの判定基準:\nCriteria line one  \nCriteria line two\n\nこの判定基準の action 項目に当たる連絡は、会社の仕事の一覧に当てはまる仕事がなくても作業が要ります。`,
     );
+  });
+
+  it('includes the criteria text verbatim after the base prompt', () => {
+    const criteriaText = 'DMARC aggregate report\nAction: review the report';
+    const prompt = buildInboundWorkNeedGateSystemPrompt(
+      'Duty text',
+      criteriaText,
+    );
+
+    expect(prompt.startsWith(INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT)).toBe(
+      true,
+    );
+    expect(prompt).toContain(criteriaText);
   });
 
   it('replaces sender, subject and body in one pass', () => {
