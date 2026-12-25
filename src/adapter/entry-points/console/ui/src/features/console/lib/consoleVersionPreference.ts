@@ -52,8 +52,29 @@ export const decideConsoleVersionStartupRedirect = ({
   pathname: string;
 }): string | null => {
   const tabPath = parseConsoleTabPath(pathname);
-  if (parseStoredConsoleVersion(storedValue) !== 'v2' || tabPath === null) {
+  if (parseStoredConsoleVersion(storedValue) !== 'v2') {
     return null;
   }
-  return buildV2ConsoleTabPath(tabPath);
+  if (tabPath !== null) return buildV2ConsoleTabPath(tabPath);
+  if (pathname === '/') return '/v2/';
+  return null;
+};
+
+export const planV1Navigation = ({
+  storedValue,
+  url,
+  method,
+}: {
+  storedValue: string | null;
+  url: string;
+  method: 'push' | 'replace';
+}):
+  | { kind: 'history'; method: 'push' | 'replace'; url: string }
+  | { kind: 'redirect'; url: string } => {
+  const pathname = url.split(/[?#]/, 1)[0];
+  const tabPath = parseConsoleTabPath(pathname);
+  if (parseStoredConsoleVersion(storedValue) === 'v2' && tabPath !== null) {
+    return { kind: 'redirect', url: buildV2ConsoleTabPath(tabPath) };
+  }
+  return { kind: 'history', method, url };
 };

@@ -10,8 +10,7 @@ import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAir
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
 
-if (redirectToStoredConsoleVersion(window)) {
-} else {
+if (!redirectToStoredConsoleVersion(window)) {
   startConsoleV1();
 }
 
