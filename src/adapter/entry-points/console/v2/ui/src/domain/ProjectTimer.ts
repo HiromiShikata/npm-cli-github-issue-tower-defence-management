@@ -86,6 +86,7 @@ export const findNextTimerPjcode = (input: {
   settings: TimerSettings;
   todoByHumanCounts: Record<string, number>;
   awaitingOwnerCounts: Record<string, number>;
+  projectErrors: Record<string, string>;
 }): string | null =>
   findNextPjcodeWithMinutes(
     input.pjcodes,
@@ -93,4 +94,5 @@ export const findNextTimerPjcode = (input: {
     input.settings.projectMinutes,
     input.todoByHumanCounts,
     input.awaitingOwnerCounts,
+    input.projectErrors,
   );
