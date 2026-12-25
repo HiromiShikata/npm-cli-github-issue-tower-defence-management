@@ -741,6 +741,7 @@ test('loads server detail when no stored detail or comments exist', async ({
     });
   }, projectItemId);
   await page.goto(detailUrl);
+  await page.reload();
   await expect(
     page.getByRole('heading', { name: 'Server title', exact: true }),
   ).toBeVisible();

@@ -36,7 +36,6 @@ export const ProjectItemDetailPage = () => {
       foldSettings={foldSettings}
       onSubmit={state.submit}
       notice={state.notice}
-      descriptionInitiallyExpanded={state.descriptionInitiallyExpanded}
     />
   );
 };

@@ -19,7 +19,6 @@ export type ProjectItemDetailViewProps = {
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
-  descriptionInitiallyExpanded?: boolean;
 };
 type AnnouncementAction =
   ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
@@ -298,7 +297,6 @@ export const ProjectItemDetailView = ({
   foldSettings,
   onSubmit,
   notice,
-  descriptionInitiallyExpanded = false,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
@@ -308,8 +306,9 @@ export const ProjectItemDetailView = ({
   const [comment, setComment] = useState('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
+  const comments = screen.itemDetail?.comments ?? [];
   const [descriptionExpanded, setDescriptionExpanded] = useState(
-    descriptionInitiallyExpanded,
+    comments.length === 0,
   );
   const item = screen.items.find(
     (candidate) => candidate.projectItemId === projectItemId,
@@ -530,7 +529,7 @@ export const ProjectItemDetailView = ({
           </section>
         ) : null}
         <CommentPanel
-          comments={screen.itemDetail?.comments ?? []}
+          comments={comments}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
         />

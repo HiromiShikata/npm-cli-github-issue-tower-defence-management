@@ -152,7 +152,6 @@ export type ProjectItemDetailScreenState = {
   notFound: boolean;
   notReached: boolean;
   notice: string | null;
-  descriptionInitiallyExpanded: boolean;
   submit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
 };
 
@@ -164,8 +163,6 @@ export const useProjectItemDetailScreen = (
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [notReached, setNotReached] = useState(false);
-  const [descriptionInitiallyExpanded, setDescriptionInitiallyExpanded] =
-    useState(false);
   const [repositories, setRepositories] =
     useState<LocalStoreRepositories | null>(null);
   const mountedRef = useRef(true);
@@ -208,25 +205,6 @@ export const useProjectItemDetailScreen = (
         if (!active) return;
         if (result === 'notFound') setNotFound(true);
         if (result === 'notReached') setNotReached(true);
-        if (
-          result === 'found' &&
-          (reloaded.screen.itemDetail === undefined ||
-            reloaded.screen.itemDetail.detail === null)
-        ) {
-          setDescriptionInitiallyExpanded(
-            reloaded.screen.itemDetail?.detail == null &&
-              (reloaded.screen.itemDetail?.comments.length ?? 0) === 0,
-          );
-          const after = await screenSnapshotReload({
-            localStore: store.repositories,
-            clock: { now: () => new Date() },
-          })({
-            pjcode,
-            screenUrl: screenUrl(),
-            itemDetailProjectItemId: projectItemId,
-          });
-          if (active && after.kind === 'reloaded') setScreen(after.screen);
-        }
       } catch (caught) {
         const message =
           caught instanceof Error
@@ -376,7 +354,6 @@ export const useProjectItemDetailScreen = (
     notFound,
     notReached,
     notice: null,
-    descriptionInitiallyExpanded,
     submit,
   };
 };
