@@ -38,7 +38,6 @@ export const ConsoleMarkdownImage = ({
   const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
   const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
-  const [foregroundMediaReady, setForegroundMediaReady] = useState(false);
   const foregroundMediaReleaseRef = useRef<(() => void) | null>(null);
   const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(() =>
     hasStoredImageCopySynchronously(src) ? true : null,
@@ -125,7 +124,6 @@ export const ConsoleMarkdownImage = ({
   useLayoutEffect(() => {
     foregroundMediaReleaseRef.current =
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
-    setForegroundMediaReady(true);
     const image = imageRef.current;
     if (image?.complete === true && image.naturalWidth > 0) {
       setStatus('loaded');
@@ -169,7 +167,7 @@ export const ConsoleMarkdownImage = ({
       >
         <img
           ref={imageRef}
-          src={foregroundMediaReady ? requestedSrc : undefined}
+          src={requestedSrc}
           alt={alt}
           width={width ?? undefined}
           height={height ?? undefined}
