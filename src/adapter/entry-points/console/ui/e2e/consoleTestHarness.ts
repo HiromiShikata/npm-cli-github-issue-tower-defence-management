@@ -1731,6 +1731,8 @@ export type ConsoleE2eHarness = {
   renameIssueCalls: ConsoleE2eRenameIssueCall[];
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[];
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[];
+  cutNetwork: () => void;
+  restoreNetwork: () => void;
   restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
@@ -2213,7 +2215,30 @@ export const startConsoleE2eHarness = async (options?: {
     fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
     port: 0,
   });
-  server.on('request', load.observeRequest);
+  let networkCut = false;
+  const requestListeners = server.listeners('request');
+  const upgradeListeners = server.listeners('upgrade');
+  server.removeAllListeners('request');
+  server.removeAllListeners('upgrade');
+  server.on('request', (request, response) => {
+    if (networkCut) {
+      request.socket.destroy();
+      return;
+    }
+    load.observeRequest(request, response);
+    for (const listener of requestListeners) {
+      listener(request, response);
+    }
+  });
+  server.on('upgrade', (request, socket, head) => {
+    if (networkCut) {
+      socket.destroy();
+      return;
+    }
+    for (const listener of upgradeListeners) {
+      listener(request, socket, head);
+    }
+  });
 
   const address = server.address();
   if (address === null || typeof address === 'string') {
@@ -2261,6 +2286,12 @@ export const startConsoleE2eHarness = async (options?: {
     renameIssueCalls,
     updateIssueBodyCalls,
     updateIssueCommentBodyCalls,
+    cutNetwork: (): void => {
+      networkCut = true;
+    },
+    restoreNetwork: (): void => {
+      networkCut = false;
+    },
     restart: async ({ downMs }): Promise<number> => {
       const currentAddress = server.address();
       if (currentAddress === null || typeof currentAddress === 'string') {
