@@ -297,9 +297,14 @@ const runHeaderPlacementScenario = async (
   await assertIndicatorLayout(page, baseline, 'offline');
 
   await pressComment(page, 'offline queued comment');
-  await expect(offlineSummary).toHaveText(offlineSummaryWithOneQueued(page), {
-    useInnerText: true,
-  });
+  await expect(offlineSummary).toHaveText(
+    summaryWidthTier(page) === 'narrow'
+      ? '⚡ · 1 ▸'
+      : summaryWidthTier(page) === 'mobile'
+        ? '⚡ Offline · 1 ▸'
+        : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2} · 1 queued ▸/,
+    { useInnerText: true },
+  );
   await assertIndicatorLayout(page, baseline, 'offline');
   await offlineSummary.click();
   await assertExpandedListIsUsable(page);
