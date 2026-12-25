@@ -1,26 +1,43 @@
 import { useEffect, useState } from 'react';
 import {
   loadMermaidFrameDocument,
-  markMermaidFrameDocumentLoadPending,
   readLoadedMermaidFrameDocument,
   subscribeMermaidFrameDocument,
 } from '../lib/mermaidFrameDocumentLoader';
 
-export const useMermaidFrameDocument = (): string | null => {
-  markMermaidFrameDocumentLoadPending();
-  const [frameDocument, setFrameDocument] = useState<{
-    value: string | null;
-  }>({ value: readLoadedMermaidFrameDocument() });
+export type MermaidFrameDocumentState =
+  | { status: 'pending' }
+  | { status: 'ready'; document: string }
+  | { status: 'failed' };
+
+export const useMermaidFrameDocument = (): MermaidFrameDocumentState => {
+  const loadedDocument = readLoadedMermaidFrameDocument();
+  const [frameDocument, setFrameDocument] = useState<MermaidFrameDocumentState>(
+    loadedDocument === null
+      ? { status: 'pending' }
+      : { status: 'ready', document: loadedDocument },
+  );
 
   useEffect(() => {
-    setFrameDocument({ value: readLoadedMermaidFrameDocument() });
-    return subscribeMermaidFrameDocument((value) =>
-      setFrameDocument({ value }),
-    );
-  }, []);
-  useEffect(() => {
-    void loadMermaidFrameDocument();
+    const unsubscribe = subscribeMermaidFrameDocument((document) => {
+      setFrameDocument((currentFrameDocument) =>
+        currentFrameDocument.status === 'pending'
+          ? { status: 'ready', document }
+          : currentFrameDocument,
+      );
+    });
+    void loadMermaidFrameDocument().then((document) => {
+      setFrameDocument((currentFrameDocument) => {
+        if (currentFrameDocument.status !== 'pending') {
+          return currentFrameDocument;
+        }
+        return document === null
+          ? { status: 'failed' }
+          : { status: 'ready', document };
+      });
+    });
+    return unsubscribe;
   }, []);
 
-  return frameDocument.value;
+  return frameDocument;
 };

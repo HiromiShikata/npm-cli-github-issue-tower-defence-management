@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import { recordVideoShownWhenLoaded } from '../../lib/consoleVideoPrefetch';
 import {
@@ -41,7 +42,7 @@ export type ConsoleMarkdownViewProps = {
   body: string;
   deferRendering?: boolean;
   mermaidFrameSource?: string;
-  mermaidFrameDocument?: string | null;
+  mermaidFrameDocument?: MermaidFrameDocumentState;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;

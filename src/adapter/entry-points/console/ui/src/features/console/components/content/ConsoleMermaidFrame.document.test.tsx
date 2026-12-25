@@ -1,17 +1,19 @@
 import { render, screen, waitFor } from '@testing-library/react';
-import { useEffect } from 'react';
 import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
-import {
-  loadMermaidFrameDocument,
-  resetMermaidFrameDocumentLoaderForTest,
-} from '../../lib/mermaidFrameDocumentLoader';
+import { resetMermaidFrameDocumentLoaderForTest } from '../../lib/mermaidFrameDocumentLoader';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
+
+const javascriptResponse = (body: string): Response => {
+  const response = new Response(body);
+  Object.assign(response, {
+    ok: true,
+    headers: new Headers({ 'content-type': 'text/javascript' }),
+  });
+  return response;
+};
 
 const FrameWithLoadedDocument = ({ frameSource }: { frameSource?: string }) => {
   const frameDocument = useMermaidFrameDocument();
-  useEffect(() => {
-    void loadMermaidFrameDocument();
-  }, []);
   return (
     <ConsoleMermaidFrame
       code="graph TD; A-->B;"
@@ -56,11 +58,7 @@ describe('ConsoleMermaidFrame frame document', () => {
     const rendered = renderFrame();
     expect(screen.queryByTitle('Mermaid diagram')).toBeNull();
 
-    resolveFetch(
-      new Response('window.frameScriptRan = true;', {
-        headers: { 'content-type': 'text/javascript' },
-      }),
-    );
+    resolveFetch(javascriptResponse('window.frameScriptRan = true;'));
 
     await waitFor(() => {
       expect(getFrame().getAttribute('srcdoc')).toContain(
@@ -96,7 +94,7 @@ describe('ConsoleMermaidFrame frame document', () => {
         code="graph TD; A-->B;"
         fillWidth={false}
         frameSource="data:text/html,mock"
-        frameDocument="<html></html>"
+        frameDocument={{ status: 'ready', document: '<html></html>' }}
       />,
     );
 

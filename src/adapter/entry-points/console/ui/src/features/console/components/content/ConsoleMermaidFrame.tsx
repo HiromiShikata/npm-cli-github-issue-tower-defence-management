@@ -1,5 +1,5 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
-import { readMermaidFrameDocumentLoadStatus } from '../../lib/mermaidFrameDocumentLoader';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
@@ -8,11 +8,18 @@ import {
 
 export const MERMAID_FRAME_RESPONSE_TIMEOUT_MS = 15_000;
 
+const pendingMermaidFrameDocument: MermaidFrameDocumentState = {
+  status: 'pending',
+};
+const failedMermaidFrameDocument: MermaidFrameDocumentState = {
+  status: 'failed',
+};
+
 export type ConsoleMermaidFrameProps = {
   code: string;
   fillWidth: boolean;
   frameSource?: string;
-  frameDocument?: string | null;
+  frameDocument?: MermaidFrameDocumentState;
 };
 
 type MermaidFrameState =
@@ -33,21 +40,18 @@ export const ConsoleMermaidFrame = ({
   code,
   fillWidth,
   frameSource = MERMAID_FRAME_PATH,
-  frameDocument: providedDocument = null,
+  frameDocument: providedDocument,
 }: ConsoleMermaidFrameProps) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestIdRef = useRef<number>(0);
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
   const usesFrameDocument = frameSource.startsWith(MERMAID_FRAME_PATH);
-  const frameDocument = usesFrameDocument ? providedDocument : null;
-  const frameDocumentStatus = usesFrameDocument
-    ? readMermaidFrameDocumentLoadStatus()
-    : 'ready';
+  const frameDocument = usesFrameDocument
+    ? (providedDocument ?? pendingMermaidFrameDocument)
+    : failedMermaidFrameDocument;
   const shouldRenderFrame =
-    !usesFrameDocument ||
-    frameDocument !== null ||
-    frameDocumentStatus !== 'pending';
+    !usesFrameDocument || frameDocument.status !== 'pending';
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
 
@@ -109,8 +113,12 @@ export const ConsoleMermaidFrame = ({
       {shouldRenderFrame && (
         <iframe
           ref={frameRef}
-          src={frameDocument === null ? frameSource : undefined}
-          srcDoc={frameDocument ?? undefined}
+          src={frameDocument.status === 'ready' ? undefined : frameSource}
+          srcDoc={
+            frameDocument.status === 'ready'
+              ? frameDocument.document
+              : undefined
+          }
           title="Mermaid diagram"
           sandbox="allow-scripts"
           className="console-mermaid-frame"

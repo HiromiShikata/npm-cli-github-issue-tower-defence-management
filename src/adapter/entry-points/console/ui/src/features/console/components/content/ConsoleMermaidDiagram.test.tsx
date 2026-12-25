@@ -3,12 +3,22 @@ import { ConsoleMermaidDiagram } from './ConsoleMermaidDiagram';
 
 describe('ConsoleMermaidDiagram', () => {
   it('renders the diagram in the Mermaid frame', () => {
-    render(<ConsoleMermaidDiagram code="graph TD; A-->B;" />);
+    render(
+      <ConsoleMermaidDiagram
+        code="graph TD; A-->B;"
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     expect(screen.getByTitle('Mermaid diagram')).toBeInTheDocument();
   });
 
   it('opens the enlarged view carrying the same diagram', () => {
-    render(<ConsoleMermaidDiagram code="graph TD; A-->B;" />);
+    render(
+      <ConsoleMermaidDiagram
+        code="graph TD; A-->B;"
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByText('Enlarge diagram'));
     const dialog = screen.getByRole('dialog');
@@ -18,7 +28,12 @@ describe('ConsoleMermaidDiagram', () => {
   });
 
   it('closes the enlarged view again', () => {
-    render(<ConsoleMermaidDiagram code="graph TD; A-->B;" />);
+    render(
+      <ConsoleMermaidDiagram
+        code="graph TD; A-->B;"
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     fireEvent.click(screen.getByText('Enlarge diagram'));
     fireEvent.click(screen.getByLabelText('Close enlarged diagram'));
     expect(screen.queryByRole('dialog')).toBeNull();
