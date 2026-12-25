@@ -134,6 +134,16 @@ const createActionDraft = (
   );
 };
 
+const createNextActionHourDraft = (
+  projectItemId: string,
+  nextActionHour: number,
+): PendingOperationDraft => ({
+  operationId: crypto.randomUUID(),
+  projectItemId,
+  kind: 'NextActionHour',
+  value: { nextActionHour },
+});
+
 export type ProjectItemDetailScreenState = {
   screen: ScreenData | null;
   error: string | null;
@@ -220,28 +230,42 @@ export const useProjectItemDetailScreen = (
       );
       if (!item) return false;
       const drafts: PendingOperationDraft[] =
-        action.type === 'CommentAndClose'
+        action.type === 'SaveReactivationTrigger'
           ? [
               {
                 operationId: crypto.randomUUID(),
                 projectItemId,
-                kind: 'Comment',
-                value: { commentBody: action.body },
+                kind: 'DependedIssue',
+                value: {
+                  dependedIssueUrls: action.dependedIssueUrls,
+                  replaceExisting: true,
+                },
               },
               {
                 operationId: crypto.randomUUID(),
                 projectItemId,
-                kind: 'Close',
-                value: { isClosed: true },
+                kind: 'NextActionDate',
+                value: {
+                  nextActionDate:
+                    action.nextActionDate?.toISOString().slice(0, 10) ?? null,
+                },
               },
+              ...(action.nextActionHour === null
+                ? []
+                : [
+                    createNextActionHourDraft(
+                      projectItemId,
+                      action.nextActionHour,
+                    ),
+                  ]),
             ]
-          : action.type === 'ConfirmedAndClose'
+          : action.type === 'CommentAndClose'
             ? [
                 {
                   operationId: crypto.randomUUID(),
                   projectItemId,
                   kind: 'Comment',
-                  value: { commentBody: 'confirmed' },
+                  value: { commentBody: action.body },
                 },
                 {
                   operationId: crypto.randomUUID(),
@@ -250,21 +274,36 @@ export const useProjectItemDetailScreen = (
                   value: { isClosed: true },
                 },
               ]
-            : [
-                action.type === 'SetAgent'
-                  ? {
-                      operationId: crypto.randomUUID(),
-                      projectItemId,
-                      kind: 'Agent',
-                      value: { agentOptionId: action.agentOptionId },
-                    }
-                  : createActionDraft(
-                      action,
-                      item,
-                      projectItemId,
-                      crypto.randomUUID(),
-                    ),
-              ];
+            : action.type === 'ConfirmedAndClose'
+              ? [
+                  {
+                    operationId: crypto.randomUUID(),
+                    projectItemId,
+                    kind: 'Comment',
+                    value: { commentBody: 'confirmed' },
+                  },
+                  {
+                    operationId: crypto.randomUUID(),
+                    projectItemId,
+                    kind: 'Close',
+                    value: { isClosed: true },
+                  },
+                ]
+              : [
+                  action.type === 'SetAgent'
+                    ? {
+                        operationId: crypto.randomUUID(),
+                        projectItemId,
+                        kind: 'Agent',
+                        value: { agentOptionId: action.agentOptionId },
+                      }
+                    : createActionDraft(
+                        action,
+                        item,
+                        projectItemId,
+                        crypto.randomUUID(),
+                      ),
+                ];
       let latest = screen;
       for (const draft of drafts) {
         const result = await pendingOperationCreate({
@@ -275,7 +314,6 @@ export const useProjectItemDetailScreen = (
           screenUrl: screenUrl(),
           itemDetailProjectItemId: projectItemId,
           draft,
-          baseScreen: latest,
         });
         if (result.kind === 'created') latest = result.screen;
       }

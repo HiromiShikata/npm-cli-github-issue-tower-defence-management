@@ -32,6 +32,20 @@ export const buildProjectItemDetailSubmitNotice = (
   if (action.type === 'CloseNotPlanned') return 'Closed as not planned';
   if (action.type === 'Close') return 'Closed';
   if (action.type === 'DeleteAllComments') return 'Deleted all comments';
-  if (action.type === 'SaveReactivationTrigger') return null;
+  if (action.type === 'SaveReactivationTrigger') {
+    const urlPart =
+      action.dependedIssueUrls.length === 0
+        ? 'no depended issue'
+        : `depended issue ${action.dependedIssueUrls.join(', ')}`;
+    const schedulePart =
+      action.nextActionDate !== null && action.nextActionHour !== null
+        ? `${action.nextActionDate.toISOString().slice(0, 10)} ${String(action.nextActionHour).padStart(2, '0')}:00 UTC`
+        : action.nextActionDate !== null
+          ? `${action.nextActionDate.toISOString().slice(0, 10)} (no hour)`
+          : action.nextActionHour !== null
+            ? `${String(action.nextActionHour).padStart(2, '0')}:00 UTC (no date)`
+            : 'no next action date or hour';
+    return `Reactivation Trigger saved: ${urlPart}, ${schedulePart}`;
+  }
   return null;
 };

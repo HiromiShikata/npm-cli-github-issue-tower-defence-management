@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
@@ -114,8 +114,10 @@ export const ProjectItemDetailView = ({
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
   const [showTrigger, setShowTrigger] = useState(false);
+  const [triggerUrl, setTriggerUrl] = useState('');
   const [triggerDate, setTriggerDate] = useState('');
   const [comment, setComment] = useState('');
+  const commentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const item = screen.items.find(
     (candidate) => candidate.projectItemId === projectItemId,
   );
@@ -135,7 +137,11 @@ export const ProjectItemDetailView = ({
     }
     const commentBody = commentBodyForAction(action);
     let pendingComment: HTMLElement | null = null;
-    if (commentBody !== null && commentBody.trim().length > 0) {
+    if (
+      action.type === 'Comment' &&
+      commentBody !== null &&
+      commentBody.trim().length > 0
+    ) {
       pendingComment = document.createElement('article');
       pendingComment.className = 'console-comment';
       const author = document.createElement('strong');
@@ -153,7 +159,12 @@ export const ProjectItemDetailView = ({
   };
   const submitComment = async (action: ProjectItemAction) => {
     const body = commentBodyForAction(action);
-    if (body !== null) setComment('');
+    if (body !== null) {
+      setComment('');
+      if (commentTextareaRef.current !== null) {
+        commentTextareaRef.current.value = '';
+      }
+    }
     if (await announce(action)) {
       setComment('');
     } else if (body !== null) {
@@ -215,6 +226,24 @@ export const ProjectItemDetailView = ({
           ))}
         </div>
       </header>
+      {item.dependedIssueUrls.length > 0 ? (
+        <div className="console-detail-depended-issue-url">
+          <span className="console-detail-depended-issue-url-label">
+            Depended Issue URL
+          </span>
+          {item.dependedIssueUrls.map((url) => (
+            <a
+              className="console-markdown-reference console-markdown-reference-plain"
+              href={url}
+              key={url}
+              rel="noreferrer"
+              target="_blank"
+            >
+              {url}
+            </a>
+          ))}
+        </div>
+      ) : null}
       <div className="console-detail-body">
         <section className="console-panel">
           <h2>Description</h2>
@@ -271,6 +300,7 @@ export const ProjectItemDetailView = ({
       <div className="console-detail-dock">
         {notice ? <span role="status">{notice}</span> : null}
         <textarea
+          ref={commentTextareaRef}
           placeholder="Leave a comment…"
           value={comment}
           onChange={(event) => setComment(event.target.value)}
@@ -393,6 +423,14 @@ export const ProjectItemDetailView = ({
         {showTrigger ? (
           <div>
             <label>
+              Depended Issue URL
+              <input
+                aria-label="Depended Issue URL"
+                value={triggerUrl}
+                onChange={(event) => setTriggerUrl(event.target.value)}
+              />
+            </label>
+            <label>
               Next Action Date
               <input
                 aria-label="Next Action Date"
@@ -405,7 +443,9 @@ export const ProjectItemDetailView = ({
               onClick={() => {
                 announce({
                   type: 'SaveReactivationTrigger',
-                  dependedIssueUrls: item.dependedIssueUrls,
+                  dependedIssueUrls: triggerUrl
+                    ? [triggerUrl]
+                    : item.dependedIssueUrls,
                   nextActionDate: triggerDate
                     ? new Date(`${triggerDate}T00:00:00Z`)
                     : null,
