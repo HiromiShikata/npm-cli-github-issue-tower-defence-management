@@ -115,10 +115,6 @@ describe('ProjectItemAction', () => {
         expected: item(),
       },
       {
-        action: { type: 'Unnecessary' },
-        expected: item(),
-      },
-      {
         action: {
           type: 'SaveReactivationTrigger',
           dependedIssueUrls: ['https://example.test/2'],
@@ -320,18 +316,6 @@ describe('ProjectItemAction', () => {
         action: { type: 'DeleteAllComments' },
         expected: [{ kind: 'DeleteAllComments', value: {} }],
       },
-      {
-        action: { type: 'Unnecessary' },
-        expected: [
-          {
-            kind: 'Triage',
-            value: {
-              triageAction: 'unnecessary',
-              commentBody: 'This pull request is unnecessary.',
-            },
-          },
-        ],
-      },
     ];
 
     for (const testCase of cases) {
@@ -457,7 +441,6 @@ describe('ProjectItemAction', () => {
       { type: 'Close' },
       { type: 'OkAndAwaitingWorkspace' },
       { type: 'DeleteAllComments' },
-      { type: 'Unnecessary' },
       {
         type: 'SaveReactivationTrigger',
         dependedIssueUrls: [],
@@ -647,22 +630,6 @@ describe('remaining item-detail actions', () => {
         action: { type: 'SetAgent', agentName: null },
         expected: [{ kind: 'Agent', value: { agentOptionId: null } }],
       },
-      {
-        action: { type: 'ApproveAndMerge' },
-        expected: [
-          {
-            kind: 'Review',
-            value: { reviewAction: 'approveAndMerge', commentBody: null },
-          },
-        ],
-      },
-      {
-        action: { type: 'TotallyWrong' },
-        expected: [
-          { kind: 'Comment', value: { commentBody: 'totally wrong' } },
-          { kind: 'Close', value: { isClosed: true } },
-        ],
-      },
     ];
 
     for (const testCase of cases) {
@@ -696,8 +663,6 @@ describe('remaining item-detail actions', () => {
       { action: { type: 'ConfirmedAndClose' }, expected: true },
       { action: { type: 'CloseNotPlanned' }, expected: true },
       { action: { type: 'SetAgent', agentName: null }, expected: true },
-      { action: { type: 'ApproveAndMerge' }, expected: true },
-      { action: { type: 'TotallyWrong' }, expected: true },
     ];
 
     for (const testCase of cases) {

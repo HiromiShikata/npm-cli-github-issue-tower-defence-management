@@ -37,9 +37,6 @@ export type ProjectItemAction =
   | { type: 'ConfirmedAndClose' }
   | { type: 'CloseNotPlanned' }
   | { type: 'SetAgent'; agentName: string | null }
-  | { type: 'ApproveAndMerge' }
-  | { type: 'TotallyWrong' }
-  | { type: 'Unnecessary' }
   | { type: 'DeleteAllComments' }
   | {
       type: 'SaveReactivationTrigger';
@@ -211,30 +208,6 @@ export const buildProjectItemActionChanges = (
       ];
     case 'SetAgent':
       return [{ kind: 'Agent', value: { agentOptionId: action.agentName } }];
-    case 'ApproveAndMerge':
-      return [
-        {
-          kind: 'Review',
-          value: { reviewAction: 'approveAndMerge', commentBody: null },
-        },
-      ];
-    case 'TotallyWrong':
-      return buildCommentChanges('totally wrong', [
-        {
-          kind: 'Close',
-          value: { isClosed: true },
-        },
-      ]);
-    case 'Unnecessary':
-      return [
-        {
-          kind: 'Triage',
-          value: {
-            triageAction: 'unnecessary',
-            commentBody: 'This pull request is unnecessary.',
-          },
-        },
-      ];
     case 'DeleteAllComments':
       return [{ kind: 'DeleteAllComments', value: {} }];
     case 'SaveReactivationTrigger': {
