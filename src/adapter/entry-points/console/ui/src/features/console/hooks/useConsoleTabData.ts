@@ -382,20 +382,6 @@ const snapshotsFromStored = (
   return snapshots;
 };
 
-const FAST_STORED_LISTS_KEY_PREFIX = 'console-fast-stored-lists:';
-
-const writeFastStoredLists = (stored: ConsoleStoredLists): void => {
-  if (!window.location.pathname.startsWith('/projects/')) return;
-  try {
-    window.localStorage.setItem(
-      `${FAST_STORED_LISTS_KEY_PREFIX}${stored.pjcode}`,
-      JSON.stringify(stored),
-    );
-  } catch (cause: unknown) {
-    console.warn('Failed to write the fast console list copy:', cause);
-  }
-};
-
 const prefetchChangedTabs = (
   stored: ConsoleStoredLists,
   changedTabs: string[],
@@ -468,9 +454,6 @@ export const useConsoleTabData = (
     const registryEntry =
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
-    if (registryEntry === null) {
-      setVisible({ pjcode, snapshots: emptySnapshots() });
-    }
     setSettledTabs(emptySettledTabs(pjcode === null));
     if (
       registryEntry !== null &&
@@ -551,7 +534,6 @@ export const useConsoleTabData = (
       });
       if (cancelled || stored === null) return;
       rememberStoredConsoleLists(stored);
-      writeFastStoredLists(stored);
       const outcome = publish(
         snapshotsFromStored(stored, true),
         stored.revision,
@@ -580,7 +562,6 @@ export const useConsoleTabData = (
         if (outcome === 'published') {
           reportHydration('network_published', true);
         }
-        writeFastStoredLists(applied.stored);
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
