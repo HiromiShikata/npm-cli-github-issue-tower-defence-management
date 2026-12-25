@@ -3,8 +3,11 @@ import { flushSync } from 'react-dom';
 import { dexieOpenLocalStore } from '../../../adapter/repository/dexieLocalStore';
 import { buildV2ProjectItemDetailPath } from '../../../domain/ConsoleRoutePath';
 import type { ProjectItem } from '../../../domain/ProjectItem';
+import type { Story } from '../../../domain/Story';
 import { createInMemoryClock } from '../../../usecase/inMemoryClock';
+import type { PendingOperationDraft } from '../../../usecase/pendingOperationCreate';
 import { StoryTabList } from './adapter/presentation/StoryTabList';
+import { storyTabStoryOperation } from './adapter/repository/storyTabStoryOperation';
 import { storyTabTaskChange } from './adapter/repository/storyTabTaskChange';
 import { useStoryTabScreen } from './adapter/repository/useStoryTabScreen';
 import {
@@ -36,6 +39,7 @@ export const StoryTabPage = ({
   );
   const [revision, setRevision] = useState(0);
   const [displayItems, setDisplayItems] = useState<ProjectItem[] | null>(null);
+  const [displayStories, setDisplayStories] = useState<Story[] | null>(null);
 
   useEffect(() => {
     const onPopState = () =>
@@ -58,12 +62,12 @@ export const StoryTabPage = ({
     return <p>{`Failed to load stories: ${state.message}`}</p>;
 
   const rows = buildStoryTabRows({
-    stories: state.stories,
+    stories: displayStories ?? state.stories,
     items: displayItems ?? state.items,
     filter,
   });
   const summary = buildStoryTabSummary({
-    stories: state.stories,
+    stories: displayStories ?? state.stories,
     items: displayItems ?? state.items,
     filter,
   });
@@ -87,6 +91,18 @@ export const StoryTabPage = ({
       `${window.location.pathname}${writeStoryTabViewState(window.location.search, nextView)}`,
     );
     setViewState(nextView);
+  };
+  const storyOperation = async (draft: PendingOperationDraft) => {
+    flushSync(() => setRevision((value) => value + 1));
+    const store = await dexieOpenLocalStore();
+    const result = await storyTabStoryOperation({
+      localStore: store.repositories,
+      clock: createInMemoryClock(),
+    })({ pjcode, screenUrl, draft });
+    store.close();
+    if (result.kind !== 'created')
+      throw new Error('Could not create pending operation');
+    setDisplayStories(result.screen.stories);
   };
   const changeFields = (fields: StoryTabRowField[]) => {
     const nextView = { ...viewState, shownRowFields: fields };
@@ -151,8 +167,13 @@ export const StoryTabPage = ({
       filter={filter}
       shownRowFields={viewState.shownRowFields}
       statusOptionNames={statusOptionNames}
-      agentNames={[]}
-      storyOptions={state.stories.map((story) => ({
+      agentOptions={
+        state.project.agentOptions?.map(({ agentOptionId, name }) => ({
+          agentOptionId,
+          name,
+        })) ?? []
+      }
+      storyOptions={(displayStories ?? state.stories).map((story) => ({
         storyOptionId: story.storyOptionId,
         name: story.name,
       }))}
@@ -168,6 +189,81 @@ export const StoryTabPage = ({
           buildV2ProjectItemDetailPath({ pjcode, projectItemId }),
         );
       }}
+      onStoryAdd={(storyName, color) =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'StoryAdd',
+          value: { storyName, color },
+        })
+      }
+      onStoryRename={(storyOptionId, newName) =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'StoryRename',
+          value: { storyOptionId, newName },
+        })
+      }
+      onStoryColor={(storyOptionId, newColor) =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'StoryColor',
+          value: { storyOptionId, newColor },
+        })
+      }
+      onStoryDescription={(storyOptionId, description) =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'StoryDescription',
+          value: { storyOptionId, description },
+        })
+      }
+      onStoryReorder={(storyOptionId, direction, targetStoryOptionId) =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'StoryReorder',
+          value: { storyOptionId, direction, targetStoryOptionId },
+        })
+      }
+      onStoryDelete={(storyOptionId) =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'DeleteStory',
+          value: { storyOptionId },
+        })
+      }
+      onStorySortByColor={() =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'StorySortByColor',
+          value: {},
+        })
+      }
+      onCreateIssue={(storyName, title, body, agentOptionId, referenceUrl) =>
+        storyOperation({
+          operationId: crypto.randomUUID(),
+          projectItemId: '',
+          kind: 'CreateIssue',
+          value: {
+            nameWithOwner: new URL(state.project.githubProjectUrl).pathname
+              .split('/')
+              .filter(Boolean)
+              .slice(-2)
+              .join('/'),
+            title,
+            body,
+            storyName,
+            agentOptionId,
+            referenceUrl,
+          },
+        })
+      }
       revision={revision}
     />
   );

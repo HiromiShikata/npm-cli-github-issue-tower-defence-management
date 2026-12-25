@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import type { ProjectItemFieldChange } from '../../../../../domain/PendingOperation';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import { Badge } from '../../../../../shared/ui/Badge';
@@ -71,7 +71,7 @@ const TaskControls = ({
 }: {
   item: ProjectItem;
   statuses: string[];
-  agents: string[];
+  agents: { agentOptionId: string; name: string }[];
   stories: { storyOptionId: string; name: string }[];
   shownRowFields: StoryTabRowField[];
   onChange?: (id: string, change: ChangeType) => void;
@@ -86,7 +86,11 @@ const TaskControls = ({
       : '',
   );
   const availableAgents =
-    agents.length === 0 ? (item.agent === null ? [] : [item.agent]) : agents;
+    agents.length === 0
+      ? item.agent === null
+        ? []
+        : [{ agentOptionId: item.agent, name: item.agent }]
+      : agents;
   const dependedIssueUrlsText = item.dependedIssueUrls.join(', ');
   const committedDependedIssueUrlsText = useRef(dependedIssueUrlsText);
   const storedDateValue = item.nextActionDate?.toISOString().slice(0, 10) ?? '';
@@ -98,7 +102,8 @@ const TaskControls = ({
       ? String(item.nextActionHour)
       : '';
   const selectedAgent =
-    item.agent !== null && availableAgents.includes(item.agent)
+    item.agent !== null &&
+    availableAgents.some((agent) => agent.agentOptionId === item.agent)
       ? item.agent
       : '';
   const emit = (change: ChangeType) => onChange?.(item.projectItemId, change);
@@ -239,9 +244,9 @@ const TaskControls = ({
         <option value="" disabled={item.agent !== null}>
           — agent —
         </option>
-        {[...new Set(availableAgents)].map((name) => (
-          <option key={name} value={name}>
-            {name}
+        {availableAgents.map((agent) => (
+          <option key={agent.agentOptionId} value={agent.agentOptionId}>
+            {agent.name}
           </option>
         ))}
       </select>
@@ -255,23 +260,33 @@ export const StoryTabRowView = ({
   onToggle,
   shownRowFields = [...STORY_TAB_ROW_FIELDS],
   statusOptionNames = [],
+  agentOptions = [],
   agentNames = [],
   storyOptions = [],
   now = new Date(),
   onTaskChange,
   onOpenItem,
+  onOpenDialog,
+  onStoryReorder,
 }: {
   row: StoryTabRow;
   isExpanded: boolean;
   onToggle: () => void;
   shownRowFields?: StoryTabRowField[];
   statusOptionNames?: string[];
+  agentOptions?: { agentOptionId: string; name: string }[];
   agentNames?: string[];
   storyOptions?: { storyOptionId: string; name: string }[];
   now?: Date;
   onTaskChange?: (id: string, change: ChangeType) => void;
   onOpenItem?: (id: string) => void;
   revision?: number;
+  onOpenDialog?: (dialog: StoryDialog) => void;
+  onStoryReorder?: (
+    storyOptionId: string,
+    direction: 'up' | 'down',
+    targetStoryOptionId: string | null,
+  ) => Promise<void>;
 }) => (
   <li className="console-story-list-row">
     <div className="console-story-list-row-main">
@@ -294,6 +309,50 @@ export const StoryTabRowView = ({
       >
         {isExpanded ? '▾' : '▸'}
       </button>
+      <button
+        type="button"
+        onClick={() => onOpenDialog?.({ kind: 'task', row })}
+      >
+        + Add task
+      </button>
+      <button
+        type="button"
+        aria-label="Move up"
+        onClick={() => void onStoryReorder?.(row.storyOptionId, 'up', null)}
+      >
+        Move up
+      </button>
+      <button
+        type="button"
+        aria-label="Move down"
+        onClick={() => void onStoryReorder?.(row.storyOptionId, 'down', null)}
+      >
+        Move down
+      </button>
+      <button
+        type="button"
+        onClick={() => onOpenDialog?.({ kind: 'rename', row })}
+      >
+        Rename
+      </button>
+      <button
+        type="button"
+        onClick={() => onOpenDialog?.({ kind: 'color', row })}
+      >
+        Change color
+      </button>
+      <button
+        type="button"
+        onClick={() => onOpenDialog?.({ kind: 'description', row })}
+      >
+        Edit description
+      </button>
+      <button
+        type="button"
+        onClick={() => onOpenDialog?.({ kind: 'delete', row })}
+      >
+        Delete story
+      </button>
     </div>
     {row.description !== '' && (
       <p className="console-story-description">{row.description}</p>
@@ -315,7 +374,11 @@ export const StoryTabRowView = ({
             <TaskControls
               item={item}
               statuses={statusOptionNames}
-              agents={agentNames}
+              agents={
+                agentOptions.length > 0
+                  ? agentOptions
+                  : agentNames.map((name) => ({ agentOptionId: name, name }))
+              }
               stories={storyOptions}
               shownRowFields={shownRowFields}
               onChange={onTaskChange}
@@ -333,6 +396,7 @@ export type StoryTabListProps = {
   filter?: StoryTabFilter;
   shownRowFields?: StoryTabRowField[];
   statusOptionNames?: string[];
+  agentOptions?: { agentOptionId: string; name: string }[];
   agentNames?: string[];
   expandedStoryIds: ReadonlySet<string> | string[];
   storyOptions?: { storyOptionId: string; name: string }[];
@@ -343,11 +407,184 @@ export type StoryTabListProps = {
   onTaskChange?: (id: string, change: ChangeType) => void;
   onOpenItem?: (id: string) => void;
   revision?: number;
+  onStoryAdd?: (storyName: string, color: string) => Promise<void>;
+  onStoryRename?: (storyOptionId: string, newName: string) => Promise<void>;
+  onStoryColor?: (storyOptionId: string, newColor: string) => Promise<void>;
+  onStoryDescription?: (
+    storyOptionId: string,
+    description: string,
+  ) => Promise<void>;
+  onStoryReorder?: (
+    storyOptionId: string,
+    direction: 'up' | 'down',
+    targetStoryOptionId: string | null,
+  ) => Promise<void>;
+  onStoryDelete?: (storyOptionId: string) => Promise<void>;
+  onStorySortByColor?: () => Promise<void>;
+  onCreateIssue?: (
+    storyName: string,
+    title: string,
+    body: string,
+    agentOptionId: string | null,
+    referenceUrl: string | null,
+  ) => Promise<void>;
 };
+type StoryDialog =
+  | { kind: 'add' }
+  | {
+      kind: 'rename' | 'color' | 'description' | 'delete' | 'task';
+      row: StoryTabRow;
+    };
 const toggleField = (fields: StoryTabRowField[], field: StoryTabRowField) =>
   fields.includes(field)
     ? fields.filter((value) => value !== field)
     : [...fields, field];
+
+const StoryOperationDialog = ({
+  dialog,
+  agentOptions,
+  onClose,
+  onSubmit,
+  onStoryAdd,
+  onStoryRename,
+  onStoryColor,
+  onStoryDescription,
+  onStoryDelete,
+  onCreateIssue,
+}: {
+  dialog: StoryDialog;
+  agentOptions: { agentOptionId: string; name: string }[];
+  onClose: () => void;
+  onSubmit: (action: () => Promise<void>) => Promise<void>;
+  onStoryAdd?: StoryTabListProps['onStoryAdd'];
+  onStoryRename?: StoryTabListProps['onStoryRename'];
+  onStoryColor?: StoryTabListProps['onStoryColor'];
+  onStoryDescription?: StoryTabListProps['onStoryDescription'];
+  onStoryDelete?: StoryTabListProps['onStoryDelete'];
+  onCreateIssue?: StoryTabListProps['onCreateIssue'];
+}) => {
+  const [name, setName] = useState(
+    dialog.kind === 'add' ? '' : 'row' in dialog ? dialog.row.name : '',
+  );
+  const [color, setColor] = useState(
+    dialog.kind === 'color' && 'row' in dialog ? dialog.row.color : 'RED',
+  );
+  const [description, setDescription] = useState(
+    dialog.kind === 'description' && 'row' in dialog
+      ? dialog.row.description
+      : '',
+  );
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [agentOptionId, setAgentOptionId] = useState('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (dialog.kind === 'add' && onStoryAdd !== undefined)
+      void onSubmit(() => onStoryAdd(name.trim(), color));
+    if (dialog.kind === 'rename' && onStoryRename !== undefined)
+      void onSubmit(() => onStoryRename(dialog.row.storyOptionId, name.trim()));
+    if (dialog.kind === 'color' && onStoryColor !== undefined)
+      void onSubmit(() => onStoryColor(dialog.row.storyOptionId, color));
+    if (dialog.kind === 'description' && onStoryDescription !== undefined)
+      void onSubmit(() =>
+        onStoryDescription(dialog.row.storyOptionId, description),
+      );
+    if (dialog.kind === 'delete' && onStoryDelete !== undefined)
+      void onSubmit(() => onStoryDelete(dialog.row.storyOptionId));
+    if (dialog.kind === 'task' && onCreateIssue !== undefined)
+      void onSubmit(() =>
+        onCreateIssue(
+          dialog.row.name,
+          title.trim(),
+          body,
+          agentOptionId || null,
+          null,
+        ),
+      );
+  };
+  const heading =
+    dialog.kind === 'add'
+      ? 'Add story'
+      : dialog.kind === 'task'
+        ? `Add task to ${dialog.row.name}`
+        : dialog.kind === 'delete'
+          ? 'Delete story'
+          : dialog.kind === 'rename'
+            ? 'Rename story'
+            : dialog.kind === 'color'
+              ? `Change color for ${dialog.row.name}`
+              : 'Edit description';
+  return (
+    <div role="dialog" aria-label={heading}>
+      <h2>{heading}</h2>
+      <form onSubmit={submit}>
+        {(dialog.kind === 'add' || dialog.kind === 'rename') && (
+          <input
+            aria-label="Story name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        )}
+        {dialog.kind === 'color' && (
+          <select
+            aria-label="Story color"
+            value={color}
+            onChange={(event) => setColor(event.target.value)}
+          >
+            {Object.keys(colors).map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        )}
+        {dialog.kind === 'description' && (
+          <textarea
+            aria-label="Story description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        )}
+        {dialog.kind === 'task' && (
+          <>
+            <input
+              aria-label="Task title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+            <textarea
+              aria-label="Task body"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+            />
+            <select
+              aria-label="Set agent"
+              value={agentOptionId}
+              onChange={(event) => setAgentOptionId(event.target.value)}
+            >
+              <option value="">— agent —</option>
+              {agentOptions.map((agent) => (
+                <option key={agent.agentOptionId} value={agent.agentOptionId}>
+                  {agent.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        {dialog.kind === 'delete' ? (
+          <button type="submit">Keep child tasks</button>
+        ) : (
+          <button type="submit">
+            {dialog.kind === 'task' ? 'Create task' : 'Save story'}
+          </button>
+        )}
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+      </form>
+    </div>
+  );
+};
 
 export const StoryTabList = ({
   rows,
@@ -355,6 +592,7 @@ export const StoryTabList = ({
   filter,
   shownRowFields = [...STORY_TAB_ROW_FIELDS],
   statusOptionNames = [],
+  agentOptions = [],
   agentNames = [],
   storyOptions = [],
   expandedStoryIds,
@@ -365,6 +603,14 @@ export const StoryTabList = ({
   onTaskChange,
   onOpenItem,
   revision = 0,
+  onStoryAdd,
+  onStoryRename,
+  onStoryColor,
+  onStoryDescription,
+  onStoryReorder,
+  onStoryDelete,
+  onStorySortByColor,
+  onCreateIssue,
 }: StoryTabListProps) => {
   const current = filter ?? {
     searchQuery: '',
@@ -381,6 +627,12 @@ export const StoryTabList = ({
       ? expandedStoryIds.has(id)
       : Array.isArray(expandedStoryIds) && expandedStoryIds.includes(id);
   const update = (next: StoryTabFilter) => onFilterChange?.(next);
+  const [dialog, setDialog] = useState<StoryDialog | null>(null);
+  const [sortPending, setSortPending] = useState(false);
+  const run = async (action: () => Promise<void>) => {
+    await action();
+    setDialog(null);
+  };
   return (
     <section
       className="console-story-list-container"
@@ -495,15 +747,46 @@ export const StoryTabList = ({
             onToggle={() => onToggleStory(row.storyOptionId)}
             shownRowFields={shownRowFields}
             statusOptionNames={statusOptionNames}
+            agentOptions={agentOptions}
             agentNames={agentNames}
             storyOptions={storyOptions}
             now={now}
             onTaskChange={onTaskChange}
             onOpenItem={onOpenItem}
+            onOpenDialog={setDialog}
+            onStoryReorder={onStoryReorder}
           />
         ))}
       </ul>
       {rows.length === 0 && <p>No active stories</p>}
+      <button type="button" onClick={() => setDialog({ kind: 'add' })}>
+        Add story
+      </button>
+      <button
+        type="button"
+        disabled={sortPending}
+        onClick={() => {
+          if (onStorySortByColor === undefined) return;
+          setSortPending(true);
+          void onStorySortByColor().finally(() => setSortPending(false));
+        }}
+      >
+        Sort by color
+      </button>
+      {dialog !== null && (
+        <StoryOperationDialog
+          dialog={dialog}
+          agentOptions={agentOptions}
+          onClose={() => setDialog(null)}
+          onSubmit={run}
+          onStoryAdd={onStoryAdd}
+          onStoryRename={onStoryRename}
+          onStoryColor={onStoryColor}
+          onStoryDescription={onStoryDescription}
+          onStoryDelete={onStoryDelete}
+          onCreateIssue={onCreateIssue}
+        />
+      )}
     </section>
   );
 };
