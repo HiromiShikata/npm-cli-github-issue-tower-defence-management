@@ -277,6 +277,125 @@ describe('consoleOperationApply', () => {
     expect(fakes.savedChangeLogs).toEqual([]);
   });
 
+  it('applies concurrent duplicate operations once and records one revision', async () => {
+    let releaseApply: () => void = () => undefined;
+    const applyGate = new Promise<void>((resolve) => {
+      releaseApply = resolve;
+    });
+    const currentItem: ConsoleProjectItem = {
+      projectItemId: 'item-1',
+      kind: 'Issue',
+      number: 1,
+      title: 'Current item',
+      status: 'Preparation',
+      storyOptionId: null,
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: '2026-12-25T00:00:00.000Z',
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
+    };
+    const fakes = createFakes({
+      apply: async () => {
+        await applyGate;
+        return outcome;
+      },
+      readCurrent: async () => ({ kind: 'found', projectItems: [currentItem] }),
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 4,
+        entries: [],
+      },
+    });
+    const applyOperation = consoleOperationApply(fakes.dependencies);
+    const firstCall = applyOperation('project', operation);
+    const secondCall = applyOperation('project', operation);
+    releaseApply();
+
+    await expect(firstCall).resolves.toEqual(outcome);
+    await expect(secondCall).resolves.toEqual(outcome);
+    expect(fakes.applierCalls).toEqual([operation]);
+    expect(fakes.savedChangeLogs).toEqual([
+      {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 5,
+        entries: [
+          {
+            revision: 5,
+            change: { kind: 'upsert', projectItem: currentItem },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('replays a concurrent retryable duplicate and retries sequentially', async () => {
+    const retryableOutcome: ConsoleOperationOutcome = {
+      kind: 'retryable',
+      reason: 'githubRequestFailed',
+    };
+    let releaseApply: () => void = () => undefined;
+    const applyGate = new Promise<void>((resolve) => {
+      releaseApply = resolve;
+    });
+    let applyCount = 0;
+    const fakes = createFakes({
+      apply: async () => {
+        applyCount += 1;
+        if (applyCount === 1) {
+          await applyGate;
+          return retryableOutcome;
+        }
+        return outcome;
+      },
+    });
+    const applyOperation = consoleOperationApply(fakes.dependencies);
+    const firstCall = applyOperation('project', operation);
+    const secondCall = applyOperation('project', operation);
+    releaseApply();
+
+    await expect(firstCall).resolves.toEqual(retryableOutcome);
+    await expect(secondCall).resolves.toEqual(retryableOutcome);
+    await expect(applyOperation('project', operation)).resolves.toEqual(
+      outcome,
+    );
+    expect(fakes.applierCalls).toEqual([operation, operation]);
+    expect(fakes.savedLedgers).toEqual([{ entries: [{ operation, outcome }] }]);
+  });
+
+  it('applies different concurrent operations without serializing them', async () => {
+    let releaseApply: () => void = () => undefined;
+    const applyGate = new Promise<void>((resolve) => {
+      releaseApply = resolve;
+    });
+    const startedApplyCount = { value: 0 };
+    const fakes = createFakes({
+      apply: async () => {
+        startedApplyCount.value += 1;
+        if (startedApplyCount.value === 2) releaseApply();
+        await applyGate;
+        return outcome;
+      },
+    });
+    const secondOperation: ConsoleOperation = {
+      ...operation,
+      operationId: 'operation-2',
+    };
+    const applyOperation = consoleOperationApply(fakes.dependencies);
+    const firstCall = applyOperation('project', operation);
+    const secondCall = applyOperation('project', secondOperation);
+
+    await expect(firstCall).resolves.toEqual(outcome);
+    await expect(secondCall).resolves.toEqual(outcome);
+    expect(fakes.applierCalls).toEqual([operation, secondOperation]);
+  });
+
   it('records one upsert revision from the item read after an applied operation', async () => {
     const currentItem: ConsoleProjectItem = {
       projectItemId: 'item-1',
