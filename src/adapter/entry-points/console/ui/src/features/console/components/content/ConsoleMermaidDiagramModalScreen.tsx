@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react';
-import { buildMermaidStaticFrameDocument } from '../../../../../../mermaidFrameInlineDocument';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
   formatMermaidZoomScale,
   isMermaidZoomScaleAtMaximum,
   isMermaidZoomScaleAtMinimum,
   MERMAID_ZOOM_MIN_SCALE,
-  mermaidSvgHeightForWidth,
   mermaidZoomCanvasWidth,
   mermaidZoomScaleIn,
   mermaidZoomScaleOut,
 } from '../../lib/mermaidZoom';
-import type { MermaidFrameSnapshot } from './ConsoleMermaidFrame';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
 
 export type ConsoleMermaidDiagramModalScreenProps = {
@@ -19,38 +16,35 @@ export type ConsoleMermaidDiagramModalScreenProps = {
   frameSource?: string;
   frameDocument?: MermaidFrameDocumentState;
   onClose: () => void;
-  frameSnapshot?: MermaidFrameSnapshot | null;
+  onEnlarge?: () => void;
+  isEnlarged?: boolean;
 };
 
+// One frame serves both the inline and the enlarged view. The enlarged view
+// only changes the frame's layout through a fill message, so the frame never
+// reloads the Mermaid bundle or renders the diagram again on enlarge.
 export const ConsoleMermaidDiagramModalScreen = ({
   code,
   frameSource,
   frameDocument,
   onClose,
-  frameSnapshot,
+  onEnlarge,
+  isEnlarged = true,
 }: ConsoleMermaidDiagramModalScreenProps) => {
   const [scale, setScale] = useState<number>(MERMAID_ZOOM_MIN_SCALE);
-  const staticHeight =
-    frameSnapshot === undefined || frameSnapshot === null
-      ? null
-      : mermaidSvgHeightForWidth(
-          frameSnapshot.svg,
-          document.documentElement.clientWidth * scale,
-        );
-  const staticDocument =
-    frameSnapshot !== undefined &&
-    frameSnapshot !== null &&
-    staticHeight !== null
-      ? buildMermaidStaticFrameDocument(
-          frameSnapshot.svg,
-          frameSnapshot.cssText,
-          true,
-        )
-      : undefined;
+
+  const close = () => {
+    setScale(MERMAID_ZOOM_MIN_SCALE);
+    onClose();
+  };
 
   useEffect(() => {
+    if (!isEnlarged) {
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        setScale(MERMAID_ZOOM_MIN_SCALE);
         onClose();
       }
     };
@@ -58,64 +52,80 @@ export const ConsoleMermaidDiagramModalScreen = ({
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [onClose]);
+  }, [isEnlarged, onClose]);
 
   return (
     <div
-      className="console-mermaid-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Enlarged diagram"
+      className={
+        isEnlarged ? 'console-mermaid-modal' : 'console-mermaid-diagram'
+      }
+      {...(isEnlarged
+        ? {
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': 'Enlarged diagram',
+          }
+        : {})}
     >
-      <div className="console-mermaid-modal-bar">
-        <button
-          type="button"
-          className="console-mermaid-modal-button"
-          aria-label="Zoom out"
-          disabled={isMermaidZoomScaleAtMinimum(scale)}
-          onClick={() => setScale(mermaidZoomScaleOut(scale))}
-        >
-          −
-        </button>
-        <span className="console-mermaid-modal-scale">
-          {formatMermaidZoomScale(scale)}
-        </span>
-        <button
-          type="button"
-          className="console-mermaid-modal-button"
-          aria-label="Zoom in"
-          disabled={isMermaidZoomScaleAtMaximum(scale)}
-          onClick={() => setScale(mermaidZoomScaleIn(scale))}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="console-mermaid-modal-close"
-          aria-label="Close enlarged diagram"
-          onClick={onClose}
-        >
-          ✕
-        </button>
-      </div>
-      <div className="console-mermaid-modal-viewport">
+      {isEnlarged && (
+        <div className="console-mermaid-modal-bar">
+          <button
+            type="button"
+            className="console-mermaid-modal-button"
+            aria-label="Zoom out"
+            disabled={isMermaidZoomScaleAtMinimum(scale)}
+            onClick={() => setScale(mermaidZoomScaleOut(scale))}
+          >
+            −
+          </button>
+          <span className="console-mermaid-modal-scale">
+            {formatMermaidZoomScale(scale)}
+          </span>
+          <button
+            type="button"
+            className="console-mermaid-modal-button"
+            aria-label="Zoom in"
+            disabled={isMermaidZoomScaleAtMaximum(scale)}
+            onClick={() => setScale(mermaidZoomScaleIn(scale))}
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className="console-mermaid-modal-close"
+            aria-label="Close enlarged diagram"
+            onClick={close}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      <div
+        className={isEnlarged ? 'console-mermaid-modal-viewport' : undefined}
+      >
         <div
-          className="console-mermaid-modal-canvas"
-          style={{ width: mermaidZoomCanvasWidth(scale) }}
+          className={isEnlarged ? 'console-mermaid-modal-canvas' : undefined}
+          style={
+            isEnlarged ? { width: mermaidZoomCanvasWidth(scale) } : undefined
+          }
         >
           <ConsoleMermaidFrame
             code={code}
-            fillWidth
+            fillWidth={isEnlarged}
             frameSource={frameSource}
             frameDocument={frameDocument}
-            staticDocument={staticDocument}
-            staticHeight={staticHeight ?? undefined}
-            renderOnLoad={
-              frameSnapshot !== null && staticDocument === undefined
-            }
           />
         </div>
       </div>
+      {!isEnlarged && onEnlarge !== undefined && (
+        <button
+          type="button"
+          className="console-mermaid-enlarge"
+          onClick={onEnlarge}
+        >
+          Enlarge diagram
+        </button>
+      )}
     </div>
   );
 };

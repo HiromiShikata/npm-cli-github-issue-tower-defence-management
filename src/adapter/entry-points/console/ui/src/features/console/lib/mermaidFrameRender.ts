@@ -11,7 +11,6 @@ export type MermaidFrameRenderDeps = {
   sanitizeSvg: (svg: string) => string;
   showDiagram: (svg: string, fillWidth: boolean) => void;
   measureHeight: () => number;
-  getCssText?: () => string;
   isLatest?: () => boolean;
 };
 
@@ -31,21 +30,12 @@ export const renderMermaidFrameRequest = async (
         message: 'superseded by a newer request',
       };
     }
-    const sanitizedSvg = deps.sanitizeSvg(svg);
-    deps.showDiagram(sanitizedSvg, request.fillWidth);
-    const response: MermaidFrameResponse = {
+    deps.showDiagram(deps.sanitizeSvg(svg), request.fillWidth);
+    return {
       type: 'size',
       requestId: request.requestId,
       height: deps.measureHeight(),
     };
-    if (deps.getCssText !== undefined) {
-      return {
-        ...response,
-        svg: sanitizedSvg,
-        cssText: deps.getCssText(),
-      };
-    }
-    return response;
   } catch (cause) {
     return {
       type: 'failed',
@@ -91,6 +81,40 @@ export const handleMermaidFrameRequest = async (
 const DEFERRED_STYLE_ATTRIBUTE = 'data-inline-style';
 const STYLE_ATTRIBUTE = /(\s)style=("[^"]*"|'[^']*')/g;
 
+const naturalMaxWidthByDiagram = new WeakMap<SVGSVGElement, string>();
+
+export const setMermaidFrameDiagramFill = (
+  container: HTMLElement,
+  fillWidth: boolean,
+): boolean => {
+  const diagram = container.querySelector('svg');
+  if (diagram === null) {
+    return false;
+  }
+  if (fillWidth) {
+    if (!naturalMaxWidthByDiagram.has(diagram)) {
+      naturalMaxWidthByDiagram.set(
+        diagram,
+        diagram.style.getPropertyValue('max-width'),
+      );
+    }
+    diagram.style.setProperty('width', '100%');
+    diagram.style.setProperty('height', 'auto');
+    diagram.style.setProperty('max-width', 'none');
+    return true;
+  }
+  const naturalMaxWidth = naturalMaxWidthByDiagram.get(diagram) ?? '';
+  naturalMaxWidthByDiagram.delete(diagram);
+  diagram.style.removeProperty('width');
+  diagram.style.removeProperty('height');
+  if (naturalMaxWidth === '') {
+    diagram.style.removeProperty('max-width');
+  } else {
+    diagram.style.setProperty('max-width', naturalMaxWidth);
+  }
+  return true;
+};
+
 export const showMermaidFrameDiagram = (
   container: HTMLElement,
   svg: string,
@@ -115,10 +139,8 @@ export const showMermaidFrameDiagram = (
         element.style.cssText = declarations;
       }
     });
-  const diagram = container.querySelector('svg');
-  if (diagram !== null && fillWidth) {
-    diagram.style.setProperty('width', '100%');
-    diagram.style.setProperty('height', 'auto');
+  if (fillWidth) {
+    setMermaidFrameDiagramFill(container, true);
   }
 };
 

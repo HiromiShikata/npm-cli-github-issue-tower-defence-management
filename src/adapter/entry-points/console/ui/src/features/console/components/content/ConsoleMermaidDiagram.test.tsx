@@ -61,19 +61,20 @@ describe('ConsoleMermaidDiagram', () => {
       '*',
     );
 
+    inlinePostMessage.mockClear();
     fireEvent.click(screen.getByText('Enlarge diagram'));
     const enlargedFrame = screen
       .getByRole('dialog')
-      .querySelector('iframe[title="Mermaid diagram"]') as HTMLIFrameElement;
-    const enlargedWindow = enlargedFrame.contentWindow as Window;
-    const enlargedPostMessage = jest
-      .spyOn(enlargedWindow, 'postMessage')
-      .mockImplementation(() => undefined);
+      .querySelector('iframe[title="Mermaid diagram"]');
+    expect(enlargedFrame).toBe(inlineFrame);
+    fireEvent.load(inlineFrame);
 
-    fireEvent.load(enlargedFrame);
-
-    expect(enlargedPostMessage).not.toHaveBeenCalledWith(
+    expect(inlinePostMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'render' }),
+      '*',
+    );
+    expect(inlinePostMessage).toHaveBeenCalledWith(
+      { type: 'fill', requestId: 2, fillWidth: true },
       '*',
     );
   });

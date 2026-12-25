@@ -4,6 +4,7 @@ import {
   handleMermaidFrameRequest,
   renderMermaidFrameRequest,
   sanitizeMermaidFrameSvg,
+  setMermaidFrameDiagramFill,
   showMermaidFrameDiagram,
 } from './mermaidFrameRender';
 
@@ -18,7 +19,6 @@ const buildDeps = (overrides: {
   renderDiagram?: jest.Mock;
   sanitizeSvg?: (svg: string) => string;
   height?: number;
-  getCssText?: () => string;
 }) => {
   const showDiagram = jest.fn();
   return {
@@ -30,7 +30,6 @@ const buildDeps = (overrides: {
       sanitizeSvg: overrides.sanitizeSvg ?? ((svg: string) => svg),
       showDiagram,
       measureHeight: () => overrides.height ?? 240,
-      getCssText: overrides.getCssText,
     },
   };
 };
@@ -44,7 +43,6 @@ describe('renderMermaidFrameRequest', () => {
       renderDiagram,
       sanitizeSvg: (svg) => svg.split('<script>alert(1)</script>').join(''),
       height: 310,
-      getCssText: jest.fn(() => 'body { color: red; }'),
     });
     const response = await renderMermaidFrameRequest(
       { ...request, fillWidth: true },
@@ -52,14 +50,7 @@ describe('renderMermaidFrameRequest', () => {
     );
     expect(renderDiagram).toHaveBeenCalledWith('mermaid-frame-7', request.code);
     expect(showDiagram).toHaveBeenCalledWith('<svg><g></g></svg>', true);
-    expect(response).toEqual({
-      type: 'size',
-      requestId: 7,
-      height: 310,
-      svg: '<svg><g></g></svg>',
-      cssText: 'body { color: red; }',
-    });
-    expect(deps.getCssText).toHaveBeenCalledTimes(1);
+    expect(response).toEqual({ type: 'size', requestId: 7, height: 310 });
   });
 
   it('reports the error message when rendering throws', async () => {
@@ -281,5 +272,46 @@ describe('superseded render requests', () => {
     const secondIsLatest = handle.mock.calls[1][1];
     expect(firstIsLatest()).toBe(false);
     expect(secondIsLatest()).toBe(true);
+  });
+});
+
+describe('setMermaidFrameDiagramFill', () => {
+  const naturalSvg =
+    '<svg viewBox="0 0 100 50" style="max-width: 300px"></svg>';
+
+  it.each([
+    {
+      name: 'fills the container width and drops the natural max width',
+      fillWidth: true,
+      expected: { width: '100%', height: 'auto', maxWidth: 'none' },
+    },
+  ])('$name', ({ fillWidth, expected }) => {
+    const container = document.createElement('div');
+    container.innerHTML = naturalSvg;
+    const diagram = container.querySelector('svg') as SVGSVGElement;
+
+    expect(setMermaidFrameDiagramFill(container, fillWidth)).toBe(true);
+
+    expect(diagram.style.getPropertyValue('width')).toBe(expected.width);
+    expect(diagram.style.getPropertyValue('height')).toBe(expected.height);
+    expect(diagram.style.getPropertyValue('max-width')).toBe(expected.maxWidth);
+  });
+
+  it('restores the natural max width when the fill is turned off again', () => {
+    const container = document.createElement('div');
+    container.innerHTML = naturalSvg;
+    const diagram = container.querySelector('svg') as SVGSVGElement;
+
+    setMermaidFrameDiagramFill(container, true);
+    expect(setMermaidFrameDiagramFill(container, false)).toBe(true);
+
+    expect(diagram.style.getPropertyValue('max-width')).toBe('300px');
+    expect(diagram.style.getPropertyValue('width')).toBe('');
+    expect(diagram.style.getPropertyValue('height')).toBe('');
+  });
+
+  it('reports nothing to fill when no diagram is shown yet', () => {
+    const container = document.createElement('div');
+    expect(setMermaidFrameDiagramFill(container, true)).toBe(false);
   });
 });

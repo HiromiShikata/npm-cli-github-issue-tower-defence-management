@@ -8,13 +8,7 @@ export type MermaidFrameRenderRequest = {
 };
 
 export type MermaidFrameResponse =
-  | {
-      type: 'size';
-      requestId: number;
-      height: number;
-      svg?: string;
-      cssText?: string;
-    }
+  | { type: 'size'; requestId: number; height: number }
   | { type: 'failed'; requestId: number; message: string };
 
 export const createMermaidFrameRenderRequest = (
@@ -65,20 +59,7 @@ export const parseMermaidFrameResponse = (
     if (typeof height !== 'number' || !Number.isFinite(height) || height < 0) {
       return null;
     }
-    const { svg, cssText } = data;
-    if (svg !== undefined && typeof svg !== 'string') {
-      return null;
-    }
-    if (cssText !== undefined && typeof cssText !== 'string') {
-      return null;
-    }
-    return {
-      type,
-      requestId,
-      height,
-      ...(svg === undefined ? {} : { svg }),
-      ...(cssText === undefined ? {} : { cssText }),
-    };
+    return { type, requestId, height };
   }
   if (type === 'failed') {
     const { message } = data;
@@ -88,4 +69,37 @@ export const parseMermaidFrameResponse = (
     return { type, requestId, message };
   }
   return null;
+};
+
+export type MermaidFrameFillRequest = {
+  type: 'fill';
+  requestId: number;
+  fillWidth: boolean;
+};
+
+export const createMermaidFrameFillRequest = (
+  requestId: number,
+  fillWidth: boolean,
+): MermaidFrameFillRequest => ({
+  type: 'fill',
+  requestId,
+  fillWidth,
+});
+
+export const parseMermaidFrameFillRequest = (
+  data: unknown,
+): MermaidFrameFillRequest | null => {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const { type, requestId, fillWidth } = data;
+  if (
+    type !== 'fill' ||
+    typeof requestId !== 'number' ||
+    !Number.isInteger(requestId) ||
+    typeof fillWidth !== 'boolean'
+  ) {
+    return null;
+  }
+  return { type, requestId, fillWidth };
 };

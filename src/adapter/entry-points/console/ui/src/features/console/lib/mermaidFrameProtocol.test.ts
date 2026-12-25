@@ -1,6 +1,8 @@
 import {
+  createMermaidFrameFillRequest,
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
+  parseMermaidFrameFillRequest,
   parseMermaidFrameRequest,
   parseMermaidFrameResponse,
 } from './mermaidFrameProtocol';
@@ -60,33 +62,6 @@ describe('mermaid frame protocol', () => {
       { type: 'size', requestId: 2, height: 420 },
     ],
     [
-      'a size report with SVG and CSS text',
-      {
-        type: 'size',
-        requestId: 2,
-        height: 420,
-        svg: '<svg></svg>',
-        cssText: '.node { color: red; }',
-      },
-      {
-        type: 'size',
-        requestId: 2,
-        height: 420,
-        svg: '<svg></svg>',
-        cssText: '.node { color: red; }',
-      },
-    ],
-    [
-      'a size report with a non-string SVG',
-      { type: 'size', requestId: 2, height: 420, svg: 123 },
-      null,
-    ],
-    [
-      'a size report with non-string CSS text',
-      { type: 'size', requestId: 2, height: 420, cssText: false },
-      null,
-    ],
-    [
       'a failure report',
       { type: 'failed', requestId: 2, message: 'parse error' },
       { type: 'failed', requestId: 2, message: 'parse error' },
@@ -104,5 +79,32 @@ describe('mermaid frame protocol', () => {
     ['undefined', undefined, null],
   ])('parses a response from %s', (_label, input, expected) => {
     expect(parseMermaidFrameResponse(input)).toEqual(expected);
+  });
+});
+
+describe('mermaid frame fill protocol', () => {
+  it('creates a fill request that parses back to the same request', () => {
+    const request = createMermaidFrameFillRequest(4, true);
+    expect(request).toEqual({ type: 'fill', requestId: 4, fillWidth: true });
+    expect(parseMermaidFrameFillRequest(request)).toEqual(request);
+  });
+
+  it.each([
+    {
+      name: 'a render request',
+      data: { type: 'render', requestId: 1, code: 'x', fillWidth: true },
+    },
+    { name: 'a missing request id', data: { type: 'fill', fillWidth: true } },
+    {
+      name: 'a fractional request id',
+      data: { type: 'fill', requestId: 1.5, fillWidth: true },
+    },
+    {
+      name: 'a non-boolean fill flag',
+      data: { type: 'fill', requestId: 1, fillWidth: 'yes' },
+    },
+    { name: 'a non-record message', data: 'fill' },
+  ])('rejects $name', ({ data }) => {
+    expect(parseMermaidFrameFillRequest(data)).toBeNull();
   });
 });
