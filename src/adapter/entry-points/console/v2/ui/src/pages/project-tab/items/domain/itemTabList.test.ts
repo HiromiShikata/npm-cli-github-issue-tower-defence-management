@@ -140,6 +140,11 @@ describe('buildItemTabList', () => {
           rowIds: ['todo-human', 'todo-status'],
           statusColors: ['BLUE', 'CYAN'],
         },
+        {
+          storyOptionId: 'story-beta',
+          rowIds: ['todo-label'],
+          statusColors: ['GRAY'],
+        },
       ],
     },
     {
