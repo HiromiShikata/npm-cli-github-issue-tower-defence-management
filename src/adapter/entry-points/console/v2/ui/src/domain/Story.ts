@@ -54,24 +54,16 @@ export const projectItemsArrangeByStory = (
     arrangedItemsByStory.set(story.storyOptionId, storyItems);
   });
 
-  const arrangeItemsByBoardPosition = (storyItems: ProjectItem[]) =>
-    storyItems
-      .map((item, inputIndex) => ({ item, inputIndex }))
-      .sort((left, right) => {
-        if (left.item.boardPosition === undefined) {
-          return right.item.boardPosition === undefined
-            ? left.inputIndex - right.inputIndex
-            : 1;
-        }
-        if (right.item.boardPosition === undefined) {
-          return -1;
-        }
-        return (
-          left.item.boardPosition - right.item.boardPosition ||
-          left.inputIndex - right.inputIndex
-        );
-      })
-      .map(({ item }) => item);
+  const arrangeItemsByBoardPosition = (storyItems: ProjectItem[]) => {
+    const positions = storyItems.map((item) => item.boardPosition);
+    if (
+      positions.every((position): position is number => position !== undefined)
+    )
+      return [...storyItems].sort(
+        (left, right) => (left.boardPosition ?? 0) - (right.boardPosition ?? 0),
+      );
+    return storyItems;
+  };
 
   const arrangements = [...stories]
     .sort((leftStory, rightStory) => leftStory.order - rightStory.order)
