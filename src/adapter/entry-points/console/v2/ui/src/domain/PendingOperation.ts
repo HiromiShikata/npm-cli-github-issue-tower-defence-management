@@ -65,6 +65,22 @@ export const PENDING_OPERATION_VALUE_KINDS = [
   'ProjectMaximumPreparingIssues',
 ] as const;
 
+export const PROJECT_TARGETED_PENDING_OPERATION_KINDS = [
+  'DeleteStory',
+  'StoryAdd',
+  'StoryRename',
+  'StoryColor',
+  'StoryDescription',
+  'StoryReorder',
+  'StorySortByColor',
+  'CreateIssue',
+  'CreateWorkflowIssue',
+  'CreateTaskStatus',
+  'Timer',
+  'TimerSettings',
+  'ProjectMaximumPreparingIssues',
+] as const;
+
 export const PENDING_OPERATION_VALUE_FIELD_NAMES = {
   Status: ['statusName', 'commentBody'],
   Story: ['storyOptionId'],
@@ -190,6 +206,13 @@ type PendingOperationFields = {
   createdAt: Date;
 };
 
+type ProjectPendingOperationFields = Omit<
+  PendingOperationFields,
+  'projectItemId'
+> & {
+  projectItemId: null;
+};
+
 export type PendingOperation = PendingOperationFields &
   (
     | { kind: 'Review'; change: { field: 'none' }; value?: never }
@@ -254,3 +277,14 @@ export type PendingOperation = PendingOperationFields &
         change?: never;
       }
   );
+
+export type ProjectPendingOperation = ProjectPendingOperationFields &
+  {
+    [Kind in (typeof PROJECT_TARGETED_PENDING_OPERATION_KINDS)[number]]: {
+      kind: Kind;
+      value: Omit<Extract<PendingOperationValue, { kind: Kind }>, 'kind'>;
+    };
+  }[(typeof PROJECT_TARGETED_PENDING_OPERATION_KINDS)[number]];
+
+export type ProjectOrItemPendingOperation =
+  PendingOperation | ProjectPendingOperation;
