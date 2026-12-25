@@ -447,12 +447,30 @@ export const serveInboundMessageIngest = async (
     adapters.sleep ??
     ((milliseconds: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  let activeNewTaskCapWait: Promise<void> | null = null;
   const waitForNewTaskCap = async (): Promise<void> => {
     const wait = Math.min(
       serve.newTaskCapWaitMilliseconds(),
       NEW_TASK_CAP_RETRY_MILLISECONDS,
     );
-    if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
+    if (wait <= 0) return;
+    let releaseCapWait: () => void = () => undefined;
+    const capWait = new Promise<void>((resolve) => {
+      releaseCapWait = resolve;
+    });
+    activeNewTaskCapWait = capWait;
+    try {
+      await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
+      releaseCapWait();
+      await capWait;
+    } finally {
+      releaseCapWait();
+      if (activeNewTaskCapWait === capWait) activeNewTaskCapWait = null;
+    }
+  };
+  const waitForActiveNewTaskCap = async (): Promise<void> => {
+    const capWait = activeNewTaskCapWait;
+    if (capWait !== null) await capWait;
   };
   const inFlightPulls = new Set<Promise<void>>();
   const inFlightBatches = new Set<Promise<void>>();
@@ -465,6 +483,7 @@ export const serveInboundMessageIngest = async (
   };
   const pullGmail = (): Promise<void> => {
     const work = (async (): Promise<void> => {
+      await waitForActiveNewTaskCap();
       const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
         adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
       );
@@ -485,6 +504,7 @@ export const serveInboundMessageIngest = async (
   };
   const pullChat = (): Promise<void> => {
     const work = (async (): Promise<void> => {
+      await waitForActiveNewTaskCap();
       const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
         adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
       );

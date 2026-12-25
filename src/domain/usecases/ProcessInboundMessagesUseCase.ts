@@ -169,22 +169,19 @@ const acquireInboundMatterLock = async (
     inboundMatterLocks.set(processedStateRepository, locks);
   }
   const previousLock = locks.get(matterKey);
-  if (previousLock !== undefined)
-    return {
-      contended: true,
-      waitForPrevious: previousLock,
-      release: () => undefined,
-    };
   let releaseCurrent: () => void = () => undefined;
   const current = new Promise<void>((resolve) => {
     releaseCurrent = resolve;
   });
-  locks.set(matterKey, current);
+  const previous = previousLock ?? Promise.resolve();
+  const queued = previous.then(() => current);
+  locks.set(matterKey, queued);
+  await previous;
   return {
-    contended: false,
+    contended: previousLock !== undefined,
     release: () => {
       releaseCurrent();
-      if (locks?.get(matterKey) === current) locks.delete(matterKey);
+      if (locks?.get(matterKey) === queued) locks.delete(matterKey);
     },
   };
 };
@@ -2574,9 +2571,9 @@ export class ProcessInboundMessagesUseCase {
             this.dependencies.processedStateRepository,
             matterKey,
           );
-    if (matterLock?.contended) {
-      void matterLock.waitForPrevious
-        ?.then(async () => {
+    try {
+      if (matterLock?.contended) {
+        try {
           const createdTask = (
             await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
               project.taskRepository,
@@ -2584,18 +2581,18 @@ export class ProcessInboundMessagesUseCase {
             )
           )[0];
           if (createdTask !== undefined)
-            await this.commentOnAlreadyCreatedTask(
+            return await this.commentOnAlreadyCreatedTask(
               message,
               judgement,
               createdTask,
               threadMatchIsActual,
               onGithubWritten,
             );
-        })
-        .catch((error: unknown) => this.dependencies.errorSink?.(error));
-      return { outcome: 'ignored' };
-    }
-    try {
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+          throw error;
+        }
+      }
       const alreadyCreated =
         matterKey === null ? undefined : createdBySameMatter.get(matterKey);
       if (
