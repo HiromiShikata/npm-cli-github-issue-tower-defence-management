@@ -41,7 +41,7 @@ const startMermaidFramePreload = (): void =>
     document,
     isOnline: () => navigator.onLine,
     schedule: (callback, delayMs) => {
-      window.setTimeout(callback, delayMs + 3000);
+      window.setTimeout(callback, delayMs);
     },
   });
 
@@ -51,7 +51,7 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', startMermaidFramePreload);
 }
 
-renderConsolePage();
-void hydrateConsoleActionQueue().catch((cause: unknown) => {
+void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
   console.error('Failed to load the saved submits:', cause);
+  renderConsolePage();
 });

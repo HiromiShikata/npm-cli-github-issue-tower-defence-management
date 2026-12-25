@@ -460,7 +460,6 @@ export const readJsonWithLocalCopy = async (
 
   if ('localCopy' in firstResult && firstResult.localCopy !== undefined) {
     onSource?.(true);
-    announceLocalCopyServed();
     void networkResult.then((result) => {
       if (result.ok) {
         onNetworkSource?.(result.value);

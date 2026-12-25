@@ -102,12 +102,7 @@ import {
 import {
   buildBoardImageGroups,
   buildBoardItemUrls,
-  sharedConsoleImagePrefetcher,
 } from '../lib/consoleImagePrefetch';
-import {
-  pauseConsoleItemDetailPrefetch,
-  resumeConsoleItemDetailPrefetch,
-} from '../lib/consoleItemDetailPrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
@@ -1040,7 +1035,9 @@ export const ConsolePage = () => {
   const operations = useConsoleOperations(pjcode, caches, refreshQueuedTab);
   const [{ initialCommentDrafts, recovery }] = useState(() => {
     const recovery = recoverUnsentCommentSends();
-    const initialCommentDrafts = loadCommentDrafts();
+    const initialCommentDrafts = loadCommentDrafts({
+      discardInterruptedUploads: true,
+    });
     saveCommentDrafts(initialCommentDrafts);
     return { initialCommentDrafts, recovery };
   });
@@ -1574,15 +1571,6 @@ export const ConsolePage = () => {
   );
 
   useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
-  useEffect(() => {
-    if (selectedItem === null) return;
-    pauseConsoleItemDetailPrefetch();
-    sharedConsoleImagePrefetcher.pause();
-    return () => {
-      resumeConsoleItemDetailPrefetch();
-      sharedConsoleImagePrefetcher.resume();
-    };
-  }, [selectedItem]);
   useConsoleImageProtection(
     allBoardItemUrls,
     selectedItem,

@@ -264,7 +264,7 @@ export const renderMarkdownToSafeHtml = (
               const placeholder = `<span data-console-attachment-video="${mediaMarker}"></span>`;
               serializedHtml = serializedHtml.replace(
                 placeholder,
-                `<video data-console-attachment-video="${mediaMarker}" controls preload="auto" src="${mediaUrl}"></video>`,
+                `<video data-console-attachment-video="${mediaMarker}" controls preload="metadata" src="${mediaUrl}"></video>`,
               );
             });
             return serializedHtml;

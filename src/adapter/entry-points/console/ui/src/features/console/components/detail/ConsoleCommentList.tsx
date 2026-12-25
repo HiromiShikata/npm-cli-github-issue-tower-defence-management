@@ -70,6 +70,7 @@ type ConsoleCommentBodyExpandedProps = {
   ) => void;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
   mermaidFrameDocument?: MermaidFrameDocumentState;
+  videoPreload?: 'auto' | 'metadata' | 'none';
 };
 
 const ConsoleCommentBodyExpanded = ({
@@ -84,6 +85,7 @@ const ConsoleCommentBodyExpanded = ({
   onCommentCheckboxToggle,
   attachmentKinds,
   mermaidFrameDocument,
+  videoPreload,
 }: ConsoleCommentBodyExpandedProps) => {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -123,6 +125,7 @@ const ConsoleCommentBodyExpanded = ({
         onCheckboxToggle={onCheckboxToggle}
         attachmentKinds={attachmentKinds}
         mermaidFrameDocument={mermaidFrameDocument}
+        videoPreload={videoPreload}
       />
     </div>
   );
@@ -157,6 +160,7 @@ export type ConsoleCommentListProps = {
   crossReferences?: ConsoleCrossReference[];
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
   mermaidFrameDocument?: MermaidFrameDocumentState;
+  videoPreload?: 'auto' | 'metadata' | 'none';
 };
 
 export const ConsoleCommentList = ({
@@ -182,6 +186,7 @@ export const ConsoleCommentList = ({
   crossReferences = [],
   attachmentKinds,
   mermaidFrameDocument,
+  videoPreload,
 }: ConsoleCommentListProps) => {
   const [revealedIdentities, setRevealedIdentities] = useState<Set<string>>(
     () => new Set(),
@@ -355,6 +360,7 @@ export const ConsoleCommentList = ({
             onCommentCheckboxToggle={onCommentCheckboxToggle}
             attachmentKinds={attachmentKinds}
             mermaidFrameDocument={mermaidFrameDocument}
+            videoPreload={videoPreload}
           />
         )}
       </article>

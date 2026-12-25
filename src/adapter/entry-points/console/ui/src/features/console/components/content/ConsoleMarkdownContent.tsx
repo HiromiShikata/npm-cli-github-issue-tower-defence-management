@@ -8,13 +8,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
+import type { AttachmentKind } from '../../lib/attachmentMedia';
 import {
-  buildAttachmentMediaUrl,
-  collectBareAttachmentUrls,
-  type AttachmentKind,
-} from '../../lib/attachmentMedia';
-import {
-  prefetchStoredMediaCopy,
   recordVideoShownWhenLoaded,
   takeRetainedStoredVideo,
 } from '../../lib/consoleVideoPrefetch';
@@ -57,6 +52,8 @@ export type ConsoleMarkdownViewProps = {
   repoContext?: ConsoleRepoContext;
   onCheckboxToggle?: ConsoleCheckboxToggleHandler;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
+  videoPreload?: 'auto' | 'metadata' | 'none';
+  onVideoLoadedData?: () => void;
 };
 
 type ConsoleMarkdownHtmlBlockProps = {
@@ -68,6 +65,8 @@ type ConsoleMarkdownHtmlBlockProps = {
   repoContext?: ConsoleRepoContext;
   onCheckboxToggle?: ConsoleCheckboxToggleHandler;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
+  videoPreload?: 'auto' | 'metadata' | 'none';
+  onVideoLoadedData?: () => void;
 };
 
 const attachmentKindsSignature = (
@@ -244,6 +243,8 @@ const ConsoleMarkdownHtmlBlock = ({
   onCheckboxToggle,
   itemUrl,
   attachmentKinds,
+  videoPreload = 'metadata',
+  onVideoLoadedData,
 }: ConsoleMarkdownHtmlBlockProps) => {
   const kindsSignature = attachmentKindsSignature(attachmentKinds);
   const repoOwner = repoContext?.owner;
@@ -296,9 +297,10 @@ const ConsoleMarkdownHtmlBlock = ({
     }
     container.innerHTML = html;
     container.querySelectorAll('video').forEach((video) => {
-      const videoSrc = video.getAttribute('src');
-      if (videoSrc !== null) void prefetchStoredMediaCopy(videoSrc);
-      const retainedVideo = takeRetainedStoredVideo(videoSrc ?? '');
+      video.setAttribute('preload', videoPreload);
+      const retainedVideo = takeRetainedStoredVideo(
+        video.getAttribute('src') ?? '',
+      );
       if (retainedVideo !== null) {
         for (const attribute of Array.from(retainedVideo.attributes)) {
           if (attribute.name !== 'src') {
@@ -312,7 +314,11 @@ const ConsoleMarkdownHtmlBlock = ({
         }
         video.replaceWith(retainedVideo);
       }
-      recordVideoShownWhenLoaded(retainedVideo ?? video);
+      const displayedVideo = retainedVideo ?? video;
+      if (onVideoLoadedData !== undefined) {
+        displayedVideo.addEventListener('loadeddata', onVideoLoadedData);
+      }
+      recordVideoShownWhenLoaded(displayedVideo);
     });
     setImageMounts(collectImageMounts(container));
     setCodeBlockMounts(collectCodeBlockMounts(container));
@@ -322,14 +328,28 @@ const ConsoleMarkdownHtmlBlock = ({
         ? []
         : collectReferenceMounts(container),
     );
-    return attachCheckboxClickHandlers(
+    const detachCheckboxClickHandlers = attachCheckboxClickHandlers(
       container,
       isCheckboxToggleHandlerPresent
         ? (checkboxIndex, checked) =>
             latestOnCheckboxToggleRef.current?.(checkboxIndex, checked)
         : undefined,
     );
-  }, [html, renderReferenceLink, isCheckboxToggleHandlerPresent]);
+    return () => {
+      detachCheckboxClickHandlers();
+      if (onVideoLoadedData !== undefined) {
+        container.querySelectorAll('video').forEach((video) => {
+          video.removeEventListener('loadeddata', onVideoLoadedData);
+        });
+      }
+    };
+  }, [
+    html,
+    renderReferenceLink,
+    isCheckboxToggleHandlerPresent,
+    onVideoLoadedData,
+    videoPreload,
+  ]);
 
   return (
     <div ref={containerRef} className="console-markdown">
@@ -382,17 +402,11 @@ export const ConsoleMarkdownContent = ({
   onCheckboxToggle,
   itemUrl,
   attachmentKinds,
+  videoPreload = 'metadata',
+  onVideoLoadedData,
 }: ConsoleMarkdownViewProps) => {
   const [isDeferredRenderDue, setIsDeferredRenderDue] =
     useState(!deferRendering);
-  useEffect(() => {
-    if (itemUrl === undefined) return;
-    collectBareAttachmentUrls(body).forEach((attachmentUrl) => {
-      void prefetchStoredMediaCopy(
-        buildAttachmentMediaUrl(attachmentUrl, itemUrl),
-      );
-    });
-  }, [body, itemUrl]);
   useEffect(() => {
     if (!isDeferredRenderDue) {
       setIsDeferredRenderDue(true);
@@ -436,6 +450,8 @@ export const ConsoleMarkdownContent = ({
             onCheckboxToggle={onCheckboxToggle}
             itemUrl={itemUrl}
             attachmentKinds={attachmentKinds}
+            videoPreload={videoPreload}
+            onVideoLoadedData={onVideoLoadedData}
           />
         ),
       )}

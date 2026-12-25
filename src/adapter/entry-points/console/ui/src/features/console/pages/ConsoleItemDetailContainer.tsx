@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ConsoleCommentComposer,
   type ConsoleCommentSubmitResult,
@@ -41,10 +41,7 @@ import {
   TRIAGE_OPERATION_PATH,
 } from '../hooks/useConsoleOperations';
 import { useMermaidFrameDocument } from '../hooks/useMermaidFrameDocument';
-import {
-  buildAttachmentMediaUrl,
-  collectBareAttachmentUrls,
-} from '../lib/attachmentMedia';
+import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
 import {
   COMMENT_OPERATION_PATH,
   ConsoleAttachmentTransientFailureError,
@@ -52,12 +49,12 @@ import {
   isNetworkError,
 } from '../lib/consoleApi';
 import { buildImageProxyUrl } from '../lib/imageProxy';
-import { prefetchStoredMediaCopy } from '../lib/consoleVideoPrefetch';
 import {
   isMarkdownCheckboxCheckedAtIndex,
   toggleMarkdownCheckboxAtIndex,
 } from '../lib/markdownCheckboxToggle';
 import { loadMermaidFrameDocument } from '../lib/mermaidFrameDocumentLoader';
+import { splitMarkdownSegments } from '../lib/markdown';
 import {
   type ClaimedPendingUploads,
   claimPendingUploads,
@@ -1389,17 +1386,21 @@ export const ConsoleItemDetailContainer = ({
       collectBareAttachmentUrls(comment.body),
     ),
   ];
-  useEffect(() => {
-    [...new Set(attachmentUrls)].forEach((attachmentUrl) => {
-      void prefetchStoredMediaCopy(
-        buildAttachmentMediaUrl(attachmentUrl, item.url),
-      );
-    });
-  }, [attachmentUrls, item.url]);
   const mermaidFrameDocument = useMermaidFrameDocument();
+  const containsMermaid = useMemo(
+    () =>
+      [displayedBody, ...displayedComments.map((comment) => comment.body)].some(
+        (source) =>
+          splitMarkdownSegments(source).some(
+            (segment) => segment.kind === 'mermaid',
+          ),
+      ),
+    [displayedBody, displayedComments],
+  );
   useEffect(() => {
+    if (!containsMermaid) return;
     void loadMermaidFrameDocument();
-  }, []);
+  }, [containsMermaid]);
   const attachmentKinds = useAttachmentKinds(
     [...new Set(attachmentUrls)],
     item.url,
@@ -1569,9 +1570,9 @@ export const ConsoleItemDetailContainer = ({
         mermaidFrameDocument={mermaidFrameDocument}
         commentComposer={
           <ConsoleCommentComposer
-            key={commentDraftRevision}
             initiallyOpen
             initialDraft={initialCommentDraft}
+            externalDraftRevision={commentDraftRevision}
             onSubmit={addComment}
             onDraftChange={handleDraftChange}
             onOkAndAwaitingWorkspace={

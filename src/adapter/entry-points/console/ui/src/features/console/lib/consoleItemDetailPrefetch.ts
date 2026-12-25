@@ -96,6 +96,14 @@ const writeFastStoredDetailBody = (itemUrl: string, body: string): void => {
   }
 };
 
+export const persistFastStoredDetailBody = (
+  itemUrl: string,
+  body: string,
+): void => {
+  seedConsoleItemDetailBodyMemory(itemUrl, body);
+  writeFastStoredDetailBody(itemUrl, body);
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 

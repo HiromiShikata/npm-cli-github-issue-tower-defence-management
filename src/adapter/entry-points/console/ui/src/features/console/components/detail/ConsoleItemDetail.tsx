@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
@@ -164,6 +164,14 @@ export const ConsoleItemDetail = ({
   attachmentKinds,
   mermaidFrameDocument,
 }: ConsoleItemDetailProps) => {
+  const [bodyVideoLoaded, setBodyVideoLoaded] = useState(false);
+  const handleBodyVideoLoadedData = useCallback(
+    () => setBodyVideoLoaded(true),
+    [],
+  );
+  useEffect(() => {
+    setBodyVideoLoaded(false);
+  }, [body]);
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
   const resolvedStateReason = state?.stateReason ?? '';
@@ -450,7 +458,7 @@ export const ConsoleItemDetail = ({
           ) : (
             <ConsoleMarkdownContent
               body={body}
-              deferRendering={commentsAreLoading && bodyIsLoading}
+              deferRendering={commentsAreLoading}
               buildImageProxyUrl={buildImageProxyUrl}
               itemUrl={itemUrl}
               renderReferenceLink={renderReferenceLink}
@@ -458,6 +466,7 @@ export const ConsoleItemDetail = ({
               onCheckboxToggle={onBodyCheckboxToggle}
               attachmentKinds={attachmentKinds}
               mermaidFrameDocument={mermaidFrameDocument}
+              onVideoLoadedData={handleBodyVideoLoadedData}
             />
           )}
         </ConsolePanel>
@@ -497,6 +506,7 @@ export const ConsoleItemDetail = ({
             latestCount={commentFoldSettings?.latestCount}
             attachmentKinds={attachmentKinds}
             mermaidFrameDocument={mermaidFrameDocument}
+            videoPreload={bodyVideoLoaded ? 'metadata' : 'none'}
           />
         </ConsolePanel>
 

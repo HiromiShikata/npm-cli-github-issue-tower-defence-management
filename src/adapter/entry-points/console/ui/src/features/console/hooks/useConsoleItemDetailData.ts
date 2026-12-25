@@ -4,6 +4,7 @@ import { isConsoleServerSideFailure } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
+import { persistFastStoredDetailBody } from '../lib/consoleItemDetailPrefetch';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
@@ -222,6 +223,11 @@ export const useConsoleItemDetailData = (
     undefined,
     false,
   );
+  useEffect(() => {
+    if (url !== null && !body.isLoading && body.data.length > 0) {
+      persistFastStoredDetailBody(url, body.data);
+    }
+  }, [body.data, body.isLoading, url]);
   const state = useConsoleResource(
     caches.state,
     storedDetailResourceKey,

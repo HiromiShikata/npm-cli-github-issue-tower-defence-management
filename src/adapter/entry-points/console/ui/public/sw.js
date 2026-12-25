@@ -160,29 +160,7 @@ const answerMediaRangeFromCache = (request, rangeHeader, cacheKey) =>
   caches.open(IMAGE_CACHE).then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached === undefined || !isVideoResponse(cached)) {
-      const headers = new Headers(request.headers);
-      headers.delete('Range');
-      const response = await fetch(new Request(request, { headers }), {});
-      if (!response.ok || !isVideoResponse(response)) return response;
-      await cache.put(cacheKey, response.clone());
-      const video = await response.blob();
-      const range = resolveByteRange(rangeHeader, video.size);
-      if (range === null) {
-        return new Response(null, {
-          status: 416,
-          headers: { 'Content-Range': `bytes */${video.size}` },
-        });
-      }
-      return new Response(video.slice(range.start, range.end + 1), {
-        status: 206,
-        headers: {
-          'Content-Type': response.headers.get('content-type') ?? 'video/mp4',
-          'Content-Length': String(range.end - range.start + 1),
-          'Content-Range': `bytes ${range.start}-${range.end}/${video.size}`,
-          'Accept-Ranges': 'bytes',
-          'Cache-Control': 'private, max-age=300',
-        },
-      });
+      return fetch(request, {});
     }
     const video = await cached.blob();
     const range = resolveByteRange(rangeHeader, video.size);
@@ -421,22 +399,11 @@ const runImageCacheTrim = async (cache, addedUrl) => {
   }
   await hydrateProtectedKeysFromPins();
   await forgetDepartedClients();
-  const videoUrls = new Set();
-  for (const url of urls) {
-    const response = await cache.match(url);
-    if (response !== undefined && isVideoResponse(response)) {
-      videoUrls.add(url);
-    }
-  }
   const evictedUrls = new Set();
   const countUnprotectedRemaining = () => {
     let count = 0;
     for (const url of urls) {
-      if (
-        !videoUrls.has(url) &&
-        !evictedUrls.has(url) &&
-        !isImageKeyProtected(url)
-      ) {
+      if (!evictedUrls.has(url) && !isImageKeyProtected(url)) {
         count += 1;
       }
     }
@@ -452,7 +419,7 @@ const runImageCacheTrim = async (cache, addedUrl) => {
     if (unprotectedRemaining <= MAX_UNPROTECTED_IMAGE_ENTRIES) {
       break;
     }
-    if (videoUrls.has(url) || isImageKeyProtected(url)) {
+    if (isImageKeyProtected(url)) {
       continue;
     }
     evictedUrls.add(url);

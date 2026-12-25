@@ -23,10 +23,11 @@ export const probeConsoleOnline = async (): Promise<void> => {
     controller.abort();
   }, CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);
   try {
-    await fetch(CONSOLE_CONNECTIVITY_PROBE_PATH, {
+    const probeResponse = await fetch(CONSOLE_CONNECTIVITY_PROBE_PATH, {
       cache: 'no-store',
       signal: controller.signal,
     });
+    await probeResponse.arrayBuffer();
   } finally {
     clearTimeout(timer);
   }

@@ -150,18 +150,6 @@ export const hasStoredVideoCopy = async (
   }
 };
 
-export const prefetchStoredMediaCopy = async (
-  proxyUrl: string,
-): Promise<void> => {
-  if (await hasStoredMediaCopy(proxyUrl)) return;
-  try {
-    const response = await fetchConsolePrefetch(proxyUrl);
-    if (response.ok) await response.blob();
-  } catch (cause: unknown) {
-    console.warn('Failed to prefetch the displayed media copy:', cause);
-  }
-};
-
 export const recordVideoShownWhenLoaded = (video: HTMLVideoElement): void => {
   const src = video.getAttribute('src');
   if (src === null) return;
