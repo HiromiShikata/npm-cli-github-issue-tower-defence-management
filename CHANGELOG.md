@@ -1,3 +1,9 @@
+## [2.301.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.2...v2.301.3) (2026-12-25)
+
+### Bug Fixes
+
+* **inbound:** keep sent-record fanout copies out of triage records ([#4400](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4400)) ([e20f369](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e20f3699e422bf5f40462a013adb6025b7ba7748))
+
 ## [2.301.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.1...v2.301.2) (2026-12-25)
 
 ### Bug Fixes
