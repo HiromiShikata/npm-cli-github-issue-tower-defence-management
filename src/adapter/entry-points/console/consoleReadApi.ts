@@ -285,28 +285,39 @@ export const handleComments = async (
     }
     const resolvedComments = await Promise.all(
       comments.map(async (comment) => {
-        const resolved = await attachmentOutbox.resolveText(comment.body);
-        if (resolved.text !== comment.body) {
-          const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\//.exec(url);
-          if (match === null) {
-            throw new Error(
-              `could not identify the GitHub repository for ${url}`,
+        try {
+          const resolved = await attachmentOutbox.resolveText(comment.body);
+          if (resolved.text !== comment.body) {
+            const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\//.exec(
+              url,
             );
+            if (match === null) {
+              throw new Error(
+                `could not identify the GitHub repository for ${url}`,
+              );
+            }
+            try {
+              await issueRepository.updateIssueCommentBody(
+                { org: match[1], repo: match[2], commentId: comment.id },
+                resolved.text,
+              );
+            } catch (error) {
+              console.error(
+                'console comment rewrite failed:',
+                { url, commentId: comment.id },
+                error,
+              );
+            }
           }
-          try {
-            await issueRepository.updateIssueCommentBody(
-              { org: match[1], repo: match[2], commentId: comment.id },
-              resolved.text,
-            );
-          } catch (error) {
-            console.error(
-              'console comment rewrite failed:',
-              { url, commentId: comment.id },
-              error,
-            );
-          }
+          return { ...comment, body: resolved.text };
+        } catch (error) {
+          console.error(
+            'console comment rewrite failed:',
+            { url, commentId: comment.id },
+            error,
+          );
+          return { ...comment, body: comment.body };
         }
-        return { ...comment, body: resolved.text };
       }),
     );
     return ok({ comments: serializeComments(resolvedComments) });
