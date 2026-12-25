@@ -4,13 +4,16 @@ import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import type { ScreenData } from '../../../../usecase/screenData';
 import { buildProjectItemDetailActionViews } from '../../domain/projectItemDetailActionView';
-import { buildProjectItemDetailSubmitNotice } from '../../domain/projectItemDetailSubmitNotice';
+import {
+  buildProjectItemDetailSubmitNotice,
+  type ProjectItemDetailSubmitAction,
+} from '../../domain/projectItemDetailSubmitNotice';
 
 export type ProjectItemDetailViewProps = {
   screen: ScreenData;
   projectItemId: string;
   foldSettings: { oldestCount: number; latestCount: number };
-  onSubmit: (action: ProjectItemAction) => Promise<void>;
+  onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<void>;
   notice: string | null;
 };
 const dateText = (date: Date) =>
@@ -109,13 +112,14 @@ export const ProjectItemDetailView = ({
   if (!item || !detail)
     return <div role="status">Item detail is not available</div>;
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
-  const announce = (action: ProjectItemAction, announcementText?: string) => {
+  const announce = (action: ProjectItemDetailSubmitAction) => {
     const announcement = document.createElement('span');
     announcement.setAttribute('role', 'status');
-    announcement.textContent =
-      announcementText ??
-      buildProjectItemDetailSubmitNotice(screen, projectItemId, action);
-    document.querySelector('.console-detail-dock')?.append(announcement);
+    const text = buildProjectItemDetailSubmitNotice(screen, action);
+    if (text !== null) {
+      announcement.textContent = text;
+      document.querySelector('.console-detail-dock')?.append(announcement);
+    }
     void onSubmit(action);
   };
   const submitComment = (action: ProjectItemAction) => {
@@ -273,14 +277,7 @@ export const ProjectItemDetailView = ({
             <button
               type="button"
               key={view.label}
-              onClick={() =>
-                announce(
-                  view.action,
-                  view.label === 'ok & Awaiting Workspace'
-                    ? 'ok → Awaiting Workspace'
-                    : undefined,
-                )
-              }
+              onClick={() => announce(view.action)}
             >
               {view.label}
             </button>
@@ -333,8 +330,8 @@ export const ProjectItemDetailView = ({
                 onChange={(event) => {
                   if (event.target.value)
                     announce({
-                      type: 'SetStatus',
-                      statusName: event.target.value,
+                      type: 'SetAgent',
+                      agentOptionId: event.target.value,
                     });
                 }}
               >

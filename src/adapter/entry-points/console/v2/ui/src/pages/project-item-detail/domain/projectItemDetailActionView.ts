@@ -21,7 +21,10 @@ export const buildProjectItemDetailActionViews = (
     { label: '+5d', action: { type: 'Snooze', preset: '+5d' } },
     { label: '+1w', action: { type: 'Snooze', preset: '+1w' } },
     { label: '+1mo', action: { type: 'Snooze', preset: '+1mo' } },
-    { label: 'Awaiting Workspace', action: { type: 'OkAndAwaitingWorkspace' } },
+    {
+      label: 'Awaiting Workspace',
+      action: { type: 'SetStatus', statusName: 'Awaiting Workspace' },
+    },
     { label: 'In Tmux by human', action: { type: 'SetInTmuxByHuman' } },
     {
       label: 'Todo by human',

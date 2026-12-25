@@ -12,6 +12,7 @@ import {
 import { projectItemDetailSync } from '../../../../usecase/projectItemDetailSync';
 import type { ScreenData } from '../../../../usecase/screenData';
 import { screenSnapshotReload } from '../../../../usecase/screenSnapshotReload';
+import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
 
 const TOKEN_KEY = 'tdpm-console-v2-token';
 const readToken = () => {
@@ -139,7 +140,7 @@ export type ProjectItemDetailScreenState = {
   notFound: boolean;
   notReached: boolean;
   notice: string | null;
-  submit: (action: ProjectItemAction) => Promise<void>;
+  submit: (action: ProjectItemDetailSubmitAction) => Promise<void>;
 };
 
 export const useProjectItemDetailScreen = (
@@ -211,7 +212,7 @@ export const useProjectItemDetailScreen = (
     };
   }, [pjcode, projectItemId]);
 
-  const submit = async (action: ProjectItemAction) => {
+  const submit = async (action: ProjectItemDetailSubmitAction) => {
     if (!repositories || !screen) return;
     try {
       const item = screen.items.find(
@@ -250,15 +251,12 @@ export const useProjectItemDetailScreen = (
                 },
               ]
             : [
-                action.type === 'SetStatus' &&
-                screen.project.agentOptions?.some(
-                  (option) => option.name === action.statusName,
-                )
+                action.type === 'SetAgent'
                   ? {
                       operationId: crypto.randomUUID(),
                       projectItemId,
                       kind: 'Agent',
-                      value: { agentOptionId: action.statusName },
+                      value: { agentOptionId: action.agentOptionId },
                     }
                   : createActionDraft(
                       action,
