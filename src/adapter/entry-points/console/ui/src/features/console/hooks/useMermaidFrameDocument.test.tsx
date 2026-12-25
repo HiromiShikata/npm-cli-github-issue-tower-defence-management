@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   loadMermaidFrameDocument,
   resetMermaidFrameDocumentLoaderForTest,
@@ -55,5 +56,39 @@ describe('useMermaidFrameDocument', () => {
       status: 'ready',
       document: expect.stringContaining('window.b = 2;'),
     });
+  });
+
+  it('defers loading while foreground media is pending', async () => {
+    const fetcher = jest.fn(() =>
+      Promise.resolve(javascriptResponse('window.c = 3;')),
+    );
+    globalThis.fetch = fetcher;
+    const releaseMedia =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+
+    renderHook(() => useMermaidFrameDocument());
+    expect(fetcher).not.toHaveBeenCalled();
+
+    releaseMedia();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not load after unmounting while foreground media is pending', () => {
+    const fetcher = jest.fn(() =>
+      Promise.resolve(javascriptResponse('window.d = 4;')),
+    );
+    globalThis.fetch = fetcher;
+    const releaseMedia =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+    const { unmount } = renderHook(() => useMermaidFrameDocument());
+
+    unmount();
+    releaseMedia();
+
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
