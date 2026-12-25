@@ -63,6 +63,25 @@ describe('createHttpServerGateway readChangesAfter', () => {
   });
 });
 
+describe('createHttpServerGateway project item validation', () => {
+  it.each([
+    ['an unsupported kind', { ...item, kind: 'Milestone' }, 'kind'],
+    ['a missing required field', (() => {
+      const missingField = { ...item } as Record<string, unknown>;
+      delete missingField.isClosed;
+      return missingField;
+    })(), 'isClosed'],
+  ])('rejects %s with a named contract error', async (_caseName, projectItem, field) => {
+    const { gateway } = createGateway([response(200, {
+      kind: 'changes', latestRevision: 1,
+      entries: [{ revision: 1, change: { kind: 'upsert', projectItem } }],
+    })]);
+    const result = gateway.readChangesAfter('P', 0);
+    await expect(result).rejects.toThrow(field);
+    await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
+  });
+});
+
 describe('createHttpServerGateway readFullSnapshot', () => {
   it('maps a complete snapshot without inventing values', async () => {
     const { gateway } = createGateway([response(200, {

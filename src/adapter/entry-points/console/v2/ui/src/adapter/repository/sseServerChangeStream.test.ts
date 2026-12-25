@@ -41,6 +41,7 @@ describe('createSseServerChangeStream', () => {
     const stream = createSseServerChangeStream({ baseUrl: 'https://console.test', readCursorRevision: () => 2, createEventSource: () => { opens += 1; return sources.shift()!; } });
     stream.subscribe('P', { onPatch: () => undefined, onResync: () => undefined });
     first.emit('resync'); first.onerror?.();
+    expect(first.closed).toBe(true);
     expect(opens).toBe(1);
     stream.subscribe('P', { onPatch: () => undefined, onResync: () => undefined });
     expect(opens).toBe(2);
