@@ -1,3 +1,10 @@
+# [2.298.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.297.0...v2.298.0) (2026-12-25)
+
+### Features
+
+* **console-v2:** add project field rejection reasons ([#4371](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4371)) ([ef330ed](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ef330edc913cea5fe960bccf2063cc02e9826a8d))
+* **console-v2:** store item details on the device ([#4370](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4370)) ([6e59c6c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6e59c6c5f871aae7e70da5f4a8140b4ed213cc48))
+
 # [2.297.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.296.0...v2.297.0) (2026-12-25)
 
 ### Features
