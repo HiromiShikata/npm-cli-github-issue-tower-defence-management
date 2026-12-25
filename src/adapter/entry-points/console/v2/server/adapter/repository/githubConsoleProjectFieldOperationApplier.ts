@@ -7,6 +7,7 @@ import {
   GitHubRateLimitError,
   isTransientServerErrorStatus,
 } from '../../../../../../../adapter/repositories/issue/githubRateLimitRetry';
+import { HTTPError, TimeoutError } from 'ky';
 import type {
   ConsoleOperation,
   ConsoleOperationOutcome,
@@ -18,15 +19,7 @@ import type {
 } from '../../usecase/adapter-interface/consoleOperationApplier';
 import type { ConsoleProjectItemLocator } from '../../usecase/adapter-interface/consoleProjectItemLocator';
 
-const kinds: readonly [
-  'Status',
-  'Story',
-  'Agent',
-  'NextActionDate',
-  'NextActionHour',
-  'DependedIssue',
-  'InTmuxByHuman',
-] = [
+const kinds = [
   'Status',
   'Story',
   'Agent',
@@ -35,12 +28,10 @@ const kinds: readonly [
   'DependedIssue',
   'InTmuxByHuman',
 ] as const;
-
 type SupportedValue = Extract<
   ConsoleOperationValue,
   { kind: (typeof kinds)[number] }
 >;
-
 type ProjectItemRepository = Pick<
   IssueRepository,
   | 'get'
@@ -58,13 +49,44 @@ type ProjectItemRepository = Pick<
 
 export type GitHubConsoleProjectFieldOperationApplierDependencies = {
   projectItemLocator: ConsoleProjectItemLocator;
-  resolveProject: {
-    (projectCode: string): Promise<Project | null>;
-    mockResolvedValue(value: Project | null): unknown;
-  };
+  resolveProject: (projectCode: string) => Promise<Project | null>;
   projectRepository: Pick<ProjectRepository, 'getProject'>;
   resolveIssueRepository: (githubUrl: string) => ProjectItemRepository;
 };
+
+type Location = { url: string; isPullRequest: boolean; projectItemId: string };
+type ResolvedTarget =
+  | {
+      kind: 'Status' | 'InTmuxByHuman';
+      project: Project;
+      fieldId: string;
+      optionId: string;
+    }
+  | {
+      kind: 'Story';
+      project: Project & { story: NonNullable<Project['story']> };
+      fieldId: string;
+      optionId: string | null;
+    }
+  | {
+      kind: 'Agent';
+      project: Project & { agent: NonNullable<Project['agent']> };
+      fieldId: string;
+      optionId: string;
+    }
+  | { kind: 'NextActionDate'; project: Project; fieldId: string }
+  | {
+      kind: 'NextActionHour';
+      project: Project & {
+        nextActionHour: NonNullable<Project['nextActionHour']>;
+      };
+      fieldId: string;
+    }
+  | { kind: 'DependedIssue'; project: Project; fieldId: string };
+type TargetResolution =
+  | { kind: 'resolved'; target: ResolvedTarget }
+  | { kind: 'projectFieldNotFound' }
+  | { kind: 'projectFieldOptionNotFound' };
 
 const isSupportedValue = (
   value: ConsoleOperationValue | undefined,
@@ -78,51 +100,49 @@ const isSupportedValue = (
     value.kind === 'DependedIssue' ||
     value.kind === 'InTmuxByHuman');
 
-const errorStatus = (error: unknown): number | null => {
-  if (typeof error !== 'object' || error === null || !('status' in error))
-    return null;
-  const status = error.status;
-  return typeof status === 'number' ? status : null;
-};
-
-const errorHeader = (error: unknown, name: string): string | null => {
-  if (typeof error !== 'object' || error === null || !('headers' in error))
-    return null;
-  const headers = error.headers;
-  if (headers instanceof Headers) return headers.get(name);
-  if (typeof headers !== 'object' || headers === null) return null;
-  if (!Object.keys(headers).every((key) => typeof key === 'string'))
-    return null;
-  const headerRecord: Record<string, unknown> = Object.fromEntries(
-    Object.entries(headers),
-  );
-  if (!(name in headerRecord) && !(name.toLowerCase() in headerRecord))
-    return null;
-  const value = headerRecord[name] ?? headerRecord[name.toLowerCase()];
-  return typeof value === 'string' ? value : null;
-};
-
 const isRetryableGitHubFailure = (error: unknown): boolean => {
-  if (error instanceof GitHubRateLimitError) return true;
-  if (error instanceof TypeError) return true;
-  if (error instanceof Error && error.name === 'TimeoutError') return true;
-  const status = errorStatus(error);
-  if (status !== null && isTransientServerErrorStatus(status)) return true;
-  if (status === 429) return true;
-  if (status === 403) {
+  if (
+    error instanceof GitHubRateLimitError ||
+    error instanceof TypeError ||
+    error instanceof TimeoutError
+  )
+    return true;
+  if (error instanceof HTTPError) {
+    const status = error.response.status;
     return (
-      errorHeader(error, 'x-ratelimit-remaining') === '0' ||
-      errorHeader(error, 'retry-after') !== null
+      isTransientServerErrorStatus(status) ||
+      status === 429 ||
+      (status === 403 &&
+        (error.response.headers.get('x-ratelimit-remaining') === '0' ||
+          error.response.headers.has('retry-after')))
     );
   }
-  return false;
+  if (error instanceof Error && error.name === 'TimeoutError') return true;
+  if (
+    typeof error !== 'object' ||
+    error === null ||
+    !('status' in error) ||
+    typeof error.status !== 'number'
+  )
+    return false;
+  const status = error.status;
+  if (isTransientServerErrorStatus(status) || status === 429) return true;
+  if (
+    status !== 403 ||
+    !('headers' in error) ||
+    typeof error.headers !== 'object' ||
+    error.headers === null ||
+    !('get' in error.headers) ||
+    typeof error.headers.get !== 'function'
+  )
+    return false;
+  return (
+    error.headers.get('x-ratelimit-remaining') === '0' ||
+    error.headers.get('retry-after') !== null
+  );
 };
 
-const itemStub = (
-  url: string,
-  projectItemId: string,
-  isPullRequest: boolean,
-): Issue => ({
+const itemStub = (location: Location): Issue => ({
   nameWithOwner: '',
   number: 0,
   title: '',
@@ -134,14 +154,14 @@ const itemStub = (
   estimationMinutes: null,
   dependedIssueUrls: [],
   completionDate50PercentConfidence: null,
-  url,
+  url: location.url,
   assignees: [],
   labels: [],
   org: '',
   repo: '',
   body: '',
-  itemId: projectItemId,
-  isPr: isPullRequest,
+  itemId: location.projectItemId,
+  isPr: location.isPullRequest,
   isInProgress: false,
   isClosed: false,
   createdAt: new Date(0),
@@ -151,101 +171,153 @@ const itemStub = (
   agent: null,
   stateReason: null,
 });
-
-const optionIdByName = (
+const optionId = (
   options: ReadonlyArray<{ id: string; name: string }>,
   name: string,
 ): string | null =>
   options.find((option) => option.name.toLowerCase() === name.toLowerCase())
     ?.id ?? null;
-
-const optionExists = (
+const hasOption = (
   options: ReadonlyArray<{ id: string; name: string }>,
-  optionId: string,
-): boolean => options.some((option) => option.id === optionId);
+  id: string,
+): boolean => options.some((option) => option.id === id);
 
-const projectFieldExists = (
+const resolveTarget = (
   project: Project,
   value: SupportedValue,
-): boolean => {
+): TargetResolution => {
   switch (value.kind) {
-    case 'Status':
-    case 'InTmuxByHuman':
-      return true;
+    case 'Status': {
+      const id = optionId(project.status.statuses, value.statusName);
+      return id === null
+        ? { kind: 'projectFieldOptionNotFound' }
+        : {
+            kind: 'resolved',
+            target: {
+              kind: value.kind,
+              project,
+              fieldId: project.status.fieldId,
+              optionId: id,
+            },
+          };
+    }
+    case 'InTmuxByHuman': {
+      const id = optionId(project.status.statuses, 'In Tmux by human');
+      return id === null
+        ? { kind: 'projectFieldOptionNotFound' }
+        : {
+            kind: 'resolved',
+            target: {
+              kind: value.kind,
+              project,
+              fieldId: project.status.fieldId,
+              optionId: id,
+            },
+          };
+    }
     case 'Story':
-      return project.story !== null;
+      if (project.story === null) return { kind: 'projectFieldNotFound' };
+      if (
+        value.storyOptionId !== null &&
+        !hasOption(project.story.stories, value.storyOptionId)
+      )
+        return { kind: 'projectFieldOptionNotFound' };
+      return {
+        kind: 'resolved',
+        target: {
+          kind: value.kind,
+          project: { ...project, story: project.story },
+          fieldId: project.story.fieldId,
+          optionId: value.storyOptionId,
+        },
+      };
     case 'Agent':
-      return project.agent !== null;
+      if (project.agent === null) return { kind: 'projectFieldNotFound' };
+      return hasOption(project.agent.options, value.agentOptionId)
+        ? {
+            kind: 'resolved',
+            target: {
+              kind: value.kind,
+              project: { ...project, agent: project.agent },
+              fieldId: project.agent.fieldId,
+              optionId: value.agentOptionId,
+            },
+          }
+        : { kind: 'projectFieldOptionNotFound' };
     case 'NextActionDate':
-      return project.nextActionDate !== null;
+      return project.nextActionDate === null
+        ? { kind: 'projectFieldNotFound' }
+        : {
+            kind: 'resolved',
+            target: {
+              kind: value.kind,
+              project,
+              fieldId: project.nextActionDate.fieldId,
+            },
+          };
     case 'NextActionHour':
-      return project.nextActionHour !== null;
+      return project.nextActionHour === null
+        ? { kind: 'projectFieldNotFound' }
+        : {
+            kind: 'resolved',
+            target: {
+              kind: value.kind,
+              project: { ...project, nextActionHour: project.nextActionHour },
+              fieldId: project.nextActionHour.fieldId,
+            },
+          };
     case 'DependedIssue':
-      return project.dependedIssueUrlSeparatedByComma !== null;
+      return project.dependedIssueUrlSeparatedByComma === null
+        ? { kind: 'projectFieldNotFound' }
+        : {
+            kind: 'resolved',
+            target: {
+              kind: value.kind,
+              project,
+              fieldId: project.dependedIssueUrlSeparatedByComma.fieldId,
+            },
+          };
   }
 };
 
-const optionIdForValue = (
-  project: Project,
-  value: SupportedValue,
-): string | null => {
-  switch (value.kind) {
-    case 'Status':
-      return optionIdByName(project.status.statuses, value.statusName);
-    case 'InTmuxByHuman':
-      return optionIdByName(project.status.statuses, 'In Tmux by human');
-    case 'Story':
-      return value.storyOptionId === null
-        ? ''
-        : project.story === null ||
-            !optionExists(project.story.stories, value.storyOptionId)
-          ? null
-          : value.storyOptionId;
-    case 'Agent':
-      return project.agent !== null &&
-        optionExists(project.agent.options, value.agentOptionId)
-        ? value.agentOptionId
-        : null;
-    case 'NextActionHour':
-      return project.nextActionHour !== null &&
-        project.nextActionHour.options.some(
-          (option) => option.name === String(value.nextActionHour),
-        )
-        ? String(value.nextActionHour)
-        : value.nextActionHour === null
-          ? ''
-          : null;
-    case 'NextActionDate':
-    case 'DependedIssue':
-      return '';
-  }
+const locate = async (
+  dependencies: GitHubConsoleProjectFieldOperationApplierDependencies,
+  projectCode: string,
+  operation: ConsoleOperation,
+): Promise<Location | null> => {
+  if (operation.projectItemId === null)
+    throw new Error(
+      `Missing project item for operation ${operation.operationId}`,
+    );
+  const result = await dependencies.projectItemLocator.locate(
+    projectCode,
+    operation.projectItemId,
+  );
+  if (result.kind === 'unknownProject')
+    throw new Error(
+      `Unknown project ${projectCode} for operation ${operation.operationId}`,
+    );
+  if (result.kind === 'unknownItem') return null;
+  return {
+    url: result.location.url,
+    isPullRequest: result.location.isPullRequest,
+    projectItemId: operation.projectItemId,
+  };
 };
-
-const fieldIdForValue = (
-  project: Project,
-  value: SupportedValue,
-): string | null => {
-  switch (value.kind) {
-    case 'Status':
-    case 'InTmuxByHuman':
-      return project.status.fieldId;
-    case 'Story':
-      return project.story?.fieldId ?? null;
-    case 'Agent':
-      return project.agent?.fieldId ?? null;
-    case 'NextActionDate':
-      return project.nextActionDate?.fieldId ?? null;
-    case 'NextActionHour':
-      return project.nextActionHour?.fieldId ?? null;
-    case 'DependedIssue':
-      return project.dependedIssueUrlSeparatedByComma?.fieldId ?? null;
-  }
+const resolveProject = async (
+  dependencies: GitHubConsoleProjectFieldOperationApplierDependencies,
+  projectCode: string,
+  operation: ConsoleOperation,
+): Promise<Project> => {
+  const project = await dependencies.resolveProject(projectCode);
+  if (project === null)
+    throw new Error(
+      `Unknown project ${projectCode} for operation ${operation.operationId}`,
+    );
+  return project;
 };
-
-const dateForValue = (value: string | null): Date | null =>
-  value === null ? null : new Date(`${value}T00:00:00.000Z`);
-
-const issueHasTarget = (issue: Issue, value: SupportedValue): boolean => {
+const dateValue = (value: string): Date => new Date(`${value}T00:00:00.000Z`);
+const hasTarget = (issue: Issue, value: SupportedValue): boolean => {
   switch (value.kind) {
     case 'Status':
       return issue.status?.toLowerCase() === value.statusName.toLowerCase();
@@ -262,218 +334,152 @@ const issueHasTarget = (issue: Issue, value: SupportedValue): boolean => {
       );
     case 'NextActionHour':
       return issue.nextActionHour === value.nextActionHour;
-    case 'DependedIssue': {
-      const target = value.dependedIssueUrls;
-      if (value.replaceExisting === false) {
-        return target.every((url) => issue.dependedIssueUrls.includes(url));
-      }
-      return (
-        issue.dependedIssueUrls.length === target.length &&
-        target.every((url) => issue.dependedIssueUrls.includes(url))
-      );
-    }
+    case 'DependedIssue':
+      return value.replaceExisting === false
+        ? value.dependedIssueUrls.every((url) =>
+            issue.dependedIssueUrls.includes(url),
+          )
+        : issue.dependedIssueUrls.length === value.dependedIssueUrls.length &&
+            value.dependedIssueUrls.every((url) =>
+              issue.dependedIssueUrls.includes(url),
+            );
   }
 };
-
-const isOperationCommentPresent = async (
+const hasMarker = async (
   repository: ProjectItemRepository,
   url: string,
   operationId: string,
-): Promise<boolean> => {
-  const comments = await repository.getIssueOrPullRequestComments(url);
-  const marker = `<!-- console-operation:${operationId} -->`;
-  return comments.some((comment) => comment.body.includes(marker));
-};
+): Promise<boolean> =>
+  (await repository.getIssueOrPullRequestComments(url)).some((comment) =>
+    comment.body.includes(`<!-- console-operation:${operationId} -->`),
+  );
 
 export const createGitHubConsoleProjectFieldOperationApplier = (
   dependencies: GitHubConsoleProjectFieldOperationApplierDependencies,
 ): ConsoleOperationKindApplier => {
-  const locate = async (projectCode: string, operation: ConsoleOperation) => {
-    if (operation.projectItemId === null) {
-      throw new Error(
-        `Missing project item for operation ${operation.operationId}`,
-      );
-    }
-    const location = await dependencies.projectItemLocator.locate(
-      projectCode,
-      operation.projectItemId,
-    );
-    if (location.kind === 'unknownProject') {
-      throw new Error(
-        `Unknown project ${projectCode} for operation ${operation.operationId}`,
-      );
-    }
-    if (location.kind === 'unknownItem') return null;
-    return { ...location.location, projectItemId: operation.projectItemId };
-  };
-
-  const resolve = async (projectCode: string, operation: ConsoleOperation) => {
-    const project = await dependencies.resolveProject(projectCode);
-    if (project === null) {
-      throw new Error(
-        `Unknown project ${projectCode} for operation ${operation.operationId}`,
-      );
-    }
-    return project;
-  };
-
-  const applySupported = async (
+  const apply = async (
     projectCode: string,
     operation: ConsoleOperation,
-    value: SupportedValue,
   ): Promise<ConsoleOperationOutcome> => {
-    const location = await locate(projectCode, operation);
+    if (!isSupportedValue(operation.value))
+      return { kind: 'unsupportedKind', operationKind: operation.kind };
+    const location = await locate(dependencies, projectCode, operation);
     if (location === null)
       return { kind: 'rejected', reason: 'projectItemNotFound' };
-    const project = await resolve(projectCode, operation);
-    if (!projectFieldExists(project, value)) {
-      return { kind: 'rejected', reason: 'projectFieldNotFound' };
-    }
-    const optionId = optionIdForValue(project, value);
-    if (optionId === null) {
-      await dependencies.projectRepository.getProject(project.id);
-      return { kind: 'rejected', reason: 'projectFieldOptionNotFound' };
+    let project = await resolveProject(dependencies, projectCode, operation);
+    let resolution = resolveTarget(project, operation.value);
+    if (resolution.kind !== 'resolved') {
+      const reread = await dependencies.projectRepository.getProject(
+        project.id,
+      );
+      if (reread !== null) {
+        project = reread;
+        resolution = resolveTarget(project, operation.value);
+      }
+      if (resolution.kind !== 'resolved')
+        return { kind: 'rejected', reason: resolution.kind };
     }
     const repository = dependencies.resolveIssueRepository(location.url);
     const reference = await repository.getProjectItemById(
       location.projectItemId,
     );
-    if (reference === null || reference.projectId !== project.id) {
+    if (reference === null || reference.projectId !== project.id)
       return { kind: 'rejected', reason: 'projectItemNotFound' };
-    }
     const issue = await repository.get(location.url, project);
-    if (issue === null || issue.itemId !== location.projectItemId) {
+    if (issue === null || issue.itemId !== location.projectItemId)
       return { kind: 'rejected', reason: 'projectItemNotFound' };
-    }
+    const stub = itemStub(location);
     try {
-      switch (value.kind) {
+      const target = resolution.target;
+      switch (target.kind) {
         case 'Status':
-        case 'InTmuxByHuman': {
-          if (value.kind === 'Status' && value.commentBody !== null) {
-            const markerPresent = await isOperationCommentPresent(
-              repository,
+        case 'InTmuxByHuman':
+          if (
+            operation.value.kind === 'Status' &&
+            operation.value.commentBody !== null &&
+            !(await hasMarker(repository, location.url, operation.operationId))
+          )
+            await repository.createCommentByUrl(
               location.url,
-              operation.operationId,
+              `${operation.value.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
             );
-            if (!markerPresent) {
-              await repository.createCommentByUrl(
-                location.url,
-                `${value.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
-              );
-            }
-          }
-          await repository.updateStatus(
-            project,
-            itemStub(
-              location.url,
-              location.projectItemId,
-              location.isPullRequest,
-            ),
-            optionId,
-          );
+          await repository.updateStatus(target.project, stub, target.optionId);
           break;
-        }
         case 'Story':
-          if (project.story === null)
-            throw new Error('Story field disappeared');
-          if (value.storyOptionId === null) {
-            const fieldId = fieldIdForValue(project, value);
-            if (fieldId === null) throw new Error('Story field disappeared');
+          if (target.optionId === null)
             await repository.clearProjectField(
-              project,
-              fieldId,
-              itemStub(
-                location.url,
-                location.projectItemId,
-                location.isPullRequest,
-              ),
+              target.project,
+              target.fieldId,
+              stub,
             );
-          } else {
-            await repository.updateStory(
-              { ...project, story: project.story },
-              itemStub(
-                location.url,
-                location.projectItemId,
-                location.isPullRequest,
-              ),
-              value.storyOptionId,
-            );
-          }
+          else
+            await repository.updateStory(target.project, stub, target.optionId);
           break;
-        case 'Agent': {
-          const result = await repository.setIssueAgentField(
-            location.url,
-            project,
-            value.agentOptionId,
-          );
-          if (result === 'skipped')
+        case 'Agent':
+          if (
+            (await repository.setIssueAgentField(
+              location.url,
+              target.project,
+              target.optionId,
+            )) === 'skipped'
+          )
             return { kind: 'rejected', reason: 'projectItemNotFound' };
           break;
-        }
-        case 'NextActionDate':
-          if (value.nextActionDate === null) {
-            const fieldId = fieldIdForValue(project, value);
-            if (fieldId === null)
-              throw new Error('Next action date field disappeared');
+        case 'NextActionDate': {
+          const nextActionDate =
+            operation.value.kind === 'NextActionDate'
+              ? operation.value.nextActionDate
+              : null;
+          if (nextActionDate === null)
             await repository.clearProjectField(
-              project,
-              fieldId,
-              itemStub(
-                location.url,
-                location.projectItemId,
-                location.isPullRequest,
-              ),
+              target.project,
+              target.fieldId,
+              stub,
             );
-          } else {
-            const date = dateForValue(value.nextActionDate);
-            if (date === null) throw new Error('Next action date disappeared');
+          else
             await repository.updateNextActionDate(
               location.url,
-              project,
-              date,
+              target.project,
+              dateValue(nextActionDate),
               location.projectItemId,
             );
-          }
           break;
-        case 'NextActionHour':
-          if (project.nextActionHour === null)
-            throw new Error('Next action hour field disappeared');
-          if (value.nextActionHour === null) {
-            const fieldId = fieldIdForValue(project, value);
-            if (fieldId === null)
-              throw new Error('Next action hour field disappeared');
+        }
+        case 'NextActionHour': {
+          const nextActionHour =
+            operation.value.kind === 'NextActionHour'
+              ? operation.value.nextActionHour
+              : null;
+          if (nextActionHour === null)
             await repository.clearProjectField(
-              project,
-              fieldId,
-              itemStub(
-                location.url,
-                location.projectItemId,
-                location.isPullRequest,
-              ),
+              target.project,
+              target.fieldId,
+              stub,
             );
-          } else {
+          else
             await repository.updateNextActionHour(
-              { ...project, nextActionHour: project.nextActionHour },
-              itemStub(
-                location.url,
-                location.projectItemId,
-                location.isPullRequest,
-              ),
-              value.nextActionHour,
+              target.project,
+              stub,
+              nextActionHour,
             );
-          }
           break;
+        }
         case 'DependedIssue': {
-          const current =
-            value.replaceExisting === false ? issue.dependedIssueUrls : [];
-          const urls = [...new Set([...current, ...value.dependedIssueUrls])];
+          const urls = [
+            ...new Set([
+              ...((operation.value.kind === 'DependedIssue'
+                ? operation.value.replaceExisting
+                : true) === false
+                ? issue.dependedIssueUrls
+                : []),
+              ...(operation.value.kind === 'DependedIssue'
+                ? operation.value.dependedIssueUrls
+                : []),
+            ]),
+          ];
           await repository.replaceDependedIssueUrlField(
-            project,
-            itemStub(
-              location.url,
-              location.projectItemId,
-              location.isPullRequest,
-            ),
+            target.project,
+            stub,
             urls.length === 0 ? null : urls.join(','),
           );
           break;
@@ -481,41 +487,36 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       }
       return { kind: 'applied' };
     } catch (error: unknown) {
-      if (error instanceof StaleProjectItemError) {
+      if (error instanceof StaleProjectItemError)
         return { kind: 'rejected', reason: 'projectItemNotFound' };
-      }
-      if (isRetryableGitHubFailure(error)) {
+      if (isRetryableGitHubFailure(error))
         return { kind: 'retryable', reason: 'githubRequestFailed' };
-      }
-      const refreshedProject = await dependencies.projectRepository.getProject(
+      const reread = await dependencies.projectRepository.getProject(
         project.id,
       );
-      if (
-        refreshedProject !== null &&
-        projectFieldExists(refreshedProject, value) &&
-        optionIdForValue(refreshedProject, value) === null
-      ) {
-        return { kind: 'rejected', reason: 'projectFieldOptionNotFound' };
+      if (reread !== null) {
+        const rereadResolution = resolveTarget(reread, operation.value);
+        if (rereadResolution.kind !== 'resolved')
+          return { kind: 'rejected', reason: rereadResolution.kind };
       }
       throw error;
     }
   };
-
   const readApplicationState = async (
     projectCode: string,
     operation: ConsoleOperation,
   ): Promise<ConsoleOperationApplicationState> => {
     if (!isSupportedValue(operation.value)) return { kind: 'unreadable' };
     try {
-      const location = await locate(projectCode, operation);
+      const location = await locate(dependencies, projectCode, operation);
       if (location === null) return { kind: 'notApplied' };
-      const project = await resolve(projectCode, operation);
-      if (
-        !projectFieldExists(project, operation.value) ||
-        optionIdForValue(project, operation.value) === null
-      ) {
+      const project = await resolveProject(
+        dependencies,
+        projectCode,
+        operation,
+      );
+      if (resolveTarget(project, operation.value).kind !== 'resolved')
         return { kind: 'notApplied' };
-      }
       const repository = dependencies.resolveIssueRepository(location.url);
       const reference = await repository.getProjectItemById(
         location.projectItemId,
@@ -523,42 +524,32 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       if (reference === null || reference.projectId !== project.id)
         return { kind: 'notApplied' };
       const issue = await repository.get(location.url, project);
-      if (issue === null || issue.itemId !== location.projectItemId)
-        return { kind: 'notApplied' };
-      if (!issueHasTarget(issue, operation.value))
-        return { kind: 'notApplied' };
       if (
-        operation.value.kind === 'Status' &&
-        operation.value.commentBody !== null
-      ) {
-        return (await isOperationCommentPresent(
-          repository,
-          location.url,
-          operation.operationId,
-        ))
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      }
-      return { kind: 'applied' };
+        issue === null ||
+        issue.itemId !== location.projectItemId ||
+        !hasTarget(issue, operation.value)
+      )
+        return { kind: 'notApplied' };
+      return operation.value.kind === 'Status' &&
+        operation.value.commentBody !== null &&
+        !(await hasMarker(repository, location.url, operation.operationId))
+        ? { kind: 'notApplied' }
+        : { kind: 'applied' };
     } catch (error: unknown) {
-      if (isRetryableGitHubFailure(error)) return { kind: 'unreadable' };
-      throw error;
+      return isRetryableGitHubFailure(error)
+        ? { kind: 'unreadable' }
+        : Promise.reject(error);
     }
   };
-
   return {
     kinds,
     apply: async (projectCode, operation) => {
-      if (!isSupportedValue(operation.value)) {
-        return { kind: 'unsupportedKind', operationKind: operation.kind };
-      }
       try {
-        return await applySupported(projectCode, operation, operation.value);
+        return await apply(projectCode, operation);
       } catch (error: unknown) {
-        if (isRetryableGitHubFailure(error)) {
-          return { kind: 'retryable', reason: 'githubRequestFailed' };
-        }
-        throw error;
+        return isRetryableGitHubFailure(error)
+          ? { kind: 'retryable', reason: 'githubRequestFailed' }
+          : Promise.reject(error);
       }
     },
     readApplicationState,
