@@ -154,7 +154,9 @@ it('records a reply on every task that sent or recorded the conversation 2.5 hou
   const scenario = await runScenario();
 
   expect(
-    scenario.commentOnTask.mock.calls.map(([issueUrl]) => issueUrl),
+    scenario.commentOnTask.mock.calls.map(
+      ([issueUrl]: [string, string]) => issueUrl,
+    ),
   ).toEqual([
     sentRecordTasks[0].issueUrl,
     sentRecordTasks[1].issueUrl,
