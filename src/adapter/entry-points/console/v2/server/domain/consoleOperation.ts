@@ -29,6 +29,7 @@ export const consoleOperationKinds: readonly [
   'Timer',
   'TimerSettings',
   'ProjectMaximumPreparingIssues',
+  'ClientDiagnosticsBatch',
 ] = [
   'Status',
   'Story',
@@ -60,12 +61,17 @@ export const consoleOperationKinds: readonly [
   'Timer',
   'TimerSettings',
   'ProjectMaximumPreparingIssues',
+  'ClientDiagnosticsBatch',
 ];
 
-export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
+export type ConsoleOperationKind = Exclude<
+  (typeof consoleOperationKinds)[number],
+  'ClientDiagnosticsBatch'
+>;
+export type ConsoleOperationKindName = (typeof consoleOperationKinds)[number];
 
 export const consoleOperationKindTargetsProject = (
-  kind: ConsoleOperationKind,
+  kind: ConsoleOperationKindName,
 ): boolean => {
   switch (kind) {
     case 'DeleteStory':
@@ -108,7 +114,7 @@ type CanonicalConsoleOperationValue =
   | { kind: 'Close'; isClosed: false; closeReason?: never }
   | {
       kind: 'Review';
-      reviewAction: 'approveAndMerge' | 'requestChanges';
+      reviewAction: 'approveAndMerge' | 'requestChanges' | 'totallyWrong';
       commentBody: string | null;
     }
   | {
@@ -125,6 +131,11 @@ type CanonicalConsoleOperationValue =
         | 'snooze1Week'
         | 'snooze1Month';
       commentBody: string | null;
+      issueCommentBody?: string | null;
+    }
+  | {
+      kind: 'ClientDiagnosticsBatch';
+      events: ConsoleClientDiagnosticsEvent[];
     }
   | { kind: 'Comment'; commentBody: string }
   | { kind: 'DeleteAllComments' }
@@ -179,10 +190,29 @@ type CanonicalConsoleOperationValue =
 
 export type ConsoleOperationValue = CanonicalConsoleOperationValue;
 
+export type ConsoleClientDiagnosticsEvent = {
+  type:
+    | 'submit_persisted'
+    | 'persist_threw'
+    | 'submit_held_offline'
+    | 'submit_removed'
+    | 'submit_marked_failed'
+    | 'submit_auto_retried'
+    | 'submit_resend_failed'
+    | 'mount_snapshot'
+    | 'queue_load_failed'
+    | 'connectivity_changed'
+    | 'media_shown';
+  at: string;
+  pageLoadId: string;
+  bundleVersion: string;
+};
+
 export const consoleOperationValueFieldNames: Record<
   ConsoleOperationKind,
   readonly string[]
-> = {
+> &
+  Record<'ClientDiagnosticsBatch', readonly string[]> = {
   Status: ['statusName', 'commentBody'],
   Story: ['storyOptionId'],
   DeleteStory: ['storyOptionId'],
@@ -193,7 +223,7 @@ export const consoleOperationValueFieldNames: Record<
   InTmuxByHuman: [],
   Close: ['isClosed', 'closeReason'],
   Review: ['reviewAction', 'commentBody'],
-  Triage: ['triageAction', 'commentBody'],
+  Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
   Comment: ['commentBody'],
   DeleteAllComments: [],
   IssueRename: ['newTitle'],
@@ -220,11 +250,12 @@ export const consoleOperationValueFieldNames: Record<
   Timer: ['durationSeconds'],
   TimerSettings: ['timerMode', 'projectMinutes'],
   ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
+  ClientDiagnosticsBatch: ['events'],
 };
 
 export type ConsoleOperation = {
   operationId: string;
-  kind: ConsoleOperationKind;
+  kind: ConsoleOperationKindName;
   projectItemId: string | null;
   value?: ConsoleOperationValue;
 };
@@ -234,7 +265,9 @@ export type ConsoleOperationRejectionReason =
 
 export type ConsoleOperationOutcome =
   | { kind: 'applied' }
-  | { kind: 'rejected'; reason: ConsoleOperationRejectionReason };
+  | { kind: 'rejected'; reason: ConsoleOperationRejectionReason }
+  | { kind: 'retryable'; reason: 'githubRequestFailed' }
+  | { kind: 'unsupportedKind'; operationKind: ConsoleOperationKindName };
 
 export type ConsoleProjectItemAvailability =
   'available' | 'closedElsewhere' | 'notFound';
@@ -397,7 +430,8 @@ export const consoleOperationValueParse = (
         : { kind: 'invalid' };
     case 'Review':
       return (raw.reviewAction === 'approveAndMerge' ||
-        raw.reviewAction === 'requestChanges') &&
+        raw.reviewAction === 'requestChanges' ||
+        raw.reviewAction === 'totallyWrong') &&
         isNullableString(raw.commentBody)
         ? {
             kind: 'parsed',
@@ -410,16 +444,70 @@ export const consoleOperationValueParse = (
         : { kind: 'invalid' };
     case 'Triage':
       return isTriageAction(raw.triageAction) &&
-        isNullableString(raw.commentBody)
+        isNullableString(raw.commentBody) &&
+        (raw.issueCommentBody === undefined ||
+          isNullableString(raw.issueCommentBody))
         ? {
             kind: 'parsed',
             value: {
               kind: 'Triage',
               triageAction: raw.triageAction,
               commentBody: raw.commentBody,
+              ...(raw.issueCommentBody === undefined
+                ? {}
+                : { issueCommentBody: raw.issueCommentBody }),
             },
           }
         : { kind: 'invalid' };
+    case 'ClientDiagnosticsBatch': {
+      const eventTypes = new Set<ConsoleClientDiagnosticsEvent['type']>([
+        'submit_persisted',
+        'persist_threw',
+        'submit_held_offline',
+        'submit_removed',
+        'submit_marked_failed',
+        'submit_auto_retried',
+        'submit_resend_failed',
+        'mount_snapshot',
+        'queue_load_failed',
+        'connectivity_changed',
+        'media_shown',
+      ]);
+      if (
+        !Array.isArray(raw.events) ||
+        raw.events.length < 1 ||
+        raw.events.length > 50
+      )
+        return { kind: 'invalid' };
+      const events: ConsoleClientDiagnosticsEvent[] = [];
+      for (const event of raw.events) {
+        if (
+          !isRecord(event) ||
+          Object.keys(event).some(
+            (key) =>
+              !['type', 'at', 'pageLoadId', 'bundleVersion'].includes(key),
+          ) ||
+          !isString(event.type) ||
+          !eventTypes.has(
+            event.type as ConsoleClientDiagnosticsEvent['type'],
+          ) ||
+          !isString(event.at) ||
+          !isString(event.pageLoadId) ||
+          !isString(event.bundleVersion)
+        )
+          return { kind: 'invalid' };
+        events.push({
+          type: event.type as ConsoleClientDiagnosticsEvent['type'],
+          at: event.at,
+          pageLoadId: event.pageLoadId,
+          bundleVersion: event.bundleVersion,
+        });
+      }
+      return {
+        kind: 'parsed',
+        value: { kind: 'ClientDiagnosticsBatch', events },
+      };
+    }
     case 'Comment':
       return isString(raw.commentBody)
         ? {
@@ -730,7 +818,7 @@ export const consoleOperationCreate = (input: {
 };
 
 export type ConsoleOperationKindParseResult =
-  | { kind: 'parsed'; operationKind: ConsoleOperationKind }
+  | { kind: 'parsed'; operationKind: ConsoleOperationKindName }
   | {
       kind: 'ambiguousOperationKind';
       candidates: ['NextActionDate', 'NextActionHour'];
@@ -771,6 +859,8 @@ export const consoleOperationKindParse = (
     case 'Timer':
     case 'TimerSettings':
     case 'ProjectMaximumPreparingIssues':
+      return { kind: 'parsed', operationKind: value };
+    case 'ClientDiagnosticsBatch':
       return { kind: 'parsed', operationKind: value };
     case 'SetStatus':
     case 'OkAndAwaitingWorkspace':

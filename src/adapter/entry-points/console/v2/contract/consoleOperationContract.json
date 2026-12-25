@@ -42,7 +42,7 @@
     },
     {
       "kind": "Triage",
-      "valueFields": ["triageAction", "commentBody"]
+      "valueFields": ["triageAction", "commentBody", "issueCommentBody"]
     },
     {
       "kind": "Comment",
@@ -126,6 +126,10 @@
     {
       "kind": "ProjectMaximumPreparingIssues",
       "valueFields": ["maximumPreparingIssuesCount"]
+    },
+    {
+      "kind": "ClientDiagnosticsBatch",
+      "valueFields": ["events"]
     }
   ],
   "aliases": [
