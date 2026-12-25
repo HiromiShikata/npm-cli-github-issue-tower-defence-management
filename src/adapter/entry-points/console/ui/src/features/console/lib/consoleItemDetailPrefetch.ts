@@ -306,6 +306,7 @@ export const createItemDetailPrefetcher = (options: {
       stage: ItemDetailPrefetchStage;
       controller: AbortController;
       release: () => void;
+      storePending: boolean;
     }
   >();
   let inFlight = 0;
@@ -450,6 +451,7 @@ export const createItemDetailPrefetcher = (options: {
         completedSinceSave += 1;
         if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
+        pump();
         await yieldToMainThread();
         return;
       }
@@ -578,13 +580,18 @@ export const createItemDetailPrefetcher = (options: {
         release();
       };
       const controller = gate === undefined ? undefined : new AbortController();
-      if (controller !== undefined) {
-        active.set(target.url, {
-          target,
-          stage,
-          controller,
-          release: releaseUnit,
-        });
+      const activeEntry =
+        controller === undefined
+          ? undefined
+          : {
+              target,
+              stage,
+              controller,
+              release: releaseUnit,
+              storePending: false,
+            };
+      if (activeEntry !== undefined) {
+        active.set(target.url, activeEntry);
       }
       void runTarget(
         target,
@@ -592,12 +599,14 @@ export const createItemDetailPrefetcher = (options: {
         controller?.signal,
         stage === 'essentials'
           ? () => {
+              if (activeEntry !== undefined) activeEntry.storePending = true;
               releaseUnit();
               pump();
             }
           : undefined,
       ).then(
         () => {
+          if (activeEntry !== undefined) activeEntry.storePending = false;
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -616,6 +625,7 @@ export const createItemDetailPrefetcher = (options: {
           }
         },
         () => {
+          if (activeEntry !== undefined) activeEntry.storePending = false;
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -631,7 +641,9 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   gate?.onForegroundStart(() => {
-    const interrupted = [...active.values()];
+    const interrupted = [...active.values()].filter(
+      (entry) => !entry.storePending,
+    );
     for (const { controller } of interrupted) controller.abort();
     for (const { target, stage, release } of interrupted.reverse()) {
       queues[stage].unshift(target);
