@@ -91,7 +91,7 @@ const Badge = ({
     }
     style={{
       backgroundColor: palette(colorName).bg,
-      borderColor: palette(colorName).fg,
+      borderColor: palette(colorName).border,
       color: palette(colorName).fg,
     }}
   >
