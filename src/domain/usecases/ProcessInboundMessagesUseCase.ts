@@ -106,7 +106,12 @@ export type InboundOutcomeBody =
   | { outcome: 'recorded'; issueUrl: string }
   | { outcome: 'actionOnExistingTask'; issueUrl: string }
   | { outcome: 'taskCreated'; issueUrl: string }
-  | { outcome: 'threadMatchedWoken'; issueUrl: string; createdTask: boolean }
+  | {
+      outcome: 'threadMatchedWoken';
+      issueUrl: string;
+      createdTask: boolean;
+      sentRecordFanout?: true;
+    }
   | {
       outcome: 'threadMatchedNotWoken';
       issueUrl: string;
@@ -1992,6 +1997,7 @@ export class ProcessInboundMessagesUseCase {
           outcome: 'threadMatchedWoken',
           issueUrl: task.issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         });
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError)

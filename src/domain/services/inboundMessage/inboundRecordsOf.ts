@@ -18,6 +18,8 @@ export const inboundTriageRecordsOf = (input: {
   for (const outcome of input.outcomes) {
     const message = messages.get(outcome.messageKey);
     if (!message) continue;
+    if (outcome.outcome === 'threadMatchedWoken' && outcome.sentRecordFanout)
+      continue;
     const cappedMessage = {
       ...message,
       body: message.body.slice(0, INBOUND_RECORD_BODY_MAX_CHARS),
