@@ -31,6 +31,11 @@ const story = (storyOptionId: string, name = storyOptionId) => ({
   description: `Description ${storyOptionId}`,
   order: 1,
 });
+const project = (pjcode: string, name = `Project ${pjcode}`) => ({
+  pjcode,
+  name,
+  githubProjectUrl: `https://github.com/example/${pjcode}`,
+});
 const deps = (
   localStore: ReturnType<typeof createInMemoryLocalStore>,
   gateway: ReturnType<typeof createInMemoryServerGateway>,
@@ -303,6 +308,72 @@ describe('projectItemApplyPatch', () => {
       revision: 8,
       lastFullSyncAt: null,
     });
+  });
+  it('stores the newest project change with item and story changes', async () => {
+    const localStore = createInMemoryLocalStore();
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 10,
+          entries: [
+            {
+              revision: 7,
+              change: { kind: 'upsertProject', project: project('p', 'old') },
+            },
+            { revision: 8, change: { kind: 'upsert', projectItem: item('x') } },
+            {
+              revision: 9,
+              change: { kind: 'upsertStory', story: story('story-a') },
+            },
+            {
+              revision: 10,
+              change: { kind: 'upsertProject', project: project('p', 'new') },
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 10,
+      upsertedCount: 1,
+      deletedCount: 0,
+    });
+    await expect(localStore.projectRepository.load('p')).resolves.toEqual(
+      project('p', 'new'),
+    );
+    await expect(
+      localStore.projectItemRepository.listByProject('p'),
+    ).resolves.toEqual([item('x')]);
+    await expect(
+      localStore.storyRepository.listByProject('p'),
+    ).resolves.toEqual([story('story-a')]);
+  });
+  it('keeps the stored project unchanged when a patch has no project change', async () => {
+    const localStore = createInMemoryLocalStore();
+    const existingProject = project('p', 'existing');
+    await localStore.projectRepository.save(existingProject);
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 8,
+          entries: [
+            { revision: 8, change: { kind: 'upsert', projectItem: item('x') } },
+          ],
+        },
+      ],
+    });
+
+    await projectItemApplyPatch(deps(localStore, gateway))('p');
+
+    await expect(localStore.projectRepository.load('p')).resolves.toEqual(
+      existingProject,
+    );
   });
   it('keeps stories and cursor unchanged when a mixed patch contains a malformed item', async () => {
     const localStore = createInMemoryLocalStore();

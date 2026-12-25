@@ -231,6 +231,27 @@ describe('dexieLocalStore', () => {
       store.repositories.syncCursorRepository.load('project-a'),
     ).resolves.toEqual(patchCursor);
   });
+  it('saves the project included in a sync patch', async () => {
+    const patchCursor = {
+      pjcode: 'project-a',
+      revision: 8,
+      lastFullSyncAt: null,
+    };
+    const updatedProject = { ...project('project-a'), name: 'Updated' };
+
+    await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
+      upserts: [],
+      deletedProjectItemIds: [],
+      storyUpserts: [],
+      deletedStoryOptionIds: [],
+      project: updatedProject,
+      cursor: patchCursor,
+    });
+
+    await expect(
+      store.repositories.projectRepository.load('project-a'),
+    ).resolves.toEqual(updatedProject);
+  });
   it('keeps items and cursor unchanged when a sync patch item cannot be mapped', async () => {
     const previousItems = [item('original')];
     const previousCursor = cursor('project-a');
