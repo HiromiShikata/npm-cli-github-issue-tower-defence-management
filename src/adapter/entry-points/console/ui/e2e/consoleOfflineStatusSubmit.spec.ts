@@ -186,6 +186,15 @@ test.describe('console offline submit is queued until the server confirms it', (
 
     await page.reload();
     await expectQueuedAndNotSent(page);
+    await expect
+      .poll(
+        () =>
+          harness.droppedRequests.filter(
+            (request) =>
+              request.method === 'POST' && request.url.includes('/api/comment'),
+          ).length,
+      )
+      .toBeGreaterThan(0);
 
     await reconnect(page, context);
     await expectSentExactlyOnceAndDrained(page);
