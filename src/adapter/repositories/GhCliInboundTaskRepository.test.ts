@@ -1926,6 +1926,106 @@ describe('GhCliInboundTaskRepository', () => {
     expect(blankConversationRunCommand).not.toHaveBeenCalled();
   });
 
+  it('returns the conversation excerpt from an earlier body revision', async () => {
+    const threadId = 'thread0000000001';
+    const earlierBody = `Earlier body records ${threadId}`;
+    const currentBody = 'Current body no longer records the thread';
+    const issueUrl = 'https://github.com/example/tasks/issues/5';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: issueUrl,
+                title: 'Task E',
+                state: 'open',
+                body: currentBody,
+                created_at: '2026-12-20T00:03:00Z',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('graphql'))
+        return editsGraphqlResponse(
+          1,
+          finalEditPage([
+            {
+              createdAt: '2026-12-20T00:00:00Z',
+              diff: earlierBody,
+            },
+          ]),
+        );
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioningConversationAfterSentMessages(
+        'example/tasks',
+        threadId,
+        [
+          {
+            sentMessageId: 'message0000000001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl,
+        title: 'Task E',
+        body: currentBody,
+        conversationMentionExcerpts: [earlierBody],
+      },
+    ]);
+  });
+
+  it('sets conversation excerpts only for conversation-id search results', async () => {
+    const threadId = 'thread0000000001';
+    const sentMessageId = 'message0000000001';
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/6',
+        title: 'Task F',
+        state: 'open',
+        body: `Task records ${sentMessageId} and ${threadId}`,
+        created_at: '2026-12-20T00:03:00Z',
+      },
+    ];
+    const runCommand = repositorySearchRunner(searchItems, { '6': [] });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+    const conversationTasks =
+      await repository.searchOpenTasksMentioningConversationAfterSentMessages(
+        'example/tasks',
+        threadId,
+        [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
+      );
+    expect(conversationTasks).toHaveLength(1);
+    expect(
+      Array.isArray(conversationTasks[0].conversationMentionExcerpts),
+    ).toBe(true);
+    const sentMessageTasks =
+      await repository.searchOpenTasksMentioningSentMessages('example/tasks', [
+        { sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' },
+      ]);
+    expect(sentMessageTasks).toHaveLength(1);
+    expect(sentMessageTasks[0].conversationMentionExcerpts).toBeUndefined();
+  });
+
   it('returns the full body for a sent-record task containing a tracker key', async () => {
     const sentMessageId = 'a1b2c3d4e5f60001';
     const body = 'sample body PROJECTA-374 sample tail';

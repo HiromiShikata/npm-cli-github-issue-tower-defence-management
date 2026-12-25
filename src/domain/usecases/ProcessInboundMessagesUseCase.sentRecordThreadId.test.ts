@@ -328,6 +328,67 @@ it.each([
   },
 );
 
+it.each([
+  { party: false, expectedComment: false },
+  { party: true, expectedComment: true },
+])(
+  'party-checks a thread-id-only task with empty excerpts when party=$party',
+  async ({ party, expectedComment }) => {
+    const threadIdOnlyTaskWithEmptyExcerpts: CandidateTask = {
+      ...conversationOnlySentRecordTask,
+      conversationMentionExcerpts: [],
+    };
+    const scenario = await runScenario({
+      conversationTask: threadIdOnlyTaskWithEmptyExcerpts,
+      triageImplementation: async (prompt) =>
+        prompt ===
+        buildInboundSentRecordPartyPrompt(inboundReply, [
+          threadIdOnlyTaskWithEmptyExcerpts,
+        ])
+          ? {
+              rawText: JSON.stringify({
+                judgements: [
+                  {
+                    issueUrl: threadIdOnlyTaskWithEmptyExcerpts.issueUrl,
+                    party,
+                  },
+                ],
+              }),
+              inputTokens: 2,
+              outputTokens: 2,
+            }
+          : {
+              rawText: JSON.stringify({
+                judgements: [
+                  {
+                    messageId: inboundReply.messageId,
+                    category: 'record',
+                    candidateIssueUrl: null,
+                  },
+                ],
+              }),
+              inputTokens: 1,
+              outputTokens: 1,
+            },
+    });
+
+    expect(
+      scenario.triage.mock.calls.filter(
+        ([call]) =>
+          call.prompt ===
+          buildInboundSentRecordPartyPrompt(inboundReply, [
+            threadIdOnlyTaskWithEmptyExcerpts,
+          ]),
+      ),
+    ).toHaveLength(1);
+    expect(
+      scenario.commentOnTask.mock.calls.some(
+        ([issueUrl]) => issueUrl === threadIdOnlyTaskWithEmptyExcerpts.issueUrl,
+      ),
+    ).toBe(expectedComment);
+  },
+);
+
 it('leaves the message unprocessed and reports failure when the party check throws', async () => {
   const scenario = await runScenario({
     triageImplementation: async (prompt) => {
