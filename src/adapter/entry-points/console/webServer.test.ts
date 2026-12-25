@@ -424,6 +424,15 @@ describe('webServer pure helpers', () => {
 });
 
 describe('previous console access token web server behavior', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-25T01:02:03.456Z'));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   type TestServerResponse = Omit<http.ServerResponse, 'writeHead'> & {
     writeHead: {
       (
@@ -506,7 +515,7 @@ describe('previous console access token web server behavior', () => {
       expect(
         formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
       ).toBe(
-        `consoleAuth: issued current access token to previous token client path=${pathname} via=${via} userAgent=${expectedUserAgent} remoteAddress=`,
+        `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${pathname} via=${via} userAgent=${expectedUserAgent} remoteAddress=`,
       );
     },
   );
@@ -575,7 +584,7 @@ describe('previous console access token web server behavior', () => {
         const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
         expect(previousLog).toEqual(
           expect.stringContaining(
-            `consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent= remoteAddress=203.0.113.10`,
+            `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent= remoteAddress=203.0.113.10`,
           ),
         );
         expect(previousLog).not.toContain(previousToken);
@@ -848,7 +857,7 @@ describe('previous console access token web server behavior', () => {
       expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
       const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
       expect(previousLog).toBe(
-        'consoleAuth: issued current access token to previous token client path=/tdpm.txt via=query userAgent=test-agent remoteAddress=203.0.113.10',
+        '2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=/tdpm.txt via=query userAgent=test-agent remoteAddress=203.0.113.10',
       );
       expect(previousLog).not.toContain(previousToken);
       expect(previousLog).not.toContain(currentToken);
@@ -905,7 +914,7 @@ describe('previous console access token web server behavior', () => {
         );
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
-          `consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent=redirect-agent remoteAddress=203.0.113.10`,
+          `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent=redirect-agent remoteAddress=203.0.113.10`,
         );
       } finally {
         consoleInfoSpy.mockRestore();
@@ -972,7 +981,7 @@ describe('previous console access token web server behavior', () => {
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         expect(consoleInfoSpy.mock.calls[0]?.[0]).toEqual(
           expect.stringMatching(
-            /^consoleAuth: issued current access token to previous token client path=.* via=(header|cookie) userAgent= remoteAddress=203\.0\.113\.10$/,
+            /^2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=.* via=(header|cookie) userAgent= remoteAddress=203\.0\.113\.10$/,
           ),
         );
         expect(response.writeHead).toHaveBeenCalled();
@@ -1090,7 +1099,7 @@ describe('previous console access token web server behavior', () => {
         );
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
-          `consoleAuth: issued current access token to previous token client path=${new URL(url, 'http://localhost').pathname} via=header userAgent= remoteAddress=203.0.113.10`,
+          `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${new URL(url, 'http://localhost').pathname} via=header userAgent= remoteAddress=203.0.113.10`,
         );
       } finally {
         consoleInfoSpy.mockRestore();
@@ -1139,6 +1148,15 @@ describe('previous console access token web server behavior', () => {
 });
 
 describe('rejected console access token logging', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-25T01:02:03.456Z'));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   type TestServerResponse = Omit<http.ServerResponse, 'writeHead'> & {
     writeHead: {
       (
@@ -1317,7 +1335,7 @@ describe('rejected console access token logging', () => {
         remoteAddress: '198.51.100.46',
       }),
     ).toBe(
-      `consoleAuth: rejected access token path=/api/review via=header tokenSha256Prefix=0123abcd userAgent=${'u'.repeat(120)} remoteAddress=198.51.100.46`,
+      `2026-12-25T01:02:03.456Z consoleAuth: rejected access token path=/api/review via=header tokenSha256Prefix=0123abcd userAgent=${'u'.repeat(120)} remoteAddress=198.51.100.46`,
     );
   });
 
@@ -1412,7 +1430,7 @@ describe('rejected console access token logging', () => {
           .map((argumentsForCall) => argumentsForCall.map(String).join(' '))
           .join('\n');
         expect(serializedLog).toContain(
-          `consoleAuth: rejected access token path=/api/:redacted via=none tokenSha256Prefix=none userAgent= remoteAddress=${remoteAddress}`,
+          `2026-12-25T01:02:03.456Z consoleAuth: rejected access token path=/api/:redacted via=none tokenSha256Prefix=none userAgent= remoteAddress=${remoteAddress}`,
         );
         expect(serializedLog).not.toContain(token);
       } finally {
