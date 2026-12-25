@@ -1890,11 +1890,13 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: searchItems[0].html_url,
         title: searchItems[0].title,
         body: searchItems[0].body,
+        conversationMentionExcerpts: [`Human sent-record note for ${threadId}`],
       },
       {
         issueUrl: searchItems[1].html_url,
         title: searchItems[1].title,
         body: searchItems[1].body,
+        conversationMentionExcerpts: [`Task body records ${threadId}`],
       },
     ]);
     expect(runCommand.mock.calls[0][1].join(' ')).toContain(`"${threadId}"`);
