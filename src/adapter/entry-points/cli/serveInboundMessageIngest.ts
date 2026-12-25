@@ -454,33 +454,29 @@ export const serveInboundMessageIngest = async (
     );
     if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
   };
-  let gmailProcessing = Promise.resolve();
-  let chatProcessing = Promise.resolve();
   const pullGmail = async (): Promise<void> => {
     const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
       adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
     );
-    gmailProcessing = gmailProcessing.then(async () => {
-      await serve.handleGmailDeliveries(deliveries);
-      await waitForNewTaskCap();
-    });
-    void gmailProcessing.catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      adapters.logWriter.write(`inbound serve Gmail pull failed: ${message}`);
-    });
+    void serve
+      .handleGmailDeliveries(deliveries)
+      .then(waitForNewTaskCap)
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        adapters.logWriter.write(`inbound serve Gmail pull failed: ${message}`);
+      });
   };
   const pullChat = async (): Promise<void> => {
     const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
       adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
     );
-    chatProcessing = chatProcessing.then(async () => {
-      await serve.handleChatDeliveries(deliveries);
-      await waitForNewTaskCap();
-    });
-    void chatProcessing.catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      adapters.logWriter.write(`inbound serve Chat pull failed: ${message}`);
-    });
+    void serve
+      .handleChatDeliveries(deliveries)
+      .then(waitForNewTaskCap)
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        adapters.logWriter.write(`inbound serve Chat pull failed: ${message}`);
+      });
   };
   if (options.dryRun) {
     await Promise.all([
@@ -573,7 +569,6 @@ export const serveInboundMessageIngest = async (
   } finally {
     stopped = true;
     timers.forEach((timer) => clearInterval(timer));
-    await Promise.allSettled([gmailProcessing, chatProcessing]);
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;

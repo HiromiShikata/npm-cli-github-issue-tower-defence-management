@@ -333,7 +333,7 @@ export class ProcessInboundMessagesUseCase {
       input.onMessageSucceeded?.(messageKey);
     };
     let githubWriteTurn = Promise.resolve();
-    const pendingBatchCompletions: Promise<void>[] = [];
+    let previousBatchCompletion = Promise.resolve();
     const uniqueMessages = [
       ...new Map(
         input.messages.map((message) => [
@@ -342,7 +342,8 @@ export class ProcessInboundMessagesUseCase {
         ]),
       ).values(),
     ];
-    const hasDuplicateDelivery = input.messages.length !== uniqueMessages.length;
+    const hasDuplicateDelivery =
+      input.messages.length !== uniqueMessages.length;
     const overlapTriageBatches =
       uniqueMessages.length <= INBOUND_TRIAGE_BATCH_MAX_MESSAGES * 2;
     const messageOrder = new Map(
@@ -355,6 +356,7 @@ export class ProcessInboundMessagesUseCase {
       uniqueMessages,
       INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
     )) {
+      await previousBatchCompletion;
       const outcomesBeforeBatch = outcomes.length;
       const triageUsagesBeforeBatch = triageUsages.length;
       const aiItems: InboundTriageBatchItem[] = [];
@@ -861,10 +863,9 @@ export class ProcessInboundMessagesUseCase {
           triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
         });
       });
-      if (overlapTriageBatches) pendingBatchCompletions.push(batchCompletion);
-      else await batchCompletion;
+      previousBatchCompletion = batchCompletion;
     }
-    await Promise.all(pendingBatchCompletions);
+    await previousBatchCompletion;
     return {
       outcomes: outcomes
         .map((outcome, index) => ({ outcome, index }))
