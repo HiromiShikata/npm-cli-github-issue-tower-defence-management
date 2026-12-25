@@ -3,6 +3,8 @@ import {
   planV1Navigation,
 } from './consoleVersionPreference';
 
+export { writeV1HistoryEntry } from './v1HistoryEntry';
+
 export const navigateReplace = (url: string): void => {
   window.location.replace(url);
 };
