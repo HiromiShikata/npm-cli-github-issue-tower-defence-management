@@ -1,6 +1,7 @@
 import type {
   ConsoleOperation,
   ConsoleOperationLedger,
+  ConsoleOperationLedgerOutcome,
   ConsoleOperationOutcome,
   ConsoleOperationKindName,
 } from '../domain/consoleOperation';
@@ -24,7 +25,7 @@ const operation: ConsoleOperation = {
   projectItemId: 'item-1',
 };
 const outcome: ConsoleOperationOutcome = { kind: 'applied' };
-const applyingOutcome = { kind: 'applying' } as unknown as ConsoleOperationOutcome;
+const applyingOutcome: ConsoleOperationLedgerOutcome = { kind: 'applying' };
 const rejectedOutcome: ConsoleOperationOutcome = {
   kind: 'rejected',
   reason: 'projectItemNotFound',
@@ -284,7 +285,9 @@ describe('consoleOperationApply', () => {
       readApplicationState: async () => ({ kind: 'notApplied' }),
     });
 
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(retryableOutcome);
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual(retryableOutcome);
     await expect(
       consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(retryableOutcome);
@@ -298,35 +301,74 @@ describe('consoleOperationApply', () => {
 
   it('reconciles an applying entry as applied without calling apply', async () => {
     const fakes = createFakes({
-      ledger: { entries: [{ operation, outcome: applyingOutcome }] } as unknown as ConsoleOperationLedger,
+      ledger: {
+        entries: [{ operation, outcome: applyingOutcome }],
+      },
       readApplicationState: async () => ({ kind: 'applied' }),
-      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 0,
+        entries: [],
+      },
     });
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual(outcome);
     expect(fakes.applierCalls).toEqual([]);
-    expect(fakes.events.indexOf('changeLog')).toBeLessThan(fakes.events.indexOf('ledger'));
+    expect(fakes.events.indexOf('changeLog')).toBeLessThan(
+      fakes.events.indexOf('ledger'),
+    );
   });
 
   it('returns retryable and leaves applying when the application state is unreadable', async () => {
     const fakes = createFakes({
-      ledger: { entries: [{ operation, outcome: applyingOutcome }] } as unknown as ConsoleOperationLedger,
+      ledger: {
+        entries: [{ operation, outcome: applyingOutcome }],
+      },
       readApplicationState: async () => ({ kind: 'unreadable' }),
     });
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
     expect(fakes.applierCalls).toEqual([]);
     expect(fakes.savedLedgers).toEqual([]);
   });
 
   it('appends a delete revision when an applied item is absent and no revision for project operations', async () => {
     const fakes = createFakes({
-      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 0,
+        entries: [],
+      },
       readCurrent: async () => ({ kind: 'found', projectItems: [] }),
     });
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
-    expect(fakes.savedChangeLogs[0].entries[0].change).toEqual({ kind: 'delete', projectItemId: 'item-1' });
-    const projectOperation = { ...operation, projectItemId: null } as ConsoleOperation;
-    const projectFakes = createFakes({ loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] }, readCurrent: async () => ({ kind: 'found', projectItems: [] }) });
-    await consoleOperationApply(projectFakes.dependencies)('project', projectOperation);
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual(outcome);
+    expect(fakes.savedChangeLogs[0].entries[0].change).toEqual({
+      kind: 'delete',
+      projectItemId: 'item-1',
+    });
+    const projectOperation = {
+      ...operation,
+      projectItemId: null,
+    };
+    const projectFakes = createFakes({
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 0,
+        entries: [],
+      },
+      readCurrent: async () => ({ kind: 'found', projectItems: [] }),
+    });
+    await consoleOperationApply(projectFakes.dependencies)(
+      'project',
+      projectOperation,
+    );
     expect(projectFakes.savedChangeLogs).toEqual([]);
   });
 
@@ -341,10 +383,19 @@ describe('consoleOperationApply', () => {
         else throw new Error('settled ledger save');
       },
       readApplicationState: async () => ({ kind: 'applied' }),
-      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 0,
+        entries: [],
+      },
     });
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).rejects.toThrow('settled ledger save');
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).rejects.toThrow('settled ledger save');
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual(outcome);
     expect(fakes.applierCalls).toEqual([operation]);
   });
 
@@ -363,15 +414,24 @@ describe('consoleOperationApply', () => {
         return { kind: 'found', projectItems: [] };
       },
       readApplicationState: async () => ({ kind: 'applied' }),
-      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+      loadedChangeLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 10,
+        latestRevision: 0,
+        entries: [],
+      },
     });
     fakes.dependencies.changeLogRepository.save = async (log) => {
       changeLogSaveCount += 1;
       if (changeLogSaveCount === 1) throw new Error('change-log save');
       fakes.savedChangeLogs.push(log);
     };
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).rejects.toThrow('change-log save');
-    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).rejects.toThrow('change-log save');
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', operation),
+    ).resolves.toEqual(outcome);
     expect(fakes.applierCalls).toEqual([operation]);
   });
 

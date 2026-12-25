@@ -1197,7 +1197,7 @@ describe('consoleOperationLedgerRecord', () => {
   it('settles an applying entry for the same operation and conflicts for different operation details', () => {
     const applyingLedger = {
       entries: [{ operation, outcome: { kind: 'applying' } }],
-    } as unknown as ConsoleOperationLedger;
+    } satisfies ConsoleOperationLedger;
     expect(
       consoleOperationLedgerRecord(applyingLedger, operation, appliedOutcome),
     ).toEqual({

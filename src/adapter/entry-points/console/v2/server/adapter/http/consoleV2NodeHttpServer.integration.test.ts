@@ -20,7 +20,7 @@ import type {
   ConsoleOperation,
   ConsoleOperationOutcome,
 } from '../../domain/consoleOperation';
-import type { ConsoleOperationApplier } from '../../usecase/adapter-interface/consoleOperationApplier';
+import type { ConsoleOperationDispatcher } from '../../usecase/adapter-interface/consoleOperationApplier';
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
 import type { ConsoleProjectItemSource } from '../../usecase/adapter-interface/consoleProjectItemSource';
 
@@ -216,52 +216,55 @@ describe('createConsoleV2NodeHttpServer', () => {
     expect(streamSignal?.aborted).toBe(true);
   });
 
-  it.each([undefined, 'wrong-token'])('returns 401 before an unauthenticated chunked body is ended (%s)', async (token) => {
-    const handle = createConsoleV2HttpHandler({
-      accessToken: 'secret-token',
-      readChangesAfter: jest.fn(),
-      readFullSnapshot: jest.fn(),
-      streamPollIntervalMilliseconds: 10,
-      waitMilliseconds: jest.fn(),
-      logError: jest.fn(),
-      operationApply: jest.fn(),
-    });
-    server = createConsoleV2NodeHttpServer({
-      handle,
-      logError: jest.fn(),
-    });
-    const port = await listen(server);
-    await new Promise<void>((resolve, reject) => {
-      const clientRequest = http.request({
-        host: '127.0.0.1',
-        port,
-        path: '/v2/api/projects/example/operations',
-        method: 'POST',
-        headers:
-          token === undefined
-            ? { 'transfer-encoding': 'chunked' }
-            : { 'transfer-encoding': 'chunked', 'x-pv-token': token },
+  it.each([undefined, 'wrong-token'])(
+    'returns 401 before an unauthenticated chunked body is ended (%s)',
+    async (token) => {
+      const handle = createConsoleV2HttpHandler({
+        accessToken: 'secret-token',
+        readChangesAfter: jest.fn(),
+        readFullSnapshot: jest.fn(),
+        streamPollIntervalMilliseconds: 10,
+        waitMilliseconds: jest.fn(),
+        logError: jest.fn(),
+        operationApply: jest.fn(),
       });
-      const failureTimer = setTimeout(() => {
-        clientRequest.destroy();
-        reject(new Error('unauthenticated request waited for its body'));
-      }, 200);
-      clientRequest.on('error', (error) => {
-        clearTimeout(failureTimer);
-        reject(error);
+      server = createConsoleV2NodeHttpServer({
+        handle,
+        logError: jest.fn(),
       });
-      clientRequest.write('{"operationId":"partial"}');
-      clientRequest.on('response', (response) => {
-        expect(response.statusCode).toBe(401);
-        clearTimeout(failureTimer);
-        response.resume();
-        response.once('end', () => {
+      const port = await listen(server);
+      await new Promise<void>((resolve, reject) => {
+        const clientRequest = http.request({
+          host: '127.0.0.1',
+          port,
+          path: '/v2/api/projects/example/operations',
+          method: 'POST',
+          headers:
+            token === undefined
+              ? { 'transfer-encoding': 'chunked' }
+              : { 'transfer-encoding': 'chunked', 'x-pv-token': token },
+        });
+        const failureTimer = setTimeout(() => {
           clientRequest.destroy();
-          resolve();
+          reject(new Error('unauthenticated request waited for its body'));
+        }, 200);
+        clientRequest.on('error', (error) => {
+          clearTimeout(failureTimer);
+          reject(error);
+        });
+        clientRequest.write('{"operationId":"partial"}');
+        clientRequest.on('response', (response) => {
+          expect(response.statusCode).toBe(401);
+          clearTimeout(failureTimer);
+          response.resume();
+          response.once('end', () => {
+            clientRequest.destroy();
+            resolve();
+          });
         });
       });
-    });
-  });
+    },
+  );
 });
 
 describe('consoleV2WaitMilliseconds', () => {
@@ -533,7 +536,9 @@ describe('real file-backed console V2 HTTP integration', () => {
       latestRevision: 1,
     });
 
-    const operationApplier: ConsoleOperationApplier = {
+    const operationApplier: ConsoleOperationDispatcher = {
+      supports: () => true,
+      readApplicationState: jest.fn().mockResolvedValue({ kind: 'notApplied' }),
       apply: jest
         .fn<Promise<ConsoleOperationOutcome>, [string, ConsoleOperation]>()
         .mockImplementation(async () => {
