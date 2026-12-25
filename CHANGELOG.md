@@ -1,3 +1,10 @@
+## [2.302.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.0...v2.302.1) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** show the enlarged Mermaid diagram without re-rendering ([#4407](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4407)) ([9103788](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/91037884de470397c70eb9935d60529669e9db02))
+* **inbound:** count opus checks only when records were examined and reset on gate or rules change ([#4409](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4409)) ([9030ee1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9030ee1013c956cc4818607d489c945d6fa79f66))
+
 # [2.302.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.9...v2.302.0) (2026-12-25)
 
 ### Features
