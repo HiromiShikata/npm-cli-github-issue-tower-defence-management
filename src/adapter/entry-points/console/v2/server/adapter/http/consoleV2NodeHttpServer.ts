@@ -33,7 +33,7 @@ export const handleConsoleV2NodeHttpRequest = async (
   input: {
     handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
     logError: (error: unknown) => void;
-    accessToken?: string;
+    accessToken: string;
   },
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -51,7 +51,6 @@ export const handleConsoleV2NodeHttpRequest = async (
     headers,
   };
   if (
-    input.accessToken !== undefined &&
     requestUrl.pathname.startsWith('/v2/api/') &&
     !consoleV2AccessTokenMatches(
       input.accessToken,
@@ -122,7 +121,7 @@ export const handleConsoleV2NodeHttpRequest = async (
 export const createConsoleV2NodeHttpServer = (input: {
   handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
   logError: (error: unknown) => void;
-  accessToken?: string;
+  accessToken: string;
 }): http.Server =>
   http.createServer((request, response) => {
     void handleConsoleV2NodeHttpRequest(input, request, response);
