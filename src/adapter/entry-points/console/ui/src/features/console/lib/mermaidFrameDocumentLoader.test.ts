@@ -47,7 +47,9 @@ describe('loadMermaidFrameDocument', () => {
       const fetcher = jest.fn(() =>
         Promise.resolve({
           ok: true,
-          headers: new Headers({ 'content-type': 'text/javascript; charset=utf-8' }),
+          headers: new Headers({
+            'content-type': 'text/javascript; charset=utf-8',
+          }),
           text: () => new Promise<string>(() => undefined),
         } as Response),
       );
