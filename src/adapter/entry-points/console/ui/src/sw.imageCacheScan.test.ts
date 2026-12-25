@@ -81,7 +81,6 @@ function createHarness(): {
     return cache;
   };
   const imageCache = createCache();
-  // The pins cache is separate and empty so pin hydration follows the production cache boundary.
   const pinsCache = createCache();
   const fetch = jest.fn();
   const cachesByName = new Map<string, CacheEntry>([
