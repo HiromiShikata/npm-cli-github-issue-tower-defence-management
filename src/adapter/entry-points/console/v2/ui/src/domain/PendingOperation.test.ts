@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { PendingOperation } from './PendingOperation';
+import type {
+  PendingOperation,
+  ProjectPendingOperation,
+} from './PendingOperation';
 import {
   PENDING_OPERATION_VALUE_FIELD_NAMES,
   PENDING_OPERATION_VALUE_KINDS,
+  PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from './PendingOperation';
 
-const operation = (valueOperation: PendingOperation): PendingOperation =>
-  valueOperation;
+const operation = <
+  Operation extends PendingOperation | ProjectPendingOperation,
+>(
+  valueOperation: Operation,
+): Operation => valueOperation;
 
 const valueOperations: PendingOperation[] = [
   operation({
@@ -319,6 +326,166 @@ const valueOperations: PendingOperation[] = [
 ];
 
 describe('PendingOperation value contract', () => {
+  it('constructs one project-targeted operation for every project-targeted kind', () => {
+    const projectOperations: ProjectPendingOperation[] = [
+      operation({
+        operationId: 'delete-story-project',
+        kind: 'DeleteStory',
+        projectItemId: null,
+        value: { storyOptionId: 'story-1' },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'story-add-project',
+        kind: 'StoryAdd',
+        projectItemId: null,
+        value: { storyName: 'Story', color: '#000000' },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'story-rename-project',
+        kind: 'StoryRename',
+        projectItemId: null,
+        value: { storyOptionId: 'story-1', newName: 'Renamed story' },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'story-color-project',
+        kind: 'StoryColor',
+        projectItemId: null,
+        value: { storyOptionId: 'story-1', newColor: '#ffffff' },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'story-description-project',
+        kind: 'StoryDescription',
+        projectItemId: null,
+        value: { storyOptionId: 'story-1', description: 'Description' },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'story-reorder-project',
+        kind: 'StoryReorder',
+        projectItemId: null,
+        value: {
+          storyOptionId: 'story-1',
+          direction: 'up',
+          targetStoryOptionId: null,
+        },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'story-sort-by-color-project',
+        kind: 'StorySortByColor',
+        projectItemId: null,
+        value: {},
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'create-issue-project',
+        kind: 'CreateIssue',
+        projectItemId: null,
+        value: {
+          nameWithOwner: 'owner/repository',
+          title: 'Title',
+          body: 'Body',
+          storyName: null,
+          agentOptionId: null,
+          referenceUrl: null,
+        },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'create-workflow-issue-project',
+        kind: 'CreateWorkflowIssue',
+        projectItemId: null,
+        value: {
+          nameWithOwner: 'owner/repository',
+          title: 'Title',
+          body: 'Body',
+        },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'create-task-status-project',
+        kind: 'CreateTaskStatus',
+        projectItemId: null,
+        value: { nameWithOwner: 'owner/repository', title: 'Title' },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'timer-project',
+        kind: 'Timer',
+        projectItemId: null,
+        value: { durationSeconds: 60 },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'timer-settings-project',
+        kind: 'TimerSettings',
+        projectItemId: null,
+        value: { timerMode: true, projectMinutes: { 'owner/repository': 10 } },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+      operation({
+        operationId: 'project-maximum-preparing-issues-project',
+        kind: 'ProjectMaximumPreparingIssues',
+        projectItemId: null,
+        value: { maximumPreparingIssuesCount: 3 },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:00Z'),
+      }),
+    ];
+
+    expect(projectOperations).toHaveLength(
+      PROJECT_TARGETED_PENDING_OPERATION_KINDS.length,
+    );
+    expect(projectOperations.map(({ kind }) => kind)).toEqual(
+      PROJECT_TARGETED_PENDING_OPERATION_KINDS,
+    );
+    expect(
+      projectOperations.every(({ projectItemId }) => projectItemId === null),
+    ).toBe(true);
+  });
+
   it('allows a close value without a reason when it is not closed', () => {
     const operationWithoutReason: PendingOperation = operation({
       operationId: 'open',
