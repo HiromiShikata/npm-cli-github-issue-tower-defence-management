@@ -56,6 +56,7 @@ import {
   ConsoleItemDetailContainer,
   type ConsoleItemDetailContainerProps,
 } from './ConsoleItemDetailContainer';
+import * as mermaidFrameDocumentLoader from '../lib/mermaidFrameDocumentLoader';
 
 jest.mock(
   '../logic/unsentCommentSendStorage',
@@ -252,6 +253,69 @@ const DurableSubmitQueueHarness = ({
 };
 
 describe('ConsoleItemDetailContainer', () => {
+  it.each([
+    {
+      name: 'the body contains a mermaid block',
+      body: '```mermaid\ngraph TD; A-->B;\n```',
+      comments: [],
+      expectedCalls: 1,
+    },
+    {
+      name: 'a comment contains a mermaid block',
+      body: '# body',
+      comments: [
+        {
+          id: 1,
+          author: 'author',
+          body: '```mermaid\ngraph TD; A-->B;\n```',
+          createdAt: '',
+        },
+      ],
+      expectedCalls: 1,
+    },
+    {
+      name: 'neither body nor comments contains a mermaid block',
+      body: '# body',
+      comments: [],
+      expectedCalls: 0,
+    },
+  ])(
+    'requests the mermaid frame script only when $name',
+    async ({ body, comments, expectedCalls }) => {
+      const loadMermaidFrameDocument = jest
+        .spyOn(mermaidFrameDocumentLoader, 'loadMermaidFrameDocument')
+        .mockResolvedValue(null);
+
+      render(
+        <ConsoleItemDetailContainer
+          tab="todo-by-human"
+          item={issueItem}
+          caches={buildCaches({ body, comments })}
+          operations={buildOperations()}
+          statusOptions={consoleStatusOptionsFixture}
+          storyOptions={[]}
+          agentOptions={[]}
+          storyColors={consoleStoryColorsFixture}
+          storyName="TDPM Console port"
+          overlayStatus={null}
+          now={Date.parse('2026-06-19T12:00:00.000Z')}
+          onQueueAction={jest.fn()}
+          pjcode="acme"
+        />,
+      );
+
+      if (expectedCalls === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(loadMermaidFrameDocument).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() =>
+          expect(loadMermaidFrameDocument).toHaveBeenCalledTimes(expectedCalls),
+        );
+      }
+      loadMermaidFrameDocument.mockRestore();
+    },
+  );
+
   it('records a pending-upload Comment before claim or draft clearing can fail', () => {
     unsentCommentSendStorage.recordUnsentCommentSend.mockClear();
     const { getByPlaceholderText, getByText } = render(
