@@ -701,8 +701,6 @@ export const createItemDetailPrefetcher = (options: {
   const deliverMarkdown =
     (target: ItemDetailPrefetchTarget) =>
     (itemUrl: string, markdownSources: string[]): void => {
-      onMarkdownFetched?.(itemUrl, markdownSources);
-      queueStoredItemImageWarmup(itemUrl, markdownSources);
       if (
         (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
         ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
@@ -711,6 +709,13 @@ export const createItemDetailPrefetcher = (options: {
           itemUrl,
           markdownSources,
         );
+      }
+      onMarkdownFetched?.(itemUrl, markdownSources);
+      queueStoredItemImageWarmup(itemUrl, markdownSources);
+      if (
+        (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
+        ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
+      ) {
         onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
       } else {
         queueStoredItemVideoWarmup(itemUrl, markdownSources);
