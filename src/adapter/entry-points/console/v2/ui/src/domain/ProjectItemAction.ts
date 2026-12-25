@@ -31,6 +31,11 @@ export type ProjectItemAction =
   | { type: 'SetStory'; storyOptionId: string | null }
   | { type: 'Close' }
   | { type: 'OkAndAwaitingWorkspace' }
+  | { type: 'Comment'; body: string }
+  | { type: 'CommentAndAwaitingWorkspace'; body: string }
+  | { type: 'CommentAndClose'; body: string }
+  | { type: 'ConfirmedAndClose' }
+  | { type: 'CloseNotPlanned' }
   | { type: 'DeleteAllComments' }
   | {
       type: 'SaveReactivationTrigger';
@@ -47,7 +52,15 @@ type ProjectItemActionValue = {
 }[PendingOperationValue['kind']];
 
 export type ProjectItemActionChange =
-  ProjectItemActionValue | Pick<PendingOperation, 'kind' | 'change'>;
+  | ProjectItemActionValue
+  | Pick<PendingOperation, 'kind' | 'change'>
+  | {
+      kind: 'Close';
+      value:
+        | { isClosed: false }
+        | { isClosed: true; closeReason?: 'completed' | 'notPlanned' };
+    }
+  | { kind: 'Agent'; value: { agentOptionId: string | null } };
 
 const nextActionDateAtUtcMidnight = (now: Date, daysFromNow: number): Date =>
   new Date(
@@ -112,6 +125,14 @@ const buildSnoozeChanges = (
   return [setNextActionDate(nextMonthDateAtUtcMidnight(now))];
 };
 
+const buildCommentChanges = (
+  body: string,
+  additionalChanges: ProjectItemActionChange[] = [],
+): ProjectItemActionChange[] =>
+  body.trim() === ''
+    ? additionalChanges
+    : [{ kind: 'Comment', value: { commentBody: body } }, ...additionalChanges];
+
 export const buildProjectItemActionChanges = (
   action: ProjectItemAction,
   projectItem: ProjectItem,
@@ -149,6 +170,40 @@ export const buildProjectItemActionChanges = (
           kind: 'Status',
           value: { statusName: 'Awaiting Workspace', commentBody: 'ok' },
         },
+      ];
+    case 'Comment':
+      return buildCommentChanges(action.body);
+    case 'CommentAndAwaitingWorkspace':
+      return action.body.trim() === ''
+        ? [
+            {
+              kind: 'Status',
+              value: {
+                statusName: 'Awaiting Workspace',
+                commentBody: null,
+              },
+            },
+          ]
+        : [
+            {
+              kind: 'Status',
+              value: {
+                statusName: 'Awaiting Workspace',
+                commentBody: action.body,
+              },
+            },
+          ];
+    case 'CommentAndClose':
+      return buildCommentChanges(action.body, [
+        { kind: 'Close', value: { isClosed: true } },
+      ]);
+    case 'ConfirmedAndClose':
+      return buildCommentChanges('confirmed', [
+        { kind: 'Close', value: { isClosed: true } },
+      ]);
+    case 'CloseNotPlanned':
+      return [
+        { kind: 'Close', value: { isClosed: true, closeReason: 'notPlanned' } },
       ];
     case 'DeleteAllComments':
       return [{ kind: 'DeleteAllComments', value: {} }];
@@ -196,6 +251,7 @@ export const doesProjectItemActionAdvance = (
   action: ProjectItemAction,
   tab: ProjectTabName,
 ): boolean =>
+  action.type !== 'Comment' &&
   action.type !== 'DeleteAllComments' &&
   action.type !== 'SaveReactivationTrigger' &&
   (action.type !== 'Snooze' || tab === 'TodoByHuman');

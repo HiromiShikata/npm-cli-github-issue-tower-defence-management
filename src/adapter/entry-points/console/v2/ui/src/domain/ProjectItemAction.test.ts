@@ -573,3 +573,93 @@ describe('ProjectItemAction', () => {
     }
   });
 });
+
+describe('remaining item-detail actions', () => {
+  it('builds the operation changes for each remaining action', () => {
+    const cases: Array<{
+      action: ProjectItemAction;
+      expected: unknown;
+    }> = [
+      {
+        action: { type: 'Comment', body: 'comment body' },
+        expected: [{ kind: 'Comment', value: { commentBody: 'comment body' } }],
+      },
+      {
+        action: {
+          type: 'CommentAndAwaitingWorkspace',
+          body: 'workspace body',
+        },
+        expected: [
+          {
+            kind: 'Status',
+            value: {
+              statusName: 'Awaiting Workspace',
+              commentBody: 'workspace body',
+            },
+          },
+        ],
+      },
+      {
+        action: { type: 'CommentAndClose', body: 'close body' },
+        expected: [
+          { kind: 'Comment', value: { commentBody: 'close body' } },
+          { kind: 'Close', value: { isClosed: true } },
+        ],
+      },
+      {
+        action: { type: 'ConfirmedAndClose' },
+        expected: [
+          { kind: 'Comment', value: { commentBody: 'confirmed' } },
+          { kind: 'Close', value: { isClosed: true } },
+        ],
+      },
+      {
+        action: { type: 'CloseNotPlanned' },
+        expected: [
+          {
+            kind: 'Close',
+            value: { isClosed: true, closeReason: 'notPlanned' },
+          },
+        ],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(actionChanges(testCase.action)).toEqual(testCase.expected);
+    }
+  });
+
+  it('builds the required non-comment changes with an empty body', () => {
+    expect(actionChanges({ type: 'Comment', body: ' \t\n' })).toEqual([]);
+    expect(
+      actionChanges({ type: 'CommentAndAwaitingWorkspace', body: ' \t\n' }),
+    ).toEqual([
+      {
+        kind: 'Status',
+        value: { statusName: 'Awaiting Workspace', commentBody: null },
+      },
+    ]);
+    expect(actionChanges({ type: 'CommentAndClose', body: ' \t\n' })).toEqual([
+      { kind: 'Close', value: { isClosed: true } },
+    ]);
+  });
+
+  it('advances for every remaining action except Comment', () => {
+    const cases: Array<{ action: ProjectItemAction; expected: boolean }> = [
+      { action: { type: 'Comment', body: 'comment' }, expected: false },
+      {
+        action: { type: 'CommentAndAwaitingWorkspace', body: 'workspace' },
+        expected: true,
+      },
+      { action: { type: 'CommentAndClose', body: 'close' }, expected: true },
+      { action: { type: 'ConfirmedAndClose' }, expected: true },
+      { action: { type: 'CloseNotPlanned' }, expected: true },
+    ];
+
+    for (const testCase of cases) {
+      expect(doesProjectItemActionAdvance(testCase.action, 'TodoByHuman')).toBe(
+        testCase.expected,
+      );
+    }
+  });
+});
