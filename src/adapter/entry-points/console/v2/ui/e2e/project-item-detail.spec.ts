@@ -699,3 +699,88 @@ test('submits composer actions', async ({ page }) => {
     .fill('Fictional submitted comment');
   await assertSubmit(page, 'Comment', 'Comment', 'Fictional submitted comment');
 });
+
+test('loads server detail when no stored detail or comments exist', async ({
+  page,
+}) => {
+  await seedLocalDatabase(page);
+  await page.evaluate(async (seededProjectItemId) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction(
+          ['projectItemDetails', 'comments'],
+          'readwrite',
+        );
+        transaction
+          .objectStore('projectItemDetails')
+          .delete(seededProjectItemId);
+        const comments = transaction.objectStore('comments');
+        const getRequest = comments.getAll();
+        getRequest.onsuccess = () => {
+          for (const row of getRequest.result) {
+            if (row.projectItemId === seededProjectItemId) {
+              comments.delete([row.projectItemId, row.commentId]);
+            }
+          }
+        };
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }, projectItemId);
+  await page.goto(detailUrl);
+  await expect(
+    page.getByRole('heading', { name: 'Server title', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Changed server body', { exact: true }),
+  ).toBeVisible();
+});
+
+test('comment text unnecessary records Comment instead of Review', async ({
+  page,
+}) => {
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  const before = await readPendingOperations(page);
+  await page
+    .getByPlaceholder('Leave a comment…', { exact: true })
+    .fill('unnecessary');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 3000 })
+    .toHaveLength(before.length + 1);
+  const after = await readPendingOperations(page);
+  const previousIds = new Set(before.map((row) => row.operationId));
+  const newRows = after.filter((row) => !previousIds.has(row.operationId));
+  expect(newRows).toHaveLength(1);
+  expect(newRows[0]?.kind).toBe('Comment');
+  expect(newRows[0]?.kind).not.toBe('Review');
+});
+
+test('comment text totally wrong records Comment instead of Review', async ({
+  page,
+}) => {
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  const before = await readPendingOperations(page);
+  await page
+    .getByPlaceholder('Leave a comment…', { exact: true })
+    .fill('totally wrong');
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 3000 })
+    .toHaveLength(before.length + 1);
+  const after = await readPendingOperations(page);
+  const previousIds = new Set(before.map((row) => row.operationId));
+  const newRows = after.filter((row) => !previousIds.has(row.operationId));
+  expect(newRows).toHaveLength(1);
+  expect(newRows[0]?.kind).toBe('Comment');
+  expect(newRows[0]?.kind).not.toBe('Review');
+});
