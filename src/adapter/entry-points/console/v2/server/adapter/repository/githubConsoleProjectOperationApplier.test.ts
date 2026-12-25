@@ -374,7 +374,10 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const projectRepository =
       dependencies.resolveProjectRepository('project-url');
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
-    await applier.apply('acme', operation('StorySortByColor'));
+    await applier.apply(
+      'acme',
+      operation('StorySortByColor', { kind: 'StorySortByColor' }),
+    );
     expect(projectRepository.updateStoryList).not.toHaveBeenCalled();
   });
 
@@ -732,7 +735,10 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     );
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
     await expect(
-      applier.judgeApplied('acme', operation('StorySortByColor')),
+      applier.judgeApplied(
+        'acme',
+        operation('StorySortByColor', { kind: 'StorySortByColor' }),
+      ),
     ).resolves.toEqual({ kind: 'applied' });
   });
 
