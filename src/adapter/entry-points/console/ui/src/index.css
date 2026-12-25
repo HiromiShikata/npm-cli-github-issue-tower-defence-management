@@ -3401,6 +3401,18 @@ body {
   font-size: 0.875rem;
 }
 
+.console-story-sort-by-color-label {
+  display: grid;
+}
+
+.console-story-sort-by-color-label > span {
+  grid-area: 1 / 1;
+}
+
+.console-story-sort-by-color-label--hidden {
+  visibility: hidden;
+}
+
 .console-markdown-view {
   font-size: 0.875rem;
   color: #e6edf3;
