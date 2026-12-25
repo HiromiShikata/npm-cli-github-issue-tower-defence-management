@@ -573,3 +573,131 @@ describe('ProjectItemAction', () => {
     }
   });
 });
+
+describe('remaining item-detail actions', () => {
+  it('builds the operation changes for each remaining action', () => {
+    const cases: Array<{
+      action: ProjectItemAction;
+      expected: unknown;
+    }> = [
+      {
+        action: { type: 'Comment', body: 'comment body' },
+        expected: [{ kind: 'Comment', value: { commentBody: 'comment body' } }],
+      },
+      {
+        action: {
+          type: 'CommentAndAwaitingWorkspace',
+          body: 'workspace body',
+        },
+        expected: [
+          {
+            kind: 'Status',
+            value: {
+              statusName: 'Awaiting Workspace',
+              commentBody: 'workspace body',
+            },
+          },
+        ],
+      },
+      {
+        action: { type: 'CommentAndClose', body: 'close body' },
+        expected: [
+          { kind: 'Comment', value: { commentBody: 'close body' } },
+          { kind: 'Close', value: { isClosed: true } },
+        ],
+      },
+      {
+        action: { type: 'ConfirmedAndClose' },
+        expected: [
+          { kind: 'Comment', value: { commentBody: 'confirmed' } },
+          { kind: 'Close', value: { isClosed: true } },
+        ],
+      },
+      {
+        action: { type: 'CloseNotPlanned' },
+        expected: [
+          {
+            kind: 'Close',
+            value: { isClosed: true, closeReason: 'notPlanned' },
+          },
+        ],
+      },
+      {
+        action: { type: 'SetAgent', agentName: 'agent-name' },
+        expected: [{ kind: 'Agent', value: { agentOptionId: 'agent-name' } }],
+      },
+      {
+        action: { type: 'SetAgent', agentName: null },
+        expected: [{ kind: 'Agent', value: { agentOptionId: null } }],
+      },
+      {
+        action: { type: 'ApproveAndMerge' },
+        expected: [
+          {
+            kind: 'Review',
+            value: { reviewAction: 'approveAndMerge', commentBody: null },
+          },
+        ],
+      },
+      {
+        action: { type: 'TotallyWrong' },
+        expected: [
+          { kind: 'Comment', value: { commentBody: 'totally wrong' } },
+          {
+            kind: 'Close',
+            value: { isClosed: true, closeReason: 'notPlanned' },
+          },
+        ],
+      },
+      {
+        action: { type: 'Unnecessary' },
+        expected: [
+          {
+            kind: 'Triage',
+            value: {
+              triageAction: 'unnecessary',
+              commentBody: 'This pull request is unnecessary.',
+            },
+          },
+        ],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(actionChanges(testCase.action)).toEqual(testCase.expected);
+    }
+  });
+
+  it('does not produce comment actions with an empty body', () => {
+    const actionTypes: Array<
+      'Comment' | 'CommentAndAwaitingWorkspace' | 'CommentAndClose'
+    > = ['Comment', 'CommentAndAwaitingWorkspace', 'CommentAndClose'];
+
+    for (const type of actionTypes) {
+      expect(actionChanges({ type, body: ' \t\n' })).toEqual([]);
+    }
+  });
+
+  it('advances for every remaining action except Comment', () => {
+    const cases: Array<{ action: ProjectItemAction; expected: boolean }> = [
+      { action: { type: 'Comment', body: 'comment' }, expected: false },
+      {
+        action: { type: 'CommentAndAwaitingWorkspace', body: 'workspace' },
+        expected: true,
+      },
+      { action: { type: 'CommentAndClose', body: 'close' }, expected: true },
+      { action: { type: 'ConfirmedAndClose' }, expected: true },
+      { action: { type: 'CloseNotPlanned' }, expected: true },
+      { action: { type: 'SetAgent', agentName: null }, expected: true },
+      { action: { type: 'ApproveAndMerge' }, expected: true },
+      { action: { type: 'TotallyWrong' }, expected: true },
+      { action: { type: 'Unnecessary' }, expected: true },
+    ];
+
+    for (const testCase of cases) {
+      expect(doesProjectItemActionAdvance(testCase.action, 'TodoByHuman')).toBe(
+        testCase.expected,
+      );
+    }
+  });
+});
