@@ -265,4 +265,38 @@ describe('ProcessInboundMessagesUseCase concurrency', () => {
       expect.objectContaining({ messageKey: 'gmail:m1' }),
     );
   });
+
+  it('settles later triage batches when an earlier batch triage call throws', async () => {
+    const fakes = fakesWith();
+    let triageCalls = 0;
+    fakes.triage.mockImplementation(async ({ prompt }: { prompt: string }) => {
+      triageCalls += 1;
+      if (triageCalls === 1) throw new Error('triage failed');
+      const messageIds = [...prompt.matchAll(/body (m\d+)/g)].map(
+        ([, messageId]) => messageId,
+      );
+      return {
+        rawText: JSON.stringify({
+          judgements: messageIds.map((messageId) => ({
+            messageId,
+            category: 'ignore',
+          })),
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+    const result = await Promise.race([
+      execute(
+        fakes,
+        Array.from({ length: 5 }, (_, index) => message(`m${index + 1}`)),
+      ),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('execute did not settle')), 5000),
+      ),
+    ]);
+    expect(result.outcomes.map(({ messageKey }) => messageKey)).toEqual(
+      Array.from({ length: 5 }, (_, index) => `gmail:m${index + 1}`),
+    );
+  });
 });
