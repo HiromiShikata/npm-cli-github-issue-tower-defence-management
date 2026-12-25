@@ -1,4 +1,5 @@
 import { mock } from 'jest-mock-extended';
+import { HTTPError, TimeoutError } from 'ky';
 import type { Issue } from '../../../../../../../domain/entities/Issue';
 import type { Project } from '../../../../../../../domain/entities/Project';
 import type { IssueRepository } from '../../../../../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -16,6 +17,34 @@ const projectCode = 'demo';
 const projectId = 'project-1';
 const itemId = 'item-1';
 const itemUrl = 'https://github.com/example/repository/issues/1';
+
+const makeHttpError = (
+  status: number,
+  headers: Record<string, string> = {},
+): HTTPError => {
+  const response = new Response('request failed', { status, headers });
+  const request = new Request(itemUrl);
+  const normalizedOptions: ConstructorParameters<typeof HTTPError>[2] = {
+    method: 'get',
+    headers: new Headers(),
+    retry: {
+      limit: 0,
+      methods: [],
+      statusCodes: [],
+      afterStatusCodes: [],
+      maxRetryAfter: Number.POSITIVE_INFINITY,
+      backoffLimit: Number.POSITIVE_INFINITY,
+      delay: () => 0,
+      jitter: false,
+      retryOnTimeout: false,
+    },
+    prefix: '',
+    onDownloadProgress: undefined,
+    onUploadProgress: undefined,
+    context: {},
+  };
+  return new HTTPError(response, request, normalizedOptions);
+};
 const storyField: NonNullable<Project['story']> = {
   name: 'Story',
   fieldId: 'story-field',
@@ -575,21 +604,16 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       expect.objectContaining({ itemId, url: itemUrl }),
       17,
     );
+    expect(setup.projectRepository.getProject).not.toHaveBeenCalled();
   });
 
   it.each([
     new GitHubRateLimitError('rate limit'),
-    Object.assign(new Error('server'), { status: 503 }),
-    Object.assign(new Error('too many'), { status: 429 }),
-    Object.assign(new Error('limited'), {
-      status: 403,
-      headers: new Headers({ 'x-ratelimit-remaining': '0' }),
-    }),
-    Object.assign(new Error('retry'), {
-      status: 403,
-      headers: new Headers({ 'retry-after': '1' }),
-    }),
-    Object.assign(new Error('timeout'), { name: 'TimeoutError' }),
+    makeHttpError(503),
+    makeHttpError(429),
+    makeHttpError(403, { 'x-ratelimit-remaining': '0' }),
+    makeHttpError(403, { 'retry-after': '1' }),
+    new TimeoutError(new Request(itemUrl)),
     new TypeError('fetch failed'),
   ])('maps transient GitHub failures to retryable', async (error) => {
     const setup = dependenciesFor();
@@ -603,6 +627,23 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
         operation({ kind: 'Status', statusName: 'OK', commentBody: null }),
       ),
     ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+  });
+
+  it.each([
+    makeHttpError(403),
+    new TypeError('Cannot read properties of undefined'),
+  ])('throws non-retryable errors unchanged', async (error) => {
+    const setup = dependenciesFor();
+    setup.repository.get.mockRejectedValue(error);
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'OK', commentBody: null }),
+      ),
+    ).rejects.toBe(error);
   });
 
   it('throws non-retryable errors and resolves missing projects or values as errors', async () => {
@@ -668,6 +709,24 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
     expect(setup.repository.updateStatus).not.toHaveBeenCalled();
   });
 
+  it('recognizes a live status target absent from the cached project options', async () => {
+    const setup = dependenciesFor();
+    setup.resolveProject.mockResolvedValue({
+      ...project(),
+      status: { ...project().status, statuses: [] },
+    });
+    setup.repository.get.mockResolvedValue(issue({ status: 'OK' }));
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+    await expect(
+      applier.readApplicationState(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'ok', commentBody: null }),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+  });
+
   it('recognizes applied status comments and append targets, and reports unreadable transient reads', async () => {
     const setup = dependenciesFor();
     setup.repository.get.mockResolvedValue(
@@ -700,7 +759,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
         }),
       ),
     ).resolves.toEqual({ kind: 'applied' });
-    setup.repository.get.mockRejectedValue(new TypeError('offline'));
+    setup.repository.get.mockRejectedValue(new TypeError('fetch failed'));
     await expect(
       applier.readApplicationState(
         projectCode,
