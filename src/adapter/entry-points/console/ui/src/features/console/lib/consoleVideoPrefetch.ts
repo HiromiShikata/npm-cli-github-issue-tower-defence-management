@@ -2,9 +2,12 @@ import {
   prefetchAttachmentKinds,
   readCachedAttachmentKind,
 } from '../hooks/useAttachmentKinds';
-import { buildAttachmentMediaUrl } from './attachmentMedia';
+import {
+  CONSOLE_IMAGE_CACHE_NAME,
+  buildAttachmentMediaUrl,
+  storedMediaCacheKeyOf,
+} from './attachmentMedia';
 import { recordClientDiagnostic } from './clientDiagnostics';
-import { CONSOLE_IMAGE_CACHE_NAME } from './consoleImagePrefetch';
 import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
@@ -91,9 +94,6 @@ export const prefetchAttachmentVideos = async (
   }
 };
 
-const MEDIA_REPOSITORY_PATTERN =
-  /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:issues|pull)\/\d+$/;
-
 const RETAINED_STORED_VIDEO_LIMIT = 8;
 const retainedStoredVideos = new Map<string, HTMLVideoElement>();
 const storedVideoWarmupHost = document.createElement('div');
@@ -107,15 +107,7 @@ storedVideoWarmupHost.style.opacity = '0';
 storedVideoWarmupHost.style.pointerEvents = 'none';
 document.body.append(storedVideoWarmupHost);
 
-export const storedMediaCacheKeyOf = (proxyUrl: string): string | null => {
-  const params = new URL(proxyUrl, window.location.href).searchParams;
-  const mediaUrl = params.get('url');
-  const itemUrl = params.get('itemUrl');
-  if (mediaUrl === null || itemUrl === null) return null;
-  const match = MEDIA_REPOSITORY_PATTERN.exec(itemUrl);
-  if (match === null) return null;
-  return `/api/media?url=${encodeURIComponent(mediaUrl)}&repo=${encodeURIComponent(`${match[1]}/${match[2]}`)}`;
-};
+export { storedMediaCacheKeyOf } from './attachmentMedia';
 
 const lookupStoredMediaResponse = async (
   proxyUrl: string,

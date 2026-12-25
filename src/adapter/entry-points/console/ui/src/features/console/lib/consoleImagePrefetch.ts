@@ -5,6 +5,7 @@ import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
 } from './consoleImageProtection';
+import { CONSOLE_IMAGE_CACHE_NAME as IMAGE_CACHE_NAME } from './attachmentMedia';
 import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
@@ -1276,7 +1277,7 @@ export const createImagePrefetcher = (options: {
   };
 };
 
-export const CONSOLE_IMAGE_CACHE_NAME = 'console-image-v1';
+export { CONSOLE_IMAGE_CACHE_NAME } from './attachmentMedia';
 let consoleImageCachePromise: Promise<Cache> | undefined;
 const storedImageCacheKeys = new Set<string>();
 
@@ -1322,10 +1323,10 @@ const initializeStoredImageCopyIndex = async (): Promise<void> => {
   try {
     if (typeof caches === 'undefined') return;
     if (typeof caches.keys !== 'function') return;
-    if (!(await caches.keys()).includes(CONSOLE_IMAGE_CACHE_NAME)) return;
+    if (!(await caches.keys()).includes(IMAGE_CACHE_NAME)) return;
     let cachePromise = consoleImageCachePromise;
     if (cachePromise === undefined) {
-      cachePromise = caches.open(CONSOLE_IMAGE_CACHE_NAME);
+      cachePromise = caches.open(IMAGE_CACHE_NAME);
       consoleImageCachePromise = cachePromise;
     }
     const cache = await cachePromise;
@@ -1346,7 +1347,7 @@ export const hasStoredImageCopy = async (
     if (cacheKey === null) return false;
     let cachePromise = consoleImageCachePromise;
     if (cachePromise === undefined) {
-      cachePromise = caches.open(CONSOLE_IMAGE_CACHE_NAME);
+      cachePromise = caches.open(IMAGE_CACHE_NAME);
       consoleImageCachePromise = cachePromise;
     }
     let cache: Cache;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer, useRef } from 'react';
 import {
   type AttachmentKind,
   buildAttachmentKindUrl,
+  readStoredVideoAttachmentKind,
 } from '../lib/attachmentMedia';
 
 const attachmentKindCache = new Map<string, AttachmentKind>();
@@ -86,6 +87,12 @@ export const prefetchAttachmentKinds = async (
       }
       const requestPromise = (async (): Promise<void> => {
         try {
+          const storedKind = await readStoredVideoAttachmentKind(itemUrl, url);
+          if (storedKind !== undefined) {
+            attachmentKindCache.set(key, storedKind);
+            persistAttachmentKind(key, storedKind);
+            return;
+          }
           const response = await request(buildAttachmentKindUrl(url, itemUrl));
           if (!response.ok) return;
           const body: unknown = await response.json();
@@ -175,22 +182,28 @@ export const useAttachmentKinds = (
         (attachmentKindAttempts.get(key) ?? 0) + 1,
       );
       pendingAttachmentKinds.add(key);
-      void fetch(buildAttachmentKindUrl(url, effectItemUrl))
-        .then(async (response) => {
-          if (!response.ok)
-            throw new Error(
-              `attachment kind request failed: ${response.status}`,
-            );
-          const body: unknown = await response.json();
-          if (!(
-            typeof body === 'object' &&
-            body !== null &&
-            'kind' in body &&
-            isAttachmentKind(body.kind)
-          )) {
-            throw new Error('invalid attachment kind response');
-          }
-          return body.kind;
+      void readStoredVideoAttachmentKind(effectItemUrl, url)
+        .catch(() => undefined)
+        .then((storedKind) => {
+          if (storedKind !== undefined) return storedKind;
+          return fetch(buildAttachmentKindUrl(url, effectItemUrl)).then(
+            async (response) => {
+              if (!response.ok)
+                throw new Error(
+                  `attachment kind request failed: ${response.status}`,
+                );
+              const body: unknown = await response.json();
+              if (!(
+                typeof body === 'object' &&
+                body !== null &&
+                'kind' in body &&
+                isAttachmentKind(body.kind)
+              )) {
+                throw new Error('invalid attachment kind response');
+              }
+              return body.kind;
+            },
+          );
         })
         .then((kind) => {
           attachmentKindCache.set(key, kind);
