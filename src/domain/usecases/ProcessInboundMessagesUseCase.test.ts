@@ -514,12 +514,14 @@ describe('ProcessInboundMessagesUseCase', () => {
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[1].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[2].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
@@ -545,6 +547,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         outcome: 'threadMatchedWoken',
         issueUrl: taskB.issueUrl,
         createdTask: false,
+        sentRecordFanout: true,
       },
     ]);
     expect([...fakes.processed]).toContain('gmail:m1');
@@ -617,6 +620,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         outcome: 'threadMatchedWoken',
         issueUrl: taskB.issueUrl,
         createdTask: false,
+        sentRecordFanout: true,
       },
     ]);
     expect([...fakes.processed]).toContain('gmail:m1');
@@ -1399,6 +1403,7 @@ describe('ProcessInboundMessagesUseCase', () => {
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTask.issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
       ]),
     );
@@ -1528,12 +1533,14 @@ describe('ProcessInboundMessagesUseCase', () => {
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[0].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[2].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
