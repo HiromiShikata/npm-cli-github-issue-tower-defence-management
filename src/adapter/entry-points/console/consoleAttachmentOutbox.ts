@@ -609,6 +609,25 @@ export class ConsoleAttachmentOutbox {
       text: typeof resolved === 'string' ? resolved : text,
     };
   }
+  public async resolveTextAfterUploads(
+    text: string,
+    waitMs?: number,
+  ): Promise<{ ids: string[]; pending: boolean; text: string }> {
+    const ids = await this.referencedIds(text);
+    const uploadsSettled = Promise.allSettled(
+      ids.flatMap((id) => {
+        const upload = this.uploadInFlight.get(id);
+        return upload === undefined ? [] : [upload];
+      }),
+    );
+    if (waitMs === undefined) await uploadsSettled;
+    else
+      await Promise.race([
+        uploadsSettled,
+        new Promise<void>((resolve) => setTimeout(resolve, waitMs)),
+      ]);
+    return this.resolveText(text);
+  }
 }
 
 export const startConsoleAttachmentOutboxRetries = (

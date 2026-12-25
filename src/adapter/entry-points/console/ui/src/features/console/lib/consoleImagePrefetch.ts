@@ -956,9 +956,22 @@ export const createImagePrefetcher = (options: {
       : 2;
   };
   const reorderQueue = (): void => {
-    const ranked = queue.map((item) => ({ item, rank: queueRankOf(item) }));
-    ranked.sort((left, right) => left.rank - right.rank);
-    queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
+    const prioritized: (typeof queue)[number][] = [];
+    const protectedItems: (typeof queue)[number][] = [];
+    const remaining: (typeof queue)[number][] = [];
+    for (const item of queue) {
+      const rank = queueRankOf(item);
+      if (rank === 0) prioritized.push(item);
+      else if (rank === 1) protectedItems.push(item);
+      else remaining.push(item);
+    }
+    queue.splice(
+      0,
+      queue.length,
+      ...prioritized,
+      ...protectedItems,
+      ...remaining,
+    );
   };
   retryFailedItems = (
     onlyNetworkFailures: boolean,
