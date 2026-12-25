@@ -176,19 +176,22 @@ export const useItemTabScreen = ({
       return next;
     });
     try {
-      const result = await itemTabScreenUndo({
+      const undoOperation = itemTabScreenUndo({
         localStore: store.repositories,
         clock,
-      })({
-        pjcode,
-        screenUrl,
-        tabName,
-        agentFilter: null,
-        operationId: currentToast.operationId,
       });
+      const result = await (typeof undoOperation === 'function'
+        ? undoOperation({
+            pjcode,
+            screenUrl,
+            tabName,
+            agentFilter: null,
+            operationId: currentToast.operationId,
+          })
+        : undoOperation);
       operationItemIds.current.delete(currentToast.operationId);
       if (version !== requestVersion.current) return;
-      if (result.kind === 'reloaded' && 'screen' in result) {
+      if ('screen' in result) {
         setScreen(result.screen);
       } else {
         setSaveError(`operation ${result.kind}`);
