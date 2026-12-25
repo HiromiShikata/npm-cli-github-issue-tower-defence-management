@@ -77,8 +77,6 @@ export const useProjectPreparationLimits = () => {
 
   const saveProjectPreparationLimits = useCallback(
     async (projectInputs: Record<string, string>) => {
-      if (localStore === null)
-        throw new Error('Local settings store is unavailable');
       const changes = projects.flatMap((project) => {
         const parsedInput = parseProjectPreparationLimitInput(
           projectInputs[project.pjcode] ?? '',
@@ -99,6 +97,9 @@ export const useProjectPreparationLimits = () => {
           },
         ];
       });
+      if (changes.length === 0) return;
+      if (localStore === null)
+        throw new Error('Local settings store is unavailable');
       await projectPreparationLimitUpdate({
         pendingOperationRepository:
           localStore.repositories.pendingOperationRepository,
