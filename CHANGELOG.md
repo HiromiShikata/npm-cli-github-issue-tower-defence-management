@@ -1,3 +1,10 @@
+## [2.301.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.5...v2.301.6) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** stabilize offline Mermaid diagram rendering ([#4387](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4387)) ([558de58](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/558de58a7331fb6f2e51c5725b2d606508eaae00))
+* **inbound:** record replies on mention-found tasks only for their parties ([#4394](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4394)) ([2e344a3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2e344a3f7b512e0fc2f5f5772335c6bf6ae220b3))
+
 ## [2.301.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.4...v2.301.5) (2026-12-25)
 
 ### Bug Fixes
