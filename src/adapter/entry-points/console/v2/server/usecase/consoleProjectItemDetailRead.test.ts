@@ -1,7 +1,6 @@
 import type {
   IssueComment,
   IssueCrossReference,
-  IssueRepository,
   OpenPullRequestCiStatus,
   PullRequestCommit,
   PullRequestDetail,
