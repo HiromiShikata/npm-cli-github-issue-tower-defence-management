@@ -1941,21 +1941,21 @@ export class ProcessInboundMessagesUseCase {
     tasks: CandidateTask[],
     triageModel: string,
   ): Promise<{ tasks: CandidateTask[]; usage: InboundTriageUsage | null }> {
-    const threadIdOnlyTasks = tasks.filter(
-      (task) => task.conversationMentionExcerpts !== undefined,
+    const mentionedTasks = tasks.filter(
+      (task) => task.mentionExcerpts !== undefined,
     );
-    if (threadIdOnlyTasks.length === 0) return { tasks, usage: null };
+    if (mentionedTasks.length === 0) return { tasks, usage: null };
     const run = await this.dependencies.triageRepository.runTriage({
       model: triageModel,
-      prompt: buildInboundSentRecordPartyPrompt(message, threadIdOnlyTasks),
+      prompt: buildInboundSentRecordPartyPrompt(message, mentionedTasks),
     });
     const partyIssueUrls = new Set(
-      parseInboundSentRecordPartyOutput(run.rawText, threadIdOnlyTasks),
+      parseInboundSentRecordPartyOutput(run.rawText, mentionedTasks),
     );
     return {
       tasks: tasks.filter(
         (task) =>
-          task.conversationMentionExcerpts === undefined ||
+          task.mentionExcerpts === undefined ||
           partyIssueUrls.has(task.issueUrl),
       ),
       usage: { inputTokens: run.inputTokens, outputTokens: run.outputTokens },

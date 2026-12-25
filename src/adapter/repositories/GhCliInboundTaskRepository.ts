@@ -712,26 +712,33 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           conversationMentionedIssueUrls.has(item.htmlUrl),
       )
       .map((item) => {
-        const conversationMentionExcerpts =
+        const mentionTexts = [
+          ...(mentionDecidingBodiesByUrl.get(item.htmlUrl) ?? []),
+          ...(commentsByUrl.get(item.htmlUrl) ?? [])
+            .filter((comment) => !isInboundTaskCommentBody(comment.body))
+            .map((comment) => comment.body),
+        ];
+        const mentionedIds =
           conversationId === undefined
-            ? []
-            : [
-                ...(mentionDecidingBodiesByUrl.get(item.htmlUrl) ?? []),
-                ...(commentsByUrl.get(item.htmlUrl) ?? [])
-                  .filter((comment) => !isInboundTaskCommentBody(comment.body))
-                  .map((comment) => comment.body),
-              ].flatMap((text) =>
-                conversationMentionExcerptsOf(text, conversationId),
-              );
+            ? [
+                ...new Set(
+                  mentions
+                    .filter((mention) => mention.issueUrl === item.htmlUrl)
+                    .map((mention) => mention.sentMessageId),
+                ),
+              ]
+            : [conversationId];
+        const mentionExcerpts = mentionedIds.flatMap((mentionedId) =>
+          mentionTexts.flatMap((text) =>
+            conversationMentionExcerptsOf(text, mentionedId),
+          ),
+        );
         const task: CandidateTask = {
           issueUrl: item.htmlUrl,
           title: item.title,
         };
         if (item.body !== null) task.body = item.body;
-        if (conversationId !== undefined)
-          task.conversationMentionExcerpts = [
-            ...new Set(conversationMentionExcerpts),
-          ].slice(0, 5);
+        task.mentionExcerpts = [...new Set(mentionExcerpts)].slice(0, 5);
         return task;
       });
   }

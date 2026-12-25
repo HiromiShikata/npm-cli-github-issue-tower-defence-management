@@ -28,7 +28,7 @@ export type CandidateTask = {
   sharedNames?: string[];
   waitsForSenderFollowUp?: boolean;
   waitsForCounterpartyFollowUp?: boolean;
-  conversationMentionExcerpts?: string[];
+  mentionExcerpts?: string[];
 };
 
 export type InboundDestination =
