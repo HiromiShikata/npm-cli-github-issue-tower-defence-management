@@ -6,7 +6,7 @@ describe('redirectToStoredConsoleVersion', () => {
     [null, '/projects/demo-project/prs', false, null],
     ['v1', '/projects/demo-project/prs', false, null],
     ['unexpected', '/projects/demo-project/prs', false, null],
-    ['v2', '/', false, null],
+    ['v2', '/', true, '/v2/'],
     ['v2', '/projects/demo-project', false, null],
   ] as [string | null, string, boolean, string | null][])('handles %p at %p', (storedValue, pathname, expectedResult, expectedPath) => {
     const replace = jest.fn();
