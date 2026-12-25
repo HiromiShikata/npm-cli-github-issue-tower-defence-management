@@ -89,7 +89,7 @@ const hasConversationRecordLine = (
     .split('\n')
     .some((line) => line.trim() === `Conversation id: ${conversationId}`);
 
-export const conversationMentionExcerptsOf = (
+export const mentionExcerptsOf = (
   text: string,
   conversationId: string,
 ): string[] => {
@@ -729,9 +729,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
               ]
             : [conversationId];
         const mentionExcerpts = mentionedIds.flatMap((mentionedId) =>
-          mentionTexts.flatMap((text) =>
-            conversationMentionExcerptsOf(text, mentionedId),
-          ),
+          mentionTexts.flatMap((text) => mentionExcerptsOf(text, mentionedId)),
         );
         const task: CandidateTask = {
           issueUrl: item.htmlUrl,

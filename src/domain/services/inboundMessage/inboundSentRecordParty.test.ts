@@ -7,10 +7,7 @@ import {
   parseInboundSentRecordPartyOutput,
 } from './inboundSentRecordParty';
 
-type MentionedCandidateTask = Omit<
-  CandidateTask,
-  'conversationMentionExcerpts'
-> & {
+type MentionedCandidateTask = Omit<CandidateTask, 'mentionExcerpts'> & {
   mentionExcerpts: string[];
 };
 
