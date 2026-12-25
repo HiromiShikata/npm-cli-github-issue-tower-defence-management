@@ -36,8 +36,8 @@ import {
   IssueTitleStateCache,
   PullRequestStatusCache,
 } from '../../consoleReadApi';
-import { startWebServer, stopWebServer } from '../../webServer';
 import { prepareStaticAssetCompression } from '../../staticAssetDelivery';
+import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
 const CONSOLE_E2E_MANAGER = 'e2e-manager';

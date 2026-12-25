@@ -1,10 +1,10 @@
+import * as mermaidFrameDocumentLoader from './mermaidFrameDocumentLoader';
 import {
   MERMAID_FRAME_PRELOAD_DELAY_MS,
   MERMAID_FRAME_PRELOAD_TITLE,
   preloadMermaidFrame,
 } from './mermaidFramePreload';
 import { MERMAID_FRAME_SOURCE } from './mermaidFrameSource';
-import * as mermaidFrameDocumentLoader from './mermaidFrameDocumentLoader';
 
 const findPreloadFrames = (): HTMLIFrameElement[] =>
   Array.from(document.querySelectorAll('iframe')).filter(
