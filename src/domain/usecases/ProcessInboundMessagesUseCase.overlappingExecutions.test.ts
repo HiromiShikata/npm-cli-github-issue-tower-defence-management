@@ -31,8 +31,14 @@ const message = (
   ...overrides,
 });
 
+const signalWithinSeconds = async (signal: Promise<void>): Promise<boolean> =>
+  Promise.race([
+    signal.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000)),
+  ]);
+
 describe('ProcessInboundMessagesUseCase overlapping executions', () => {
-  it('keeps one task when the same matter arrives in overlapping pulls', async () => {
+  it('retries the later message after the earlier task creation fails', async () => {
     const processed = new Set<string>();
     const triage = jest.fn(async ({ prompt }: { prompt: string }) => ({
       rawText: JSON.stringify({
@@ -66,6 +72,7 @@ describe('ProcessInboundMessagesUseCase overlapping executions', () => {
       if (createCount === 1) {
         markFirstCreateEntered();
         await firstCreateGate;
+        throw new Error('create failed');
       }
       const createdTask = {
         issueUrl: `https://github.com/example-owner/example-tasks/issues/${createCount}`,
@@ -102,18 +109,187 @@ describe('ProcessInboundMessagesUseCase overlapping executions', () => {
     });
 
     const firstExecution = useCase().execute(input(message('m1')));
-    await firstCreateEntered;
+    if (!(await signalWithinSeconds(firstCreateEntered))) {
+      firstCreateRelease();
+      throw new Error('first task creation did not start within 3 seconds');
+    }
     const secondExecution = useCase().execute(
       input(message('m2', { body: 'Matter update arrived again.' })),
     );
-    await secondExecution;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(createTask).toHaveBeenCalledTimes(1);
     firstCreateRelease();
+    const [firstResult, secondResult] = await Promise.all([
+      firstExecution,
+      secondExecution,
+    ]);
+
+    expect(firstResult.outcomes).toEqual([
+      expect.objectContaining({ messageKey: 'gmail:m1', outcome: 'failed' }),
+    ]);
+    expect(secondResult.outcomes).toEqual([
+      expect.objectContaining({
+        messageKey: 'gmail:m2',
+        outcome: 'taskCreated',
+      }),
+    ]);
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(processed).toEqual(new Set(['gmail:m2']));
+  });
+
+  it('processes the later message after the earlier message is rate limited', async () => {
+    const processed = new Set<string>();
+    const triage = jest.fn(async ({ prompt }: { prompt: string }) => ({
+      rawText: JSON.stringify({
+        judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
+          ([, messageId]) => ({
+            messageId,
+            category: 'action',
+            candidateIssueUrl: 'new',
+          }),
+        ),
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/1',
+      title: 'Matter task',
+    }));
+    const commentOnTask = jest.fn(async () => undefined);
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: async () => [],
+      searchOpenTasksRecordingConversation: async () => [],
+      findTaskByExactTitleUpdatedSince: async () => null,
+      commentOnTask,
+      createTask,
+    };
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: async (keys) => keys.forEach((key) => processed.add(key)),
+    };
+    const useCase = () =>
+      new ProcessInboundMessagesUseCase({
+        triageRepository: { runTriage: triage },
+        taskRepository,
+        processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+      });
+    let secondExecution: ReturnType<ProcessInboundMessagesUseCase['execute']>;
+    const firstInput = {
+      project,
+      triageModel: 'model',
+      criteriaText: 'criteria',
+      messages: [message('m1')],
+      reserveNewTask: () => {
+        secondExecution = useCase().execute({
+          project,
+          triageModel: 'model',
+          criteriaText: 'criteria',
+          messages: [message('m2')],
+          reserveNewTask: () => true,
+        });
+        return false;
+      },
+    };
+
+    const firstResult = await useCase().execute(firstInput);
+    const secondResult = await secondExecution!;
+
+    expect(firstResult.outcomes).toEqual([
+      expect.objectContaining({
+        messageKey: 'gmail:m1',
+        outcome: 'rateLimited',
+      }),
+    ]);
+    expect(secondResult.outcomes).toEqual([
+      expect.objectContaining({
+        messageKey: 'gmail:m2',
+        outcome: 'taskCreated',
+      }),
+    ]);
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(processed).toEqual(new Set(['gmail:m2']));
+  });
+
+  it('waits for the created task comment before the later execution returns', async () => {
+    const processed = new Set<string>();
+    const triage = jest.fn(async ({ prompt }: { prompt: string }) => ({
+      rawText: JSON.stringify({
+        judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
+          ([, messageId]) => ({
+            messageId,
+            category: 'action',
+            candidateIssueUrl: 'new',
+          }),
+        ),
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    let releaseCreate!: () => void;
+    let createEntered!: () => void;
+    const createStarted = new Promise<void>((resolve) => {
+      createEntered = resolve;
+    });
+    const createGate = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+    let createdTasks: Array<{ issueUrl: string; title: string }> = [];
+    const createdTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/1',
+      title: 'Matter task',
+    };
+    const createTask = jest.fn(async () => {
+      createEntered();
+      await createGate;
+      createdTasks = [createdTask];
+      return createdTask;
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: async () => [],
+      searchOpenTasksRecordingConversation: async () => createdTasks,
+      findTaskByExactTitleUpdatedSince: async () => null,
+      commentOnTask,
+      createTask,
+    };
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: async (keys) => keys.forEach((key) => processed.add(key)),
+    };
+    const useCase = () =>
+      new ProcessInboundMessagesUseCase({
+        triageRepository: { runTriage: triage },
+        taskRepository,
+        processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+      });
+    const input = (inboundMessage: InboundMessage) => ({
+      project,
+      triageModel: 'model',
+      criteriaText: 'criteria',
+      messages: [inboundMessage],
+      reserveNewTask: () => true,
+    });
+
+    const firstExecution = useCase().execute(input(message('m1')));
+    if (!(await signalWithinSeconds(createStarted))) {
+      releaseCreate();
+      throw new Error('task creation did not start within 3 seconds');
+    }
+    const secondExecution = useCase().execute(
+      input(message('m2', { body: 'Matter update arrived again.' })),
+    );
+    releaseCreate();
+    await secondExecution;
     await firstExecution;
 
     expect(createTask).toHaveBeenCalledTimes(1);
     expect(commentOnTask).toHaveBeenCalledWith(
-      'https://github.com/example-owner/example-tasks/issues/1',
+      createdTask.issueUrl,
       expect.any(String),
     );
+    expect(processed).toEqual(new Set(['gmail:m1', 'gmail:m2']));
   });
 });

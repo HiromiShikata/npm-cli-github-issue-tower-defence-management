@@ -103,21 +103,15 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
       },
     });
 
-    expect(events.indexOf('search 100001')).toBeLessThan(
-      events.indexOf('triage'),
-    );
-    expect(events.indexOf('search 100002')).toBeLessThan(
-      events.indexOf('triage'),
-    );
-    expect(events.indexOf('search 100003')).toBeLessThan(
-      events.indexOf('triage'),
-    );
-    expect(events.indexOf('batch m1,m2,m3')).toBeLessThan(
-      events.indexOf('batch m4'),
-    );
-    expect(events.indexOf('search 100004')).toBeLessThan(
-      events.indexOf('batch m4'),
-    );
-    expect(events.filter((event) => event === 'triage')).toHaveLength(2);
+    expect(events).toEqual([
+      'search 100001',
+      'search 100002',
+      'search 100003',
+      'triage',
+      'search 100004',
+      'triage',
+      'batch m1,m2,m3',
+      'batch m4',
+    ]);
   });
 });

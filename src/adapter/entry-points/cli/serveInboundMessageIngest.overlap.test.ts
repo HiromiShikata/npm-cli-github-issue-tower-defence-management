@@ -111,7 +111,7 @@ const gmailResource = {
 
 type Harness = {
   factory: ServeInboundMessageAdapterFactory;
-  pulls: number;
+  pullCount: () => number;
   triageCalls: number;
   acknowledgements: Array<{ name: string; ids: string[] }>;
   processed: Set<string>;
@@ -130,6 +130,9 @@ const harness = (
     inputTokens: 1,
     outputTokens: 1,
   }),
+  sleep: (milliseconds: number) => Promise<void> = async () => {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  },
 ): Harness => {
   const state: InboundServeState = {
     serviceStartedAtIso: '2026-12-25T00:00:00Z',
@@ -214,13 +217,25 @@ const harness = (
       load: async () => [],
       save: async () => undefined,
     },
-    sleep: async () => new Promise<void>((resolve) => setImmediate(resolve)),
+    sleep,
   });
-  return { factory, pulls, triageCalls, acknowledgements, processed };
+  return {
+    factory,
+    pullCount: () => pulls,
+    triageCalls,
+    acknowledgements,
+    processed,
+  };
 };
 
 const stopAfterAuthenticationFailures = (count: number): Error =>
   Object.assign(new Error(`invalid_grant ${count}`), { code: 400 });
+
+const signalWithinSeconds = async (signal: Promise<void>): Promise<boolean> =>
+  Promise.race([
+    signal.then(() => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000)),
+  ]);
 
 describe('serveInboundMessageIngest overlap', () => {
   afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -314,5 +329,49 @@ describe('serveInboundMessageIngest overlap', () => {
     ).catch((error: unknown) => error);
     await stopped;
     expect(f.acknowledgements).toEqual([]);
+  });
+
+  it('does not pull another burst while the new-task cap wait is active', async () => {
+    let releaseCapWait!: () => void;
+    let capWaitStarted!: () => void;
+    const capWait = new Promise<void>((resolve) => {
+      releaseCapWait = resolve;
+    });
+    const capWaitHasStarted = new Promise<void>((resolve) => {
+      capWaitStarted = resolve;
+    });
+    let sleepCalls = 0;
+    const f = harness(
+      async (name, count) => {
+        if (count === 1)
+          return name.endsWith('/gmail')
+            ? [delivery('h1'), delivery('h2'), delivery('h3')]
+            : [delivery('chat-1'), delivery('chat-2'), delivery('chat-3')];
+        throw stopAfterAuthenticationFailures(count);
+      },
+      undefined,
+      async () => {
+        sleepCalls += 1;
+        if (sleepCalls === 1) {
+          capWaitStarted();
+          await capWait;
+        }
+      },
+    );
+    const running = serveInboundMessageIngest(
+      { configFilePath: configPath(), projectCode: 'example', dryRun: false },
+      { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+      f.factory,
+    );
+    const stopped = running.catch((error: unknown) => error);
+    if (!(await signalWithinSeconds(capWaitHasStarted))) {
+      releaseCapWait();
+      throw new Error('new-task cap wait did not start within 3 seconds');
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(f.pullCount()).toBe(2);
+    releaseCapWait();
+    await stopped;
+    expect(f.pullCount()).toBeGreaterThanOrEqual(2);
   });
 });
