@@ -1,6 +1,7 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
+  createMermaidFrameFillRequest,
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
   parseMermaidFrameResponse,
@@ -21,8 +22,11 @@ export type ConsoleMermaidFrameProps = {
 
 type MermaidFrameState =
   | { status: 'loading' }
+  | { status: 'resizing' }
   | { status: 'ready'; height: number }
   | { status: 'failed'; message: string };
+
+type PendingFill = { requestId: number; fillWidth: boolean };
 
 const clearResponseTimer = (timerRef: MutableRefObject<number | null>) => {
   if (timerRef.current !== null) {
@@ -43,6 +47,9 @@ export const ConsoleMermaidFrame = ({
   const requestIdRef = useRef<number>(0);
   const generationRef = useRef<number>(0);
   const responseTimerRef = useRef<number | null>(null);
+  const fillWidthRef = useRef<boolean>(fillWidth);
+  const shownFillWidthRef = useRef<boolean>(false);
+  const pendingFillRef = useRef<PendingFill | null>(null);
   const usesFrameDocument = frameSource.startsWith(MERMAID_FRAME_PATH);
   const frameDocument =
     usesFrameDocument && providedDocument !== undefined
@@ -52,6 +59,10 @@ export const ConsoleMermaidFrame = ({
     !usesFrameDocument || frameDocument.status !== 'pending';
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
   const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
+
+  useEffect(() => {
+    fillWidthRef.current = fillWidth;
+  }, [fillWidth]);
 
   useEffect(() => {
     generationRef.current += 1;
@@ -67,12 +78,40 @@ export const ConsoleMermaidFrame = ({
     const frameWindow = frameRef.current?.contentWindow;
     if (isFrameLoaded && frameWindow !== null && frameWindow !== undefined) {
       requestIdRef.current += 1;
+      pendingFillRef.current = null;
+      shownFillWidthRef.current = fillWidthRef.current;
       frameWindow.postMessage(
-        createMermaidFrameRenderRequest(requestIdRef.current, code, fillWidth),
+        createMermaidFrameRenderRequest(
+          requestIdRef.current,
+          code,
+          fillWidthRef.current,
+        ),
         '*',
       );
     }
-  }, [code, fillWidth, isFrameLoaded]);
+  }, [code, isFrameLoaded]);
+
+  useEffect(() => {
+    if (state.status !== 'ready') {
+      return;
+    }
+    const frameWindow = frameRef.current?.contentWindow;
+    if (
+      frameWindow === null ||
+      frameWindow === undefined ||
+      pendingFillRef.current !== null ||
+      shownFillWidthRef.current === fillWidth
+    ) {
+      return;
+    }
+    requestIdRef.current += 1;
+    pendingFillRef.current = { requestId: requestIdRef.current, fillWidth };
+    setState({ status: 'resizing' });
+    frameWindow.postMessage(
+      createMermaidFrameFillRequest(requestIdRef.current, fillWidth),
+      '*',
+    );
+  }, [fillWidth, state.status]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -85,6 +124,14 @@ export const ConsoleMermaidFrame = ({
         return;
       }
       clearResponseTimer(responseTimerRef);
+      const pendingFill = pendingFillRef.current;
+      if (
+        pendingFill !== null &&
+        pendingFill.requestId === response.requestId
+      ) {
+        shownFillWidthRef.current = pendingFill.fillWidth;
+        pendingFillRef.current = null;
+      }
       setState(
         response.type === 'size'
           ? { status: 'ready', height: response.height }
@@ -121,7 +168,9 @@ export const ConsoleMermaidFrame = ({
           sandbox="allow-scripts"
           className="console-mermaid-frame"
           onLoad={() => setIsFrameLoaded(true)}
-          style={{ height: state.status === 'ready' ? state.height : 0 }}
+          style={{
+            height: state.status === 'ready' ? state.height : 0,
+          }}
         />
       )}
       {state.status === 'failed' && (

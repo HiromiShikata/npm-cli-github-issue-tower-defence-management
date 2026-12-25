@@ -295,4 +295,96 @@ for (const offline of [false, true]) {
       await harness.stop();
     }
   });
+
+  test(`shows the whole enlarged Mermaid diagram without clipping ${offline ? 'offline' : 'online'}`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const harness = await startConsoleE2eHarness({ commentBody: MERMAID_BODY });
+    try {
+      await page.goto(harness.appRootUrl);
+      await page
+        .locator('.console-tab', { hasText: 'Workflow Blocker' })
+        .click();
+      await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+      await expect(
+        page
+          .frameLocator('iframe[title="Mermaid diagram"]')
+          .first()
+          .locator('svg'),
+      ).toBeVisible();
+
+      if (offline) {
+        await context.setOffline(true);
+        await page.reload();
+      }
+      await page.getByRole('button', { name: 'Enlarge diagram' }).click();
+
+      const dialog = page.getByRole('dialog', { name: 'Enlarged diagram' });
+      const dialogSvg = dialog
+        .frameLocator('iframe[title="Mermaid diagram"]')
+        .locator('svg');
+      await expect(dialogSvg).toBeVisible();
+      const svgBox = await dialogSvg.boundingBox();
+      const iframeBox = await dialog.locator('iframe').boundingBox();
+      expect(svgBox).not.toBeNull();
+      expect(iframeBox).not.toBeNull();
+      expect(Number(svgBox?.y) + Number(svgBox?.height)).toBeLessThanOrEqual(
+        Number(iframeBox?.y) + Number(iframeBox?.height),
+      );
+    } finally {
+      await context.setOffline(false);
+      await harness.stop();
+    }
+  });
+
+  test(`keeps the enlarged Mermaid diagram visible under CPU throttling ${offline ? 'offline' : 'online'}`, async ({
+    page,
+    context,
+  }) => {
+    const harness = await startConsoleE2eHarness({ commentBody: MERMAID_BODY });
+    const session = await context.newCDPSession(page);
+    try {
+      await disableHttpCache(page);
+      await page.goto(harness.appRootUrl);
+      await page
+        .locator('.console-tab', { hasText: 'Workflow Blocker' })
+        .click();
+      await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+      await expect(
+        page
+          .frameLocator('iframe[title="Mermaid diagram"]')
+          .first()
+          .locator('svg'),
+      ).toBeVisible();
+
+      if (offline) {
+        await context.setOffline(true);
+        await page.reload();
+        await expect(
+          page
+            .frameLocator('iframe[title="Mermaid diagram"]')
+            .first()
+            .locator('svg'),
+        ).toBeVisible();
+      }
+      await expect(
+        page.getByRole('button', { name: 'Enlarge diagram' }),
+      ).toBeVisible();
+      await session.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+      await page
+        .getByRole('button', { name: 'Enlarge diagram' })
+        .dispatchEvent('click');
+
+      const dialog = page.getByRole('dialog', { name: 'Enlarged diagram' });
+      await expect(
+        dialog.frameLocator('iframe[title="Mermaid diagram"]').locator('svg'),
+      ).toBeVisible();
+    } finally {
+      await session.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      await context.setOffline(false);
+      await harness.stop();
+    }
+  });
 }
