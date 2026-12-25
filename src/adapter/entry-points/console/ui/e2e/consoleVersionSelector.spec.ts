@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test';
+import {
+  CONSOLE_E2E_PJCODE,
+  startConsoleE2eHarness,
+} from './consoleTestHarness';
+
+test('a fresh V1 tab shows the selector and keeps its URL', async ({ page }) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await page.goto(harness.appUrl);
+    await expect(page.getByRole('combobox', { name: 'Console version' })).toHaveValue('v1');
+    await expect(page.locator('.console-tab')).not.toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/projects/${CONSOLE_E2E_PJCODE}/prs`);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('choosing V2 stores the preference and navigates to the same tab', async ({ page }) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await page.goto(harness.appUrl);
+    await Promise.all([
+      page.waitForURL(`**/v2/projects/${CONSOLE_E2E_PJCODE}/prs**`),
+      page.getByRole('combobox', { name: 'Console version' }).selectOption('v2'),
+    ]);
+    expect(await page.evaluate(() => localStorage.getItem('tdpm-console-version'))).toBe('v2');
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('a stored V2 preference redirects a direct V1 tab open', async ({ page }) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await page.addInitScript(() => localStorage.setItem('tdpm-console-version', 'v2'));
+    await page.goto(`${harness.appUrl.split('?')[0]}`);
+    await page.waitForURL(`**/v2/projects/${CONSOLE_E2E_PJCODE}/prs**`);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('a stored V2 preference still attempts the redirect while offline', async ({ page, context }) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await page.goto(harness.appUrl);
+    await context.setOffline(true);
+    await page.evaluate(() => localStorage.setItem('tdpm-console-version', 'v2'));
+    await page.reload({ waitUntil: 'commit' }).catch(() => undefined);
+    await page.waitForURL(`**/v2/projects/${CONSOLE_E2E_PJCODE}/prs**`);
+  } finally {
+    await context.setOffline(false);
+    await harness.stop();
+  }
+});
