@@ -2,8 +2,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  consoleOperationKinds,
+  consoleOperationKindTargetsProject,
+} from '../../../server/domain/consoleOperation';
+import {
   PENDING_OPERATION_VALUE_FIELD_NAMES,
   PENDING_OPERATION_VALUE_KINDS,
+  PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from './PendingOperation';
 
 type OperationContract = {
@@ -27,6 +32,16 @@ const contract = JSON.parse(
 const contractKinds = contract.kinds.map(({ kind }) => kind);
 
 describe('PendingOperation shared contract', () => {
+  it('matches the server project-targeted operation kinds', () => {
+    const serverProjectTargetedKinds = consoleOperationKinds.filter((kind) =>
+      consoleOperationKindTargetsProject(kind),
+    );
+
+    expect(PROJECT_TARGETED_PENDING_OPERATION_KINDS).toEqual(
+      serverProjectTargetedKinds,
+    );
+  });
+
   it('exports the contract kinds in the canonical order', () => {
     expect(PENDING_OPERATION_VALUE_KINDS).toEqual(contractKinds);
   });
