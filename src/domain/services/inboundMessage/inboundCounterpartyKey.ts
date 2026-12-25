@@ -55,6 +55,9 @@ export const SERVICE_DOMAINS: readonly string[] = [
   'line.me',
   'facebookmail.com',
   'linkedin.com',
+  'batonz.jp',
+  'tranbi.com',
+  'smarusu.com',
 ];
 
 const excludedDomain = (
@@ -106,7 +109,7 @@ export const counterpartyKeysOfInboundMessage = (
     /^【TRANBI】.*交渉ルームに新着メッセージがあります$/.test(message.subject)
   ) {
     for (const match of message.body.matchAll(
-      /(?:交渉ルーム|トークルーム|ルーム)\s*([A-Z]\d{5,8})(?![A-Za-z0-9])/g,
+      /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*[:：]?\s*)?([A-Z]\d{5,8})(?![A-Za-z0-9])/g,
     ))
       addKey(keys, { kind: 'platformRoomId', value: match[1] });
   }
@@ -142,6 +145,13 @@ export const counterpartyKeysInRecordText = (
       found.push({ index: match.index, key });
   }
   for (const match of text.matchAll(
+    /https?:\/\/(?:www\.)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi,
+  )) {
+    const key = domainKey(match[1], ownDomains);
+    if (key !== null && match.index !== undefined)
+      found.push({ index: match.index, key });
+  }
+  for (const match of text.matchAll(
     /(?:ドメイン|domain)\s*[:：=]?\s*([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi,
   )) {
     const key = domainKey(match[1], ownDomains);
@@ -157,7 +167,7 @@ export const counterpartyKeysInRecordText = (
         key: { kind: 'platformDealNumber', value: match[1] },
       });
   for (const match of text.matchAll(
-    /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*)?([A-Z]\d{5,8})(?![A-Za-z0-9])|room\s*([A-Z]\d{5,8})(?![A-Za-z0-9])/gi,
+    /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*[:：]?\s*)?([A-Z]\d{5,8})(?![A-Za-z0-9])|room\s*([A-Z]\d{5,8})(?![A-Za-z0-9])/gi,
   ))
     if (match.index !== undefined)
       found.push({

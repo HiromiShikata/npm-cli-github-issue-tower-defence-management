@@ -1030,6 +1030,28 @@ export class ProcessInboundMessagesUseCase {
       .filter((task) => counterpartyOwnerUrls.includes(task.issueUrl))
       .map((task) => ({ issueUrl: task.issueUrl, title: task.title ?? '' }));
     const counterpartyCandidateUrls = counterpartyOwnerUrls;
+    const hasConflictingSentRecordOwner = sentRecordTasks.some(
+      (task) => task.issueUrl !== counterpartyCandidateUrls[0],
+    );
+    if (
+      counterpartyCandidateUrls.length === 1 &&
+      !hasConflictingSentRecordOwner
+    ) {
+      const issueUrl = counterpartyCandidateUrls[0];
+      const task = counterpartyCandidates.find(
+        (candidate) => candidate.issueUrl === issueUrl,
+      );
+      if (task !== undefined)
+        return {
+          item: { message, candidates: [task] },
+          singleThreadMatchUrl: issueUrl,
+          singleThreadMatchIsActual: true,
+          trustedSentThreadMatch: true,
+          phoneMatchUrls: [],
+          sentRecordTasks,
+          trustedCounterpartyOwnerUrl: issueUrl,
+        };
+    }
     const rootSentRecordTasks = conversationOccurrenceDateCandidatesOf(
       eligibleCandidatesOf(
         trackerKey,
@@ -1396,38 +1418,6 @@ export class ProcessInboundMessagesUseCase {
       identifierMatchedTasks,
       filteredThreadMatched,
     );
-    const recipientOwnerUrl =
-      recipientRecordOwnerTask?.issueUrl ??
-      (sentMessagesForTrustedThread?.length === 1 &&
-      sentRecordTasks.length === 1
-        ? sentRecordTasks[0].issueUrl
-        : null);
-    const hasConflictingRecipientOwner =
-      counterpartyCandidateUrls.length === 1 &&
-      ((recipientOwnerUrl !== null &&
-        recipientOwnerUrl !== counterpartyCandidateUrls[0]) ||
-        sentRecordTasks.some(
-          (task) => task.issueUrl !== counterpartyCandidateUrls[0],
-        ));
-    if (
-      counterpartyCandidateUrls.length === 1 &&
-      !hasConflictingRecipientOwner
-    ) {
-      const issueUrl = counterpartyCandidateUrls[0];
-      const task = counterpartyCandidates.find(
-        (candidate) => candidate.issueUrl === issueUrl,
-      );
-      if (task !== undefined)
-        return {
-          item: { message, candidates: [task] },
-          singleThreadMatchUrl: issueUrl,
-          singleThreadMatchIsActual: true,
-          trustedSentThreadMatch: true,
-          phoneMatchUrls: [],
-          sentRecordTasks,
-          trustedCounterpartyOwnerUrl: issueUrl,
-        };
-    }
     if (
       recipientRecordOwnerTask !== null &&
       counterpartyCandidateUrls.length === 0
