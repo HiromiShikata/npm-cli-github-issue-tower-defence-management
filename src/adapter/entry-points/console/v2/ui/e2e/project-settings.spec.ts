@@ -37,34 +37,57 @@ const openProjectScreen = async (page: Page) => {
   ).toBeVisible();
 };
 
+const waitForPreparationLimitListStore = async (page: Page) => {
+  await page.waitForFunction(async () => {
+    const databases = await indexedDB.databases();
+    if (!databases.some(({ name }) => name === 'tdpm-console-v2')) return false;
+    return new Promise<boolean>((resolve) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onsuccess = () => {
+        const database = request.result;
+        const hasPreparationLimitListStore = database.objectStoreNames.contains(
+          'projectPreparationLimitLists',
+        );
+        database.close();
+        resolve(hasPreparationLimitListStore);
+      };
+      request.onerror = () => resolve(false);
+      request.onblocked = () => resolve(false);
+    });
+  });
+};
+
 const seedPreparationLimitList = async (
   page: Page,
   projects: PreparationLimitSeed[],
   syncedAt = '2026-12-24T00:00:00.000Z',
 ) => {
+  await waitForPreparationLimitListStore(page);
   await page.evaluate(
     ({ projects: seededProjects, syncedAt: seededAt }) => {
-      const request = indexedDB.open('tdpm-console-v2', 2);
-      request.onupgradeneeded = () => {
-        const database = request.result;
-        if (!database.objectStoreNames.contains('projectPreparationLimitLists'))
-          database.createObjectStore('projectPreparationLimitLists', {
-            keyPath: 'id',
+      const request = indexedDB.open('tdpm-console-v2');
+      return new Promise<void>((resolve, reject) => {
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error('Database open blocked'));
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            'projectPreparationLimitLists',
+            'readwrite',
+          );
+          transaction.objectStore('projectPreparationLimitLists').put({
+            id: 'current',
+            projects: seededProjects,
+            syncedAt: seededAt,
           });
-      };
-      request.onsuccess = () => {
-        const database = request.result;
-        const transaction = database.transaction(
-          'projectPreparationLimitLists',
-          'readwrite',
-        );
-        transaction.objectStore('projectPreparationLimitLists').put({
-          id: 'current',
-          projects: seededProjects,
-          syncedAt: seededAt,
-        });
-        transaction.oncomplete = () => database.close();
-      };
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () => reject(transaction.error);
+        };
+      });
     },
     { projects, syncedAt },
   );
