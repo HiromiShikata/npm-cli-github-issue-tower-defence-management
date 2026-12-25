@@ -9,8 +9,9 @@ import { ConsoleMarkdownContent } from './ConsoleMarkdownContent';
 import { ConsoleMarkdownImage } from './ConsoleMarkdownImage';
 
 const itemUrl = 'https://github.com/example/repository/issues/42';
-const videoSources = Array.from({ length: 9 }, (_, index) =>
-  `https://github.com/user-attachments/assets/video-${index}`,
+const videoSources = Array.from(
+  { length: 9 },
+  (_, index) => `https://github.com/user-attachments/assets/video-${index}`,
 );
 
 const renderVideos = (body: string) =>
@@ -18,7 +19,9 @@ const renderVideos = (body: string) =>
     <ConsoleMarkdownContent
       body={body}
       itemUrl={itemUrl}
-      attachmentKinds={new Map(videoSources.map((source) => [source, 'video' as const]))}
+      attachmentKinds={
+        new Map(videoSources.map((source) => [source, 'video' as const]))
+      }
     />,
   );
 
@@ -35,7 +38,14 @@ describe('console markdown content on-screen video priority', () => {
   });
 
   it('mounted videos hold background work until every video loads or errors', () => {
-    const rendered = renderVideos(videoSources.map((source) => `<video src="${buildAttachmentMediaUrl(source, itemUrl)}" controls></video>`).join('\n'));
+    const rendered = renderVideos(
+      videoSources
+        .map(
+          (source) =>
+            `<video src="${buildAttachmentMediaUrl(source, itemUrl)}" controls></video>`,
+        )
+        .join('\n'),
+    );
     const videos = Array.from(rendered.container.querySelectorAll('video'));
     expect(videos).toHaveLength(videoSources.length);
     const firstRelease = sharedConsoleRequestPriorityGate.tryStartBackground();
@@ -53,26 +63,63 @@ describe('console markdown content on-screen video priority', () => {
   });
 
   it('a complete image releases its foreground media hold', () => {
-    const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
-    const naturalWidth = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'naturalWidth');
-    Object.defineProperty(HTMLImageElement.prototype, 'complete', { configurable: true, value: true });
-    Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', { configurable: true, value: 640 });
+    const complete = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      'complete',
+    );
+    const naturalWidth = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      'naturalWidth',
+    );
+    Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+      configurable: true,
+      value: true,
+    });
+    Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', {
+      configurable: true,
+      value: 640,
+    });
     try {
-      render(<ConsoleMarkdownImage src="https://example.com/image.png" alt="image" width={null} height={null} />);
+      render(
+        <ConsoleMarkdownImage
+          src="https://example.com/image.png"
+          alt="image"
+          width={null}
+          height={null}
+        />,
+      );
       const release = sharedConsoleRequestPriorityGate.tryStartBackground();
       expect(release).not.toBeNull();
       release?.();
     } finally {
-      if (complete === undefined) delete (HTMLImageElement.prototype as { complete?: boolean }).complete;
-      else Object.defineProperty(HTMLImageElement.prototype, 'complete', complete);
-      if (naturalWidth === undefined) delete (HTMLImageElement.prototype as { naturalWidth?: number }).naturalWidth;
-      else Object.defineProperty(HTMLImageElement.prototype, 'naturalWidth', naturalWidth);
+      if (complete === undefined)
+        delete (HTMLImageElement.prototype as { complete?: boolean }).complete;
+      else
+        Object.defineProperty(HTMLImageElement.prototype, 'complete', complete);
+      if (naturalWidth === undefined)
+        delete (HTMLImageElement.prototype as { naturalWidth?: number })
+          .naturalWidth;
+      else
+        Object.defineProperty(
+          HTMLImageElement.prototype,
+          'naturalWidth',
+          naturalWidth,
+        );
     }
   });
 
   it('stored videos reuse warm elements across a body refresh', () => {
-    const retained = videoSources.map((source) => retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl)));
-    const first = renderVideos(videoSources.map((source) => `<video src="${buildAttachmentMediaUrl(source, itemUrl)}" controls></video>`).join('\n'));
+    const retained = videoSources.map((source) =>
+      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl)),
+    );
+    const first = renderVideos(
+      videoSources
+        .map(
+          (source) =>
+            `<video src="${buildAttachmentMediaUrl(source, itemUrl)}" controls></video>`,
+        )
+        .join('\n'),
+    );
     const firstVideos = Array.from(first.container.querySelectorAll('video'));
     expect(firstVideos).toHaveLength(videoSources.length);
     expect(firstVideos.every((video) => retained.includes(video))).toBe(true);
@@ -80,9 +127,13 @@ describe('console markdown content on-screen video priority', () => {
       <ConsoleMarkdownContent
         body={`${videoSources.map((source) => `<video src="${buildAttachmentMediaUrl(source, itemUrl)}" controls></video>`).join('\n')}\n\nrefreshed`}
         itemUrl={itemUrl}
-        attachmentKinds={new Map(videoSources.map((source) => [source, 'video' as const]))}
+        attachmentKinds={
+          new Map(videoSources.map((source) => [source, 'video' as const]))
+        }
       />,
     );
-    expect(Array.from(first.container.querySelectorAll('video'))).toEqual(firstVideos);
+    expect(Array.from(first.container.querySelectorAll('video'))).toEqual(
+      firstVideos,
+    );
   });
 });

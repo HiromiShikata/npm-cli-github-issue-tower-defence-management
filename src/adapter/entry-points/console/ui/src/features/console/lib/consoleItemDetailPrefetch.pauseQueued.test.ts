@@ -1,7 +1,15 @@
 import { type ConsoleApiClient } from './consoleApi';
-import { createItemDetailPrefetcher, type ItemDetailPrefetchTarget } from './consoleItemDetailPrefetch';
+import {
+  createItemDetailPrefetcher,
+  type ItemDetailPrefetchTarget,
+} from './consoleItemDetailPrefetch';
 
-const target = (url: string): ItemDetailPrefetchTarget => ({ url, isPr: false, loadsRelatedPullRequests: false, signature: url });
+const target = (url: string): ItemDetailPrefetchTarget => ({
+  url,
+  isPr: false,
+  loadsRelatedPullRequests: false,
+  signature: url,
+});
 const client = (body: () => Promise<string>): ConsoleApiClient => ({
   fetchItemBody: body,
   fetchCrossReferences: async () => [],
@@ -21,7 +29,10 @@ describe('console item detail prefetch pause behavior', () => {
   it('pause with no active work keeps the count at zero and resume runs queued targets', async () => {
     const calls: string[] = [];
     const prefetcher = createItemDetailPrefetcher({
-      client: client(async () => { calls.push('body'); return 'body'; }),
+      client: client(async () => {
+        calls.push('body');
+        return 'body';
+      }),
       signatureStore: { load: () => ({}), save: jest.fn() },
       hasLocalCopy: async () => false,
       concurrency: 1,
