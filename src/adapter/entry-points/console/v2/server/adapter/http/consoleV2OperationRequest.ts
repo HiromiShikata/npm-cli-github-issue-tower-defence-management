@@ -10,19 +10,33 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const parseConsoleOperationRequestBody = (
   body: string,
+  headerIdempotencyKey: string | null = null,
 ): ConsoleOperation | null => {
   let raw: unknown;
   try {
-    raw = JSON.parse(body) as unknown;
+    raw = JSON.parse(body);
   } catch {
     return null;
   }
+  if (!isRecord(raw)) return null;
+  const bodyOperationId = raw.operationId;
   if (
-    !isRecord(raw) ||
-    typeof raw.operationId !== 'string' ||
-    raw.operationId.trim() === ''
+    bodyOperationId !== undefined &&
+    (typeof bodyOperationId !== 'string' || bodyOperationId.trim() === '')
   )
     return null;
+  const normalizedHeaderIdempotencyKey =
+    headerIdempotencyKey !== null && headerIdempotencyKey.trim() !== ''
+      ? headerIdempotencyKey
+      : null;
+  if (
+    bodyOperationId !== undefined &&
+    normalizedHeaderIdempotencyKey !== null &&
+    bodyOperationId !== normalizedHeaderIdempotencyKey
+  )
+    return null;
+  const operationId = bodyOperationId ?? normalizedHeaderIdempotencyKey;
+  if (operationId === null) return null;
   if (
     typeof raw.kind !== 'string' ||
     (raw.projectItemId !== null && typeof raw.projectItemId !== 'string') ||
@@ -43,7 +57,7 @@ export const parseConsoleOperationRequestBody = (
   const parsedValue = consoleOperationValueParse(raw.value);
   if (parsedValue.kind === 'invalid') return null;
   return {
-    operationId: raw.operationId,
+    operationId,
     kind: parsedKind.operationKind,
     projectItemId: raw.projectItemId,
     value: parsedValue.value,
