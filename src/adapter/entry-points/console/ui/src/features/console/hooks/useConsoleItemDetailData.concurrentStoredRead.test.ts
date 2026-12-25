@@ -64,10 +64,7 @@ const createCaches = (
     client,
     crossReferences: new ResourceCache<ConsoleCrossReference[]>(pending),
     body: new ResourceCache<string>(pending),
-    comments: new ResourceCache<ConsoleComment[]>(
-      fetchComments,
-      readComments,
-    ),
+    comments: new ResourceCache<ConsoleComment[]>(fetchComments, readComments),
     files: new ResourceCache<ConsoleChangedFile[]>(pending),
     commits: new ResourceCache<ConsoleCommit[]>(pending),
     relatedPrs: new ResourceCache<ConsoleRelatedPullRequest[]>(pending),
