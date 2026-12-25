@@ -4,11 +4,11 @@ import { createSseServerChangeStream } from './sseServerChangeStream';
 type FakeSource = {
   addEventListener: (
     type: string,
-    listener: (event?: { lastEventId?: string }) => void,
+    listener: (event?: { data?: string; lastEventId?: string }) => void,
   ) => void;
   close: () => void;
   onerror: (() => void) | null;
-  emit: (type: string, event?: { lastEventId?: string }) => void;
+  emit: (type: string, event?: { data?: string; lastEventId?: string }) => void;
   closed: boolean;
 };
 const createSource = (): FakeSource => {
@@ -98,33 +98,48 @@ describe('createSseServerChangeStream', () => {
     );
   });
 
-  it('does not reopen after resync until a new subscription', () => {
+  it('reopens at each resync revision and dispatches patches on reopened sources', () => {
     const first = createSource();
     const second = createSource();
-    const sources = [first, second];
-    let opens = 0;
+    const third = createSource();
+    const sources = [first, second, third];
+    const urls: string[] = [];
+    let resyncs = 0;
+    let patches = 0;
     const stream = createSseServerChangeStream({
       baseUrl: 'https://console.test',
       readCursorRevision: () => 2,
-      createEventSource: () => {
-        opens += 1;
+      createEventSource: (url) => {
+        urls.push(String(url));
         const source = sources.shift();
         if (source === undefined) throw new Error('fake EventSource exhausted');
         return source;
       },
     });
     stream.subscribe('P', {
-      onPatch: () => undefined,
-      onResync: () => undefined,
+      onPatch: () => {
+        patches += 1;
+      },
+      onResync: () => {
+        resyncs += 1;
+      },
     });
-    first.emit('resync');
-    first.onerror?.();
+
+    first.emit('resync', {
+      data: '{"latestRevision":42,"reason":"cursorOlderThanRetainedRange"}',
+    });
     expect(first.closed).toBe(true);
-    expect(opens).toBe(1);
-    stream.subscribe('P', {
-      onPatch: () => undefined,
-      onResync: () => undefined,
+    expect(resyncs).toBe(1);
+    expect(urls.at(-1)).toMatch(/cursor=42$/);
+
+    second.emit('patch', { lastEventId: '43' });
+    expect(patches).toBe(1);
+
+    second.emit('resync', {
+      data: '{"latestRevision":57,"reason":"cursorOlderThanRetainedRange"}',
     });
-    expect(opens).toBe(2);
+    expect(second.closed).toBe(true);
+    expect(resyncs).toBe(2);
+    expect(urls.at(-1)).toMatch(/cursor=57$/);
   });
 });
