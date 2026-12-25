@@ -9,6 +9,7 @@ import {
 } from './githubReadQuotaOrdering';
 import {
   GitHubRateLimitError,
+  GitHubAppReadRefusedError,
   hasRateLimitSignals,
 } from './issue/githubRateLimitRetry';
 
@@ -34,8 +35,8 @@ const isHttpResponseLike = (value: unknown): value is HttpResponseLike =>
 /**
  * A GitHub App read token is exhausted only when GitHub reports a rate limit
  * (429, or a rate-limit signal in the headers or body). Other refusals, such as
- * 401, 403 or 404, are not quota exhaustion and are returned to the caller. A 304
- * is a valid conditional-request answer.
+ * 401, 403 or 404, are retried once with the owner token. A 304 is a valid
+ * conditional-request answer.
  */
 export const isExhaustedReadTokenResponse = async (
   response: unknown,
@@ -89,12 +90,19 @@ export class BaseGitHubRepository {
       try {
         return await call(token);
       } catch (error) {
-        if (!(await isExhaustedReadTokenError(error))) {
-          throw error;
+        if (await isExhaustedReadTokenError(error)) {
+          console.error(
+            `GitHub App read token #${index} cannot serve the ${bucket} bucket (rate limit or rejected); trying the next token`,
+          );
+          continue;
         }
-        console.error(
-          `GitHub App read token #${index} cannot serve the ${bucket} bucket (rate limit or rejected); trying the next token`,
-        );
+        if (isGitHubAppReadRefusedError(error)) {
+          console.error(
+            `GitHub App read token #${index} refused the ${bucket} read; retrying with the owner token`,
+          );
+          return call(this.ghToken);
+        }
+        throw error;
       }
     }
     console.error(
@@ -122,3 +130,17 @@ export class BaseGitHubRepository {
     return { owner, repo, issueNumber, isIssue: pullOrIssue === 'issues' };
   };
 }
+
+const isGitHubAppReadRefusedError = (error: unknown): boolean => {
+  if (error instanceof GitHubAppReadRefusedError) {
+    return true;
+  }
+  const response: unknown =
+    typeof error === 'object' && error !== null && 'response' in error
+      ? error.response
+      : undefined;
+  return (
+    isHttpResponseLike(response) &&
+    (response.status === 401 || response.status === 403 || response.status === 404)
+  );
+};

@@ -10,8 +10,8 @@ import {
 
 /**
  * A GitHub App read token answered with a refusal that is not a rate limit
- * (HTTP 401, 403 or 404). The App cannot serve the read, and the manager token
- * is not tried, so the response is never read as a verdict about the resource.
+ * (HTTP 401, 403 or 404). The App cannot serve the read, so the manager token
+ * retries it once.
  */
 export class GitHubAppReadRefusedError extends Error {
   readonly name = 'GitHubAppReadRefusedError';
@@ -21,7 +21,7 @@ export class GitHubAppReadRefusedError extends Error {
     path: string,
   ) {
     super(
-      `HTTP ${status} from a GitHub App read token for ${path}; the manager token is not tried for this refusal`,
+      `HTTP ${status} from a GitHub App read token for ${path}; retrying once with the manager token`,
     );
   }
 }
