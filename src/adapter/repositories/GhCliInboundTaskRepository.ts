@@ -89,6 +89,27 @@ const hasConversationRecordLine = (
     .split('\n')
     .some((line) => line.trim() === `Conversation id: ${conversationId}`);
 
+export const mentionExcerptsOf = (
+  text: string,
+  conversationId: string,
+): string[] => {
+  const excerpts: string[] = [];
+  let searchStart = 0;
+  while (excerpts.length < 5) {
+    const occurrenceIndex = text.indexOf(conversationId, searchStart);
+    if (occurrenceIndex === -1) break;
+    const start = Math.max(0, occurrenceIndex - 200);
+    const end = Math.min(
+      text.length,
+      occurrenceIndex + conversationId.length + 200,
+    );
+    const excerpt = text.slice(start, end);
+    if (!excerpts.includes(excerpt)) excerpts.push(excerpt);
+    searchStart = occurrenceIndex + conversationId.length;
+  }
+  return excerpts;
+};
+
 const hasSenderRecordLine = (
   text: string | null,
   senderAddress: string,
@@ -691,11 +712,31 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           conversationMentionedIssueUrls.has(item.htmlUrl),
       )
       .map((item) => {
+        const mentionTexts = [
+          ...(mentionDecidingBodiesByUrl.get(item.htmlUrl) ?? []),
+          ...(commentsByUrl.get(item.htmlUrl) ?? [])
+            .filter((comment) => !isInboundTaskCommentBody(comment.body))
+            .map((comment) => comment.body),
+        ];
+        const mentionedIds =
+          conversationId === undefined
+            ? [
+                ...new Set(
+                  mentions
+                    .filter((mention) => mention.issueUrl === item.htmlUrl)
+                    .map((mention) => mention.sentMessageId),
+                ),
+              ]
+            : [conversationId];
+        const mentionExcerpts = mentionedIds.flatMap((mentionedId) =>
+          mentionTexts.flatMap((text) => mentionExcerptsOf(text, mentionedId)),
+        );
         const task: CandidateTask = {
           issueUrl: item.htmlUrl,
           title: item.title,
         };
         if (item.body !== null) task.body = item.body;
+        task.mentionExcerpts = [...new Set(mentionExcerpts)].slice(0, 5);
         return task;
       });
   }
