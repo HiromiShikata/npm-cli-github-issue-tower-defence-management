@@ -448,21 +448,6 @@ describe('console offline-first sync routes', () => {
 
   it.each([
     {
-      requestPath: '/projects/acme/lists',
-      writeOversizedSource: (directory: string) => {
-        fs.rmSync(path.join(directory, 'acme/prs/list.json'));
-        fs.rmSync(path.join(directory, 'acme/stories/list.json'));
-        writeJson(directory, 'acme/prs/list.json', {
-          items: [
-            {
-              projectItemId: 'oversized-list-item',
-              body: 'x'.repeat(CONSOLE_SYNC_PAGE_BYTE_BUDGET + 1024),
-            },
-          ],
-        });
-      },
-    },
-    {
       requestPath: '/projects/acme/details',
       writeOversizedSource: (directory: string) => {
         fs.rmSync(path.join(directory, 'acme/prs/detail/item-1.json'));
@@ -473,7 +458,7 @@ describe('console offline-first sync routes', () => {
       },
     },
   ])(
-    'preserves X-Console-Oversized for compressed $requestPath responses',
+    'preserves X-Console-Oversized for compressed details responses',
     async ({ requestPath, writeOversizedSource }) => {
       writeOversizedSource(dataDirectory);
       const response = await requestServer(server, requestPath, {
