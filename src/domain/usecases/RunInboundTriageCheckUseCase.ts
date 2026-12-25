@@ -326,11 +326,12 @@ export class RunInboundTriageCheckUseCase {
         ...(skippedRecordCount > 0 ? { skippedRecordCount } : {}),
       };
     }
-    const batchesToSend = isolationMode
-      ? [(batches[0] ?? []).slice(0, 1)]
-      : batches.length > 0
-        ? batches
-        : [[]];
+    const batchesToSend =
+      window.length === 0
+        ? []
+        : isolationMode
+          ? [(batches[0] ?? []).slice(0, 1)]
+          : batches;
     for (const batch of batchesToSend) {
       let outputReceived = false;
       const prompt = buildInboundOpusCheckPrompt({
