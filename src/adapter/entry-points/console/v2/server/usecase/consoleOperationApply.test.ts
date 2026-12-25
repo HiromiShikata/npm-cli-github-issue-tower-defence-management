@@ -4,7 +4,10 @@ import type {
   ConsoleOperationOutcome,
   ConsoleOperationKindName,
 } from '../domain/consoleOperation';
-import type { ConsoleOperationApplier } from './adapter-interface/consoleOperationApplier';
+import type {
+  ConsoleOperationDispatcher,
+  ConsoleOperationApplicationState,
+} from './adapter-interface/consoleOperationApplier';
 import type { ConsoleOperationLedgerRepository } from './adapter-interface/consoleOperationLedgerRepository';
 import type {
   ConsoleProjectItemSource,
@@ -21,6 +24,7 @@ const operation: ConsoleOperation = {
   projectItemId: 'item-1',
 };
 const outcome: ConsoleOperationOutcome = { kind: 'applied' };
+const applyingOutcome = { kind: 'applying' } as unknown as ConsoleOperationOutcome;
 const rejectedOutcome: ConsoleOperationOutcome = {
   kind: 'rejected',
   reason: 'projectItemNotFound',
@@ -30,7 +34,7 @@ type OperationFakes = {
   applierCalls: ConsoleOperation[];
   savedLedgers: ConsoleOperationLedger[];
   dependencies: {
-    operationApplier: ConsoleOperationApplier;
+    operationApplier: ConsoleOperationDispatcher;
     operationLedgerRepository: ConsoleOperationLedgerRepository;
     projectItemSource: ConsoleProjectItemSource;
     changeLogRepository: {
@@ -51,6 +55,11 @@ const createFakes = (input: {
     projectCode: string,
     operation: ConsoleOperation,
   ) => Promise<ConsoleOperationOutcome>;
+  supports?: (kind: ConsoleOperationKindName) => boolean;
+  readApplicationState?: (
+    projectCode: string,
+    operation: ConsoleOperation,
+  ) => Promise<ConsoleOperationApplicationState>;
   readCurrent?: (
     projectCode: string,
   ) => Promise<ConsoleProjectItemSourceResult>;
@@ -65,6 +74,9 @@ const createFakes = (input: {
     savedLedgers,
     dependencies: {
       operationApplier: {
+        supports: input.supports ?? (() => true),
+        readApplicationState:
+          input.readApplicationState ?? (async () => ({ kind: 'unreadable' })),
         apply: async (projectCode, currentOperation) => {
           applierCalls.push(currentOperation);
           events.push('apply');
@@ -117,7 +129,7 @@ describe('consoleOperationApply', () => {
         operationKind: kind,
       };
       const apply = jest.fn().mockResolvedValue(unsupportedOutcome);
-      const fakes = createFakes({ apply });
+      const fakes = createFakes({ apply, supports: () => false });
       const unsupportedOperation: ConsoleOperation = {
         ...operation,
         kind,
@@ -130,7 +142,7 @@ describe('consoleOperationApply', () => {
           unsupportedOperation,
         ),
       ).resolves.toEqual(unsupportedOutcome);
-      expect(apply).toHaveBeenCalledWith('project', unsupportedOperation);
+      expect(apply).not.toHaveBeenCalled();
       expect(fakes.savedLedgers).toEqual([]);
       expect(fakes.savedChangeLogs).toEqual([]);
     },
@@ -144,9 +156,12 @@ describe('consoleOperationApply', () => {
         consoleOperationApply(fakes.dependencies)('project', operation),
       ).resolves.toEqual(expectedOutcome);
       expect(fakes.applierCalls).toEqual([operation]);
-      expect(fakes.savedLedgers).toEqual([
-        { entries: [{ operation, outcome: expectedOutcome }] },
-      ]);
+      expect(fakes.savedLedgers.at(-1)).toEqual({
+        entries: [{ operation, outcome: expectedOutcome }],
+      });
+      expect(fakes.savedLedgers[0]).toEqual({
+        entries: [{ operation, outcome: applyingOutcome }],
+      });
     }
   });
 
@@ -249,14 +264,16 @@ describe('consoleOperationApply', () => {
       await expect(
         consoleOperationApply(fakes.dependencies)('project', operation),
       ).rejects.toBe(testCase.error);
-      expect(fakes.savedLedgers).toEqual([]);
-      if (testCase.error === saveError) {
-        expect(fakes.applierCalls).toEqual([operation]);
-      }
+      expect(fakes.savedLedgers).toEqual(
+        testCase.error === applyError
+          ? [{ entries: [{ operation, outcome: applyingOutcome }] }]
+          : [],
+      );
+      if (testCase.error === saveError) expect(fakes.applierCalls).toEqual([]);
     }
   });
 
-  it('returns retryable without recording anything and retries the same operation', async () => {
+  it('keeps applying after retryable and checks application state before retrying', async () => {
     const retryableOutcome: ConsoleOperationOutcome = {
       kind: 'retryable',
       reason: 'githubRequestFailed',
@@ -264,17 +281,98 @@ describe('consoleOperationApply', () => {
 
     const fakes = createFakes({
       apply: async () => retryableOutcome,
+      readApplicationState: async () => ({ kind: 'notApplied' }),
     });
 
-    await expect(
-      consoleOperationApply(fakes.dependencies)('project', operation),
-    ).resolves.toEqual(retryableOutcome);
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(retryableOutcome);
     await expect(
       consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(retryableOutcome);
     expect(fakes.applierCalls).toEqual([operation, operation]);
-    expect(fakes.savedLedgers).toEqual([]);
+    expect(fakes.savedLedgers).toEqual([
+      { entries: [{ operation, outcome: applyingOutcome }] },
+      { entries: [{ operation, outcome: applyingOutcome }] },
+    ]);
     expect(fakes.savedChangeLogs).toEqual([]);
+  });
+
+  it('reconciles an applying entry as applied without calling apply', async () => {
+    const fakes = createFakes({
+      ledger: { entries: [{ operation, outcome: applyingOutcome }] } as unknown as ConsoleOperationLedger,
+      readApplicationState: async () => ({ kind: 'applied' }),
+      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+    });
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
+    expect(fakes.applierCalls).toEqual([]);
+    expect(fakes.events.indexOf('changeLog')).toBeLessThan(fakes.events.indexOf('ledger'));
+  });
+
+  it('returns retryable and leaves applying when the application state is unreadable', async () => {
+    const fakes = createFakes({
+      ledger: { entries: [{ operation, outcome: applyingOutcome }] } as unknown as ConsoleOperationLedger,
+      readApplicationState: async () => ({ kind: 'unreadable' }),
+    });
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+    expect(fakes.applierCalls).toEqual([]);
+    expect(fakes.savedLedgers).toEqual([]);
+  });
+
+  it('appends a delete revision when an applied item is absent and no revision for project operations', async () => {
+    const fakes = createFakes({
+      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+      readCurrent: async () => ({ kind: 'found', projectItems: [] }),
+    });
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
+    expect(fakes.savedChangeLogs[0].entries[0].change).toEqual({ kind: 'delete', projectItemId: 'item-1' });
+    const projectOperation = { ...operation, projectItemId: null } as ConsoleOperation;
+    const projectFakes = createFakes({ loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] }, readCurrent: async () => ({ kind: 'found', projectItems: [] }) });
+    await consoleOperationApply(projectFakes.dependencies)('project', projectOperation);
+    expect(projectFakes.savedChangeLogs).toEqual([]);
+  });
+
+  it('does not apply again when settling the ledger fails after GitHub applied the operation', async () => {
+    let ledger: ConsoleOperationLedger = { entries: [] };
+    let saveCount = 0;
+    const fakes = createFakes({
+      load: async () => ledger,
+      save: async (_projectCode, nextLedger) => {
+        saveCount += 1;
+        if (saveCount === 1) ledger = nextLedger;
+        else throw new Error('settled ledger save');
+      },
+      readApplicationState: async () => ({ kind: 'applied' }),
+      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+    });
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).rejects.toThrow('settled ledger save');
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
+    expect(fakes.applierCalls).toEqual([operation]);
+  });
+
+  it('keeps applying when the revision save or item re-read fails and retries without applying', async () => {
+    let ledger: ConsoleOperationLedger = { entries: [] };
+    let readCount = 0;
+    let changeLogSaveCount = 0;
+    const fakes = createFakes({
+      load: async () => ledger,
+      save: async (_projectCode, nextLedger) => {
+        ledger = nextLedger;
+      },
+      readCurrent: async () => {
+        readCount += 1;
+        if (readCount === 2) throw new Error('item re-read');
+        return { kind: 'found', projectItems: [] };
+      },
+      readApplicationState: async () => ({ kind: 'applied' }),
+      loadedChangeLog: { projectCode: 'project', retainedEntryLimit: 10, latestRevision: 0, entries: [] },
+    });
+    fakes.dependencies.changeLogRepository.save = async (log) => {
+      changeLogSaveCount += 1;
+      if (changeLogSaveCount === 1) throw new Error('change-log save');
+      fakes.savedChangeLogs.push(log);
+    };
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).rejects.toThrow('change-log save');
+    await expect(consoleOperationApply(fakes.dependencies)('project', operation)).resolves.toEqual(outcome);
+    expect(fakes.applierCalls).toEqual([operation]);
   });
 
   it('applies concurrent duplicate operations once and records one revision', async () => {
@@ -333,6 +431,31 @@ describe('consoleOperationApply', () => {
         ],
       },
     ]);
+  });
+
+  it('returns operationIdConflict for a concurrent request with different operation details', async () => {
+    let releaseApply: () => void = () => undefined;
+    const applyGate = new Promise<void>((resolve) => {
+      releaseApply = resolve;
+    });
+    const conflictingOperation: ConsoleOperation = {
+      ...operation,
+      kind: 'Comment',
+      value: { kind: 'Comment', commentBody: 'Different operation' },
+    };
+    const fakes = createFakes({
+      apply: async () => {
+        await applyGate;
+        return outcome;
+      },
+    });
+    const applyOperation = consoleOperationApply(fakes.dependencies);
+    const firstCall = applyOperation('project', operation);
+    const secondCall = applyOperation('project', conflictingOperation);
+    releaseApply();
+    await expect(firstCall).resolves.toEqual(outcome);
+    await expect(secondCall).resolves.toEqual({ kind: 'operationIdConflict' });
+    expect(fakes.applierCalls).toEqual([operation]);
   });
 
   it('replays a concurrent retryable duplicate and retries sequentially', async () => {

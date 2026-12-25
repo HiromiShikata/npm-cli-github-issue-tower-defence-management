@@ -325,6 +325,59 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     expect(response.body).not.toContain('recordedStateMissing');
   });
 
+  it('routes an authenticated operation POST to V2 and reports an unsupported kind', async () => {
+    const projectIssuesCacheRepository = {
+      read: jest.fn().mockResolvedValue(null),
+    };
+    const v2Input = {
+      accessToken: 'test-token',
+      changeLogBaseDirectory: fixtureDirectory,
+      uiDistDir: fixtureDirectory,
+      logError: jest.fn(),
+      projectIssuesCacheRepository,
+      resolveProject: async () => null,
+      resolveProjectRepository: null,
+    };
+    server = http.createServer(
+      createConsoleHttpRequestListener({
+        v2: v2Input,
+      }),
+    );
+    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('server did not bind');
+    const body = JSON.stringify({
+      operationId: 'operation-1',
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { kind: 'Status', statusName: 'Done', commentBody: null },
+    });
+    await expect(
+      new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+        const clientRequest = http.request(
+          {
+            host: '127.0.0.1',
+            port: address.port,
+            path: '/v2/api/projects/example/operations',
+            method: 'POST',
+            headers: {
+              'x-pv-token': 'test-token',
+              'content-type': 'application/json',
+              'content-length': String(Buffer.byteLength(body)),
+            },
+          },
+          (response) => {
+            const chunks: Buffer[] = [];
+            response.on('data', (chunk: Buffer) => chunks.push(chunk));
+            response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+          },
+        );
+        clientRequest.on('error', reject);
+        clientRequest.end(body);
+      }),
+    ).resolves.toEqual({ statusCode: 501, body: '{"kind":"unsupportedKind","operationKind":"Status"}' });
+  });
+
   it('returns unknownProject when the project id cannot be resolved', async () => {
     if (!hasCacheHostFactory(consoleHttpHost))
       throw new Error(

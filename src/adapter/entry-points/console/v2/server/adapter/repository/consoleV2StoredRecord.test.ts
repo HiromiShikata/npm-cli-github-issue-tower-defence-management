@@ -189,6 +189,17 @@ describe('stored record guards', () => {
     expect(isConsoleProjectItemList([projectItem])).toBe(true);
   });
 
+  it('accepts an applying ledger outcome', () => {
+    const applyingLedger = {
+      ...operationLedger,
+      entries: operationLedger.entries.map((entry) => ({
+        ...entry,
+        outcome: { kind: 'applying' as const },
+      })),
+    };
+    expect(isConsoleOperationLedger(applyingLedger)).toBe(true);
+  });
+
   it('rejects schema mismatches', () => {
     const cases: unknown[] = [
       { ...changeLog, retainedEntryLimit: 0 },

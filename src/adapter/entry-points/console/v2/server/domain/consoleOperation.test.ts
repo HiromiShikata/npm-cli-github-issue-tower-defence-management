@@ -1193,4 +1193,24 @@ describe('consoleOperationLedgerRecord', () => {
       expect(ledger).toEqual(originalLedger);
     }
   });
+
+  it('settles an applying entry for the same operation and conflicts for different operation details', () => {
+    const applyingLedger = {
+      entries: [{ operation, outcome: { kind: 'applying' } }],
+    } as unknown as ConsoleOperationLedger;
+    expect(
+      consoleOperationLedgerRecord(applyingLedger, operation, appliedOutcome),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: { entries: [{ operation, outcome: appliedOutcome }] },
+      outcome: appliedOutcome,
+    });
+    expect(
+      consoleOperationLedgerRecord(
+        applyingLedger,
+        { ...operation, projectItemId: 'item-2' },
+        appliedOutcome,
+      ),
+    ).toEqual({ kind: 'operationIdConflict', ledger: applyingLedger });
+  });
 });

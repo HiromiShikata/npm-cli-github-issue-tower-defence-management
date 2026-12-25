@@ -6,6 +6,7 @@ import {
   createConsoleV2NodeHttpServer,
   consoleV2WaitMilliseconds,
 } from './consoleV2NodeHttpServer';
+import { createConsoleV2HttpHandler } from './consoleV2HttpHandler';
 import { createNodeFsConsoleDurableFileSystem } from '../repository/nodeFsConsoleDurableFileSystem';
 import { createNodeFsConsoleChangeLogRepository } from '../repository/nodeFsConsoleChangeLogRepository';
 import { createNodeFsConsoleProjectItemRecordRepository } from '../repository/nodeFsConsoleProjectItemRecordRepository';
@@ -213,6 +214,53 @@ describe('createConsoleV2NodeHttpServer', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(streamSignal?.aborted).toBe(true);
+  });
+
+  it.each([undefined, 'wrong-token'])('returns 401 before an unauthenticated chunked body is ended (%s)', async (token) => {
+    const handle = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn(),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: jest.fn(),
+      logError: jest.fn(),
+      operationApply: jest.fn(),
+    });
+    server = createConsoleV2NodeHttpServer({
+      handle,
+      logError: jest.fn(),
+    });
+    const port = await listen(server);
+    await new Promise<void>((resolve, reject) => {
+      const clientRequest = http.request({
+        host: '127.0.0.1',
+        port,
+        path: '/v2/api/projects/example/operations',
+        method: 'POST',
+        headers:
+          token === undefined
+            ? { 'transfer-encoding': 'chunked' }
+            : { 'transfer-encoding': 'chunked', 'x-pv-token': token },
+      });
+      const failureTimer = setTimeout(() => {
+        clientRequest.destroy();
+        reject(new Error('unauthenticated request waited for its body'));
+      }, 200);
+      clientRequest.on('error', (error) => {
+        clearTimeout(failureTimer);
+        reject(error);
+      });
+      clientRequest.write('{"operationId":"partial"}');
+      clientRequest.on('response', (response) => {
+        expect(response.statusCode).toBe(401);
+        clearTimeout(failureTimer);
+        response.resume();
+        response.once('end', () => {
+          clientRequest.destroy();
+          resolve();
+        });
+      });
+    });
   });
 });
 
