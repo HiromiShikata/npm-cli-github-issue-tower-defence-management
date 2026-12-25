@@ -2,7 +2,6 @@ import {
   buildStoryListWithNew,
   FIELD_OPTION_COLORS,
   type FieldOption,
-  type StoryListEntry,
   type Project,
 } from '../../../../../../../domain/entities/Project';
 import { sortFieldOptionsByColor } from '../../../../../../../domain/entities/FieldOptionColorOrder';
@@ -24,6 +23,22 @@ import type {
 } from '../../domain/consoleOperation';
 
 type ProjectWithStory = Project & { story: NonNullable<Project['story']> };
+type OperationOfKind<K extends ConsoleOperation['kind']> = Omit<
+  ConsoleOperation,
+  'kind' | 'value'
+> & { kind: K; value: Extract<ConsoleOperation['value'], { kind: K }> };
+type StoryOperationKind =
+  | 'StoryAdd'
+  | 'StoryRename'
+  | 'StoryColor'
+  | 'StoryDescription'
+  | 'StoryReorder'
+  | 'DeleteStory'
+  | 'StorySortByColor';
+type RejectionReason = Extract<
+  ConsoleOperationOutcome,
+  { kind: 'rejected' }
+>['reason'];
 
 export type ConsoleProjectOperationApplierDependencies = {
   resolveProject: (projectCode: string) => Promise<Project | null>;
@@ -62,100 +77,109 @@ export type ConsoleOperationAppliedJudgement =
   | { kind: 'indeterminate' }
   | { kind: 'retryable'; reason: 'githubRequestFailed' };
 
+const rejected = (reason: RejectionReason): ConsoleOperationOutcome => ({
+  kind: 'rejected',
+  reason,
+});
 const retryable = (): ConsoleOperationAppliedJudgement => ({
   kind: 'retryable',
   reason: 'githubRequestFailed',
 });
-
 const retryableOutcome = (): ConsoleOperationOutcome => ({
   kind: 'retryable',
   reason: 'githubRequestFailed',
 });
-
-class ConsoleProjectOperationRejection extends Error {
-  constructor(
-    readonly reason: Extract<
-      ConsoleOperationOutcome,
-      { kind: 'rejected' }
-    >['reason'],
-  ) {
-    super(reason);
-  }
-}
-
-const isStoryColor = (value: unknown): value is FieldOption['color'] =>
-  FIELD_OPTION_COLORS.some((color) => color === value);
-
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0;
-
 const isNonNegativeInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
-
-const projectWithStory = (project: Project | null): ProjectWithStory | null =>
-  project?.story === null || project === null
-    ? null
-    : { ...project, story: project.story };
-
-const rejected = (
-  reason: Extract<ConsoleOperationOutcome, { kind: 'rejected' }>['reason'],
-): ConsoleOperationOutcome => ({ kind: 'rejected', reason });
-
-const projectOwnerFromUrl = (projectUrl: string): string | null => {
-  const match =
-    /^https:\/\/github\.com\/(?:orgs|users)\/([^/]+)\/projects\//.exec(
-      projectUrl,
-    );
-  return match?.[1] ?? null;
-};
-
+const isStoryColor = (value: unknown): value is FieldOption['color'] =>
+  FIELD_OPTION_COLORS.some((color) => color === value);
+const isProjectWithStory = (
+  project: Project | null,
+): project is ProjectWithStory => project !== null && project.story !== null;
+const isStoryKind = (
+  kind: ConsoleOperation['kind'],
+): kind is StoryOperationKind =>
+  kind === 'StoryAdd' ||
+  kind === 'StoryRename' ||
+  kind === 'StoryColor' ||
+  kind === 'StoryDescription' ||
+  kind === 'StoryReorder' ||
+  kind === 'DeleteStory' ||
+  kind === 'StorySortByColor';
+const hasValueKind = <K extends ConsoleOperation['kind']>(
+  operation: ConsoleOperation,
+  kind: K,
+): operation is OperationOfKind<K> => operation.value?.kind === kind;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: 'StoryAdd',
+): Extract<ConsoleOperation['value'], { kind: 'StoryAdd' }> | null;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: 'StorySortByColor',
+): Extract<ConsoleOperation['value'], { kind: 'StorySortByColor' }> | null;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: 'StoryReorder',
+): Extract<ConsoleOperation['value'], { kind: 'StoryReorder' }> | null;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: 'DeleteStory',
+): Extract<ConsoleOperation['value'], { kind: 'DeleteStory' }> | null;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: 'StoryRename',
+): Extract<ConsoleOperation['value'], { kind: 'StoryRename' }> | null;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: 'StoryColor',
+): Extract<ConsoleOperation['value'], { kind: 'StoryColor' }> | null;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: 'StoryDescription',
+): Extract<ConsoleOperation['value'], { kind: 'StoryDescription' }> | null;
+function operationValue(
+  operation: ConsoleOperation,
+  kind: ConsoleOperation['kind'],
+): ConsoleOperation['value'] | null {
+  return operation.value?.kind === kind ? operation.value : null;
+}
 const issueProxyUrl = (project: Project): string => {
-  const owner = projectOwnerFromUrl(project.url);
-  return `https://github.com/${owner ?? ''}/${owner ?? ''}/issues/0`;
+  const owner =
+    /^https:\/\/github\.com\/(?:orgs|users)\/([^/]+)\/projects\//.exec(
+      project.url,
+    )?.[1] ?? '';
+  return `https://github.com/${owner}/${owner}/issues/0`;
 };
-
-const readLiveProject = async (
-  projectRepository: Pick<ProjectRepository, 'getProject'>,
-  project: Project,
-): Promise<ProjectWithStory> => {
-  const liveProject = projectWithStory(
-    await projectRepository.getProject(project.id),
-  );
-  if (liveProject === null)
-    throw new Error('live project story field unavailable');
-  return liveProject;
-};
-
-const storyOption = (
-  project: ProjectWithStory,
-  optionId: string,
-): FieldOption => {
-  const option = project.story.stories.find((story) => story.id === optionId);
-  if (option === undefined)
-    throw new ConsoleProjectOperationRejection('storyOptionNotFound');
-  return option;
-};
-
+const sameList = (left: FieldOption[], right: FieldOption[]): boolean =>
+  left.every((story, index) => story === right[index]);
 const changedProject = (
   project: ProjectWithStory,
   stories: FieldOption[],
-): Project => ({
-  ...project,
-  story: { ...project.story, stories },
-});
+): Project => ({ ...project, story: { ...project.story, stories } });
 
+const readLiveProject = async (
+  dependencies: ConsoleProjectOperationApplierDependencies,
+  project: Project,
+): Promise<ProjectWithStory | null> => {
+  const liveProject = await dependencies
+    .resolveProjectRepository(project.url)
+    .getProject(project.id);
+  return isProjectWithStory(liveProject) ? liveProject : null;
+};
 const updateStoryList = async (
   dependencies: ConsoleProjectOperationApplierDependencies,
   project: ProjectWithStory,
-  stories: StoryListEntry[],
+  stories: import('../../../../../../../domain/entities/Project').StoryListEntry[],
 ): Promise<Project> => {
   const savedStories = await dependencies
     .resolveProjectRepository(project.url)
     .updateStoryList(project, stories);
   return changedProject(project, savedStories);
 };
-
-const notifyStoryChange = async (
+const notifyStoriesChanged = async (
   dependencies: ConsoleProjectOperationApplierDependencies,
   projectCode: string,
   project: Project,
@@ -167,57 +191,264 @@ const notifyStoryChange = async (
   }
 };
 
-const applyStoryWrite = async (
+const applyStoryOperation = async (
   dependencies: ConsoleProjectOperationApplierDependencies,
   projectCode: string,
   project: Project,
-  write: (liveProject: ProjectWithStory) => Promise<Project>,
+  operation: ConsoleOperation,
 ): Promise<ConsoleOperationOutcome> => {
   try {
-    const liveProject = await readLiveProject(
-      dependencies.resolveProjectRepository(project.url),
-      project,
-    );
-    const updatedProject = await write(liveProject);
-    await notifyStoryChange(dependencies, projectCode, updatedProject);
+    const live = await readLiveProject(dependencies, project);
+    if (live === null) return retryableOutcome();
+    let updated: Project = live;
+    switch (operation.kind) {
+      case 'StoryAdd': {
+        const storyAddValue = operationValue(operation, 'StoryAdd');
+        if (storyAddValue === null) return rejected('operationValueInvalid');
+        if (
+          !isNonEmptyString(storyAddValue.storyName) ||
+          !isStoryColor(storyAddValue.color)
+        )
+          return rejected('operationValueInvalid');
+        updated = await updateStoryList(
+          dependencies,
+          live,
+          buildStoryListWithNew(
+            live.story.stories,
+            storyAddValue.storyName,
+            storyAddValue.color,
+          ),
+        );
+        break;
+      }
+      case 'StorySortByColor': {
+        const sorted = sortFieldOptionsByColor(live.story.stories);
+        if (sameList(sorted, live.story.stories)) return { kind: 'applied' };
+        updated = await updateStoryList(dependencies, live, sorted);
+        break;
+      }
+      case 'StoryReorder': {
+        const storyReorderValue = operationValue(operation, 'StoryReorder');
+        if (storyReorderValue === null)
+          return rejected('operationValueInvalid');
+        if (
+          !isNonEmptyString(storyReorderValue.storyOptionId) ||
+          (storyReorderValue.direction !== 'up' &&
+            storyReorderValue.direction !== 'down') ||
+          (storyReorderValue.targetStoryOptionId !== null &&
+            !isNonEmptyString(storyReorderValue.targetStoryOptionId))
+        )
+          return rejected('operationValueInvalid');
+        const index = live.story.stories.findIndex(
+          (story) => story.id === storyReorderValue.storyOptionId,
+        );
+        if (index < 0) return rejected('storyOptionNotFound');
+        const targetIndex =
+          storyReorderValue.targetStoryOptionId === null
+            ? index + (storyReorderValue.direction === 'up' ? -1 : 1)
+            : live.story.stories.findIndex(
+                (story) => story.id === storyReorderValue.targetStoryOptionId,
+              );
+        if (storyReorderValue.targetStoryOptionId !== null && targetIndex < 0)
+          return rejected('storyOptionNotFound');
+        if (targetIndex < 0 || targetIndex >= live.story.stories.length)
+          return rejected('storyMoveNotPossible');
+        const stories = [...live.story.stories];
+        const moved = stories.splice(index, 1)[0];
+        const adjusted = targetIndex - (targetIndex > index ? 1 : 0);
+        const insertion =
+          storyReorderValue.targetStoryOptionId === null
+            ? targetIndex
+            : storyReorderValue.direction === 'up'
+              ? adjusted
+              : adjusted + 1;
+        stories.splice(insertion, 0, moved);
+        updated = await updateStoryList(dependencies, live, stories);
+        break;
+      }
+      case 'DeleteStory': {
+        const deleteStoryValue = operationValue(operation, 'DeleteStory');
+        if (deleteStoryValue === null) return rejected('operationValueInvalid');
+        if (!isNonEmptyString(deleteStoryValue.storyOptionId))
+          return rejected('operationValueInvalid');
+        if (
+          live.story.workflowManagementStory.id ===
+          deleteStoryValue.storyOptionId
+        )
+          return rejected('workflowManagementStoryNotDeletable');
+        if (
+          !live.story.stories.some(
+            (story) => story.id === deleteStoryValue.storyOptionId,
+          )
+        )
+          return rejected('storyOptionNotFound');
+        const issueRepository = dependencies.resolveIssueRepository(
+          issueProxyUrl(live),
+        );
+        const [cachedMap, allIssues] = await Promise.all([
+          issueRepository.getStoryObjectMap(project),
+          issueRepository.getAllIssues(live.id, { refresh: true }),
+        ]);
+        const freshMap = buildStoryObjectMap({
+          project: live,
+          issues: allIssues.issues,
+        });
+        const object = freshMap.get(deleteStoryValue.storyOptionId);
+        const storyIssue =
+          cachedMap.get(deleteStoryValue.storyOptionId)?.storyIssue ?? null;
+        updated = await updateStoryList(
+          dependencies,
+          live,
+          live.story.stories.filter(
+            (story) => story.id !== deleteStoryValue.storyOptionId,
+          ),
+        );
+        if (storyIssue !== null) {
+          try {
+            await issueRepository.closeIssueByUrl(storyIssue.url, 'completed');
+          } catch (error) {
+            console.error('Failed to close story issue after deletion:', error);
+          }
+        }
+        for (const task of object?.issues ?? []) {
+          if (!task.isClosed && !task.isPr) {
+            try {
+              await issueRepository.clearProjectField(
+                live,
+                live.story.fieldId,
+                task,
+              );
+            } catch (error) {
+              console.error(
+                'Failed to clear story field after deletion:',
+                error,
+              );
+            }
+          }
+        }
+        break;
+      }
+      case 'StoryRename': {
+        const storyRenameValue = operationValue(operation, 'StoryRename');
+        if (storyRenameValue === null) return rejected('operationValueInvalid');
+        if (
+          !isNonEmptyString(storyRenameValue.storyOptionId) ||
+          !isNonEmptyString(storyRenameValue.newName)
+        )
+          return rejected('operationValueInvalid');
+        if (
+          !live.story.stories.some(
+            (story) => story.id === storyRenameValue.storyOptionId,
+          )
+        )
+          return rejected('storyOptionNotFound');
+        updated = await updateStoryList(
+          dependencies,
+          live,
+          live.story.stories.map((story) =>
+            story.id === storyRenameValue.storyOptionId
+              ? { ...story, name: storyRenameValue.newName }
+              : story,
+          ),
+        );
+        try {
+          const object = (
+            await dependencies
+              .resolveIssueRepository(issueProxyUrl(live))
+              .getStoryObjectMap(live)
+          ).get(storyRenameValue.storyOptionId);
+          if (object?.storyIssue !== null && object?.storyIssue !== undefined)
+            await dependencies
+              .resolveIssueRepository(issueProxyUrl(live))
+              .updateIssue({
+                ...object.storyIssue,
+                title: storyRenameValue.newName,
+              });
+        } catch (error) {
+          console.error('Failed to rename story issue:', error);
+        }
+        break;
+      }
+      case 'StoryColor': {
+        const storyColorValue = operationValue(operation, 'StoryColor');
+        if (storyColorValue === null) return rejected('operationValueInvalid');
+        if (
+          !isNonEmptyString(storyColorValue.storyOptionId) ||
+          !isStoryColor(storyColorValue.newColor)
+        )
+          return rejected('operationValueInvalid');
+        const newColor = storyColorValue.newColor;
+        if (
+          !live.story.stories.some(
+            (story) => story.id === storyColorValue.storyOptionId,
+          )
+        )
+          return rejected('storyOptionNotFound');
+        await dependencies
+          .resolveIssueRepository(issueProxyUrl(live))
+          .updateStoryOptionColor(
+            live,
+            storyColorValue.storyOptionId,
+            storyColorValue.newColor,
+          );
+        updated = changedProject(
+          live,
+          live.story.stories.map((story) =>
+            story.id === storyColorValue.storyOptionId
+              ? { ...story, color: newColor }
+              : story,
+          ),
+        );
+        break;
+      }
+      case 'StoryDescription': {
+        const storyDescriptionValue = operationValue(
+          operation,
+          'StoryDescription',
+        );
+        if (storyDescriptionValue === null)
+          return rejected('operationValueInvalid');
+        if (
+          !isNonEmptyString(storyDescriptionValue.storyOptionId) ||
+          typeof storyDescriptionValue.description !== 'string'
+        )
+          return rejected('operationValueInvalid');
+        if (
+          !live.story.stories.some(
+            (story) => story.id === storyDescriptionValue.storyOptionId,
+          )
+        )
+          return rejected('storyOptionNotFound');
+        updated = await updateStoryList(
+          dependencies,
+          live,
+          live.story.stories.map((story) =>
+            story.id === storyDescriptionValue.storyOptionId
+              ? { ...story, description: storyDescriptionValue.description }
+              : story,
+          ),
+        );
+        break;
+      }
+    }
+    await notifyStoriesChanged(dependencies, projectCode, updated);
     return { kind: 'applied' };
   } catch (error) {
-    if (error instanceof ConsoleProjectOperationRejection)
-      return rejected(error.reason);
-    if (error instanceof RangeError) return rejected('storyMoveNotPossible');
     console.error('GitHub story operation failed:', error);
-    return { kind: 'retryable', reason: 'githubRequestFailed' };
+    return retryableOutcome();
   }
 };
 
-const isTimerSettings = (
-  value: unknown,
-): value is Extract<ConsoleOperation['value'], { kind: 'TimerSettings' }> => {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !('kind' in value) ||
-    value.kind !== 'TimerSettings' ||
-    !('timerMode' in value) ||
-    typeof value.timerMode !== 'boolean' ||
-    !('projectMinutes' in value) ||
-    typeof value.projectMinutes !== 'object' ||
-    value.projectMinutes === null ||
-    Array.isArray(value.projectMinutes)
-  )
-    return false;
-  return Object.values(value.projectMinutes).every(isNonNegativeInteger);
-};
-
 const equalTimerSettings = (
-  left: ConsoleTimeTrackingSettings | null,
-  right: ConsoleTimeTrackingSettings,
+  current: ConsoleTimeTrackingSettings | null,
+  requested: ConsoleTimeTrackingSettings,
 ): boolean =>
-  left?.timerMode === right.timerMode &&
-  Object.keys(left?.projectMinutes ?? {}).length ===
-    Object.keys(right.projectMinutes).length &&
-  Object.entries(right.projectMinutes).every(
-    ([projectCode, minutes]) => left?.projectMinutes[projectCode] === minutes,
+  current?.timerMode === requested.timerMode &&
+  Object.keys(current?.projectMinutes ?? {}).length ===
+    Object.keys(requested.projectMinutes).length &&
+  Object.entries(requested.projectMinutes).every(
+    ([projectCode, minutes]) =>
+      current?.projectMinutes[projectCode] === minutes,
   );
 
 export const createGithubConsoleProjectOperationApplier = (
@@ -232,486 +463,231 @@ export const createGithubConsoleProjectOperationApplier = (
     projectCode: string,
     operation: ConsoleOperation,
   ): Promise<ConsoleOperationOutcome> => {
-    const supported =
-      operation.kind === 'StoryAdd' ||
-      operation.kind === 'StoryRename' ||
-      operation.kind === 'StoryColor' ||
-      operation.kind === 'StoryDescription' ||
-      operation.kind === 'StoryReorder' ||
-      operation.kind === 'DeleteStory' ||
-      operation.kind === 'StorySortByColor' ||
-      operation.kind === 'ProjectMaximumPreparingIssues' ||
-      operation.kind === 'TimerSettings';
-    if (!supported)
-      return { kind: 'unsupportedKind', operationKind: operation.kind };
-
-    if (operation.kind === 'TimerSettings') {
-      if (!isTimerSettings(operation.value))
-        return rejected('operationValueInvalid');
-      if (!dependencies.isProjectCodeConfigured(projectCode)) {
-        return rejected('operationValueInvalid');
-      }
-    }
-    if (operation.kind === 'ProjectMaximumPreparingIssues') {
-      const value = operation.value;
-      if (
-        !value ||
-        value.kind !== 'ProjectMaximumPreparingIssues' ||
-        !isNonNegativeInteger(value.maximumPreparingIssuesCount)
-      ) {
-        return rejected('operationValueInvalid');
-      }
-    }
-
-    let project: Project | null;
-    try {
-      project = await dependencies.resolveProject(projectCode);
-    } catch (error) {
-      console.error('Failed to resolve the configured GitHub project:', error);
-      return retryableOutcome();
-    }
-    if (project === null) return rejected('projectNotConfigured');
-    if (operation.kind === 'TimerSettings') {
-      const settings = operation.value;
-      if (!isTimerSettings(settings)) return rejected('operationValueInvalid');
-      if (
-        Object.keys(settings.projectMinutes).some(
-          (code) => !dependencies.isProjectCodeConfigured(code),
+    switch (operation.kind) {
+      case 'TimerSettings':
+        if (
+          !hasValueKind(operation, 'TimerSettings') ||
+          Object.entries(operation.value.projectMinutes).some(
+            ([code, minutes]) =>
+              !dependencies.isProjectCodeConfigured(code) ||
+              !isNonNegativeInteger(minutes),
+          )
         )
-      ) {
-        return rejected('operationValueInvalid');
-      }
-      try {
-        dependencies.timerSettingsStore.write(settings);
-        return { kind: 'applied' };
-      } catch (error) {
-        console.error('Failed to save console timer settings:', error);
-        return retryableOutcome();
-      }
-    }
-    if (operation.kind === 'ProjectMaximumPreparingIssues') {
-      const value = operation.value;
-      if (!value || value.kind !== 'ProjectMaximumPreparingIssues') {
-        return rejected('operationValueInvalid');
-      }
-      try {
-        const readme =
-          await dependencies.projectReadmeGateway.fetchReadme(project);
-        const updatedReadme = setProjectReadmeMaxPreparingIssuesCount(
-          readme ?? '',
-          value.maximumPreparingIssuesCount,
-        );
-        await dependencies.projectReadmeGateway.updateReadme(
-          project,
-          updatedReadme,
-        );
-        return { kind: 'applied' };
-      } catch (error) {
-        console.error('Failed to update the project README:', error);
-        return retryableOutcome();
-      }
-    }
-    if (project.story === null) return rejected('storyFieldMissing');
-
-    return runStoryWriteExclusively(async () => {
-      if (operation.kind === 'StoryAdd') {
-        const value = operation.value;
-        if (
-          !value ||
-          value.kind !== 'StoryAdd' ||
-          !isNonEmptyString(value.storyName) ||
-          !isStoryColor(value.color)
-        ) {
           return rejected('operationValueInvalid');
+        try {
+          const project = await dependencies.resolveProject(projectCode);
+          if (project === null) return rejected('projectNotConfigured');
+          dependencies.timerSettingsStore.write({
+            timerMode: operation.value.timerMode,
+            projectMinutes: operation.value.projectMinutes,
+          });
+          return { kind: 'applied' };
+        } catch (error) {
+          console.error('Failed to save console timer settings:', error);
+          return retryableOutcome();
         }
-        const storyName = value.storyName;
-        const color = value.color;
-        return applyStoryWrite(
-          dependencies,
-          projectCode,
-          project,
-          async (live) =>
-            updateStoryList(
-              dependencies,
-              live,
-              buildStoryListWithNew(live.story.stories, storyName, color),
+      case 'ProjectMaximumPreparingIssues':
+        if (
+          !hasValueKind(operation, 'ProjectMaximumPreparingIssues') ||
+          !isNonNegativeInteger(operation.value.maximumPreparingIssuesCount)
+        )
+          return rejected('operationValueInvalid');
+        try {
+          const project = await dependencies.resolveProject(projectCode);
+          if (project === null) return rejected('projectNotConfigured');
+          const readme =
+            await dependencies.projectReadmeGateway.fetchReadme(project);
+          await dependencies.projectReadmeGateway.updateReadme(
+            project,
+            setProjectReadmeMaxPreparingIssuesCount(
+              readme ?? '',
+              operation.value.maximumPreparingIssuesCount,
             ),
-        );
-      }
-      if (operation.kind === 'StorySortByColor') {
-        return applyStoryWrite(
-          dependencies,
-          projectCode,
-          project,
-          async (live) => {
-            const sorted = sortFieldOptionsByColor(live.story.stories);
-            if (
-              sorted.every(
-                (story, index) => story === live.story.stories[index],
-              )
-            )
-              return live;
-            return updateStoryList(dependencies, live, sorted);
-          },
-        );
-      }
-      if (operation.kind === 'StoryReorder') {
-        const value = operation.value;
-        if (
-          !value ||
-          value.kind !== 'StoryReorder' ||
-          (value.direction !== 'up' && value.direction !== 'down') ||
-          !isNonEmptyString(value.storyOptionId) ||
-          (value.targetStoryOptionId !== null &&
-            !isNonEmptyString(value.targetStoryOptionId))
-        ) {
-          return rejected('operationValueInvalid');
+          );
+          return { kind: 'applied' };
+        } catch (error) {
+          console.error('Failed to update the project README:', error);
+          return retryableOutcome();
         }
-        return applyStoryWrite(
-          dependencies,
-          projectCode,
-          project,
-          async (live) => {
-            const index = live.story.stories.findIndex(
-              (story) => story.id === value.storyOptionId,
-            );
-            if (index < 0) throw new TypeError('story option not found');
-            const targetIndex =
-              value.targetStoryOptionId === null
-                ? index + (value.direction === 'up' ? -1 : 1)
-                : live.story.stories.findIndex(
-                    (story) => story.id === value.targetStoryOptionId,
-                  );
-            if (targetIndex < 0 && value.targetStoryOptionId !== null)
-              throw new ConsoleProjectOperationRejection('storyOptionNotFound');
-            if (targetIndex < 0 || targetIndex >= live.story.stories.length)
-              throw new RangeError('story move not possible');
-            const reordered = [...live.story.stories];
-            const [moved] = reordered.splice(index, 1);
-            const adjusted = targetIndex - (targetIndex > index ? 1 : 0);
-            reordered.splice(
-              value.targetStoryOptionId === null
-                ? targetIndex
-                : value.direction === 'up'
-                  ? adjusted
-                  : adjusted + 1,
-              0,
-              moved,
-            );
-            return updateStoryList(dependencies, live, reordered);
-          },
-        );
-      }
-      const value = operation.value;
-      if (!value) return rejected('operationValueInvalid');
-      if (operation.kind === 'DeleteStory' && value.kind === 'DeleteStory') {
-        if (!isNonEmptyString(value.storyOptionId))
-          return rejected('operationValueInvalid');
-        const workflowManagementStoryId =
-          project.story?.workflowManagementStory.id;
-        if (workflowManagementStoryId === value.storyOptionId)
-          return rejected('workflowManagementStoryNotDeletable');
-        return applyStoryWrite(
-          dependencies,
-          projectCode,
-          project,
-          async (live) => {
-            const selected = storyOption(live, value.storyOptionId);
-            const issueRepository = dependencies.resolveIssueRepository(
-              issueProxyUrl(live),
-            );
-            const [storyObjects, allIssues] = await Promise.all([
-              issueRepository.getStoryObjectMap(live),
-              issueRepository.getAllIssues(live.id, { refresh: true }),
-            ]);
-            const freshMap = buildStoryObjectMap({
-              project: live,
-              issues: allIssues.issues,
-            });
-            const object =
-              freshMap.get(selected.id) ?? storyObjects.get(selected.id);
-            const saved = await updateStoryList(
-              dependencies,
-              live,
-              live.story.stories.filter((story) => story.id !== selected.id),
-            );
-            if (object?.storyIssue) {
-              try {
-                await issueRepository.closeIssueByUrl(
-                  object.storyIssue.url,
-                  'completed',
-                );
-              } catch (error) {
-                console.error(
-                  'Failed to close story issue after deletion:',
-                  error,
-                );
-              }
-            }
-            for (const task of object?.issues ?? []) {
-              if (!task.isClosed && !task.isPr) {
-                try {
-                  await issueRepository.clearProjectField(
-                    live,
-                    live.story.fieldId,
-                    task,
-                  );
-                } catch (error) {
-                  console.error(
-                    'Failed to clear story field after deletion:',
-                    error,
-                  );
-                }
-              }
-            }
-            return saved;
-          },
-        );
-      }
-      if (
-        operation.kind === 'StoryRename' &&
-        value.kind === 'StoryRename' &&
-        isNonEmptyString(value.storyOptionId) &&
-        isNonEmptyString(value.newName)
-      ) {
-        return applyStoryWrite(
-          dependencies,
-          projectCode,
-          project,
-          async (live) => {
-            storyOption(live, value.storyOptionId);
-            const saved = await updateStoryList(
-              dependencies,
-              live,
-              live.story.stories.map((story) =>
-                story.id === value.storyOptionId
-                  ? { ...story, name: value.newName }
-                  : story,
-              ),
-            );
-            try {
-              const object = (
-                await dependencies
-                  .resolveIssueRepository(issueProxyUrl(live))
-                  .getStoryObjectMap(live)
-              ).get(value.storyOptionId);
-              if (object?.storyIssue)
-                await dependencies
-                  .resolveIssueRepository(issueProxyUrl(live))
-                  .updateIssue({ ...object.storyIssue, title: value.newName });
-            } catch (error) {
-              console.error('Failed to rename story issue:', error);
-            }
-            return saved;
-          },
-        );
-      }
-      if (
-        operation.kind === 'StoryColor' &&
-        value.kind === 'StoryColor' &&
-        isNonEmptyString(value.storyOptionId) &&
-        isStoryColor(value.newColor)
-      ) {
-        const newColor = value.newColor;
-        return applyStoryWrite(
-          dependencies,
-          projectCode,
-          project,
-          async (live) => {
-            storyOption(live, value.storyOptionId);
-            const issueRepository = dependencies.resolveIssueRepository(
-              issueProxyUrl(live),
-            );
-            await issueRepository.updateStoryOptionColor(
-              live,
-              value.storyOptionId,
-              newColor,
-            );
-            return updateStoryList(
-              dependencies,
-              live,
-              live.story.stories.map((story) =>
-                story.id === value.storyOptionId
-                  ? { ...story, color: newColor }
-                  : story,
-              ),
-            );
-          },
-        );
-      }
-      if (
-        operation.kind === 'StoryDescription' &&
-        value.kind === 'StoryDescription' &&
-        isNonEmptyString(value.storyOptionId) &&
-        typeof value.description === 'string'
-      ) {
-        return applyStoryWrite(
-          dependencies,
-          projectCode,
-          project,
-          async (live) => {
-            storyOption(live, value.storyOptionId);
-            return updateStoryList(
-              dependencies,
-              live,
-              live.story.stories.map((story) =>
-                story.id === value.storyOptionId
-                  ? { ...story, description: value.description }
-                  : story,
-              ),
-            );
-          },
-        );
-      }
-      return rejected('operationValueInvalid');
-    }).catch((error: unknown) => {
-      console.error('GitHub story operation queue failed:', error);
-      return retryableOutcome();
-    });
+      default:
+        if (!isStoryKind(operation.kind))
+          return { kind: 'unsupportedKind', operationKind: operation.kind };
+        try {
+          const project = await dependencies.resolveProject(projectCode);
+          if (project === null) return rejected('projectNotConfigured');
+          if (project.story === null) return rejected('storyFieldMissing');
+          return runStoryWriteExclusively(() =>
+            applyStoryOperation(dependencies, projectCode, project, operation),
+          );
+        } catch (error) {
+          console.error('GitHub story operation queue failed:', error);
+          return retryableOutcome();
+        }
+    }
   };
 
   const judgeApplied = async (
     projectCode: string,
     operation: ConsoleOperation,
   ): Promise<ConsoleOperationAppliedJudgement> => {
-    if (operation.kind === 'TimerSettings') {
-      if (!isTimerSettings(operation.value)) return { kind: 'indeterminate' };
-      try {
-        return equalTimerSettings(
-          dependencies.timerSettingsStore.read(),
-          operation.value,
-        )
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      } catch (error) {
-        console.error('Failed to read console timer settings:', error);
-        return retryable();
-      }
-    }
-    if (
-      operation.kind === 'StoryReorder' &&
-      operation.value?.kind === 'StoryReorder' &&
-      operation.value.targetStoryOptionId === null
-    )
-      return { kind: 'indeterminate' };
-    if (
-      ![
-        'StoryAdd',
-        'StoryRename',
-        'StoryColor',
-        'StoryDescription',
-        'StoryReorder',
-        'DeleteStory',
-        'StorySortByColor',
-        'ProjectMaximumPreparingIssues',
-      ].includes(operation.kind)
-    )
-      return { kind: 'indeterminate' };
-    try {
-      const project = await dependencies.resolveProject(projectCode);
-      if (project === null || project.story === null)
-        return { kind: 'indeterminate' };
-      if (operation.kind === 'ProjectMaximumPreparingIssues') {
+    switch (operation.kind) {
+      case 'TimerSettings':
+        if (!hasValueKind(operation, 'TimerSettings'))
+          return { kind: 'indeterminate' };
+        try {
+          return equalTimerSettings(
+            dependencies.timerSettingsStore.read(),
+            operation.value,
+          )
+            ? { kind: 'applied' }
+            : { kind: 'notApplied' };
+        } catch (error) {
+          console.error('Failed to read console timer settings:', error);
+          return retryable();
+        }
+      case 'ProjectMaximumPreparingIssues':
+        if (!hasValueKind(operation, 'ProjectMaximumPreparingIssues'))
+          return { kind: 'indeterminate' };
+        try {
+          const project = await dependencies.resolveProject(projectCode);
+          if (project === null) return { kind: 'indeterminate' };
+          const readme =
+            await dependencies.projectReadmeGateway.fetchReadme(project);
+          return parseProjectReadmeConfig(readme ?? '')
+            .maximumPreparingIssuesCount ===
+            operation.value.maximumPreparingIssuesCount
+            ? { kind: 'applied' }
+            : { kind: 'notApplied' };
+        } catch (error) {
+          console.error('Failed to judge the project README operation:', error);
+          return retryable();
+        }
+      default:
         if (
-          !operation.value ||
-          operation.value.kind !== 'ProjectMaximumPreparingIssues'
+          !isStoryKind(operation.kind) ||
+          !hasValueKind(operation, operation.kind)
         )
           return { kind: 'indeterminate' };
-        const value = operation.value;
-        if (!value || value.kind !== 'ProjectMaximumPreparingIssues')
+        if (
+          operation.kind === 'StoryReorder' &&
+          operation.value?.kind === 'StoryReorder' &&
+          operation.value.targetStoryOptionId === null
+        )
           return { kind: 'indeterminate' };
-        const readme =
-          await dependencies.projectReadmeGateway.fetchReadme(project);
-        return parseProjectReadmeConfig(readme ?? '')
-          .maximumPreparingIssuesCount === value.maximumPreparingIssuesCount
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      }
-      const live = await readLiveProject(
-        dependencies.resolveProjectRepository(project.url),
-        project,
-      );
-      if (
-        operation.kind === 'StoryAdd' &&
-        operation.value?.kind === 'StoryAdd'
-      ) {
-        const value = operation.value;
-        return live.story.stories.some(
-          (story) => story.name === value.storyName,
-        )
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      }
-      if (operation.kind === 'StorySortByColor')
-        return sortFieldOptionsByColor(live.story.stories).every(
-          (story, index) => story === live.story.stories[index],
-        )
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      if (
-        operation.kind === 'DeleteStory' &&
-        operation.value?.kind === 'DeleteStory'
-      ) {
-        const value = operation.value;
-        return live.story.stories.some(
-          (story) => story.id === value.storyOptionId,
-        )
-          ? { kind: 'notApplied' }
-          : { kind: 'applied' };
-      }
-      const optionId =
-        operation.value && 'storyOptionId' in operation.value
-          ? operation.value.storyOptionId
-          : null;
-      const option =
-        typeof optionId === 'string'
-          ? live.story.stories.find((story) => story.id === optionId)
-          : undefined;
-      if (!option) return { kind: 'notApplied' };
-      if (
-        operation.kind === 'StoryRename' &&
-        operation.value?.kind === 'StoryRename'
-      )
-        return option.name === operation.value.newName
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      if (
-        operation.kind === 'StoryColor' &&
-        operation.value?.kind === 'StoryColor'
-      )
-        return option.color === operation.value.newColor
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      if (
-        operation.kind === 'StoryDescription' &&
-        operation.value?.kind === 'StoryDescription'
-      )
-        return option.description === operation.value.description
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      if (
-        operation.kind === 'StoryReorder' &&
-        operation.value?.kind === 'StoryReorder' &&
-        typeof operation.value.targetStoryOptionId === 'string'
-      ) {
-        const value = operation.value;
-        const targetIndex = live.story.stories.findIndex(
-          (story) => story.id === value.targetStoryOptionId,
-        );
-        const optionIndex = live.story.stories.findIndex(
-          (story) => story.id === option.id,
-        );
-        return optionIndex === targetIndex + (value.direction === 'up' ? 1 : -1)
-          ? { kind: 'applied' }
-          : { kind: 'notApplied' };
-      }
-      return { kind: 'indeterminate' };
-    } catch (error) {
-      console.error('Failed to judge the GitHub operation state:', error);
-      return retryable();
+        try {
+          const project = await dependencies.resolveProject(projectCode);
+          if (project === null || project.story === null)
+            return { kind: 'indeterminate' };
+          const live = await readLiveProject(dependencies, project);
+          if (live === null) return retryable();
+          switch (operation.kind) {
+            case 'StoryAdd': {
+              const storyAddValue = operationValue(operation, 'StoryAdd');
+              if (storyAddValue === null) return { kind: 'indeterminate' };
+              return live.story.stories.some(
+                (story) => story.name === storyAddValue.storyName,
+              )
+                ? { kind: 'applied' }
+                : { kind: 'notApplied' };
+            }
+            case 'StorySortByColor': {
+              const storySortByColorValue = operationValue(
+                operation,
+                'StorySortByColor',
+              );
+              if (storySortByColorValue === null)
+                return { kind: 'indeterminate' };
+              return sameList(
+                sortFieldOptionsByColor(live.story.stories),
+                live.story.stories,
+              )
+                ? { kind: 'applied' }
+                : { kind: 'notApplied' };
+            }
+            case 'DeleteStory': {
+              const deleteStoryValue = operationValue(operation, 'DeleteStory');
+              if (deleteStoryValue === null) return { kind: 'indeterminate' };
+              return live.story.stories.some(
+                (story) => story.id === deleteStoryValue.storyOptionId,
+              )
+                ? { kind: 'notApplied' }
+                : { kind: 'applied' };
+            }
+            case 'StoryRename': {
+              const storyRenameValue = operationValue(operation, 'StoryRename');
+              if (storyRenameValue === null) return { kind: 'indeterminate' };
+              {
+                const option = live.story.stories.find(
+                  (story) => story.id === storyRenameValue.storyOptionId,
+                );
+                return option === undefined
+                  ? { kind: 'notApplied' }
+                  : option.name === storyRenameValue.newName
+                    ? { kind: 'applied' }
+                    : { kind: 'notApplied' };
+              }
+            }
+            case 'StoryColor': {
+              const storyColorValue = operationValue(operation, 'StoryColor');
+              if (storyColorValue === null) return { kind: 'indeterminate' };
+              {
+                const option = live.story.stories.find(
+                  (story) => story.id === storyColorValue.storyOptionId,
+                );
+                return option === undefined
+                  ? { kind: 'notApplied' }
+                  : option.color === storyColorValue.newColor
+                    ? { kind: 'applied' }
+                    : { kind: 'notApplied' };
+              }
+            }
+            case 'StoryDescription': {
+              const storyDescriptionValue = operationValue(
+                operation,
+                'StoryDescription',
+              );
+              if (storyDescriptionValue === null)
+                return { kind: 'indeterminate' };
+              {
+                const option = live.story.stories.find(
+                  (story) => story.id === storyDescriptionValue.storyOptionId,
+                );
+                return option === undefined
+                  ? { kind: 'notApplied' }
+                  : option.description === storyDescriptionValue.description
+                    ? { kind: 'applied' }
+                    : { kind: 'notApplied' };
+              }
+            }
+            case 'StoryReorder': {
+              const storyReorderValue = operationValue(
+                operation,
+                'StoryReorder',
+              );
+              if (storyReorderValue === null) return { kind: 'indeterminate' };
+              {
+                const movedIndex = live.story.stories.findIndex(
+                  (story) => story.id === storyReorderValue.storyOptionId,
+                );
+                const targetIndex = live.story.stories.findIndex(
+                  (story) => story.id === storyReorderValue.targetStoryOptionId,
+                );
+                return movedIndex < 0 || targetIndex < 0
+                  ? { kind: 'notApplied' }
+                  : movedIndex ===
+                      targetIndex +
+                        (storyReorderValue.direction === 'up' ? -1 : 1)
+                    ? { kind: 'applied' }
+                    : { kind: 'notApplied' };
+              }
+            }
+          }
+        } catch (error) {
+          console.error('Failed to judge the GitHub operation state:', error);
+          return retryable();
+        }
     }
   };
-
   return { apply, judgeApplied };
 };
 
@@ -721,21 +697,30 @@ export const createGithubProjectReadmeGateway = (
     fetchProjectReadme: typeof fetchProjectReadme;
     updateProjectV2Readme: typeof updateProjectV2Readme;
   } = { fetchProjectReadme, updateProjectV2Readme },
-) => ({
-  fetchReadme: (project: Project) => {
-    const owner = projectOwnerFromUrl(project.url);
-    if (owner === null)
-      throw new Error('cannot determine project owner from project URL');
-    return functions.fetchProjectReadme(project.url, resolveGithubToken(owner));
-  },
-  updateReadme: (project: Project, readme: string) => {
-    const owner = projectOwnerFromUrl(project.url);
-    if (owner === null)
-      throw new Error('cannot determine project owner from project URL');
-    return functions.updateProjectV2Readme(
-      project.id,
-      readme,
-      resolveGithubToken(owner),
-    );
-  },
-});
+) => {
+  const projectOwner = (projectUrl: string): string | null =>
+    /^https:\/\/github\.com\/(?:orgs|users)\/([^/]+)\/projects\//.exec(
+      projectUrl,
+    )?.[1] ?? null;
+  return {
+    fetchReadme: (project: Project) => {
+      const owner = projectOwner(project.url);
+      if (owner === null)
+        throw new Error('cannot determine project owner from project URL');
+      return functions.fetchProjectReadme(
+        project.url,
+        resolveGithubToken(owner),
+      );
+    },
+    updateReadme: (project: Project, readme: string) => {
+      const owner = projectOwner(project.url);
+      if (owner === null)
+        throw new Error('cannot determine project owner from project URL');
+      return functions.updateProjectV2Readme(
+        project.id,
+        readme,
+        resolveGithubToken(owner),
+      );
+    },
+  };
+};
