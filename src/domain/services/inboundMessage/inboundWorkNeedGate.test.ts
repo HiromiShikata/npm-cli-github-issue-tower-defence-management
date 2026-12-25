@@ -124,6 +124,8 @@ describe('parseInboundWorkNeedGateReply', () => {
       text: '{"workNeeded":true,"duty":"Duty","reason":3}',
     },
   ])('$name', ({ text }) => {
-    expect(parseInboundWorkNeedGateReply(text)).toEqual({ ok: false });
+    const result = parseInboundWorkNeedGateReply(text);
+    expect(result.ok).toBe(false);
+    expect(typeof (result as { error?: unknown }).error).toBe('string');
   });
 });

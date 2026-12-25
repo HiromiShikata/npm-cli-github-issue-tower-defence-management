@@ -174,7 +174,7 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
       expect.objectContaining({
         model: config.model,
         systemPrompt:
-          'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nduty-one: Do one thing',
+          'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nduty-one: Do one thing',
         userPrompt: expect.stringContaining('送り主: sender@example.com'),
       }),
     );
@@ -216,8 +216,8 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
       expect.objectContaining({
         outcome: 'judged',
         workNeeded: true,
-        inputTokens: 11,
-        outputTokens: 13,
+        inputTokens: 15,
+        outputTokens: 19,
       }),
     );
   });
