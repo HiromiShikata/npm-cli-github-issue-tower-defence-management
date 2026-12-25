@@ -1,57 +1,43 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const CONSOLE_LIST_INITIAL_ROW_COUNT = 12;
 
 export const useConsoleProgressiveListRows = <Row>(rows: Row[]): Row[] => {
   const initialRowCount = Math.min(rows.length, CONSOLE_LIST_INITIAL_ROW_COUNT);
-  const [visibleRowCount, setVisibleRowCount] = useState(initialRowCount);
-  const previousRowsReference = useRef(rows);
-  const previousRowsLength = useRef(rows.length);
-  const completeRowsReference = useRef<Row[] | null>(
-    rows.length <= initialRowCount ? rows : null,
+  const [isCompleted, setIsCompleted] = useState(
+    rows.length > 0 && rows.length <= initialRowCount,
   );
-  const rowsChanged = previousRowsReference.current !== rows;
-  const rowsWereEmpty = previousRowsLength.current === 0;
-
-  if (rowsChanged) {
-    const previousRowsWereComplete =
-      visibleRowCount >= previousRowsLength.current ||
-      completeRowsReference.current === previousRowsReference.current;
-
-    previousRowsReference.current = rows;
-    previousRowsLength.current = rows.length;
-    if (previousRowsWereComplete) {
-      completeRowsReference.current = rows;
-    }
-  }
-
-  const renderedRowCount =
-    completeRowsReference.current === rows
-      ? rows.length
-      : rowsChanged
-        ? rowsWereEmpty || visibleRowCount === 0
-          ? initialRowCount
-          : rows.length
-        : visibleRowCount;
+  const renderedRowCount = isCompleted ? rows.length : initialRowCount;
 
   useEffect(() => {
-    if (visibleRowCount >= rows.length) {
+    if (rows.length === 0) {
+      if (isCompleted) {
+        setIsCompleted(false);
+      }
+      return;
+    }
+
+    if (isCompleted) {
+      return;
+    }
+
+    if (rows.length <= CONSOLE_LIST_INITIAL_ROW_COUNT) {
+      setIsCompleted(true);
       return;
     }
 
     let animationFrameId: number | null = null;
     let timerId: number | null = null;
-    const scheduleExpansion = () => {
+    const completeRows = () => {
       timerId = window.setTimeout(() => {
-        completeRowsReference.current = rows;
-        setVisibleRowCount(rows.length);
+        setIsCompleted(true);
       }, 0);
     };
 
     if (document.visibilityState === 'hidden') {
-      scheduleExpansion();
+      completeRows();
     } else {
-      animationFrameId = window.requestAnimationFrame(scheduleExpansion);
+      animationFrameId = window.requestAnimationFrame(completeRows);
     }
 
     return () => {
@@ -62,7 +48,7 @@ export const useConsoleProgressiveListRows = <Row>(rows: Row[]): Row[] => {
         window.clearTimeout(timerId);
       }
     };
-  }, [rows, visibleRowCount]);
+  }, [isCompleted, rows]);
 
   return rows.slice(0, renderedRowCount);
 };
