@@ -422,6 +422,17 @@ describe('company name of a callback voicemail', () => {
         expected: ['https://github.com/example/tasks/issues/31'],
       },
       {
+        name: 'transcript names the company without the 株式会社 prefix',
+        body: '私映像機器システム社の上原と申します。折り返しをお願いします。',
+        tasks: [
+          task('34', '2026-12-24T07:00:00Z', {
+            kind: 'companyName',
+            value: '映像機器システム社',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/34'],
+      },
+      {
         name: 'company name recorded after the call does not match',
         body: 'お世話になります株式会社大央ハウジングの山田と申します。折り返しをお願いします。',
         tasks: [
