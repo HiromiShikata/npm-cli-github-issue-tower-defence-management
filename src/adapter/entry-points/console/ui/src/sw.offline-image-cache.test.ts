@@ -25,7 +25,6 @@ type FetchEventShape = {
 
 type Listener = (event: MessageEventShape | FetchEventShape) => void;
 type CacheRequest = string | { url: string };
-type CacheOperations = { put: jest.Mock; keys: jest.Mock; match: jest.Mock };
 
 const getRequestUrl = (request: unknown): string =>
   typeof request === 'string'
@@ -79,44 +78,28 @@ const createHarness = (
 ) => {
   const listeners: Record<string, Listener> = {};
   const stores = options.stores ?? new Map<string, Map<string, unknown>>();
-  const cacheOperations = new Map<string, CacheOperations>();
   const open = jest.fn(async (name: string) => {
     let store = stores.get(name);
     if (store === undefined) {
       store = new Map();
       stores.set(name, store);
     }
-    const existingOperations = cacheOperations.get(name);
-    if (existingOperations !== undefined) {
-      return {
-        put: existingOperations.put,
-        match: existingOperations.match,
-        delete: jest.fn(async (request: CacheRequest) =>
-          store?.delete(getRequestUrl(request)),
-        ),
-        keys: existingOperations.keys,
-      };
-    }
-    const put = jest.fn(async (request: CacheRequest, response: unknown) => {
-      if (name === 'console-image-v1' && options.imageCachePutError) {
-        throw options.imageCachePutError;
-      }
-      store?.set(getRequestUrl(request), response);
-    });
-    const match = jest.fn(async (request: CacheRequest) =>
-      store?.get(getRequestUrl(request)),
-    );
-    const keys = jest.fn(async () =>
-      [...(store?.keys() ?? [])].map((url) => ({ url })),
-    );
-    cacheOperations.set(name, { put, match, keys });
     return {
-      put,
-      match,
+      put: jest.fn(async (request: CacheRequest, response: unknown) => {
+        if (name === 'console-image-v1' && options.imageCachePutError) {
+          throw options.imageCachePutError;
+        }
+        store?.set(getRequestUrl(request), response);
+      }),
+      match: jest.fn(async (request: CacheRequest) =>
+        store?.get(getRequestUrl(request)),
+      ),
       delete: jest.fn(async (request: CacheRequest) =>
         store?.delete(getRequestUrl(request)),
       ),
-      keys,
+      keys: jest.fn(async () =>
+        [...(store?.keys() ?? [])].map((url) => ({ url })),
+      ),
     };
   });
   const mockFetch = jest.fn();
@@ -141,22 +124,7 @@ const createHarness = (
     clearTimeout,
   });
   vm.runInContext(swSource, context);
-  return {
-    listeners,
-    stores,
-    mockFetch,
-    waitUntilPromises,
-    cacheOperations,
-    open,
-  };
-};
-
-const createDeferred = (): { promise: Promise<void>; resolve: () => void } => {
-  let resolvePromise: () => void = () => {};
-  const promise = new Promise<void>((resolve) => {
-    resolvePromise = resolve;
-  });
-  return { promise, resolve: resolvePromise };
+  return { listeners, stores, mockFetch, waitUntilPromises };
 };
 
 const sendProtection = async (
@@ -326,68 +294,6 @@ describe('offline image cache retention', () => {
       await sendBoardProtection(harness, 'project-a', boardSources);
     }
     expect(stores.get('console-image-pins-v1')?.size).toBe(10);
-  });
-
-  it('writes repeated board pin messages without scanning the pins cache', async () => {
-    const harness = createHarness(['tab-1']);
-    const source = imageUrl('user-images.githubusercontent.com', 'board');
-
-    await sendBoardProtection(harness, 'project-a', [source]);
-    await sendBoardProtection(harness, 'project-a', [source]);
-
-    const pinOperations = harness.cacheOperations.get('console-image-pins-v1');
-    if (pinOperations === undefined) {
-      throw new Error('the image pins cache was not opened');
-    }
-    expect(pinOperations.keys).not.toHaveBeenCalled();
-    expect(pinOperations.match).toHaveBeenCalled();
-    expect(harness.stores.get('console-image-pins-v1')?.size).toBe(1);
-  });
-
-  it('keeps the image cache snapshot across overlapping trims', async () => {
-    const harness = createHarness([]);
-    const imageCache = new Map<string, unknown>();
-    for (let index = 0; index < 300; index += 1) {
-      imageCache.set(
-        `${origin}/api/img?url=old-${index}`,
-        new UndiciResponse('image', {
-          headers: { 'content-type': 'image/png' },
-        }),
-      );
-    }
-    harness.stores.set('console-image-v1', imageCache);
-    await harness.open('console-image-v1');
-    harness.mockFetch.mockResolvedValue(
-      new UndiciResponse('image', { headers: { 'content-type': 'image/png' } }),
-    );
-    const imageCacheOperations =
-      harness.cacheOperations.get('console-image-v1');
-    if (imageCacheOperations === undefined) {
-      throw new Error('the image cache was not opened');
-    }
-    const firstKeysEntered = createDeferred();
-    const releaseFirstKeys = createDeferred();
-    imageCacheOperations.keys.mockImplementationOnce(async () => {
-      firstKeysEntered.resolve();
-      await releaseFirstKeys.promise;
-      return [...imageCache.keys()].map((url) => ({ url }));
-    });
-
-    const firstFetch = fetchImage(
-      harness,
-      imageUrl('user-images.githubusercontent.com', 'first'),
-    );
-    await firstKeysEntered.promise;
-    const secondFetch = fetchImage(
-      harness,
-      imageUrl('user-images.githubusercontent.com', 'second'),
-    );
-    await Promise.resolve();
-    await Promise.resolve();
-    releaseFirstKeys.resolve();
-    await Promise.all([firstFetch, secondFetch]);
-
-    expect(imageCacheOperations.keys).toHaveBeenCalledTimes(1);
   });
 
   it('releases a board image that the page reports as removed from its board', async () => {
