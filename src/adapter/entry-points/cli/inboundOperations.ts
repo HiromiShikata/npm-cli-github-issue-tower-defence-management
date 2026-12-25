@@ -40,6 +40,10 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
 import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
 import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
+import {
+  NoOpInboundWorkNeedGateDecisionLog,
+  NoOpInboundWorkNeedGateSkippedMessageLog,
+} from '../../repositories/NoOpInboundWorkNeedGateLogs';
 import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
@@ -693,12 +697,16 @@ export const runIngestSlackInboundMessages = async (
               readInboundWorkNeedGateDutiesText(
                 config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
               ),
-            decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
-              config.ingest.stateFilePath,
-            ),
-            skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
-              config.ingest.stateFilePath,
-            ),
+            decisionLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateDecisionLog()
+              : new NodeFileInboundWorkNeedGateDecisionLog(
+                  config.ingest.stateFilePath,
+                ),
+            skippedMessageLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateSkippedMessageLog()
+              : new NodeFileInboundWorkNeedGateSkippedMessageLog(
+                  config.ingest.stateFilePath,
+                ),
           },
         }),
     taskRepository: tasks,

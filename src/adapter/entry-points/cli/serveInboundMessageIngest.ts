@@ -39,6 +39,10 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
 import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
 import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
+import {
+  NoOpInboundWorkNeedGateDecisionLog,
+  NoOpInboundWorkNeedGateSkippedMessageLog,
+} from '../../repositories/NoOpInboundWorkNeedGateLogs';
 import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
@@ -366,12 +370,16 @@ export const serveInboundMessageIngest = async (
               readInboundWorkNeedGateDutiesText(
                 ingest.workNeedGate?.skillsDirectoryPath ?? '',
               ),
-            decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
-              ingest.stateFilePath,
-            ),
-            skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
-              ingest.stateFilePath,
-            ),
+            decisionLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateDecisionLog()
+              : new NodeFileInboundWorkNeedGateDecisionLog(
+                  ingest.stateFilePath,
+                ),
+            skippedMessageLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateSkippedMessageLog()
+              : new NodeFileInboundWorkNeedGateSkippedMessageLog(
+                  ingest.stateFilePath,
+                ),
           },
         }),
     taskRepository: options.dryRun
