@@ -473,7 +473,7 @@ export const useConsoleTabData = (
   const publishedRevisions = useRef<Map<string, number>>(new Map());
   const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => ({
     pjcode,
-    snapshots: readFastStoredSnapshots(pjcode),
+    snapshots: emptySnapshots(),
   }));
   const snapshots = visible.snapshots;
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -495,7 +495,7 @@ export const useConsoleTabData = (
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
     if (registryEntry === null) {
-      setVisible({ pjcode, snapshots: readFastStoredSnapshots(pjcode) });
+      setVisible({ pjcode, snapshots: emptySnapshots() });
     }
     setSettledTabs(emptySettledTabs(pjcode === null));
     if (
