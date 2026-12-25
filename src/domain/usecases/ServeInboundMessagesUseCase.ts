@@ -470,7 +470,7 @@ export class ServeInboundMessagesUseCase {
       }
       const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
       if (searchWaitMilliseconds > 0) {
-        if (emptyCycle) {
+        if (deliveries.length === 0 && !sweep) {
           this.recordEmptyCycleSuccess(source);
           return;
         }
