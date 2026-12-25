@@ -600,7 +600,9 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       ),
     ).resolves.toEqual({ kind: 'applied' });
     expect(setup.repository.updateNextActionHour).toHaveBeenCalledWith(
-      expect.objectContaining({ nextActionHour: project().nextActionHour }),
+      expect.objectContaining({
+        nextActionHour: { ...nextActionHourField, options: [] },
+      }),
       expect.objectContaining({ itemId, url: itemUrl }),
       17,
     );
