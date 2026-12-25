@@ -50,7 +50,7 @@ const chatDelivery: InboundPushDelivery = {
       message: {
         name: 'spaces/example/messages/m1',
         sender: { name: 'users/sender' },
-        createTime: '2026-12-25T00:00:00Z',
+        createTime: '2026-12-25T00:31:00Z',
         text: 'message',
       },
     }),
@@ -285,7 +285,8 @@ describe('ServeInboundMessagesUseCase search rate-limit wait', () => {
       test.deps.processMessages.execute.mockResolvedValueOnce({
         outcomes: [
           {
-            messageKey: `${source}:m1`,
+            messageKey:
+              source === 'chat' ? 'chat:spaces/example/messages/m1' : 'gmail:m1',
             outcome: 'failed',
             reason: 'processing failed',
           },
