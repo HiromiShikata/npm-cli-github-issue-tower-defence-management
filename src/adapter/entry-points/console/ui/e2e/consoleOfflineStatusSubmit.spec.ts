@@ -93,6 +93,15 @@ test.describe('console offline submit is queued until the server confirms it', (
     expect(harness.commentCalls).toHaveLength(0);
   };
 
+  const expectNoCommentRequestDropped = (): void => {
+    expect(
+      harness.droppedRequests.filter(
+        (request) =>
+          request.method === 'POST' && request.url.includes('/api/comment'),
+      ),
+    ).toHaveLength(0);
+  };
+
   const reconnect = async (
     page: Page,
     context: BrowserContext,
@@ -121,6 +130,7 @@ test.describe('console offline submit is queued until the server confirms it', (
   }) => {
     await openItemAndPressOkCloseOffline(page, context);
     await expectQueuedAndNotSent(page);
+    expectNoCommentRequestDropped();
 
     await page.reload();
     await expectQueuedAndNotSent(page);
@@ -207,6 +217,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     await openItemAndPressOkCloseOffline(page, context);
     await page.clock.runFor(30 * 60 * 1000);
     await expectQueuedAndNotSent(page);
+    expectNoCommentRequestDropped();
 
     await reconnect(page, context);
     await expectSentExactlyOnceAndDrained(page);
@@ -219,6 +230,7 @@ test.describe('console offline submit is queued until the server confirms it', (
     await page.addInitScript(closeTheSubmitQueueConnectionSoon);
     await openItemAndPressOkCloseOffline(page, context);
     await expectQueuedAndNotSent(page);
+    expectNoCommentRequestDropped();
 
     await reconnect(page, context);
     await expectSentExactlyOnceAndDrained(page);
