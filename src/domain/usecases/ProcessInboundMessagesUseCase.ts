@@ -102,6 +102,74 @@ import {
   isInboundOwnerHeldStatus,
 } from '../services/inboundMessage/inboundOwnerReplyTask';
 
+type InboundMessageLock = {
+  release: () => void;
+  contended: boolean;
+};
+
+const inboundMessageLocks = new WeakMap<
+  InboundProcessedStateRepository,
+  Map<string, Promise<void>>
+>();
+const inboundMatterLocks = new WeakMap<
+  InboundProcessedStateRepository,
+  Map<string, Promise<void>>
+>();
+
+const acquireInboundMessageLock = async (
+  processedStateRepository: InboundProcessedStateRepository,
+  messageKey: string,
+): Promise<InboundMessageLock> => {
+  let locks = inboundMessageLocks.get(processedStateRepository);
+  if (locks === undefined) {
+    locks = new Map();
+    inboundMessageLocks.set(processedStateRepository, locks);
+  }
+  const previousLock = locks.get(messageKey);
+  const previous = previousLock ?? Promise.resolve();
+  let releaseCurrent: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+  const queued = previous.then(() => current);
+  locks.set(messageKey, queued);
+  await previous;
+  return {
+    contended: previousLock !== undefined,
+    release: () => {
+      releaseCurrent();
+      if (locks?.get(messageKey) === queued) locks.delete(messageKey);
+    },
+  };
+};
+
+const acquireInboundMatterLock = async (
+  processedStateRepository: InboundProcessedStateRepository,
+  matterKey: string,
+): Promise<InboundMessageLock> => {
+  let locks = inboundMatterLocks.get(processedStateRepository);
+  if (locks === undefined) {
+    locks = new Map();
+    inboundMatterLocks.set(processedStateRepository, locks);
+  }
+  const previousLock = locks.get(matterKey);
+  let releaseCurrent: () => void = () => undefined;
+  const current = new Promise<void>((resolve) => {
+    releaseCurrent = resolve;
+  });
+  const previous = previousLock ?? Promise.resolve();
+  const queued = previous.then(() => current);
+  locks.set(matterKey, queued);
+  await previous;
+  return {
+    contended: previousLock !== undefined,
+    release: () => {
+      releaseCurrent();
+      if (locks?.get(matterKey) === queued) locks.delete(matterKey);
+    },
+  };
+};
+
 export type InboundOutcomeBody =
   | { outcome: 'skipped'; reason: InboundSkipReason }
   | { outcome: 'calendarNotificationExcluded' }
@@ -273,6 +341,15 @@ export type ProcessInboundMessagesInput = {
   onGithubWritten?: (messageKey: string) => void;
 };
 
+type InboundCandidateResult = {
+  item: InboundTriageBatchItem;
+  singleThreadMatchUrl: string | null;
+  singleThreadMatchIsActual: boolean;
+  trustedSentThreadMatch: boolean;
+  phoneMatchUrls: string[];
+  sentRecordTasks: CandidateTask[];
+};
+
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -327,15 +404,100 @@ export class ProcessInboundMessagesUseCase {
     const notifyMessageSucceeded = (messageKey: string): void => {
       input.onMessageSucceeded?.(messageKey);
     };
+    let githubWriteTurn = Promise.resolve();
+    let previousBatchCompletion = Promise.resolve();
+    const uniqueMessages = [
+      ...new Map(
+        input.messages.map((message) => [
+          inboundMessageKeyOf(message),
+          message,
+        ]),
+      ).values(),
+    ];
+    const hasDuplicateDelivery =
+      input.messages.length !== uniqueMessages.length;
+    const messageOrder = new Map(
+      uniqueMessages.map((message, index) => [
+        inboundMessageKeyOf(message),
+        index,
+      ]),
+    );
     for (const messageBatch of chunkInboundItems(
-      input.messages,
+      uniqueMessages,
       INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
     )) {
       const outcomesBeforeBatch = outcomes.length;
       const triageUsagesBeforeBatch = triageUsages.length;
       const aiItems: InboundTriageBatchItem[] = [];
+      const seenMessageKeys = new Set<string>();
+      const candidatePreparationByMessageKey = new Map<
+        string,
+        Promise<{
+          candidateResult: InboundCandidateResult;
+          item: InboundTriageBatchItem;
+          usage: InboundTriageUsage | null;
+        }>
+      >();
+      let candidatePreparationsStarted = false;
+      const startCandidatePreparations = (): void => {
+        if (candidatePreparationsStarted) return;
+        candidatePreparationsStarted = true;
+        const eligibleMessages = messageBatch.filter(
+          (message) =>
+            !isSkippedInboundMessage(message, input.project.skipLabelIds) &&
+            !isCalendarNotificationInboundMessage(message),
+        );
+        const pending = [...eligibleMessages];
+        let nextIndex = 0;
+        const worker = async (): Promise<void> => {
+          while (nextIndex < pending.length) {
+            if (searchRateLimitError !== null) return;
+            const message = pending[nextIndex++];
+            const preparation = (async () => {
+              const candidateResult = await this.candidatesOf(
+                message,
+                input.project,
+              );
+              const item = await this.appendDistinctiveNameCandidates(
+                message,
+                input.project,
+                candidateResult.item,
+                input.triageModel,
+              );
+              return {
+                candidateResult,
+                item: item.item,
+                usage: item.usage,
+              };
+            })();
+            candidatePreparationByMessageKey.set(
+              inboundMessageKeyOf(message),
+              preparation,
+            );
+            await preparation.catch((error: unknown) => {
+              if (error instanceof InboundSearchRateLimitError)
+                searchRateLimitError = error;
+            });
+          }
+        };
+        void Promise.all(
+          Array.from(
+            {
+              length: Math.min(
+                uniqueMessages.length > INBOUND_TRIAGE_BATCH_MAX_MESSAGES
+                  ? 8
+                  : 1,
+                pending.length,
+              ),
+            },
+            () => worker(),
+          ),
+        );
+      };
       for (const message of messageBatch) {
         const messageKey = inboundMessageKeyOf(message);
+        if (seenMessageKeys.has(messageKey)) continue;
+        seenMessageKeys.add(messageKey);
         if (
           !pendingRetryMessageKeys.has(messageKey) &&
           (await state.isProcessed(messageKey))
@@ -639,18 +801,32 @@ export class ProcessInboundMessagesUseCase {
           continue;
         }
         try {
-          const candidateResult = await this.candidatesOf(
-            message,
-            input.project,
-          );
-          const item = await this.appendDistinctiveNameCandidates(
-            message,
-            input.project,
-            candidateResult.item,
-            input.triageModel,
-          );
-          if (item.usage !== null) triageUsages.push(item.usage);
-          const candidateItem = item.item;
+          if (messageBatch.length > 1) startCandidatePreparations();
+          const prepared =
+            candidatePreparationByMessageKey.get(messageKey) ??
+            (async () => {
+              const candidateResult = await this.candidatesOf(
+                message,
+                input.project,
+              );
+              const item = await this.appendDistinctiveNameCandidates(
+                message,
+                input.project,
+                candidateResult.item,
+                input.triageModel,
+              );
+              return {
+                candidateResult,
+                item: item.item,
+                usage: item.usage,
+              };
+            })();
+          const {
+            candidateResult,
+            item: candidateItem,
+            usage,
+          } = await prepared;
+          if (usage !== null) triageUsages.push(usage);
           const partyResult = await this.partySentRecordTasksOf(
             message,
             candidateResult.sentRecordTasks,
@@ -695,65 +871,97 @@ export class ProcessInboundMessagesUseCase {
           });
         }
       }
-      for (const batch of chunkInboundItems(
+      const triageBatches = chunkInboundItems(
         aiItems,
         INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
-      )) {
-        await this.triageAndAct(
-          input,
-          batch,
-          outcomes,
-          triageUsages,
-          createdBySameMatter,
-          createdByIdenticalMessage,
-          threadTaskByMessageKey,
-          threadMatchIsActualByMessageKey,
-          trustedSentThreadMatchByMessageKey,
-          phoneTaskUrlsByMessageKey,
-          sentRecordTasksByMessageKey,
-          ownerReplyTaskUrlByThread,
-          input.reserveNewTask,
-          input.releaseNewTaskReservation,
-          deferredProcessedMessageKeys,
-          notifyMessageSucceeded,
-          input.onTriageStarted,
-          input.onTriageEnded,
-          onGithubWritten,
-        );
-      }
-      const retryableOutcomes = new Set([
-        'failed',
-        'rateLimited',
-        'searchRateLimited',
-        'unjudged',
-      ]);
-      const processedMessageKeys = [...deferredProcessedMessageKeys].filter(
-        (messageKey) =>
-          !outcomes.some(
-            (outcome) =>
-              outcome.messageKey === messageKey &&
-              retryableOutcomes.has(outcome.outcome),
-          ),
       );
-      if (processedMessageKeys.length > 0) {
-        for (const messageKey of processedMessageKeys)
-          input.onBeforeProcessedMark?.(
-            messageKey,
-            outcomesOfMessage(outcomes, messageKey),
+      const triagePromises = triageBatches.map(async (batch) => {
+        const previousTurn = githubWriteTurn;
+        let releaseTurn: () => void = () => undefined;
+        githubWriteTurn = new Promise<void>((resolve) => {
+          releaseTurn = resolve;
+        });
+        try {
+          await this.triageAndAct(
+            input,
+            batch,
+            outcomes,
+            triageUsages,
+            createdBySameMatter,
+            createdByIdenticalMessage,
+            threadTaskByMessageKey,
+            threadMatchIsActualByMessageKey,
+            trustedSentThreadMatchByMessageKey,
+            phoneTaskUrlsByMessageKey,
+            sentRecordTasksByMessageKey,
+            ownerReplyTaskUrlByThread,
+            input.reserveNewTask,
+            input.releaseNewTaskReservation,
+            deferredProcessedMessageKeys,
+            notifyMessageSucceeded,
+            input.onTriageStarted,
+            input.onTriageEnded,
+            onGithubWritten,
+            hasDuplicateDelivery,
+            async () => {
+              await previousTurn;
+              return releaseTurn;
+            },
           );
-        await state.markProcessed(processedMessageKeys);
-        for (const messageKey of processedMessageKeys)
-          notifyMessageSucceeded(messageKey);
-      }
-      deferredProcessedMessageKeys.clear();
-      await input.onBatchOutcomes?.({
-        messages: messageBatch,
-        outcomes: outcomes.slice(outcomesBeforeBatch),
-        triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
+        } finally {
+          releaseTurn();
+        }
       });
+      const deferredKeysForBatch = new Set(deferredProcessedMessageKeys);
+      const previousBatchReport = previousBatchCompletion;
+      const batchCompletion = Promise.all(triagePromises).then(async () => {
+        await previousBatchReport;
+        const retryableOutcomes = new Set([
+          'failed',
+          'rateLimited',
+          'searchRateLimited',
+          'unjudged',
+        ]);
+        const processedMessageKeys = [...deferredKeysForBatch].filter(
+          (messageKey) =>
+            !outcomes.some(
+              (outcome) =>
+                outcome.messageKey === messageKey &&
+                retryableOutcomes.has(outcome.outcome),
+            ),
+        );
+        if (processedMessageKeys.length > 0) {
+          for (const messageKey of processedMessageKeys)
+            input.onBeforeProcessedMark?.(
+              messageKey,
+              outcomesOfMessage(outcomes, messageKey),
+            );
+          await state.markProcessed(processedMessageKeys);
+          for (const messageKey of processedMessageKeys)
+            notifyMessageSucceeded(messageKey);
+        }
+        for (const messageKey of deferredKeysForBatch)
+          deferredProcessedMessageKeys.delete(messageKey);
+        await input.onBatchOutcomes?.({
+          messages: messageBatch,
+          outcomes: outcomes.slice(outcomesBeforeBatch),
+          triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
+        });
+      });
+      previousBatchCompletion = batchCompletion;
     }
+    await previousBatchCompletion;
     return {
-      outcomes,
+      outcomes: outcomes
+        .map((outcome, index) => ({ outcome, index }))
+        .sort(
+          (left, right) =>
+            (messageOrder.get(left.outcome.messageKey) ??
+              uniqueMessages.length) -
+              (messageOrder.get(right.outcome.messageKey) ??
+                uniqueMessages.length) || left.index - right.index,
+        )
+        .map(({ outcome }) => outcome),
       triageUsages,
     };
   }
@@ -761,19 +969,34 @@ export class ProcessInboundMessagesUseCase {
   async execute(
     input: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
+    const messageKeys = [
+      ...new Set(input.messages.map(inboundMessageKeyOf)),
+    ].sort();
+    const messageLocks = await Promise.all(
+      messageKeys.map((messageKey) =>
+        acquireInboundMessageLock(
+          this.dependencies.processedStateRepository,
+          messageKey,
+        ),
+      ),
+    );
     const issueStatusRepository = this.dependencies.issueStatusRepository;
     const nextActionRepository = this.dependencies.nextActionRepository;
-    if (issueStatusRepository?.beginCycle !== undefined)
-      issueStatusRepository.beginCycle();
-    if (nextActionRepository?.beginCycle !== undefined)
-      nextActionRepository.beginCycle();
     try {
-      return await this.executeWithinCycle(input);
+      if (issueStatusRepository?.beginCycle !== undefined)
+        issueStatusRepository.beginCycle();
+      if (nextActionRepository?.beginCycle !== undefined)
+        nextActionRepository.beginCycle();
+      this.dependencies.taskRepository.beginSearchCycle?.();
+      const result = await this.executeWithinCycle(input);
+      return result;
     } finally {
       if (issueStatusRepository?.endCycle !== undefined)
         issueStatusRepository.endCycle();
       if (nextActionRepository?.endCycle !== undefined)
         nextActionRepository.endCycle();
+      this.dependencies.taskRepository.endSearchCycle?.();
+      messageLocks.forEach((lock) => lock.release());
     }
   }
 
@@ -900,14 +1123,7 @@ export class ProcessInboundMessagesUseCase {
   private async candidatesOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
-  ): Promise<{
-    item: InboundTriageBatchItem;
-    singleThreadMatchUrl: string | null;
-    singleThreadMatchIsActual: boolean;
-    trustedSentThreadMatch: boolean;
-    phoneMatchUrls: string[];
-    sentRecordTasks: CandidateTask[];
-  }> {
+  ): Promise<InboundCandidateResult> {
     const terms = candidateSearchTermsOf(message);
     const isCallNotice = isCallNoticeInboundMessage(message);
     const trackerKey = trackerKeyOf(message);
@@ -1481,6 +1697,8 @@ export class ProcessInboundMessagesUseCase {
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
     onGithubWritten?: (messageKey: string) => void,
+    skipUnjudgedRetry = false,
+    acquireGithubTurn?: () => Promise<() => void>,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -1518,7 +1736,7 @@ export class ProcessInboundMessagesUseCase {
     } finally {
       onTriageEnded(triageMessageKeys);
     }
-    if (unjudgedMessageIds.length > 0) {
+    if (unjudgedMessageIds.length > 0 && !skipUnjudgedRetry) {
       const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
         (messageId) =>
           aiItems.some(
@@ -1675,6 +1893,8 @@ export class ProcessInboundMessagesUseCase {
       );
     }
     const failedContinuationMessageIds = new Set<string>();
+    const releaseGithubTurn =
+      acquireGithubTurn === undefined ? undefined : await acquireGithubTurn();
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
       if (
@@ -1869,6 +2089,7 @@ export class ProcessInboundMessagesUseCase {
         });
       }
     }
+    releaseGithubTurn?.();
   }
 
   private pushFailureOutcome(
@@ -2334,94 +2555,131 @@ export class ProcessInboundMessagesUseCase {
               .sort()
               .join('\n')}`
           : matterKeyBase;
-    const alreadyCreated =
-      matterKey === null ? undefined : createdBySameMatter.get(matterKey);
-    if (alreadyCreated !== undefined) {
-      return await this.commentOnAlreadyCreatedTask(
-        message,
-        judgement,
-        alreadyCreated,
-        threadMatchIsActual,
-        onGithubWritten,
-      );
-    }
-    const identicalMessageKey = inboundIdenticalMessageKeyOf(message);
-    const identicalMessageTask =
-      identicalMessageKey === null
-        ? undefined
-        : createdByIdenticalMessage.get(identicalMessageKey);
-    if (identicalMessageTask !== undefined) {
-      return await this.commentOnAlreadyCreatedTask(
-        message,
-        judgement,
-        identicalMessageTask,
-        threadMatchIsActual,
-        onGithubWritten,
-      );
-    }
-    if (
-      judgement.category === 'record' &&
-      judgement.destination.kind === 'withoutDestination'
-    ) {
-      const dateKey = (this.dependencies.clock?.() ?? new Date())
-        .toISOString()
-        .slice(0, 10);
-      const cacheKey = `${project.taskRepository}\n${dateKey}`;
-      let issueUrl = this.digestIssueUrlByDate.get(cacheKey);
-      if (issueUrl === undefined) {
-        const title = inboundDigestIssueTitleOf(dateKey);
-        const existing =
-          await this.dependencies.taskRepository.findTaskByExactTitleUpdatedSince(
-            {
+    const matterLock =
+      matterKey === null
+        ? null
+        : await acquireInboundMatterLock(
+            this.dependencies.processedStateRepository,
+            matterKey,
+          );
+    try {
+      if (matterLock?.contended) {
+        try {
+          const createdTask = (
+            await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+              project.taskRepository,
+              message.conversationId,
+            )
+          )[0];
+          if (createdTask !== undefined)
+            return await this.commentOnAlreadyCreatedTask(
+              message,
+              judgement,
+              createdTask,
+              threadMatchIsActual,
+              onGithubWritten,
+            );
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+          throw error;
+        }
+      }
+      const alreadyCreated =
+        matterKey === null ? undefined : createdBySameMatter.get(matterKey);
+      if (
+        matterKey !== null &&
+        alreadyCreated !== undefined &&
+        alreadyCreated !== null
+      ) {
+        createdBySameMatter.set(matterKey, alreadyCreated);
+        return await this.commentOnAlreadyCreatedTask(
+          message,
+          judgement,
+          alreadyCreated,
+          threadMatchIsActual,
+          onGithubWritten,
+        );
+      }
+      const identicalMessageKey = inboundIdenticalMessageKeyOf(message);
+      const identicalMessageTask =
+        identicalMessageKey === null
+          ? undefined
+          : createdByIdenticalMessage.get(identicalMessageKey);
+      if (identicalMessageTask !== undefined) {
+        return await this.commentOnAlreadyCreatedTask(
+          message,
+          judgement,
+          identicalMessageTask,
+          threadMatchIsActual,
+          onGithubWritten,
+        );
+      }
+      if (
+        judgement.category === 'record' &&
+        judgement.destination.kind === 'withoutDestination'
+      ) {
+        const dateKey = (this.dependencies.clock?.() ?? new Date())
+          .toISOString()
+          .slice(0, 10);
+        const cacheKey = `${project.taskRepository}\n${dateKey}`;
+        let issueUrl = this.digestIssueUrlByDate.get(cacheKey);
+        if (issueUrl === undefined) {
+          const title = inboundDigestIssueTitleOf(dateKey);
+          const existing =
+            await this.dependencies.taskRepository.findTaskByExactTitleUpdatedSince(
+              {
+                taskRepository: project.taskRepository,
+                title,
+                updatedSinceIso: `${dateKey}T00:00:00Z`,
+              },
+            );
+          if (existing === null) {
+            const created = await this.dependencies.taskRepository.createTask({
               taskRepository: project.taskRepository,
               title,
-              updatedSinceIso: `${dateKey}T00:00:00Z`,
-            },
-          );
-        if (existing === null) {
-          const created = await this.dependencies.taskRepository.createTask({
-            taskRepository: project.taskRepository,
-            title,
-            body: inboundDigestIssueBody,
-            labelNames: newTaskLabelNamesOf({ title, project }),
-          });
-          onGithubWritten?.(messageKey);
-          issueUrl = created.issueUrl;
-        } else issueUrl = existing.issueUrl;
-        this.digestIssueUrlByDate.set(cacheKey, issueUrl);
-      }
-      await this.dependencies.taskRepository.commentOnTask(
-        issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
-      onGithubWritten?.(messageKey);
-      return { outcome: 'recordedToDigest', issueUrl };
-    }
-    if (!reserveNewTask()) return { outcome: 'rateLimited' };
-    let created: CandidateTask;
-    try {
-      const title = inboundNewTaskTitleOf(message);
-      created = await this.dependencies.taskRepository.createTask({
-        taskRepository: project.taskRepository,
-        title,
-        body: inboundNewTaskBodyOf(message),
-        labelNames: newTaskLabelNamesOf({ title, project }),
-      });
-      onGithubWritten?.(messageKey);
-    } catch (error) {
-      releaseNewTaskReservation?.();
-      throw error;
-    }
-    if (matterKey !== null) createdBySameMatter.set(matterKey, created);
-    if (identicalMessageKey !== null)
-      createdByIdenticalMessage.set(identicalMessageKey, created);
-    return threadMatchIsActual
-      ? {
-          outcome: 'threadMatchedWoken',
-          issueUrl: created.issueUrl,
-          createdTask: true,
+              body: inboundDigestIssueBody,
+              labelNames: newTaskLabelNamesOf({ title, project }),
+            });
+            onGithubWritten?.(messageKey);
+            issueUrl = created.issueUrl;
+          } else issueUrl = existing.issueUrl;
+          this.digestIssueUrlByDate.set(cacheKey, issueUrl);
         }
-      : { outcome: 'taskCreated', issueUrl: created.issueUrl };
+        await this.dependencies.taskRepository.commentOnTask(
+          issueUrl,
+          inboundTaskCommentBodyOf(message),
+        );
+        onGithubWritten?.(messageKey);
+        return { outcome: 'recordedToDigest', issueUrl };
+      }
+      if (!reserveNewTask()) return { outcome: 'rateLimited' };
+      let created: CandidateTask;
+      try {
+        const title = inboundNewTaskTitleOf(message);
+        created = await this.dependencies.taskRepository.createTask({
+          taskRepository: project.taskRepository,
+          title,
+          body: inboundNewTaskBodyOf(message),
+          labelNames: newTaskLabelNamesOf({ title, project }),
+        });
+        onGithubWritten?.(messageKey);
+      } catch (error) {
+        releaseNewTaskReservation?.();
+        throw error;
+      }
+      if (matterKey !== null) createdBySameMatter.set(matterKey, created);
+      if (identicalMessageKey !== null)
+        createdByIdenticalMessage.set(identicalMessageKey, created);
+      return threadMatchIsActual
+        ? {
+            outcome: 'threadMatchedWoken',
+            issueUrl: created.issueUrl,
+            createdTask: true,
+          }
+        : { outcome: 'taskCreated', issueUrl: created.issueUrl };
+    } finally {
+      matterLock?.release();
+    }
   }
 
   private async commentOnAlreadyCreatedTask(

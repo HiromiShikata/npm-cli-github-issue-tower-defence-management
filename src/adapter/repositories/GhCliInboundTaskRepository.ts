@@ -366,6 +366,11 @@ const itemMentionsTerm = (
 };
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
+  private readonly recentOpenIssueItemsCache = new Map<
+    string,
+    Promise<SearchItem[]>
+  >();
+
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -376,6 +381,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error('assigneeLogin must be a non-blank GitHub login');
     }
   }
+
+  beginSearchCycle(): void {
+    this.recentOpenIssueItemsCache.clear();
+  }
+
+  endSearchCycle(): void {}
 
   async searchOpenTasksMentioning(
     taskRepository: string,
@@ -1094,6 +1105,16 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async recentOpenIssueItems(
     taskRepository: string,
   ): Promise<SearchItem[]> {
+    const cached = this.recentOpenIssueItemsCache.get(taskRepository);
+    if (cached !== undefined) return cached;
+    const listing = this.loadRecentOpenIssueItems(taskRepository);
+    this.recentOpenIssueItemsCache.set(taskRepository, listing);
+    return listing;
+  }
+
+  private async loadRecentOpenIssueItems(
+    taskRepository: string,
+  ): Promise<SearchItem[]> {
     const since = new Date(
       this.clock().getTime() - RECENT_OPEN_ISSUE_WINDOW_MS,
     ).toISOString();
@@ -1248,6 +1269,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     issueRepositoryAndNumberOf(issueUrl);
     for (const bodyPart of bodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
+    this.recentOpenIssueItemsCache.delete(input.taskRepository);
     return { issueUrl, title: input.title };
   }
 }

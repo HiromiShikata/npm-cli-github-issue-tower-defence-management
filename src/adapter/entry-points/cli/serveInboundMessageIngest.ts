@@ -8,7 +8,10 @@ import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInbo
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
-import type { InboundPushSubscription } from '../../../domain/usecases/adapter-interfaces/InboundPushSubscription';
+import type {
+  InboundPushDelivery,
+  InboundPushSubscription,
+} from '../../../domain/usecases/adapter-interfaces/InboundPushSubscription';
 import type { InboundGmailApi } from '../../../domain/usecases/adapter-interfaces/InboundGmailApi';
 import type { InboundChatSubscriptionApi } from '../../../domain/usecases/adapter-interfaces/InboundChatSubscriptionApi';
 import type { InboundStallIssueRepository } from '../../../domain/usecases/adapter-interfaces/InboundStallIssueRepository';
@@ -447,33 +450,151 @@ export const serveInboundMessageIngest = async (
     adapters.sleep ??
     ((milliseconds: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  let activeNewTaskCapWait: Promise<void> | null = null;
   const waitForNewTaskCap = async (): Promise<void> => {
     const wait = Math.min(
       serve.newTaskCapWaitMilliseconds(),
       NEW_TASK_CAP_RETRY_MILLISECONDS,
     );
-    if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
+    if (wait <= 0) return;
+    const capWait = sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
+    activeNewTaskCapWait = capWait;
+    try {
+      await capWait;
+    } finally {
+      if (activeNewTaskCapWait === capWait) activeNewTaskCapWait = null;
+    }
   };
-  const pullGmail = async (): Promise<void> => {
-    await serve.handleGmailDeliveries(
-      await withInboundOperation('Pub/Sub pull', null, () =>
-        adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
-      ),
+  const inFlightPulls = new Set<Promise<void>>();
+  const inFlightBatches = new Set<Promise<void>>();
+  let stopped = false;
+  const timers: NodeJS.Timeout[] = [];
+  let fail: (error: unknown) => void = () => undefined;
+  const fatal = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  type Guard = {
+    failure: (error: unknown) => number;
+    success: () => void;
+    run: (operation: () => Promise<void>) => Promise<number | null>;
+  };
+  const guarded = (label: string, source: 'gmail' | 'chat' | null): Guard => {
+    let authFailures = 0;
+    const failure = (error: unknown): number => {
+      const message = error instanceof Error ? error.message : String(error);
+      adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
+      const cause = inboundOperationCause(error);
+      if (source !== null) serve.noteFailure(source, cause);
+      authFailures = isAuthFailure(cause) ? authFailures + 1 : 0;
+      if (authFailures >= MAX_CONSECUTIVE_AUTH_FAILURES)
+        fail(
+          new Error(
+            `inbound serve ${label} stopped after ${authFailures} consecutive authentication failures: ${message}`,
+          ),
+        );
+      return isInboundApiRateLimit(cause)
+        ? INBOUND_API_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS
+        : PULL_RETRY_MILLISECONDS;
+    };
+    const success = (): void => {
+      authFailures = 0;
+    };
+    const run = async (
+      operation: () => Promise<void>,
+    ): Promise<number | null> => {
+      try {
+        await operation();
+        success();
+        return null;
+      } catch (error: unknown) {
+        return failure(error);
+      }
+    };
+    return { failure, success, run };
+  };
+  const track = (work: Promise<void>, set: Set<Promise<void>>): void => {
+    set.add(work);
+    void work.then(
+      () => set.delete(work),
+      () => set.delete(work),
     );
-    await waitForNewTaskCap();
   };
-  const pullChat = async (): Promise<void> => {
-    await serve.handleChatDeliveries(
-      await withInboundOperation('Pub/Sub pull', null, () =>
-        adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
-      ),
+  type Source = 'gmail' | 'chat';
+  const createPullLoop = (
+    label: string,
+    source: Source,
+    pull: () => Promise<InboundPushDelivery[]>,
+    handle: (deliveries: InboundPushDelivery[]) => Promise<void>,
+  ): Promise<void> => {
+    const guard = guarded(label, source);
+    const batches = new Set<Promise<void>>();
+    let pendingWait: number | null = null;
+    const loop = async (): Promise<void> => {
+      while (true) {
+        if (!options.dryRun && stopped) return;
+        while (batches.size >= MAX_IN_FLIGHT_SOURCE_BATCHES)
+          await Promise.race([...batches]);
+        if (pendingWait !== null) {
+          await sleep(pendingWait);
+          pendingWait = null;
+        }
+        const activeCapWait = activeNewTaskCapWait;
+        if (activeCapWait !== null) await activeCapWait;
+        let deliveries: InboundPushDelivery[];
+        try {
+          deliveries = await pull();
+        } catch (error: unknown) {
+          if (options.dryRun) throw error;
+          await sleep(guard.failure(error));
+          continue;
+        }
+        const batch = handle(deliveries)
+          .then(() => {
+            guard.success();
+            return waitForNewTaskCap();
+          })
+          .catch((error: unknown) => {
+            if (options.dryRun) throw error;
+            pendingWait = guard.failure(error);
+          });
+        batches.add(batch);
+        track(batch, inFlightBatches);
+        void batch.then(
+          () => batches.delete(batch),
+          () => batches.delete(batch),
+        );
+        if (options.dryRun) await batch;
+        if (options.dryRun) return;
+      }
+    };
+    const work = loop();
+    track(work, inFlightPulls);
+    return work;
+  };
+  const pull = (subscription: string) =>
+    withInboundOperation('Pub/Sub pull', null, () =>
+      adapters.pushSubscription.pull(subscription, 10),
     );
-    await waitForNewTaskCap();
-  };
   if (options.dryRun) {
     await Promise.all([
-      withTimeout(pullGmail(), DRY_RUN_PULL_TIMEOUT_MILLISECONDS),
-      withTimeout(pullChat(), DRY_RUN_PULL_TIMEOUT_MILLISECONDS),
+      withTimeout(
+        createPullLoop(
+          'Gmail pull',
+          'gmail',
+          () => pull(config.gmail.subscriptionName),
+          (deliveries) => serve.handleGmailDeliveries(deliveries),
+        ),
+        DRY_RUN_PULL_TIMEOUT_MILLISECONDS,
+      ),
+      withTimeout(
+        createPullLoop(
+          'Chat pull',
+          'chat',
+          () => pull(config.chat.subscriptionPullName),
+          (deliveries) => serve.handleChatDeliveries(deliveries),
+        ),
+        DRY_RUN_PULL_TIMEOUT_MILLISECONDS,
+      ),
     ]);
     await serve.sweepGmail();
     return;
@@ -483,58 +604,13 @@ export const serveInboundMessageIngest = async (
     serve.renewGmailWatchIfNeeded(),
     serve.ensureChatSubscription(),
   ]);
-  let stopped = false;
-  const timers: NodeJS.Timeout[] = [];
-  let fail: (error: unknown) => void = () => undefined;
-  const fatal = new Promise<never>((_, reject) => {
-    fail = reject;
-  });
-  const guarded = (
-    label: string,
-    source: 'gmail' | 'chat' | null,
-  ): ((operation: () => Promise<void>) => Promise<number | null>) => {
-    let authFailures = 0;
-    return async (operation) => {
-      try {
-        await operation();
-        authFailures = 0;
-        return null;
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : String(error);
-        adapters.logWriter.write(`inbound serve ${label} failed: ${message}`);
-        const cause = inboundOperationCause(error);
-        if (source !== null) serve.noteFailure(source, cause);
-        authFailures = isAuthFailure(cause) ? authFailures + 1 : 0;
-        if (authFailures >= MAX_CONSECUTIVE_AUTH_FAILURES)
-          fail(
-            new Error(
-              `inbound serve ${label} stopped after ${authFailures} consecutive authentication failures: ${message}`,
-            ),
-          );
-        return isInboundApiRateLimit(cause)
-          ? INBOUND_API_RATE_LIMIT_MINIMUM_WAIT_MILLISECONDS
-          : PULL_RETRY_MILLISECONDS;
-      }
-    };
-  };
-  const pullLoop = async (
-    label: string,
-    source: 'gmail' | 'chat',
-    pull: () => Promise<void>,
-  ): Promise<void> => {
-    const run = guarded(label, source);
-    while (!stopped) {
-      const retryWaitMilliseconds = await run(pull);
-      if (retryWaitMilliseconds !== null) await sleep(retryWaitMilliseconds);
-    }
-  };
   const interval = (
     label: string,
     minutes: number,
     source: 'gmail' | 'chat' | null,
     operation: () => Promise<void>,
   ): void => {
-    const run = guarded(label, source);
+    const run = guarded(label, source).run;
     timers.push(
       setInterval(
         () => {
@@ -544,8 +620,18 @@ export const serveInboundMessageIngest = async (
       ),
     );
   };
-  void pullLoop('Gmail pull', 'gmail', pullGmail);
-  void pullLoop('Chat pull', 'chat', pullChat);
+  void createPullLoop(
+    'Gmail pull',
+    'gmail',
+    () => pull(config.gmail.subscriptionName),
+    (deliveries) => serve.handleGmailDeliveries(deliveries),
+  );
+  void createPullLoop(
+    'Chat pull',
+    'chat',
+    () => pull(config.chat.subscriptionPullName),
+    (deliveries) => serve.handleChatDeliveries(deliveries),
+  );
   interval('Gmail sweep', config.sweepIntervalMinutes, 'gmail', () =>
     serve.sweepGmail(),
   );
@@ -561,10 +647,13 @@ export const serveInboundMessageIngest = async (
   } finally {
     stopped = true;
     timers.forEach((timer) => clearInterval(timer));
+    await Promise.allSettled([...inFlightPulls]);
+    await Promise.allSettled([...inFlightBatches]);
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
 const CAP_EXPIRY_MARGIN_MILLISECONDS = 1000;
+const MAX_IN_FLIGHT_SOURCE_BATCHES = 2;
 const NEW_TASK_CAP_RETRY_MILLISECONDS = 60000;
 const DRY_RUN_PULL_TIMEOUT_MILLISECONDS = 20000;
 const withTimeout = async (
