@@ -24,6 +24,83 @@ const openProject = async (page: Page) => {
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/settings$/);
 };
 
+type PreparationLimitSeed = {
+  pjcode: string;
+  repositoryNameWithOwner?: string;
+  maximumPreparingIssuesCount: number | null;
+};
+
+const openProjectScreen = async (page: Page) => {
+  await page.goto('/v2/projects/acme/todo-by-human');
+  await expect(
+    page.getByRole('button', { name: 'Open max settings' }),
+  ).toBeVisible();
+};
+
+const seedPreparationLimitList = async (
+  page: Page,
+  projects: PreparationLimitSeed[],
+  syncedAt = '2026-12-24T00:00:00.000Z',
+) => {
+  await page.evaluate(
+    ({ projects: seededProjects, syncedAt: seededAt }) => {
+      const request = indexedDB.open('tdpm-console-v2', 2);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains('projectPreparationLimitLists'))
+          database.createObjectStore('projectPreparationLimitLists', {
+            keyPath: 'id',
+          });
+      };
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction(
+          'projectPreparationLimitLists',
+          'readwrite',
+        );
+        transaction.objectStore('projectPreparationLimitLists').put({
+          id: 'current',
+          projects: seededProjects,
+          syncedAt: seededAt,
+        });
+        transaction.oncomplete = () => database.close();
+      };
+    },
+    { projects, syncedAt },
+  );
+};
+
+const openSeededSettings = async (
+  page: Page,
+  projects: PreparationLimitSeed[],
+  syncedAt?: string,
+) => {
+  await openProjectScreen(page);
+  await seedPreparationLimitList(page, projects, syncedAt);
+  await page.getByRole('button', { name: 'Open max settings' }).click();
+  await expect(page).toHaveURL(/\/v2\/projects\/acme\/settings$/);
+  await expect(
+    page.getByRole('dialog', { name: 'Max settings' }),
+  ).toBeVisible();
+};
+
+const readPendingPreparationOperations = async (page: Page) =>
+  page.evaluate(async () => {
+    const request = indexedDB.open('tdpm-console-v2');
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const transaction = database.transaction('pendingOperations', 'readonly');
+    const getAllRequest = transaction.objectStore('pendingOperations').getAll();
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      getAllRequest.onsuccess = () => resolve(getAllRequest.result);
+      getAllRequest.onerror = () => reject(getAllRequest.error);
+    });
+    database.close();
+    return rows;
+  });
+
 test('opens, edits, saves, and closes max settings from a project screen', async ({
   page,
 }) => {
@@ -178,6 +255,227 @@ test('closes direct settings URLs to the project todo-by-human screen', async ({
   ).toBeVisible();
   await page.getByRole('button', { name: 'Close max settings' }).click();
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/todo-by-human$/);
+});
+
+test('shows cached project preparation limits in the V1 order and preserves them during sync', async ({
+  page,
+}) => {
+  await prepareStoredVersion(page);
+  await page.route(
+    (url) => new URL(url).pathname === '/v2/api/projects',
+    async (route) => {
+      expect(route.request().method()).toBe('GET');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          projects: [
+            {
+              pjcode: 'acme',
+              maximumPreparingIssuesCount: 99,
+              repositoryNameWithOwner: 'acme/tasks',
+            },
+          ],
+        }),
+      });
+    },
+  );
+  await openSeededSettings(page, [
+    {
+      pjcode: 'acme',
+      repositoryNameWithOwner: 'acme/tasks',
+      maximumPreparingIssuesCount: 5,
+    },
+    { pjcode: 'umbrella', maximumPreparingIssuesCount: null },
+  ]);
+
+  const dialog = page.getByRole('dialog', { name: 'Max settings' });
+  const preparationInputs = dialog.getByRole('spinbutton', {
+    name: /Maximum preparing issues count for /,
+  });
+  await expect(preparationInputs).toHaveCount(2);
+  await expect(preparationInputs.nth(0)).toHaveValue('5');
+  await expect(preparationInputs.nth(0)).toHaveAttribute('type', 'number');
+  await expect(preparationInputs.nth(0)).toHaveAttribute('min', '0');
+  await expect(preparationInputs.nth(0)).toHaveAttribute('max', '999');
+  await expect(preparationInputs.nth(0)).toHaveAttribute('step', '1');
+  await expect(preparationInputs.nth(1)).toHaveValue('');
+  await expect(
+    dialog.getByRole('link', { name: 'Create task in acme' }),
+  ).toHaveAttribute('href', 'https://github.com/acme/tasks/issues/new');
+  await expect(
+    dialog.getByRole('link', { name: 'Create task in acme' }),
+  ).toHaveAttribute('target', '_blank');
+  await expect(dialog.getByRole('switch')).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Comments' })).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'Save max settings' }),
+  ).toBeVisible();
+  await expect(preparationInputs.nth(0)).toHaveValue('5');
+});
+
+test('loads project preparation limits after an empty cache sync', async ({
+  page,
+}) => {
+  await prepareStoredVersion(page);
+  let releaseResponse: (() => void) | undefined;
+  const responseReleased = new Promise<void>((resolve) => {
+    releaseResponse = resolve;
+  });
+  await page.route(
+    (url) => new URL(url).pathname === '/v2/api/projects',
+    async (route) => {
+      expect(route.request().method()).toBe('GET');
+      await responseReleased;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          projects: [
+            {
+              pjcode: 'acme',
+              maximumPreparingIssuesCount: 3,
+              repositoryNameWithOwner: null,
+            },
+          ],
+        }),
+      });
+    },
+  );
+  await openProjectScreen(page);
+  await page.getByRole('button', { name: 'Open max settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Max settings' });
+  await expect(dialog.getByText('Loading…')).toBeVisible();
+  releaseResponse?.();
+  await expect(
+    dialog.getByRole('spinbutton', {
+      name: 'Maximum preparing issues count for acme',
+    }),
+  ).toHaveValue('3');
+});
+
+test('saves only changed preparation limits as queued operations and reopens offline', async ({
+  page,
+}) => {
+  await prepareStoredVersion(page);
+  await openSeededSettings(page, [
+    { pjcode: 'acme', maximumPreparingIssuesCount: 5 },
+    { pjcode: 'umbrella', maximumPreparingIssuesCount: null },
+  ]);
+  const dialog = page.getByRole('dialog', { name: 'Max settings' });
+  await dialog
+    .getByRole('spinbutton', {
+      name: 'Maximum preparing issues count for acme',
+    })
+    .fill('8');
+  await dialog.getByRole('button', { name: 'Save max settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Max settings' })).toHaveCount(
+    0,
+  );
+  const operations = await readPendingPreparationOperations(page);
+  expect(operations).toHaveLength(1);
+  expect(operations[0]).toMatchObject({
+    pjcode: 'acme',
+    kind: 'ProjectMaximumPreparingIssues',
+    state: 'Queued',
+    projectItemId: null,
+    valueJson: JSON.stringify({
+      kind: 'ProjectMaximumPreparingIssues',
+      maximumPreparingIssuesCount: 8,
+    }),
+  });
+  expect(operations[0]).toMatchObject({
+    operationId: expect.stringMatching(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    ),
+  });
+
+  await page.goto('/v2/projects/acme/settings');
+  await expect(
+    page.getByRole('spinbutton', {
+      name: 'Maximum preparing issues count for acme',
+    }),
+  ).toHaveValue('8');
+});
+
+test('disables save for an invalid preparation limit', async ({ page }) => {
+  await prepareStoredVersion(page);
+  await openSeededSettings(page, [
+    { pjcode: 'acme', maximumPreparingIssuesCount: 5 },
+  ]);
+  const dialog = page.getByRole('dialog', { name: 'Max settings' });
+  const input = dialog.getByRole('spinbutton', {
+    name: 'Maximum preparing issues count for acme',
+  });
+  await input.fill('1000');
+  await expect(
+    dialog.getByRole('button', { name: 'Save max settings' }),
+  ).toBeDisabled();
+});
+
+test('reports a failed project preparation limit sync while keeping settings usable', async ({
+  page,
+}) => {
+  await prepareStoredVersion(page);
+  const consoleErrors: string[] = [];
+  page.on(
+    'console',
+    (message) =>
+      message.type() === 'error' && consoleErrors.push(message.text()),
+  );
+  await page.route(
+    (url) => new URL(url).pathname === '/v2/api/projects',
+    (route) => {
+      expect(route.request().method()).toBe('GET');
+      return route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'unavailable' }),
+      });
+    },
+  );
+  await openProjectScreen(page);
+  await page.getByRole('button', { name: 'Open max settings' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Failed to load settings');
+  await expect(
+    page.getByRole('switch', {
+      name: 'Show executive summary & action button on Awaiting Owner list (all projects)',
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Save max settings' }),
+  ).toBeEnabled();
+  expect(consoleErrors).not.toEqual([]);
+});
+
+test('keeps max settings open when a preparation limit write fails', async ({
+  page,
+}) => {
+  await prepareStoredVersion(page);
+  await openSeededSettings(page, [
+    { pjcode: 'acme', maximumPreparingIssuesCount: 5 },
+  ]);
+  await page.evaluate(() => {
+    const originalPut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function put(value, key) {
+      const fail = () => {
+        throw new DOMException('write unavailable', 'QuotaExceededError');
+      };
+      return this.name === 'pendingOperations'
+        ? fail()
+        : originalPut.call(this, value, key);
+    };
+  });
+  const dialog = page.getByRole('dialog', { name: 'Max settings' });
+  await dialog
+    .getByRole('spinbutton', {
+      name: 'Maximum preparing issues count for acme',
+    })
+    .fill('8');
+  await dialog.getByRole('button', { name: 'Save max settings' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Failed to save settings');
 });
 
 test('keeps max settings open and reports a storage failure', async ({
