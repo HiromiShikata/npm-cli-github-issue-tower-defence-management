@@ -454,21 +454,48 @@ export const serveInboundMessageIngest = async (
     );
     if (wait > 0) await sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
   };
+  let gmailProcessingFailure: unknown = null;
+  let chatProcessingFailure: unknown = null;
+  let gmailProcessing = Promise.resolve();
+  let chatProcessing = Promise.resolve();
+  let failServe: (error: unknown) => void = () => undefined;
   const pullGmail = async (): Promise<void> => {
-    await serve.handleGmailDeliveries(
-      await withInboundOperation('Pub/Sub pull', null, () =>
-        adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
-      ),
+    if (gmailProcessingFailure !== null)
+      throw gmailProcessingFailure instanceof Error
+        ? gmailProcessingFailure
+        : new Error(
+            JSON.stringify(gmailProcessingFailure) ?? 'Gmail processing failed',
+          );
+    const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
+      adapters.pushSubscription.pull(config.gmail.subscriptionName, 10),
     );
-    await waitForNewTaskCap();
+    gmailProcessing = gmailProcessing.then(async () => {
+      await serve.handleGmailDeliveries(deliveries);
+      await waitForNewTaskCap();
+    });
+    void gmailProcessing.catch((error: unknown) => {
+      gmailProcessingFailure = error;
+      failServe(error);
+    });
   };
   const pullChat = async (): Promise<void> => {
-    await serve.handleChatDeliveries(
-      await withInboundOperation('Pub/Sub pull', null, () =>
-        adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
-      ),
+    if (chatProcessingFailure !== null)
+      throw chatProcessingFailure instanceof Error
+        ? chatProcessingFailure
+        : new Error(
+            JSON.stringify(chatProcessingFailure) ?? 'Chat processing failed',
+          );
+    const deliveries = await withInboundOperation('Pub/Sub pull', null, () =>
+      adapters.pushSubscription.pull(config.chat.subscriptionPullName, 10),
     );
-    await waitForNewTaskCap();
+    chatProcessing = chatProcessing.then(async () => {
+      await serve.handleChatDeliveries(deliveries);
+      await waitForNewTaskCap();
+    });
+    void chatProcessing.catch((error: unknown) => {
+      chatProcessingFailure = error;
+      failServe(error);
+    });
   };
   if (options.dryRun) {
     await Promise.all([
@@ -489,6 +516,7 @@ export const serveInboundMessageIngest = async (
   const fatal = new Promise<never>((_, reject) => {
     fail = reject;
   });
+  failServe = fail;
   const guarded = (
     label: string,
     source: 'gmail' | 'chat' | null,

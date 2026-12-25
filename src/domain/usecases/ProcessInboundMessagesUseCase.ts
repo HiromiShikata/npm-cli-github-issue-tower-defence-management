@@ -269,6 +269,15 @@ export type ProcessInboundMessagesInput = {
   onGithubWritten?: (messageKey: string) => void;
 };
 
+type InboundCandidateResult = {
+  item: InboundTriageBatchItem;
+  singleThreadMatchUrl: string | null;
+  singleThreadMatchIsActual: boolean;
+  trustedSentThreadMatch: boolean;
+  phoneMatchUrls: string[];
+  sentRecordTasks: CandidateTask[];
+};
+
 export class ProcessInboundMessagesUseCase {
   constructor(
     private readonly dependencies: ProcessInboundMessagesDependencies,
@@ -323,15 +332,84 @@ export class ProcessInboundMessagesUseCase {
     const notifyMessageSucceeded = (messageKey: string): void => {
       input.onMessageSucceeded?.(messageKey);
     };
+    let githubWriteTurn = Promise.resolve();
+    const pendingTriagePromises: Promise<void>[] = [];
+    const uniqueMessages = [
+      ...new Map(
+        input.messages.map((message) => [
+          inboundMessageKeyOf(message),
+          message,
+        ]),
+      ).values(),
+    ];
+    const messageOrder = new Map(
+      uniqueMessages.map((message, index) => [
+        inboundMessageKeyOf(message),
+        index,
+      ]),
+    );
     for (const messageBatch of chunkInboundItems(
-      input.messages,
+      uniqueMessages,
       INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
     )) {
       const outcomesBeforeBatch = outcomes.length;
       const triageUsagesBeforeBatch = triageUsages.length;
       const aiItems: InboundTriageBatchItem[] = [];
+      const seenMessageKeys = new Set<string>();
+      const candidatePreparationByMessageKey = new Map<
+        string,
+        Promise<{
+          candidateResult: InboundCandidateResult;
+          item: InboundTriageBatchItem;
+          usage: InboundTriageUsage | null;
+        }>
+      >();
+      let candidatePreparationsStarted = false;
+      const startCandidatePreparations = (): void => {
+        if (candidatePreparationsStarted) return;
+        candidatePreparationsStarted = true;
+        const eligibleMessages = messageBatch.filter(
+          (message) =>
+            !isSkippedInboundMessage(message, input.project.skipLabelIds) &&
+            !isCalendarNotificationInboundMessage(message),
+        );
+        const pending = [...eligibleMessages];
+        let nextIndex = 0;
+        const worker = async (): Promise<void> => {
+          while (nextIndex < pending.length) {
+            const message = pending[nextIndex++];
+            const preparation = (async () => {
+              const candidateResult = await this.candidatesOf(
+                message,
+                input.project,
+              );
+              const item = await this.appendDistinctiveNameCandidates(
+                message,
+                input.project,
+                candidateResult.item,
+                input.triageModel,
+              );
+              return {
+                candidateResult,
+                item: item.item,
+                usage: item.usage,
+              };
+            })();
+            candidatePreparationByMessageKey.set(
+              inboundMessageKeyOf(message),
+              preparation,
+            );
+            await preparation.catch(() => undefined);
+          }
+        };
+        void Promise.all(
+          Array.from({ length: Math.min(8, pending.length) }, () => worker()),
+        );
+      };
       for (const message of messageBatch) {
         const messageKey = inboundMessageKeyOf(message);
+        if (seenMessageKeys.has(messageKey)) continue;
+        seenMessageKeys.add(messageKey);
         if (
           !pendingRetryMessageKeys.has(messageKey) &&
           (await state.isProcessed(messageKey))
@@ -628,18 +706,32 @@ export class ProcessInboundMessagesUseCase {
           continue;
         }
         try {
-          const candidateResult = await this.candidatesOf(
-            message,
-            input.project,
-          );
-          const item = await this.appendDistinctiveNameCandidates(
-            message,
-            input.project,
-            candidateResult.item,
-            input.triageModel,
-          );
-          if (item.usage !== null) triageUsages.push(item.usage);
-          const candidateItem = item.item;
+          startCandidatePreparations();
+          const prepared =
+            candidatePreparationByMessageKey.get(messageKey) ??
+            (async () => {
+              const candidateResult = await this.candidatesOf(
+                message,
+                input.project,
+              );
+              const item = await this.appendDistinctiveNameCandidates(
+                message,
+                input.project,
+                candidateResult.item,
+                input.triageModel,
+              );
+              return {
+                candidateResult,
+                item: item.item,
+                usage: item.usage,
+              };
+            })();
+          const {
+            candidateResult,
+            item: candidateItem,
+            usage,
+          } = await prepared;
+          if (usage !== null) triageUsages.push(usage);
           if (candidateResult.singleThreadMatchUrl !== null)
             threadTaskByMessageKey.set(
               messageKey,
@@ -681,10 +773,16 @@ export class ProcessInboundMessagesUseCase {
           });
         }
       }
-      for (const batch of chunkInboundItems(
+      const triageBatches = chunkInboundItems(
         aiItems,
         INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
-      )) {
+      );
+      const triagePromises = triageBatches.map(async (batch) => {
+        const previousTurn = githubWriteTurn;
+        let releaseTurn: () => void = () => undefined;
+        githubWriteTurn = new Promise<void>((resolve) => {
+          releaseTurn = resolve;
+        });
         await this.triageAndAct(
           input,
           batch,
@@ -705,8 +803,13 @@ export class ProcessInboundMessagesUseCase {
           input.onTriageStarted,
           input.onTriageEnded,
           onGithubWritten,
+          async () => {
+            await previousTurn;
+            return releaseTurn;
+          },
         );
-      }
+      });
+      pendingTriagePromises.push(...triagePromises);
       const retryableOutcomes = new Set([
         'failed',
         'rateLimited',
@@ -738,8 +841,18 @@ export class ProcessInboundMessagesUseCase {
         triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
       });
     }
+    await Promise.all(pendingTriagePromises);
     return {
-      outcomes,
+      outcomes: outcomes
+        .map((outcome, index) => ({ outcome, index }))
+        .sort(
+          (left, right) =>
+            (messageOrder.get(left.outcome.messageKey) ??
+              uniqueMessages.length) -
+              (messageOrder.get(right.outcome.messageKey) ??
+                uniqueMessages.length) || left.index - right.index,
+        )
+        .map(({ outcome }) => outcome),
       triageUsages,
     };
   }
@@ -753,6 +866,7 @@ export class ProcessInboundMessagesUseCase {
       issueStatusRepository.beginCycle();
     if (nextActionRepository?.beginCycle !== undefined)
       nextActionRepository.beginCycle();
+    this.dependencies.taskRepository.beginSearchCycle?.();
     try {
       return await this.executeWithinCycle(input);
     } finally {
@@ -760,6 +874,7 @@ export class ProcessInboundMessagesUseCase {
         issueStatusRepository.endCycle();
       if (nextActionRepository?.endCycle !== undefined)
         nextActionRepository.endCycle();
+      this.dependencies.taskRepository.endSearchCycle?.();
     }
   }
 
@@ -886,14 +1001,7 @@ export class ProcessInboundMessagesUseCase {
   private async candidatesOf(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
-  ): Promise<{
-    item: InboundTriageBatchItem;
-    singleThreadMatchUrl: string | null;
-    singleThreadMatchIsActual: boolean;
-    trustedSentThreadMatch: boolean;
-    phoneMatchUrls: string[];
-    sentRecordTasks: CandidateTask[];
-  }> {
+  ): Promise<InboundCandidateResult> {
     const terms = candidateSearchTermsOf(message);
     const isCallNotice = isCallNoticeInboundMessage(message);
     const trackerKey = trackerKeyOf(message);
@@ -1467,6 +1575,7 @@ export class ProcessInboundMessagesUseCase {
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
     onGithubWritten?: (messageKey: string) => void,
+    acquireGithubTurn?: () => Promise<() => void>,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -1504,7 +1613,10 @@ export class ProcessInboundMessagesUseCase {
     } finally {
       onTriageEnded(triageMessageKeys);
     }
-    if (unjudgedMessageIds.length > 0) {
+    if (
+      unjudgedMessageIds.length > 0 &&
+      aiItems.some((item) => item.candidates.length > 0)
+    ) {
       const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
         (messageId) =>
           aiItems.some(
@@ -1661,6 +1773,8 @@ export class ProcessInboundMessagesUseCase {
       );
     }
     const failedContinuationMessageIds = new Set<string>();
+    const releaseGithubTurn =
+      acquireGithubTurn === undefined ? undefined : await acquireGithubTurn();
     for (const judgement of judgements) {
       const message = messageById.get(judgement.messageId);
       if (
@@ -1855,6 +1969,7 @@ export class ProcessInboundMessagesUseCase {
         });
       }
     }
+    releaseGithubTurn?.();
   }
 
   private pushFailureOutcome(
