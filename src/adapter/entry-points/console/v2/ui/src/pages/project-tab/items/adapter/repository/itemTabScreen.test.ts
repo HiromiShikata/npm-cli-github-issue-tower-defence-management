@@ -127,6 +127,83 @@ describe('item tab screen repository functions', () => {
     ).toEqual([]);
   });
 
+  it('uses the project status option name when creating the awaiting workspace operation', async () => {
+    const localStore = await prepareLocalStore();
+    await localStore.projectRepository.save({
+      ...project,
+      statusOptions: [
+        { name: 'Awaiting Owner', color: 'YELLOW' },
+        { name: 'aWaItInG wOrKsPaCe', color: 'GREEN' },
+      ],
+    });
+
+    await itemTabScreenOk({
+      localStore,
+      clock: createInMemoryClock(),
+      randomUUID: () => 'operation-case-insensitive',
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/prs',
+      tabName: 'Awaiting Owner',
+      agentFilter: null,
+      projectItemId: item.projectItemId,
+      projectItemKind: item.kind,
+      repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+      number: item.number,
+      awaitingWorkspaceStatus: 'aWaItInG wOrKsPaCe',
+    });
+
+    await expect(
+      localStore.pendingOperationRepository.find(
+        'project-a',
+        'operation-case-insensitive',
+      ),
+    ).resolves.toMatchObject({
+      value: {
+        statusName: 'aWaItInG wOrKsPaCe',
+        commentBody: 'ok',
+      },
+    });
+  });
+
+  it('does not create an operation when the project has no awaiting workspace status option', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectRepository.save({
+      ...project,
+      statusOptions: [{ name: 'Awaiting Owner', color: 'YELLOW' }],
+    });
+    await localStore.storyRepository.replaceAll('project-a', [story]);
+    await localStore.projectItemRepository.replaceAll('project-a', [item]);
+    await localStore.syncCursorRepository.save({
+      pjcode: 'project-a',
+      revision: 1,
+      lastFullSyncAt: new Date('2026-12-24T00:00:00Z'),
+    });
+
+    await expect(
+      itemTabScreenOk({
+        localStore,
+        clock: createInMemoryClock(),
+        randomUUID: () => 'operation-without-status-option',
+      })({
+        pjcode: 'project-a',
+        screenUrl: '/projects/project-a/prs',
+        tabName: 'Awaiting Owner',
+        agentFilter: null,
+        projectItemId: item.projectItemId,
+        projectItemKind: item.kind,
+        repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+        number: item.number,
+      }),
+    ).rejects.toThrow('Awaiting Workspace status option not found');
+    await expect(
+      localStore.pendingOperationRepository.find(
+        'project-a',
+        'operation-without-status-option',
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it('rejects when saving the pending operation fails', async () => {
     const localStore = await prepareLocalStore();
     localStore.pendingOperationRepository.save = async () => {
