@@ -81,7 +81,11 @@ const readFirstFrameElapsedMs = async (
     undefined,
     { timeout: 10_000 },
   );
-  return handle.jsonValue<number>();
+  const elapsedMs = await handle.jsonValue();
+  if (typeof elapsedMs !== 'number') {
+    throw new Error('Stored video first-frame timing was not recorded');
+  }
+  return elapsedMs;
 };
 
 test('displays the first frame of a stored video within 200 ms from opening the detail', async ({
