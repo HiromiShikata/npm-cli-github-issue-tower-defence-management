@@ -127,20 +127,21 @@ const isRetryableGitHubFailure = (error: unknown): boolean => {
     return false;
   const status = error.status;
   if (isTransientServerErrorStatus(status) || status === 429) return true;
-  if (
-    status !== 403 ||
-    !('headers' in error) ||
-    typeof error.headers !== 'object' ||
-    error.headers === null ||
-    !('get' in error.headers) ||
-    typeof error.headers.get !== 'function'
-  )
+  if (status !== 403 || !('headers' in error) || !hasHeaderGet(error.headers))
     return false;
   return (
     error.headers.get('x-ratelimit-remaining') === '0' ||
     error.headers.get('retry-after') !== null
   );
 };
+
+const hasHeaderGet = (
+  value: unknown,
+): value is { get: (name: string) => string | null } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'get' in value &&
+  typeof value.get === 'function';
 
 const itemStub = (location: Location): Issue => ({
   nameWithOwner: '',
@@ -368,7 +369,9 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       return { kind: 'rejected', reason: 'projectItemNotFound' };
     let project = await resolveProject(dependencies, projectCode, operation);
     let resolution = resolveTarget(project, operation.value);
-    if (resolution.kind !== 'resolved') {
+    if (resolution.kind === 'projectFieldNotFound')
+      return { kind: 'rejected', reason: resolution.kind };
+    if (resolution.kind === 'projectFieldOptionNotFound') {
       const reread = await dependencies.projectRepository.getProject(
         project.id,
       );
@@ -378,6 +381,15 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       }
       if (resolution.kind !== 'resolved')
         return { kind: 'rejected', reason: resolution.kind };
+    }
+    if (operation.value.kind === 'NextActionHour') {
+      const reread = await dependencies.projectRepository.getProject(
+        project.id,
+      );
+      if (reread !== null && reread.nextActionHour !== null) {
+        project = reread;
+        resolution = resolveTarget(project, operation.value);
+      }
     }
     const repository = dependencies.resolveIssueRepository(location.url);
     const reference = await repository.getProjectItemById(
@@ -389,6 +401,8 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
     if (issue === null || issue.itemId !== location.projectItemId)
       return { kind: 'rejected', reason: 'projectItemNotFound' };
     const stub = itemStub(location);
+    if (resolution.kind !== 'resolved')
+      return { kind: 'rejected', reason: resolution.kind };
     try {
       const target = resolution.target;
       switch (target.kind) {
@@ -536,9 +550,8 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
         ? { kind: 'notApplied' }
         : { kind: 'applied' };
     } catch (error: unknown) {
-      return isRetryableGitHubFailure(error)
-        ? { kind: 'unreadable' }
-        : Promise.reject(error);
+      if (isRetryableGitHubFailure(error)) return { kind: 'unreadable' };
+      throw error;
     }
   };
   return {
@@ -547,9 +560,9 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       try {
         return await apply(projectCode, operation);
       } catch (error: unknown) {
-        return isRetryableGitHubFailure(error)
-          ? { kind: 'retryable', reason: 'githubRequestFailed' }
-          : Promise.reject(error);
+        if (isRetryableGitHubFailure(error))
+          return { kind: 'retryable', reason: 'githubRequestFailed' };
+        throw error;
       }
     },
     readApplicationState,
