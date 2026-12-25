@@ -1,3 +1,9 @@
+# [2.302.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.9...v2.302.0) (2026-12-25)
+
+### Features
+
+* **inbound:** overlap Gmail pull with processing and bound lookup concurrency ([#4395](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4395)) ([732ad21](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/732ad215991001525914cea00700a0c3628f00ab))
+
 ## [2.301.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.8...v2.301.9) (2026-12-25)
 
 ### Bug Fixes
