@@ -1767,6 +1767,7 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: 'https://github.com/example/tasks/issues/1',
           title: 'Sample task',
           body: 'Task body without the sent message id',
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
         },
       ],
     },
@@ -1779,6 +1780,7 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: 'https://github.com/example/tasks/issues/1',
           title: 'Sample task',
           body: 'Task body records a1b2c3d4e5f60001',
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
         },
       ],
     },
@@ -1890,13 +1892,13 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: searchItems[0].html_url,
         title: searchItems[0].title,
         body: searchItems[0].body,
-        conversationMentionExcerpts: [`Human sent-record note for ${threadId}`],
+        mentionExcerpts: [`Human sent-record note for ${threadId}`],
       },
       {
         issueUrl: searchItems[1].html_url,
         title: searchItems[1].title,
         body: searchItems[1].body,
-        conversationMentionExcerpts: [`Task body records ${threadId}`],
+        mentionExcerpts: [`Task body records ${threadId}`],
       },
     ]);
     expect(runCommand.mock.calls[0][1].join(' ')).toContain(`"${threadId}"`);
@@ -1983,12 +1985,12 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl,
         title: 'Task E',
         body: currentBody,
-        conversationMentionExcerpts: [earlierBody],
+        mentionExcerpts: [earlierBody],
       },
     ]);
   });
 
-  it('sets conversation excerpts only for conversation-id search results', async () => {
+  it('sets mention excerpts for both conversation-id and sent-message-id search results', async () => {
     const threadId = 'thread0000000001';
     const sentMessageId = 'message0000000001';
     const searchItems = [
@@ -2008,22 +2010,31 @@ describe('GhCliInboundTaskRepository', () => {
       noWaitGitHubSearchPacer,
     );
 
-    const conversationTasks =
+    const conversationTasks: Array<{
+      issueUrl: string;
+      title: string;
+      mentionExcerpts?: string[];
+    }> =
       await repository.searchOpenTasksMentioningConversationAfterSentMessages(
         'example/tasks',
         threadId,
         [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
       );
     expect(conversationTasks).toHaveLength(1);
-    expect(
-      Array.isArray(conversationTasks[0].conversationMentionExcerpts),
-    ).toBe(true);
-    const sentMessageTasks =
-      await repository.searchOpenTasksMentioningSentMessages('example/tasks', [
-        { sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' },
-      ]);
+    expect(Array.isArray(conversationTasks[0].mentionExcerpts)).toBe(true);
+    const sentMessageTasks: Array<{
+      issueUrl: string;
+      title: string;
+      mentionExcerpts?: string[];
+    }> = await repository.searchOpenTasksMentioningSentMessages(
+      'example/tasks',
+      [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
+    );
     expect(sentMessageTasks).toHaveLength(1);
-    expect(sentMessageTasks[0].conversationMentionExcerpts).toBeUndefined();
+    expect(Array.isArray(sentMessageTasks[0].mentionExcerpts)).toBe(true);
+    expect(sentMessageTasks[0].mentionExcerpts).toEqual([
+      expect.stringContaining(sentMessageId),
+    ]);
   });
 
   it('returns the full body for a sent-record task containing a tracker key', async () => {

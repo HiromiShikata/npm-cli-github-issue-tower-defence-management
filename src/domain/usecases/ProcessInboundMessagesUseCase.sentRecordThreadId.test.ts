@@ -12,6 +12,10 @@ import type {
 import { buildInboundSentRecordPartyPrompt } from '../services/inboundMessage/inboundSentRecordParty';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
+type MentionedCandidateTask = CandidateTask & {
+  mentionExcerpts: string[];
+};
+
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
@@ -35,21 +39,23 @@ const inboundReply: InboundMessage = {
   senderDisplayName: null,
 };
 
-const sentRecordTasks: CandidateTask[] = [
+const sentRecordTasks: MentionedCandidateTask[] = [
   {
     issueUrl: 'https://github.com/example/tasks/issues/1',
     title: 'Task A',
+    mentionExcerpts: ['sent message context A'],
   },
   {
     issueUrl: 'https://github.com/example/tasks/issues/2',
     title: 'Task B',
+    mentionExcerpts: ['sent message context B'],
   },
 ];
 
-const conversationOnlySentRecordTask: CandidateTask = {
+const conversationOnlySentRecordTask: MentionedCandidateTask = {
   issueUrl: 'https://github.com/example/tasks/issues/3',
   title: 'Task C',
-  conversationMentionExcerpts: ['context thread0000000001 context'],
+  mentionExcerpts: ['context thread0000000001 context'],
 };
 
 it('records a reply on every task that sent or recorded the conversation 2.5 hours later', async () => {
@@ -74,7 +80,9 @@ it('records a reply on every task that sent or recorded the conversation 2.5 hou
       return {
         rawText: JSON.stringify({
           judgements: [
-            { issueUrl: conversationOnlySentRecordTask.issueUrl, party: true },
+            ...[...sentRecordTasks, conversationOnlySentRecordTask].map(
+              ({ issueUrl }) => ({ issueUrl, party: true }),
+            ),
           ],
         }),
         inputTokens: 2,
@@ -173,9 +181,13 @@ type Scenario = {
 
 const runScenario = async ({
   conversationTask = conversationOnlySentRecordTask,
+  sentTasks = sentRecordTasks,
+  destinationIssueUrl = null,
   triageImplementation,
 }: {
-  conversationTask?: CandidateTask;
+  conversationTask?: MentionedCandidateTask;
+  sentTasks?: MentionedCandidateTask[];
+  destinationIssueUrl?: string | null;
   triageImplementation?: (prompt: string) => Promise<InboundTriageRunResult>;
 } = {}): Promise<Scenario> => {
   const commentOnTask = jest.fn(
@@ -186,13 +198,13 @@ const runScenario = async ({
     [{ model: string; prompt: string }]
   >(async ({ prompt }) => {
     if (triageImplementation !== undefined) return triageImplementation(prompt);
-    if (
-      prompt ===
-      buildInboundSentRecordPartyPrompt(inboundReply, [conversationTask])
-    ) {
+    if (prompt.includes('Decide whether each listed open task')) {
       return {
         rawText: JSON.stringify({
-          judgements: [{ issueUrl: conversationTask.issueUrl, party: true }],
+          judgements: [...sentTasks, conversationTask].map(({ issueUrl }) => ({
+            issueUrl,
+            party: true,
+          })),
         }),
         inputTokens: 2,
         outputTokens: 2,
@@ -204,7 +216,7 @@ const runScenario = async ({
           {
             messageId: inboundReply.messageId,
             category: 'record',
-            candidateIssueUrl: null,
+            candidateIssueUrl: destinationIssueUrl,
           },
         ],
       }),
@@ -215,9 +227,9 @@ const runScenario = async ({
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
-    searchOpenTasksMentioningSentMessages: jest.fn(async () => sentRecordTasks),
+    searchOpenTasksMentioningSentMessages: jest.fn(async () => sentTasks),
     searchOpenTasksMentioningConversationAfterSentMessages: jest.fn(
-      async () => [sentRecordTasks[1], conversationTask],
+      async () => [sentTasks[1] ?? sentTasks[0], conversationTask],
     ),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
@@ -252,7 +264,10 @@ const runScenario = async ({
     mainTriagePrompt: triage.mock.calls.find(
       ([call]) =>
         call.prompt !==
-        buildInboundSentRecordPartyPrompt(inboundReply, [conversationTask]),
+        buildInboundSentRecordPartyPrompt(inboundReply, [
+          ...sentTasks,
+          conversationTask,
+        ]),
     )?.[0].prompt,
   };
 };
@@ -275,6 +290,7 @@ it('records a reply on every task that sent or recorded the conversation 2.5 hou
       ([call]) =>
         call.prompt ===
         buildInboundSentRecordPartyPrompt(inboundReply, [
+          ...sentRecordTasks,
           conversationOnlySentRecordTask,
         ]),
     ),
@@ -291,15 +307,17 @@ it.each([
       triageImplementation: async (prompt) =>
         prompt ===
         buildInboundSentRecordPartyPrompt(inboundReply, [
+          ...sentRecordTasks,
           conversationOnlySentRecordTask,
         ])
           ? {
               rawText: JSON.stringify({
                 judgements: [
-                  {
-                    issueUrl: conversationOnlySentRecordTask.issueUrl,
-                    party,
-                  },
+                  ...sentRecordTasks.map(({ issueUrl }) => ({
+                    issueUrl,
+                    party: true,
+                  })),
+                  { issueUrl: conversationOnlySentRecordTask.issueUrl, party },
                 ],
               }),
               inputTokens: 2,
@@ -334,20 +352,25 @@ it.each([
 ])(
   'party-checks a thread-id-only task with empty excerpts when party=$party',
   async ({ party, expectedComment }) => {
-    const threadIdOnlyTaskWithEmptyExcerpts: CandidateTask = {
+    const threadIdOnlyTaskWithEmptyExcerpts: MentionedCandidateTask = {
       ...conversationOnlySentRecordTask,
-      conversationMentionExcerpts: [],
+      mentionExcerpts: [],
     };
     const scenario = await runScenario({
       conversationTask: threadIdOnlyTaskWithEmptyExcerpts,
       triageImplementation: async (prompt) =>
         prompt ===
         buildInboundSentRecordPartyPrompt(inboundReply, [
+          ...sentRecordTasks,
           threadIdOnlyTaskWithEmptyExcerpts,
         ])
           ? {
               rawText: JSON.stringify({
                 judgements: [
+                  ...sentRecordTasks.map(({ issueUrl }) => ({
+                    issueUrl,
+                    party: true,
+                  })),
                   {
                     issueUrl: threadIdOnlyTaskWithEmptyExcerpts.issueUrl,
                     party,
@@ -377,6 +400,7 @@ it.each([
         ([call]) =>
           call.prompt ===
           buildInboundSentRecordPartyPrompt(inboundReply, [
+            ...sentRecordTasks,
             threadIdOnlyTaskWithEmptyExcerpts,
           ]),
       ),
@@ -395,6 +419,7 @@ it('leaves the message unprocessed and reports failure when the party check thro
       if (
         prompt ===
         buildInboundSentRecordPartyPrompt(inboundReply, [
+          ...sentRecordTasks,
           conversationOnlySentRecordTask,
         ])
       )
@@ -418,13 +443,112 @@ it('leaves the message unprocessed and reports failure when the party check thro
   expect(scenario.markProcessed).not.toHaveBeenCalled();
 });
 
-it('does not party-check a task found by sent-message-id mention', async () => {
-  const sentMessageOnlyTask: CandidateTask = {
+it.each([
+  { party: false, expectedComment: false },
+  { party: true, expectedComment: true },
+])(
+  'party-checks a task found by sent-message-id mention when party=$party',
+  async ({ party, expectedComment }) => {
+    const sentMessageOnlyTask: MentionedCandidateTask = {
+      issueUrl: 'https://github.com/example/tasks/issues/4',
+      title: 'Task D',
+      mentionExcerpts: ['sent message context D'],
+    };
+    const scenario = await runScenario({
+      sentTasks: [sentMessageOnlyTask],
+      triageImplementation: async (prompt) =>
+        prompt ===
+        buildInboundSentRecordPartyPrompt(inboundReply, [
+          sentMessageOnlyTask,
+          conversationOnlySentRecordTask,
+        ])
+          ? {
+              rawText: JSON.stringify({
+                judgements: [
+                  { issueUrl: sentMessageOnlyTask.issueUrl, party },
+                  {
+                    issueUrl: conversationOnlySentRecordTask.issueUrl,
+                    party: true,
+                  },
+                ],
+              }),
+              inputTokens: 2,
+              outputTokens: 2,
+            }
+          : {
+              rawText: JSON.stringify({
+                judgements: [
+                  {
+                    messageId: inboundReply.messageId,
+                    category: 'record',
+                    candidateIssueUrl: null,
+                  },
+                ],
+              }),
+              inputTokens: 1,
+              outputTokens: 1,
+            },
+    });
+
+    expect(
+      scenario.commentOnTask.mock.calls.some(
+        ([issueUrl]) => issueUrl === sentMessageOnlyTask.issueUrl,
+      ),
+    ).toBe(expectedComment);
+    expect(
+      scenario.triage.mock.calls.filter(
+        ([call]) =>
+          call.prompt ===
+          buildInboundSentRecordPartyPrompt(inboundReply, [
+            sentMessageOnlyTask,
+            conversationOnlySentRecordTask,
+          ]),
+      ),
+    ).toHaveLength(1);
+  },
+);
+
+it('records the chosen destination even when its sent-message party judgement is false', async () => {
+  const sentMessageOnlyTask: MentionedCandidateTask = {
     issueUrl: 'https://github.com/example/tasks/issues/4',
     title: 'Task D',
+    mentionExcerpts: ['sent message context D'],
   };
   const scenario = await runScenario({
-    conversationTask: sentMessageOnlyTask,
+    sentTasks: [sentMessageOnlyTask],
+    destinationIssueUrl: sentMessageOnlyTask.issueUrl,
+    triageImplementation: async (prompt) =>
+      prompt ===
+      buildInboundSentRecordPartyPrompt(inboundReply, [
+        sentMessageOnlyTask,
+        conversationOnlySentRecordTask,
+      ])
+        ? {
+            rawText: JSON.stringify({
+              judgements: [
+                { issueUrl: sentMessageOnlyTask.issueUrl, party: false },
+                {
+                  issueUrl: conversationOnlySentRecordTask.issueUrl,
+                  party: true,
+                },
+              ],
+            }),
+            inputTokens: 2,
+            outputTokens: 2,
+          }
+        : {
+            rawText: JSON.stringify({
+              judgements: [
+                {
+                  messageId: inboundReply.messageId,
+                  category: 'record',
+                  candidateIssueUrl: sentMessageOnlyTask.issueUrl,
+                },
+              ],
+            }),
+            inputTokens: 1,
+            outputTokens: 1,
+          },
   });
 
   expect(scenario.commentOnTask).toHaveBeenCalledWith(
@@ -432,12 +556,15 @@ it('does not party-check a task found by sent-message-id mention', async () => {
     expect.any(String),
   );
   expect(
-    scenario.triage.mock.calls.filter(([call]) =>
-      call.prompt.includes(
-        '{"judgements":[{"issueUrl":"<listed URL>","party":true}]}',
-      ),
+    scenario.triage.mock.calls.filter(
+      ([call]) =>
+        call.prompt ===
+        buildInboundSentRecordPartyPrompt(inboundReply, [
+          sentMessageOnlyTask,
+          conversationOnlySentRecordTask,
+        ]),
     ),
-  ).toHaveLength(0);
+  ).toHaveLength(1);
 });
 
 it('keeps the thread-id-only task in the main triage candidate list', async () => {

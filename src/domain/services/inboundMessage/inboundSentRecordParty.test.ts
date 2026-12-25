@@ -7,20 +7,23 @@ import {
   parseInboundSentRecordPartyOutput,
 } from './inboundSentRecordParty';
 
-type ConversationCandidateTask = CandidateTask & {
-  conversationMentionExcerpts: string[];
+type MentionedCandidateTask = Omit<
+  CandidateTask,
+  'conversationMentionExcerpts'
+> & {
+  mentionExcerpts: string[];
 };
 
-const tasks: ConversationCandidateTask[] = [
+const tasks: MentionedCandidateTask[] = [
   {
     issueUrl: 'https://github.com/example/tasks/issues/1',
     title: 'First task',
-    conversationMentionExcerpts: ['first excerpt'],
+    mentionExcerpts: ['first excerpt'],
   },
   {
     issueUrl: 'https://github.com/example/tasks/issues/2',
     title: 'Second task',
-    conversationMentionExcerpts: ['second excerpt'],
+    mentionExcerpts: ['second excerpt'],
   },
 ];
 
@@ -90,8 +93,8 @@ it('includes task titles, excerpts, subject, and the exact output shape in the p
 
   expect(prompt).toContain(tasks[0].title);
   expect(prompt).toContain(tasks[1].title);
-  expect(prompt).toContain(tasks[0].conversationMentionExcerpts[0]);
-  expect(prompt).toContain(tasks[1].conversationMentionExcerpts[0]);
+  expect(prompt).toContain(tasks[0].mentionExcerpts[0]);
+  expect(prompt).toContain(tasks[1].mentionExcerpts[0]);
   expect(prompt).toContain(message.subject);
   expect(prompt).toContain(
     '{"judgements":[{"issueUrl":"<listed URL>","party":true}]}',
