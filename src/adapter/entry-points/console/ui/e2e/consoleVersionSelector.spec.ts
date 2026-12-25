@@ -66,3 +66,30 @@ test('a stored V2 preference still attempts the redirect while offline', async (
     await harness.stop();
   }
 });
+
+test('a stored V2 preference redirects a direct root open', async ({ page }) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await page.addInitScript(() => localStorage.setItem('tdpm-console-version', 'v2'));
+    const rootUrl = new URL(harness.appRootUrl);
+    rootUrl.pathname = '/';
+    await page.goto(rootUrl.toString());
+    await page.waitForURL((url) => url.pathname === '/v2/');
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('a stored V2 preference redirects a project-only open after V1 selects its tab', async ({ page }) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    await page.addInitScript(() => localStorage.setItem('tdpm-console-version', 'v2'));
+    await page.goto(harness.appRootUrl);
+    await page.waitForURL(new RegExp(`^.*/v2/projects/${CONSOLE_E2E_PJCODE}/[a-z-]+$`));
+    expect(new URL(page.url()).pathname).toMatch(
+      new RegExp(`/v2/projects/${CONSOLE_E2E_PJCODE}/[a-z-]+$`),
+    );
+  } finally {
+    await harness.stop();
+  }
+});

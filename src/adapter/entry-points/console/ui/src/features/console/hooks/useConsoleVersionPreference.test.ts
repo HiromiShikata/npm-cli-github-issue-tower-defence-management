@@ -19,6 +19,14 @@ describe('useConsoleVersionPreference', () => {
     expect(result.current.selectedVersion).toBe('v1');
   });
 
+  it('keeps V1 selected when V2 is stored', () => {
+    localStorage.setItem('tdpm-console-version', 'v2');
+
+    const { result } = renderHook(() => useConsoleVersionPreference());
+
+    expect(result.current.selectedVersion).toBe('v1');
+  });
+
   it('stores V1 without navigating', () => {
     const navigateTo = jest.fn();
     const { result } = renderHook(() => useConsoleVersionPreference(navigateTo));
