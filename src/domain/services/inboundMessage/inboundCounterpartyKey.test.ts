@@ -322,3 +322,76 @@ describe('counterparty record owner resolution', () => {
     }
   });
 });
+
+describe('counterparty record owner when several tasks record the same identifier', () => {
+  it('routes to the one task whose record of the identifier is the latest before the receipt', () => {
+    const cases = [
+      {
+        name: 'latest record among several tasks before receipt',
+        input: message({ subject: '売り案件No. 89552の交渉に新着メッセージがあります' }),
+        tasks: [
+          task('21', '2026-12-24T06:00:00Z', {
+            kind: 'platformDealNumber',
+            value: '89552',
+          }),
+          task('22', '2026-12-24T07:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '89552',
+          }),
+          task('23', '2026-12-24T05:00:00Z', {
+            kind: 'platformDealNumber',
+            value: '89552',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/22'],
+      },
+      {
+        name: 'latest record tied between two tasks stays ambiguous',
+        input: message({ subject: '売り案件No. 89552の交渉に新着メッセージがあります' }),
+        tasks: [
+          task('24', '2026-12-24T07:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '89552',
+          }),
+          task('25', '2026-12-24T07:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '89552',
+          }),
+        ],
+        expected: [
+          'https://github.com/example/tasks/issues/24',
+          'https://github.com/example/tasks/issues/25',
+        ],
+      },
+      {
+        name: 'TRANBI room with several records picks the latest',
+        input: message({
+          subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
+          body: '交渉ルーム B000002',
+        }),
+        tasks: [
+          task('26', '2026-12-24T01:00:00Z', {
+            kind: 'platformRoomId',
+            value: 'B000002',
+          }),
+          task('27', '2026-12-24T07:00:00Z', {
+            kind: 'platformRoomId',
+            value: 'B000002',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/27'],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect({
+        name: testCase.name,
+        owners: counterpartyRecordOwnerIssueUrls(
+          testCase.input,
+          testCase.tasks,
+          ownDomains,
+        ),
+      }).toEqual({ name: testCase.name, owners: testCase.expected });
+    }
+  });
+});
