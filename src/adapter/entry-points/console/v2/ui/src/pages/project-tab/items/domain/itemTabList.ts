@@ -10,10 +10,7 @@ import {
   type ProjectTabName,
   selectProjectItemsForTab,
 } from '../../../../domain/ProjectTab';
-import {
-  projectItemsArrangeByStory,
-  type Story,
-} from '../../../../domain/Story';
+import type { Story } from '../../../../domain/Story';
 import { formatFullTimestamp, formatRelativeTime } from './relativeTime';
 
 export type ItemTabName =
@@ -71,6 +68,54 @@ const excluded: Record<ItemTabName, string[]> = {
   ],
   'Workflow Blocker': ['done'],
   Queued: [],
+};
+const arrangeItemTabItemsByStory = (
+  stories: Story[],
+  items: ProjectItem[],
+  preserveItemInputOrder: boolean,
+) => {
+  const storyByOptionId = new Map(
+    stories.map((story) => [story.storyOptionId, story]),
+  );
+  const itemsByStory = new Map<string, ProjectItem[]>();
+  const unknownStoryItems: ProjectItem[] = [];
+  for (const item of items) {
+    const story =
+      item.storyOptionId === null
+        ? undefined
+        : storyByOptionId.get(item.storyOptionId);
+    if (!story) {
+      unknownStoryItems.push(item);
+      continue;
+    }
+    const storyItems = itemsByStory.get(story.storyOptionId) ?? [];
+    storyItems.push(item);
+    itemsByStory.set(story.storyOptionId, storyItems);
+  }
+  const groups = [...stories]
+    .sort((leftStory, rightStory) => leftStory.order - rightStory.order)
+    .flatMap((story) => {
+      const storyItems = itemsByStory.get(story.storyOptionId);
+      if (!storyItems) return [];
+      const orderedItems = preserveItemInputOrder
+        ? storyItems
+        : [...storyItems].sort(
+            (left, right) =>
+              (left.boardPosition ?? Number.MAX_SAFE_INTEGER) -
+              (right.boardPosition ?? Number.MAX_SAFE_INTEGER),
+          );
+      return [{ story, items: orderedItems }];
+    });
+  const orderedUnknownStoryItems = preserveItemInputOrder
+    ? unknownStoryItems
+    : [...unknownStoryItems].sort(
+        (left, right) =>
+          (left.boardPosition ?? Number.MAX_SAFE_INTEGER) -
+          (right.boardPosition ?? Number.MAX_SAFE_INTEGER),
+      );
+  return orderedUnknownStoryItems.length === 0
+    ? groups
+    : [...groups, { story: null, items: orderedUnknownStoryItems }];
 };
 export const buildItemTabList = ({
   tabName,
@@ -139,37 +184,39 @@ export const buildItemTabList = ({
     project.agentOptions
       ?.find((option) => option.name === name)
       ?.color.toUpperCase() ?? 'GRAY';
-  const groups = projectItemsArrangeByStory(stories, filtered).map(
-    ({ story, items: groupItems }) => ({
-      storyOptionId: story?.storyOptionId ?? null,
-      storyName: story?.name ?? '(No story)',
-      storyColor: story?.color.toUpperCase() ?? 'GRAY',
-      rows: groupItems.map((item) => ({
-        projectItemId: item.projectItemId,
-        kind: item.kind,
-        number: item.number,
-        title: item.title,
-        repositoryName: item.repositoryNameWithOwner ?? null,
-        openedRelative: item.createdAt
-          ? formatRelativeTime(item.createdAt, now)
+  const groups = arrangeItemTabItemsByStory(
+    stories,
+    filtered,
+    tabName === 'Todo by human',
+  ).map(({ story, items: groupItems }) => ({
+    storyOptionId: story?.storyOptionId ?? null,
+    storyName: story?.name ?? '(No story)',
+    storyColor: story?.color.toUpperCase() ?? 'GRAY',
+    rows: groupItems.map((item) => ({
+      projectItemId: item.projectItemId,
+      kind: item.kind,
+      number: item.number,
+      title: item.title,
+      repositoryName: item.repositoryNameWithOwner ?? null,
+      openedRelative: item.createdAt
+        ? formatRelativeTime(item.createdAt, now)
+        : null,
+      openedFull: item.createdAt ? formatFullTimestamp(item.createdAt) : null,
+      status: item.status ?? '',
+      statusColor: statusColor(item.status),
+      agent: item.agent,
+      agentColor: agentColor(item.agent),
+      nextActionDate: item.nextActionDate
+        ? item.nextActionDate.toISOString().slice(0, 10)
+        : null,
+      nextActionHour: item.nextActionHour,
+      dependedIssueUrls: item.dependedIssueUrls,
+      executiveSummary:
+        tabName === 'Awaiting Owner' && item.executiveSummary?.trim()
+          ? item.executiveSummary
           : null,
-        openedFull: item.createdAt ? formatFullTimestamp(item.createdAt) : null,
-        status: item.status ?? '',
-        statusColor: statusColor(item.status),
-        agent: item.agent,
-        agentColor: agentColor(item.agent),
-        nextActionDate: item.nextActionDate
-          ? item.nextActionDate.toISOString().slice(0, 10)
-          : null,
-        nextActionHour: item.nextActionHour,
-        dependedIssueUrls: item.dependedIssueUrls,
-        executiveSummary:
-          tabName === 'Awaiting Owner' && item.executiveSummary?.trim()
-            ? item.executiveSummary
-            : null,
-      })),
-    }),
-  );
+    })),
+  }));
   return {
     groups,
     agentOptions,

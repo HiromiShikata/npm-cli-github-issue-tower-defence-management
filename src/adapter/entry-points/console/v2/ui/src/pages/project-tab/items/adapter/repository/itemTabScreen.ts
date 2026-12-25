@@ -1,3 +1,4 @@
+import { findAwaitingWorkspaceStatusOption } from '../../../../../domain/Project';
 import type { ProjectItemKind } from '../../../../../domain/ProjectItem';
 import { buildProjectItemActionChanges } from '../../../../../domain/ProjectItemAction';
 import type { Clock } from '../../../../../usecase/adapter-interface/clock';
@@ -42,6 +43,13 @@ export const itemTabScreenOk =
       awaitingWorkspaceStatus?: string;
     },
   ) => {
+    const project = await localStore.projectRepository.load(input.pjcode);
+    const awaitingWorkspaceStatus = findAwaitingWorkspaceStatusOption(
+      project?.statusOptions ?? null,
+    );
+    if (!awaitingWorkspaceStatus) {
+      throw new Error('Awaiting Workspace status option not found');
+    }
     const projectItem = (
       await localStore.projectItemRepository.listByProject(input.pjcode)
     ).find((item) => item.projectItemId === input.projectItemId);
@@ -49,7 +57,10 @@ export const itemTabScreenOk =
       throw new Error(`Project item not found: ${input.projectItemId}`);
     }
     const [change] = buildProjectItemActionChanges(
-      { type: 'OkAndAwaitingWorkspace' },
+      {
+        type: 'OkAndAwaitingWorkspace',
+        statusName: awaitingWorkspaceStatus.name,
+      },
       projectItem,
       clock.now(),
     );
