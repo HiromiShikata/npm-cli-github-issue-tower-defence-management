@@ -15,6 +15,19 @@ export const buildV2ConsoleTabPath = ({
   tabName: ConsoleTabName;
 }): string => `/v2/projects/${encodeURIComponent(pjcode)}/${tabName}`;
 
+export const selectConsoleVersion = (
+  dependencies: {
+    writeStoredValue: (value: string) => void;
+    navigateTo: (path: string) => void;
+  },
+  input: { version: ConsoleVersion; pjcode: string; tabName: ConsoleTabName },
+): void => {
+  dependencies.writeStoredValue(input.version);
+  if (input.version === 'v2') {
+    dependencies.navigateTo(buildV2ConsoleTabPath(input));
+  }
+};
+
 export const parseConsoleTabPath = (
   pathname: string,
 ): { pjcode: string; tabName: ConsoleTabName } | null => {
