@@ -323,45 +323,44 @@ describe('projectItemApplyPatch', () => {
       },
       expectedStories: [story('story-to-keep')],
     },
-  ])('$name without changing project items', async ({
-    initialStories,
-    change,
-    expectedStories,
-  }) => {
-    const localStore = createInMemoryLocalStore();
-    const initialItem = item('item-unchanged');
-    await localStore.storyRepository.replaceAll('p', initialStories);
-    await localStore.projectItemRepository.replaceAll('p', [initialItem]);
-    const gateway = createInMemoryServerGateway({
-      changes: [
-        {
-          kind: 'changes',
-          latestRevision: 9,
-          entries: [{ revision: 9, change }],
-        },
-      ],
-    });
+  ])(
+    '$name without changing project items',
+    async ({ initialStories, change, expectedStories }) => {
+      const localStore = createInMemoryLocalStore();
+      const initialItem = item('item-unchanged');
+      await localStore.storyRepository.replaceAll('p', initialStories);
+      await localStore.projectItemRepository.replaceAll('p', [initialItem]);
+      const gateway = createInMemoryServerGateway({
+        changes: [
+          {
+            kind: 'changes',
+            latestRevision: 9,
+            entries: [{ revision: 9, change }],
+          },
+        ],
+      });
 
-    await expect(
-      projectItemApplyPatch(deps(localStore, gateway))('p'),
-    ).resolves.toEqual({
-      kind: 'applied',
-      revision: 9,
-      upsertedCount: 0,
-      deletedCount: 0,
-    });
-    await expect(
-      localStore.storyRepository.listByProject('p'),
-    ).resolves.toEqual(expectedStories);
-    await expect(
-      localStore.projectItemRepository.listByProject('p'),
-    ).resolves.toEqual([initialItem]);
-    await expect(localStore.syncCursorRepository.load('p')).resolves.toEqual({
-      pjcode: 'p',
-      revision: 9,
-      lastFullSyncAt: null,
-    });
-  });
+      await expect(
+        projectItemApplyPatch(deps(localStore, gateway))('p'),
+      ).resolves.toEqual({
+        kind: 'applied',
+        revision: 9,
+        upsertedCount: 0,
+        deletedCount: 0,
+      });
+      await expect(
+        localStore.storyRepository.listByProject('p'),
+      ).resolves.toEqual(expectedStories);
+      await expect(
+        localStore.projectItemRepository.listByProject('p'),
+      ).resolves.toEqual([initialItem]);
+      await expect(localStore.syncCursorRepository.load('p')).resolves.toEqual({
+        pjcode: 'p',
+        revision: 9,
+        lastFullSyncAt: null,
+      });
+    },
+  );
   it('applies item and story changes for different ids independently', async () => {
     const localStore = createInMemoryLocalStore();
     const initialStory = story('story-keep');
