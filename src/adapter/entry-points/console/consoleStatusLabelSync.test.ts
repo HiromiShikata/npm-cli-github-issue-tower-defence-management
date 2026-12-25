@@ -409,6 +409,7 @@ describe('syncStatusLabelsOfProject', () => {
 
     for (const testCase of cases) {
       const writes: string[] = [];
+      const readOptions: Array<{ bypassCache?: boolean } | undefined> = [];
       const snapshotIssue = issueOf({
         url: issueUrl,
         status: 'Awaiting Workspace',
@@ -420,14 +421,16 @@ describe('syncStatusLabelsOfProject', () => {
           project,
           cacheUsed: false,
         }),
-        getIssueByUrl: async (url) =>
-          testCase.freshIssue === null
+        getIssueByUrl: async (url, options) => {
+          readOptions.push(options);
+          return testCase.freshIssue === null
             ? null
             : issueOf({
                 url,
                 status: testCase.freshIssue.status,
                 labels: ['status:todo-by-human'],
-              }),
+              });
+        },
         updateStatus: async (_writtenProject, issue, statusId) => {
           writes.push(`${issue.url}:${statusId}`);
         },
@@ -450,6 +453,7 @@ describe('syncStatusLabelsOfProject', () => {
         thrown: null,
         writes: testCase.expectedWrites,
       });
+      expect(readOptions).toEqual([{ bypassCache: true }]);
     }
   });
 });

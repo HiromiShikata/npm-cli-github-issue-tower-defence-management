@@ -21,7 +21,9 @@ const withPreparationWriteGuard = (
 ): Pick<IssueRepository, 'updateStatus' | 'removeLabel'> => ({
   removeLabel: (issue, label) => repository.removeLabel(issue, label),
   updateStatus: async (project, issue, statusId) => {
-    const freshIssue = await repository.getIssueByUrl(issue.url);
+    const freshIssue = await repository.getIssueByUrl(issue.url, {
+      bypassCache: true,
+    });
     if (freshIssue === null || freshIssue.status === PREPARATION_STATUS_NAME) {
       return;
     }
