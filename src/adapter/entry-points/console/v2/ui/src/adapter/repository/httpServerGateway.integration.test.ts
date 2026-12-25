@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { createConsoleV2HttpHandler } from '../../../../server/adapter/http/consoleV2HttpHandler';
 import { createConsoleV2NodeHttpServer } from '../../../../server/adapter/http/consoleV2NodeHttpServer';
 import type { ConsoleChangeLog } from '../../../../server/domain/consoleChangeLog';
+import type { ConsoleProject } from '../../../../server/domain/consoleProject';
 import type { ConsoleProjectItem } from '../../../../server/domain/consoleProjectItem';
+import type { ConsoleStory } from '../../../../server/domain/consoleStory';
 import { consoleChangeLogReadChangesAfter } from '../../../../server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from '../../../../server/usecase/consoleChangeLogReadFullSnapshot';
 import {
@@ -23,6 +25,12 @@ const listen = async (server: http.Server): Promise<number> => {
 const createServerFixture = async (
   projectItems: ConsoleProjectItem[],
   changeLog?: ConsoleChangeLog,
+  project: ConsoleProject = {
+    pjcode: 'known',
+    name: 'Known project',
+    githubProjectUrl: 'https://github.com/example/known',
+  },
+  stories: ConsoleStory[] = [],
 ) => {
   const logs = new Map<string, ConsoleChangeLog>();
   if (changeLog) logs.set(changeLog.projectCode, changeLog);
@@ -45,7 +53,7 @@ const createServerFixture = async (
     readCurrent: async (code: string) => {
       const items = sources.get(code);
       return items
-        ? { kind: 'found' as const, projectItems: items }
+        ? { kind: 'found' as const, project, stories, projectItems: items }
         : { kind: 'unknownProject' as const };
     },
   };
@@ -134,6 +142,17 @@ describe('V2 server adapter integration', () => {
         kind: 'upToDate',
         latestRevision: 0,
       });
+      await expect(gateway.readFullSnapshot('known')).resolves.toEqual({
+        kind: 'snapshot',
+        latestRevision: 0,
+        project: {
+          pjcode: 'known',
+          name: 'Known project',
+          githubProjectUrl: 'https://github.com/example/known',
+        },
+        stories: [],
+        projectItems: [],
+      });
     } finally {
       await fixture.close();
     }
@@ -208,16 +227,61 @@ describe('V2 server adapter integration', () => {
     }
   });
 
-  it('rejects the current server snapshot because project is absent', async () => {
-    const fixture = await createServerFixture([]);
+  it('parses the current server snapshot project, story, and item values', async () => {
+    const item: ConsoleProjectItem = {
+      projectItemId: 'item-2',
+      kind: 'PullRequest',
+      number: 2,
+      title: 'Current item',
+      status: 'In progress',
+      storyOptionId: 'story-1',
+      agent: 'agent-login',
+      nextActionDate: '2026-12-26',
+      nextActionHour: 14,
+      updatedAt: '2026-12-25T00:00:00.000Z',
+      isClosed: false,
+      assigneeLogins: ['assignee-login'],
+      dependedIssueUrls: ['https://github.com/example/known/issues/1'],
+      statusLabelTargetStatus: 'In progress',
+      hasStatusLabelMismatch: true,
+    };
+    const project: ConsoleProject = {
+      pjcode: 'known',
+      name: 'Known project',
+      githubProjectUrl: 'https://github.com/example/known',
+      assigneeLogin: 'project-assignee',
+      visibleAssigneeLogins: ['visible-assignee'],
+      workflowBlockerStoryName: 'Blocked story',
+      statusOptions: [{ name: 'In progress', color: 'yellow' }],
+    };
+    const story: ConsoleStory = {
+      storyOptionId: 'story-1',
+      name: 'Story',
+      color: 'blue',
+      description: 'Story description',
+      order: 1,
+    };
+    const fixture = await createServerFixture([item], undefined, project, [
+      story,
+    ]);
     try {
       const gateway = createHttpServerGateway({
         baseUrl: `http://127.0.0.1:${fixture.port}`,
         fetch: authenticatedFetch,
       });
-      await expect(gateway.readFullSnapshot('known')).rejects.toThrow(
-        'project',
-      );
+      await expect(gateway.readFullSnapshot('known')).resolves.toEqual({
+        kind: 'snapshot',
+        latestRevision: 3,
+        project,
+        stories: [story],
+        projectItems: [
+          {
+            ...item,
+            nextActionDate: new Date('2026-12-26T00:00:00.000Z'),
+            updatedAt: new Date('2026-12-25T00:00:00.000Z'),
+          },
+        ],
+      });
     } finally {
       await fixture.close();
     }

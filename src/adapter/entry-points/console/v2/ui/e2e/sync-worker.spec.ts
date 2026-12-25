@@ -6,6 +6,9 @@ test('stores a project, requests durable storage, syncs after reconnect, and ele
   let changesRequestCount = 0;
   let streamRequestCount = 0;
   await context.addInitScript(() => {
+    localStorage.setItem('tdpm-console-version', 'v2');
+  });
+  await context.addInitScript(() => {
     const storage = navigator.storage;
     const persist = storage.persist.bind(storage);
     Object.defineProperty(storage, 'persist', {
@@ -60,7 +63,7 @@ test('stores a project, requests durable storage, syncs after reconnect, and ele
   );
 
   const firstPage = await context.newPage();
-  await firstPage.goto('/v2/projects/demo');
+  await firstPage.goto('/v2/projects/demo/todo-by-human');
   await firstPage.waitForURL('**/projects/demo/**');
   await expect
     .poll(async () =>
@@ -83,7 +86,7 @@ test('stores a project, requests durable storage, syncs after reconnect, and ele
         (window as Window & { durableStoragePersistCalls?: number })
           .durableStoragePersistCalls,
     ),
-  ).toBe(1);
+  ).resolves.toBe(1);
   await expect.poll(() => changesRequestCount).toBeGreaterThan(0);
 
   await context.setOffline(true);
@@ -93,7 +96,7 @@ test('stores a project, requests durable storage, syncs after reconnect, and ele
     .toBeGreaterThan(1);
 
   const secondPage = await context.newPage();
-  await secondPage.goto('/v2/projects/demo');
+  await secondPage.goto('/v2/projects/demo/todo-by-human');
   await expect.poll(() => streamRequestCount).toBe(1);
   await secondPage.close();
   await firstPage.close();

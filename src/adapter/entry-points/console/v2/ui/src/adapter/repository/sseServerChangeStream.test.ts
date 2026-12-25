@@ -128,7 +128,7 @@ describe('createSseServerChangeStream', () => {
     first.onerror?.();
     expect(scheduledDelay).toBe(5000);
     expect(urls).toHaveLength(1);
-    const callback = scheduledCallback;
+    const callback = scheduledCallback as (() => void) | null;
     callback?.();
     expect(urls).toEqual([
       'https://console.test/v2/api/projects/P/stream?cursor=4',
