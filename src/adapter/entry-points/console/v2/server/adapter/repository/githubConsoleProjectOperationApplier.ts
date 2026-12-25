@@ -17,7 +17,10 @@ import {
   updateProjectV2Readme,
 } from '../../../../../cli/projectConfig';
 import { runStoryWriteExclusively } from '../../../../../cli/storyWriteQueue';
-import type { ConsoleOperationApplier } from '../../usecase/adapter-interface/consoleOperationApplier';
+import type {
+  ConsoleOperationApplicationState,
+  ConsoleOperationKindApplier,
+} from '../../usecase/adapter-interface/consoleOperationApplier';
 import type {
   ConsoleOperation,
   ConsoleOperationOutcome,
@@ -47,7 +50,7 @@ export type ConsoleProjectOperationApplierDependencies = {
   resolveProjectRepository: (
     projectUrl: string,
   ) => Pick<ProjectRepository, 'getProject' | 'updateStoryList'>;
-  resolveIssueRepository: (
+  resolveContentRepository: (
     issueUrl: string,
   ) => Pick<
     IssueRepository,
@@ -72,19 +75,9 @@ export type ConsoleProjectOperationApplierDependencies = {
   ) => Promise<void>;
 };
 
-export type ConsoleOperationAppliedJudgement =
-  | { kind: 'applied' }
-  | { kind: 'notApplied' }
-  | { kind: 'indeterminate' }
-  | { kind: 'retryable'; reason: 'githubRequestFailed' };
-
 const rejected = (reason: RejectionReason): ConsoleOperationOutcome => ({
   kind: 'rejected',
   reason,
-});
-const retryable = (): ConsoleOperationAppliedJudgement => ({
-  kind: 'retryable',
-  reason: 'githubRequestFailed',
 });
 const retryableOutcome = (): ConsoleOperationOutcome => ({
   kind: 'retryable',
@@ -254,7 +247,7 @@ const applyStoryOperation = async (
           )
         )
           return rejected('storyOptionNotFound');
-        const issueRepository = dependencies.resolveIssueRepository(
+        const issueRepository = dependencies.resolveContentRepository(
           issueProxyUrl(live),
         );
         const [cachedMap, allIssues] = await Promise.all([
@@ -327,12 +320,12 @@ const applyStoryOperation = async (
         try {
           const object = (
             await dependencies
-              .resolveIssueRepository(issueProxyUrl(live))
+              .resolveContentRepository(issueProxyUrl(live))
               .getStoryObjectMap(live)
           ).get(storyRenameValue.storyOptionId);
           if (object?.storyIssue !== null && object?.storyIssue !== undefined)
             await dependencies
-              .resolveIssueRepository(issueProxyUrl(live))
+              .resolveContentRepository(issueProxyUrl(live))
               .updateIssue({
                 ...object.storyIssue,
                 title: storyRenameValue.newName,
@@ -359,7 +352,7 @@ const applyStoryOperation = async (
         )
           return rejected('storyOptionNotFound');
         await dependencies
-          .resolveIssueRepository(issueProxyUrl(live))
+          .resolveContentRepository(issueProxyUrl(live))
           .updateStoryOptionColor(
             live,
             storyColorValue.storyOptionId,
@@ -424,12 +417,7 @@ const equalTimerSettings = (
 
 export const createGithubConsoleProjectOperationApplier = (
   dependencies: ConsoleProjectOperationApplierDependencies,
-): ConsoleOperationApplier & {
-  judgeApplied: (
-    projectCode: string,
-    operation: ConsoleOperation,
-  ) => Promise<ConsoleOperationAppliedJudgement>;
-} => {
+): ConsoleOperationKindApplier => {
   const apply = async (
     projectCode: string,
     operation: ConsoleOperation,
@@ -497,14 +485,14 @@ export const createGithubConsoleProjectOperationApplier = (
     }
   };
 
-  const judgeApplied = async (
+  const readApplicationState = async (
     projectCode: string,
     operation: ConsoleOperation,
-  ): Promise<ConsoleOperationAppliedJudgement> => {
+  ): Promise<ConsoleOperationApplicationState> => {
     switch (operation.kind) {
       case 'TimerSettings':
         if (!hasValueKind(operation, 'TimerSettings'))
-          return { kind: 'indeterminate' };
+          return { kind: 'unreadable' };
         try {
           return equalTimerSettings(
             dependencies.timerSettingsStore.read(),
@@ -514,14 +502,14 @@ export const createGithubConsoleProjectOperationApplier = (
             : { kind: 'notApplied' };
         } catch (error) {
           console.error('Failed to read console timer settings:', error);
-          return retryable();
+          return { kind: 'unreadable' };
         }
       case 'ProjectMaximumPreparingIssues':
         if (!hasValueKind(operation, 'ProjectMaximumPreparingIssues'))
-          return { kind: 'indeterminate' };
+          return { kind: 'unreadable' };
         try {
           const project = await dependencies.resolveProject(projectCode);
-          if (project === null) return { kind: 'indeterminate' };
+          if (project === null) return { kind: 'unreadable' };
           const readme =
             await dependencies.projectReadmeGateway.fetchReadme(project);
           return parseProjectReadmeConfig(readme ?? '')
@@ -531,20 +519,20 @@ export const createGithubConsoleProjectOperationApplier = (
             : { kind: 'notApplied' };
         } catch (error) {
           console.error('Failed to judge the project README operation:', error);
-          return retryable();
+          return { kind: 'unreadable' };
         }
       default:
-        if (!isStoryKind(operation.kind)) return { kind: 'indeterminate' };
+        if (!isStoryKind(operation.kind)) return { kind: 'unreadable' };
         try {
           const project = await dependencies.resolveProject(projectCode);
           if (project === null || project.story === null)
-            return { kind: 'indeterminate' };
+            return { kind: 'unreadable' };
           const live = await readLiveProject(dependencies, project);
-          if (live === null) return retryable();
+          if (live === null) return { kind: 'unreadable' };
           switch (operation.kind) {
             case 'StoryAdd': {
               if (!hasValueKind(operation, 'StoryAdd'))
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               const storyAddValue = operation.value;
               return live.story.stories.some(
                 (story) => story.name === storyAddValue.storyName,
@@ -554,7 +542,7 @@ export const createGithubConsoleProjectOperationApplier = (
             }
             case 'StorySortByColor': {
               if (!hasValueKind(operation, 'StorySortByColor'))
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               return sameList(
                 sortFieldOptionsByColor(live.story.stories),
                 live.story.stories,
@@ -564,7 +552,7 @@ export const createGithubConsoleProjectOperationApplier = (
             }
             case 'DeleteStory': {
               if (!hasValueKind(operation, 'DeleteStory'))
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               const deleteStoryValue = operation.value;
               return live.story.stories.some(
                 (story) => story.id === deleteStoryValue.storyOptionId,
@@ -574,7 +562,7 @@ export const createGithubConsoleProjectOperationApplier = (
             }
             case 'StoryRename': {
               if (!hasValueKind(operation, 'StoryRename'))
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               const storyRenameValue = operation.value;
               const option = live.story.stories.find(
                 (story) => story.id === storyRenameValue.storyOptionId,
@@ -587,7 +575,7 @@ export const createGithubConsoleProjectOperationApplier = (
             }
             case 'StoryColor': {
               if (!hasValueKind(operation, 'StoryColor'))
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               const storyColorValue = operation.value;
               const option = live.story.stories.find(
                 (story) => story.id === storyColorValue.storyOptionId,
@@ -600,7 +588,7 @@ export const createGithubConsoleProjectOperationApplier = (
             }
             case 'StoryDescription': {
               if (!hasValueKind(operation, 'StoryDescription'))
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               const storyDescriptionValue = operation.value;
               const option = live.story.stories.find(
                 (story) => story.id === storyDescriptionValue.storyOptionId,
@@ -613,9 +601,9 @@ export const createGithubConsoleProjectOperationApplier = (
             }
             case 'StoryReorder': {
               if (!hasValueKind(operation, 'StoryReorder'))
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               if (operation.value.targetStoryOptionId === null)
-                return { kind: 'indeterminate' };
+                return { kind: 'unreadable' };
               const storyReorderValue = operation.value;
               const movedIndex = live.story.stories.findIndex(
                 (story) => story.id === storyReorderValue.storyOptionId,
@@ -634,11 +622,25 @@ export const createGithubConsoleProjectOperationApplier = (
           }
         } catch (error) {
           console.error('Failed to judge the GitHub operation state:', error);
-          return retryable();
+          return { kind: 'unreadable' };
         }
     }
   };
-  return { apply, judgeApplied };
+  return {
+    kinds: [
+      'StoryAdd',
+      'StoryRename',
+      'StoryColor',
+      'StoryDescription',
+      'StoryReorder',
+      'StorySortByColor',
+      'DeleteStory',
+      'TimerSettings',
+      'ProjectMaximumPreparingIssues',
+    ],
+    apply,
+    readApplicationState,
+  };
 };
 
 export const createGithubProjectReadmeGateway = (
