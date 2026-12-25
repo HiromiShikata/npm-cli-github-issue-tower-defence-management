@@ -1,3 +1,9 @@
+# [2.301.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.300.1...v2.301.0) (2026-12-25)
+
+### Features
+
+* **console:** log one line per request and UTC consoleAuth timestamps ([#4397](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4397)) ([193860c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/193860c3c8c6b40f0272d47a815251d9d1e72919))
+
 ## [2.300.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.300.0...v2.300.1) (2026-12-25)
 
 ### Bug Fixes
