@@ -308,6 +308,20 @@ describe('dexieLocalStoreMapping', () => {
     );
   });
 
+  it('round-trips the project repository name and agent options', () => {
+    const projectWithAgentOptions: Project = {
+      ...project,
+      nameWithOwner: 'example/project-a',
+      agentOptions: [
+        { agentOptionId: 'agent-a', name: 'Agent A', color: 'BLUE' },
+        { agentOptionId: 'agent-b', name: 'Agent B', color: 'GREEN' },
+      ],
+    };
+    expect(fromProjectRow(toProjectRow(projectWithAgentOptions))).toEqual(
+      projectWithAgentOptions,
+    );
+  });
+
   it('round-trips every domain mapping function', () => {
     const cases = [
       ['project', () => fromProjectRow(toProjectRow(project)), project],

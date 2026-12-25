@@ -27,6 +27,10 @@ const seedStoryTab = async (page: Page) => {
         { name: 'In Progress', color: 'YELLOW' },
         { name: 'Done', color: 'GREEN' },
       ],
+      agentOptions: [
+        { agentOptionId: 'agent-a', name: 'Agent A', color: 'BLUE' },
+        { agentOptionId: 'agent-b', name: 'Agent B', color: 'GREEN' },
+      ],
     });
     transaction.objectStore('stories').put({
       pjcode: 'acme',
