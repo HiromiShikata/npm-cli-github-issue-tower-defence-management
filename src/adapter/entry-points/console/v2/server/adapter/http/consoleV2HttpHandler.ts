@@ -83,6 +83,7 @@ const consoleV2ProjectRouteOf = (
     pathParts[2] === 'api' &&
     pathParts[3] === 'projects' &&
     pathParts[5] === 'items' &&
+    pathParts[7] === 'detail' &&
     pathParts[4] !== ''
   )
     return {
