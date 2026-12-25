@@ -80,14 +80,14 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           issueNumber: 1,
           state: 'open',
           createdAt: '2026-12-23T00:00:00Z',
-          body: 'info@company.example sent 2026-12-23T00:00:00Z',
+          body: 'Scheduled at (UTC): 2026-12-23T00:00:00Z info@company.example',
           comments: [
             {
-              body: 'ドメイン: company.example sent 2026-12-24T07:00:00Z',
+              body: 'ドメイン: company.example Scheduled at (UTC): 2026-12-24T07:00:00Z',
               createdAt: '2026-12-24T07:00:00Z',
             },
             {
-              body: '交渉 12345 sent 2026-12-24T07:30:00Z',
+              body: '交渉 12345 Scheduled at (UTC): 2026-12-24T07:30:00Z',
               createdAt: '2026-12-24T07:30:00Z',
             },
             {
@@ -138,7 +138,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       {
         issueUrl: taskUrl(1),
         title: 'Task 1',
-        body: 'info@company.example sent 2026-12-23T00:00:00Z',
+        body: 'Scheduled at (UTC): 2026-12-23T00:00:00Z info@company.example',
         recordedCounterpartyKeys: [
           {
             key: { kind: 'emailDomain', value: 'company.example' },
@@ -174,7 +174,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           body: 'Inquiry sent.',
           comments: [
             {
-              body: 'Sent to counterparty@company.example at 2026-12-24T07:00:00Z (UTC).',
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to counterparty@company.example.',
               createdAt: '2026-12-24T07:01:00Z',
             },
           ],
@@ -191,7 +191,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
       {
         key: { kind: 'emailDomain', value: 'company.example' },
-        recordedAtIso: '2026-12-24T07:01:00Z',
+        recordedAtIso: '2026-12-24T07:00:00Z',
       },
     ]);
   });
@@ -207,7 +207,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           body: 'Inquiry sent.',
           comments: [
             {
-              body: 'Sent to counterparty@other.example at 2026-12-24T07:00:00Z (UTC). See https://company.example/contact for the form.',
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to counterparty@other.example. See https://company.example/contact for the form.',
               createdAt: '2026-12-24T07:01:00Z',
             },
           ],
@@ -221,6 +221,66 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     );
 
     expect(tasks).toEqual([]);
+  });
+
+  it('ignores a timestamp without a send-time label and dates a send record by its send time', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 85,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Checked earlier.',
+          comments: [
+            {
+              body: 'checked info@company.example at 2026-12-20T10:00:00Z',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to info@company.example',
+              createdAt: '2026-12-24T07:30:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(
+      tasks[0]?.recordedCounterpartyKeys?.map((record) => record.recordedAtIso),
+    ).toEqual(['2026-12-24T07:00:00Z']);
+  });
+
+  it('keeps a company name written directly after a link in a send record', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 84,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z. Form at https://example-form.example/contact株式会社サンプル商事',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'companyName', value: 'サンプル商事' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(84)]);
   });
 
   it('takes the site domain of a form send from its Channel URL', async () => {
@@ -283,10 +343,10 @@ describe('counterparty record mentions of an open task', () => {
           issueNumber: 41,
           state: 'open',
           createdAt: '2026-12-22T09:00:00Z',
-          body: 'Room B000004 is being negotiated, sent 2026-12-22T09:00:00Z.',
+          body: 'Room B000004 is being negotiated. Scheduled at (UTC): 2026-12-22T09:00:00Z',
           comments: [
             {
-              body: 'Room B000004 has a new message sent 2026-12-25T04:25:00Z.',
+              body: 'Room B000004 has a new message. Scheduled at (UTC): 2026-12-25T04:25:00Z',
               createdAt: '2026-12-25T04:25:00Z',
             },
           ],

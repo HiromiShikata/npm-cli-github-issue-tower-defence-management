@@ -102,10 +102,18 @@ const escapeRegExp = (text: string): string =>
 
 type SearchComment = { body: string; createdAtIso: string };
 
-const UTC_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z/;
+const URL_PATTERN =
+  /https?:\/\/[^\s<>"'()[\]{}\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/gi;
 
-const isFleetSendRecordText = (text: string): boolean =>
-  UTC_TIMESTAMP_PATTERN.test(text) && !/^Sent at \(UTC\): /m.test(text);
+const SEND_TIME_PATTERN =
+  /(?:Scheduled at|送信時刻|送信日時)\s*\(UTC\)\s*[:：]?\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)/;
+
+// A send record carries the UTC send time under a send-time label. An inbound
+// receipt header carries a receipt time, not a send time.
+const sendTimeIsoOf = (text: string): string | null => {
+  if (/^Sent at \(UTC\): /m.test(text)) return null;
+  return text.match(SEND_TIME_PATTERN)?.[1] ?? null;
+};
 
 // A send record names its recipient by address, or by the site domain of a form
 // send, which the fleet writes as the Channel URL. Other links are not recipients.
@@ -117,7 +125,7 @@ const sendRecordCounterpartyKeysOf = (
     ...text.matchAll(/Channel:\s*https?:\/\/(?:www\.)?([^/\s]+)/gi),
   ].map((match) => `ドメイン: ${match[1]}`);
   return counterpartyKeysInRecordText(
-    [text.replace(/https?:\/\/\S+/gi, ' '), ...formSiteDomains].join('\n'),
+    [text.replace(URL_PATTERN, ' '), ...formSiteDomains].join('\n'),
     ownDomains,
   );
 };
@@ -592,9 +600,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         key: CounterpartyKey;
         recordedAtIso: string;
       }[] = [];
-      for (const piece of pieces.filter(({ text }) =>
-        isFleetSendRecordText(text),
-      ))
+      for (const piece of pieces) {
+        const sendTimeIso = sendTimeIsoOf(piece.text);
+        if (sendTimeIso === null) continue;
         for (const key of sendRecordCounterpartyKeysOf(piece.text, ownDomains))
           if (
             keys.some(
@@ -604,8 +612,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           )
             recordedCounterpartyKeys.push({
               key,
-              recordedAtIso: piece.createdAtIso,
+              recordedAtIso: sendTimeIso,
             });
+      }
       if (recordedCounterpartyKeys.length === 0) continue;
       result.push({
         issueUrl: item.htmlUrl,
