@@ -115,6 +115,38 @@ describe('consoleChangeLogReadChangesAfter', () => {
     ).rejects.toBe(error);
   });
 
+  it('serves the stored changes when the project source no longer knows the project', async () => {
+    const dependencies = createDependencies(log, { kind: 'unknownProject' });
+
+    await expect(
+      consoleChangeLogReadChangesAfter(dependencies, 2)('project', 3),
+    ).resolves.toEqual({
+      kind: 'changes',
+      latestRevision: 5,
+      entries: [
+        { revision: 4, change: log.entries[0].change },
+        { revision: 5, change: log.entries[1].change },
+      ],
+    });
+  });
+
+  it('propagates a source read failure without serving the stored changes', async () => {
+    const sourceError = new Error('Missing updatedAt for item item-1');
+    const dependencies = createDependencies(log, source);
+    dependencies.projectItemSource.readCurrent = async () => {
+      throw sourceError;
+    };
+    const savedLogs: ConsoleChangeLog<ConsoleLogChange>[] = [];
+    dependencies.changeLogRepository.save = async (savedLog) => {
+      savedLogs.push(savedLog);
+    };
+
+    await expect(
+      consoleChangeLogReadChangesAfter(dependencies, 2)('project', 3),
+    ).rejects.toBe(sourceError);
+    expect(savedLogs).toEqual([]);
+  });
+
   it('returns fullResyncRequired unchanged', async () => {
     const dependencies = createDependencies(log, {
       ...source,

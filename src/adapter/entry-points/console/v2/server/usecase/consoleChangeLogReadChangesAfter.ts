@@ -54,7 +54,6 @@ export const consoleChangeLogReadChangesAfter =
       retainedEntryLimit,
     )(projectCode);
     if (
-      appendResult.kind === 'unknownProject' ||
       appendResult.kind === 'invalidRetainedEntryLimit' ||
       appendResult.kind === 'recordedStateMissing'
     ) {
@@ -66,6 +65,8 @@ export const consoleChangeLogReadChangesAfter =
     }
     return consoleChangeLogReadResultWithGeneratedAt(
       consoleChangeLogReadAfter(log, cursorRevision),
-      appendResult.generatedAt,
+      appendResult.kind === 'unknownProject'
+        ? undefined
+        : appendResult.generatedAt,
     );
   };
