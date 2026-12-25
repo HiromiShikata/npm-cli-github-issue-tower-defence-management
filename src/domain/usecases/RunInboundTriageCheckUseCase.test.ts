@@ -709,7 +709,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
-      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
       triageRepository: triage,
       taskRepository,
     });

@@ -95,6 +95,24 @@ describe('inbound Opus check schedule', () => {
     });
   });
 
+  it('does not become stable on the 13th check when zero records were consumed', () => {
+    const state = opusCheckStateAfter({
+      state: {
+        ...initialOpusCheckState('2026-12-13T00:00:00.000Z'),
+        checksCompleted: 12,
+      },
+      checkedAtIso: '2026-12-13T13:00:00.000Z',
+      outcome: { kind: 'zeroErrors' },
+      usage: { inputTokens: 2, outputTokens: 3 },
+      sentRecordCount: 0,
+    });
+    expect(state).toMatchObject({
+      checksCompleted: 12,
+      stable: false,
+      nextDueAtIso: '2026-12-13T14:00:00.000Z',
+    });
+  });
+
   it('increments the count when a zero-error check consumes a record', () => {
     const state = opusCheckStateAfter({
       state: initialOpusCheckState('2026-12-13T00:00:00.000Z'),
