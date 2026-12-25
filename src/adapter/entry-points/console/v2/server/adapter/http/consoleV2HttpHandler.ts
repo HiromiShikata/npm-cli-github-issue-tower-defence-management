@@ -120,12 +120,20 @@ const consoleV2ProjectRouteOf = (
 };
 
 const consoleV2ResultError = (
-  result: ConsoleChangeLogReadResult | { kind: 'unknownProject' },
+  result:
+    | ConsoleChangeLogReadResult
+    | ConsoleChangeLogReadChangesAfterResult
+    | { kind: 'unknownProject' },
 ): ConsoleV2HttpResponse | null => {
   if (result.kind === 'unknownProject')
     return consoleV2Error('unknownProject', 404);
   if (result.kind === 'invalidCursorRevision')
     return consoleV2Error('invalidCursor', 400);
+  if (
+    result.kind === 'invalidRetainedEntryLimit' ||
+    result.kind === 'recordedStateMissing'
+  )
+    return consoleV2Error('internal', 500);
   return null;
 };
 
@@ -215,6 +223,19 @@ export const createConsoleV2HttpHandler =
             return consoleV2Error('unknownProject', 404);
           if (result.kind === 'invalidCursorRevision')
             return consoleV2Error('invalidCursor', 400);
+          if (
+            result.kind === 'invalidRetainedEntryLimit' ||
+            result.kind === 'recordedStateMissing'
+          ) {
+            return consoleV2InternalError(dependencies, result);
+          }
+          if (
+            result.kind !== 'upToDate' &&
+            result.kind !== 'changes' &&
+            result.kind !== 'fullResyncRequired'
+          ) {
+            return consoleV2InternalError(dependencies, result);
+          }
           return consoleV2Json(200, consoleV2ChangesBodyOf(result));
         } catch (error) {
           if (error instanceof ConsoleV2InvalidProjectCodeError)

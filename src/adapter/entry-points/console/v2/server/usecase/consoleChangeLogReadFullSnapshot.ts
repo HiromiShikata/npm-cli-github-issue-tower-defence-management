@@ -14,6 +14,7 @@ export type ConsoleChangeLogReadFullSnapshotResult =
       project: ConsoleProject;
       stories: ConsoleStory[];
       projectItems: ConsoleProjectItem[];
+      generatedAt?: string;
     }
   | { kind: 'unknownProject' }
   | { kind: 'invalidRetainedEntryLimit' }
@@ -43,6 +44,7 @@ export const consoleChangeLogReadFullSnapshot =
         project: sourceResult.project,
         stories: sourceResult.stories,
         projectItems: result.projectItems,
+        generatedAt: sourceResult.generatedAt,
       };
     }
     return result;
