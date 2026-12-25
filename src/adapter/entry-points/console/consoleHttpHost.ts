@@ -12,10 +12,16 @@ import { createLocalStorageCacheConsoleProjectItemSource } from './v2/server/ada
 import { consoleChangeLogReadChangesAfter } from './v2/server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from './v2/server/usecase/consoleChangeLogReadFullSnapshot';
 import { createConsoleV2HttpHandler as createHandler } from './v2/server/adapter/http/consoleV2HttpHandler';
-import { createTdpmCacheConsoleProjectItemLocator } from './v2/server/adapter/repository/tdpmCacheConsoleProjectItemLocator';
 import { consoleProjectItemDetailRead } from './v2/server/usecase/consoleProjectItemDetailRead';
+import { consoleOperationApply } from './v2/server/usecase/consoleOperationApply';
+import { consoleOperationDispatcher } from './v2/server/usecase/consoleOperationDispatcher';
+import { githubConsoleOperationKindApplierFactories } from './v2/server/adapter/repository/githubConsoleOperationKindApplierFactories';
+import { createNodeFsConsoleOperationLedgerRepository } from './v2/server/adapter/repository/nodeFsConsoleOperationLedgerRepository';
+import { createTdpmCacheConsoleProjectItemLocator } from './v2/server/adapter/repository/tdpmCacheConsoleProjectItemLocator';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import type { Project } from '../../../domain/entities/Project';
+import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 
 export type ConsoleHttpRequestListener = (
   request: http.IncomingMessage,
@@ -37,6 +43,12 @@ type ConsoleV2HostInput = {
     uiDistDir: string;
     logError: (error: unknown) => void;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
+    resolveProject?: (projectCode: string) => Promise<Project | null>;
+    resolveProjectRepository?:
+      | ((
+          projectUrl: string,
+        ) => Pick<ProjectRepository, 'updateStoryList' | 'getProject'>)
+      | null;
     resolveContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
   };
@@ -92,6 +104,10 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       return { ...cached, itemUpdatedAtByItemId };
     },
   };
+  const projectItemSource = createLocalStorageCacheConsoleProjectItemSource({
+    projectIssuesCacheReader,
+    resolveProjectId,
+  });
   const readFullSnapshot =
     changeLogRepository === null || input.v2.changeLogBaseDirectory === null
       ? async () => ({ kind: 'unknownProject' as const })
@@ -107,12 +123,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
               baseDirectory: input.v2.changeLogBaseDirectory,
               fileSystem: createNodeFsConsoleDurableFileSystem(),
             }),
-            projectItemSource: createLocalStorageCacheConsoleProjectItemSource({
-              projectIssuesCacheReader,
-              resolveProjectId: async (projectCode) => {
-                return resolveProjectId(projectCode);
-              },
-            }),
+            projectItemSource,
           },
           1000,
         );
@@ -135,12 +146,66 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
           throw new Error('Issue repository is unavailable');
         })(),
     }),
+    operationApply:
+      input.v2.changeLogBaseDirectory === null ||
+      input.v2.resolveProject === undefined
+        ? undefined
+        : (() => {
+            const changeLogBaseDirectory = input.v2.changeLogBaseDirectory;
+            const resolveProject = input.v2.resolveProject;
+            const operationChangeLogRepository = changeLogRepository;
+            if (
+              changeLogBaseDirectory === null ||
+              resolveProject === undefined ||
+              operationChangeLogRepository === null
+            )
+              return undefined;
+            const apply = consoleOperationApply({
+              operationApplier: consoleOperationDispatcher(
+                githubConsoleOperationKindApplierFactories.map((factory) =>
+                  factory({
+                    resolveProject,
+                    resolveContentRepository: (url) =>
+                      input.v2.resolveContentRepository?.(url) ??
+                      input.v2.issueRepository ??
+                      (() => {
+                        throw new Error('Issue repository is unavailable');
+                      })(),
+                    resolveProjectRepository:
+                      input.v2.resolveProjectRepository ?? null,
+                    projectItemLocator:
+                      createTdpmCacheConsoleProjectItemLocator({
+                        resolveProjectId,
+                        projectIssuesCacheReader,
+                      }),
+                  }),
+                ),
+              ),
+              operationLedgerRepository:
+                createNodeFsConsoleOperationLedgerRepository({
+                  baseDirectory: changeLogBaseDirectory,
+                  fileSystem: createNodeFsConsoleDurableFileSystem(),
+                }),
+              projectItemSource,
+              changeLogRepository: operationChangeLogRepository,
+            });
+            return async (
+              projectCode: string,
+              operation: import('./v2/server/domain/consoleOperation').ConsoleOperation,
+            ) => {
+              const project = await resolveProject(projectCode);
+              if (project !== null)
+                input.v2.resolveProjectRepository?.(project.url);
+              return apply(projectCode, operation);
+            };
+          })(),
   });
   const v2UiListener = createConsoleV2UiStaticListener({
     uiDistDir: input.v2.uiDistDir,
   });
   return createConsoleHttpRequestListenerCore({
     handleV1: input.handleV1,
+    accessToken: input.v2.accessToken,
     v2Handler,
     v2UiListener,
     logError: input.v2.logError,
@@ -150,6 +215,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
 const createConsoleHttpRequestListenerCore =
   (input: {
     handleV1: ConsoleHttpRequestListener | undefined;
+    accessToken: string;
     v2Handler: ReturnType<typeof createHandler>;
     v2UiListener: ConsoleHttpRequestListener;
     logError: (error: unknown) => void;
@@ -178,7 +244,11 @@ const createConsoleHttpRequestListenerCore =
     }
     if (requestPath.startsWith('/v2/api/')) {
       void handleConsoleV2NodeHttpRequest(
-        { handle: input.v2Handler, logError: input.logError },
+        {
+          handle: input.v2Handler,
+          logError: input.logError,
+          accessToken: input.accessToken,
+        },
         request,
         response,
       );
@@ -199,6 +269,12 @@ export const createConsoleHttpRequestListener = (input: {
       pjcode: string,
     ) => Pick<ProjectIssuesCacheRepository, 'read'>;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
+    resolveProject?: (projectCode: string) => Promise<Project | null>;
+    resolveProjectRepository?:
+      | ((
+          projectUrl: string,
+        ) => Pick<ProjectRepository, 'updateStoryList' | 'getProject'>)
+      | null;
     resolveContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
   };
@@ -209,6 +285,7 @@ export const createConsoleHttpRequestListener = (input: {
   ) {
     return createConsoleHttpRequestListenerCore({
       handleV1: input.handleV1,
+      accessToken: input.v2.accessToken,
       v2Handler: createHandler({
         accessToken: input.v2.accessToken,
         readChangesAfter: async () => ({ kind: 'unknownProject' as const }),

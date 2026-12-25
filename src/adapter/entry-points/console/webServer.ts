@@ -2915,6 +2915,14 @@ const createRequestHandler = (
               const binding = await options.resolveProject?.(projectCode);
               return binding?.project.id ?? null;
             },
+      resolveProject:
+        options.resolveProject === null || options.resolveProject === undefined
+          ? undefined
+          : async (projectCode) => {
+              const binding = await options.resolveProject?.(projectCode);
+              return binding?.project ?? null;
+            },
+      resolveProjectRepository: options.resolveProjectRepository ?? null,
       resolveContentRepository: options.resolveIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
     },

@@ -306,6 +306,9 @@ export type ConsoleOperationOutcome =
   | { kind: 'retryable'; reason: 'githubRequestFailed' }
   | { kind: 'unsupportedKind'; operationKind: ConsoleOperationKindName };
 
+export type ConsoleOperationLedgerOutcome =
+  ConsoleOperationOutcome | { kind: 'applying' };
+
 export type ConsoleProjectItemAvailability =
   'available' | 'closedElsewhere' | 'notFound';
 
@@ -922,7 +925,7 @@ export const consoleOperationOutcomeDecide = (
 
 export type ConsoleOperationLedgerEntry = {
   operation: ConsoleOperation;
-  outcome: ConsoleOperationOutcome;
+  outcome: ConsoleOperationLedgerOutcome;
 };
 
 export type ConsoleOperationLedger = {
@@ -933,19 +936,19 @@ export type ConsoleOperationLedgerRecordResult =
   | {
       kind: 'recorded';
       ledger: ConsoleOperationLedger;
-      outcome: ConsoleOperationOutcome;
+      outcome: ConsoleOperationLedgerOutcome;
     }
   | {
       kind: 'alreadyRecorded';
       ledger: ConsoleOperationLedger;
-      outcome: ConsoleOperationOutcome;
+      outcome: ConsoleOperationLedgerOutcome;
     }
   | { kind: 'operationIdConflict'; ledger: ConsoleOperationLedger };
 
 export const consoleOperationLedgerRecord = (
   ledger: ConsoleOperationLedger,
   operation: ConsoleOperation,
-  outcome: ConsoleOperationOutcome,
+  outcome: ConsoleOperationLedgerOutcome,
 ): ConsoleOperationLedgerRecordResult => {
   const existingEntry = ledger.entries.find(
     (entry) => entry.operation.operationId === operation.operationId,
@@ -961,6 +964,15 @@ export const consoleOperationLedgerRecord = (
     existingEntry.operation.kind === operation.kind &&
     existingEntry.operation.projectItemId === operation.projectItemId
   ) {
+    if (
+      existingEntry.outcome.kind === 'applying' &&
+      outcome.kind !== 'applying'
+    ) {
+      const entries = ledger.entries.map((entry) =>
+        entry === existingEntry ? { operation, outcome } : entry,
+      );
+      return { kind: 'recorded', ledger: { entries }, outcome };
+    }
     return {
       kind: 'alreadyRecorded',
       ledger,

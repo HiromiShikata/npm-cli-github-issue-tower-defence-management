@@ -6,14 +6,15 @@ import {
   consoleOperationLedgerRecord,
   type ConsoleOperation,
   type ConsoleOperationOutcome,
+  type ConsoleOperationLedger,
 } from '../domain/consoleOperation';
-import type { ConsoleOperationApplier } from './adapter-interface/consoleOperationApplier';
+import type { ConsoleOperationDispatcher } from './adapter-interface/consoleOperationApplier';
 import type { ConsoleOperationLedgerRepository } from './adapter-interface/consoleOperationLedgerRepository';
 import type { ConsoleProjectItemSource } from './adapter-interface/consoleProjectItemSource';
 import type { ConsoleChangeLogRepository } from './adapter-interface/consoleChangeLogRepository';
 
 export type ConsoleOperationApplyDependencies = {
-  operationApplier: ConsoleOperationApplier;
+  operationApplier: ConsoleOperationDispatcher;
   operationLedgerRepository: ConsoleOperationLedgerRepository;
   projectItemSource: ConsoleProjectItemSource;
   changeLogRepository: ConsoleChangeLogRepository;
@@ -56,90 +57,122 @@ export const consoleOperationApply = (
     projectCode: string,
     operation: ConsoleOperation,
   ): Promise<ConsoleOperationApplyResult> => {
-    const ledger = await withProjectLedgerLock(projectCode, () =>
-      dependencies.operationLedgerRepository.load(projectCode),
-    );
-    const existingEntry = ledger.entries.find(
-      (entry) => entry.operation.operationId === operation.operationId,
-    );
-    if (existingEntry !== undefined) {
-      if (
-        existingEntry.operation.kind === operation.kind &&
-        existingEntry.operation.projectItemId === operation.projectItemId
-      ) {
-        return existingEntry.outcome;
-      }
-      return { kind: 'operationIdConflict' };
-    }
+    if (!dependencies.operationApplier.supports(operation.kind))
+      return { kind: 'unsupportedKind', operationKind: operation.kind };
 
-    const sourceResult =
-      await dependencies.projectItemSource.readCurrent(projectCode);
-    if (sourceResult.kind === 'unknownProject') {
-      return { kind: 'unknownProject' };
+    const initial = await withProjectLedgerLock(projectCode, async () => {
+      const ledger =
+        await dependencies.operationLedgerRepository.load(projectCode);
+      const existingEntry = ledger.entries.find(
+        (entry) => entry.operation.operationId === operation.operationId,
+      );
+      if (existingEntry !== undefined) {
+        if (
+          existingEntry.operation.kind !== operation.kind ||
+          existingEntry.operation.projectItemId !== operation.projectItemId
+        )
+          return { kind: 'conflict' as const };
+        return { kind: 'existing' as const, ledger, entry: existingEntry };
+      }
+      const sourceResult =
+        await dependencies.projectItemSource.readCurrent(projectCode);
+      if (sourceResult.kind === 'unknownProject')
+        return { kind: 'unknownProject' as const };
+      const applyingLedger: ConsoleOperationLedger =
+        consoleOperationLedgerRecord(ledger, operation, {
+          kind: 'applying',
+        }).ledger;
+      await dependencies.operationLedgerRepository.save(
+        projectCode,
+        applyingLedger,
+      );
+      return { kind: 'reserved' as const };
+    });
+    if (initial.kind === 'conflict') return { kind: 'operationIdConflict' };
+    if (initial.kind === 'unknownProject') return initial;
+    if (initial.kind === 'existing') {
+      if (initial.entry.outcome.kind !== 'applying')
+        return initial.entry.outcome;
+      const state = await dependencies.operationApplier.readApplicationState(
+        projectCode,
+        operation,
+      );
+      if (state.kind === 'unreadable')
+        return { kind: 'retryable', reason: 'githubRequestFailed' };
+      if (state.kind === 'applied')
+        return settleAppliedOperation(projectCode, operation);
     }
 
     const outcome = await dependencies.operationApplier.apply(
       projectCode,
       operation,
     );
-    if (outcome.kind !== 'applied' && outcome.kind !== 'rejected') {
+    if (outcome.kind === 'retryable') return outcome;
+    if (outcome.kind === 'unsupportedKind') return outcome;
+    if (outcome.kind === 'rejected') {
+      await settleLedger(projectCode, operation, outcome);
       return outcome;
     }
-    const recordResult = await withProjectLedgerLock(projectCode, async () => {
-      const currentLedger =
+    return settleAppliedOperation(projectCode, operation);
+  };
+
+  const settleLedger = async (
+    projectCode: string,
+    operation: ConsoleOperation,
+    outcome: ConsoleOperationOutcome,
+  ): Promise<void> => {
+    await withProjectLedgerLock(projectCode, async () => {
+      const ledger =
         await dependencies.operationLedgerRepository.load(projectCode);
-      const result = consoleOperationLedgerRecord(
-        currentLedger,
-        operation,
-        outcome,
-      );
-      if (result.kind === 'recorded') {
+      const result = consoleOperationLedgerRecord(ledger, operation, outcome);
+      if (result.kind === 'operationIdConflict')
+        throw new Error('operationIdConflict');
+      if (result.kind === 'recorded')
         await dependencies.operationLedgerRepository.save(
           projectCode,
           result.ledger,
         );
-      }
-      return result;
     });
-    if (recordResult.kind === 'operationIdConflict') {
-      return { kind: 'operationIdConflict' };
-    }
-    if (recordResult.kind === 'alreadyRecorded') {
-      return recordResult.outcome;
-    }
-    if (outcome.kind === 'applied') {
+  };
+
+  const settleAppliedOperation = async (
+    projectCode: string,
+    operation: ConsoleOperation,
+  ): Promise<ConsoleOperationApplyResult> => {
+    if (operation.projectItemId !== null) {
       const currentResult =
         await dependencies.projectItemSource.readCurrent(projectCode);
-      if (currentResult.kind === 'unknownProject') {
+      if (currentResult.kind === 'unknownProject')
         return { kind: 'unknownProject' };
-      }
       const currentItem = currentResult.projectItems.find(
         (projectItem) => projectItem.projectItemId === operation.projectItemId,
       );
-      if (currentItem === undefined) {
-        return outcome;
-      }
-      const loadedLog =
-        await dependencies.changeLogRepository.load(projectCode);
-      let log = loadedLog;
-      if (log === undefined) {
-        const creation = consoleChangeLogCreate(projectCode, 10);
-        if (creation.kind !== 'created') return outcome;
-        log = creation.log;
-      }
+      const log = await dependencies.changeLogRepository.load(projectCode);
+      const createdLog = consoleChangeLogCreate(projectCode, 10);
+      const baseLog =
+        log ?? (createdLog.kind === 'created' ? createdLog.log : undefined);
+      if (baseLog === undefined) throw new Error('Unable to create change log');
       await dependencies.changeLogRepository.save(
-        consoleChangeLogAppend(log, [
-          { kind: 'upsert', projectItem: currentItem },
+        consoleChangeLogAppend(baseLog, [
+          currentItem === undefined
+            ? { kind: 'delete', projectItemId: operation.projectItemId }
+            : { kind: 'upsert', projectItem: currentItem },
         ]),
       );
     }
-    return outcome;
+    await settleLedger(projectCode, operation, { kind: 'applied' });
+    return { kind: 'applied' };
   };
 
   return (projectCode: string, operation: ConsoleOperation) => {
-    const key = `${projectCode}\u0000${operation.operationId}`;
+    const key = `${projectCode}\u0000${operation.operationId}\u0000${operation.kind}\u0000${operation.projectItemId}`;
+    const operationPrefix = `${projectCode}\u0000${operation.operationId}\u0000`;
     const existing = inFlight.get(key);
     if (existing !== undefined) return existing;
+    for (const [inFlightKey] of inFlight) {
+      if (inFlightKey.startsWith(operationPrefix))
+        return Promise.resolve({ kind: 'operationIdConflict' as const });
+    }
     const promise = apply(projectCode, operation);
     inFlight.set(key, promise);
     void promise
