@@ -21,15 +21,8 @@ export const ItemTabPage = ({
   const navigate = useNavigate();
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const listCache = useRef(new Map<string, ItemTabListModel>());
-  const {
-    screen,
-    error,
-    toast,
-    hiddenProjectItemId,
-    submit,
-    undo,
-    setToast,
-  } = useItemTabScreen({ pjcode, screenUrl, tabName });
+  const { screen, error, toast, hiddenProjectItemId, submit, undo, setToast } =
+    useItemTabScreen({ pjcode, screenUrl, tabName });
   const handleItemSelect = useCallback(
     (projectItemId: string) =>
       void navigate({

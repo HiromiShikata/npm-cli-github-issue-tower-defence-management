@@ -33,7 +33,7 @@ export const useItemTabScreen = ({
   const [hiddenProjectItemId, setHiddenProjectItemId] = useState<string>();
   const requestVersion = useRef(0);
   const screensBeforeOperation = useRef(new Map<string, ScreenData>());
-  const screenRef = useRef<ScreenData>();
+  const screenRef = useRef<ScreenData | undefined>(undefined);
   screenRef.current = screen;
   const clock = useMemo(() => ({ now: () => new Date() }), []);
 
@@ -89,48 +89,50 @@ export const useItemTabScreen = ({
     };
   }, [toastOperationId]);
 
-  const submit = useCallback(async (projectItemId: string) => {
-    const currentScreen = screenRef.current;
-    if (!store || !currentScreen) return;
-    const item = currentScreen.items.find(
-      (candidate) => candidate.projectItemId === projectItemId,
-    );
-    if (!item) return;
-    const operationId = crypto.randomUUID();
-    const version = ++requestVersion.current;
-    screensBeforeOperation.current.set(operationId, currentScreen);
-    const status =
-      findAwaitingWorkspaceStatusOption(
-        currentScreen.project.statusOptions ?? null,
-      )
-        ?.name ?? 'Awaiting Workspace';
-    setHiddenProjectItemId(projectItemId);
-    const result = await itemTabScreenOk({
-      localStore: store.repositories,
-      clock,
-    })({
-      pjcode,
-      screenUrl,
-      tabName,
-      agentFilter: null,
-      projectItemId,
-      projectItemKind: item.kind,
-      repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
-      number: item.number,
-      operationId,
-      awaitingWorkspaceStatus: status,
-    });
-    if (version !== requestVersion.current) return;
-    if ('screen' in result) {
-      setScreen(result.screen);
-      setHiddenProjectItemId(undefined);
-      setToast({
+  const submit = useCallback(
+    async (projectItemId: string) => {
+      const currentScreen = screenRef.current;
+      if (!store || !currentScreen) return;
+      const item = currentScreen.items.find(
+        (candidate) => candidate.projectItemId === projectItemId,
+      );
+      if (!item) return;
+      const operationId = crypto.randomUUID();
+      const version = ++requestVersion.current;
+      screensBeforeOperation.current.set(operationId, currentScreen);
+      const status =
+        findAwaitingWorkspaceStatusOption(
+          currentScreen.project.statusOptions ?? null,
+        )?.name ?? 'Awaiting Workspace';
+      setHiddenProjectItemId(projectItemId);
+      const result = await itemTabScreenOk({
+        localStore: store.repositories,
+        clock,
+      })({
+        pjcode,
+        screenUrl,
+        tabName,
+        agentFilter: null,
+        projectItemId,
+        projectItemKind: item.kind,
+        repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+        number: item.number,
         operationId,
-        message: `ok → Awaiting Workspace — ${item.kind === 'PullRequest' ? 'PR ' : ''}${item.repositoryNameWithOwner ?? ''}#${item.number}`,
-        remainingSeconds: 5,
+        awaitingWorkspaceStatus: status,
       });
-    }
-  }, [clock, pjcode, screenUrl, tabName, store]);
+      if (version !== requestVersion.current) return;
+      if ('screen' in result) {
+        setScreen(result.screen);
+        setHiddenProjectItemId(undefined);
+        setToast({
+          operationId,
+          message: `ok → Awaiting Workspace — ${item.kind === 'PullRequest' ? 'PR ' : ''}${item.repositoryNameWithOwner ?? ''}#${item.number}`,
+          remainingSeconds: 5,
+        });
+      }
+    },
+    [clock, pjcode, screenUrl, tabName, store],
+  );
 
   const undo = useCallback(async () => {
     if (!store || !toast) return;
@@ -154,8 +156,7 @@ export const useItemTabScreen = ({
     }).then((result) => {
       screensBeforeOperation.current.delete(currentToast.operationId);
       if (version !== requestVersion.current) return;
-      if (result.kind !== 'withdrawn' && 'screen' in result)
-        setScreen(result.screen);
+      if ('screen' in result) setScreen(result.screen);
     });
   }, [clock, pjcode, screenUrl, store, tabName, toast]);
 
