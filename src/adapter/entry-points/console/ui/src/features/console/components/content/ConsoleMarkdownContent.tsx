@@ -52,8 +52,6 @@ export type ConsoleMarkdownViewProps = {
   repoContext?: ConsoleRepoContext;
   onCheckboxToggle?: ConsoleCheckboxToggleHandler;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
-  videoPreload?: 'auto' | 'metadata' | 'none';
-  onVideoLoadedData?: () => void;
 };
 
 type ConsoleMarkdownHtmlBlockProps = {
@@ -65,8 +63,6 @@ type ConsoleMarkdownHtmlBlockProps = {
   repoContext?: ConsoleRepoContext;
   onCheckboxToggle?: ConsoleCheckboxToggleHandler;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
-  videoPreload?: 'auto' | 'metadata' | 'none';
-  onVideoLoadedData?: () => void;
 };
 
 const attachmentKindsSignature = (
@@ -243,8 +239,6 @@ const ConsoleMarkdownHtmlBlock = ({
   onCheckboxToggle,
   itemUrl,
   attachmentKinds,
-  videoPreload = 'metadata',
-  onVideoLoadedData,
 }: ConsoleMarkdownHtmlBlockProps) => {
   const kindsSignature = attachmentKindsSignature(attachmentKinds);
   const repoOwner = repoContext?.owner;
@@ -297,7 +291,6 @@ const ConsoleMarkdownHtmlBlock = ({
     }
     container.innerHTML = html;
     container.querySelectorAll('video').forEach((video) => {
-      video.setAttribute('preload', videoPreload);
       const retainedVideo = takeRetainedStoredVideo(
         video.getAttribute('src') ?? '',
       );
@@ -315,9 +308,6 @@ const ConsoleMarkdownHtmlBlock = ({
         video.replaceWith(retainedVideo);
       }
       const displayedVideo = retainedVideo ?? video;
-      if (onVideoLoadedData !== undefined) {
-        displayedVideo.addEventListener('loadeddata', onVideoLoadedData);
-      }
       recordVideoShownWhenLoaded(displayedVideo);
     });
     setImageMounts(collectImageMounts(container));
@@ -337,19 +327,8 @@ const ConsoleMarkdownHtmlBlock = ({
     );
     return () => {
       detachCheckboxClickHandlers();
-      if (onVideoLoadedData !== undefined) {
-        container.querySelectorAll('video').forEach((video) => {
-          video.removeEventListener('loadeddata', onVideoLoadedData);
-        });
-      }
     };
-  }, [
-    html,
-    renderReferenceLink,
-    isCheckboxToggleHandlerPresent,
-    onVideoLoadedData,
-    videoPreload,
-  ]);
+  }, [html, renderReferenceLink, isCheckboxToggleHandlerPresent]);
 
   return (
     <div ref={containerRef} className="console-markdown">
@@ -402,8 +381,6 @@ export const ConsoleMarkdownContent = ({
   onCheckboxToggle,
   itemUrl,
   attachmentKinds,
-  videoPreload = 'metadata',
-  onVideoLoadedData,
 }: ConsoleMarkdownViewProps) => {
   const [isDeferredRenderDue, setIsDeferredRenderDue] =
     useState(!deferRendering);
@@ -450,8 +427,6 @@ export const ConsoleMarkdownContent = ({
             onCheckboxToggle={onCheckboxToggle}
             itemUrl={itemUrl}
             attachmentKinds={attachmentKinds}
-            videoPreload={videoPreload}
-            onVideoLoadedData={onVideoLoadedData}
           />
         ),
       )}

@@ -164,14 +164,6 @@ export const ConsoleItemDetail = ({
   attachmentKinds,
   mermaidFrameDocument,
 }: ConsoleItemDetailProps) => {
-  const [bodyVideoLoaded, setBodyVideoLoaded] = useState(false);
-  const handleBodyVideoLoadedData = useCallback(
-    () => setBodyVideoLoaded(true),
-    [],
-  );
-  useEffect(() => {
-    setBodyVideoLoaded(false);
-  }, [body]);
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
   const resolvedStateReason = state?.stateReason ?? '';
@@ -466,7 +458,6 @@ export const ConsoleItemDetail = ({
               onCheckboxToggle={onBodyCheckboxToggle}
               attachmentKinds={attachmentKinds}
               mermaidFrameDocument={mermaidFrameDocument}
-              onVideoLoadedData={handleBodyVideoLoadedData}
             />
           )}
         </ConsolePanel>
@@ -506,7 +497,6 @@ export const ConsoleItemDetail = ({
             latestCount={commentFoldSettings?.latestCount}
             attachmentKinds={attachmentKinds}
             mermaidFrameDocument={mermaidFrameDocument}
-            videoPreload={bodyVideoLoaded ? 'metadata' : 'none'}
           />
         </ConsolePanel>
 

@@ -41,73 +41,8 @@ import { yieldToMainThread } from './yieldToMainThread';
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
 const ESSENTIALS_SIGNATURE_KEY_PREFIX = 'essentials:';
-const FAST_DETAIL_BODY_KEY_PREFIX = 'console-fast-detail-body:';
-const FAST_DETAIL_BODY_LIMIT = 100;
-
-const readFastStoredDetailBodies = (): void => {
-  if (typeof window === 'undefined') return;
-  try {
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index);
-      if (key === null || !key.startsWith(FAST_DETAIL_BODY_KEY_PREFIX)) {
-        continue;
-      }
-      const raw = window.localStorage.getItem(key);
-      if (raw === null) continue;
-      const parsed: unknown = JSON.parse(raw);
-      if (!isRecord(parsed)) continue;
-      const itemUrl = parsed.itemUrl;
-      const body = parsed.body;
-      if (typeof itemUrl === 'string' && typeof body === 'string') {
-        seedConsoleItemDetailBodyMemory(itemUrl, body);
-      }
-    }
-  } catch (cause: unknown) {
-    console.warn('Failed to read the fast console detail copy:', cause);
-  }
-};
-
-const writeFastStoredDetailBody = (itemUrl: string, body: string): void => {
-  if (typeof window === 'undefined') return;
-  try {
-    const key = `${FAST_DETAIL_BODY_KEY_PREFIX}${encodeURIComponent(itemUrl)}`;
-    window.localStorage.setItem(
-      key,
-      JSON.stringify({ itemUrl, body, storedAt: Date.now() }),
-    );
-    const keys = Array.from(
-      { length: window.localStorage.length },
-      (_, index) => window.localStorage.key(index),
-    ).filter(
-      (storedKey): storedKey is string =>
-        storedKey !== null && storedKey.startsWith(FAST_DETAIL_BODY_KEY_PREFIX),
-    );
-    if (keys.length <= FAST_DETAIL_BODY_LIMIT) return;
-    keys
-      .sort((left, right) => {
-        const leftValue = window.localStorage.getItem(left) ?? '';
-        const rightValue = window.localStorage.getItem(right) ?? '';
-        return leftValue.localeCompare(rightValue);
-      })
-      .slice(0, keys.length - FAST_DETAIL_BODY_LIMIT)
-      .forEach((oldKey) => window.localStorage.removeItem(oldKey));
-  } catch (cause: unknown) {
-    console.warn('Failed to write the fast console detail copy:', cause);
-  }
-};
-
-export const persistFastStoredDetailBody = (
-  itemUrl: string,
-  body: string,
-): void => {
-  seedConsoleItemDetailBodyMemory(itemUrl, body);
-  writeFastStoredDetailBody(itemUrl, body);
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
-readFastStoredDetailBodies();
 
 const hashText = (text: string): string => {
   let hash = 5381;
@@ -745,7 +680,6 @@ export const createItemDetailPrefetcher = (options: {
         const body = markdownSources[0];
         if (body !== undefined) {
           seedConsoleItemDetailBodyMemory(target.url, body);
-          writeFastStoredDetailBody(target.url, body);
         }
         deliverMarkdown(target)(target.url, markdownSources);
       }

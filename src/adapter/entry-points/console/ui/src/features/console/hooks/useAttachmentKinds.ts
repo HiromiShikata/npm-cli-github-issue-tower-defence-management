@@ -87,7 +87,7 @@ export const prefetchAttachmentKinds = async (
       }
       const requestPromise = (async (): Promise<void> => {
         try {
-          const storedKind = await readStoredVideoAttachmentKind(itemUrl, url);
+          const storedKind = await readStoredVideoAttachmentKind(url, itemUrl);
           if (storedKind !== undefined) {
             attachmentKindCache.set(key, storedKind);
             persistAttachmentKind(key, storedKind);
@@ -182,7 +182,7 @@ export const useAttachmentKinds = (
         (attachmentKindAttempts.get(key) ?? 0) + 1,
       );
       pendingAttachmentKinds.add(key);
-      void readStoredVideoAttachmentKind(effectItemUrl, url)
+      void readStoredVideoAttachmentKind(url, effectItemUrl)
         .catch(() => undefined)
         .then((storedKind) => {
           if (storedKind !== undefined) return storedKind;
