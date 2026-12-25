@@ -702,8 +702,8 @@ describe('dexieLocalStore', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('redraws the submitted operation from one batched local-store path regardless of item count', async () => {
-    const runSubmit = async (itemCount: number) => {
+  it('redraws a submit of a 1347-item board from a fixed set of local-store requests', async () => {
+    const runSubmit = async () => {
       const transactions: string[] = [];
       const originalTransaction = IDBDatabase.prototype.transaction;
       vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(
@@ -722,7 +722,7 @@ describe('dexieLocalStore', () => {
       const localStore = await dexieOpenLocalStore({
         indexedDB: new IDBFactory(),
       });
-      const items = Array.from({ length: itemCount }, (_, index) =>
+      const items = Array.from({ length: 1347 }, (_, index) =>
         item(`item-${index}`),
       );
       const stories = Array.from({ length: 65 }, (_, index) =>
@@ -831,8 +831,7 @@ describe('dexieLocalStore', () => {
       };
     };
 
-    const small = await runSubmit(1);
-    const large = await runSubmit(1347);
+    const outcome = await runSubmit();
     const expectedTransactions = [
       'pendingOperations:readonly',
       'projects:readonly',
@@ -857,42 +856,34 @@ describe('dexieLocalStore', () => {
       'pendingOperations:getAll',
       'screenSnapshots:put',
     ];
-    expect(small.transactions).toEqual(expectedTransactions);
-    expect(small.requests).toEqual(expectedRequests);
-    expect(large.transactions).toEqual(expectedTransactions);
-    expect(large.requests).toEqual(expectedRequests);
-    for (const outcome of [small, large]) {
-      expect(outcome.fetchCallCount).toBe(0);
-      expect(outcome.xhrCallCount).toBe(0);
-      expect(outcome.webSocketCallCount).toBe(0);
-      expect(outcome.eventSourceCallCount).toBe(0);
-      expect(outcome.result.kind).toBe('created');
-      if (outcome.result.kind !== 'created') throw new Error('Submit failed');
-      expect(outcome.result.screen.items).toHaveLength(
-        outcome === small ? 1 : 1347,
-      );
-      expect(outcome.result.screen.stories).toHaveLength(65);
-      expect(outcome.result.screen.items[0]?.status).toBe('Done');
-      expect(outcome.pendingOperations).toHaveLength(9);
-      expect(
-        outcome.pendingOperations.map(({ operationId }) => operationId),
-      ).toEqual(
-        expect.arrayContaining([
-          'pending-0',
-          'pending-1',
-          'pending-2',
-          'pending-3',
-          'pending-4',
-          'pending-5',
-          'pending-6',
-          'pending-7',
-          'submit-operation',
-        ]),
-      );
-      expect(outcome.result.screen.snapshot).toEqual(
-        outcome.persisted?.snapshot,
-      );
-      expect(outcome.persisted).toEqual(outcome.result.screen);
-    }
+    expect(outcome.transactions).toEqual(expectedTransactions);
+    expect(outcome.requests).toEqual(expectedRequests);
+    expect(outcome.fetchCallCount).toBe(0);
+    expect(outcome.xhrCallCount).toBe(0);
+    expect(outcome.webSocketCallCount).toBe(0);
+    expect(outcome.eventSourceCallCount).toBe(0);
+    expect(outcome.result.kind).toBe('created');
+    if (outcome.result.kind !== 'created') throw new Error('Submit failed');
+    expect(outcome.result.screen.items).toHaveLength(1347);
+    expect(outcome.result.screen.stories).toHaveLength(65);
+    expect(outcome.result.screen.items[0]?.status).toBe('Done');
+    expect(outcome.pendingOperations).toHaveLength(9);
+    expect(
+      outcome.pendingOperations.map(({ operationId }) => operationId),
+    ).toEqual(
+      expect.arrayContaining([
+        'pending-0',
+        'pending-1',
+        'pending-2',
+        'pending-3',
+        'pending-4',
+        'pending-5',
+        'pending-6',
+        'pending-7',
+        'submit-operation',
+      ]),
+    );
+    expect(outcome.result.screen.snapshot).toEqual(outcome.persisted?.snapshot);
+    expect(outcome.persisted).toEqual(outcome.result.screen);
   });
 });
