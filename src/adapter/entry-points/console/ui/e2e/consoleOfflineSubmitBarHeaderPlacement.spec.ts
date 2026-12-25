@@ -272,8 +272,6 @@ const runHeaderPlacementScenario = async (
   await openFixtureItem(page, harness);
   const baseline = await measureLayout(page);
 
-  // The connectivity probe reaches the console server over loopback, which
-  // context.setOffline does not block, so the server path is cut as well.
   const setNetwork = async (offline: boolean): Promise<void> => {
     await context.setOffline(offline);
     if (offline) {
