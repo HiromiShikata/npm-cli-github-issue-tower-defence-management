@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import type { Story } from '../../../../../domain/Story';
 import { createInMemoryClock } from '../../../../../usecase/inMemoryClock';
@@ -314,5 +314,102 @@ describe('item tab screen repository functions', () => {
         'operation-a',
       ),
     ).toMatchObject({ state: 'Sending' });
+  });
+
+  it('replaces the screen with the reloaded screen when undo of a Sending operation is refused', async () => {
+    const staleScreen = {
+      project: { ...project },
+      stories: [story],
+      items: [{ ...item, status: 'Awaiting Workspace' }],
+    };
+    const reloadedScreen = {
+      project: { ...project },
+      stories: [story],
+      items: [item],
+    };
+    const hooks: Array<{ value: unknown } | undefined> = [];
+    let hookIndex = 0;
+    const fakeStateHook = <State>(initialState: State) => {
+      const index = hookIndex++;
+      let entry = hooks[index];
+      if (!entry) {
+        entry = {
+          value:
+            typeof initialState === 'function'
+              ? (initialState as () => State)()
+              : initialState,
+        };
+        hooks[index] = entry;
+      }
+      const setState = (nextState: State | ((current: State) => State)) => {
+        entry.value =
+          typeof nextState === 'function'
+            ? (nextState as (current: State) => State)(entry.value as State)
+            : nextState;
+      };
+      return [entry.value as State, setState] as const;
+    };
+    hooks[0] = { value: staleScreen };
+    hooks[2] = { value: { repositories: {} } };
+    hooks[3] = {
+      value: {
+        operationId: 'operation-a',
+        message: 'ok',
+        remainingSeconds: 5,
+      },
+    };
+    hooks[6] = { value: { current: 0 } };
+    hooks[7] = { value: { current: new Map([['operation-a', 'item-a']]) } };
+
+    vi.resetModules();
+    vi.doMock('react', () => ({
+      useCallback: (callback: unknown) => callback,
+      useEffect: () => undefined,
+      useMemo: (factory: () => unknown) => factory(),
+      useRef: <Value>(initialValue: Value) => {
+        const index = hookIndex++;
+        let entry = hooks[index];
+        if (!entry) {
+          entry = { value: { current: initialValue } };
+          hooks[index] = entry;
+        }
+        return entry.value as { current: Value };
+      },
+      useState: fakeStateHook,
+    }));
+    vi.doMock('./itemTabScreen', () => ({
+      itemTabScreenLoad: vi.fn(),
+      itemTabScreenOk: vi.fn(),
+      itemTabScreenUndo: vi.fn(async () => ({
+        kind: 'refused',
+        from: 'Sending',
+        screen: reloadedScreen,
+      })),
+    }));
+
+    try {
+      const { useItemTabScreen } = await import('./useItemTabScreen');
+      const renderHook = () => {
+        hookIndex = 0;
+        return Reflect.apply(useItemTabScreen, null, [
+          {
+            pjcode: 'project-a',
+            screenUrl: '/projects/project-a/prs',
+            tabName: 'Awaiting Owner',
+          },
+        ]);
+      };
+
+      const rendered = renderHook();
+      await rendered.undo();
+      const afterUndo = renderHook();
+
+      expect(afterUndo.screen).toBe(reloadedScreen);
+      expect(afterUndo.saveError).toBeUndefined();
+    } finally {
+      vi.doUnmock('react');
+      vi.doUnmock('./itemTabScreen');
+      vi.resetModules();
+    }
   });
 });
