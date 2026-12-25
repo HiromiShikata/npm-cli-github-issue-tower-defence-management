@@ -513,7 +513,6 @@ describe('real file-backed console V2 HTTP integration', () => {
     });
     const port = await listen(server);
     const body = JSON.stringify({
-      operationId: 'operation-1',
       kind: 'Status',
       projectItemId: 'item-1',
       value: { kind: 'Status', statusName: 'Done', commentBody: null },
@@ -526,6 +525,7 @@ describe('real file-backed console V2 HTTP integration', () => {
         {
           authorization: 'Bearer secret-token',
           'x-pv-token': 'secret-token',
+          'idempotency-key': 'operation-1',
           'content-type': 'application/json',
           'content-length': String(Buffer.byteLength(body)),
         },
@@ -559,5 +559,130 @@ describe('real file-backed console V2 HTTP integration', () => {
     expect(changesAfterReplay.body).toContain('"revision":2');
     expect(changesAfterReplay.body).not.toContain('"revision":3');
     expect(operationApplier.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the idempotency-key header and same-origin cookie authentication for operation POSTs', async () => {
+    const operationApply = jest.fn().mockResolvedValue({ kind: 'applied' });
+    const { createConsoleV2HttpHandler } =
+      await import('./consoleV2HttpHandler');
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn(),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: consoleV2WaitMilliseconds,
+      logError: jest.fn(),
+      operationApply,
+    } as never);
+    server = createConsoleV2NodeHttpServer({
+      handle: handler,
+      logError: jest.fn(),
+    });
+    const port = await listen(server);
+    const operationValue = {
+      kind: 'Status',
+      statusName: 'Done',
+      commentBody: null,
+    };
+    const post = (
+      body: Record<string, unknown>,
+      headers: Record<string, string> = {},
+      idempotencyKey: string | null = 'op-1',
+    ) => {
+      const serializedBody = JSON.stringify(body);
+      const requestHeaders: Record<string, string> = {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(serializedBody)),
+        ...headers,
+      };
+      if (idempotencyKey !== null)
+        requestHeaders['idempotency-key'] = idempotencyKey;
+      return request(
+        port,
+        '/v2/api/projects/example-project/operations',
+        'POST',
+        requestHeaders,
+        serializedBody,
+      );
+    };
+
+    const cases: ReadonlyArray<{
+      name: string;
+      body: Record<string, unknown>;
+      headers: Record<string, string>;
+      statusCode: number;
+      idempotencyKey?: string | null;
+    }> = [
+      {
+        name: 'header only',
+        body: {
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 200,
+      },
+      {
+        name: 'matching header and body',
+        body: {
+          operationId: 'op-1',
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 200,
+      },
+      {
+        name: 'mismatching header and body',
+        body: {
+          operationId: 'op-2',
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 400,
+      },
+      {
+        name: 'no idempotency key',
+        body: {
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 400,
+        idempotencyKey: null,
+      },
+      {
+        name: 'no authentication cookie',
+        body: {
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: {},
+        statusCode: 401,
+      },
+    ];
+    for (const testCase of cases) {
+      const response = await post(
+        testCase.body,
+        testCase.headers,
+        'idempotencyKey' in testCase ? testCase.idempotencyKey : 'op-1',
+      );
+      expect(response.statusCode).toBe(testCase.statusCode);
+      if (testCase.statusCode === 200)
+        expect(response.body).toBe('{"kind":"applied"}');
+    }
+    expect(operationApply).toHaveBeenCalledTimes(2);
+    expect(operationApply.mock.calls[0][1]).toMatchObject({
+      operationId: 'op-1',
+    });
+    expect(operationApply.mock.calls[1][1]).toMatchObject({
+      operationId: 'op-1',
+    });
   });
 });

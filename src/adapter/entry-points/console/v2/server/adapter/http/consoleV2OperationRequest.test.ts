@@ -112,4 +112,57 @@ describe('parseConsoleOperationRequestBody', () => {
   ])('returns null for invalid body %s', (body) => {
     expect(parseConsoleOperationRequestBody(body)).toBeNull();
   });
+
+  it.each([
+    {
+      name: 'body operation id without a header',
+      header: null,
+      body: JSON.stringify({
+        operationId: 'operation-1',
+        kind: 'Status',
+        projectItemId: 'item-1',
+        value: { kind: 'Status', statusName: 'Todo', commentBody: null },
+      }),
+      expected: {
+        operationId: 'operation-1',
+        kind: 'Status',
+        projectItemId: 'item-1',
+        value: { kind: 'Status', statusName: 'Todo', commentBody: null },
+      },
+    },
+    {
+      name: 'header operation id without a body operation id',
+      header: 'operation-1',
+      body: JSON.stringify({
+        kind: 'Status',
+        projectItemId: 'item-1',
+        value: { kind: 'Status', statusName: 'Todo', commentBody: null },
+      }),
+      expected: {
+        operationId: 'operation-1',
+        kind: 'Status',
+        projectItemId: 'item-1',
+        value: { kind: 'Status', statusName: 'Todo', commentBody: null },
+      },
+    },
+    {
+      name: 'mismatched header and body operation ids',
+      header: 'operation-1',
+      body: JSON.stringify({
+        operationId: 'operation-2',
+        kind: 'Status',
+        projectItemId: 'item-1',
+        value: { kind: 'Status', statusName: 'Todo', commentBody: null },
+      }),
+      expected: null,
+    },
+  ])('merges the idempotency key for $name', (testCase) => {
+    const parseWithHeader = parseConsoleOperationRequestBody as (
+      body: string,
+      idempotencyKey: string | null,
+    ) => ReturnType<typeof parseConsoleOperationRequestBody>;
+    expect(parseWithHeader(testCase.body, testCase.header)).toEqual(
+      testCase.expected,
+    );
+  });
 });
