@@ -220,6 +220,13 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
         outcome: { kind: 'unknownProject' },
         expected: jsonResponse(404, { kind: 'unknownProject' }),
       },
+      {
+        outcome: { kind: 'unsupportedKind', operationKind: 'Status' },
+        expected: jsonResponse(501, {
+          kind: 'unsupportedKind',
+          operationKind: 'Status',
+        }),
+      },
     ];
     for (const testCase of outcomeCases) {
       operationApply.mockResolvedValueOnce(testCase.outcome);

@@ -103,6 +103,33 @@ const createFakes = (input: {
 };
 
 describe('consoleOperationApply', () => {
+  it.each([{ kind: 'Status' }, { kind: 'ClientDiagnosticsBatch' }])(
+    'passes through unsupportedKind for an unsupported $kind without writing',
+    async ({ kind }) => {
+      const unsupportedOutcome = {
+        kind: 'unsupportedKind' as const,
+        operationKind: kind,
+      };
+      const apply = jest.fn().mockResolvedValue(unsupportedOutcome);
+      const fakes = createFakes({ apply });
+      const unsupportedOperation = {
+        ...operation,
+        kind: kind as ConsoleOperation['kind'],
+        value: undefined,
+      } as ConsoleOperation;
+
+      await expect(
+        consoleOperationApply(fakes.dependencies as never)(
+          'project',
+          unsupportedOperation,
+        ),
+      ).resolves.toEqual(unsupportedOutcome);
+      expect(apply).toHaveBeenCalledWith('project', unsupportedOperation);
+      expect(fakes.savedLedgers).toEqual([]);
+      expect(fakes.savedChangeLogs).toEqual([]);
+    },
+  );
+
   it('applies and records a new operation, including rejected outcomes', async () => {
     const cases = [outcome, rejectedOutcome];
     for (const expectedOutcome of cases) {

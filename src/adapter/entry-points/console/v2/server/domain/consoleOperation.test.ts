@@ -253,6 +253,174 @@ describe('consoleOperationValueFieldNames', () => {
   });
 });
 
+describe('consoleOperationValueParse changed operation shapes', () => {
+  it.each([
+    {
+      reviewAction: 'approveAndMerge',
+      commentBody: 'approved',
+    },
+    {
+      reviewAction: 'requestChanges',
+      commentBody: 'changes requested',
+    },
+    {
+      reviewAction: 'totallyWrong',
+      commentBody: 'totally wrong',
+    },
+  ])('parses Review action %s and preserves its comment', (review) => {
+    expect(consoleOperationValueParse({ kind: 'Review', ...review })).toEqual({
+      kind: 'parsed',
+      value: { kind: 'Review', ...review },
+    });
+  });
+
+  it('parses an unnecessary Triage issue comment and preserves the old shape', () => {
+    expect(
+      consoleOperationValueParse({
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: 'This pull request is unnecessary.',
+        issueCommentBody: '<text>',
+      }),
+    ).toEqual({
+      kind: 'parsed',
+      value: {
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: 'This pull request is unnecessary.',
+        issueCommentBody: '<text>',
+      },
+    });
+    expect(
+      consoleOperationValueParse({
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: null,
+      }),
+    ).toEqual({
+      kind: 'parsed',
+      value: {
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: null,
+      },
+    });
+  });
+
+  it('rejects a non-string Triage issue comment', () => {
+    expect(
+      consoleOperationValueParse({
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: null,
+        issueCommentBody: 1,
+      }),
+    ).toEqual({ kind: 'invalid' });
+  });
+
+  it('parses one valid ClientDiagnosticsBatch event of every type', () => {
+    const types = [
+      'submit_persisted',
+      'persist_threw',
+      'submit_held_offline',
+      'submit_removed',
+      'submit_marked_failed',
+      'submit_auto_retried',
+      'submit_resend_failed',
+      'mount_snapshot',
+      'queue_load_failed',
+      'connectivity_changed',
+      'media_shown',
+    ];
+    const events = types.map((type) => ({
+      type,
+      at: '2026-12-25T00:00:00.000Z',
+      pageLoadId: 'page-load',
+      bundleVersion: 'bundle-version',
+    }));
+
+    expect(
+      consoleOperationValueParse({ kind: 'ClientDiagnosticsBatch', events }),
+    ).toEqual({
+      kind: 'parsed',
+      value: { kind: 'ClientDiagnosticsBatch', events },
+    });
+  });
+
+  it.each([
+    {
+      name: 'empty events',
+      events: [],
+    },
+    {
+      name: 'more than 50 events',
+      events: Array.from({ length: 51 }, () => ({
+        type: 'submit_persisted',
+        at: 'at',
+        pageLoadId: 'page-load',
+        bundleVersion: 'bundle-version',
+      })),
+    },
+    {
+      name: 'unknown event type',
+      events: [
+        {
+          type: 'unknown',
+          at: 'at',
+          pageLoadId: 'page-load',
+          bundleVersion: 'bundle-version',
+        },
+      ],
+    },
+    {
+      name: 'missing at',
+      events: [
+        {
+          type: 'submit_persisted',
+          pageLoadId: 'page-load',
+          bundleVersion: 'bundle-version',
+        },
+      ],
+    },
+    {
+      name: 'missing pageLoadId',
+      events: [
+        {
+          type: 'submit_persisted',
+          at: 'at',
+          bundleVersion: 'bundle-version',
+        },
+      ],
+    },
+    {
+      name: 'missing bundleVersion',
+      events: [
+        {
+          type: 'submit_persisted',
+          at: 'at',
+          pageLoadId: 'page-load',
+        },
+      ],
+    },
+    {
+      name: 'field outside contract',
+      events: [
+        {
+          type: 'submit_persisted',
+          at: 'at',
+          pageLoadId: 'page-load',
+          bundleVersion: 'bundle-version',
+          outsideContract: true,
+        },
+      ],
+    },
+  ])('rejects ClientDiagnosticsBatch with $name', ({ events }) => {
+    expect(
+      consoleOperationValueParse({ kind: 'ClientDiagnosticsBatch', events }),
+    ).toEqual({ kind: 'invalid' });
+  });
+});
+
 describe('consoleOperationCreate', () => {
   it('rejects empty identifiers before creating an operation', () => {
     const cases: ReadonlyArray<{

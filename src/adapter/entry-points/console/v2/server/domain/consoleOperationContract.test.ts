@@ -16,7 +16,7 @@ type ExpectedOperationKindParseResult =
 
 type OperationContract = {
   kinds: Array<{
-    kind: ConsoleOperationKind;
+    kind: string;
     valueFields: string[];
   }>;
   aliases: Array<
@@ -40,7 +40,7 @@ const isOperationContract = (value: unknown): value is OperationContract =>
   value.kinds.every(
     (kind): kind is Record<string, unknown> =>
       isRecord(kind) &&
-      isConsoleOperationKind(kind.kind) &&
+      typeof kind.kind === 'string' &&
       Array.isArray(kind.valueFields) &&
       kind.valueFields.every((field) => typeof field === 'string'),
   ) &&
@@ -73,7 +73,11 @@ describe('consoleOperation shared contract', () => {
 
   it('exports the contract field names for every canonical kind', () => {
     for (const { kind, valueFields } of contract.kinds) {
-      expect(consoleOperationValueFieldNames[kind]).toEqual(valueFields);
+      expect(
+        (consoleOperationValueFieldNames as Record<string, readonly string[]>)[
+          kind
+        ],
+      ).toEqual(valueFields);
     }
   });
 
@@ -90,8 +94,31 @@ describe('consoleOperation shared contract', () => {
           valueFields: ['dependedIssueUrls', 'replaceExisting'],
         },
         { kind: 'Close', valueFields: ['isClosed', 'closeReason'] },
+        { kind: 'Review', valueFields: ['reviewAction', 'commentBody'] },
+        {
+          kind: 'Triage',
+          valueFields: ['triageAction', 'commentBody', 'issueCommentBody'],
+        },
+        { kind: 'ClientDiagnosticsBatch', valueFields: ['events'] },
       ]),
     );
+  });
+
+  it('keeps the changed kinds exactly aligned with their canonical field names', () => {
+    for (const [kind, valueFields] of [
+      ['Review', ['reviewAction', 'commentBody']],
+      ['Triage', ['triageAction', 'commentBody', 'issueCommentBody']],
+      ['ClientDiagnosticsBatch', ['events']],
+    ] as const) {
+      expect(
+        contract.kinds.find((contractKind) => contractKind.kind === kind),
+      ).toEqual({ kind, valueFields });
+      expect(
+        (consoleOperationValueFieldNames as Record<string, readonly string[]>)[
+          kind
+        ],
+      ).toEqual(valueFields);
+    }
   });
 
   it('exports exactly the canonical kinds as field-name record keys', () => {
