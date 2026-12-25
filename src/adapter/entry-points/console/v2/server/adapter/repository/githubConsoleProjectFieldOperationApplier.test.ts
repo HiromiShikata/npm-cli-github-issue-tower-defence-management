@@ -299,11 +299,6 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
         setup.locator.locate.mockResolvedValue({ kind: 'unknownItem' }),
     ],
     [
-      'unknown locator project',
-      async (setup: ReturnType<typeof dependenciesFor>) =>
-        setup.locator.locate.mockResolvedValue({ kind: 'unknownProject' }),
-    ],
-    [
       'cross-project direct item',
       async (setup: ReturnType<typeof dependenciesFor>) =>
         setup.repository.getProjectItemById.mockResolvedValue({
@@ -481,6 +476,23 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       ),
     ).rejects.toThrow(/demo.*operation-1/);
     setup.dependencies.resolveProject.mockResolvedValue(project());
+    setup.locator.locate.mockResolvedValue({ kind: 'unknownProject' });
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'OK', commentBody: null }),
+      ),
+    ).rejects.toThrow(/demo.*operation-1/);
+    setup.locator.locate.mockResolvedValue({
+      kind: 'found',
+      location: {
+        url: itemUrl,
+        title: 'Issue',
+        labels: [],
+        isPullRequest: false,
+        updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    });
     setup.repository.get.mockRejectedValue(new Error('programming error'));
     await expect(
       applier.apply(
