@@ -24,24 +24,64 @@ const readStoredVideoCount = (page: import('@playwright/test').Page) =>
     [VIDEO_BODY_URL, VIDEO_COMMENT_URL],
   );
 
+const recordFirstFrameTiming = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  await page.addInitScript(() => {
+    const state = window as unknown as {
+      storedVideoFirstFrameAt: number | null;
+      storedVideoClickAt: number | null;
+      storedVideoFirstFrameElapsedMs: number | null;
+    };
+    state.storedVideoFirstFrameAt = null;
+    state.storedVideoClickAt = null;
+    state.storedVideoFirstFrameElapsedMs = null;
+    const recordFirstFrame = (): void => {
+      const video = document.querySelector<HTMLVideoElement>(
+        '.console-detail-body video',
+      );
+      if (video === null || video.readyState < 2) return;
+      state.storedVideoFirstFrameAt ??= performance.now();
+      state.storedVideoFirstFrameElapsedMs ??=
+        state.storedVideoFirstFrameAt - (state.storedVideoClickAt ?? 0);
+    };
+    document.addEventListener('loadeddata', recordFirstFrame, true);
+    new MutationObserver(recordFirstFrame).observe(document, {
+      childList: true,
+      subtree: true,
+    });
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest('.console-item-row') !== null
+        ) {
+          state.storedVideoClickAt = performance.now();
+          state.storedVideoFirstFrameAt = null;
+          state.storedVideoFirstFrameElapsedMs = null;
+          recordFirstFrame();
+        }
+      },
+      true,
+    );
+  });
+};
+
 const readFirstFrameElapsedMs = async (
   page: import('@playwright/test').Page,
-  startedAt: number,
 ): Promise<number> => {
-  await expect
-    .poll(() => page.locator(detailVideo).count(), { timeout: 10_000 })
-    .toBeGreaterThan(0);
-  await expect
-    .poll(
-      () =>
-        page
-          .locator(detailVideo)
-          .first()
-          .evaluate((video) => (video as HTMLVideoElement).readyState),
-      { timeout: 10_000 },
-    )
-    .toBeGreaterThanOrEqual(2);
-  return Date.now() - startedAt;
+  const handle = await page.waitForFunction(
+    () =>
+      (
+        window as unknown as {
+          storedVideoFirstFrameElapsedMs: number | null;
+        }
+      ).storedVideoFirstFrameElapsedMs,
+    undefined,
+    { timeout: 10_000 },
+  );
+  return handle.jsonValue<number>();
 };
 
 test('displays the first frame of a stored video within 200 ms from opening the detail', async ({
@@ -64,6 +104,7 @@ test('displays the first frame of a stored video within 200 ms from opening the 
     },
   });
   try {
+    await recordFirstFrameTiming(page);
     await page.route('**/api/attachment-kind**', async (route) => {
       await page.waitForTimeout(3000);
       await route.fulfill({
@@ -95,20 +136,15 @@ test('displays the first frame of a stored video within 200 ms from opening the 
       .poll(() => readStoredVideoCount(page), { timeout: 90_000 })
       .toBe(2);
 
-    const reloadStartedAt = Date.now();
     await page.reload({ waitUntil: 'commit' });
-    const reloadElapsedMs = await readFirstFrameElapsedMs(
-      page,
-      reloadStartedAt,
-    );
+    const reloadElapsedMs = await readFirstFrameElapsedMs(page);
     console.log(`stored-video-first-frame-reload-ms: ${reloadElapsedMs}`);
     expect(reloadElapsedMs).toBeLessThanOrEqual(FRAME_DISPLAY_BUDGET_MS);
 
     await page.goto(harness.appRootUrl);
     await expect(row).toBeVisible();
-    const clickStartedAt = Date.now();
     await row.click();
-    const clickElapsedMs = await readFirstFrameElapsedMs(page, clickStartedAt);
+    const clickElapsedMs = await readFirstFrameElapsedMs(page);
     console.log(`stored-video-first-frame-click-ms: ${clickElapsedMs}`);
     expect(clickElapsedMs).toBeLessThanOrEqual(FRAME_DISPLAY_BUDGET_MS);
   } finally {
