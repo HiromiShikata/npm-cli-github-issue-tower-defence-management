@@ -1731,6 +1731,7 @@ export type ConsoleE2eHarness = {
   renameIssueCalls: ConsoleE2eRenameIssueCall[];
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[];
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[];
+  droppedRequests: { method: string; url: string }[];
   cutNetwork: () => void;
   restoreNetwork: () => void;
   restart: (options: { downMs: number }) => Promise<number>;
@@ -2217,10 +2218,15 @@ export const startConsoleE2eHarness = async (options?: {
   });
   server.on('request', load.observeRequest);
   let networkCut = false;
+  const droppedRequests: { method: string; url: string }[] = [];
   const requestListeners = server.listeners('request');
   server.removeAllListeners('request');
   server.on('request', (request, response) => {
     if (networkCut) {
+      droppedRequests.push({
+        method: request.method ?? '',
+        url: request.url ?? '/',
+      });
       request.socket.destroy();
       return;
     }
@@ -2275,6 +2281,7 @@ export const startConsoleE2eHarness = async (options?: {
     renameIssueCalls,
     updateIssueBodyCalls,
     updateIssueCommentBodyCalls,
+    droppedRequests,
     cutNetwork: (): void => {
       networkCut = true;
     },
