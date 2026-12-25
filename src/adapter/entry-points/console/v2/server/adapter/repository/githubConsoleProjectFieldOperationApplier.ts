@@ -373,19 +373,6 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
       if (resolution.kind !== 'resolved')
         return { kind: 'rejected', reason: resolution.kind };
     }
-    if (
-      operation.value.kind === 'NextActionHour' &&
-      project.nextActionHour !== null &&
-      project.nextActionHour.options.length === 0
-    ) {
-      const reread = await dependencies.projectRepository.getProject(
-        project.id,
-      );
-      if (reread !== null && reread.nextActionHour !== null) {
-        project = reread;
-        resolution = resolveTarget(project, operation.value);
-      }
-    }
     if (resolution.kind !== 'resolved')
       return { kind: 'rejected', reason: resolution.kind };
     const repository = dependencies.resolveIssueRepository(location.url);
