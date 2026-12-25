@@ -2850,6 +2850,7 @@ const createConsoleRequestLogHandler =
     const startedAt = new Date();
     const monotonicStartedAt = process.hrtime.bigint();
     let bytesSent = 0;
+    let responseHeadersSent = false;
     let accessLogWritten = false;
     const logRequest = (outcome: 'completed' | 'aborted'): void => {
       if (accessLogWritten) return;
@@ -2862,7 +2863,10 @@ const createConsoleRequestLogHandler =
             pathname: redactConsoleRequestLogPathname(
               new URL(request.url ?? '/', 'http://localhost').pathname,
             ),
-            statusCode: response.statusCode,
+            statusCode:
+              outcome === 'aborted' && !responseHeadersSent
+                ? null
+                : response.statusCode,
             bytesSent,
             durationMs: Math.round(
               Number(process.hrtime.bigint() - monotonicStartedAt) / 1_000_000,
@@ -2897,6 +2901,7 @@ const createConsoleRequestLogHandler =
         BufferEncoding | ((error: Error | null | undefined) => void),
       callback?: (error: Error | null | undefined) => void,
     ): boolean {
+      responseHeadersSent = true;
       const chunk =
         typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
       const result =
@@ -2932,6 +2937,7 @@ const createConsoleRequestLogHandler =
       encodingOrCallback?: BufferEncoding | (() => void),
       callback?: () => void,
     ): http.ServerResponse {
+      responseHeadersSent = true;
       const chunk =
         typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
       const result =
@@ -2949,6 +2955,11 @@ const createConsoleRequestLogHandler =
       return result;
     }
     response.end = responseEndWithByteCount;
+    const responseFlushHeaders = response.flushHeaders.bind(response);
+    response.flushHeaders = (): void => {
+      responseHeadersSent = true;
+      responseFlushHeaders();
+    };
     response.once('finish', () => logRequest('completed'));
     response.once('close', () => {
       if (!response.writableFinished) logRequest('aborted');
