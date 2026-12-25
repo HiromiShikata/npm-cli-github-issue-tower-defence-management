@@ -21,14 +21,17 @@ describe('parseInboundWorkNeedGateConfig', () => {
     { key: 'model', value: '' },
     { key: 'skillsDirectoryPath', value: undefined },
     { key: 'skillsDirectoryPath', value: '' },
-  ])('throws for invalid root or naming an absent or empty $key', ({ key, value, raw }) => {
-    if (raw !== undefined) {
-      expect(() => parseInboundWorkNeedGateConfig(raw)).toThrow(Error);
-      return;
-    }
-    const candidate = { ...validConfig, [key]: value };
-    expect(() => parseInboundWorkNeedGateConfig(candidate)).toThrow(key);
-  });
+  ])(
+    'throws for invalid root or naming an absent or empty $key',
+    ({ key, value, raw }) => {
+      if (raw !== undefined) {
+        expect(() => parseInboundWorkNeedGateConfig(raw)).toThrow(Error);
+        return;
+      }
+      const candidate = { ...validConfig, [key]: value };
+      expect(() => parseInboundWorkNeedGateConfig(candidate)).toThrow(key);
+    },
+  );
 
   it.each(['model', 'skillsDirectoryPath'] as const)(
     'throws naming a non-string %s',

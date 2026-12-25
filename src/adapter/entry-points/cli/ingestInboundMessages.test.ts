@@ -404,10 +404,7 @@ describe('ingestInboundMessages', () => {
       ]),
     );
     expect(gateCalls[0]?.[1]).toEqual(
-      expect.arrayContaining([
-        '-p',
-        expect.stringContaining('本文: body m1'),
-      ]),
+      expect.arrayContaining(['-p', expect.stringContaining('本文: body m1')]),
     );
   });
 

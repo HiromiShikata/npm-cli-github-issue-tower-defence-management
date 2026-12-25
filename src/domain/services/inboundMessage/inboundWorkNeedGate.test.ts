@@ -68,7 +68,11 @@ describe('inbound work-need gate prompt builders', () => {
     ).toBe(
       expectedTemplate.replace(
         /\{sender\}|\{subject\}|\{body\}/g,
-        (placeholder) => replacements[placeholder as keyof typeof replacements],
+        (placeholder) => {
+          if (placeholder === '{sender}') return replacements['{sender}'];
+          if (placeholder === '{subject}') return replacements['{subject}'];
+          return replacements['{body}'];
+        },
       ),
     );
   });
@@ -126,6 +130,7 @@ describe('parseInboundWorkNeedGateReply', () => {
   ])('$name', ({ text }) => {
     const result = parseInboundWorkNeedGateReply(text);
     expect(result.ok).toBe(false);
-    expect(typeof (result as { error?: unknown }).error).toBe('string');
+    if (result.ok) throw new Error('expected an invalid gate reply');
+    expect(typeof result.error).toBe('string');
   });
 });

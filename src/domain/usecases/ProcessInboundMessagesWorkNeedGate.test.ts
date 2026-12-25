@@ -5,6 +5,11 @@ import type {
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundWorkNeedGateConfig } from '../entities/inboundMessage/InboundWorkNeedGateConfig';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type {
+  InboundWorkNeedGateRepository,
+  InboundWorkNeedGateRunResult,
+} from './adapter-interfaces/InboundWorkNeedGateRepository';
 import type {
   InboundWorkNeedGateDecisionRecord,
   InboundWorkNeedGateSkippedMessageRecord,
@@ -48,19 +53,26 @@ const task: CandidateTask = {
 };
 
 type Fakes = {
-  triage: jest.Mock;
-  gate: jest.Mock;
+  triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
+  gate: jest.MockedFunction<InboundWorkNeedGateRepository['judge']>;
   decisionRecords: InboundWorkNeedGateDecisionRecord[];
   skippedRecords: InboundWorkNeedGateSkippedMessageRecord[];
-  searchRecording: jest.Mock;
-  comment: jest.Mock;
-  createTask: jest.Mock;
+  searchRecording: jest.MockedFunction<
+    InboundTaskRepository['searchOpenTasksRecordingConversation']
+  >;
+  comment: jest.MockedFunction<InboundTaskRepository['commentOnTask']>;
+  createTask: jest.MockedFunction<InboundTaskRepository['createTask']>;
+  readDutiesText: jest.MockedFunction<() => string>;
   processed: Set<string>;
-  markProcessed: jest.Mock;
+  markProcessed: jest.MockedFunction<(keys: string[]) => Promise<void>>;
+};
+
+type GateReply = Omit<InboundWorkNeedGateRunResult, 'latencyMs'> & {
+  latencyMs?: number;
 };
 
 const fakesWith = (
-  gateReply: unknown = {
+  gateReply: GateReply = {
     text: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}',
     inputTokens: 3,
     outputTokens: 2,
@@ -71,23 +83,39 @@ const fakesWith = (
   const decisionRecords: InboundWorkNeedGateDecisionRecord[] = [];
   const skippedRecords: InboundWorkNeedGateSkippedMessageRecord[] = [];
   return {
-    triage: jest.fn(async () => ({
+    triage: jest.fn<
+      ReturnType<InboundTriageRepository['runTriage']>,
+      Parameters<InboundTriageRepository['runTriage']>
+    >(async () => ({
       rawText:
         '{"judgements":[{"messageId":"m1","category":"action","candidateIssueUrl":"new"}]}',
       inputTokens: 10,
       outputTokens: 2,
     })),
-    gate: jest.fn(async () => {
+    gate: jest.fn<
+      ReturnType<InboundWorkNeedGateRepository['judge']>,
+      Parameters<InboundWorkNeedGateRepository['judge']>
+    >(async () => {
       if (gateError) throw gateError;
-      return gateReply;
+      return { ...gateReply, latencyMs: gateReply.latencyMs ?? 0 };
     }),
     decisionRecords,
     skippedRecords,
-    searchRecording: jest.fn(async () => []),
-    comment: jest.fn(async () => undefined),
-    createTask: jest.fn(async () => task),
+    searchRecording: jest.fn<
+      ReturnType<InboundTaskRepository['searchOpenTasksRecordingConversation']>,
+      Parameters<InboundTaskRepository['searchOpenTasksRecordingConversation']>
+    >(async () => []),
+    comment: jest.fn<
+      ReturnType<InboundTaskRepository['commentOnTask']>,
+      Parameters<InboundTaskRepository['commentOnTask']>
+    >(async () => undefined),
+    createTask: jest.fn<
+      ReturnType<InboundTaskRepository['createTask']>,
+      Parameters<InboundTaskRepository['createTask']>
+    >(async () => task),
+    readDutiesText: jest.fn(() => 'duty-one: Do one thing'),
     processed,
-    markProcessed: jest.fn(async (keys: string[]) =>
+    markProcessed: jest.fn<Promise<void>, [string[]]>(async (keys: string[]) =>
       keys.forEach((key) => processed.add(key)),
     ),
   };
@@ -97,7 +125,9 @@ const useCaseWith = (
   fakes: Fakes,
   withGate: boolean,
   clock = () => new Date('2026-12-24T01:02:03.000Z'),
+  dutiesText = 'duty-one: Do one thing',
 ) => {
+  fakes.readDutiesText.mockReturnValue(dutiesText);
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: fakes.searchRecording,
@@ -122,7 +152,7 @@ const useCaseWith = (
           workNeedGate: {
             repository: { judge: fakes.gate },
             config,
-            readDutiesText: () => 'duty-one: Do one thing',
+            readDutiesText: fakes.readDutiesText,
             decisionLog: {
               append: async (record: InboundWorkNeedGateDecisionRecord) =>
                 fakes.decisionRecords.push(record),
@@ -142,8 +172,9 @@ const run = async (
   fakes: Fakes,
   withGate: boolean,
   messages: InboundMessage[],
+  dutiesText = 'duty-one: Do one thing',
 ) =>
-  useCaseWith(fakes, withGate).execute({
+  useCaseWith(fakes, withGate, undefined, dutiesText).execute({
     project,
     triageModel: 'claude-haiku-5-5',
     criteriaText: 'criteria',
@@ -170,14 +201,12 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
       baselineFakes.createTask.mock.calls.length,
     );
     expect(gatedFakes.gate).toHaveBeenCalledTimes(1);
-    expect(gatedFakes.gate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model: config.model,
-        systemPrompt:
-          'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nduty-one: Do one thing',
-        userPrompt: expect.stringContaining('送り主: sender@example.com'),
-      }),
+    const gateRequest = gatedFakes.gate.mock.calls[0]?.[0];
+    expect(gateRequest?.model).toBe(config.model);
+    expect(gateRequest?.systemPrompt).toBe(
+      'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nduty-one: Do one thing',
     );
+    expect(gateRequest?.userPrompt).toContain('送り主: sender@example.com');
   });
 
   it('retries a thrown gate call once', async () => {
@@ -204,11 +233,17 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
   it('uses the first valid reply after one unparseable reply and sums usage', async () => {
     const fakes = fakesWith();
     fakes.gate
-      .mockResolvedValueOnce({ text: 'not json', inputTokens: 2, outputTokens: 3 })
+      .mockResolvedValueOnce({
+        text: 'not json',
+        inputTokens: 2,
+        outputTokens: 3,
+        latencyMs: 0,
+      })
       .mockResolvedValueOnce({
         text: '{"workNeeded":true,"duty":"Duty","reason":"Need work"}',
         inputTokens: 13,
         outputTokens: 16,
+        latencyMs: 0,
       });
     await run(fakes, true, [message('m1')]);
     expect(fakes.gate).toHaveBeenCalledTimes(2);
@@ -225,7 +260,12 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
   it('sums latency across retry attempts in the decision record', async () => {
     const fakes = fakesWith();
     fakes.gate
-      .mockResolvedValueOnce({ text: 'not json', inputTokens: 2, outputTokens: 3, latencyMs: 17 })
+      .mockResolvedValueOnce({
+        text: 'not json',
+        inputTokens: 2,
+        outputTokens: 3,
+        latencyMs: 17,
+      })
       .mockResolvedValueOnce({
         text: '{"workNeeded":true,"duty":"Duty","reason":"Need work"}',
         inputTokens: 4,
@@ -272,6 +312,25 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
       }),
     ]);
     expect(typeof fakes.decisionRecords[0]?.latencyMs).toBe('number');
+  });
+
+  it('fails the gate and sends the message to triage when the duty list is empty', async () => {
+    const fakes = fakesWith();
+
+    await run(fakes, true, [message('m1')], '   ');
+
+    expect(fakes.gate).not.toHaveBeenCalled();
+    expect(fakes.readDutiesText).toHaveBeenCalledTimes(2);
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.skippedRecords).toHaveLength(0);
+    expect(fakes.decisionRecords).toEqual([
+      expect.objectContaining({
+        messageId: 'm1',
+        outcome: 'failed',
+        error: 'duty list is empty',
+      }),
+    ]);
   });
 
   it('comments on an existing thread task without waking it when work is not needed', async () => {

@@ -434,13 +434,11 @@ describe('serveInboundMessageIngest', () => {
     );
     expect(gated.createTask).not.toHaveBeenCalled();
     expect(gated.triageRun).not.toHaveBeenCalled();
-      expect(runner.runCommand).toHaveBeenCalledWith(
-        'claude',
-        expect.arrayContaining([
-          expect.stringContaining('sample-skill: duties'),
-        ]),
-        expect.anything(),
-      );
+    expect(runner.runCommand).toHaveBeenCalledWith(
+      'claude',
+      expect.arrayContaining([expect.stringContaining('sample-skill: duties')]),
+      expect.anything(),
+    );
   });
 
   it.each(['gmail', 'chat'] as const)(
