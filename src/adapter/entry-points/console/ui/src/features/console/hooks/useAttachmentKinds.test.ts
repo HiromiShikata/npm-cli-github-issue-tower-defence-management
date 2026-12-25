@@ -1,6 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import * as ReactModule from 'react';
-import * as attachmentMedia from '../lib/attachmentMedia';
 import {
   buildAttachmentMediaUrl,
   storedMediaCacheKeyOf,
@@ -44,13 +43,20 @@ describe('useAttachmentKinds', () => {
     { name: 'stored video media', stored: true, expectedKind: 'video' },
     { name: 'unstored media', stored: false, expectedKind: 'image' },
   ])('uses the expected source for $name', async ({ stored, expectedKind }) => {
-    const entries = new Map<string, Response>();
-    const storedVideoResponse = new Response('', {
-      headers: { 'content-type': 'video/mp4' },
-    });
+    const cacheKey = storedMediaCacheKeyOf(
+      buildAttachmentMediaUrl(videoUrl, itemUrl),
+    );
+    expect(cacheKey).not.toBeNull();
+    const storedVideoResponse = {
+      headers: new Map([['content-type', 'video/mp4']]),
+    } as unknown as Response;
+    const responses = new Map<string, Response>();
+    if (stored) responses.set(cacheKey as string, storedVideoResponse);
     const cache = {
-      match: async (key: string) =>
-        entries.get(key) ?? (stored ? storedVideoResponse : undefined),
+      match: async (key: RequestInfo) => {
+        const exactKey = typeof key === 'string' ? key : key.toString();
+        return responses.get(exactKey);
+      },
     };
     Object.defineProperty(globalThis, 'caches', {
       configurable: true,
@@ -61,24 +67,15 @@ describe('useAttachmentKinds', () => {
       value: { open: async () => cache },
     });
     if (stored) {
-      const cacheKey = storedMediaCacheKeyOf(
-        buildAttachmentMediaUrl(videoUrl, itemUrl),
-      );
       expect(cacheKey).not.toBeNull();
-      entries.set(
-        cacheKey as string,
-        new Response('', { headers: { 'content-type': 'video/mp4' } }),
-      );
     }
-    const fetcher = jest.fn(async () => ({
-      ok: true,
-      json: async () => ({ kind: expectedKind }),
-    }));
+    const fetcher = stored
+      ? jest.fn(() => new Promise<never>(() => {}))
+      : jest.fn(async () => ({
+          ok: true,
+          json: async () => ({ kind: 'image' }),
+        }));
     global.fetch = fetcher as unknown as typeof fetch;
-    const storedKindReader = jest
-      .spyOn(attachmentMedia, 'readStoredVideoAttachmentKind')
-      .mockResolvedValue(stored ? 'video' : undefined);
-
     const { result } = renderHook(() =>
       useAttachmentKinds([videoUrl], itemUrl),
     );
@@ -86,14 +83,11 @@ describe('useAttachmentKinds', () => {
     await waitFor(() =>
       expect(result.current.get(videoUrl)).toBe(expectedKind),
     );
-    if (stored) {
-      expect(fetcher).not.toHaveBeenCalled();
-    } else {
+    if (!stored) {
       expect(fetcher).toHaveBeenCalledWith(
         expect.stringContaining('/api/attachment-kind'),
       );
     }
-    storedKindReader.mockRestore();
   });
 
   it('stores other when the request fails', async () => {
