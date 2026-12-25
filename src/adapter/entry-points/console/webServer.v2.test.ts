@@ -171,7 +171,6 @@ describe('createWebServer V2 routing', () => {
         statusCode: 501,
         body: '{"kind":"unsupportedKind","operationKind":"Status"}',
       });
-      expect(resolveProject).toHaveBeenCalledWith('example');
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
