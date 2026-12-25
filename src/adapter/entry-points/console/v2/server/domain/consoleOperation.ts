@@ -234,11 +234,15 @@ export const consoleOperationRejectionReasons: readonly [
   'projectItemNotFound',
   'projectFieldNotFound',
   'projectFieldOptionNotFound',
+  'pullRequestNotMergeable',
+  'operationNotApplicable',
 ] = [
   'projectItemClosedElsewhere',
   'projectItemNotFound',
   'projectFieldNotFound',
   'projectFieldOptionNotFound',
+  'pullRequestNotMergeable',
+  'operationNotApplicable',
 ];
 
 export type ConsoleOperationRejectionReason =
