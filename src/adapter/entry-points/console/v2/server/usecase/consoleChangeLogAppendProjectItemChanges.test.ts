@@ -1,4 +1,7 @@
-import type { ConsoleChangeLog } from '../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLog,
+  ConsoleLogChange,
+} from '../domain/consoleChangeLog';
 import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
 import type { ConsoleStory } from '../domain/consoleStory';
 import type { ConsoleStoryRecordRepository } from './adapter-interface/consoleStoryRecordRepository';
@@ -43,11 +46,11 @@ type AppendFakes = {
   projectItemRecordRepository: ConsoleProjectItemRecordRepository;
   storyRecordRepository: ConsoleStoryRecordRepository;
   projectItemSource: ConsoleProjectItemSource;
-  loadedLog?: ConsoleChangeLog;
+  loadedLog?: ConsoleChangeLog<ConsoleLogChange>;
   loadedRecord?: ConsoleProjectItem[];
   loadedStories?: ConsoleStory[];
   sourceResult: ConsoleProjectItemSourceResult;
-  savedLogs: ConsoleChangeLog[];
+  savedLogs: ConsoleChangeLog<ConsoleLogChange>[];
   savedStories: Array<{ projectCode: string; stories: ConsoleStory[] }>;
   savedRecords: Array<{
     projectCode: string;
@@ -56,13 +59,13 @@ type AppendFakes = {
 };
 
 const createFakes = (input: {
-  loadedLog?: ConsoleChangeLog;
+  loadedLog?: ConsoleChangeLog<ConsoleLogChange>;
   loadedRecord?: ConsoleProjectItem[];
   loadedStories?: ConsoleStory[];
   sourceResult?: ConsoleProjectItemSourceResult;
-  loadLog?: () => Promise<ConsoleChangeLog | undefined>;
+  loadLog?: () => Promise<ConsoleChangeLog<ConsoleLogChange> | undefined>;
   loadRecord?: () => Promise<ConsoleProjectItem[] | undefined>;
-  saveLog?: (log: ConsoleChangeLog) => Promise<void>;
+  saveLog?: (log: ConsoleChangeLog<ConsoleLogChange>) => Promise<void>;
   saveStories?: (projectCode: string, stories: ConsoleStory[]) => Promise<void>;
   saveRecord?: (
     projectCode: string,
@@ -72,7 +75,7 @@ const createFakes = (input: {
     projectCode: string,
   ) => Promise<ConsoleProjectItemSourceResult>;
 }): AppendFakes => {
-  const savedLogs: ConsoleChangeLog[] = [];
+  const savedLogs: ConsoleChangeLog<ConsoleLogChange>[] = [];
   const savedStories: Array<{ projectCode: string; stories: ConsoleStory[] }> =
     [];
   const savedRecords: Array<{
@@ -132,7 +135,7 @@ const createFakes = (input: {
 
 describe('consoleChangeLogAppendProjectItemChanges', () => {
   it('serializes concurrent appends through one repository', async () => {
-    let storedLog: ConsoleChangeLog | undefined;
+    let storedLog: ConsoleChangeLog<ConsoleLogChange> | undefined;
     let saveCount = 0;
     const dependencies = createFakes({
       sourceResult: {
@@ -179,6 +182,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
     ).resolves.toEqual({
       kind: 'appended',
+      project,
+      stories,
+      generatedAt: undefined,
       latestRevision: 3,
       appendedChangeCount: 3,
       projectItems: currentItems,
@@ -238,6 +244,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
     ).resolves.toEqual({
       kind: 'appended',
+      project,
+      stories: currentStories,
+      generatedAt: undefined,
       latestRevision: 10,
       appendedChangeCount: 3,
       projectItems: currentItems,
@@ -292,6 +301,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
     ).resolves.toEqual({
       kind: 'appended',
+      project,
+      stories: currentStories,
+      generatedAt: undefined,
       latestRevision: 2,
       appendedChangeCount: 2,
       projectItems: currentItems,
@@ -314,7 +326,7 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
 
   it('returns unchanged without saving when the recorded state matches', async () => {
     const currentItems = [projectItem('item-1')];
-    const log: ConsoleChangeLog = {
+    const log: ConsoleChangeLog<ConsoleLogChange> = {
       projectCode: 'project',
       retainedEntryLimit: 5,
       latestRevision: 4,
@@ -336,6 +348,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
     ).resolves.toEqual({
       kind: 'unchanged',
+      project,
+      stories,
+      generatedAt: undefined,
       latestRevision: 4,
       projectItems: currentItems,
     });
@@ -353,7 +368,7 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
         order: 0,
       },
     ];
-    const log: ConsoleChangeLog = {
+    const log: ConsoleChangeLog<ConsoleLogChange> = {
       projectCode: 'project',
       retainedEntryLimit: 5,
       latestRevision: 4,
@@ -375,6 +390,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
     ).resolves.toEqual({
       kind: 'unchanged',
+      project,
+      stories: currentStories,
+      generatedAt: undefined,
       latestRevision: 4,
       projectItems: currentItems,
     });
@@ -423,6 +441,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
     ).resolves.toEqual({
       kind: 'appended',
+      project,
+      stories: currentStories,
+      generatedAt: undefined,
       latestRevision: 9,
       appendedChangeCount: 2,
       projectItems: [],
@@ -463,6 +484,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
     ).resolves.toEqual({
       kind: 'appended',
+      project,
+      stories,
+      generatedAt: undefined,
       latestRevision: 11,
       appendedChangeCount: 4,
       projectItems: currentItems,
@@ -522,6 +546,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 2)('project'),
     ).resolves.toEqual({
       kind: 'appended',
+      project,
+      stories,
+      generatedAt: undefined,
       latestRevision: 1,
       appendedChangeCount: 1,
       projectItems: [],
@@ -540,7 +567,7 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
   });
 
   it('saves the record on the first empty append and returns unchanged on the second append', async () => {
-    let loadedLog: ConsoleChangeLog | undefined;
+    let loadedLog: ConsoleChangeLog<ConsoleLogChange> | undefined;
     let loadedRecord: ConsoleProjectItem[] | undefined;
     const fakes = createFakes({
       loadLog: async () => loadedLog,
@@ -560,6 +587,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 2)('project'),
     ).resolves.toEqual({
       kind: 'appended',
+      project,
+      stories,
+      generatedAt: undefined,
       latestRevision: 1,
       appendedChangeCount: 1,
       projectItems: [],
@@ -573,6 +603,9 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       consoleChangeLogAppendProjectItemChanges(fakes, 2)('project'),
     ).resolves.toEqual({
       kind: 'unchanged',
+      project,
+      stories,
+      generatedAt: undefined,
       latestRevision: 1,
       projectItems: [],
     });

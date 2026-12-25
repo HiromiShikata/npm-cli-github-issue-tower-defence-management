@@ -62,7 +62,9 @@ const log: ConsoleChangeLog<ConsoleLogChange> = {
 describe('consoleChangeLogReadChangesAfter', () => {
   it('appends source changes before returning the requested range', async () => {
     const savedLogs: ConsoleChangeLog<ConsoleLogChange>[] = [];
+    const readCurrent = jest.fn(async () => source);
     const dependencies = createDependencies(log, source);
+    dependencies.projectItemSource.readCurrent = readCurrent;
     dependencies.changeLogRepository.save = async (savedLog) => {
       savedLogs.push(savedLog);
     };
@@ -71,13 +73,14 @@ describe('consoleChangeLogReadChangesAfter', () => {
       consoleChangeLogReadChangesAfter(dependencies, 2)('project', 3),
     ).resolves.toEqual({
       kind: 'changes',
-      latestRevision: 6,
+      latestRevision: 5,
       entries: [
+        { revision: 4, change: log.entries[0].change },
         { revision: 5, change: log.entries[1].change },
-        { revision: 6, change: { kind: 'upsertProject', project } },
       ],
     });
     expect(savedLogs).toHaveLength(1);
+    expect(readCurrent).toHaveBeenCalledTimes(1);
   });
 
   it('returns generatedAt from the source on upToDate and changes results', async () => {
@@ -110,5 +113,20 @@ describe('consoleChangeLogReadChangesAfter', () => {
     await expect(
       consoleChangeLogReadChangesAfter(failingDependencies, 2)('project', 0),
     ).rejects.toBe(error);
+  });
+
+  it('returns fullResyncRequired unchanged', async () => {
+    const dependencies = createDependencies(log, {
+      ...source,
+      generatedAt: '2026-12-25T00:00:00Z',
+    });
+
+    await expect(
+      consoleChangeLogReadChangesAfter(dependencies, 2)('project', 99),
+    ).resolves.toEqual({
+      kind: 'fullResyncRequired',
+      latestRevision: 5,
+      reason: 'cursorAheadOfLatestRevision',
+    });
   });
 });

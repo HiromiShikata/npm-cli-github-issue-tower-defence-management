@@ -383,9 +383,15 @@ describe('real file-backed console V2 HTTP integration', () => {
       },
       2,
     );
-    const readChangesAfter = consoleChangeLogReadChangesAfter({
-      changeLogRepository,
-    });
+    const readChangesAfter = consoleChangeLogReadChangesAfter(
+      {
+        changeLogRepository,
+        projectItemRecordRepository,
+        storyRecordRepository,
+        projectItemSource,
+      },
+      2,
+    );
     const { createConsoleV2HttpHandler } =
       await import('./consoleV2HttpHandler');
     const handler = createConsoleV2HttpHandler({
@@ -408,7 +414,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`),
     ).resolves.toMatchObject({
       statusCode: 200,
-      body: stringContaining('"latestRevision":1'),
+      body: stringContaining('"latestRevision":2'),
     });
     await expect(
       request(
@@ -427,6 +433,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'id: 1\nevent: patch',
     );
     expect(firstStream.body).toContain('id: 1\nevent: patch\n');
+    expect(firstStream.body).toContain('"kind":"upsertProject"');
 
     stories.push({
       storyOptionId: 'story-1',
@@ -444,7 +451,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       request(port, `/v2/api/projects/example-project/snapshot?k=secret-token`),
     ).resolves.toMatchObject({
       statusCode: 200,
-      body: stringContaining('"latestRevision":3'),
+      body: stringContaining('"latestRevision":4'),
     });
     const secondStream = await streamUntil(
       port,
@@ -453,12 +460,12 @@ describe('real file-backed console V2 HTTP integration', () => {
       'id: 2\nevent: patch',
     );
     expect(secondStream.body).toContain('id: 2\nevent: patch\n');
-    expect(secondStream.body).toContain('"kind":"upsertStory"');
     const laterChanges = await request(
       port,
       `/v2/api/projects/example-project/changes?cursor=1${token}`,
     );
     expect(laterChanges.body).toContain('"revision":2');
+    expect(laterChanges.body).toContain('"kind":"upsertStory"');
 
     fakeItems[0] = {
       ...fakeItems[0],
@@ -485,7 +492,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'event: resync',
     );
     expect(resync.body).toContain(
-      'event: resync\ndata: {"latestRevision":7,"reason":"cursorOlderThanRetainedRange"}\n\n',
+      'event: resync\ndata: {"latestRevision":6,"reason":"cursorOlderThanRetainedRange"}\n\n',
     );
 
     await expect(

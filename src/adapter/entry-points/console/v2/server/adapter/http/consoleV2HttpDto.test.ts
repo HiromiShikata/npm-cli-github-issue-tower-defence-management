@@ -1,6 +1,9 @@
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
 import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
-import type { ConsoleChangeLogEntry } from '../../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLogEntry,
+  ConsoleLogChange,
+} from '../../domain/consoleChangeLog';
 import {
   consoleV2ChangeEntryDtoOf,
   consoleV2ChangesBodyOf,
@@ -66,7 +69,7 @@ describe('consoleV2ProjectItemDtoOf', () => {
 
 describe('consoleV2ChangeEntryDtoOf', () => {
   it('maps upsert and delete entries without changing their revisions', () => {
-    const cases: ConsoleChangeLogEntry[] = [
+    const cases: ConsoleChangeLogEntry<ConsoleLogChange>[] = [
       { revision: 2, change: { kind: 'upsert', projectItem } },
       { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
       {
