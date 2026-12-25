@@ -419,7 +419,9 @@ export const createItemDetailPrefetcher = (options: {
     stage: ItemDetailPrefetchStage,
   ): void => {
     const alreadyQueued =
-      queues.essentials.some((queuedTarget) => queuedTarget.url === target.url) ||
+      queues.essentials.some(
+        (queuedTarget) => queuedTarget.url === target.url,
+      ) ||
       queues.remainder.some((queuedTarget) => queuedTarget.url === target.url);
     if (alreadyQueued) return;
     queues[stage].unshift(target);
