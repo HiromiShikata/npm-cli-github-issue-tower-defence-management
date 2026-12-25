@@ -80,7 +80,11 @@ body {
   flex: none;
   display: flex;
   align-items: center;
-  position: relative;
+  position: sticky;
+  right: 0;
+  width: max-content;
+  background: #161b22;
+  z-index: 1;
 }
 
 .console-version-selector {
