@@ -12,6 +12,7 @@ import type { AttachmentKind } from '../../lib/attachmentMedia';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import {
   recordVideoShownWhenLoaded,
+  retainStoredVideo,
   takeRetainedStoredVideo,
 } from '../../lib/consoleVideoPrefetch';
 import {
@@ -272,6 +273,9 @@ const ConsoleMarkdownHtmlBlock = ({
     kindsSignature,
   ]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [renderMediaRelease, setRenderMediaRelease] = useState<
+    (() => void) | null
+  >(() => sharedConsoleRequestPriorityGate.beginForegroundMedia());
   const [referenceMounts, setReferenceMounts] = useState<ReferenceMount[]>([]);
   const [codeBlockMounts, setCodeBlockMounts] = useState<CodeBlockMount[]>([]);
   const [inlineCodeMounts, setInlineCodeMounts] = useState<InlineCodeMount[]>(
@@ -290,12 +294,21 @@ const ConsoleMarkdownHtmlBlock = ({
     if (container === null) {
       return;
     }
-    container.innerHTML = html;
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    template.content.querySelectorAll('video').forEach((video) => {
+      const src = video.getAttribute('src');
+      if (src !== null) {
+        video.setAttribute('data-console-video-src', src);
+        video.removeAttribute('src');
+      }
+    });
+    container.replaceChildren(template.content);
     const foregroundMediaReleases: Array<() => void> = [];
     container.querySelectorAll('video').forEach((video) => {
-      const retainedVideo = takeRetainedStoredVideo(
-        video.getAttribute('src') ?? '',
-      );
+      const proxyUrl = video.getAttribute('data-console-video-src') ?? '';
+      const retainedVideo =
+        takeRetainedStoredVideo(proxyUrl) ?? retainStoredVideo(proxyUrl);
       if (retainedVideo !== null) {
         for (const attribute of Array.from(retainedVideo.attributes)) {
           if (attribute.name !== 'src') {
@@ -303,7 +316,10 @@ const ConsoleMarkdownHtmlBlock = ({
           }
         }
         for (const attribute of video.attributes) {
-          if (attribute.name !== 'src') {
+          if (
+            attribute.name !== 'src' &&
+            attribute.name !== 'data-console-video-src'
+          ) {
             retainedVideo.setAttribute(attribute.name, attribute.value);
           }
         }
@@ -349,6 +365,11 @@ const ConsoleMarkdownHtmlBlock = ({
       });
     };
   }, [html, renderReferenceLink, isCheckboxToggleHandlerPresent]);
+
+  useEffect(() => {
+    renderMediaRelease?.();
+    setRenderMediaRelease(null);
+  }, [html, renderMediaRelease]);
 
   return (
     <div ref={containerRef} className="console-markdown">

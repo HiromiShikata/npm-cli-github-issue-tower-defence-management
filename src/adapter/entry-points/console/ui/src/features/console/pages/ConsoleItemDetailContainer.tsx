@@ -42,6 +42,7 @@ import {
 } from '../hooks/useConsoleOperations';
 import { useMermaidFrameDocument } from '../hooks/useMermaidFrameDocument';
 import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
+import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import {
   COMMENT_OPERATION_PATH,
   ConsoleAttachmentTransientFailureError,
@@ -405,6 +406,9 @@ export const ConsoleItemDetailContainer = ({
 }: ConsoleItemDetailContainerProps) => {
   useEffect(() => {
     recordConsoleItemOpened(item.url, Date.now());
+    void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {
+      console.warn(`Failed to warm stored videos for ${item.url}:`, cause);
+    });
   }, [item.url]);
   const detail = useConsoleItemDetailData(caches, item, tab, pjcode);
   const resolveImageProxyUrl = useCallback(

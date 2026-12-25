@@ -31,7 +31,6 @@ import {
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 import {
-  hasStoredVideoCopy,
   prefetchAttachmentVideos,
   retainStoredVideo,
 } from './consoleVideoPrefetch';
@@ -737,21 +736,11 @@ export const createItemDetailPrefetcher = (options: {
         (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
         ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
       ) {
-        void retainStoredItemVideosForImmediateDisplay(
-          itemUrl,
-          markdownSources,
-        );
+        void warmStoredConsoleItemVideos(itemUrl);
+        onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
       }
       onMarkdownFetched?.(itemUrl, markdownSources);
       queueStoredItemImageWarmup(itemUrl, markdownSources);
-      if (
-        (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
-        ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
-      ) {
-        onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
-      } else {
-        queueStoredItemVideoWarmup(itemUrl, markdownSources);
-      }
     };
 
   return {
@@ -806,8 +795,10 @@ export const createItemDetailPrefetcher = (options: {
       );
       for (const target of orderedTargets) {
         await rememberLocalMarkdownSources(target);
+        if (target === orderedTargets[0]) {
+          await warmStoredConsoleItemVideos(target.url);
+        }
       }
-      await videoWarmupTail;
     },
     pause: (): void => {
       paused = true;
@@ -894,7 +885,6 @@ const RETAINED_IMAGE_LIMIT = 50;
 const retainedImages: HTMLImageElement[] = [];
 const retainedImageUrls = new Set<string>();
 let imageWarmupTail = Promise.resolve();
-let videoWarmupTail = Promise.resolve();
 
 const retainStoredItemImagesForImmediateDisplay = async (
   itemUrl: string,
@@ -920,31 +910,6 @@ const queueStoredItemImageWarmup = (
 ): void => {
   imageWarmupTail = imageWarmupTail.then(() =>
     retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources),
-  );
-};
-
-const retainStoredItemVideosForImmediateDisplay = async (
-  itemUrl: string,
-  markdownSources: string[],
-): Promise<void> => {
-  const proxyUrls = await Promise.all(
-    markdownSources.flatMap(collectBareAttachmentUrls).map(async (source) => {
-      const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
-      return (await hasStoredVideoCopy(proxyUrl)) ? proxyUrl : null;
-    }),
-  );
-  for (const proxyUrl of proxyUrls) {
-    if (proxyUrl === null) continue;
-    retainStoredVideo(proxyUrl);
-  }
-};
-
-const queueStoredItemVideoWarmup = (
-  itemUrl: string,
-  markdownSources: string[],
-): void => {
-  videoWarmupTail = videoWarmupTail.then(() =>
-    retainStoredItemVideosForImmediateDisplay(itemUrl, markdownSources),
   );
 };
 
@@ -977,6 +942,18 @@ export const warmStoredConsoleItemDetails = async (
   await sharedPrefetcher.warmStored(
     itemDetailTargetsFromListPayload(listPayload, tab),
   );
+};
+
+export const warmStoredConsoleItemVideos = async (
+  itemUrl: string,
+): Promise<void> => {
+  const markdownSources = await readLocalItemMarkdownSources(itemUrl);
+  if (markdownSources === null) return;
+  markdownSources
+    .flatMap(collectBareAttachmentUrls)
+    .forEach((source) =>
+      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl)),
+    );
 };
 
 export const resumeConsoleItemDetailPrefetch = (): void => {

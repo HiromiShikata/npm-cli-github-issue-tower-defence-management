@@ -157,7 +157,6 @@ export type ConsoleCommentListProps = {
   crossReferences?: ConsoleCrossReference[];
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
   mermaidFrameDocument?: MermaidFrameDocumentState;
-  videoPreload?: 'auto' | 'metadata' | 'none';
 };
 
 export const ConsoleCommentList = ({
