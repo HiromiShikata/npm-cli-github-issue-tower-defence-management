@@ -61,7 +61,8 @@ const executeWith = async (options: {
           messageId: inboundMessage.messageId,
           category: 'record',
           destination:
-            options.triageIssueUrl === null || options.triageIssueUrl === undefined
+            options.triageIssueUrl === null ||
+            options.triageIssueUrl === undefined
               ? { kind: 'withoutDestination' }
               : { kind: 'existingTask', issueUrl: options.triageIssueUrl },
         },
@@ -70,7 +71,7 @@ const executeWith = async (options: {
     inputTokens: 1,
     outputTokens: 1,
   }));
-  const taskRepository = {
+  const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages: jest.fn(
@@ -83,10 +84,12 @@ const executeWith = async (options: {
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
     createTask: jest.fn(async () => owner('99')),
-  } as unknown as InboundTaskRepository;
+  };
   const result = await new ProcessInboundMessagesUseCase({
     taskRepository,
-    triageRepository: { runTriage: triageRun } satisfies InboundTriageRepository,
+    triageRepository: {
+      runTriage: triageRun,
+    } satisfies InboundTriageRepository,
     processedStateRepository: makeProcessedStateRepository(),
     threadIdOfRfcMessageId: jest.fn(async () => null),
     sentMessagesOfThread: jest.fn(async () => options.sentMessages ?? []),
@@ -123,7 +126,9 @@ describe('counterparty-record use case routing', () => {
         expect.any(Array),
         ownerDomains,
       );
-      expect(actual.triageRun).toHaveBeenCalledTimes(testCase.expectedTriageCalls);
+      expect(actual.triageRun).toHaveBeenCalledTimes(
+        testCase.expectedTriageCalls,
+      );
       if (testCase.name === 'single owner') {
         expect(actual.commentOnTask).toHaveBeenCalledWith(
           testCase.owners[0]?.issueUrl,
