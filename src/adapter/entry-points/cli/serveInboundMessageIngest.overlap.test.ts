@@ -46,6 +46,7 @@ const configPath = (): string => {
             criteriaFilePath: criteriaPath,
             skipLabelIds: [],
             newTaskLabelNames: [],
+            maxNewTasksPer10Minutes: 1,
           },
         ],
         serve: {
@@ -334,28 +335,37 @@ describe('serveInboundMessageIngest overlap', () => {
   it('does not pull another burst while the new-task cap wait is active', async () => {
     let releaseCapWait!: () => void;
     let capWaitStarted!: () => void;
+    let capWaitReleased = false;
     const capWait = new Promise<void>((resolve) => {
       releaseCapWait = resolve;
     });
     const capWaitHasStarted = new Promise<void>((resolve) => {
       capWaitStarted = resolve;
     });
-    let sleepCalls = 0;
     const f = harness(
       async (name, count) => {
-        if (count === 1)
-          return name.endsWith('/gmail')
-            ? [delivery('h1'), delivery('h2'), delivery('h3')]
-            : [delivery('chat-1'), delivery('chat-2'), delivery('chat-3')];
+        if (!capWaitReleased) {
+          if (count === 1 && name.endsWith('/gmail')) return [delivery('h1')];
+          return [];
+        }
         throw stopAfterAuthenticationFailures(count);
       },
-      undefined,
+      async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'message-1',
+              category: 'action',
+              candidateIssueUrl: 'new',
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      }),
       async () => {
-        sleepCalls += 1;
-        if (sleepCalls === 1) {
-          capWaitStarted();
-          await capWait;
-        }
+        capWaitStarted();
+        await capWait;
       },
     );
     const running = serveInboundMessageIngest(
@@ -368,10 +378,15 @@ describe('serveInboundMessageIngest overlap', () => {
       releaseCapWait();
       throw new Error('new-task cap wait did not start within 3 seconds');
     }
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(f.pullCount()).toBe(2);
+    const pullCountAtCapWaitStart = f.pullCount();
+    for (let turn = 0; turn < 10; turn += 1) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(f.pullCount()).toBe(pullCountAtCapWaitStart);
+    }
+    capWaitReleased = true;
     releaseCapWait();
-    await stopped;
-    expect(f.pullCount()).toBeGreaterThanOrEqual(2);
+    const stoppedResult = await stopped;
+    expect(stoppedResult).toBeInstanceOf(Error);
+    expect(f.pullCount()).toBeGreaterThanOrEqual(pullCountAtCapWaitStart);
   });
 });
