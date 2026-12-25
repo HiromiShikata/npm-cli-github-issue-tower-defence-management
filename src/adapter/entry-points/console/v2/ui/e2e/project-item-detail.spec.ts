@@ -2,8 +2,10 @@ import { expect, type Page, test } from '@playwright/test';
 
 const projectCode = 'fictional-project';
 const projectItemId = 'fictional-pull-request';
+const issueItemId = 'fictional-issue';
 const detailPath = `/v2/api/projects/${projectCode}/items/${projectItemId}/detail`;
 const detailUrl = `/v2/projects/${projectCode}/items/${projectItemId}?k=fictional-token`;
+const issueDetailUrl = `/v2/projects/${projectCode}/items/${issueItemId}?k=fictional-token`;
 
 const waitForLocalDatabase = async (page: Page) => {
   await page.waitForFunction(async () => {
@@ -48,6 +50,7 @@ const seedLocalDatabase = async (page: Page) => {
               'projectItemDetails',
               'comments',
               'pendingOperations',
+              'stories',
             ],
             'readwrite',
           );
@@ -70,7 +73,15 @@ const seedLocalDatabase = async (page: Page) => {
               { name: 'In Tmux by human', color: 'GRAY' },
               { name: 'Todo by human', color: 'GRAY' },
             ],
-            agentOptions: [],
+            agentOptions: [{ name: 'fictional-agent', color: 'GRAY' }],
+          });
+          transaction.objectStore('stories').put({
+            pjcode: seededProjectCode,
+            storyOptionId: 'fictional-story',
+            name: 'Fictional story',
+            color: 'BLUE',
+            description: 'Fictional story option',
+            order: 0,
           });
           transaction.objectStore('projectItems').put({
             pjcode: seededProjectCode,
@@ -90,10 +101,28 @@ const seedLocalDatabase = async (page: Page) => {
             statusLabelTargetStatus: null,
             hasStatusLabelMismatch: false,
           });
+          transaction.objectStore('projectItems').put({
+            pjcode: seededProjectCode,
+            projectItemId: 'fictional-issue',
+            kind: 'Issue',
+            number: 43,
+            title: 'Fictional issue',
+            status: 'In Progress',
+            storyOptionId: null,
+            agent: null,
+            nextActionDate: null,
+            nextActionHour: null,
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            isClosed: false,
+            assigneeLogins: [],
+            dependedIssueUrls: [],
+            statusLabelTargetStatus: null,
+            hasStatusLabelMismatch: false,
+          });
           transaction.objectStore('projectItemDetails').put({
             projectItemId: seededProjectItemId,
             title: 'Fictional pull request',
-            body: 'Stored body text',
+            body: '**Stored body text**',
             updatedAt: '2026-12-25T00:00:00.000Z',
             url: 'https://github.com/example/fictitious/pull/42',
             labels: ['fictional-label'],
@@ -121,6 +150,19 @@ const seedLocalDatabase = async (page: Page) => {
                 },
               ],
             },
+            relatedPullRequests: [],
+          });
+          transaction.objectStore('projectItemDetails').put({
+            projectItemId: 'fictional-issue',
+            title: 'Fictional issue',
+            body: '**Fictional issue body**',
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            url: 'https://github.com/example/fictitious/issues/43',
+            labels: ['fictional-issue-label'],
+            state: 'open',
+            stateReason: null,
+            crossReferences: [],
+            pullRequest: null,
             relatedPullRequests: [],
           });
           for (const [commentId, body, createdAt] of [
@@ -192,27 +234,29 @@ const installSubmitMeasurement = async (page: Page, reflection: string) => {
           element.children.length === 0 &&
           element.textContent?.trim() === expectedReflection,
       );
-    document.addEventListener(
-      'click',
-      (event) => {
-        if (!(event.target instanceof HTMLElement)) return;
-        const button = event.target.closest('button');
-        if (button === null || button.disabled) return;
-        const startedAt = performance.now();
-        const observer = new MutationObserver(() => {
-          if (!hasReflection()) return;
-          measurements.push(performance.now() - startedAt);
-          observer.disconnect();
-        });
-        observer.observe(document.body, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          characterData: true,
-        });
-      },
-      true,
-    );
+    const startMeasurement = (event: Event) => {
+      if (!(event.target instanceof HTMLElement)) return;
+      const control = event.target.closest('button, select');
+      if (
+        control === null ||
+        (control instanceof HTMLButtonElement && control.disabled)
+      )
+        return;
+      const startedAt = performance.now();
+      const observer = new MutationObserver(() => {
+        if (!hasReflection()) return;
+        measurements.push(performance.now() - startedAt);
+        observer.disconnect();
+      });
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+    };
+    document.addEventListener('click', startMeasurement, true);
+    document.addEventListener('change', startMeasurement, true);
   }, reflection);
 };
 
@@ -251,6 +295,85 @@ const assertSubmit = async (
   expect(measurements.at(-1)).toBeLessThanOrEqual(50);
 };
 
+const assertSelectSubmit = async (
+  page: Page,
+  label: string,
+  optionLabel: string,
+  kind: string,
+  reflection: string,
+) => {
+  const before = await readPendingOperations(page);
+  await installSubmitMeasurement(page, reflection);
+  await page.getByRole('combobox', { name: label, exact: true }).selectOption({
+    label: optionLabel,
+  });
+  await expect(page.getByText(reflection, { exact: true })).toBeVisible();
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 3000 })
+    .toHaveLength(before.length + 1);
+  const after = await readPendingOperations(page);
+  const previousIds = new Set(before.map((row) => row.operationId));
+  const newRows = after.filter((row) => !previousIds.has(row.operationId));
+  expect(newRows).toHaveLength(1);
+  expect(newRows[0]?.kind).toBe(kind);
+  const measurements = await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { submitMeasurements?: number[] })
+            .submitMeasurements ?? [],
+      ),
+    )
+    .not.toHaveLength(0)
+    .then(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { submitMeasurements?: number[] })
+            .submitMeasurements ?? [],
+      ),
+    );
+  expect(measurements.at(-1)).toBeLessThanOrEqual(50);
+};
+
+const assertMultiSubmit = async (
+  page: Page,
+  label: string,
+  kinds: string[],
+  reflection: string,
+) => {
+  const before = await readPendingOperations(page);
+  await installSubmitMeasurement(page, reflection);
+  await page.getByRole('button', { name: label, exact: true }).click();
+  await expect(page.getByText(reflection, { exact: true })).toBeVisible();
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 3000 })
+    .toHaveLength(before.length + kinds.length);
+  const after = await readPendingOperations(page);
+  const previousIds = new Set(before.map((row) => row.operationId));
+  const newKinds = after
+    .filter((row) => !previousIds.has(row.operationId))
+    .map((row) => row.kind)
+    .sort();
+  expect(newKinds).toEqual([...kinds].sort());
+  const measurements = await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { submitMeasurements?: number[] })
+            .submitMeasurements ?? [],
+      ),
+    )
+    .not.toHaveLength(0)
+    .then(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { submitMeasurements?: number[] })
+            .submitMeasurements ?? [],
+      ),
+    );
+  expect(measurements.at(-1)).toBeLessThanOrEqual(50);
+};
+
 test('renders and submits the stored item detail without interrupting background sync', async ({
   page,
 }) => {
@@ -275,27 +398,83 @@ test('renders and submits the stored item detail without interrupting background
       }),
     });
   });
+  await page.route(
+    `**/v2/api/projects/${projectCode}/items/${issueItemId}/detail*`,
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          projectItemId: issueItemId,
+          url: 'https://github.com/example/fictitious/issues/43',
+          title: 'Fictional issue',
+          body: '**Fictional issue body**',
+          labels: ['fictional-issue-label'],
+          state: 'open',
+          stateReason: null,
+          crossReferences: [],
+          pullRequest: null,
+          relatedPullRequests: [],
+          updatedAt: '2026-12-25T01:00:00.000Z',
+          comments: [],
+        }),
+      });
+    },
+  );
   await seedLocalDatabase(page);
   await page.goto(detailUrl);
   await expect(
-    page.getByRole('heading', { name: /Fictional pull request/ }),
+    page.getByRole('heading', {
+      name: 'Fictional pull request PR #42',
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(page.getByText('Stored body text')).toBeVisible();
+  await expect(
+    page.locator('strong', { hasText: 'Stored body text' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('**Stored body text**', { exact: true }),
+  ).toBeHidden();
   await expect(page.getByText('fictional-label')).toBeVisible();
   await expect(page.getByText('In Progress')).toBeVisible();
   await expect(page.getByText('src/fictional.ts')).toBeVisible();
   await expect(page.getByText('Fictional commit')).toBeVisible();
   await expect(page.getByText('Oldest fictional comment')).toBeVisible();
   await expect(page.getByText('Latest fictional comment')).toBeVisible();
+  await expect(page.locator('.console-comment-author')).toHaveCount(3);
+  await expect(page.locator('.console-comment-time')).toHaveCount(3);
   await expect(page.getByText('Folded fictional comment')).toBeHidden();
-  await page.getByRole('button', { name: /show.*comment/i }).click();
+  await page
+    .getByRole('button', { name: 'Show all 3 comments', exact: true })
+    .click();
   await expect(page.getByText('Folded fictional comment')).toBeVisible();
-  await expect(page.getByRole('button', { name: '+1h' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: '+1h', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Close', exact: true }),
+  ).toBeVisible();
   serverBody = 'Changed server body';
   await page.waitForTimeout(100);
-  await expect(page.getByText('Stored body text')).toBeVisible();
+  await expect(
+    page.locator('strong', { hasText: 'Stored body text' }),
+  ).toBeVisible();
   await expect(page.getByText('Changed server body')).toBeHidden();
+
+  await seedLocalDatabase(page);
+  await page.goto(issueDetailUrl);
+  await expect(
+    page.getByRole('heading', { name: 'Fictional issue #43', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Unnecessary', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Approve & Merge', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '+1w', exact: true }),
+  ).toBeVisible();
 
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
@@ -361,6 +540,26 @@ test('renders and submits the stored item detail without interrupting background
       reflection: 'Status → Todo by human',
     },
     {
+      label: 'Unnecessary',
+      kind: 'Review',
+      reflection: 'Marked unnecessary',
+    },
+    {
+      label: 'Totally wrong',
+      kind: 'Review',
+      reflection: 'Marked totally wrong',
+    },
+    {
+      label: 'Approve & Merge',
+      kind: 'Review',
+      reflection: 'Approved & Merged',
+    },
+    {
+      label: 'ok & Awaiting Workspace',
+      kind: 'Status',
+      reflection: 'ok → Awaiting Workspace',
+    },
+    {
       label: 'Close as not planned',
       kind: 'Close',
       reflection: 'Closed as not planned',
@@ -377,9 +576,85 @@ test('renders and submits the stored item detail without interrupting background
   }
   await seedLocalDatabase(page);
   await page.goto(detailUrl);
-  await expect(page.getByRole('textbox', { name: /comment/i })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Reject', exact: true }),
+  ).toBeDisabled();
+  await page.getByRole('button', { name: '⚙', exact: true }).click();
+  await assertSelectSubmit(
+    page,
+    'Set story',
+    'Fictional story',
+    'Story',
+    'Story → Fictional story',
+  );
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page.getByRole('button', { name: '⚙', exact: true }).click();
+  await assertSelectSubmit(
+    page,
+    'Set agent',
+    'fictional-agent',
+    'Agent',
+    'Agent → fictional-agent',
+  );
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page.getByRole('button', { name: '⚠', exact: true }).click();
+  await assertSubmit(
+    page,
+    'Delete All Comments',
+    'DeleteAllComments',
+    'Deleted all comments',
+  );
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
   await page
-    .getByRole('textbox', { name: /comment/i })
+    .getByRole('button', { name: 'Reactivation Trigger', exact: true })
+    .click();
+  await page.getByLabel('Next Action Date', { exact: true }).fill('2026-12-30');
+  await assertSubmit(
+    page,
+    'Save',
+    'NextActionDate',
+    'Reactivation Trigger saved: no depended issue, 2026-12-30 (no hour)',
+  );
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page
+    .getByPlaceholder('Leave a comment…', { exact: true })
+    .fill('Comment with status');
+  await assertSubmit(
+    page,
+    'Comment & Awaiting Workspace',
+    'Status',
+    'Comment with status',
+  );
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page
+    .getByPlaceholder('Leave a comment…', { exact: true })
+    .fill('Comment with close');
+  await assertMultiSubmit(
+    page,
+    'Comment & Close',
+    ['Comment', 'Close'],
+    'Comment with close',
+  );
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await assertMultiSubmit(
+    page,
+    'Confirmed & Close',
+    ['Comment', 'Close'],
+    'confirmed → Closed',
+  );
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await expect(
+    page.getByPlaceholder('Leave a comment…', { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByPlaceholder('Leave a comment…', { exact: true })
     .fill('Fictional submitted comment');
   await assertSubmit(page, 'Comment', 'Comment', 'Fictional submitted comment');
 });

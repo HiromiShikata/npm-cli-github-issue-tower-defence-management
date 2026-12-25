@@ -47,30 +47,50 @@ describe('projectItemDetailSync', () => {
     ).resolves.toEqual(comments);
   });
 
-  it('leaves the local detail and comments unchanged when the result is not found or not reached', async () => {
-    const cases: ServerProjectItemDetailReadResult[] = [
-      { kind: 'notFound' },
-      { kind: 'notReached' },
-    ];
-    for (const result of cases) {
-      const localStore = createInMemoryLocalStore();
-      await localStore.projectItemDetailRepository.save(detail);
-      await localStore.commentRepository.replaceForProjectItem(
-        'item-a',
-        comments,
-      );
-      const gateway = { readProjectItemDetail: async () => result };
+  it('removes the local detail and comments when the result is not found', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectItemDetailRepository.save(detail);
+    await localStore.commentRepository.replaceForProjectItem(
+      'item-a',
+      comments,
+    );
+    const result = {
+      kind: 'notFound',
+    } satisfies ServerProjectItemDetailReadResult;
+    const gateway = { readProjectItemDetail: async () => result };
 
-      await expect(
-        projectItemDetailSync(gateway, localStore)('project-a', 'item-a'),
-      ).resolves.toBe(result.kind);
-      await expect(
-        localStore.projectItemDetailRepository.find('item-a'),
-      ).resolves.toEqual(detail);
-      await expect(
-        localStore.commentRepository.listByProjectItem('item-a'),
-      ).resolves.toEqual(comments);
-    }
+    await expect(
+      projectItemDetailSync(gateway, localStore)('project-a', 'item-a'),
+    ).resolves.toBe('notFound');
+    await expect(
+      localStore.projectItemDetailRepository.find('item-a'),
+    ).resolves.toBeUndefined();
+    await expect(
+      localStore.commentRepository.listByProjectItem('item-a'),
+    ).resolves.toEqual([]);
+  });
+
+  it('leaves the local detail and comments unchanged when the result is not reached', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.projectItemDetailRepository.save(detail);
+    await localStore.commentRepository.replaceForProjectItem(
+      'item-a',
+      comments,
+    );
+    const result = {
+      kind: 'notReached',
+    } satisfies ServerProjectItemDetailReadResult;
+    const gateway = { readProjectItemDetail: async () => result };
+
+    await expect(
+      projectItemDetailSync(gateway, localStore)('project-a', 'item-a'),
+    ).resolves.toBe('notReached');
+    await expect(
+      localStore.projectItemDetailRepository.find('item-a'),
+    ).resolves.toEqual(detail);
+    await expect(
+      localStore.commentRepository.listByProjectItem('item-a'),
+    ).resolves.toEqual(comments);
   });
 
   it('propagates gateway errors without changing the local store', async () => {
