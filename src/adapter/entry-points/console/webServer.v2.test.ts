@@ -124,6 +124,8 @@ describe('createWebServer V2 routing', () => {
       projectIssuesCacheRepository: { read: jest.fn().mockResolvedValue(null) },
       resolveProject,
       resolveProjectRepository,
+      resolveUnqueuedIssueRepository: jest.fn(),
+      resolveUnqueuedProjectRepository: resolveProjectRepository,
     });
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', resolve),
