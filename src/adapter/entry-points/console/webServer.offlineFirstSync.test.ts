@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as zlib from 'node:zlib';
 
 import { CONSOLE_SYNC_PAGE_BYTE_BUDGET } from './consoleSyncDelivery';
 import { CONSOLE_BUNDLE_VERSION_META_NAME } from './consoleBundleVersion';
@@ -114,6 +115,14 @@ const parseDetailsBody = (response: TestResponse): DetailsBody => {
   if (!isDetailsBody(parsed)) throw new Error('unexpected details body');
   return parsed;
 };
+
+const decompressResponseBody = (
+  response: TestResponse,
+  encoding: 'br' | 'gzip',
+): Buffer =>
+  encoding === 'br'
+    ? zlib.brotliDecompressSync(response.body)
+    : zlib.gunzipSync(response.body);
 
 describe('console offline-first sync routes', () => {
   let temporaryDirectory: string;
@@ -363,6 +372,119 @@ describe('console offline-first sync routes', () => {
       offset = page.nextOffset;
     }
   });
+
+  it.each([
+    '/projects/acme/lists',
+    '/projects/acme/details',
+  ])(
+    'keeps the identity %s response uncompressed with its cache headers',
+    async (requestPath) => {
+      const expectedIdentity = await requestServer(server, requestPath);
+      const response = await requestServer(server, requestPath);
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['content-encoding']).toBeUndefined();
+      expect(response.headers['cache-control']).toBe('private, no-cache');
+      expect(response.body).toEqual(expectedIdentity.body);
+    },
+  );
+
+  it.each([
+    '/projects/acme/lists',
+    '/projects/acme/details',
+  ])(
+    'compresses and preserves the JSON body for %s when accepted',
+    async (requestPath) => {
+      const identity = await requestServer(server, requestPath);
+      const encoded = await requestServer(server, requestPath, {
+        'Accept-Encoding': 'gzip, deflate, br',
+      });
+      const encoding = encoded.headers['content-encoding'];
+      expect(encoding === 'br' || encoding === 'gzip').toBe(true);
+      expect(encoded.headers.vary).toContain('Accept-Encoding');
+      expect(
+        decompressResponseBody(encoded, encoding as 'br' | 'gzip'),
+      ).toEqual(identity.body);
+      expect(encoded.headers['cache-control']).toBe('private, no-cache');
+    },
+  );
+
+  it.each([
+    { requestPath: '/projects/acme/lists', acceptEncoding: undefined },
+    { requestPath: '/projects/acme/details', acceptEncoding: undefined },
+    { requestPath: '/projects/acme/lists', acceptEncoding: 'gzip' },
+    { requestPath: '/projects/acme/details', acceptEncoding: 'gzip' },
+  ])(
+    'returns 304 for an unchanged $requestPath request with its $acceptEncoding ETag',
+    async ({ requestPath, acceptEncoding }) => {
+      const first = await requestServer(
+        server,
+        requestPath,
+        acceptEncoding === undefined
+          ? {}
+          : { 'Accept-Encoding': acceptEncoding },
+      );
+      const second = await requestServer(
+        server,
+        requestPath,
+        acceptEncoding === undefined
+          ? { 'If-None-Match': String(first.headers.etag) }
+          : {
+              'Accept-Encoding': acceptEncoding,
+              'If-None-Match': String(first.headers.etag),
+            },
+      );
+      expect(first.headers.etag).toBeDefined();
+      if (acceptEncoding !== undefined) {
+        expect(first.headers['content-encoding']).toBe('gzip');
+      } else {
+        expect(first.headers['content-encoding']).toBeUndefined();
+      }
+      expect(second.statusCode).toBe(304);
+      expect(second.body.length).toBe(0);
+      expect(second.headers.etag).toBe(first.headers.etag);
+      expect(second.headers['cache-control']).toBe('private, no-cache');
+    },
+  );
+
+  it.each([
+    {
+      requestPath: '/projects/acme/lists',
+      writeOversizedSource: (directory: string) => {
+        fs.rmSync(path.join(directory, 'acme/prs/list.json'));
+        fs.rmSync(path.join(directory, 'acme/stories/list.json'));
+        writeJson(directory, 'acme/prs/list.json', {
+          items: [
+            {
+              projectItemId: 'oversized-list-item',
+              body: 'x'.repeat(CONSOLE_SYNC_PAGE_BYTE_BUDGET + 1024),
+            },
+          ],
+        });
+      },
+    },
+    {
+      requestPath: '/projects/acme/details',
+      writeOversizedSource: (directory: string) => {
+        fs.rmSync(path.join(directory, 'acme/prs/detail/item-1.json'));
+        writeJson(directory, 'acme/prs/detail/oversized-detail.json', {
+          projectItemId: 'oversized-detail',
+          body: 'y'.repeat(CONSOLE_SYNC_PAGE_BYTE_BUDGET + 1024),
+        });
+      },
+    },
+  ])(
+    'preserves X-Console-Oversized for compressed $requestPath responses',
+    async ({ requestPath, writeOversizedSource }) => {
+      writeOversizedSource(dataDirectory);
+      const response = await requestServer(server, requestPath, {
+        'Accept-Encoding': 'gzip',
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['x-console-oversized']).toBe('1');
+      expect(response.headers['content-encoding']).toBe('gzip');
+      expect(response.headers.vary).toContain('Accept-Encoding');
+    },
+  );
 
   it('answers an unchanged request with 304 for the same entity tag', async () => {
     const first = await requestServer(server, '/projects/acme/lists');
