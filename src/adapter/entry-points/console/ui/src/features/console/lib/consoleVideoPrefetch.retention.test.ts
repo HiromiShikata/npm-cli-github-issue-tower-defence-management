@@ -6,9 +6,7 @@ import {
 describe('stored video retention', () => {
   const retainedProxyUrls = new Set<string>();
   beforeEach(() => {
-    jest
-      .spyOn(HTMLMediaElement.prototype, 'load')
-      .mockImplementation(() => {});
+    jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   });
 
   afterEach(() => {
