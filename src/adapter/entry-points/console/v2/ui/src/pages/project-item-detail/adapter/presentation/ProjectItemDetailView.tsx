@@ -138,7 +138,10 @@ export const ProjectItemDetailView = ({
     const commentBody = commentBodyForAction(action);
     let pendingComment: HTMLElement | null = null;
     if (
-      action.type === 'Comment' &&
+      (action.type === 'Comment' ||
+        action.type === 'CommentAndAwaitingWorkspace' ||
+        action.type === 'CommentAndClose' ||
+        action.type === 'ConfirmedAndClose') &&
       commentBody !== null &&
       commentBody.trim().length > 0
     ) {
@@ -152,10 +155,7 @@ export const ProjectItemDetailView = ({
       pendingComment.append(author, body);
       document.querySelector('[data-v2-comment-panel]')?.append(pendingComment);
     }
-    return onSubmit(action).then((succeeded) => {
-      if (succeeded) pendingComment?.remove();
-      return succeeded;
-    });
+    return onSubmit(action);
   };
   const submitComment = async (action: ProjectItemAction) => {
     const body = commentBodyForAction(action);

@@ -317,7 +317,24 @@ export const useProjectItemDetailScreen = (
         });
         if (result.kind === 'created') latest = result.screen;
       }
-      setScreen(latest);
+      const commentOperationIds = new Set(
+        drafts
+          .filter((draft) => draft.kind === 'Comment')
+          .map((draft) => draft.operationId),
+      );
+      setScreen(
+        commentOperationIds.size === 0 || latest.itemDetail === undefined
+          ? latest
+          : {
+              ...latest,
+              itemDetail: {
+                ...latest.itemDetail,
+                comments: latest.itemDetail.comments.filter(
+                  (comment) => !commentOperationIds.has(comment.commentId),
+                ),
+              },
+            },
+      );
       return true;
     } catch (caught) {
       const message =
