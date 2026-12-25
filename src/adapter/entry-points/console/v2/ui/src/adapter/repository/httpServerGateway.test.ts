@@ -1,52 +1,121 @@
 import { describe, expect, it } from 'vitest';
-import { createHttpServerGateway, ServerGatewayContractError } from './httpServerGateway';
+import {
+  createHttpServerGateway,
+  ServerGatewayContractError,
+} from './httpServerGateway';
 
 const response = (status: number, body: unknown): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
 
 const item = {
-  projectItemId: 'item-1', kind: 'Issue', number: 12, title: 'Issue title', status: 'Todo',
-  storyOptionId: 'story-1', agent: 'agent-1', nextActionDate: '2026-12-25', nextActionHour: 9,
-  updatedAt: '2026-12-25T00:00:00.000Z', isClosed: false, assigneeLogins: ['agent-1'],
-  dependedIssueUrls: ['https://github.com/example/repo/issues/3'], statusLabelTargetStatus: 'Todo',
+  projectItemId: 'item-1',
+  kind: 'Issue',
+  number: 12,
+  title: 'Issue title',
+  status: 'Todo',
+  storyOptionId: 'story-1',
+  agent: 'agent-1',
+  nextActionDate: '2026-12-25',
+  nextActionHour: 9,
+  updatedAt: '2026-12-25T00:00:00.000Z',
+  isClosed: false,
+  assigneeLogins: ['agent-1'],
+  dependedIssueUrls: ['https://github.com/example/repo/issues/3'],
+  statusLabelTargetStatus: 'Todo',
   hasStatusLabelMismatch: false,
 };
 
 const createGateway = (fetchResponses: Array<Response | Error>) => {
   const requests: Request[] = [];
-  const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const fetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
     requests.push(new Request(input, init));
     const next = fetchResponses.shift();
     if (next instanceof Error) throw next;
     if (!next) throw new Error('missing fake response');
     return next;
   };
-  return { gateway: createHttpServerGateway({ baseUrl: 'https://console.test', fetch }), requests };
+  return {
+    gateway: createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    }),
+    requests,
+  };
 };
 
 describe('createHttpServerGateway readChangesAfter', () => {
   it.each([
-    ['upToDate', response(200, { kind: 'upToDate', latestRevision: 4 }), { kind: 'upToDate', latestRevision: 4 }],
-    ['fullResyncRequired', response(200, { kind: 'fullResyncRequired', latestRevision: 7, reason: 'cursorOlderThanRetainedRange' }), { kind: 'fullResyncRequired', latestRevision: 7, reason: 'cursorOlderThanRetainedRange' }],
-    ['unknown project', response(404, { error: 'unknownProject' }), { kind: 'unknownProject' }],
-    ['invalid cursor', response(400, { error: 'invalidCursor' }), { kind: 'invalidCursorRevision' }],
+    [
+      'upToDate',
+      response(200, { kind: 'upToDate', latestRevision: 4 }),
+      { kind: 'upToDate', latestRevision: 4 },
+    ],
+    [
+      'fullResyncRequired',
+      response(200, {
+        kind: 'fullResyncRequired',
+        latestRevision: 7,
+        reason: 'cursorOlderThanRetainedRange',
+      }),
+      {
+        kind: 'fullResyncRequired',
+        latestRevision: 7,
+        reason: 'cursorOlderThanRetainedRange',
+      },
+    ],
+    [
+      'unknown project',
+      response(404, { error: 'unknownProject' }),
+      { kind: 'unknownProject' },
+    ],
+    [
+      'invalid cursor',
+      response(400, { error: 'invalidCursor' }),
+      { kind: 'invalidCursorRevision' },
+    ],
   ])('maps the %s response', async (_name, serverResponse, expected) => {
     const { gateway } = createGateway([serverResponse]);
     await expect(gateway.readChangesAfter('P 1', 3)).resolves.toEqual(expected);
   });
 
   it('maps changes and converts an upsert item to the UI shape', async () => {
-    const { gateway, requests } = createGateway([response(200, {
-      kind: 'changes', latestRevision: 2, entries: [
-        { revision: 2, change: { kind: 'upsert', projectItem: item } },
+    const { gateway, requests } = createGateway([
+      response(200, {
+        kind: 'changes',
+        latestRevision: 2,
+        entries: [
+          { revision: 2, change: { kind: 'upsert', projectItem: item } },
+          { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
+        ],
+      }),
+    ]);
+    await expect(gateway.readChangesAfter('P 1', 1)).resolves.toEqual({
+      kind: 'changes',
+      latestRevision: 2,
+      entries: [
+        {
+          revision: 2,
+          change: {
+            kind: 'upsert',
+            projectItem: {
+              ...item,
+              nextActionDate: new Date('2026-12-25'),
+              updatedAt: new Date('2026-12-25T00:00:00.000Z'),
+            },
+          },
+        },
         { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
       ],
-    })]);
-    await expect(gateway.readChangesAfter('P 1', 1)).resolves.toEqual({ kind: 'changes', latestRevision: 2, entries: [
-      { revision: 2, change: { kind: 'upsert', projectItem: { ...item, nextActionDate: new Date('2026-12-25'), updatedAt: new Date('2026-12-25T00:00:00.000Z') } } },
-      { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
-    ] });
-    expect(requests[0].url).toBe('https://console.test/v2/api/projects/P%201/changes?cursor=1');
+    });
+    expect(requests[0].url).toBe(
+      'https://console.test/v2/api/projects/P%201/changes?cursor=1',
+    );
     expect(requests[0].credentials).toBe('same-origin');
   });
 
@@ -66,74 +135,168 @@ describe('createHttpServerGateway readChangesAfter', () => {
 describe('createHttpServerGateway project item validation', () => {
   it.each([
     ['an unsupported kind', { ...item, kind: 'Milestone' }, 'kind'],
-    ['a missing required field', (() => {
-      const missingField = { ...item } as Record<string, unknown>;
-      delete missingField.isClosed;
-      return missingField;
-    })(), 'isClosed'],
-  ])('rejects %s with a named contract error', async (_caseName, projectItem, field) => {
-    const { gateway } = createGateway([response(200, {
-      kind: 'changes', latestRevision: 1,
-      entries: [{ revision: 1, change: { kind: 'upsert', projectItem } }],
-    })]);
-    const result = gateway.readChangesAfter('P', 0);
-    await expect(result).rejects.toThrow(field);
-    await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
-  });
+    [
+      'a missing required field',
+      (() => {
+        const missingField = { ...item } as Record<string, unknown>;
+        delete missingField.isClosed;
+        return missingField;
+      })(),
+      'isClosed',
+    ],
+  ])(
+    'rejects %s with a named contract error',
+    async (_caseName, projectItem, field) => {
+      const { gateway } = createGateway([
+        response(200, {
+          kind: 'changes',
+          latestRevision: 1,
+          entries: [{ revision: 1, change: { kind: 'upsert', projectItem } }],
+        }),
+      ]);
+      const result = gateway.readChangesAfter('P', 0);
+      await expect(result).rejects.toThrow(field);
+      await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
+    },
+  );
 });
 
 describe('createHttpServerGateway readFullSnapshot', () => {
   it('maps a complete snapshot without inventing values', async () => {
-    const { gateway } = createGateway([response(200, {
-      revision: 5, project: { pjcode: 'P', name: 'Project', githubProjectUrl: 'https://github.com/example/project' },
-      stories: [{ storyOptionId: 'story-1', name: 'Story', color: '#fff', description: 'Description', order: 1 }], projectItems: [item],
-    })]);
-    await expect(gateway.readFullSnapshot('P')).resolves.toEqual({ kind: 'snapshot', latestRevision: 5,
-      project: { pjcode: 'P', name: 'Project', githubProjectUrl: 'https://github.com/example/project' },
-      stories: [{ storyOptionId: 'story-1', name: 'Story', color: '#fff', description: 'Description', order: 1 }],
-      projectItems: [{ ...item, nextActionDate: new Date('2026-12-25'), updatedAt: new Date('2026-12-25T00:00:00.000Z') }], });
+    const { gateway } = createGateway([
+      response(200, {
+        revision: 5,
+        project: {
+          pjcode: 'P',
+          name: 'Project',
+          githubProjectUrl: 'https://github.com/example/project',
+        },
+        stories: [
+          {
+            storyOptionId: 'story-1',
+            name: 'Story',
+            color: '#fff',
+            description: 'Description',
+            order: 1,
+          },
+        ],
+        projectItems: [item],
+      }),
+    ]);
+    await expect(gateway.readFullSnapshot('P')).resolves.toEqual({
+      kind: 'snapshot',
+      latestRevision: 5,
+      project: {
+        pjcode: 'P',
+        name: 'Project',
+        githubProjectUrl: 'https://github.com/example/project',
+      },
+      stories: [
+        {
+          storyOptionId: 'story-1',
+          name: 'Story',
+          color: '#fff',
+          description: 'Description',
+          order: 1,
+        },
+      ],
+      projectItems: [
+        {
+          ...item,
+          nextActionDate: new Date('2026-12-25'),
+          updatedAt: new Date('2026-12-25T00:00:00.000Z'),
+        },
+      ],
+    });
   });
 
   it('maps an unknown project', async () => {
-    const { gateway } = createGateway([response(404, { error: 'unknownProject' })]);
-    await expect(gateway.readFullSnapshot('P')).resolves.toEqual({ kind: 'unknownProject' });
+    const { gateway } = createGateway([
+      response(404, { error: 'unknownProject' }),
+    ]);
+    await expect(gateway.readFullSnapshot('P')).resolves.toEqual({
+      kind: 'unknownProject',
+    });
   });
 
-  it.each(['project', 'stories', 'projectItems'])('names the missing %s field', async (field) => {
-    const body: Record<string, unknown> = { revision: 1, project: {}, stories: [], projectItems: [] };
-    delete body[field];
-    const { gateway } = createGateway([response(200, body)]);
-    const result = gateway.readFullSnapshot('P');
-    await expect(result).rejects.toThrow(field);
-    await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
-  });
+  it.each(['project', 'stories', 'projectItems'])(
+    'names the missing %s field',
+    async (field) => {
+      const body: Record<string, unknown> = {
+        revision: 1,
+        project: {},
+        stories: [],
+        projectItems: [],
+      };
+      delete body[field];
+      const { gateway } = createGateway([response(200, body)]);
+      const result = gateway.readFullSnapshot('P');
+      await expect(result).rejects.toThrow(field);
+      await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
+    },
+  );
 });
 
 describe('createHttpServerGateway submitOperation', () => {
   it.each([
     ['applied', response(200, { kind: 'applied' }), { kind: 'applied' }],
-    ['rejected', response(422, { kind: 'rejected', reason: 'closed' }), { kind: 'rejected', reason: 'closed' }],
-  ])('maps an %s operation response', async (_name, serverResponse, expected) => {
-    const { gateway } = createGateway([serverResponse]);
-    await expect(gateway.submitOperation('P', { operationId: 'op-1', projectItemId: 'item-1', value: { kind: 'Close', isClosed: true } })).resolves.toEqual(expected);
-  });
+    [
+      'rejected',
+      response(422, { kind: 'rejected', reason: 'closed' }),
+      { kind: 'rejected', reason: 'closed' },
+    ],
+  ])(
+    'maps an %s operation response',
+    async (_name, serverResponse, expected) => {
+      const { gateway } = createGateway([serverResponse]);
+      await expect(
+        gateway.submitOperation('P', {
+          operationId: 'op-1',
+          projectItemId: 'item-1',
+          value: { kind: 'Close', isClosed: true },
+        }),
+      ).resolves.toEqual(expected);
+    },
+  );
 
   it('sends the operation id as the body value and idempotency key', async () => {
-    const { gateway, requests } = createGateway([response(200, { kind: 'applied' })]);
-    await gateway.submitOperation('P', { operationId: 'op-1', projectItemId: 'item-1', value: { kind: 'Close', isClosed: true } });
+    const { gateway, requests } = createGateway([
+      response(200, { kind: 'applied' }),
+    ]);
+    await gateway.submitOperation('P', {
+      operationId: 'op-1',
+      projectItemId: 'item-1',
+      value: { kind: 'Close', isClosed: true },
+    });
     expect(requests[0].method).toBe('POST');
     expect(requests[0].headers.get('content-type')).toBe('application/json');
     expect(requests[0].headers.get('idempotency-key')).toBe('op-1');
-    expect(await requests[0].json()).toEqual({ operationId: 'op-1', projectItemId: 'item-1', value: { kind: 'Close', isClosed: true } });
+    expect(await requests[0].json()).toEqual({
+      operationId: 'op-1',
+      projectItemId: 'item-1',
+      value: { kind: 'Close', isClosed: true },
+    });
   });
 
   it('returns notReached for a network failure', async () => {
     const { gateway } = createGateway([new Error('offline')]);
-    await expect(gateway.submitOperation('P', { operationId: 'op-1', projectItemId: 'item-1', value: { kind: 'Close', isClosed: true } })).resolves.toEqual({ kind: 'notReached' });
+    await expect(
+      gateway.submitOperation('P', {
+        operationId: 'op-1',
+        projectItemId: 'item-1',
+        value: { kind: 'Close', isClosed: true },
+      }),
+    ).resolves.toEqual({ kind: 'notReached' });
   });
 
   it('throws for an unsupported operation status', async () => {
     const { gateway } = createGateway([response(503, {})]);
-    await expect(gateway.submitOperation('P', { operationId: 'op-1', projectItemId: 'item-1', value: { kind: 'Close', isClosed: true } })).rejects.toThrow('503');
+    await expect(
+      gateway.submitOperation('P', {
+        operationId: 'op-1',
+        projectItemId: 'item-1',
+        value: { kind: 'Close', isClosed: true },
+      }),
+    ).rejects.toThrow('503');
   });
 });

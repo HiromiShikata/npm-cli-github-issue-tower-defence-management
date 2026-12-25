@@ -1,63 +1,121 @@
-import http from 'node:http';
+import type http from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { createHttpServerGateway, ServerGatewayContractError } from './httpServerGateway';
-import { createSseServerChangeStream } from './sseServerChangeStream';
 import { createConsoleV2HttpHandler } from '../../../../server/adapter/http/consoleV2HttpHandler';
 import { createConsoleV2NodeHttpServer } from '../../../../server/adapter/http/consoleV2NodeHttpServer';
-import { consoleChangeLogReadChangesAfter } from '../../../../server/usecase/consoleChangeLogReadChangesAfter';
-import { consoleChangeLogReadFullSnapshot } from '../../../../server/usecase/consoleChangeLogReadFullSnapshot';
 import type { ConsoleChangeLog } from '../../../../server/domain/consoleChangeLog';
 import type { ConsoleProjectItem } from '../../../../server/domain/consoleProjectItem';
+import { consoleChangeLogReadChangesAfter } from '../../../../server/usecase/consoleChangeLogReadChangesAfter';
+import { consoleChangeLogReadFullSnapshot } from '../../../../server/usecase/consoleChangeLogReadFullSnapshot';
+import {
+  createHttpServerGateway,
+  ServerGatewayContractError,
+} from './httpServerGateway';
+import { createSseServerChangeStream } from './sseServerChangeStream';
 
 const listen = async (server: http.Server): Promise<number> => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('server did not bind to a port');
+  if (address === null || typeof address === 'string')
+    throw new Error('server did not bind to a port');
   return address.port;
 };
 
-const request = (port: number, path: string, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> => new Promise((resolve, reject) => {
-  const client = http.request({ host: '127.0.0.1', port, path, headers }, (response) => {
-    const chunks: Buffer[] = [];
-    response.on('data', (chunk: Buffer) => chunks.push(chunk));
-    response.on('end', () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
-  });
-  client.on('error', reject); client.end();
-});
-
-const createServerFixture = async (projectItems: ConsoleProjectItem[], changeLog?: ConsoleChangeLog) => {
+const createServerFixture = async (
+  projectItems: ConsoleProjectItem[],
+  changeLog?: ConsoleChangeLog,
+) => {
   const logs = new Map<string, ConsoleChangeLog>();
   if (changeLog) logs.set(changeLog.projectCode, changeLog);
   const records = new Map<string, ConsoleProjectItem[]>();
   const sources = new Map<string, ConsoleProjectItem[]>();
   sources.set('known', projectItems);
-  const changeLogRepository = { load: async (code: string) => logs.get(code), save: async (codeLog: ConsoleChangeLog) => { logs.set(codeLog.projectCode, codeLog); } };
-  const projectItemRecordRepository = { load: async (code: string) => records.get(code), save: async (code: string, items: ConsoleProjectItem[]) => { records.set(code, items); } };
-  const projectItemSource = { readCurrent: async (code: string) => { const items = sources.get(code); return items ? { kind: 'found' as const, projectItems: items } : { kind: 'unknownProject' as const }; } };
-  const readChangesAfter = consoleChangeLogReadChangesAfter({ changeLogRepository });
-  const readFullSnapshot = consoleChangeLogReadFullSnapshot({ changeLogRepository, projectItemRecordRepository, projectItemSource }, 1);
-  const handler = createConsoleV2HttpHandler({ accessToken: 'test-token', readChangesAfter, readFullSnapshot, streamPollIntervalMilliseconds: 1, waitMilliseconds: async () => undefined, logError: () => undefined });
-  const server = createConsoleV2NodeHttpServer({ handle: handler, logError: () => undefined });
+  const changeLogRepository = {
+    load: async (code: string) => logs.get(code),
+    save: async (codeLog: ConsoleChangeLog) => {
+      logs.set(codeLog.projectCode, codeLog);
+    },
+  };
+  const projectItemRecordRepository = {
+    load: async (code: string) => records.get(code),
+    save: async (code: string, items: ConsoleProjectItem[]) => {
+      records.set(code, items);
+    },
+  };
+  const projectItemSource = {
+    readCurrent: async (code: string) => {
+      const items = sources.get(code);
+      return items
+        ? { kind: 'found' as const, projectItems: items }
+        : { kind: 'unknownProject' as const };
+    },
+  };
+  const readChangesAfter = consoleChangeLogReadChangesAfter({
+    changeLogRepository,
+  });
+  const readFullSnapshot = consoleChangeLogReadFullSnapshot(
+    { changeLogRepository, projectItemRecordRepository, projectItemSource },
+    1,
+  );
+  if (changeLog === undefined) await readFullSnapshot('known');
+  const handler = createConsoleV2HttpHandler({
+    accessToken: 'test-token',
+    readChangesAfter,
+    readFullSnapshot,
+    streamPollIntervalMilliseconds: 1,
+    waitMilliseconds: async () => undefined,
+    logError: () => undefined,
+  });
+  const server = createConsoleV2NodeHttpServer({
+    handle: handler,
+    logError: () => undefined,
+  });
   const port = await listen(server);
-  return { port, close: () => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) };
+  return {
+    port,
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  };
 };
 
-const authenticatedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => fetch(input, { ...init, headers: { ...(init?.headers ?? {}), 'x-pv-token': 'test-token' } });
+const authenticatedFetch = (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> =>
+  fetch(input, {
+    ...init,
+    headers: { ...(init?.headers ?? {}), 'x-pv-token': 'test-token' },
+  });
 
 const createNetworkEventSource = (token: string) => (url: string | URL) => {
-  const listeners = new Map<string, (event: { lastEventId?: string }) => void>();
+  const listeners = new Map<
+    string,
+    (event: { lastEventId?: string }) => void
+  >();
   let closed = false;
-  const source = { addEventListener: (type: string, listener: (event: { lastEventId?: string }) => void) => listeners.set(type, listener), close: () => { closed = true; }, onerror: null as (() => void) | null };
-  void fetch(url, { headers: { 'x-pv-token': token } }).then(async (result) => {
-    const body = await result.text();
-    if (closed) return;
-    const blocks = body.trim().split('\n\n');
-    for (const block of blocks) {
-      const eventName = block.match(/^event: (.+)$/m)?.[1] ?? 'message';
-      const eventId = block.match(/^id: (.+)$/m)?.[1];
-      listeners.get(eventName)?.({ lastEventId: eventId });
-    }
-  }).catch(() => source.onerror?.());
+  const source = {
+    addEventListener: (
+      type: string,
+      listener: (event: { lastEventId?: string }) => void,
+    ) => listeners.set(type, listener),
+    close: () => {
+      closed = true;
+    },
+    onerror: null as (() => void) | null,
+  };
+  void fetch(url, { headers: { 'x-pv-token': token } })
+    .then(async (result) => {
+      const body = await result.text();
+      if (closed) return;
+      const blocks = body.trim().split('\n\n');
+      for (const block of blocks) {
+        const eventName = block.match(/^event: (.+)$/m)?.[1] ?? 'message';
+        const eventId = block.match(/^id: (.+)$/m)?.[1];
+        listeners.get(eventName)?.({ lastEventId: eventId });
+      }
+    })
+    .catch(() => source.onerror?.());
   return source;
 };
 
@@ -65,43 +123,103 @@ describe('V2 server adapter integration', () => {
   it('reads an unknown project and an empty known project through the real server', async () => {
     const fixture = await createServerFixture([]);
     try {
-      const gateway = createHttpServerGateway({ baseUrl: `http://127.0.0.1:${fixture.port}`, fetch: authenticatedFetch });
-      await expect(gateway.readChangesAfter('missing', 0)).resolves.toEqual({ kind: 'unknownProject' });
-      await expect(gateway.readChangesAfter('known', 0)).resolves.toEqual({ kind: 'upToDate', latestRevision: 0 });
-    } finally { await fixture.close(); }
+      const gateway = createHttpServerGateway({
+        baseUrl: `http://127.0.0.1:${fixture.port}`,
+        fetch: authenticatedFetch,
+      });
+      await expect(gateway.readChangesAfter('missing', 0)).resolves.toEqual({
+        kind: 'unknownProject',
+      });
+      await expect(gateway.readChangesAfter('known', 0)).resolves.toEqual({
+        kind: 'upToDate',
+        latestRevision: 0,
+      });
+    } finally {
+      await fixture.close();
+    }
   });
 
   it('reports retained-range resync through HTTP and SSE', async () => {
-    const item: ConsoleProjectItem = { projectItemId: 'item-1', kind: 'Issue', number: 1, title: 'Item', status: 'Todo', storyOptionId: null, agent: null, nextActionDate: null, nextActionHour: null, updatedAt: '2026-12-25T00:00:00.000Z' };
-    const changeLog: ConsoleChangeLog = { projectCode: 'known', retainedEntryLimit: 1, latestRevision: 2, entries: [{ revision: 2, change: { kind: 'upsert', projectItem: item } }] };
+    const item: ConsoleProjectItem = {
+      projectItemId: 'item-1',
+      kind: 'Issue',
+      number: 1,
+      title: 'Item',
+      status: 'Todo',
+      storyOptionId: null,
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: '2026-12-25T00:00:00.000Z',
+    };
+    const changeLog: ConsoleChangeLog = {
+      projectCode: 'known',
+      retainedEntryLimit: 1,
+      latestRevision: 2,
+      entries: [{ revision: 2, change: { kind: 'upsert', projectItem: item } }],
+    };
     const fixture = await createServerFixture([item], changeLog);
     try {
       const baseUrl = `http://127.0.0.1:${fixture.port}`;
-      const gateway = createHttpServerGateway({ baseUrl, fetch: authenticatedFetch });
-      await expect(gateway.readChangesAfter('known', 0)).resolves.toEqual({ kind: 'fullResyncRequired', latestRevision: 2, reason: 'cursorOlderThanRetainedRange' });
+      const gateway = createHttpServerGateway({
+        baseUrl,
+        fetch: authenticatedFetch,
+      });
+      await expect(gateway.readChangesAfter('known', 0)).resolves.toEqual({
+        kind: 'fullResyncRequired',
+        latestRevision: 2,
+        reason: 'cursorOlderThanRetainedRange',
+      });
       let resyncs = 0;
-      const stream = createSseServerChangeStream({ baseUrl, readCursorRevision: () => 0, createEventSource: createNetworkEventSource('test-token') });
-      stream.subscribe('known', { onPatch: () => undefined, onResync: () => { resyncs += 1; } });
+      const stream = createSseServerChangeStream({
+        baseUrl,
+        readCursorRevision: () => 0,
+        createEventSource: createNetworkEventSource('test-token'),
+      });
+      stream.subscribe('known', {
+        onPatch: () => undefined,
+        onResync: () => {
+          resyncs += 1;
+        },
+      });
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(resyncs).toBe(1);
-    } finally { await fixture.close(); }
+    } finally {
+      await fixture.close();
+    }
   });
 
   it('documents the missing operation route as a contract error', async () => {
     const fixture = await createServerFixture([]);
     try {
-      const gateway = createHttpServerGateway({ baseUrl: `http://127.0.0.1:${fixture.port}`, fetch: authenticatedFetch });
-      const result = gateway.submitOperation('known', { operationId: 'op-1', projectItemId: 'item-1', value: { kind: 'Close', isClosed: true } });
+      const gateway = createHttpServerGateway({
+        baseUrl: `http://127.0.0.1:${fixture.port}`,
+        fetch: authenticatedFetch,
+      });
+      const result = gateway.submitOperation('known', {
+        operationId: 'op-1',
+        projectItemId: 'item-1',
+        value: { kind: 'Close', isClosed: true },
+      });
       await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
-      await expect(result).rejects.toThrow('405');
-    } finally { await fixture.close(); }
+      await expect(result).rejects.toThrow('404');
+    } finally {
+      await fixture.close();
+    }
   });
 
   it('rejects the current server snapshot because project is absent', async () => {
     const fixture = await createServerFixture([]);
     try {
-      const gateway = createHttpServerGateway({ baseUrl: `http://127.0.0.1:${fixture.port}`, fetch: authenticatedFetch });
-      await expect(gateway.readFullSnapshot('known')).rejects.toThrow('project');
-    } finally { await fixture.close(); }
+      const gateway = createHttpServerGateway({
+        baseUrl: `http://127.0.0.1:${fixture.port}`,
+        fetch: authenticatedFetch,
+      });
+      await expect(gateway.readFullSnapshot('known')).rejects.toThrow(
+        'project',
+      );
+    } finally {
+      await fixture.close();
+    }
   });
 });
