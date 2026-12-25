@@ -6,6 +6,7 @@ import {
   MERMAID_ZOOM_MAX_SCALE,
   MERMAID_ZOOM_MIN_SCALE,
   MERMAID_ZOOM_SCALE_STEP,
+  mermaidSvgHeightForWidth,
   mermaidZoomCanvasWidth,
   mermaidZoomScaleIn,
   mermaidZoomScaleOut,
@@ -84,5 +85,32 @@ describe('presentation helpers', () => {
 
   it('derives the canvas width from a clamped scale', () => {
     expect(mermaidZoomCanvasWidth(99)).toBe(`${MERMAID_ZOOM_MAX_SCALE * 100}%`);
+  });
+});
+
+describe('mermaidSvgHeightForWidth', () => {
+  it('calculates the height from the root SVG viewBox aspect ratio', () => {
+    expect(
+      mermaidSvgHeightForWidth('<svg viewBox="0 0 200 100"></svg>', 400),
+    ).toBe(200);
+  });
+
+  it.each([
+    ['a missing viewBox', '<svg></svg>', 400],
+    [
+      'a viewBox with the wrong number of values',
+      '<svg viewBox="0 0 200"></svg>',
+      400,
+    ],
+    ['a zero viewBox width', '<svg viewBox="0 0 0 100"></svg>', 400],
+    ['a negative viewBox width', '<svg viewBox="0 0 -200 100"></svg>', 400],
+    ['a zero viewBox height', '<svg viewBox="0 0 200 0"></svg>', 400],
+    ['a negative viewBox height', '<svg viewBox="0 0 200 -100"></svg>', 400],
+    ['a non-finite width', '<svg viewBox="0 0 200 100"></svg>', Number.NaN],
+    ['a zero width', '<svg viewBox="0 0 200 100"></svg>', 0],
+    ['a negative width', '<svg viewBox="0 0 200 100"></svg>', -1],
+    ['no root SVG tag', '<div></div>', 400],
+  ])('returns null for %s', (_label, svg, width) => {
+    expect(mermaidSvgHeightForWidth(svg, width)).toBeNull();
   });
 });

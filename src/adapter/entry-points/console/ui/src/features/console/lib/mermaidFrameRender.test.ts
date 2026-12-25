@@ -18,6 +18,7 @@ const buildDeps = (overrides: {
   renderDiagram?: jest.Mock;
   sanitizeSvg?: (svg: string) => string;
   height?: number;
+  getCssText?: () => string;
 }) => {
   const showDiagram = jest.fn();
   return {
@@ -29,6 +30,7 @@ const buildDeps = (overrides: {
       sanitizeSvg: overrides.sanitizeSvg ?? ((svg: string) => svg),
       showDiagram,
       measureHeight: () => overrides.height ?? 240,
+      getCssText: overrides.getCssText,
     },
   };
 };
@@ -42,6 +44,7 @@ describe('renderMermaidFrameRequest', () => {
       renderDiagram,
       sanitizeSvg: (svg) => svg.split('<script>alert(1)</script>').join(''),
       height: 310,
+      getCssText: jest.fn(() => 'body { color: red; }'),
     });
     const response = await renderMermaidFrameRequest(
       { ...request, fillWidth: true },
@@ -49,7 +52,14 @@ describe('renderMermaidFrameRequest', () => {
     );
     expect(renderDiagram).toHaveBeenCalledWith('mermaid-frame-7', request.code);
     expect(showDiagram).toHaveBeenCalledWith('<svg><g></g></svg>', true);
-    expect(response).toEqual({ type: 'size', requestId: 7, height: 310 });
+    expect(response).toEqual({
+      type: 'size',
+      requestId: 7,
+      height: 310,
+      svg: '<svg><g></g></svg>',
+      cssText: 'body { color: red; }',
+    });
+    expect(deps.getCssText).toHaveBeenCalledTimes(1);
   });
 
   it('reports the error message when rendering throws', async () => {

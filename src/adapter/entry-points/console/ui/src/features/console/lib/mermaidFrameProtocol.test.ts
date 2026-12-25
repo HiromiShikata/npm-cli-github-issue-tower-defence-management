@@ -60,6 +60,33 @@ describe('mermaid frame protocol', () => {
       { type: 'size', requestId: 2, height: 420 },
     ],
     [
+      'a size report with SVG and CSS text',
+      {
+        type: 'size',
+        requestId: 2,
+        height: 420,
+        svg: '<svg></svg>',
+        cssText: '.node { color: red; }',
+      },
+      {
+        type: 'size',
+        requestId: 2,
+        height: 420,
+        svg: '<svg></svg>',
+        cssText: '.node { color: red; }',
+      },
+    ],
+    [
+      'a size report with a non-string SVG',
+      { type: 'size', requestId: 2, height: 420, svg: 123 },
+      null,
+    ],
+    [
+      'a size report with non-string CSS text',
+      { type: 'size', requestId: 2, height: 420, cssText: false },
+      null,
+    ],
+    [
       'a failure report',
       { type: 'failed', requestId: 2, message: 'parse error' },
       { type: 'failed', requestId: 2, message: 'parse error' },
