@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';

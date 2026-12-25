@@ -107,10 +107,7 @@ export const useConsoleItemDetailData = (
     pjcode !== null && pjcode !== undefined && !storedDetailReady;
   const storedDetailResourceKey =
     hasInMemoryDetail || !isStoredDetailLoading ? key : null;
-  const commentsResourceKey =
-    key !== null && caches.comments.peek(key) !== undefined
-      ? key
-      : storedDetailResourceKey;
+  const commentsResourceKey = key;
   useEffect(() => {
     if (
       item === null ||
@@ -120,7 +117,6 @@ export const useConsoleItemDetailData = (
     )
       return;
     let active = true;
-    setStoredDetailReady(false);
     if (
       key !== null &&
       caches.body.peek(key) !== undefined &&
@@ -130,6 +126,7 @@ export const useConsoleItemDetailData = (
         active = false;
       };
     }
+    setStoredDetailReady(false);
     void readStoredConsoleDetail(pjcode, item.projectItemId)
       .then((record: unknown) => {
         if (!active || record === null || typeof record !== 'object') return;
