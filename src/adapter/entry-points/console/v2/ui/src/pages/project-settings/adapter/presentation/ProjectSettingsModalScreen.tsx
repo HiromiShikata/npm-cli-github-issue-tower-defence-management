@@ -1,26 +1,59 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleDeviceSettings } from '../../../../adapter/repository/browserConsoleDeviceSettingsStorage';
 import { parseConsoleCommentFoldCountInput } from '../../../../domain/ConsoleDeviceSettings';
+import type { ProjectPreparationLimit } from '../../../../domain/ProjectPreparationLimit';
+import { parseProjectPreparationLimitInput } from '../../../../domain/ProjectPreparationLimit';
 
 export type ProjectSettingsModalScreenProps = {
   settings: ConsoleDeviceSettings;
-  onSave: (settings: ConsoleDeviceSettings) => void;
+  projects: ProjectPreparationLimit[];
+  isLoadingProjects: boolean;
+  isSaving: boolean;
+  isClosing: boolean;
+  onSave: (
+    settings: ConsoleDeviceSettings,
+    projectInputs: Record<string, string>,
+  ) => Promise<void>;
   onClose: () => void;
   error: string | null;
 };
 
+const initialProjectInputs = (
+  projects: ProjectPreparationLimit[],
+): Record<string, string> =>
+  Object.fromEntries(
+    projects.map((project) => [
+      project.pjcode,
+      project.maximumPreparingIssuesCount?.toString() ?? '',
+    ]),
+  );
+
 export const ProjectSettingsModalScreen = ({
   settings,
+  projects,
+  isLoadingProjects,
+  isSaving,
+  isClosing,
   onSave,
   onClose,
   error,
 }: ProjectSettingsModalScreenProps) => {
-  const [draft, setDraft] = useState(settings);
+  const [draftSettings, setDraftSettings] = useState(settings);
+  const [projectInputs, setProjectInputs] = useState(() =>
+    initialProjectInputs(projects),
+  );
 
+  useEffect(() => setDraftSettings(settings), [settings]);
   useEffect(() => {
-    setDraft(settings);
-  }, [settings]);
-
+    setProjectInputs((current) => {
+      const next = initialProjectInputs(projects);
+      for (const project of projects) {
+        if (project.pjcode in current)
+          next[project.pjcode] = current[project.pjcode];
+      }
+      return next;
+    });
+  }, [projects]);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -28,6 +61,14 @@ export const ProjectSettingsModalScreen = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
+
+  const hasInvalidProjectValue = projects.some(
+    (project) =>
+      parseProjectPreparationLimitInput(projectInputs[project.pjcode] ?? '')
+        .kind === 'invalid',
+  );
+
+  if (isClosing) return null;
 
   return (
     <div
@@ -49,6 +90,60 @@ export const ProjectSettingsModalScreen = ({
         </button>
       </div>
       <div className="console-settings-modal-body">
+        {isLoadingProjects ? (
+          <p className="console-settings-modal-loading">Loading…</p>
+        ) : (
+          <ul className="console-settings-modal-project-list">
+            {projects.map((project) => {
+              const inputValue = projectInputs[project.pjcode] ?? '';
+              return (
+                <li
+                  key={project.pjcode}
+                  className="console-settings-modal-project-row"
+                >
+                  <label
+                    htmlFor={`max-preparing-count-${project.pjcode}`}
+                    className="console-settings-modal-label"
+                  >
+                    {project.pjcode}
+                  </label>
+                  <input
+                    id={`max-preparing-count-${project.pjcode}`}
+                    type="number"
+                    min={0}
+                    max={999}
+                    step={1}
+                    className="console-settings-modal-input"
+                    value={inputValue}
+                    onChange={(event) =>
+                      setProjectInputs((current) => ({
+                        ...current,
+                        [project.pjcode]: event.target.value,
+                      }))
+                    }
+                    disabled={isSaving}
+                    aria-label={`Maximum preparing issues count for ${project.pjcode}`}
+                    aria-invalid={
+                      parseProjectPreparationLimitInput(inputValue).kind ===
+                      'invalid'
+                    }
+                  />
+                  {project.repositoryNameWithOwner !== undefined && (
+                    <a
+                      href={`https://github.com/${project.repositoryNameWithOwner}/issues/new`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="console-settings-modal-create-link"
+                      aria-label={`Create task in ${project.pjcode}`}
+                    >
+                      +
+                    </a>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
         <div className="console-settings-modal-row">
           <span className="console-settings-modal-row-label">
             Show executive summary &amp; action button on Awaiting Owner list
@@ -58,13 +153,13 @@ export const ProjectSettingsModalScreen = ({
             type="button"
             role="switch"
             aria-checked={
-              draft.awaitingOwnerListVisibility
+              draftSettings.awaitingOwnerListVisibility
                 .showExecutiveSummaryAndActionButton
             }
             aria-label="Show executive summary & action button on Awaiting Owner list (all projects)"
-            className={`console-toggle-switch${draft.awaitingOwnerListVisibility.showExecutiveSummaryAndActionButton ? ' console-toggle-switch--on' : ''}`}
+            className={`console-toggle-switch${draftSettings.awaitingOwnerListVisibility.showExecutiveSummaryAndActionButton ? ' console-toggle-switch--on' : ''}`}
             onClick={() =>
-              setDraft((current) => ({
+              setDraftSettings((current) => ({
                 ...current,
                 awaitingOwnerListVisibility: {
                   showExecutiveSummaryAndActionButton:
@@ -73,6 +168,7 @@ export const ProjectSettingsModalScreen = ({
                 },
               }))
             }
+            disabled={isSaving}
           >
             <span className="console-toggle-switch-thumb" />
           </button>
@@ -94,9 +190,9 @@ export const ProjectSettingsModalScreen = ({
               min={0}
               step={1}
               aria-label="Oldest"
-              value={draft.commentFold.oldestCount}
+              value={draftSettings.commentFold.oldestCount}
               onChange={(event) =>
-                setDraft((current) => ({
+                setDraftSettings((current) => ({
                   ...current,
                   commentFold: {
                     ...current.commentFold,
@@ -106,6 +202,7 @@ export const ProjectSettingsModalScreen = ({
                   },
                 }))
               }
+              disabled={isSaving}
               className="console-settings-modal-input"
             />
           </div>
@@ -124,9 +221,9 @@ export const ProjectSettingsModalScreen = ({
               min={0}
               step={1}
               aria-label="Latest"
-              value={draft.commentFold.latestCount}
+              value={draftSettings.commentFold.latestCount}
               onChange={(event) =>
-                setDraft((current) => ({
+                setDraftSettings((current) => ({
                   ...current,
                   commentFold: {
                     ...current.commentFold,
@@ -136,6 +233,7 @@ export const ProjectSettingsModalScreen = ({
                   },
                 }))
               }
+              disabled={isSaving}
               className="console-settings-modal-input"
             />
           </div>
@@ -149,10 +247,11 @@ export const ProjectSettingsModalScreen = ({
           <button
             type="button"
             className="console-settings-modal-save"
-            onClick={() => onSave(draft)}
+            onClick={() => void onSave(draftSettings, projectInputs)}
+            disabled={isSaving || hasInvalidProjectValue}
             aria-label="Save max settings"
           >
-            Save
+            {isSaving ? 'Saving…' : 'Save'}
           </button>
         </div>
       </div>
