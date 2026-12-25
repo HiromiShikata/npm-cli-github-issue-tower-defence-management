@@ -271,7 +271,6 @@ let protectedKeysVersion = 0;
 
 const hydrateProtectedKeysFromPinsOnce = async () => {
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  if (pins === imageTrimCache) return;
   const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
   const boardPins = (await readImagePins(pins)).filter((pin) =>
