@@ -490,7 +490,6 @@ describe('startConsoleStatusLabelSyncForProjects', () => {
       ],
     },
   });
-  // Built fresh on every read: the use case mutates issue.status on the objects it is given.
   const snapshotIssues = (): Issue[] => [
     mock<Issue>({
       url: issueUrlOf(1),
