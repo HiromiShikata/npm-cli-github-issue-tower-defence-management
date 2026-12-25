@@ -597,7 +597,7 @@ describe('serveInboundMessageIngest', () => {
     expect(f.sleepCalls).not.toContain(541000);
   });
 
-  it('sleeps at least 60 seconds without acking or advancing the cursor when the search rate limit is hit', async () => {
+  it('keeps pulling without sleeping for the search rate limit window and without acking or advancing the cursor', async () => {
     let gmailPulls = 0;
     const f = fakes(
       async (name) => {
@@ -632,7 +632,7 @@ describe('serveInboundMessageIngest', () => {
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(f.acked).toEqual([]);
     expect(f.state().gmailHistoryId).toBe('h0');
-    expect(f.sleepCalls).toContain(61000);
+    expect(f.sleepCalls).not.toContain(61000);
   });
 
   it('names the Pub/Sub pull as the failing operation in the pull failure line', async () => {
