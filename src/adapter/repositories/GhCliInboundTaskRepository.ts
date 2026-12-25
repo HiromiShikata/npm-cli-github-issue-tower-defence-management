@@ -105,14 +105,13 @@ type SearchComment = { body: string; createdAtIso: string };
 const URL_PATTERN =
   /https?:\/\/[^\s<>"'()[\]{}\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/gi;
 
-const SEND_TIME_PATTERN =
-  /(?:Scheduled at|送信時刻|送信日時)\s*\(UTC\)\s*[:：]?\s*(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z)/;
+const UTC_ISO_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z/;
 
-// A send record carries the UTC send time under a send-time label. An inbound
-// receipt header carries a receipt time, not a send time.
+// A send record carries the UTC send time in the same text as the key, whatever
+// label it has. A receipt header written by the inbound system is not a send record.
 const sendTimeIsoOf = (text: string): string | null => {
   if (/^Sent at \(UTC\): /m.test(text)) return null;
-  return text.match(SEND_TIME_PATTERN)?.[1] ?? null;
+  return text.match(UTC_ISO_TIMESTAMP_PATTERN)?.[0] ?? null;
 };
 
 // A send record names its recipient by address, or by the site domain of a form
@@ -584,18 +583,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     for (const item of items) {
       if (item.state !== 'open') continue;
       const comments = await this.issueCommentsOf(item.htmlUrl);
-      const bodyPieces = this.timedBodyPiecesByUrl.get(item.htmlUrl) ?? [
-        { createdAtIso: item.createdAtIso, text: item.body ?? '' },
-      ];
-      const pieces = [
-        ...bodyPieces,
-        ...comments
-          .filter((comment) => !isInboundTaskCommentBody(comment.body))
-          .map((comment) => ({
-            createdAtIso: comment.createdAtIso,
-            text: comment.body,
-          })),
-      ];
+      const pieces = comments
+        .filter((comment) => !isInboundTaskCommentBody(comment.body))
+        .map((comment) => ({
+          createdAtIso: comment.createdAtIso,
+          text: comment.body,
+        }));
       const recordedCounterpartyKeys: {
         key: CounterpartyKey;
         recordedAtIso: string;

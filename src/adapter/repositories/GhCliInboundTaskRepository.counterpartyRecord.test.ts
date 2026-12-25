@@ -80,7 +80,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           issueNumber: 1,
           state: 'open',
           createdAt: '2026-12-23T00:00:00Z',
-          body: 'Scheduled at (UTC): 2026-12-23T00:00:00Z info@company.example',
+          body: 'Inquiry for the new task.',
           comments: [
             {
               body: 'ドメイン: company.example Scheduled at (UTC): 2026-12-24T07:00:00Z',
@@ -138,12 +138,8 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       {
         issueUrl: taskUrl(1),
         title: 'Task 1',
-        body: 'Scheduled at (UTC): 2026-12-23T00:00:00Z info@company.example',
+        body: 'Inquiry for the new task.',
         recordedCounterpartyKeys: [
-          {
-            key: { kind: 'emailDomain', value: 'company.example' },
-            recordedAtIso: '2026-12-23T00:00:00Z',
-          },
           {
             key: { kind: 'emailDomain', value: 'company.example' },
             recordedAtIso: '2026-12-24T07:00:00Z',
@@ -223,7 +219,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     expect(tasks).toEqual([]);
   });
 
-  it('ignores a timestamp without a send-time label and dates a send record by its send time', async () => {
+  it('dates a send record by the UTC time in the same text as the key, whatever its label', async () => {
     const queries: string[] = [];
     const tasks = await repositoryFor(
       [
@@ -253,7 +249,29 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
 
     expect(
       tasks[0]?.recordedCounterpartyKeys?.map((record) => record.recordedAtIso),
-    ).toEqual(['2026-12-24T07:00:00Z']);
+    ).toEqual(['2026-12-20T10:00:00Z', '2026-12-24T07:00:00Z']);
+  });
+
+  it('does not take a send record from the task body, only from its comments', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 86,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Scheduled at (UTC): 2026-12-23T00:00:00Z info@company.example',
+          comments: [],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks).toEqual([]);
   });
 
   it('keeps a company name written directly after a link in a send record', async () => {
@@ -343,8 +361,12 @@ describe('counterparty record mentions of an open task', () => {
           issueNumber: 41,
           state: 'open',
           createdAt: '2026-12-22T09:00:00Z',
-          body: 'Room B000004 is being negotiated. Scheduled at (UTC): 2026-12-22T09:00:00Z',
+          body: 'Room B000004 is being negotiated.',
           comments: [
+            {
+              body: 'Room B000004 was negotiated. Scheduled at (UTC): 2026-12-22T09:00:00Z',
+              createdAt: '2026-12-22T09:00:00Z',
+            },
             {
               body: 'Room B000004 has a new message. Scheduled at (UTC): 2026-12-25T04:25:00Z',
               createdAt: '2026-12-25T04:25:00Z',
