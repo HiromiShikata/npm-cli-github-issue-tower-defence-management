@@ -439,6 +439,7 @@ describe('serveInboundMessageIngest', () => {
         expect.arrayContaining([
           expect.stringContaining('sample-skill: duties'),
         ]),
+        expect.anything(),
       );
   });
 
