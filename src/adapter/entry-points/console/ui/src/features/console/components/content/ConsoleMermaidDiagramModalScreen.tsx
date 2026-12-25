@@ -6,6 +6,7 @@ import {
   isMermaidZoomScaleAtMaximum,
   isMermaidZoomScaleAtMinimum,
   MERMAID_ZOOM_MIN_SCALE,
+  mermaidSvgHeightForWidth,
   mermaidZoomCanvasWidth,
   mermaidZoomScaleIn,
   mermaidZoomScaleOut,
@@ -29,6 +30,23 @@ export const ConsoleMermaidDiagramModalScreen = ({
   frameSnapshot,
 }: ConsoleMermaidDiagramModalScreenProps) => {
   const [scale, setScale] = useState<number>(MERMAID_ZOOM_MIN_SCALE);
+  const staticHeight =
+    frameSnapshot === undefined || frameSnapshot === null
+      ? null
+      : mermaidSvgHeightForWidth(
+          frameSnapshot.svg,
+          document.documentElement.clientWidth * scale,
+        );
+  const staticDocument =
+    frameSnapshot !== undefined &&
+    frameSnapshot !== null &&
+    staticHeight !== null
+      ? buildMermaidStaticFrameDocument(
+          frameSnapshot.svg,
+          frameSnapshot.cssText,
+          true,
+        )
+      : undefined;
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -90,17 +108,11 @@ export const ConsoleMermaidDiagramModalScreen = ({
             fillWidth
             frameSource={frameSource}
             frameDocument={frameDocument}
-            staticDocument={
-              frameSnapshot === undefined || frameSnapshot === null
-                ? undefined
-                : buildMermaidStaticFrameDocument(
-                    frameSnapshot.svg,
-                    frameSnapshot.cssText,
-                    true,
-                  )
+            staticDocument={staticDocument}
+            staticHeight={staticHeight ?? undefined}
+            renderOnLoad={
+              frameSnapshot !== null && staticDocument === undefined
             }
-            staticHeight={frameSnapshot?.height}
-            renderOnLoad={frameSnapshot === undefined}
           />
         </div>
       </div>
