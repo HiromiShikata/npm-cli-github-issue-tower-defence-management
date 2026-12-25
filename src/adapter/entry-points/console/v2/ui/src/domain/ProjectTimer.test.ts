@@ -144,6 +144,7 @@ describe('ProjectTimer', () => {
       settings: TimerSettings;
       todoByHumanCounts: Record<string, number>;
       awaitingOwnerCounts: Record<string, number>;
+      projectErrors: Record<string, string>;
       expected: string | null;
     }> = [
       {
@@ -152,6 +153,7 @@ describe('ProjectTimer', () => {
         settings: settings({}),
         todoByHumanCounts: { beta: 1 },
         awaitingOwnerCounts: {},
+        projectErrors: {},
         expected: 'beta',
       },
       {
@@ -160,6 +162,7 @@ describe('ProjectTimer', () => {
         settings: settings({ beta: 0, gamma: 20 }),
         todoByHumanCounts: { beta: 1, gamma: 0 },
         awaitingOwnerCounts: { gamma: 1 },
+        projectErrors: {},
         expected: 'gamma',
       },
       {
@@ -168,6 +171,7 @@ describe('ProjectTimer', () => {
         settings: settings({ beta: 20 }),
         todoByHumanCounts: {},
         awaitingOwnerCounts: {},
+        projectErrors: {},
         expected: null,
       },
       {
@@ -176,6 +180,7 @@ describe('ProjectTimer', () => {
         settings: settings({ alpha: 20 }),
         todoByHumanCounts: { alpha: 1 },
         awaitingOwnerCounts: {},
+        projectErrors: {},
         expected: null,
       },
       {
@@ -184,7 +189,17 @@ describe('ProjectTimer', () => {
         settings: settings({}),
         todoByHumanCounts: { alpha: 1 },
         awaitingOwnerCounts: {},
+        projectErrors: {},
         expected: 'alpha',
+      },
+      {
+        pjcodes: ['alpha', 'beta', 'gamma'],
+        currentPjcode: 'alpha',
+        settings: settings({}),
+        todoByHumanCounts: { beta: 1, gamma: 1 },
+        awaitingOwnerCounts: {},
+        projectErrors: { beta: 'failed to load' },
+        expected: 'gamma',
       },
     ];
 
