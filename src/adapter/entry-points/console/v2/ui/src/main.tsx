@@ -6,8 +6,10 @@ import {
 } from '@tanstack/react-router';
 import { createRoot } from 'react-dom/client';
 import { DexieLocalStoreDatabase } from './adapter/repository/dexieLocalStoreDatabase';
+import { requestDurableStorage } from './adapter/repository/requestDurableStorage';
 import { registerV2ShellCache } from './adapter/shell-cache/registerV2ShellCache';
 import { startProjectSyncWorkerClient } from './adapter/sync-worker/projectSyncWorkerClient';
+import { projectCodeFromPathname } from './adapter/sync-worker/projectSyncWorkerPath';
 import {
   createScopeSyncWorkerSignalSource,
   forwardVisibleAgainToSyncWorker,
@@ -64,11 +66,12 @@ void new DexieLocalStoreDatabase(window.indexedDB)
     console.error(error);
   });
 
-const projectPathMatch = window.location.pathname.match(
-  /^\/v2\/projects\/([^/]+)/,
-);
-if (projectPathMatch?.[1]) {
-  const projectCode = decodeURIComponent(projectPathMatch[1]);
+void requestDurableStorage().catch((error: unknown) => {
+  console.error(error);
+});
+
+const projectCode = projectCodeFromPathname(window.location.pathname);
+if (projectCode !== null) {
   const signalSource = createScopeSyncWorkerSignalSource(window);
   const workerClient = startProjectSyncWorkerClient({
     pjcode: projectCode,

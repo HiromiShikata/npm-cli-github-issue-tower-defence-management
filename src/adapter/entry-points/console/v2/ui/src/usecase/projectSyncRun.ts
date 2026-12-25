@@ -27,20 +27,44 @@ export const projectSyncRun =
       serverGateway,
       clock,
     });
-    const sendQueue = await pendingOperationSendQueue({
-      localStore,
-      serverGateway,
-    })(pjcode);
-    const patch = await projectItemApplyPatch({
-      localStore,
-      serverGateway,
-      clock,
-      syncCursorFullSync: (input) =>
-        fullSync(input ?? { pjcode, trigger: 'forced' }),
-    })(pjcode);
+    let sendQueue: PendingOperationSendQueueResult | null = null;
+    let sendError: unknown = null;
+    try {
+      sendQueue = await pendingOperationSendQueue({
+        localStore,
+        serverGateway,
+      })(pjcode);
+    } catch (error) {
+      sendError = error;
+    }
+    let patch: ProjectItemApplyPatchResult | null = null;
+    let patchError: unknown = null;
+    try {
+      patch = await projectItemApplyPatch({
+        localStore,
+        serverGateway,
+        clock,
+        syncCursorFullSync: (input) =>
+          fullSync(input ?? { pjcode, trigger: 'forced' }),
+      })(pjcode);
+    } catch (error) {
+      patchError = error;
+    }
+    let fullSyncResult: SyncCursorFullSyncResult | null = null;
+    let fullSyncError: unknown = null;
+    try {
+      fullSyncResult = await fullSync({ pjcode, trigger: 'whenDue' });
+    } catch (error) {
+      fullSyncError = error;
+    }
+    if (sendError !== null) throw sendError;
+    if (patchError !== null) throw patchError;
+    if (fullSyncError !== null) throw fullSyncError;
+    if (sendQueue === null || patch === null || fullSyncResult === null)
+      throw new Error('Project sync result invariant violated');
     return {
       sendQueue,
       patch,
-      fullSync: await fullSync({ pjcode, trigger: 'whenDue' }),
+      fullSync: fullSyncResult,
     };
   };

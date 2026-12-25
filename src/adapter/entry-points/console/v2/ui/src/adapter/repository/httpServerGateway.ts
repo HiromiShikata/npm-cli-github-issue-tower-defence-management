@@ -3,7 +3,7 @@ import type {
   ServerOperationSubmitInput,
 } from '../../usecase/adapter-interface/serverGateway';
 import {
-  httpServerProjectItemDtoSchema,
+  httpServerChangeDtoSchema,
   httpServerSnapshotBodySchema,
   mapHttpServerProjectDto,
   mapHttpServerProjectItemDto,
@@ -123,39 +123,22 @@ export const createHttpServerGateway = ({
         kind,
         latestRevision: value.latestRevision,
         entries: value.entries.map((entry: unknown) => {
-          if (
-            !isRecord(entry) ||
-            typeof entry.revision !== 'number' ||
-            !isRecord(entry.change)
-          )
+          if (!isRecord(entry) || typeof entry.revision !== 'number')
             throw new ServerGatewayContractError('Invalid change entry');
-          const change = entry.change;
-          if (typeof change.kind !== 'string')
-            throw new ServerGatewayContractError('Invalid change entry');
-          if (
-            change.kind === 'delete' &&
-            typeof change.projectItemId === 'string'
-          )
+          const change = parseBody(() =>
+            httpServerChangeDtoSchema.parse(entry.change),
+          );
+          if (change.kind === 'upsert')
             return {
               revision: entry.revision,
               change: {
-                kind: 'delete' as const,
-                projectItemId: change.projectItemId,
+                kind: 'upsert',
+                projectItem: mapHttpServerProjectItemDto(change.projectItem),
               },
             };
-          if (change.kind === 'upsert') {
-            const item = parseBody(() =>
-              httpServerProjectItemDtoSchema.parse(change.projectItem),
-            );
-            return {
-              revision: entry.revision,
-              change: {
-                kind: 'upsert' as const,
-                projectItem: mapHttpServerProjectItemDto(item),
-              },
-            };
-          }
-          throw new ServerGatewayContractError('Invalid change kind');
+          if (change.kind === 'upsertStory')
+            return { revision: entry.revision, change };
+          return { revision: entry.revision, change };
         }),
       };
     }
@@ -188,7 +171,7 @@ export const createHttpServerGateway = ({
     const snapshot = parseBody(() => httpServerSnapshotBodySchema.parse(body));
     return {
       kind: 'snapshot',
-      latestRevision: snapshot.revision,
+      latestRevision: snapshot.latestRevision,
       project: mapHttpServerProjectDto(snapshot.project),
       stories: snapshot.stories.map(mapHttpServerStoryDto),
       projectItems: snapshot.projectItems.map(mapHttpServerProjectItemDto),

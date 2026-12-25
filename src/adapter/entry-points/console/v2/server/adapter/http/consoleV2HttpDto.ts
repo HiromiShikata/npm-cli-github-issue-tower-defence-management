@@ -69,11 +69,11 @@ export const consoleV2ProjectItemDtoOf = (
   nextActionDate: projectItem.nextActionDate,
   nextActionHour: projectItem.nextActionHour,
   updatedAt: projectItem.updatedAt,
-  isClosed: projectItem.isClosed,
-  assigneeLogins: projectItem.assigneeLogins,
-  dependedIssueUrls: projectItem.dependedIssueUrls,
-  statusLabelTargetStatus: projectItem.statusLabelTargetStatus,
-  hasStatusLabelMismatch: projectItem.hasStatusLabelMismatch,
+  isClosed: projectItem.isClosed ?? false,
+  assigneeLogins: projectItem.assigneeLogins ?? [],
+  dependedIssueUrls: projectItem.dependedIssueUrls ?? [],
+  statusLabelTargetStatus: projectItem.statusLabelTargetStatus ?? null,
+  hasStatusLabelMismatch: projectItem.hasStatusLabelMismatch ?? false,
 });
 
 export const consoleV2ChangeEntryDtoOf = (

@@ -3,10 +3,14 @@ import { dexieOpenLocalStore } from '../repository/dexieLocalStore';
 import { createHttpServerGateway } from '../repository/httpServerGateway';
 import { createSseServerChangeStream } from '../repository/sseServerChangeStream';
 import { projectSyncWorkerStart } from './projectSyncWorkerStart';
-import { createScopeSyncWorkerSignalSource } from './syncWorkerSignal';
+import { createQueuedPendingOperationSignalSource } from './queuedPendingOperationSignalSource';
+import {
+  combineSyncWorkerSignalSources,
+  createScopeSyncWorkerSignalSource,
+} from './syncWorkerSignal';
+import { parseSyncWorkerStartMessage } from './syncWorkerStartMessage';
 import { createWebLocksSyncLockManager } from './webLocksSyncLockManager';
 
-type StartMessage = { kind: 'start'; pjcode: string; baseUrl: string };
 type WorkerScope = {
   addEventListener: (
     type: 'message' | 'online',
@@ -20,14 +24,8 @@ type WorkerScope = {
 const workerScope = globalThis as unknown as WorkerScope;
 
 workerScope.addEventListener('message', (event) => {
-  if (
-    typeof event.data !== 'object' ||
-    event.data === null ||
-    !('kind' in event.data) ||
-    event.data.kind !== 'start'
-  )
-    return;
-  const startMessage = event.data as StartMessage;
+  const startMessage = parseSyncWorkerStartMessage(event.data);
+  if (startMessage === null) return;
   void (async () => {
     const localStore = await dexieOpenLocalStore();
     const serverGateway = createHttpServerGateway({
@@ -42,7 +40,14 @@ workerScope.addEventListener('message', (event) => {
       readCursorRevision: () => cursor?.revision ?? 0,
       createEventSource: (url) => new EventSource(url),
     });
-    const signalSource = createScopeSyncWorkerSignalSource(workerScope);
+    const signalSource = combineSyncWorkerSignalSources([
+      createScopeSyncWorkerSignalSource(workerScope),
+      createQueuedPendingOperationSignalSource(() =>
+        localStore.repositories.pendingOperationRepository.listByProject(
+          startMessage.pjcode,
+        ),
+      ),
+    ]);
     const timer = {
       every: (intervalMilliseconds: number, handler: () => void) => {
         const timerId = globalThis.setInterval(handler, intervalMilliseconds);

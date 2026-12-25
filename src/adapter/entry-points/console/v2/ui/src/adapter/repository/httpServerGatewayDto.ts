@@ -8,7 +8,7 @@ export const httpServerProjectItemDtoSchema = z.object({
   kind: z.enum(['Issue', 'PullRequest']),
   number: z.number().int(),
   title: z.string(),
-  status: z.string().nullable(),
+  status: z.string(),
   storyOptionId: z.string().nullable(),
   agent: z.string().nullable(),
   nextActionDate: z.string().nullable(),
@@ -25,6 +25,12 @@ export const httpServerProjectDtoSchema = z.object({
   pjcode: z.string(),
   name: z.string(),
   githubProjectUrl: z.string(),
+  assigneeLogin: z.string().optional(),
+  visibleAssigneeLogins: z.array(z.string()).optional(),
+  workflowBlockerStoryName: z.string().nullable().optional(),
+  statusOptions: z
+    .array(z.object({ name: z.string(), color: z.string() }))
+    .optional(),
 });
 
 export const httpServerStoryDtoSchema = z.object({
@@ -36,11 +42,21 @@ export const httpServerStoryDtoSchema = z.object({
 });
 
 export const httpServerSnapshotBodySchema = z.object({
-  revision: z.number().int(),
+  latestRevision: z.number().int(),
   project: httpServerProjectDtoSchema,
   stories: z.array(httpServerStoryDtoSchema),
   projectItems: z.array(httpServerProjectItemDtoSchema),
 });
+
+export const httpServerChangeDtoSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('upsert'),
+    projectItem: httpServerProjectItemDtoSchema,
+  }),
+  z.object({ kind: z.literal('delete'), projectItemId: z.string() }),
+  z.object({ kind: z.literal('upsertStory'), story: httpServerStoryDtoSchema }),
+  z.object({ kind: z.literal('deleteStory'), storyOptionId: z.string() }),
+]);
 
 export type HttpServerProjectItemDto = z.infer<
   typeof httpServerProjectItemDtoSchema
