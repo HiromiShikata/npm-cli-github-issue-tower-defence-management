@@ -17,6 +17,7 @@ import type {
   ConsoleOperationValue,
   ConsoleProjectItemAvailability,
   ConsoleOperationKind,
+  ConsoleOperationKindName,
   ConsoleOperationKindParseResult,
 } from './consoleOperation';
 
@@ -31,7 +32,18 @@ const createDependedIssueValue = (
   };
 };
 
-const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
+const canonicalOperationValues: ReadonlyArray<
+  | ConsoleOperationValue
+  | {
+      kind: 'ClientDiagnosticsBatch';
+      events: Array<{
+        type: string;
+        at: string;
+        pageLoadId: string;
+        bundleVersion: string;
+      }>;
+    }
+> = [
   { kind: 'Status', statusName: 'In progress', commentBody: null },
   { kind: 'Story', storyOptionId: 'story-option' },
   { kind: 'DeleteStory', storyOptionId: 'story-option' },
@@ -104,6 +116,17 @@ const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
     nameWithOwner: 'example/example',
     title: 'Task status',
   },
+  {
+    kind: 'ClientDiagnosticsBatch',
+    events: [
+      {
+        type: 'submit_persisted',
+        at: '2026-12-25T00:00:00.000Z',
+        pageLoadId: 'page-load',
+        bundleVersion: 'bundle-version',
+      },
+    ],
+  },
   { kind: 'Timer', durationSeconds: null },
   {
     kind: 'TimerSettings',
@@ -146,6 +169,7 @@ describe('consoleOperationKinds', () => {
       'Timer',
       'TimerSettings',
       'ProjectMaximumPreparingIssues',
+      'ClientDiagnosticsBatch',
     ]);
   });
 
@@ -220,7 +244,7 @@ describe('consoleOperationValueFieldNames', () => {
       InTmuxByHuman: [],
       Close: ['isClosed', 'closeReason'],
       Review: ['reviewAction', 'commentBody'],
-      Triage: ['triageAction', 'commentBody'],
+      Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],
       IssueRename: ['newTitle'],
@@ -244,6 +268,7 @@ describe('consoleOperationValueFieldNames', () => {
       ],
       CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
       CreateTaskStatus: ['nameWithOwner', 'title'],
+      ClientDiagnosticsBatch: ['events'],
       Timer: ['durationSeconds'],
       TimerSettings: ['timerMode', 'projectMinutes'],
       ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
@@ -1027,7 +1052,7 @@ describe('consoleOperationKindParse', () => {
 
   it('parses exactly the enumerated operation kinds', () => {
     const parsedExpected = (
-      operationKind: ConsoleOperationKind,
+      operationKind: ConsoleOperationKindName,
     ): ConsoleOperationKindParseResult => ({
       kind: 'parsed',
       operationKind,
