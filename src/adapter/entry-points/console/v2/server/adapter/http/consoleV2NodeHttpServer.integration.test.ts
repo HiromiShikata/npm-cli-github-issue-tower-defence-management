@@ -9,9 +9,11 @@ import {
 import { createNodeFsConsoleDurableFileSystem } from '../repository/nodeFsConsoleDurableFileSystem';
 import { createNodeFsConsoleChangeLogRepository } from '../repository/nodeFsConsoleChangeLogRepository';
 import { createNodeFsConsoleProjectItemRecordRepository } from '../repository/nodeFsConsoleProjectItemRecordRepository';
+import { createNodeFsConsoleOperationLedgerRepository } from '../repository/nodeFsConsoleOperationLedgerRepository';
 import { consoleChangeLogAppendProjectItemChanges } from '../../usecase/consoleChangeLogAppendProjectItemChanges';
 import { consoleChangeLogReadFullSnapshot } from '../../usecase/consoleChangeLogReadFullSnapshot';
 import { consoleChangeLogReadChangesAfter } from '../../usecase/consoleChangeLogReadChangesAfter';
+import { consoleOperationApply } from '../../usecase/consoleOperationApply';
 import type { ConsoleV2HttpResponse } from './consoleV2HttpRequest';
 
 const listen = async (server: http.Server): Promise<number> => {
@@ -82,6 +84,7 @@ const request = (
   pathName: string,
   method = 'GET',
   headers: Record<string, string> = {},
+  body = '',
 ): Promise<{
   statusCode: number;
   headers: http.IncomingHttpHeaders;
@@ -103,7 +106,7 @@ const request = (
       },
     );
     clientRequest.on('error', reject);
-    clientRequest.end();
+    clientRequest.end(body);
   });
 
 describe('createConsoleV2NodeHttpServer', () => {
@@ -423,5 +426,138 @@ describe('real file-backed console V2 HTTP integration', () => {
       request(port, '/v2/api/projects/example-project/snapshot'),
     ).resolves.toMatchObject({ statusCode: 401, body: 'Unauthorized' });
     await append('example-project');
+  });
+
+  it('applies an operation over HTTP and emits one persisted upsert revision on replay', async () => {
+    const fakeItems = [
+      {
+        projectItemId: 'item-1',
+        kind: 'Issue' as const,
+        number: 1,
+        title: 'Example item',
+        status: 'Todo',
+        storyOptionId: null,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ];
+    const fileSystem = createNodeFsConsoleDurableFileSystem();
+    const changeLogRepository = createNodeFsConsoleChangeLogRepository({
+      baseDirectory: temporaryDirectory,
+      fileSystem,
+    });
+    const projectItemRecordRepository =
+      createNodeFsConsoleProjectItemRecordRepository({
+        baseDirectory: temporaryDirectory,
+        fileSystem,
+      });
+    const operationLedgerRepository =
+      createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: temporaryDirectory,
+        fileSystem,
+      });
+    const projectItemSource = {
+      readCurrent: jest.fn().mockResolvedValue({
+        kind: 'found' as const,
+        projectItems: fakeItems,
+      }),
+    };
+    const append = consoleChangeLogAppendProjectItemChanges(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      10,
+    );
+    await expect(append('example-project')).resolves.toMatchObject({
+      kind: 'appended',
+      latestRevision: 1,
+    });
+
+    const operationApplier = {
+      apply: jest.fn().mockImplementation(async () => {
+        fakeItems[0] = {
+          ...fakeItems[0],
+          status: 'Done',
+          updatedAt: '2026-12-25T00:00:00.000Z',
+        };
+        return { kind: 'applied' as const };
+      }),
+    };
+    const operationApply = consoleOperationApply({
+      operationApplier,
+      operationLedgerRepository,
+      projectItemSource,
+      changeLogRepository,
+    } as never);
+    const readFullSnapshot = consoleChangeLogReadFullSnapshot(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      10,
+    );
+    const readChangesAfter = consoleChangeLogReadChangesAfter({
+      changeLogRepository,
+    });
+    const { createConsoleV2HttpHandler } =
+      await import('./consoleV2HttpHandler');
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter,
+      readFullSnapshot,
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: consoleV2WaitMilliseconds,
+      logError: jest.fn(),
+      operationApply,
+    } as never);
+    server = createConsoleV2NodeHttpServer({
+      handle: handler,
+      logError: jest.fn(),
+    });
+    const port = await listen(server);
+    const body = JSON.stringify({
+      operationId: 'operation-1',
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { kind: 'Status', statusName: 'Done', commentBody: null },
+    });
+    const post = (pathName: string) =>
+      request(
+        port,
+        pathName,
+        'POST',
+        {
+          authorization: 'Bearer secret-token',
+          'x-pv-token': 'secret-token',
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(body)),
+        },
+        body,
+      );
+
+    await expect(
+      post('/v2/api/projects/example-project/operations'),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: '{"kind":"applied"}',
+    });
+    const changesAfterApply = await request(
+      port,
+      '/v2/api/projects/example-project/changes?cursor=1&k=secret-token',
+    );
+    expect(changesAfterApply.statusCode).toBe(200);
+    expect(changesAfterApply.body).toContain('"revision":2');
+    expect(changesAfterApply.body).toContain('"status":"Done"');
+
+    await expect(
+      post('/v2/api/projects/example-project/operations'),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: '{"kind":"applied"}',
+    });
+    const changesAfterReplay = await request(
+      port,
+      '/v2/api/projects/example-project/changes?cursor=1&k=secret-token',
+    );
+    expect(changesAfterReplay.body).toContain('"revision":2');
+    expect(changesAfterReplay.body).not.toContain('"revision":3');
+    expect(operationApplier.apply).toHaveBeenCalledTimes(1);
   });
 });
