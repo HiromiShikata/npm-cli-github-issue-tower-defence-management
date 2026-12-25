@@ -141,6 +141,8 @@ const isGitHubAppReadRefusedError = (error: unknown): boolean => {
       : undefined;
   return (
     isHttpResponseLike(response) &&
-    (response.status === 401 || response.status === 403 || response.status === 404)
+    (response.status === 401 ||
+      response.status === 403 ||
+      response.status === 404)
   );
 };
