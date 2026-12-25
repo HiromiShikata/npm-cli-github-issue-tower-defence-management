@@ -828,4 +828,25 @@ describe('ConsoleTabList held indicator placement', () => {
       lastChild?.querySelector('[data-testid="held-probe"]'),
     ).not.toBeNull();
   });
+
+  it('renders the version selector as the last top-row child when provided', () => {
+    const { container, getByTestId } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        versionSelector={<span data-testid="version-selector" />}
+      />,
+    );
+    const topRow = container.querySelector('.console-tabbar-top');
+    expect(topRow?.lastElementChild).toHaveClass('console-tab-version-selector');
+    expect(topRow?.lastElementChild).toContainElement(getByTestId('version-selector'));
+  });
+
+  it('does not render a version selector slot when it is absent', () => {
+    const { container } = render(
+      <ConsoleTabList {...baseProps} activeTab="prs" counts={counts} />,
+    );
+    expect(container.querySelector('.console-tab-version-selector')).toBeNull();
+  });
 });
