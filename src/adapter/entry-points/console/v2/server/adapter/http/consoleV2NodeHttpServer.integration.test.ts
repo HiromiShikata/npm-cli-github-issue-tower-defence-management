@@ -492,7 +492,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'event: resync',
     );
     expect(resync.body).toContain(
-      'event: resync\ndata: {"latestRevision":6,"reason":"cursorOlderThanRetainedRange"}\n\n',
+      'event: resync\ndata: {"latestRevision":15,"reason":"cursorOlderThanRetainedRange"}\n\n',
     );
 
     await expect(
