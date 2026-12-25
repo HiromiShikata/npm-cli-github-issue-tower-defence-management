@@ -48,51 +48,55 @@ const installStoredVideoMeasurement = async (
     let lastImageLoadedTime: number | null = null;
     const updateMeasurement = (): void => {
       const measurement = state.storedVideoMeasurement;
-      measurement !== undefined &&
-        measurement.clickTime !== null &&
-        detail !== null &&
-        (() => {
-          const videos = Array.from(detail.querySelectorAll('video'));
-          const images = Array.from(
-            detail.querySelectorAll('img'),
-          ) as HTMLImageElement[];
-          measurement.imagesLoaded = images.every(
-            (image) => image.complete && image.naturalWidth > 0,
-          );
-          const allVideosLoaded =
-            videos.length === 8 &&
-            Object.keys(measurement.frameTimes).length === 8;
-          allVideosLoaded &&
-            measurement.imagesLoaded &&
-            lastImageLoadedTime !== null &&
-            ((measurement.lastMediaTime = Math.max(
-              ...Object.values(measurement.frameTimes),
-              lastImageLoadedTime,
-            )),
-            (measurement.backgroundRequests = performance
-              .getEntriesByType('resource')
-              .map((entry) => entry as PerformanceResourceTiming)
-              .filter(
-                (entry) =>
-                  entry.startTime >= measurement.clickTime! &&
-                  entry.startTime <= measurement.lastMediaTime!,
-              )
-              .filter((entry) => {
-                const url = new URL(entry.name);
-                const requestItemUrl = url.searchParams.get(
-                  url.pathname === '/api/media' ? 'itemUrl' : 'url',
-                );
-                return (
-                  [
-                    '/api/img',
-                    '/api/itembody',
-                    '/api/comments',
-                    '/api/media',
-                  ].includes(url.pathname) && requestItemUrl !== itemUrl
-                );
-              })
-              .map((entry) => entry.name)));
-        })();
+      if (
+        measurement === undefined ||
+        measurement.clickTime === null ||
+        detail === null
+      ) {
+        return;
+      }
+      const videos = Array.from(detail.querySelectorAll('video'));
+      const images = Array.from(
+        detail.querySelectorAll('img'),
+      ) as HTMLImageElement[];
+      measurement.imagesLoaded = images.every(
+        (image) => image.complete && image.naturalWidth > 0,
+      );
+      const allVideosLoaded =
+        videos.length === 8 && Object.keys(measurement.frameTimes).length === 8;
+      if (
+        allVideosLoaded &&
+        measurement.imagesLoaded &&
+        lastImageLoadedTime !== null
+      ) {
+        measurement.lastMediaTime = Math.max(
+          ...Object.values(measurement.frameTimes),
+          lastImageLoadedTime,
+        );
+        measurement.backgroundRequests = performance
+          .getEntriesByType('resource')
+          .map((entry) => entry as PerformanceResourceTiming)
+          .filter(
+            (entry) =>
+              entry.startTime >= measurement.clickTime! &&
+              entry.startTime <= measurement.lastMediaTime!,
+          )
+          .filter((entry) => {
+            const url = new URL(entry.name);
+            const requestItemUrl = url.searchParams.get(
+              url.pathname === '/api/media' ? 'itemUrl' : 'url',
+            );
+            return (
+              [
+                '/api/img',
+                '/api/itembody',
+                '/api/comments',
+                '/api/media',
+              ].includes(url.pathname) && requestItemUrl !== itemUrl
+            );
+          })
+          .map((entry) => entry.name);
+      }
     };
     const recordVideo = (video: HTMLVideoElement): void => {
       const measurement = state.storedVideoMeasurement;
@@ -100,21 +104,29 @@ const installStoredVideoMeasurement = async (
         detail === null
           ? -1
           : Array.from(detail.querySelectorAll('video')).indexOf(video);
-      measurement !== undefined &&
+      if (
+        measurement !== undefined &&
         measurement.clickTime !== null &&
         index >= 0 &&
         video.readyState >= 2 &&
-        (measurement.frameTimes[String(index)] ??= performance.now());
+        measurement.frameTimes[String(index)] === undefined
+      ) {
+        measurement.frameTimes[String(index)] = performance.now();
+      }
       updateMeasurement();
     };
     const updateImages = (): void => {
-      detail !== null &&
+      if (
+        detail !== null &&
         Array.from(detail.querySelectorAll('img')).every(
           (image) =>
             (image as HTMLImageElement).complete &&
             (image as HTMLImageElement).naturalWidth > 0,
         ) &&
-        (lastImageLoadedTime ??= performance.now());
+        lastImageLoadedTime === null
+      ) {
+        lastImageLoadedTime = performance.now();
+      }
       updateMeasurement();
     };
     const observeElement = (element: Element): void => {
@@ -131,29 +143,30 @@ const installStoredVideoMeasurement = async (
         video.addEventListener('loadeddata', () => recordVideo(video));
         recordVideo(video);
       });
-      element.querySelectorAll('img').forEach((image) =>
+      element.querySelectorAll('img').forEach((image) => {
         image.addEventListener('load', () => {
           lastImageLoadedTime = performance.now();
           updateImages();
-        }),
-      );
+        });
+      });
       updateImages();
     };
     const connectDetail = (): void => {
       detail ??= document.querySelector('.console-detail-body');
-      detailObserver === null &&
-        detail !== null &&
-        ((detailObserver = new MutationObserver((mutations) => {
-          mutations.forEach((mutation) =>
-            mutation.addedNodes.forEach(
-              (node) =>
-                node.nodeType === Node.ELEMENT_NODE &&
-                observeElement(node as Element),
-            ),
-          );
+      if (detailObserver === null && detail !== null) {
+        detailObserver = new MutationObserver((mutations) => {
+          mutations.forEach((mutation) => {
+            mutation.addedNodes.forEach((node) => {
+              if (node.nodeType === Node.ELEMENT_NODE) {
+                observeElement(node as Element);
+              }
+            });
+          });
           updateImages();
-        })).observe(detail, { childList: true, subtree: true }),
-        observeElement(detail));
+        });
+        detailObserver.observe(detail, { childList: true, subtree: true });
+        observeElement(detail);
+      }
     };
     new MutationObserver(connectDetail).observe(document, {
       childList: true,
@@ -163,16 +176,21 @@ const installStoredVideoMeasurement = async (
       'click',
       (event) => {
         const target = event.target;
-        target instanceof Element &&
+        if (
+          target instanceof Element &&
           target.closest('.console-item-row') !== null &&
-          state.storedVideoMeasurement !== undefined &&
-          ((state.storedVideoMeasurement.clickTime = performance.now()),
-          (state.storedVideoMeasurement.frameTimes = {}),
-          (state.storedVideoMeasurement.lastMediaTime = null),
-          (state.storedVideoMeasurement.backgroundRequests = []),
-          (lastImageLoadedTime = null),
-          connectDetail(),
-          detail && observeElement(detail));
+          state.storedVideoMeasurement !== undefined
+        ) {
+          state.storedVideoMeasurement.clickTime = performance.now();
+          state.storedVideoMeasurement.frameTimes = {};
+          state.storedVideoMeasurement.lastMediaTime = null;
+          state.storedVideoMeasurement.backgroundRequests = [];
+          lastImageLoadedTime = null;
+          connectDetail();
+          if (detail !== null) {
+            observeElement(detail);
+          }
+        }
       },
       true,
     );

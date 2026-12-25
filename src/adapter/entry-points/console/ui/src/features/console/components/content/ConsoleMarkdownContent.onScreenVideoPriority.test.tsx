@@ -31,9 +31,9 @@ describe('console markdown content on-screen video priority', () => {
   });
 
   afterEach(() => {
-    videoSources.forEach((source) =>
-      takeRetainedStoredVideo(buildAttachmentMediaUrl(source, itemUrl)),
-    );
+    for (const source of videoSources) {
+      takeRetainedStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+    }
     jest.restoreAllMocks();
   });
 
@@ -51,7 +51,9 @@ describe('console markdown content on-screen video priority', () => {
     const firstRelease = sharedConsoleRequestPriorityGate.tryStartBackground();
     try {
       expect(firstRelease).toBeNull();
-      videos.slice(0, -1).forEach((video) => fireEvent.loadedData(video));
+      for (const video of videos.slice(0, -1)) {
+        fireEvent.loadedData(video);
+      }
       expect(sharedConsoleRequestPriorityGate.tryStartBackground()).toBeNull();
       fireEvent.error(videos[videos.length - 1] as HTMLVideoElement);
       const release = sharedConsoleRequestPriorityGate.tryStartBackground();

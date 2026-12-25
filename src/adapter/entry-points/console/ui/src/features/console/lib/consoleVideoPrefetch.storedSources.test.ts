@@ -1,12 +1,12 @@
+import { resetAttachmentKindCacheForTests } from '../hooks/useAttachmentKinds';
 import {
   buildAttachmentMediaUrl,
   storedMediaCacheKeyOf,
 } from './attachmentMedia';
 import {
-  prefetchAttachmentVideos,
   type ConsoleMediaFetch,
+  prefetchAttachmentVideos,
 } from './consoleVideoPrefetch';
-import { resetAttachmentKindCacheForTests } from '../hooks/useAttachmentKinds';
 
 const itemUrl = 'https://github.com/example/repository/issues/42';
 const source = 'https://github.com/user-attachments/assets/video';

@@ -1,6 +1,6 @@
 import {
-  storeLocalItemDetailCopies,
   type ConsoleApiClient,
+  storeLocalItemDetailCopies,
 } from './consoleApi';
 import {
   createItemDetailPrefetcher,
