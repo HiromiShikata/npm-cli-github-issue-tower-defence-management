@@ -1,3 +1,9 @@
+# [2.295.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.294.0...v2.295.0) (2026-12-25)
+
+### Features
+
+* **console-v2:** store and send project-targeted operations ([#4363](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4363)) ([6273dc4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6273dc41da13970bc2a8c5a998eeab71e8bbf5fd))
+
 # [2.294.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.293.1...v2.294.0) (2026-12-25)
 
 ### Features
