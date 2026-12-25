@@ -1,3 +1,9 @@
+## [2.301.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.1...v2.301.2) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** log no status for requests aborted before response headers ([#4399](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4399)) ([0c96978](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c969782dda98dc0307dd476d27596cc26e95a3c))
+
 ## [2.301.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.0...v2.301.1) (2026-12-25)
 
 ### Bug Fixes
