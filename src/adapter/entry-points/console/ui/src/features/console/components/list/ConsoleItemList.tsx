@@ -75,7 +75,10 @@ export const ConsoleItemList = ({
         const executiveSummary =
           executiveSummaries?.[row.item.projectItemId] ?? null;
         return (
-          <li key={row.item.itemId} className="console-list-row">
+          <li
+            key={row.item.itemId}
+            className="console-list-row console-list-row-content-visibility"
+          >
             <ConsoleItemSummary
               item={row.item}
               isActive={row.item.itemId === activeItemId}

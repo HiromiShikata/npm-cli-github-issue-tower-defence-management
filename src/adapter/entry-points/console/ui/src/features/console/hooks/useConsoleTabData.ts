@@ -49,6 +49,7 @@ import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
+import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
 import type { ConsoleCreateTaskDialogSnapshot } from '../logic/createTaskProject';
 import type {
   ConsoleFieldOption,
@@ -57,7 +58,6 @@ import type {
   ConsoleStoryEntry,
   ConsoleTabName,
 } from '../logic/types';
-import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
 import { CONSOLE_TABS } from '../logic/types';
 import { parseTabFromPath } from './useConsoleNavigation';
 
