@@ -829,6 +829,80 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
     }
   });
 
+  it('falls back to triage when the configured work-need gate returns non-JSON', async () => {
+    const run = async (workNeedGate: boolean): Promise<CliOutput | null> => {
+      const fixture = createFixture({
+        mode: 'bot',
+        cursors: { C_TEST_1: tsAt(600) },
+        workNeedGate,
+      });
+      slackAnswers = {
+        'users.conversations': () => ({
+          ok: true,
+          channels: [{ id: 'C_TEST_1' }],
+        }),
+        'conversations.history': () => ({
+          ok: true,
+          messages: [
+            {
+              ts: tsAt(60),
+              user: OTHER_USER_ID,
+              text: 'WORK_NEED_GATE_FALLBACK_TEXT',
+            },
+          ],
+        }),
+      };
+      mockRunCommand.mockImplementation(async (program, args) => {
+        if (program === 'claude')
+          return {
+            stdout: JSON.stringify({
+              result: args.includes('--tools')
+                ? 'not-json'
+                : JSON.stringify({
+                    judgements: [
+                      {
+                        messageId: `C_TEST_1/${tsAt(60)}`,
+                        category: 'ignore',
+                      },
+                    ],
+                  }),
+              usage: { input_tokens: 1, output_tokens: 1 },
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args.includes('search/issues')
+        )
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
+      });
+      const { output } = await runIngestCli(fixture);
+      if (workNeedGate) {
+        const gateCall = mockRunCommand.mock.calls.find(
+          ([program, args]) => program === 'claude' && args.includes('--tools'),
+        );
+        expect(gateCall?.[1]).toEqual(
+          expect.arrayContaining([
+            expect.stringContaining('gate-skill: Gate duties.'),
+            expect.stringContaining('本文: WORK_NEED_GATE_FALLBACK_TEXT'),
+          ]),
+        );
+      }
+      return output;
+    };
+
+    const withoutGate = await run(false);
+    const withGate = await run(true);
+    expect(withGate).toEqual(withoutGate);
+  });
+
   test.each([true, false])(
     'writes work-need gate logs only when dryRun is false (dryRun=%s)',
     async (dryRun) => {
