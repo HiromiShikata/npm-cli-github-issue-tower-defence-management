@@ -7,6 +7,8 @@ import {
 
 type ReadText = (filePath: string) => string;
 type ListFiles = (directoryPath: string) => string[];
+type ReadLink = (filePath: string) => string;
+type ModifiedTimeMs = (filePath: string) => number;
 
 const basename = (value: string): string => path.basename(value);
 
@@ -28,6 +30,8 @@ const parentPidOf = (stat: string): number => {
   return parentPid;
 };
 
+const CLOCK_TICKS_PER_SECOND = 100;
+
 export class ProcRunningSubagentFactsRepository {
   constructor(
     private readonly procDirectory = '/proc',
@@ -35,7 +39,25 @@ export class ProcRunningSubagentFactsRepository {
       fs.readFileSync(filePath, 'utf8'),
     private readonly listFiles: ListFiles = (directoryPath) =>
       fs.readdirSync(directoryPath),
+    private readonly readLink: ReadLink = (filePath) =>
+      fs.readlinkSync(filePath),
+    private readonly modifiedTimeMs: ModifiedTimeMs = (filePath) =>
+      fs.statSync(filePath).mtimeMs,
   ) {}
+
+  private startedAtMsOf = (stat: string): number => {
+    const close = stat.lastIndexOf(')');
+    const startTicks = Number(stat.slice(close + 2).split(' ')[19]);
+    const bootTimeMatch = /^btime (\d+)$/m.exec(
+      this.readText(path.join(this.procDirectory, 'stat')),
+    );
+    if (!Number.isInteger(startTicks) || bootTimeMatch === null)
+      throw new Error('invalid process start time');
+    return (
+      Number(bootTimeMatch[1]) * 1000 +
+      (startTicks * 1000) / CLOCK_TICKS_PER_SECOND
+    );
+  };
 
   private listEntriesOrEmpty = (directory: string): string[] => {
     try {
@@ -67,7 +89,8 @@ export class ProcRunningSubagentFactsRepository {
       const pid = Number(processId);
       try {
         const directory = path.join(this.procDirectory, processId);
-        const ppid = parentPidOf(this.readText(path.join(directory, 'stat')));
+        const stat = this.readText(path.join(directory, 'stat'));
+        const ppid = parentPidOf(stat);
         const argv = this.readText(path.join(directory, 'cmdline'))
           .split('\0')
           .filter(Boolean);
@@ -82,10 +105,13 @@ export class ProcRunningSubagentFactsRepository {
               (argv[index + 1] ?? '').startsWith('Take ownership of'),
           ) &&
           environment.CLAUDE_CODE_OAUTH_TOKEN !== undefined;
-        const codex =
+        const codexNodeLauncher =
           basename(argv[0] ?? '') === 'node' &&
           (argv[1] ?? '').endsWith('/codex') &&
           argv[2] === 'exec';
+        const codexNativeLauncher =
+          basename(argv[0] ?? '') === 'codex' && argv[1] === 'exec';
+        const codex = codexNodeLauncher || codexNativeLauncher;
         const kind: ProcessKind = worker
           ? 'claude-worker'
           : codex
@@ -98,47 +124,44 @@ export class ProcRunningSubagentFactsRepository {
             const configDirectory =
               environment.CLAUDE_CONFIG_DIR ??
               path.join(environment.HOME ?? '', '.claude');
+            const startedAtMs = this.startedAtMsOf(stat);
+            const workingDirectory = this.readLink(path.join(directory, 'cwd'));
+            const projectName = workingDirectory.replace(/[^A-Za-z0-9]/g, '-');
+            const projectDirectory = path.join(
+              configDirectory,
+              'projects',
+              projectName,
+            );
             let count = 0;
-            for (const project of this.listEntriesOrEmpty(
-              path.join(configDirectory, 'projects'),
-            )) {
-              const projectDirectory = path.join(
-                configDirectory,
-                'projects',
-                project,
-              );
-              const sessions =
-                environment.CLAUDE_CODE_SESSION_ID === undefined
-                  ? this.listEntriesOrEmpty(projectDirectory)
-                  : [environment.CLAUDE_CODE_SESSION_ID];
-              for (const session of sessions) {
-                const subagentsDirectory = path.join(
-                  projectDirectory,
-                  session,
-                  'subagents',
+            for (const session of this.listEntriesOrEmpty(projectDirectory)) {
+              let transcriptModifiedMs: number;
+              try {
+                transcriptModifiedMs = this.modifiedTimeMs(
+                  path.join(projectDirectory, `${session}.jsonl`),
                 );
-                for (const file of this.listEntriesOrEmpty(
-                  subagentsDirectory,
-                )) {
-                  if (!file.endsWith('.meta.json')) continue;
-                  const parsed: unknown = JSON.parse(
-                    this.readText(path.join(subagentsDirectory, file)),
-                  );
-                  if (
-                    parsed === null ||
-                    typeof parsed !== 'object' ||
-                    Array.isArray(parsed)
-                  ) {
-                    throw new Error('subagent metadata is not an object');
-                  }
-                  if (!(
-                    parsed !== null &&
-                    typeof parsed === 'object' &&
-                    'finished' in parsed &&
-                    parsed.finished === true
-                  ))
-                    count += 1;
+              } catch {
+                continue;
+              }
+              if (transcriptModifiedMs < startedAtMs) continue;
+              const subagentsDirectory = path.join(
+                projectDirectory,
+                session,
+                'subagents',
+              );
+              for (const file of this.listEntriesOrEmpty(subagentsDirectory)) {
+                if (!file.endsWith('.meta.json')) continue;
+                const parsed: unknown = JSON.parse(
+                  this.readText(path.join(subagentsDirectory, file)),
+                );
+                if (
+                  parsed === null ||
+                  typeof parsed !== 'object' ||
+                  Array.isArray(parsed)
+                ) {
+                  throw new Error('subagent metadata is not an object');
                 }
+                if (!('finished' in parsed && parsed.finished === true))
+                  count += 1;
               }
             }
             unfinishedClaudeSubagentCount = count;
