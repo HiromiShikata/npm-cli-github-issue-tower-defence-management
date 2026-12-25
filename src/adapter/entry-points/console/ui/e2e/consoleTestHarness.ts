@@ -36,6 +36,7 @@ import {
   IssueTitleStateCache,
   PullRequestStatusCache,
 } from '../../consoleReadApi';
+import { prepareStaticAssetCompression } from '../../staticAssetDelivery';
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
@@ -2234,6 +2235,18 @@ export const startConsoleE2eHarness = async (options?: {
       listener(request, response);
     }
   });
+
+  await Promise.all(
+    ['/mermaid-frame.html', '/assets/mermaid-frame.js'].map(
+      async (requestPath) => {
+        const filePath = path.join(uiDistDir, requestPath.slice(1));
+        await prepareStaticAssetCompression({
+          filePath,
+          content: fs.readFileSync(filePath),
+        });
+      },
+    ),
+  );
 
   const address = server.address();
   if (address === null || typeof address === 'string') {

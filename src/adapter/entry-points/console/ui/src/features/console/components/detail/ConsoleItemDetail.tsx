@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from 'react';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
@@ -114,7 +115,7 @@ export type ConsoleItemDetailProps = {
   };
   createTaskBridge?: ConsoleCreateTaskBridge;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
-  mermaidFrameDocument?: string | null;
+  mermaidFrameDocument?: MermaidFrameDocumentState;
 };
 
 export const ConsoleItemDetail = ({

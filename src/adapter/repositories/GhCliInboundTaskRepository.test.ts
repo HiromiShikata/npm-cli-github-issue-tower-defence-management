@@ -1743,6 +1743,7 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: searchItems[0].html_url,
         title: searchItems[0].title,
         body: searchItems[0].body,
+        mentionExcerpts: [expect.stringContaining(sentMessageId)],
       },
     ]);
     expect(runCommand.mock.calls[0][1].join(' ')).toContain(
@@ -1767,6 +1768,7 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: 'https://github.com/example/tasks/issues/1',
           title: 'Sample task',
           body: 'Task body without the sent message id',
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
         },
       ],
     },
@@ -1779,6 +1781,7 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: 'https://github.com/example/tasks/issues/1',
           title: 'Sample task',
           body: 'Task body records a1b2c3d4e5f60001',
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
         },
       ],
     },
@@ -1890,11 +1893,13 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: searchItems[0].html_url,
         title: searchItems[0].title,
         body: searchItems[0].body,
+        mentionExcerpts: [expect.stringContaining(threadId)],
       },
       {
         issueUrl: searchItems[1].html_url,
         title: searchItems[1].title,
         body: searchItems[1].body,
+        mentionExcerpts: [expect.stringContaining(threadId)],
       },
     ]);
     expect(runCommand.mock.calls[0][1].join(' ')).toContain(`"${threadId}"`);
@@ -1922,6 +1927,115 @@ describe('GhCliInboundTaskRepository', () => {
       ),
     ).resolves.toEqual([]);
     expect(blankConversationRunCommand).not.toHaveBeenCalled();
+  });
+
+  it('returns the conversation excerpt from an earlier body revision', async () => {
+    const threadId = 'thread0000000001';
+    const earlierBody = `Earlier body records ${threadId}`;
+    const currentBody = 'Current body no longer records the thread';
+    const issueUrl = 'https://github.com/example/tasks/issues/5';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: issueUrl,
+                title: 'Task E',
+                state: 'open',
+                body: currentBody,
+                created_at: '2026-12-20T00:03:00Z',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('graphql'))
+        return editsGraphqlResponse(
+          1,
+          finalEditPage([
+            {
+              createdAt: '2026-12-20T00:00:00Z',
+              diff: earlierBody,
+            },
+          ]),
+        );
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioningConversationAfterSentMessages(
+        'example/tasks',
+        threadId,
+        [
+          {
+            sentMessageId: 'message0000000001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl,
+        title: 'Task E',
+        body: currentBody,
+        mentionExcerpts: [expect.stringContaining(threadId)],
+      },
+    ]);
+  });
+
+  it('sets mention excerpts for both conversation-id and sent-message-id search results', async () => {
+    const threadId = 'thread0000000001';
+    const sentMessageId = 'message0000000001';
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/6',
+        title: 'Task F',
+        state: 'open',
+        body: `Task records ${sentMessageId} and ${threadId}`,
+        created_at: '2026-12-20T00:03:00Z',
+      },
+    ];
+    const runCommand = repositorySearchRunner(searchItems, { '6': [] });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+    const conversationTasks: Array<{
+      issueUrl: string;
+      title: string;
+      mentionExcerpts?: string[];
+    }> =
+      await repository.searchOpenTasksMentioningConversationAfterSentMessages(
+        'example/tasks',
+        threadId,
+        [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
+      );
+    expect(conversationTasks).toHaveLength(1);
+    expect(Array.isArray(conversationTasks[0].mentionExcerpts)).toBe(true);
+    const sentMessageTasks: Array<{
+      issueUrl: string;
+      title: string;
+      mentionExcerpts?: string[];
+    }> = await repository.searchOpenTasksMentioningSentMessages(
+      'example/tasks',
+      [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
+    );
+    expect(sentMessageTasks).toHaveLength(1);
+    expect(Array.isArray(sentMessageTasks[0].mentionExcerpts)).toBe(true);
+    expect(sentMessageTasks[0].mentionExcerpts).toEqual([
+      expect.stringContaining(sentMessageId),
+    ]);
   });
 
   it('returns the full body for a sent-record task containing a tracker key', async () => {
@@ -1973,6 +2087,7 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: 'https://github.com/o/r/issues/7',
         title: 'PROJECTB-7 sample task',
         body,
+        mentionExcerpts: [expect.stringContaining(sentMessageId)],
       },
     ]);
   });
@@ -2041,6 +2156,7 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: 'https://github.com/example/tasks/issues/102',
           title: 'Open later mention',
           body: 'a1b2c3d4e5f60001',
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
         },
       ],
     },
@@ -2076,6 +2192,7 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: 'https://github.com/example/tasks/issues/101',
           title: 'Open owner',
           body: 'No sent id in body',
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
         },
       ],
     },
@@ -2201,11 +2318,13 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: searchItems[0].html_url,
           title: searchItems[0].title,
           body: searchItems[0].body,
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
         },
         {
           issueUrl: searchItems[1].html_url,
           title: searchItems[1].title,
           body: searchItems[1].body,
+          mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60002')],
         },
       ]),
     );
@@ -2276,6 +2395,7 @@ describe('GhCliInboundTaskRepository', () => {
           issueUrl: 'https://github.com/o/r/issues/40',
           title: 'Free-form mention',
           body: 'No sent message id in body',
+          mentionExcerpts: [expect.stringContaining(sentMessageId)],
         },
       ]);
     },
@@ -2391,6 +2511,7 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: 'https://github.com/example/tasks/issues/106',
         title: 'Body recorder',
         body: 'a1b2c3d4e5f60001',
+        mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
       },
     ]);
   });
@@ -3020,6 +3141,7 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: 'https://github.com/example/tasks/issues/110',
         title: 'Body recorder',
         body: idInBody,
+        mentionExcerpts: [expect.stringContaining(snapshotSentId)],
       },
     ]);
   });
@@ -3215,6 +3337,7 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: 'https://github.com/example/tasks/issues/107',
         title: 'In-window recorder',
         body: 'No id in body',
+        mentionExcerpts: [expect.stringContaining('a1b2c3d4e5f60001')],
       },
     ]);
   });
@@ -4531,6 +4654,7 @@ describe('GhCliInboundTaskRepository', () => {
         issueUrl: searchItems[0].html_url,
         title: searchItems[0].title,
         body: searchItems[0].body,
+        mentionExcerpts: [expect.stringContaining('sent-001')],
       },
     ]);
   });
@@ -5222,6 +5346,7 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         issueUrl: 'https://github.com/example/tasks/issues/1',
         title: 'Waiting task',
         body,
+        mentionExcerpts: [expect.stringContaining('T')],
       },
     ]);
   });
@@ -5264,6 +5389,7 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         issueUrl: 'https://github.com/example/tasks/issues/1',
         title: 'Waiting task',
         body,
+        mentionExcerpts: [expect.stringContaining('S')],
       },
     ]);
   });

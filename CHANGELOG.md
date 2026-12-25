@@ -1,3 +1,41 @@
+## [2.301.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.7...v2.301.8) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** keep item detail and image prefetches within their windows ([#4405](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4405)) ([c2cb0ef](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c2cb0ef53f4f70719aed59b00603f65cdb401bc1))
+
+## [2.301.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.6...v2.301.7) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** start opened item comments before the stored detail read ([#4404](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4404)) ([d4fb2c0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d4fb2c030edfbd7b913d62a3bfc9bf43b3b5666e))
+
+## [2.301.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.5...v2.301.6) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** stabilize offline Mermaid diagram rendering ([#4387](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4387)) ([558de58](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/558de58a7331fb6f2e51c5725b2d606508eaae00))
+* **inbound:** record replies on mention-found tasks only for their parties ([#4394](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4394)) ([2e344a3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2e344a3f7b512e0fc2f5f5772335c6bf6ae220b3))
+
+## [2.301.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.4...v2.301.5) (2026-12-25)
+
+### Bug Fixes
+
+* **console-ui:** make offline submit bar header e2e deterministic ([#4402](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4402)) ([ad77f48](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ad77f484c45638f367061c5d7a8a4aec399be9ca))
+* **inbound:** treat service outage and end-of-support notices as needing work ([#4403](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4403)) ([764ad1a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/764ad1a654445fdbcbbb8ed4b51f261a9d3487a9))
+
+## [2.301.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.3...v2.301.4) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** record remote address when the request is received ([#4401](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4401)) ([d6ca101](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d6ca10138810eddf124eacf07fa8f11a62755876))
+
+## [2.301.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.2...v2.301.3) (2026-12-25)
+
+### Bug Fixes
+
+* **inbound:** keep sent-record fanout copies out of triage records ([#4400](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4400)) ([e20f369](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e20f3699e422bf5f40462a013adb6025b7ba7748))
+
 ## [2.301.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.1...v2.301.2) (2026-12-25)
 
 ### Bug Fixes

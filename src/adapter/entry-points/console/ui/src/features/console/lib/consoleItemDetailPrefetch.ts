@@ -174,6 +174,7 @@ const fetchItemEssentials = async (
   target: ItemDetailPrefetchTarget,
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
   signal?: AbortSignal,
+  onNetworkFetched?: () => void,
 ): Promise<void> => {
   const [body, comments] = await Promise.all([
     signal === undefined
@@ -183,6 +184,7 @@ const fetchItemEssentials = async (
       ? client.fetchComments(target.url)
       : client.fetchComments(target.url, signal),
   ]);
+  onNetworkFetched?.();
   await storeLocalItemDetailCopies(target.url, body, comments);
   seedConsoleItemDetailMemory(target.url, body, comments);
   if (onMarkdownFetched !== undefined) {
@@ -304,6 +306,7 @@ export const createItemDetailPrefetcher = (options: {
       stage: ItemDetailPrefetchStage;
       controller: AbortController;
       release: () => void;
+      storePending: boolean;
     }
   >();
   let inFlight = 0;
@@ -426,6 +429,7 @@ export const createItemDetailPrefetcher = (options: {
     target: ItemDetailPrefetchTarget,
     stage: ItemDetailPrefetchStage,
     signal?: AbortSignal,
+    onNetworkFetched?: () => void,
   ): Promise<void> => {
     try {
       if (stage === 'essentials') {
@@ -434,6 +438,7 @@ export const createItemDetailPrefetcher = (options: {
           target,
           deliverMarkdown(target),
           signal,
+          onNetworkFetched,
         );
         networkRetryFailures = 0;
         networkFailureCounts.delete(target.url);
@@ -446,6 +451,7 @@ export const createItemDetailPrefetcher = (options: {
         completedSinceSave += 1;
         if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
+        pump();
         await yieldToMainThread();
         return;
       }
@@ -565,12 +571,42 @@ export const createItemDetailPrefetcher = (options: {
       }
       inFlight += 1;
       inFlightWeight += weight;
+      let unitReleased = false;
+      const releaseUnit = (): void => {
+        if (unitReleased) return;
+        unitReleased = true;
+        inFlight -= 1;
+        inFlightWeight -= weight;
+        release();
+      };
       const controller = gate === undefined ? undefined : new AbortController();
-      if (controller !== undefined) {
-        active.set(target.url, { target, stage, controller, release });
+      const activeEntry =
+        controller === undefined
+          ? undefined
+          : {
+              target,
+              stage,
+              controller,
+              release: releaseUnit,
+              storePending: false,
+            };
+      if (activeEntry !== undefined) {
+        active.set(target.url, activeEntry);
       }
-      void runTarget(target, stage, controller?.signal).then(
+      void runTarget(
+        target,
+        stage,
+        controller?.signal,
+        stage === 'essentials'
+          ? () => {
+              if (activeEntry !== undefined) activeEntry.storePending = true;
+              releaseUnit();
+              pump();
+            }
+          : undefined,
+      ).then(
         () => {
+          if (activeEntry !== undefined) activeEntry.storePending = false;
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -578,9 +614,7 @@ export const createItemDetailPrefetcher = (options: {
             return;
           }
           active.delete(target.url);
-          inFlight -= 1;
-          inFlightWeight -= weight;
-          release();
+          releaseUnit();
           pump();
           if (
             queues.essentials.length + queues.remainder.length + inFlight ===
@@ -591,6 +625,7 @@ export const createItemDetailPrefetcher = (options: {
           }
         },
         () => {
+          if (activeEntry !== undefined) activeEntry.storePending = false;
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -598,9 +633,7 @@ export const createItemDetailPrefetcher = (options: {
             return;
           }
           active.delete(target.url);
-          inFlight -= 1;
-          inFlightWeight -= weight;
-          release();
+          releaseUnit();
           pump();
         },
       );
@@ -608,17 +641,17 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   gate?.onForegroundStart(() => {
-    const interrupted = [...active.values()];
+    const interrupted = [...active.values()].filter(
+      (entry) => !entry.storePending,
+    );
     for (const { controller } of interrupted) controller.abort();
-    for (const { target, stage } of interrupted.reverse()) {
+    for (const { target, stage, release } of interrupted.reverse()) {
       queues[stage].unshift(target);
       headRequeues.add(target.url);
-      inFlight -= 1;
-      inFlightWeight -= weightOf(stage);
-    }
-    interrupted.forEach(({ target, release }) => {
-      active.delete(target.url);
       release();
+    }
+    interrupted.forEach(({ target }) => {
+      active.delete(target.url);
     });
     pump();
   });
