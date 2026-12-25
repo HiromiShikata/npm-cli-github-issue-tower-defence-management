@@ -344,8 +344,6 @@ export class ProcessInboundMessagesUseCase {
     ];
     const hasDuplicateDelivery =
       input.messages.length !== uniqueMessages.length;
-    const overlapTriageBatches =
-      uniqueMessages.length <= INBOUND_TRIAGE_BATCH_MAX_MESSAGES * 2;
     const messageOrder = new Map(
       uniqueMessages.map((message, index) => [
         inboundMessageKeyOf(message),
@@ -356,7 +354,6 @@ export class ProcessInboundMessagesUseCase {
       uniqueMessages,
       INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
     )) {
-      await previousBatchCompletion;
       const outcomesBeforeBatch = outcomes.length;
       const triageUsagesBeforeBatch = triageUsages.length;
       const aiItems: InboundTriageBatchItem[] = [];
@@ -830,7 +827,9 @@ export class ProcessInboundMessagesUseCase {
         );
       });
       const deferredKeysForBatch = new Set(deferredProcessedMessageKeys);
+      const previousBatchReport = previousBatchCompletion;
       const batchCompletion = Promise.all(triagePromises).then(async () => {
+        await previousBatchReport;
         const retryableOutcomes = new Set([
           'failed',
           'rateLimited',
