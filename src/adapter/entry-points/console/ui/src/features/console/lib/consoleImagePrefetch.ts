@@ -717,6 +717,8 @@ export const createImagePrefetcher = (options: {
   protectItems: (itemUrls: string[], boardGroups?: BoardImageGroup[]) => void;
   setBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
+  pause: () => void;
+  resume: () => void;
   pendingCount: () => number;
   retryFailed: () => void;
   retryNetworkFailed: () => void;
@@ -738,6 +740,7 @@ export const createImagePrefetcher = (options: {
   const keyOf = (src: string, itemUrl: string): string =>
     options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
   let inFlight = 0;
+  let paused = false;
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
   let boardGroups: BoardImageGroup[] | undefined;
@@ -803,6 +806,7 @@ export const createImagePrefetcher = (options: {
     }, delay);
   };
   const pump = (): void => {
+    if (paused) return;
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
       const release =
@@ -1247,6 +1251,26 @@ export const createImagePrefetcher = (options: {
       if (boardGroups !== undefined) {
         flushProtectedImagesReport();
       }
+    },
+    pause: (): void => {
+      paused = true;
+      Array.from(running).forEach((runningItem) => {
+        runningItem.abortedByForeground = true;
+        runningItem.settled = true;
+        running.delete(runningItem);
+        queue.unshift(runningItem.item);
+        queuedBySrc.set(
+          keyOf(runningItem.item.src, runningItem.item.itemUrl),
+          runningItem.item,
+        );
+        runningItem.controller.abort();
+        runningItem.release();
+        inFlight -= 1;
+      });
+    },
+    resume: (): void => {
+      paused = false;
+      pump();
     },
     pendingCount: () => queue.length + networkRetryItems.length + inFlight,
   };
