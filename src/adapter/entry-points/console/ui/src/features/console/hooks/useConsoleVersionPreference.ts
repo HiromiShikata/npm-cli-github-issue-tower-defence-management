@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  buildV2ConsoleTabPath,
   CONSOLE_VERSION_STORAGE_KEY,
   type ConsoleVersion,
   parseStoredConsoleVersion,
+  selectConsoleVersion,
 } from '../lib/consoleVersionPreference';
 import type { ConsoleTabName } from '../logic/types';
 
@@ -15,8 +15,11 @@ export type ConsoleVersionPreference = {
   ) => void;
 };
 
-export const useConsoleVersionPreference = (): ConsoleVersionPreference => {
+export const useConsoleVersionPreference = (
+  navigateTo?: (path: string) => void,
+): ConsoleVersionPreference => {
   const [selectedVersion, setSelectedVersion] = useState<ConsoleVersion>('v1');
+  const resolvedNavigateTo = navigateTo ?? ((path: string) => window.location.assign(path));
 
   useEffect(() => {
     setSelectedVersion(
@@ -30,11 +33,15 @@ export const useConsoleVersionPreference = (): ConsoleVersionPreference => {
     version: ConsoleVersion,
     target: { pjcode: string; tabName: ConsoleTabName },
   ): void => {
-    window.localStorage.setItem(CONSOLE_VERSION_STORAGE_KEY, version);
+    selectConsoleVersion(
+      {
+        writeStoredValue: (value) =>
+          window.localStorage.setItem(CONSOLE_VERSION_STORAGE_KEY, value),
+        navigateTo: resolvedNavigateTo,
+      },
+      { ...target, version },
+    );
     setSelectedVersion(version);
-    if (version === 'v2') {
-      window.location.assign(buildV2ConsoleTabPath(target));
-    }
   };
 
   return { selectedVersion, selectVersion };
