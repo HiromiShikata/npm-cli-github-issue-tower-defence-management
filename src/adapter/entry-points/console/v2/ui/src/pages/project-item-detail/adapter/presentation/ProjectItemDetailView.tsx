@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
@@ -20,6 +20,8 @@ export type ProjectItemDetailViewProps = {
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
 };
+type AnnouncementAction =
+  ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
 const dateText = (date: Date) =>
   date.toISOString().replace('T', ' ').slice(0, 16);
 const inlineMarkdown = (text: string): ReactNode[] => {
@@ -213,13 +215,21 @@ const commentBodyForAction = (
 
 const CommentPanel = ({
   comments,
+  pendingComments,
   foldSettings,
 }: {
   comments: Comment[];
+  pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const folded = foldComments(comments, foldSettings);
+  const displayedComments = [
+    ...comments,
+    ...pendingComments.filter(
+      (pending) => !comments.some((comment) => comment.body === pending.body),
+    ),
+  ];
+  const folded = foldComments(displayedComments, foldSettings);
   const visible =
     expanded || !folded.isFolded
       ? [
@@ -231,7 +241,7 @@ const CommentPanel = ({
   return (
     <section className="console-panel" data-v2-comment-panel="true">
       <h2>
-        Comments <span>{comments.length}</span>
+        Comments <span>{displayedComments.length}</span>
       </h2>
       {visible.map((comment) => (
         <article className="console-comment" key={comment.commentId}>
@@ -260,7 +270,9 @@ const CommentPanel = ({
         : null}
       {folded.isFolded ? (
         <button type="button" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? 'Hide comments' : `Show all ${comments.length} comments`}
+          {expanded
+            ? 'Hide comments'
+            : `Show all ${displayedComments.length} comments`}
         </button>
       ) : null}
     </section>
@@ -280,7 +292,8 @@ export const ProjectItemDetailView = ({
   const [triggerUrl, setTriggerUrl] = useState('');
   const [triggerDate, setTriggerDate] = useState('');
   const [comment, setComment] = useState('');
-  const commentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [pendingComments, setPendingComments] = useState<Comment[]>([]);
   const item = screen.items.find(
     (candidate) => candidate.projectItemId === projectItemId,
   );
@@ -293,19 +306,10 @@ export const ProjectItemDetailView = ({
         ?.name
     : null;
   const mergeStatus = detail.pullRequest?.mergeStatus;
-  const announce = (
-    action:
-      ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string },
-  ): Promise<boolean> => {
-    const announcement = document.createElement('span');
-    announcement.setAttribute('role', 'status');
+  const announce = (action: AnnouncementAction): Promise<boolean> => {
     const text = buildProjectItemDetailSubmitNotice(screen, action);
-    if (text !== null) {
-      announcement.textContent = text;
-      document.querySelector('.console-detail-dock')?.append(announcement);
-    }
+    setLocalNotice(text);
     const commentBody = commentBodyForAction(action);
-    let pendingComment: HTMLElement | null = null;
     if (
       (action.type === 'Comment' ||
         action.type === 'CommentAndAwaitingWorkspace' ||
@@ -314,15 +318,16 @@ export const ProjectItemDetailView = ({
       commentBody !== null &&
       commentBody.trim().length > 0
     ) {
-      pendingComment = document.createElement('article');
-      pendingComment.className = 'console-comment';
-      const author = document.createElement('strong');
-      author.className = 'console-comment-author';
-      author.textContent = 'You';
-      const body = document.createElement('p');
-      body.textContent = commentBody;
-      pendingComment.append(author, body);
-      document.querySelector('[data-v2-comment-panel]')?.append(pendingComment);
+      setPendingComments((current) => [
+        ...current,
+        {
+          commentId: crypto.randomUUID(),
+          projectItemId,
+          author: 'You',
+          body: commentBody,
+          createdAt: new Date(),
+        },
+      ]);
     }
     return onSubmit(action);
   };
@@ -330,9 +335,6 @@ export const ProjectItemDetailView = ({
     const body = commentBodyForAction(action);
     if (body !== null) {
       setComment('');
-      if (commentTextareaRef.current !== null) {
-        commentTextareaRef.current.value = '';
-      }
     }
     if (await announce(action)) {
       setComment('');
@@ -471,6 +473,7 @@ export const ProjectItemDetailView = ({
         ) : null}
         <CommentPanel
           comments={screen.itemDetail?.comments ?? []}
+          pendingComments={pendingComments}
           foldSettings={foldSettings}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
@@ -497,9 +500,10 @@ export const ProjectItemDetailView = ({
         ))}
       </div>
       <div className="console-detail-dock">
-        {notice ? <span role="status">{notice}</span> : null}
+        {(notice ?? localNotice) ? (
+          <span role="status">{notice ?? localNotice}</span>
+        ) : null}
         <textarea
-          ref={commentTextareaRef}
           placeholder="Leave a comment…"
           value={comment}
           onChange={(event) => setComment(event.target.value)}
