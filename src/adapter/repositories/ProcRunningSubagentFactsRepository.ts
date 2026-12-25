@@ -82,10 +82,13 @@ export class ProcRunningSubagentFactsRepository {
               (argv[index + 1] ?? '').startsWith('Take ownership of'),
           ) &&
           environment.CLAUDE_CODE_OAUTH_TOKEN !== undefined;
-        const codex =
+        const codexNodeLauncher =
           basename(argv[0] ?? '') === 'node' &&
           (argv[1] ?? '').endsWith('/codex') &&
           argv[2] === 'exec';
+        const codexNativeLauncher =
+          basename(argv[0] ?? '') === 'codex' && argv[1] === 'exec';
+        const codex = codexNodeLauncher || codexNativeLauncher;
         const kind: ProcessKind = worker
           ? 'claude-worker'
           : codex

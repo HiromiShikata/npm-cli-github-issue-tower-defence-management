@@ -56,6 +56,27 @@ describe('ProcRunningSubagentFactsRepository', () => {
       env: {},
       kind: 'codex-launcher',
     },
+    {
+      name: 'detects a Codex launcher running as the native binary',
+      argv: [
+        '/usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex',
+        'exec',
+        '-m',
+        'gpt-6-luna',
+        '--effort',
+        'medium',
+        '--dangerously-bypass-approvals-and-sandbox',
+        '-',
+      ],
+      env: {},
+      kind: 'codex-launcher',
+    },
+    {
+      name: 'does not classify a codex process that is not exec',
+      argv: ['/usr/local/bin/codex', 'login'],
+      env: {},
+      kind: 'other',
+    },
   ])('$name', ({ argv, env, kind }) => {
     const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
     try {
