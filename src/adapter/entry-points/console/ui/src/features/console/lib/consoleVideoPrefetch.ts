@@ -173,6 +173,10 @@ export const takeRetainedStoredVideo = (
   return video;
 };
 
+export const lookupRetainedStoredVideo = (
+  proxyUrl: string,
+): HTMLVideoElement | null => retainedStoredVideos.get(proxyUrl) ?? null;
+
 const itemUrlOfProxyUrl = (proxyUrl: string): string | null =>
   new URL(proxyUrl, window.location.href).searchParams.get('itemUrl');
 

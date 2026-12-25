@@ -11,8 +11,8 @@ import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocum
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import {
+  lookupRetainedStoredVideo,
   recordVideoShownWhenLoaded,
-  retainStoredVideo,
 } from '../../lib/consoleVideoPrefetch';
 import {
   type ImageProxyUrlBuilder,
@@ -295,20 +295,12 @@ const ConsoleMarkdownHtmlBlock = ({
     mountMediaReleaseRef.current?.();
     mountMediaReleaseRef.current =
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
-    const template = document.createElement('template');
-    template.innerHTML = html;
-    template.content.querySelectorAll('video').forEach((video) => {
-      const src = video.getAttribute('src');
-      if (src !== null) {
-        video.setAttribute('data-console-video-src', src);
-        video.removeAttribute('src');
-      }
-    });
-    container.replaceChildren(template.content);
+    container.innerHTML = html;
     const foregroundMediaReleases: Array<() => void> = [];
     container.querySelectorAll('video').forEach((video) => {
-      const proxyUrl = video.getAttribute('data-console-video-src') ?? '';
-      const retainedVideo = retainStoredVideo(proxyUrl);
+      const proxyUrl = video.getAttribute('src');
+      const retainedVideo =
+        proxyUrl === null ? null : lookupRetainedStoredVideo(proxyUrl);
       if (retainedVideo !== null) {
         for (const attribute of Array.from(retainedVideo.attributes)) {
           if (attribute.name !== 'src') {
@@ -316,10 +308,7 @@ const ConsoleMarkdownHtmlBlock = ({
           }
         }
         for (const attribute of video.attributes) {
-          if (
-            attribute.name !== 'src' &&
-            attribute.name !== 'data-console-video-src'
-          ) {
+          if (attribute.name !== 'src') {
             retainedVideo.setAttribute(attribute.name, attribute.value);
           }
         }
