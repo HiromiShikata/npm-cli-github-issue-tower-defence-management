@@ -11,6 +11,7 @@ import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
+import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
   screen: ScreenData;
@@ -21,24 +22,183 @@ export type ProjectItemDetailViewProps = {
 };
 const dateText = (date: Date) =>
   date.toISOString().replace('T', ' ').slice(0, 16);
+const inlineMarkdown = (text: string): ReactNode[] => {
+  const tokens =
+    /(!?\[[^\]]+\]\([^\s)]+\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
+  const parts = text.split(tokens);
+  return parts.map((part) => {
+    const link = part.match(/^(!?)\[([^\]]+)\]\(([^\s)]+)\)$/);
+    if (link) {
+      return link[1] ? (
+        <img alt={link[2]} key={`image-${link[2]}-${link[3]}`} src={link[3]} />
+      ) : (
+        <a
+          href={link[3]}
+          key={`link-${link[2]}-${link[3]}`}
+          rel="noreferrer"
+          target="_blank"
+        >
+          {link[2]}
+        </a>
+      );
+    }
+    if (
+      (part.startsWith('**') && part.endsWith('**')) ||
+      (part.startsWith('__') && part.endsWith('__'))
+    ) {
+      return <strong key={`strong-${part}`}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={`code-${part}`}>{part.slice(1, -1)}</code>;
+    }
+    if (
+      (part.startsWith('*') && part.endsWith('*')) ||
+      (part.startsWith('_') && part.endsWith('_'))
+    ) {
+      return <em key={`em-${part}`}>{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
+};
+
 const markdown = (body: string): ReactNode => {
-  const lines = body.split('\n');
-  return lines.map((line, lineIndex) => (
-    <span key={line}>
-      {line
-        .split(/(\*\*.+?\*\*|`.+?`)/g)
-        .map((part) =>
-          part.startsWith('**') && part.endsWith('**') ? (
-            <strong key={`${line}:strong:${part}`}>{part.slice(2, -2)}</strong>
-          ) : part.startsWith('`') && part.endsWith('`') ? (
-            <code key={`${line}:code:${part}`}>{part.slice(1, -1)}</code>
-          ) : (
-            part
-          ),
-        )}
-      {lineIndex < lines.length - 1 ? <br /> : null}
-    </span>
-  ));
+  const lines = body.replace(/\r/g, '').split('\n');
+  const blocks: ReactNode[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+    if (line.startsWith('```')) {
+      const language = line.slice(3).trim();
+      const code: string[] = [];
+      index += 1;
+      while (index < lines.length && !lines[index].startsWith('```')) {
+        code.push(lines[index]);
+        index += 1;
+      }
+      index += 1;
+      blocks.push(
+        <pre key={`code-${index}`}>
+          <code className={language ? `language-${language}` : undefined}>
+            {code.join('\n')}
+          </code>
+        </pre>,
+      );
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) {
+      const headingContent = inlineMarkdown(heading[2]);
+      const headingKey = `heading-${index}`;
+      const headingElement =
+        heading[1].length === 1 ? (
+          <h1 key={headingKey}>{headingContent}</h1>
+        ) : heading[1].length === 2 ? (
+          <h2 key={headingKey}>{headingContent}</h2>
+        ) : heading[1].length === 3 ? (
+          <h3 key={headingKey}>{headingContent}</h3>
+        ) : heading[1].length === 4 ? (
+          <h4 key={headingKey}>{headingContent}</h4>
+        ) : heading[1].length === 5 ? (
+          <h5 key={headingKey}>{headingContent}</h5>
+        ) : (
+          <h6 key={headingKey}>{headingContent}</h6>
+        );
+      blocks.push(headingElement);
+      index += 1;
+      continue;
+    }
+    if (line.startsWith('> ')) {
+      const quote: string[] = [];
+      while (index < lines.length && lines[index].startsWith('> ')) {
+        quote.push(lines[index].slice(2));
+        index += 1;
+      }
+      blocks.push(
+        <blockquote key={`quote-${index}`}>
+          {markdown(quote.join('\n'))}
+        </blockquote>,
+      );
+      continue;
+    }
+    if (
+      /^\|.*\|$/.test(line) &&
+      index + 1 < lines.length &&
+      /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$/.test(lines[index + 1])
+    ) {
+      const rows: string[][] = [];
+      while (index < lines.length && /^\|.*\|$/.test(lines[index])) {
+        rows.push(
+          lines[index]
+            .replace(/^\||\|$/g, '')
+            .split('|')
+            .map((cell) => cell.trim()),
+        );
+        index += 1;
+      }
+      const [header, ...bodyRows] = rows;
+      blocks.push(
+        <table key={`table-${index}`}>
+          <thead>
+            <tr>
+              {header.map((cell) => (
+                <th key={`header-${cell}`}>{inlineMarkdown(cell)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {bodyRows.slice(1).map((row) => (
+              <tr key={`row-${row.join('|')}`}>
+                {row.map((cell) => (
+                  <td key={`cell-${cell}`}>{inlineMarkdown(cell)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>,
+      );
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
+      const ordered = /^\s*\d+\.\s+/.test(line);
+      const List = ordered ? 'ol' : 'ul';
+      const items: ReactNode[] = [];
+      while (
+        index < lines.length &&
+        (ordered
+          ? /^\s*\d+\.\s+/.test(lines[index])
+          : /^\s*[-*+]\s+/.test(lines[index]))
+      ) {
+        items.push(
+          <li key={`${index}-${lines[index]}`}>
+            {inlineMarkdown(
+              lines[index].replace(/^\s*(?:[-*+]\s+|\d+\.\s+)/, ''),
+            )}
+          </li>,
+        );
+        index += 1;
+      }
+      blocks.push(<List key={`list-${index}`}>{items}</List>);
+      continue;
+    }
+    const paragraph: string[] = [line];
+    index += 1;
+    while (
+      index < lines.length &&
+      lines[index].trim() &&
+      !/^(#{1,6})\s|^```|^> |^\s*[-*+]\s+|^\s*\d+\.\s+/.test(lines[index])
+    ) {
+      paragraph.push(lines[index]);
+      index += 1;
+    }
+    blocks.push(
+      <p key={`paragraph-${index}`}>{inlineMarkdown(paragraph.join('\n'))}</p>,
+    );
+  }
+  return blocks;
 };
 
 const commentBodyForAction = (
@@ -128,6 +288,11 @@ export const ProjectItemDetailView = ({
   if (!item || !detail)
     return <div role="status">Item detail is not available</div>;
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
+  const storyName = item.storyOptionId
+    ? screen.stories.find((story) => story.storyOptionId === item.storyOptionId)
+        ?.name
+    : null;
+  const mergeStatus = detail.pullRequest?.mergeStatus;
   const announce = (
     action:
       ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string },
@@ -209,6 +374,17 @@ export const ProjectItemDetailView = ({
           {item.agent ? (
             <span className="console-detail-agent-chip">{item.agent}</span>
           ) : null}
+          {storyName ? (
+            <span className="console-detail-story-chip">{storyName}</span>
+          ) : null}
+          {mergeStatus?.isCiStateSuccess ? (
+            <span className="console-detail-ci-chip">CI passing</span>
+          ) : null}
+          {mergeStatus &&
+          !mergeStatus.isConflicted &&
+          mergeStatus.mergeableStatus === 'MERGEABLE' ? (
+            <span className="console-detail-merge-chip">No conflict</span>
+          ) : null}
           {detail.state === 'closed' ? (
             <span className="console-detail-closed-label">Closed</span>
           ) : null}
@@ -260,29 +436,37 @@ export const ProjectItemDetailView = ({
         </div>
       ) : null}
       <div className="console-detail-body">
-        <section className="console-panel">
-          <h2>Description</h2>
+        <details className="console-panel" open>
+          <summary>
+            <h2>Description</h2>
+            <span className="console-panel-open-link">open</span>
+          </summary>
           <div className="console-markdown">{markdown(detail.body)}</div>
-        </section>
+        </details>
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <section className="console-panel">
             <h2>
               Changed files <span>{detail.pullRequest.files.length}</span>
             </h2>
-            {detail.pullRequest.files.map((file) => (
-              <details key={file.path}>
-                <summary>
-                  {file.path}{' '}
-                  <span className="console-file-additions">
-                    +{file.additions}
-                  </span>{' '}
-                  <span className="console-file-deletions">
-                    -{file.deletions}
+            <ul className="console-file-tree">
+              {detail.pullRequest.files.map((file) => (
+                <li className="console-file-row" key={file.path}>
+                  <span className="console-file-path">
+                    <span className="console-file-caret">▸</span>📄 {file.path}
                   </span>
-                </summary>
-                <pre>{file.patch ?? 'No patch available'}</pre>
-              </details>
-            ))}
+                  <span
+                    className={`console-file-badge console-file-badge-${file.status.toLowerCase()}`}
+                  >
+                    {file.status.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="console-file-add">+{file.additions}</span>
+                  <span className="console-file-del">-{file.deletions}</span>
+                  {file.patch ? (
+                    <pre className="console-file-diff">{file.patch}</pre>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           </section>
         ) : null}
         <CommentPanel
@@ -321,12 +505,14 @@ export const ProjectItemDetailView = ({
           onChange={(event) => setComment(event.target.value)}
         />
         <button
+          className="console-action-button console-action-green"
           type="button"
           onClick={() => submitComment({ type: 'Comment', body: comment })}
         >
           Comment
         </button>
         <button
+          className="console-action-button console-action-green"
           type="button"
           onClick={() =>
             submitComment({
@@ -338,6 +524,7 @@ export const ProjectItemDetailView = ({
           Comment &amp; Awaiting Workspace
         </button>
         <button
+          className="console-action-button console-action-green"
           type="button"
           onClick={() =>
             submitComment({ type: 'CommentAndClose', body: comment })
@@ -346,6 +533,7 @@ export const ProjectItemDetailView = ({
           Comment &amp; Close
         </button>
         <button
+          className="console-action-button console-action-green"
           type="button"
           onClick={() => submitComment({ type: 'ConfirmedAndClose' })}
         >
@@ -354,6 +542,7 @@ export const ProjectItemDetailView = ({
         <div className="console-operation-bar">
           {actionViews.map((view) => (
             <button
+              className={`console-action-button ${view.action.type === 'SubmitPullRequestReview' ? 'console-action-review' : view.action.type === 'Snooze' ? 'console-action-snooze' : 'console-action-green'}`}
               type="button"
               key={view.label}
               onClick={() => announce(view.action)}
@@ -362,12 +551,14 @@ export const ProjectItemDetailView = ({
             </button>
           ))}
           <button
+            className="console-action-button console-action-secondary"
             type="button"
             onClick={() => setShowFields((value) => !value)}
           >
             ⚙
           </button>
           <button
+            className="console-action-button console-action-danger"
             type="button"
             onClick={() => setShowDangerousActions((value) => !value)}
           >
@@ -375,6 +566,7 @@ export const ProjectItemDetailView = ({
           </button>
           {showDangerousActions ? (
             <button
+              className="console-action-button console-action-danger"
               type="button"
               onClick={() => {
                 void announce({ type: 'DeleteAllComments' });
@@ -384,10 +576,19 @@ export const ProjectItemDetailView = ({
               Delete All Comments
             </button>
           ) : null}
-          <button type="button" onClick={() => setShowTrigger(true)}>
-            Reactivation Trigger
+          <button
+            aria-label="Reactivation Trigger"
+            className="console-action-button console-action-secondary"
+            type="button"
+            onClick={() => setShowTrigger(true)}
+          >
+            ···
           </button>
-          <button type="button" disabled>
+          <button
+            className="console-action-button console-action-danger"
+            type="button"
+            disabled
+          >
             Reject
           </button>
         </div>
