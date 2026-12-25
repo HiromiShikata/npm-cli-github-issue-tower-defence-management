@@ -29,8 +29,6 @@ jest.mock('./githubSecondaryRateLimitBreaker', () => ({
 
 import { ApiV3CheerioRestIssueRepository } from './ApiV3CheerioRestIssueRepository';
 import { mock } from 'jest-mock-extended';
-import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
-import { GitHubAppReadRefusedError } from './githubRateLimitRetry';
 import type { ApiV3IssueRepository } from './ApiV3IssueRepository';
 import type { RestIssueRepository } from './RestIssueRepository';
 import type { GraphqlProjectItemRepository } from './GraphqlProjectItemRepository';
@@ -155,7 +153,54 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     ]);
   });
 
-  it('surfaces a read that an App token refuses with HTTP 404 without using the owner token', async () => {
+  it.each([401, 403, 404] as const)(
+    'retries an App token refusal with HTTP %s with the owner token',
+    async (refusalStatus) => {
+      const requestedTokens: string[] = [];
+      mockKyGet.mockImplementation(
+        (_url: string, options: { headers: { Authorization: string } }) => ({
+          json: async () => ({
+            resources: {
+              core: {
+                remaining: options.headers.Authorization.includes('app-b')
+                  ? 4000
+                  : 100,
+              },
+              graphql: { remaining: 0 },
+            },
+          }),
+        }),
+      );
+      Object.defineProperty(globalThis, 'fetch', {
+        value: jest.fn(async (_url: string, init?: RequestInit) => {
+          requestedTokens.push(bearerTokenOf(init));
+          if (bearerTokenOf(init) === 'owner-token') {
+            return new Response(
+              JSON.stringify([{ filename: 'src/index.ts' }]),
+              {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+              },
+            );
+          }
+          return new Response(JSON.stringify({ message: 'Refused' }), {
+            status: refusalStatus,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }),
+        writable: true,
+        configurable: true,
+      });
+      const repository = createRepository(async () => ['app-a', 'app-b']);
+
+      const paths = await repository.getPullRequestChangedFilePaths(prUrl);
+
+      expect(paths).toEqual(['src/index.ts']);
+      expect(requestedTokens).toEqual(['app-b', 'owner-token']);
+    },
+  );
+
+  it('retries an App token 404 on an issue state read with the owner token', async () => {
     const requestedTokens: string[] = [];
     mockKyGet.mockImplementation(
       (_url: string, options: { headers: { Authorization: string } }) => ({
@@ -174,41 +219,18 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     Object.defineProperty(globalThis, 'fetch', {
       value: jest.fn(async (_url: string, init?: RequestInit) => {
         requestedTokens.push(bearerTokenOf(init));
-        return new Response(JSON.stringify({ message: 'Not Found' }), {
-          status: 404,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }),
-      writable: true,
-      configurable: true,
-    });
-    const repository = createRepository(async () => ['app-a', 'app-b']);
-
-    await expect(
-      repository.getPullRequestChangedFilePaths(prUrl),
-    ).rejects.toBeInstanceOf(GitHubAppReadRefusedError);
-    expect(requestedTokens).toEqual(['app-b']);
-  });
-
-  it('does not report an App token 404 on an issue state read as a confirmed not-found', async () => {
-    const requestedTokens: string[] = [];
-    mockKyGet.mockImplementation(
-      (_url: string, options: { headers: { Authorization: string } }) => ({
-        json: async () => ({
-          resources: {
-            core: {
-              remaining: options.headers.Authorization.includes('app-b')
-                ? 4000
-                : 100,
-            },
-            graphql: { remaining: 0 },
-          },
-        }),
-      }),
-    );
-    Object.defineProperty(globalThis, 'fetch', {
-      value: jest.fn(async (_url: string, init?: RequestInit) => {
-        requestedTokens.push(bearerTokenOf(init));
+        if (bearerTokenOf(init) === 'owner-token') {
+          return new Response(
+            JSON.stringify({
+              html_url: prUrl,
+              state: 'open',
+              merged: false,
+              draft: false,
+              title: 'Owner result',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(JSON.stringify({ message: 'Not Found' }), {
           status: 404,
           headers: { 'Content-Type': 'application/json' },
@@ -219,16 +241,11 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     });
     const repository = createRepository(async () => ['app-b']);
 
-    const error: unknown = await repository
-      .getIssueOrPullRequestState(prUrl)
-      .then(
-        () => undefined,
-        (caught: unknown) => caught,
-      );
+    const state = await repository.getIssueOrPullRequestState(prUrl);
 
-    expect(error).toBeInstanceOf(GitHubAppReadRefusedError);
-    expect(error).not.toBeInstanceOf(GitHubConfirmedNotFoundError);
-    expect(requestedTokens).toEqual(['app-b']);
+    expect(state.title).toBe('Owner result');
+    expect(state.state).toBe('open');
+    expect(requestedTokens).toEqual(['app-b', 'owner-token']);
   });
 
   it('uses the owner token and makes no quota request when no App token is configured', async () => {
@@ -448,7 +465,7 @@ const ciRateLimitedResponse = (): Response =>
     },
   });
 
-const ciRefusedResponse = (status: 403 | 404): Response =>
+const ciRefusedResponse = (status: 401 | 403 | 404): Response =>
   ciJsonResponse({ message: 'Resource not accessible by integration' }, status);
 
 const ciNotFoundResponse = (): Response =>
@@ -625,12 +642,13 @@ describe('ApiV3CheerioRestIssueRepository commit status and check-suite read tok
     }
   });
 
-  it('throws GitHubAppReadRefusedError and does not retry with the owner token when an App token refuses a read without rate-limit signals', async () => {
+  it('retries an App token refusal with the owner token and returns its result', async () => {
     const refusalRows: {
       readKind: CiReadKind;
       reachesSuiteFallback: boolean;
-      refusalStatus: 403 | 404;
+      refusalStatus: 401 | 403 | 404;
     }[] = [
+      { readKind: 'status', reachesSuiteFallback: false, refusalStatus: 401 },
       { readKind: 'status', reachesSuiteFallback: false, refusalStatus: 403 },
       { readKind: 'status', reachesSuiteFallback: false, refusalStatus: 404 },
       {
@@ -668,15 +686,11 @@ describe('ApiV3CheerioRestIssueRepository commit status and check-suite read tok
       );
       const repository = createCiReadRepository(async () => ['app-a', 'app-b']);
 
-      const error: unknown = await repository
-        .getOpenPullRequestCiStatus(ciPullRequestUrl)
-        .then(
-          () => undefined,
-          (caught: unknown) => caught,
-        );
+      const status =
+        await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
 
-      expect(error).toBeInstanceOf(GitHubAppReadRefusedError);
-      expect(tokensOf(requests, readKind)).toEqual(['app-b']);
+      expect(status?.isCiStateSuccess).toBe(true);
+      expect(tokensOf(requests, readKind)).toEqual(['app-b', 'owner-token']);
     }
   });
 
@@ -719,7 +733,7 @@ const branchReadKindOf = (url: string): BranchReadKind | null => {
 const branchReadSuccessResponse = (kind: BranchReadKind): Response =>
   ciJsonResponse(kind === 'rules' ? [] : { name: 'main' }, 200);
 
-const branchRefusalStatuses: (403 | 404)[] = [403, 404];
+const branchRefusalStatuses: (401 | 403 | 404)[] = [401, 403, 404];
 
 const branchRateLimitRows: { respond: () => Response }[] = [
   {
@@ -858,7 +872,7 @@ describe('ApiV3CheerioRestIssueRepository branch read token rotation', () => {
     }
   });
 
-  it('throws GitHubAppReadRefusedError and does not retry with the owner token when an App token refuses a branch read with HTTP 403 without rate-limit signal or HTTP 404', async () => {
+  it('retries an App token refusal with the owner token and returns its result', async () => {
     for (const readKind of branchReadKinds) {
       for (const refusalStatus of branchRefusalStatuses) {
         for (const {
@@ -877,15 +891,14 @@ describe('ApiV3CheerioRestIssueRepository branch read token rotation', () => {
             'app-b',
           ]);
 
-          const error: unknown = await repository
-            .getOpenPullRequestCiStatus(ciPullRequestUrl)
-            .then(
-              () => undefined,
-              (caught: unknown) => caught,
-            );
+          const status =
+            await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
 
-          expect(error).toBeInstanceOf(GitHubAppReadRefusedError);
-          expect(branchTokensOf(requests, readKind)).toEqual([expectedToken]);
+          expect(status?.isCiStateSuccess).toBe(true);
+          expect(branchTokensOf(requests, readKind)).toEqual([
+            expectedToken,
+            'owner-token',
+          ]);
         }
       }
     }

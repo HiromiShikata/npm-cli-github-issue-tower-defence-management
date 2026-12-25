@@ -237,28 +237,8 @@ describe('BaseGitHubRepository', () => {
       expect(attempted).toEqual(['app-a', 'app-b', 'owner-token']);
     });
 
-    it.each([
-      {
-        name: 'a server error',
-        error: rateLimitedResponse(500, [], 'Internal Server Error'),
-      },
-      {
-        name: 'HTTP 401 from an App token',
-        error: rateLimitedResponse(401, [], '{"message":"Bad credentials"}'),
-      },
-      {
-        name: 'HTTP 403 that is not a rate limit',
-        error: rateLimitedResponse(
-          403,
-          [],
-          '{"message":"Resource not accessible by integration"}',
-        ),
-      },
-      {
-        name: 'HTTP 404 from an App token',
-        error: rateLimitedResponse(404, [], '{"message":"Not Found"}'),
-      },
-    ])('rethrows $name without trying another token', async ({ error }) => {
+    it('rethrows a server error without trying another token', async () => {
+      const error = rateLimitedResponse(500, [], 'Internal Server Error');
       quotaByToken({
         'app-a': { core: 5000, graphql: 0 },
         'app-b': { core: 100, graphql: 0 },
@@ -279,6 +259,73 @@ describe('BaseGitHubRepository', () => {
         }),
       ).rejects.toBe(failure);
       expect(attempted).toEqual(['app-a']);
+    });
+
+    it.each([
+      {
+        name: 'HTTP 401 from an App token',
+        error: rateLimitedResponse(401, [], '{"message":"Bad credentials"}'),
+      },
+      {
+        name: 'HTTP 403 that is not a rate limit',
+        error: rateLimitedResponse(
+          403,
+          [],
+          '{"message":"Resource not accessible by integration"}',
+        ),
+      },
+      {
+        name: 'HTTP 404 from an App token',
+        error: rateLimitedResponse(404, [], '{"message":"Not Found"}'),
+      },
+    ])(
+      'retries $name with the owner token and returns its result',
+      async ({ error }) => {
+        quotaByToken({
+          'app-a': { core: 5000, graphql: 0 },
+          'app-b': { core: 100, graphql: 0 },
+        });
+        const repo = new TestGitHubRepository(
+          'owner-token',
+          sourceOf(['app-a', 'app-b']),
+        );
+        const attempted: string[] = [];
+        const appFailure = Object.assign(new Error('App request failed'), {
+          response: error,
+        });
+
+        const result = await repo.callWithReadToken('core', async (token) => {
+          attempted.push(token);
+          if (token === 'app-a') {
+            throw appFailure;
+          }
+          return 'from-owner';
+        });
+
+        expect(result).toBe('from-owner');
+        expect(attempted).toEqual(['app-a', 'owner-token']);
+      },
+    );
+
+    it('propagates the owner token failure after an App refusal', async () => {
+      quotaByToken({ 'app-a': { core: 5000, graphql: 0 } });
+      const repo = new TestGitHubRepository('owner-token', sourceOf(['app-a']));
+      const attempted: string[] = [];
+      const appFailure = Object.assign(new Error('App request failed'), {
+        response: rateLimitedResponse(403, [], 'Forbidden'),
+      });
+      const ownerFailure = new Error('Owner request failed');
+
+      await expect(
+        repo.callWithReadToken('core', async (token) => {
+          attempted.push(token);
+          if (token === 'app-a') {
+            throw appFailure;
+          }
+          throw ownerFailure;
+        }),
+      ).rejects.toBe(ownerFailure);
+      expect(attempted).toEqual(['app-a', 'owner-token']);
     });
   });
 });
