@@ -1,6 +1,8 @@
 import { parseConsoleOperationRequestBody } from './consoleV2OperationRequest';
 
-const operationExamples = [
+const operationExamples: ReadonlyArray<
+  readonly [string, Record<string, unknown>]
+> = [
   ['Status', { statusName: 'In progress', commentBody: null }],
   ['Story', { storyOptionId: 'story-option' }],
   ['DeleteStory', { storyOptionId: 'story-option' }],
@@ -60,7 +62,7 @@ const operationExamples = [
   ['Timer', { durationSeconds: null }],
   ['TimerSettings', { timerMode: true, projectMinutes: { pjcode: 25 } }],
   ['ProjectMaximumPreparingIssues', { maximumPreparingIssuesCount: 6 }],
-] as const;
+];
 
 describe('parseConsoleOperationRequestBody', () => {
   it.each(operationExamples)('parses a valid %s request', (kind, value) => {
@@ -157,12 +159,8 @@ describe('parseConsoleOperationRequestBody', () => {
       expected: null,
     },
   ])('merges the idempotency key for $name', (testCase) => {
-    const parseWithHeader = parseConsoleOperationRequestBody as (
-      body: string,
-      idempotencyKey: string | null,
-    ) => ReturnType<typeof parseConsoleOperationRequestBody>;
-    expect(parseWithHeader(testCase.body, testCase.header)).toEqual(
-      testCase.expected,
-    );
+    expect(
+      parseConsoleOperationRequestBody(testCase.body, testCase.header),
+    ).toEqual(testCase.expected);
   });
 });

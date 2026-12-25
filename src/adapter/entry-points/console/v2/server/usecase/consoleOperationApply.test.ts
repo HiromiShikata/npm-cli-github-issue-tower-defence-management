@@ -2,6 +2,7 @@ import type {
   ConsoleOperation,
   ConsoleOperationLedger,
   ConsoleOperationOutcome,
+  ConsoleOperationKindName,
 } from '../domain/consoleOperation';
 import type { ConsoleOperationApplier } from './adapter-interface/consoleOperationApplier';
 import type { ConsoleOperationLedgerRepository } from './adapter-interface/consoleOperationLedgerRepository';
@@ -96,30 +97,35 @@ const createFakes = (input: {
           events.push('changeLog');
         },
       },
-    } as OperationFakes['dependencies'],
+    },
     savedChangeLogs,
     events,
   };
 };
 
+const unsupportedKinds: Array<{ kind: ConsoleOperationKindName }> = [
+  { kind: 'Status' },
+  { kind: 'ClientDiagnosticsBatch' },
+];
+
 describe('consoleOperationApply', () => {
-  it.each([{ kind: 'Status' }, { kind: 'ClientDiagnosticsBatch' }])(
+  it.each(unsupportedKinds)(
     'passes through unsupportedKind for an unsupported $kind without writing',
     async ({ kind }) => {
-      const unsupportedOutcome = {
-        kind: 'unsupportedKind' as const,
+      const unsupportedOutcome: ConsoleOperationOutcome = {
+        kind: 'unsupportedKind',
         operationKind: kind,
       };
       const apply = jest.fn().mockResolvedValue(unsupportedOutcome);
       const fakes = createFakes({ apply });
-      const unsupportedOperation = {
+      const unsupportedOperation: ConsoleOperation = {
         ...operation,
-        kind: kind as ConsoleOperation['kind'],
+        kind,
         value: undefined,
-      } as ConsoleOperation;
+      };
 
       await expect(
-        consoleOperationApply(fakes.dependencies as never)(
+        consoleOperationApply(fakes.dependencies)(
           'project',
           unsupportedOperation,
         ),
@@ -156,8 +162,8 @@ describe('consoleOperationApply', () => {
   });
 
   it('returns operationIdConflict for a conflicting operation without applying or saving', async () => {
-    const cases = [
-      { ...operation, kind: 'Comment' as const },
+    const cases: ConsoleOperation[] = [
+      { ...operation, kind: 'Comment' },
       { ...operation, projectItemId: 'item-2' },
     ];
     for (const conflictingOperation of cases) {
@@ -251,19 +257,20 @@ describe('consoleOperationApply', () => {
   });
 
   it('returns retryable without recording anything and retries the same operation', async () => {
-    const retryableOutcome = {
-      kind: 'retryable' as const,
-      reason: 'githubRequestFailed' as const,
-    } as unknown as ConsoleOperationOutcome;
+    const retryableOutcome: ConsoleOperationOutcome = {
+      kind: 'retryable',
+      reason: 'githubRequestFailed',
+    };
+
     const fakes = createFakes({
       apply: async () => retryableOutcome,
     });
 
     await expect(
-      consoleOperationApply(fakes.dependencies as never)('project', operation),
+      consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(retryableOutcome);
     await expect(
-      consoleOperationApply(fakes.dependencies as never)('project', operation),
+      consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(retryableOutcome);
     expect(fakes.applierCalls).toEqual([operation, operation]);
     expect(fakes.savedLedgers).toEqual([]);
@@ -282,6 +289,11 @@ describe('consoleOperationApply', () => {
       nextActionDate: null,
       nextActionHour: null,
       updatedAt: '2026-12-25T00:00:00.000Z',
+      isClosed: false,
+      assigneeLogins: [],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
     };
     const fakes = createFakes({
       loadedChangeLog: {
@@ -294,7 +306,7 @@ describe('consoleOperationApply', () => {
     });
 
     await expect(
-      consoleOperationApply(fakes.dependencies as never)('project', operation),
+      consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual({ kind: 'applied' });
     expect(fakes.events).toEqual([
       'readCurrent',
@@ -319,16 +331,17 @@ describe('consoleOperationApply', () => {
   });
 
   it('records a closed-elsewhere rejection without appending a revision', async () => {
-    const rejectedClosedElsewhere = {
-      kind: 'rejected' as const,
-      reason: 'projectItemClosedElsewhere' as const,
-    } as unknown as ConsoleOperationOutcome;
+    const rejectedClosedElsewhere: ConsoleOperationOutcome = {
+      kind: 'rejected',
+      reason: 'projectItemClosedElsewhere',
+    };
+
     const fakes = createFakes({
       apply: async () => rejectedClosedElsewhere,
     });
 
     await expect(
-      consoleOperationApply(fakes.dependencies as never)('project', operation),
+      consoleOperationApply(fakes.dependencies)('project', operation),
     ).resolves.toEqual(rejectedClosedElsewhere);
     expect(fakes.savedLedgers).toEqual([
       { entries: [{ operation, outcome: rejectedClosedElsewhere }] },
