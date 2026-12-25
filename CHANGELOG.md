@@ -1,3 +1,9 @@
+## [2.301.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.6...v2.301.7) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** start opened item comments before the stored detail read ([#4404](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4404)) ([d4fb2c0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d4fb2c030edfbd7b913d62a3bfc9bf43b3b5666e))
+
 ## [2.301.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.5...v2.301.6) (2026-12-25)
 
 ### Bug Fixes
