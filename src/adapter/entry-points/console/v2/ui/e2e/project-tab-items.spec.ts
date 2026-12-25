@@ -441,43 +441,61 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   await expect(page.getByText('Fictional awaiting review item 00')).toHaveCount(
     0,
   );
-  const pendingAfterOk = await page.evaluate(
-    () =>
-      new Promise<unknown>((resolve, reject) => {
-        const request = indexedDB.open('tdpm-console-v2');
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const database = request.result;
-          const transaction = database.transaction(
-            'pendingOperations',
-            'readonly',
-          );
-          const getAll = transaction.objectStore('pendingOperations').getAll();
-          getAll.onsuccess = () => {
-            database.close();
-            resolve(
-              getAll.result.find(
-                (row: { pjcode: string; projectItemId: string }) =>
-                  row.pjcode === 'fictional-project' &&
-                  row.projectItemId === 'item-awaiting-00',
-              ),
-            );
-          };
-          getAll.onerror = () => reject(getAll.error);
-        };
-      }),
-  );
-  const pendingValueAfterOk = JSON.parse(
-    (pendingAfterOk as { valueJson: string }).valueJson,
-  ) as { statusName: string; commentBody: string | null };
-  expect(pendingAfterOk).toMatchObject({
-    kind: 'Status',
-    projectItemId: 'item-awaiting-00',
-  });
-  expect(pendingValueAfterOk).toMatchObject({
-    statusName: 'Awaiting Workspace',
-    commentBody: 'ok',
-  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<{
+            pending: { kind: string; projectItemId: string };
+            value: { statusName: string; commentBody: string | null };
+          } | null>((resolve, reject) => {
+            const request = indexedDB.open('tdpm-console-v2');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const database = request.result;
+              const transaction = database.transaction(
+                'pendingOperations',
+                'readonly',
+              );
+              const getAll = transaction
+                .objectStore('pendingOperations')
+                .getAll();
+              getAll.onsuccess = () => {
+                database.close();
+                const pending = getAll.result.find(
+                  (row: { pjcode: string; projectItemId: string }) =>
+                    row.pjcode === 'fictional-project' &&
+                    row.projectItemId === 'item-awaiting-00',
+                ) as
+                  | { kind: string; projectItemId: string; valueJson: string }
+                  | undefined;
+                resolve(
+                  pending
+                    ? {
+                        pending,
+                        value: JSON.parse(pending.valueJson) as {
+                          statusName: string;
+                          commentBody: string | null;
+                        },
+                      }
+                    : null,
+                );
+              };
+              getAll.onerror = () => reject(getAll.error);
+            };
+          }),
+      ),
+    )
+    .toMatchObject({
+      pending: {
+        kind: 'Status',
+        projectItemId: 'item-awaiting-00',
+      },
+      value: {
+        statusName: 'Awaiting Workspace',
+        commentBody: 'ok',
+      },
+    });
   await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
   const undoElapsed = await page.evaluate(() => {
     const start = performance.now();
@@ -508,41 +526,46 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   await expect(
     page.getByText('Fictional awaiting review item 00'),
   ).toBeVisible();
-  const pendingAfterUndo = await page.evaluate(
-    () =>
-      new Promise<Array<{ pjcode: string; projectItemId: string }>>(
-        (resolve, reject) => {
-          const request = indexedDB.open('tdpm-console-v2');
-          request.onerror = () => reject(request.error);
-          request.onsuccess = () => {
-            const database = request.result;
-            const transaction = database.transaction(
-              'pendingOperations',
-              'readonly',
-            );
-            const getAll = transaction
-              .objectStore('pendingOperations')
-              .getAll();
-            getAll.onsuccess = () => {
-              database.close();
-              resolve(
-                getAll.result as Array<{
-                  pjcode: string;
-                  projectItemId: string;
-                }>,
-              );
-            };
-            getAll.onerror = () => reject(getAll.error);
-          };
-        },
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (code) =>
+          new Promise<Array<{ pjcode: string; projectItemId: string }>>(
+            (resolve, reject) => {
+              const request = indexedDB.open('tdpm-console-v2');
+              request.onerror = () => reject(request.error);
+              request.onsuccess = () => {
+                const database = request.result;
+                const transaction = database.transaction(
+                  'pendingOperations',
+                  'readonly',
+                );
+                const getAll = transaction
+                  .objectStore('pendingOperations')
+                  .getAll();
+                getAll.onsuccess = () => {
+                  database.close();
+                  resolve(
+                    (
+                      getAll.result as Array<{
+                        pjcode: string;
+                        projectItemId: string;
+                      }>
+                    ).filter(
+                      (row) =>
+                        row.pjcode === code &&
+                        row.projectItemId === 'item-awaiting-00',
+                    ),
+                  );
+                };
+                getAll.onerror = () => reject(getAll.error);
+              };
+            },
+          ),
+        projectCode,
       ),
-  );
-  expect(
-    pendingAfterUndo.filter(
-      (row) =>
-        row.pjcode === projectCode && row.projectItemId === 'item-awaiting-00',
-    ),
-  ).toEqual([]);
+    )
+    .toEqual([]);
 });
 
 test('uses current row values after submitting a different row', async ({
