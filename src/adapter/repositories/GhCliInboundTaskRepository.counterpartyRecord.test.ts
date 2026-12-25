@@ -42,7 +42,9 @@ const runnerFor = (fixtures: Fixture[], queries: string[]) =>
         exitCode: 0,
       };
     }
-    const commentsPath = args.find((argument) => argument.endsWith('/comments'));
+    const commentsPath = args.find((argument) =>
+      argument.endsWith('/comments'),
+    );
     if (commentsPath !== undefined) {
       const issueNumber = Number(commentsPath.split('/')[4]);
       const fixture = fixtures.find((item) => item.issueNumber === issueNumber);
@@ -70,7 +72,7 @@ const repositoryFor = (fixtures: Fixture[], queries: string[]) =>
   );
 
 describe('GhCliInboundTaskRepository counterparty records', () => {
-  it('returns only open tasks and records the earliest piece timestamp for each key', async () => {
+  it('returns only open tasks and records every mention of each key with its piece timestamp', async () => {
     const queries: string[] = [];
     const result = await repositoryFor(
       [
@@ -119,6 +121,10 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
             recordedAtIso: '2026-12-23T00:00:00Z',
           },
           {
+            key: { kind: 'emailDomain', value: 'company.example' },
+            recordedAtIso: '2026-12-24T07:00:00Z',
+          },
+          {
             key: { kind: 'platformDealNumber', value: '12345' },
             recordedAtIso: '2026-12-24T07:30:00Z',
           },
@@ -148,5 +154,40 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       [...query.matchAll(/"([^"]+)"/g)].map((match) => match[1]),
     );
     for (const key of keys) expect(searchedTerms).toContain(key.value);
+  });
+});
+
+describe('counterparty record mentions of an open task', () => {
+  it('keeps every mention of a key so the latest one before the receipt can rank the task', async () => {
+    const queries: string[] = [];
+    const repository = repositoryFor(
+      [
+        {
+          issueNumber: 41,
+          state: 'open',
+          createdAt: '2026-12-22T09:00:00Z',
+          body: 'Room B000004 is being negotiated.',
+          comments: [
+            {
+              body: 'Room B000004 has a new reply.',
+              createdAt: '2026-12-25T04:25:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    );
+
+    const tasks = await repository.searchOpenTasksRecordingCounterpartyKeys(
+      'example/tasks',
+      [{ kind: 'platformRoomId', value: 'B000004' }],
+      ownDomains,
+    );
+
+    expect(
+      tasks.map((task) =>
+        task.recordedCounterpartyKeys?.map((record) => record.recordedAtIso),
+      ),
+    ).toEqual([['2026-12-22T09:00:00Z', '2026-12-25T04:25:00Z']]);
   });
 });

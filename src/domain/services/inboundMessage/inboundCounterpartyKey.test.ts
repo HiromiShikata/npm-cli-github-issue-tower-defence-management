@@ -370,6 +370,7 @@ describe('counterparty record owner when several tasks record the same identifie
       {
         name: 'a task mentioned again later beats one whose first mention is later',
         input: message({
+          sentAtIso: '2026-12-25T06:00:00Z',
           subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
           body: '交渉ルーム B000003',
         }),
