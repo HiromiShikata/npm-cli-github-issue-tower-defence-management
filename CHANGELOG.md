@@ -1,3 +1,9 @@
+## [2.298.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.298.1...v2.298.2) (2026-12-25)
+
+### Bug Fixes
+
+* **inbound:** merge identical messages from the same run into one task ([#4373](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4373)) ([a5c825d](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a5c825d604a39734968079900c5feb5539d45678))
+
 ## [2.298.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.298.0...v2.298.1) (2026-12-25)
 
 ### Bug Fixes
