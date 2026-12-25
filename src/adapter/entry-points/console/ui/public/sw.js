@@ -376,6 +376,7 @@ let imageTrimRunning = null;
 let imageTrimDirty = false;
 let imageTrimCache = null;
 let imageTrimAddedUrl = null;
+let imageTrimPendingUrls = [];
 
 const readImageCacheUrls = async (cache, addedUrl) => {
   putsSinceImageCacheUrlSnapshot += 1;
@@ -388,6 +389,12 @@ const readImageCacheUrls = async (cache, addedUrl) => {
   } else if (!imageCacheUrlSnapshot.includes(addedUrl)) {
     imageCacheUrlSnapshot.push(addedUrl);
   }
+  for (const pendingUrl of imageTrimPendingUrls) {
+    if (!imageCacheUrlSnapshot.includes(pendingUrl)) {
+      imageCacheUrlSnapshot.push(pendingUrl);
+    }
+  }
+  imageTrimPendingUrls = [];
   return imageCacheUrlSnapshot.slice();
 };
 
@@ -444,7 +451,7 @@ const trimImageCache = (cache, addedUrl) => {
   imageTrimAddedUrl = addedUrl;
   if (imageTrimRunning !== null) {
     imageTrimDirty = true;
-    imageCacheUrlSnapshot = null;
+    imageTrimPendingUrls.push(addedUrl);
     return imageTrimRunning;
   }
   imageTrimRunning = (async () => {

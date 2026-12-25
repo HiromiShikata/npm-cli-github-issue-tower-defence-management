@@ -1,3 +1,15 @@
+## [2.301.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.7...v2.301.8) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** keep item detail and image prefetches within their windows ([#4405](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4405)) ([c2cb0ef](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c2cb0ef53f4f70719aed59b00603f65cdb401bc1))
+
+## [2.301.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.6...v2.301.7) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** start opened item comments before the stored detail read ([#4404](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4404)) ([d4fb2c0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d4fb2c030edfbd7b913d62a3bfc9bf43b3b5666e))
+
 ## [2.301.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.5...v2.301.6) (2026-12-25)
 
 ### Bug Fixes
