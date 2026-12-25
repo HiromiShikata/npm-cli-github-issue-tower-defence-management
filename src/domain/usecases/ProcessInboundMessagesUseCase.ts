@@ -57,6 +57,10 @@ import {
   parseInboundMatterContinuationOutput,
 } from '../services/inboundMessage/inboundMatterContinuation';
 import {
+  buildInboundSentRecordPartyPrompt,
+  parseInboundSentRecordPartyOutput,
+} from '../services/inboundMessage/inboundSentRecordParty';
+import {
   isCandidateForInboundOccurrenceDate,
   isConversationCandidateForInboundOccurrenceDate,
   occurrenceDateInSubjectOf,
@@ -463,13 +467,17 @@ export class ProcessInboundMessagesUseCase {
               trackerKeyOf(message),
               sentRecordTasks,
             );
-            sentRecordTasksByMessageKey.set(
-              messageKey,
-              eligibleSentRecordTasks,
-            );
-            const retrySentRecordResult = await this.postSentRecordComments(
+            const partyResult = await this.partySentRecordTasksOf(
               message,
               eligibleSentRecordTasks,
+              input.triageModel,
+            );
+            if (partyResult.usage !== null)
+              triageUsages.push(partyResult.usage);
+            sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
+            const retrySentRecordResult = await this.postSentRecordComments(
+              message,
+              partyResult.tasks,
               new Set(),
               onGithubWritten,
             );
@@ -640,6 +648,12 @@ export class ProcessInboundMessagesUseCase {
           );
           if (item.usage !== null) triageUsages.push(item.usage);
           const candidateItem = item.item;
+          const partyResult = await this.partySentRecordTasksOf(
+            message,
+            candidateResult.sentRecordTasks,
+            input.triageModel,
+          );
+          if (partyResult.usage !== null) triageUsages.push(partyResult.usage);
           if (candidateResult.singleThreadMatchUrl !== null)
             threadTaskByMessageKey.set(
               messageKey,
@@ -658,10 +672,7 @@ export class ProcessInboundMessagesUseCase {
               messageKey,
               candidateResult.phoneMatchUrls,
             );
-          sentRecordTasksByMessageKey.set(
-            messageKey,
-            candidateResult.sentRecordTasks,
-          );
+          sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
           aiItems.push(candidateItem);
         } catch (error) {
           if (error instanceof InboundSearchRateLimitError) {
@@ -1923,6 +1934,34 @@ export class ProcessInboundMessagesUseCase {
         (task) => !sentRecordTaskUrls.has(task.issueUrl),
       ),
     ];
+  }
+
+  private async partySentRecordTasksOf(
+    message: InboundMessage,
+    tasks: CandidateTask[],
+    triageModel: string,
+  ): Promise<{ tasks: CandidateTask[]; usage: InboundTriageUsage | null }> {
+    const threadIdOnlyTasks = tasks.filter(
+      (task) =>
+        task.conversationMentionExcerpts !== undefined &&
+        task.conversationMentionExcerpts.length > 0,
+    );
+    if (threadIdOnlyTasks.length === 0) return { tasks, usage: null };
+    const run = await this.dependencies.triageRepository.runTriage({
+      model: triageModel,
+      prompt: buildInboundSentRecordPartyPrompt(message, threadIdOnlyTasks),
+    });
+    const partyIssueUrls = new Set(
+      parseInboundSentRecordPartyOutput(run.rawText, threadIdOnlyTasks),
+    );
+    return {
+      tasks: tasks.filter(
+        (task) =>
+          task.conversationMentionExcerpts === undefined ||
+          partyIssueUrls.has(task.issueUrl),
+      ),
+      usage: { inputTokens: run.inputTokens, outputTokens: run.outputTokens },
+    };
   }
 
   private async rootSentRecordTasksOf(
