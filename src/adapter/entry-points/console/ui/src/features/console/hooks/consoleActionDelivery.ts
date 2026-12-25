@@ -769,6 +769,25 @@ const deliverConsoleActionRequest = async (
   return payload;
 };
 
+export const browserReportsOffline = (): boolean =>
+  typeof navigator !== 'undefined' && navigator.onLine === false;
+
+/**
+ * Called only while the browser reports offline. A queued submit is sent only
+ * after the server answers the reachability probe, so the browser's offline
+ * report alone never lets a submit leave the browser.
+ */
+export const requireServerReachableWhenBrowserOffline =
+  async (): Promise<void> => {
+    try {
+      await probeConsoleOnline();
+    } catch {
+      throw new ConsoleNetworkError(
+        'The browser is offline and the server did not answer.',
+      );
+    }
+  };
+
 export const deliverConsoleAction = async (
   action: ConsoleOfflineQueuedAction,
   keepalive = false,
@@ -776,6 +795,9 @@ export const deliverConsoleAction = async (
   const existingDelivery = inFlightDeliveries.get(action.id);
   if (existingDelivery !== undefined) return existingDelivery;
   const delivery = (async (): Promise<unknown> => {
+    if (browserReportsOffline()) {
+      await requireServerReachableWhenBrowserOffline();
+    }
     assertNoUnfinishedUploadPlaceholderInRequest(action.requestBody);
     if (action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH) {
       await deliverAttachmentTask(action);
