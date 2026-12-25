@@ -1,3 +1,9 @@
+## [2.298.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.298.0...v2.298.1) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** compress lists and details sync responses ([#4369](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4369)) ([3f7ecf7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3f7ecf72ca1fcb07516e5396016c60fc43be1c35))
+
 # [2.298.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.297.0...v2.298.0) (2026-12-25)
 
 ### Features
