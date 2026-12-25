@@ -103,17 +103,15 @@ describe('item detail prefetch local store concurrency', () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
     let resolveStore!: () => void;
     mockStoreLocalItemDetailCopies.mockImplementation(
-      () => new Promise<void>((resolve) => {
-        resolveStore = resolve;
-      }),
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStore = resolve;
+        }),
     );
     const bodyFetchCountByUrl = new Map<string, number>();
     const client = createClient([]);
     client.fetchItemBody = jest.fn(async (url: string) => {
-      bodyFetchCountByUrl.set(
-        url,
-        (bodyFetchCountByUrl.get(url) ?? 0) + 1,
-      );
+      bodyFetchCountByUrl.set(url, (bodyFetchCountByUrl.get(url) ?? 0) + 1);
       return `body-${url}`;
     });
     const prefetcher = createItemDetailPrefetcher({

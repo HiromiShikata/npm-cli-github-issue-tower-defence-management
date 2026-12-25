@@ -64,9 +64,11 @@ function createHarness(): {
       match: jest.fn((request: FetchRequest | string) =>
         Promise.resolve(store.get(requestKey(request))),
       ),
-      put: jest.fn(async (request: FetchRequest | string, response: unknown) => {
-        store.set(requestKey(request), response);
-      }),
+      put: jest.fn(
+        async (request: FetchRequest | string, response: unknown) => {
+          store.set(requestKey(request), response);
+        },
+      ),
       delete: jest.fn(async (request: FetchRequest | string) => {
         if (cache.delete.mock.calls.length === 1) {
           markFirstEvictionStarted();
@@ -168,7 +170,9 @@ describe('sw.js image cache scan behavior', () => {
     for (let imageNumber = 0; imageNumber < 300; imageNumber += 1) {
       harness.imageCache.store.set(
         imageCacheKey(imageNumber),
-        new UndiciResponse('seed', { headers: { 'content-type': 'image/png' } }),
+        new UndiciResponse('seed', {
+          headers: { 'content-type': 'image/png' },
+        }),
       );
     }
     harness.fetch.mockImplementation(async (request: FetchRequest) => {
