@@ -1,3 +1,4 @@
+import { useConsoleProgressiveListRows } from '../../hooks/useConsoleProgressiveListRows';
 import {
   type ConsoleListRow,
   resolveStoryColorEnum,
@@ -39,6 +40,8 @@ export const ConsoleItemList = ({
   executiveSummaries,
   onOkAndAwaitingWorkspace,
 }: ConsoleListViewProps) => {
+  const visibleRows = useConsoleProgressiveListRows(rows);
+
   if (error !== null) {
     return (
       <p role="alert" className="console-list-message console-list-error">
@@ -57,7 +60,7 @@ export const ConsoleItemList = ({
 
   return (
     <ul className="console-list">
-      {rows.map((row) => {
+      {visibleRows.map((row) => {
         if (row.kind === 'group-header') {
           return (
             <li key={`group:${row.groupKey}`} className="console-list-group">
