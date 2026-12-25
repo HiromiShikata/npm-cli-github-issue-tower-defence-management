@@ -422,8 +422,7 @@ export const createItemDetailPrefetcher = (options: {
       queues.essentials.some((queuedTarget) => queuedTarget.url === target.url) ||
       queues.remainder.some((queuedTarget) => queuedTarget.url === target.url);
     if (alreadyQueued) return;
-    if (stage === 'essentials') enqueueEssentials(target);
-    else queues.remainder.push(target);
+    queues[stage].unshift(target);
     headRequeues.add(target.url);
   };
 
