@@ -565,18 +565,17 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
-  it('calls Opus once for a due check with zero records', async () => {
+  it('skips Opus for a due check with zero records', async () => {
     const state = {
       read: jest.fn(async () => initialState()),
       write: jest.fn(),
     };
     const triage = {
-      runTriage: jest.fn(async (input: { model: string; prompt: string }) => {
-        expect(input.prompt).toContain('rules');
-        expect(input.prompt).toContain('criteria');
-        expect(input.prompt).not.toContain('messageId:');
-        return { rawText: '[]', inputTokens: 1, outputTokens: 1 };
-      }),
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
     };
     const result = await new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
@@ -599,7 +598,7 @@ describe('RunInboundTriageCheckUseCase', () => {
         leftoverRecordCount: 0,
       }),
     );
-    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(triage.runTriage).not.toHaveBeenCalled();
     expect(state.write).toHaveBeenLastCalledWith(
       expect.objectContaining({
         consumedRecordCount: 0,
@@ -607,6 +606,64 @@ describe('RunInboundTriageCheckUseCase', () => {
         stable: false,
         lastCheckedAtIso: '2026-12-13T01:00:00.000Z',
         nextDueAtIso: '2026-12-13T02:00:00.000Z',
+        totalInputTokens: 0,
+        totalOutputTokens: 0,
+      }),
+    );
+  });
+
+  it('does not call Opus during a quiet period of successive due checks', async () => {
+    let currentState: OpusCheckState = {
+      ...initialState(),
+      checksCompleted: 2,
+    };
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (nextState: OpusCheckState) => {
+        currentState = nextState;
+      }),
+    };
+    const triage = { runTriage: jest.fn() };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    });
+
+    await useCase.execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    await useCase.execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    await useCase.execute({
+      nowIso: '2026-12-13T03:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(triage.runTriage).not.toHaveBeenCalled();
+    expect(currentState).toEqual(
+      expect.objectContaining({
+        checksCompleted: 2,
+        nextDueAtIso: '2026-12-13T04:00:00.000Z',
       }),
     );
   });
