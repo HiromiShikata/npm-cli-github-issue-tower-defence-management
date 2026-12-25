@@ -2,11 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 const CONSOLE_LIST_INITIAL_ROW_COUNT = 12;
 
-export const useConsoleProgressiveListRows = <Row,>(rows: Row[]): Row[] => {
-  const initialRowCount = Math.min(
-    rows.length,
-    CONSOLE_LIST_INITIAL_ROW_COUNT,
-  );
+export const useConsoleProgressiveListRows = <Row>(rows: Row[]): Row[] => {
+  const initialRowCount = Math.min(rows.length, CONSOLE_LIST_INITIAL_ROW_COUNT);
   const [visibleRowCount, setVisibleRowCount] = useState(initialRowCount);
   const previousRowsReference = useRef(rows);
   const previousRowsLength = useRef(rows.length);
