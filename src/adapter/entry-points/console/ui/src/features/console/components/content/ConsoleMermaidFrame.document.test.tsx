@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
 import {
@@ -44,25 +44,35 @@ describe('ConsoleMermaidFrame frame document', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('switches to a document built from the cached frame script, still in the scripts-only sandbox', async () => {
-    globalThis.fetch = jest.fn(() =>
-      Promise.resolve({
-        ok: true,
-        headers: new Headers({ 'content-type': 'text/javascript' }),
-        text: () => Promise.resolve('window.frameScriptRan = true;'),
-      } as Response),
+  it('mounts only the resolved document and keeps its iframe element', async () => {
+    let resolveFetch: (response: Response) => void = () => undefined;
+    globalThis.fetch = jest.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
     );
 
-    renderFrame();
-    expect(getFrame().getAttribute('src')).toBe('/mermaid-frame.html');
+    const rendered = renderFrame();
+    expect(screen.queryByTitle('Mermaid diagram')).toBeNull();
+
+    resolveFetch(
+      new Response('window.frameScriptRan = true;', {
+        headers: { 'content-type': 'text/javascript' },
+      }),
+    );
 
     await waitFor(() => {
       expect(getFrame().getAttribute('srcdoc')).toContain(
         '<script>window.frameScriptRan = true;</script>',
       );
     });
+    const frame = getFrame();
     expect(getFrame().getAttribute('src')).toBeNull();
     expect(getFrame().getAttribute('sandbox')).toBe('allow-scripts');
+
+    rendered.rerender(<FrameWithLoadedDocument />);
+    expect(getFrame()).toBe(frame);
   });
 
   it('keeps loading the frame from the network when the script cannot be fetched', async () => {
@@ -70,6 +80,7 @@ describe('ConsoleMermaidFrame frame document', () => {
     globalThis.fetch = jest.fn(() => Promise.reject(new Error('offline')));
 
     renderFrame();
+    expect(screen.queryByTitle('Mermaid diagram')).toBeNull();
     await waitFor(() => {
       expect(warn).toHaveBeenCalled();
     });

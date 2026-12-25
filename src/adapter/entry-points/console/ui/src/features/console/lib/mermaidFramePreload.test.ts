@@ -4,6 +4,7 @@ import {
   preloadMermaidFrame,
 } from './mermaidFramePreload';
 import { MERMAID_FRAME_SOURCE } from './mermaidFrameSource';
+import * as mermaidFrameDocumentLoader from './mermaidFrameDocumentLoader';
 
 const findPreloadFrames = (): HTMLIFrameElement[] =>
   Array.from(document.querySelectorAll('iframe')).filter(
@@ -13,6 +14,10 @@ const findPreloadFrames = (): HTMLIFrameElement[] =>
 describe('preloadMermaidFrame', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it('loads the Mermaid frame once in the same isolated sandbox the diagrams use', () => {
@@ -45,5 +50,34 @@ describe('preloadMermaidFrame', () => {
     });
 
     expect(findPreloadFrames()).toHaveLength(0);
+  });
+
+  it('reschedules while a Mermaid diagram is mounted and appends after it is removed', () => {
+    const loadDocument = jest
+      .spyOn(mermaidFrameDocumentLoader, 'loadMermaidFrameDocument')
+      .mockResolvedValue('<html></html>');
+    const scheduled: { callback: () => void; delayMs: number }[] = [];
+    const diagram = document.createElement('div');
+    diagram.className = 'console-mermaid';
+    document.body.appendChild(diagram);
+
+    preloadMermaidFrame({
+      document,
+      isOnline: () => true,
+      schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }),
+    });
+
+    scheduled[0].callback();
+
+    expect(loadDocument).toHaveBeenCalledTimes(1);
+    expect(findPreloadFrames()).toHaveLength(0);
+    expect(scheduled).toHaveLength(2);
+    expect(scheduled[1].delayMs).toBe(MERMAID_FRAME_PRELOAD_DELAY_MS);
+
+    diagram.remove();
+    scheduled[1].callback();
+
+    expect(loadDocument).toHaveBeenCalledTimes(2);
+    expect(findPreloadFrames()).toHaveLength(1);
   });
 });
