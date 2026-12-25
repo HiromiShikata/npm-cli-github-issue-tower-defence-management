@@ -592,6 +592,52 @@ describe('createConsoleV2HttpHandler stream route', () => {
     expect(loopLogError).toHaveBeenCalledWith(loggedError);
   });
 
+  it('writes the source generated time of each stream read as a generated frame', async () => {
+    const generatedAt = '2026-12-25T10:00:00Z';
+    const controller = new AbortController();
+    const writes: string[] = [];
+    const readChangesAfter = jest
+      .fn()
+      .mockResolvedValueOnce({
+        kind: 'upToDate',
+        latestRevision: 0,
+        generatedAt,
+      })
+      .mockResolvedValueOnce({
+        kind: 'upToDate',
+        latestRevision: 0,
+        generatedAt,
+      });
+    const waitMilliseconds = jest
+      .fn()
+      .mockImplementationOnce(async () => undefined)
+      .mockImplementationOnce(async () => {
+        controller.abort();
+      });
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter,
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 25,
+      waitMilliseconds,
+      logError: jest.fn(),
+    });
+    const response = await handler(
+      requestOf(
+        'http://example.test/v2/api/projects/example-project/stream?cursor=0',
+        { 'x-pv-token': 'secret-token' },
+      ),
+    );
+    if (response.kind !== 'eventStream')
+      throw new Error('expected event stream');
+    await response.start(
+      (chunk: string) => writes.push(chunk),
+      controller.signal,
+    );
+    const generatedFrame = `event: generated\ndata: ${JSON.stringify({ generatedAt })}\n\n`;
+    expect(writes).toEqual([generatedFrame, generatedFrame]);
+  });
+
   it('ends the stream and logs change log results that stop polling', async () => {
     const cases = [
       {
@@ -601,6 +647,14 @@ describe('createConsoleV2HttpHandler stream route', () => {
       {
         kind: 'invalidCursorRevision',
         result: { kind: 'invalidCursorRevision' },
+      },
+      {
+        kind: 'invalidRetainedEntryLimit' as const,
+        result: { kind: 'invalidRetainedEntryLimit' as const },
+      },
+      {
+        kind: 'recordedStateMissing' as const,
+        result: { kind: 'recordedStateMissing' as const },
       },
     ];
 

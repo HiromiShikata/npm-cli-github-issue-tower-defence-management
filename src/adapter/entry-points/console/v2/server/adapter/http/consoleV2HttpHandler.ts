@@ -23,6 +23,7 @@ import type {
 } from './consoleV2HttpRequest';
 import {
   consoleV2SsePatchFrame,
+  consoleV2SseGeneratedFrame,
   consoleV2SseResyncFrame,
 } from './consoleV2SseFrame';
 
@@ -297,6 +298,12 @@ export const createConsoleV2HttpHandler =
                 );
                 return;
               }
+              if (
+                (result.kind === 'upToDate' || result.kind === 'changes') &&
+                result.generatedAt !== undefined
+              ) {
+                write(consoleV2SseGeneratedFrame(result.generatedAt));
+              }
               if (result.kind === 'changes') {
                 for (const entry of result.entries)
                   write(
@@ -314,8 +321,9 @@ export const createConsoleV2HttpHandler =
                 currentRevision,
               );
               if (
-                result.kind === 'unknownProject' ||
-                result.kind === 'invalidCursorRevision'
+                result.kind !== 'upToDate' &&
+                result.kind !== 'changes' &&
+                result.kind !== 'fullResyncRequired'
               ) {
                 dependencies.logError(
                   new Error(`console V2 change stream stopped: ${result.kind}`),
