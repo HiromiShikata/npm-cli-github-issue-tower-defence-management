@@ -11,8 +11,6 @@ import {
 } from './serveInboundMessageIngest';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-overlap-'));
-const nextTurn = (): Promise<void> =>
-  new Promise((resolve) => setImmediate(resolve));
 
 const configPath = (): string => {
   const criteriaPath = path.join(directory, 'criteria.md');
@@ -22,10 +20,12 @@ const configPath = (): string => {
     oauthPath,
     JSON.stringify({ client_id: 'client', client_secret: 'secret', refresh_token: 'refresh' }),
   );
+  fs.writeFileSync(path.join(directory, 'tokens.json'), '[]');
   const filePath = path.join(directory, 'config.yaml');
   fs.writeFileSync(
     filePath,
     YAML.stringify({
+      claudeCodeOauthTokenListJsonPath: path.join(directory, 'tokens.json'),
       manager: 'manager',
       inboundMessageIngest: {
         stateFilePath: path.join(directory, 'processed.json'),
@@ -113,7 +113,7 @@ const harness = (
     gmailHistoryId: 'h0', gmailLastSuccessAtIso: null, gmailMessagesListedAtIso: null,
     chatLastSuccessAtIso: null, gmailWatchExpiresAtIso: null, chatSubscriptionName: null,
     chatSubscriptionExpiresAtIso: null, lastSweepAtIso: null, chatBaselineAtIso: null,
-    recentNewTaskCreatedAtIso: [],
+    recentNewTaskCreatedAtIso: ['2026-12-25T00:00:30Z'],
   };
   const processed = new Set<string>();
   const acknowledgements: Array<{ name: string; ids: string[] }> = [];
@@ -122,6 +122,7 @@ const harness = (
   const factory: ServeInboundMessageAdapterFactory = async () => ({
     pushSubscription: {
       pull: async (name) => {
+        await new Promise<void>((resolve) => setImmediate(resolve));
         pulls += 1;
         return pull(name, pulls);
       },
@@ -165,7 +166,7 @@ const harness = (
     logWriter: { write: () => undefined },
     recordIngestResult: async () => undefined,
     pendingIngestRecordRepository: { load: async () => [], save: async () => undefined },
-    sleep: async () => undefined,
+    sleep: async () => new Promise<void>((resolve) => setImmediate(resolve)),
   });
   return { factory, pulls, triageCalls, acknowledgements, processed };
 };
@@ -177,23 +178,38 @@ describe('serveInboundMessageIngest overlap', () => {
   afterAll(() => fs.rmSync(directory, { recursive: true, force: true }));
 
   it('pulls the next Gmail batch before the current batch finishes', async () => {
+    let triageStarted: (() => void) | undefined;
+    const triageHasStarted = new Promise<void>((resolve) => { triageStarted = resolve; });
     let release: (() => void) | undefined;
     const blocked = new Promise<void>((resolve) => { release = resolve; });
+    let secondPull: (() => void) | undefined;
+    const secondPullIssued = new Promise<void>((resolve) => { secondPull = resolve; });
     let gmailPulls = 0;
+    let triageStartedCount = 0;
     const f = harness(async (name) => {
       if (!name.endsWith('/gmail')) return [];
       gmailPulls += 1;
       if (gmailPulls === 1) return [delivery('h1')];
-      if (gmailPulls === 2) return [];
+      if (gmailPulls === 2) { secondPull?.(); return []; }
       throw stopAfterAuthenticationFailures(gmailPulls);
     }, async () => {
+      triageStartedCount += 1;
+      triageStarted?.();
       await blocked;
       return { rawText: JSON.stringify({ judgements: [{ messageId: 'message-1', category: 'ignore' }] }), inputTokens: 1, outputTokens: 1 };
     });
     const running = serveInboundMessageIngest({ configFilePath: configPath(), projectCode: 'example', dryRun: false }, { runCommand: jest.fn(), spawnInteractive: jest.fn() }, f.factory);
     const stopped = running.catch((error: unknown) => error);
-    await nextTurn();
+    await Promise.race([
+      triageHasStarted,
+      new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+    ]);
     try {
+      expect(triageStartedCount).toBe(1);
+      await Promise.race([
+        secondPullIssued,
+        new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+      ]);
       expect(gmailPulls).toBeGreaterThanOrEqual(2);
     } finally {
       release?.();

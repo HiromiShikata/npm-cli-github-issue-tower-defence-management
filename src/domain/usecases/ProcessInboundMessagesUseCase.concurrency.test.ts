@@ -133,24 +133,58 @@ describe('ProcessInboundMessagesUseCase concurrency', () => {
 
   it('keeps GitHub writes for one thread in delivery order', async () => {
     const fakes = fakesWith();
-    fakes.triage.mockResolvedValue({
-      rawText: JSON.stringify({
-        judgements: [
-          { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
-          { messageId: 'm2', category: 'action', candidateIssueUrl: 'new' },
-        ],
-      }),
-      inputTokens: 1,
-      outputTokens: 1,
+    let releaseFirstTriage: (() => void) | undefined;
+    const firstTriageBlocked = new Promise<void>((resolve) => {
+      releaseFirstTriage = resolve;
     });
-    const result = await execute(fakes, [
-      message('m1', 'same-thread'),
-      message('m2', 'same-thread'),
-    ]);
-    expect(result.outcomes.map(({ messageKey }) => messageKey)).toEqual([
-      'gmail:m1',
-      'gmail:m2',
-    ]);
+    let secondTriageStarted: (() => void) | undefined;
+    const secondTriageHasStarted = new Promise<void>((resolve) => {
+      secondTriageStarted = resolve;
+    });
+    let triageCalls = 0;
+    fakes.triage.mockImplementation(async ({ prompt }: { prompt: string }) => {
+      triageCalls += 1;
+      const messageIds = [...prompt.matchAll(/body (m\d+)/g)].map(
+        ([, messageId]) => messageId,
+      );
+      if (triageCalls === 1) await firstTriageBlocked;
+      if (triageCalls === 2) secondTriageStarted?.();
+      return {
+        rawText: JSON.stringify({
+          judgements: messageIds.map((messageId) => ({
+            messageId,
+            category: 'action',
+            candidateIssueUrl: 'new',
+          })),
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+    const githubWrites: string[] = [];
+    const execution = fakes.useCase.execute({
+      project,
+      triageModel: 'model',
+      criteriaText: 'criteria',
+      messages: Array.from({ length: 6 }, (_, index) =>
+        message(`m${index + 1}`, 'same-thread'),
+      ),
+      reserveNewTask: () => true,
+      onGithubWritten: (messageKey) => githubWrites.push(messageKey),
+    });
+    try {
+      await Promise.race([
+        secondTriageHasStarted,
+        new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+      ]);
+      expect(triageCalls).toBe(2);
+    } finally {
+      releaseFirstTriage?.();
+    }
+    await execution;
+    expect(githubWrites).toEqual(
+      Array.from({ length: 6 }, (_, index) => `gmail:m${index + 1}`),
+    );
   });
 
   it('maps concurrent triage chunks back to their messages in delivery order', async () => {
