@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { buildMermaidStaticFrameDocument } from '../../../../../../mermaidFrameInlineDocument';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
   formatMermaidZoomScale,
@@ -9,6 +10,7 @@ import {
   mermaidZoomScaleIn,
   mermaidZoomScaleOut,
 } from '../../lib/mermaidZoom';
+import type { MermaidFrameSnapshot } from './ConsoleMermaidFrame';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
 
 export type ConsoleMermaidDiagramModalScreenProps = {
@@ -16,6 +18,7 @@ export type ConsoleMermaidDiagramModalScreenProps = {
   frameSource?: string;
   frameDocument?: MermaidFrameDocumentState;
   onClose: () => void;
+  frameSnapshot?: MermaidFrameSnapshot | null;
 };
 
 export const ConsoleMermaidDiagramModalScreen = ({
@@ -23,6 +26,7 @@ export const ConsoleMermaidDiagramModalScreen = ({
   frameSource,
   frameDocument,
   onClose,
+  frameSnapshot,
 }: ConsoleMermaidDiagramModalScreenProps) => {
   const [scale, setScale] = useState<number>(MERMAID_ZOOM_MIN_SCALE);
 
@@ -86,6 +90,17 @@ export const ConsoleMermaidDiagramModalScreen = ({
             fillWidth
             frameSource={frameSource}
             frameDocument={frameDocument}
+            staticDocument={
+              frameSnapshot === undefined || frameSnapshot === null
+                ? undefined
+                : buildMermaidStaticFrameDocument(
+                    frameSnapshot.svg,
+                    frameSnapshot.cssText,
+                    true,
+                  )
+            }
+            staticHeight={frameSnapshot?.height}
+            renderOnLoad={frameSnapshot === undefined}
           />
         </div>
       </div>

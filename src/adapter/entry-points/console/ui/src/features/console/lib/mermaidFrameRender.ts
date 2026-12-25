@@ -11,6 +11,7 @@ export type MermaidFrameRenderDeps = {
   sanitizeSvg: (svg: string) => string;
   showDiagram: (svg: string, fillWidth: boolean) => void;
   measureHeight: () => number;
+  getCssText?: () => string;
   isLatest?: () => boolean;
 };
 
@@ -30,12 +31,21 @@ export const renderMermaidFrameRequest = async (
         message: 'superseded by a newer request',
       };
     }
-    deps.showDiagram(deps.sanitizeSvg(svg), request.fillWidth);
-    return {
+    const sanitizedSvg = deps.sanitizeSvg(svg);
+    deps.showDiagram(sanitizedSvg, request.fillWidth);
+    const response: MermaidFrameResponse = {
       type: 'size',
       requestId: request.requestId,
       height: deps.measureHeight(),
     };
+    if (deps.getCssText !== undefined) {
+      return {
+        ...response,
+        svg: sanitizedSvg,
+        cssText: deps.getCssText(),
+      };
+    }
+    return response;
   } catch (cause) {
     return {
       type: 'failed',

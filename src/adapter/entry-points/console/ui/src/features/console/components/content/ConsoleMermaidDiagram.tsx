@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import { ConsoleMermaidDiagramModalScreen } from './ConsoleMermaidDiagramModalScreen';
-import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
+import { ConsoleMermaidFrame, type MermaidFrameSnapshot } from './ConsoleMermaidFrame';
 
 export type ConsoleMermaidDiagramProps = {
   code: string;
@@ -15,6 +15,7 @@ export const ConsoleMermaidDiagram = ({
   frameDocument,
 }: ConsoleMermaidDiagramProps) => {
   const [isEnlarged, setIsEnlarged] = useState<boolean>(false);
+  const [frameSnapshot, setFrameSnapshot] = useState<MermaidFrameSnapshot | null>(null);
 
   return (
     <div className="console-mermaid-diagram">
@@ -23,6 +24,7 @@ export const ConsoleMermaidDiagram = ({
         fillWidth={false}
         frameSource={frameSource}
         frameDocument={frameDocument}
+        onReady={setFrameSnapshot}
       />
       <button
         type="button"
@@ -36,6 +38,7 @@ export const ConsoleMermaidDiagram = ({
           code={code}
           frameSource={frameSource}
           frameDocument={frameDocument}
+          frameSnapshot={frameSnapshot}
           onClose={() => setIsEnlarged(false)}
         />
       )}

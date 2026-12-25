@@ -1,10 +1,16 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
+import type { MermaidFrameResponse } from '../../lib/mermaidFrameProtocol';
 import {
   createMermaidFrameRenderRequest,
   MERMAID_FRAME_PATH,
   parseMermaidFrameResponse,
 } from '../../lib/mermaidFrameProtocol';
+
+export type MermaidFrameSnapshot = Extract<MermaidFrameResponse, { type: 'size' }> & {
+  svg: string;
+  cssText: string;
+};
 
 export const MERMAID_FRAME_RESPONSE_TIMEOUT_MS = 15_000;
 
@@ -17,6 +23,10 @@ export type ConsoleMermaidFrameProps = {
   fillWidth: boolean;
   frameSource?: string;
   frameDocument?: MermaidFrameDocumentState;
+  onReady?: (snapshot: MermaidFrameSnapshot) => void;
+  staticDocument?: string;
+  staticHeight?: number;
+  renderOnLoad?: boolean;
 };
 
 type MermaidFrameState =
@@ -38,6 +48,10 @@ export const ConsoleMermaidFrame = ({
   fillWidth,
   frameSource = MERMAID_FRAME_PATH,
   frameDocument: providedDocument,
+  onReady,
+  staticDocument,
+  staticHeight,
+  renderOnLoad = true,
 }: ConsoleMermaidFrameProps) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestIdRef = useRef<number>(0);
@@ -48,14 +62,23 @@ export const ConsoleMermaidFrame = ({
     usesFrameDocument && providedDocument !== undefined
       ? providedDocument
       : failedMermaidFrameDocument;
-  const shouldRenderFrame =
+  const shouldRenderFrame = staticDocument !== undefined ||
     !usesFrameDocument || frameDocument.status !== 'pending';
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
-  const [state, setState] = useState<MermaidFrameState>({ status: 'loading' });
+  const [state, setState] = useState<MermaidFrameState>(
+    staticHeight === undefined
+      ? { status: 'loading' }
+      : { status: 'ready', height: staticHeight },
+  );
 
   useEffect(() => {
     generationRef.current += 1;
     const generation = generationRef.current;
+    if (staticHeight !== undefined) {
+      clearResponseTimer(responseTimerRef);
+      setState({ status: 'ready', height: staticHeight });
+      return;
+    }
     setState({ status: 'loading' });
     clearResponseTimer(responseTimerRef);
     responseTimerRef.current = window.setTimeout(() => {
@@ -65,14 +88,20 @@ export const ConsoleMermaidFrame = ({
       }
     }, MERMAID_FRAME_RESPONSE_TIMEOUT_MS);
     const frameWindow = frameRef.current?.contentWindow;
-    if (isFrameLoaded && frameWindow !== null && frameWindow !== undefined) {
+    if (
+      renderOnLoad &&
+      staticDocument === undefined &&
+      isFrameLoaded &&
+      frameWindow !== null &&
+      frameWindow !== undefined
+    ) {
       requestIdRef.current += 1;
       frameWindow.postMessage(
         createMermaidFrameRenderRequest(requestIdRef.current, code, fillWidth),
         '*',
       );
     }
-  }, [code, fillWidth, isFrameLoaded]);
+  }, [code, fillWidth, isFrameLoaded, renderOnLoad, staticDocument, staticHeight]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -90,13 +119,20 @@ export const ConsoleMermaidFrame = ({
           ? { status: 'ready', height: response.height }
           : { status: 'failed', message: response.message },
       );
+      if (
+        response.type === 'size' &&
+        response.svg !== undefined &&
+        response.cssText !== undefined
+      ) {
+        onReady?.({ ...response, svg: response.svg, cssText: response.cssText });
+      }
     };
     window.addEventListener('message', handleMessage);
     return () => {
       window.removeEventListener('message', handleMessage);
       clearResponseTimer(responseTimerRef);
     };
-  }, []);
+  }, [onReady]);
 
   return (
     <div className="console-mermaid">
@@ -111,17 +147,33 @@ export const ConsoleMermaidFrame = ({
       {shouldRenderFrame && (
         <iframe
           ref={frameRef}
-          src={frameDocument.status === 'ready' ? undefined : frameSource}
+          src={
+            staticDocument !== undefined
+              ? undefined
+              : frameDocument.status === 'ready'
+                ? undefined
+                : frameSource
+          }
           srcDoc={
-            frameDocument.status === 'ready'
-              ? frameDocument.document
-              : undefined
+            staticDocument ??
+            (frameDocument.status === 'ready' ? frameDocument.document : undefined)
           }
           title="Mermaid diagram"
           sandbox="allow-scripts"
           className="console-mermaid-frame"
-          onLoad={() => setIsFrameLoaded(true)}
-          style={{ height: state.status === 'ready' ? state.height : 0 }}
+          onLoad={() => {
+            setIsFrameLoaded(true);
+            if (staticDocument !== undefined) {
+              frameRef.current?.contentWindow?.postMessage(
+                { type: 'measure' },
+                '*',
+              );
+            }
+          }}
+          style={{
+            height:
+              staticHeight ?? (state.status === 'ready' ? state.height : 0),
+          }}
         />
       )}
       {state.status === 'failed' && (

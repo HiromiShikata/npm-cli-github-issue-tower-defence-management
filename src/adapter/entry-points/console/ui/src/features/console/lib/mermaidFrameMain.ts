@@ -9,7 +9,10 @@ import {
 } from './mermaidFrameRender';
 import { installMermaidFrameStyleBridge } from './mermaidFrameStyleBridge';
 
+let capturedCssText = '';
+
 installMermaidFrameStyleBridge((cssText) => {
+  capturedCssText += cssText;
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(cssText);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
@@ -41,6 +44,7 @@ window.addEventListener(
         sanitizeSvg: sanitizeMermaidFrameSvg,
         showDiagram: (svg, fillWidth) =>
           showMermaidFrameDiagram(document.body, svg, fillWidth),
+        getCssText: () => capturedCssText,
         measureHeight: () => document.documentElement.scrollHeight,
       }),
     post: postToParent,

@@ -8,7 +8,13 @@ export type MermaidFrameRenderRequest = {
 };
 
 export type MermaidFrameResponse =
-  | { type: 'size'; requestId: number; height: number }
+  | {
+      type: 'size';
+      requestId: number;
+      height: number;
+      svg?: string;
+      cssText?: string;
+    }
   | { type: 'failed'; requestId: number; message: string };
 
 export const createMermaidFrameRenderRequest = (
@@ -59,7 +65,14 @@ export const parseMermaidFrameResponse = (
     if (typeof height !== 'number' || !Number.isFinite(height) || height < 0) {
       return null;
     }
-    return { type, requestId, height };
+    const { svg, cssText } = data;
+    if (svg !== undefined && typeof svg !== 'string') {
+      return null;
+    }
+    if (cssText !== undefined && typeof cssText !== 'string') {
+      return null;
+    }
+    return { type, requestId, height, ...(svg === undefined ? {} : { svg }), ...(cssText === undefined ? {} : { cssText }) };
   }
   if (type === 'failed') {
     const { message } = data;
