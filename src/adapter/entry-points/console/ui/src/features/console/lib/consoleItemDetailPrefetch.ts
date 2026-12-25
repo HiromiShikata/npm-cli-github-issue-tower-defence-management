@@ -414,6 +414,19 @@ export const createItemDetailPrefetcher = (options: {
     queues.essentials.splice(insertionIndex, 0, target);
   };
 
+  const requeueAbortedTarget = (
+    target: ItemDetailPrefetchTarget,
+    stage: ItemDetailPrefetchStage,
+  ): void => {
+    const alreadyQueued =
+      queues.essentials.some((queuedTarget) => queuedTarget.url === target.url) ||
+      queues.remainder.some((queuedTarget) => queuedTarget.url === target.url);
+    if (alreadyQueued) return;
+    if (stage === 'essentials') enqueueEssentials(target);
+    else queues.remainder.push(target);
+    headRequeues.add(target.url);
+  };
+
   const abandonTarget = (
     target: ItemDetailPrefetchTarget,
     cause: unknown,
@@ -500,6 +513,7 @@ export const createItemDetailPrefetcher = (options: {
         cause instanceof Error &&
         cause.name === 'AbortError'
       ) {
+        requeueAbortedTarget(target, stage);
         return;
       }
       const attempts = (failedAttempts.get(target.url) ?? 0) + 1;
@@ -617,8 +631,7 @@ export const createItemDetailPrefetcher = (options: {
     const interrupted = [...active.values()];
     for (const { controller } of interrupted) controller.abort();
     for (const { target, stage } of interrupted.reverse()) {
-      queues[stage].unshift(target);
-      headRequeues.add(target.url);
+      requeueAbortedTarget(target, stage);
       inFlight -= 1;
       inFlightWeight -= weightOf(stage);
     }
@@ -772,8 +785,7 @@ export const createItemDetailPrefetcher = (options: {
       const interrupted = [...active.values()];
       for (const { controller } of interrupted) controller.abort();
       for (const { target, stage } of interrupted.reverse()) {
-        queues[stage].unshift(target);
-        headRequeues.add(target.url);
+        requeueAbortedTarget(target, stage);
         inFlight -= 1;
         inFlightWeight -= weightOf(stage);
       }
