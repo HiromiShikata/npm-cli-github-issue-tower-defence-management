@@ -124,4 +124,31 @@ describe('projectSyncRun', () => {
       projectSyncRun({ localStore, serverGateway: gateway, clock })('p'),
     ).rejects.toBe(failure);
   });
+
+  it('applies the patch and runs due full sync before rethrowing a send failure', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: new Date('2026-12-24T00:00:00Z'),
+    });
+    await localStore.pendingOperationRepository.save('p', operation);
+    const failure = new Error('send failed');
+    const gateway = createInMemoryServerGateway({
+      submissions: [
+        () => {
+          throw failure;
+        },
+      ],
+      changes: [{ kind: 'upToDate', latestRevision: 2 }],
+      snapshots: [snapshot],
+    });
+
+    await expect(
+      projectSyncRun({ localStore, serverGateway: gateway, clock })('p'),
+    ).rejects.toBe(failure);
+    expect(gateway.calls.readChangesAfter).toEqual([['p', 1]]);
+    expect(gateway.calls.readFullSnapshot).toEqual([['p']]);
+  });
 });

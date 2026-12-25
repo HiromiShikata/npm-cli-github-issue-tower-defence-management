@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { consoleV2SnapshotBodyOf } from '../../../../server/adapter/http/consoleV2HttpDto';
 import {
   createHttpServerGateway,
   ServerGatewayContractError,
@@ -12,7 +13,7 @@ const response = (status: number, body: unknown): Response =>
 
 const item = {
   projectItemId: 'item-1',
-  kind: 'Issue',
+  kind: 'Issue' as const,
   number: 12,
   title: 'Issue title',
   status: 'Todo',
@@ -130,11 +131,42 @@ describe('createHttpServerGateway readChangesAfter', () => {
     await expect(result).rejects.toThrow(message);
     await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
   });
+
+  it.each([
+    {
+      kind: 'upsertStory',
+      story: {
+        storyOptionId: 'story-2',
+        name: 'New story',
+        color: '#000',
+        description: 'Description',
+        order: 2,
+      },
+    },
+    { kind: 'deleteStory', storyOptionId: 'story-2' },
+  ] as const)(
+    'maps the $kind change without dropping fields',
+    async (change) => {
+      const { gateway } = createGateway([
+        response(200, {
+          kind: 'changes',
+          latestRevision: 3,
+          entries: [{ revision: 3, change }],
+        }),
+      ]);
+      await expect(gateway.readChangesAfter('P', 2)).resolves.toEqual({
+        kind: 'changes',
+        latestRevision: 3,
+        entries: [{ revision: 3, change }],
+      });
+    },
+  );
 });
 
 describe('createHttpServerGateway project item validation', () => {
   it.each([
     ['an unsupported kind', { ...item, kind: 'Milestone' }, 'kind'],
+    ['a nullable status', { ...item, status: null }, 'status'],
     [
       'a missing required field',
       (() => {
@@ -162,27 +194,30 @@ describe('createHttpServerGateway project item validation', () => {
 });
 
 describe('createHttpServerGateway readFullSnapshot', () => {
-  it('maps a complete snapshot without inventing values', async () => {
-    const { gateway } = createGateway([
-      response(200, {
-        revision: 5,
-        project: {
-          pjcode: 'P',
-          name: 'Project',
-          githubProjectUrl: 'https://github.com/example/project',
+  it('maps the server serializer snapshot including optional project fields', async () => {
+    const serverSnapshot = consoleV2SnapshotBodyOf({
+      latestRevision: 5,
+      project: {
+        pjcode: 'P',
+        name: 'Project',
+        githubProjectUrl: 'https://github.com/example/project',
+        assigneeLogin: 'assignee-1',
+        visibleAssigneeLogins: ['assignee-1', 'assignee-2'],
+        workflowBlockerStoryName: null,
+        statusOptions: [{ name: 'Todo', color: '#fff' }],
+      },
+      stories: [
+        {
+          storyOptionId: 'story-1',
+          name: 'Story',
+          color: '#fff',
+          description: 'Description',
+          order: 1,
         },
-        stories: [
-          {
-            storyOptionId: 'story-1',
-            name: 'Story',
-            color: '#fff',
-            description: 'Description',
-            order: 1,
-          },
-        ],
-        projectItems: [item],
-      }),
-    ]);
+      ],
+      projectItems: [item],
+    });
+    const { gateway } = createGateway([response(200, serverSnapshot)]);
     await expect(gateway.readFullSnapshot('P')).resolves.toEqual({
       kind: 'snapshot',
       latestRevision: 5,
@@ -190,6 +225,10 @@ describe('createHttpServerGateway readFullSnapshot', () => {
         pjcode: 'P',
         name: 'Project',
         githubProjectUrl: 'https://github.com/example/project',
+        assigneeLogin: 'assignee-1',
+        visibleAssigneeLogins: ['assignee-1', 'assignee-2'],
+        workflowBlockerStoryName: null,
+        statusOptions: [{ name: 'Todo', color: '#fff' }],
       },
       stories: [
         {
@@ -223,7 +262,7 @@ describe('createHttpServerGateway readFullSnapshot', () => {
     'names the missing %s field',
     async (field) => {
       const body: Record<string, unknown> = {
-        revision: 1,
+        latestRevision: 1,
         project: {},
         stories: [],
         projectItems: [],

@@ -8,6 +8,7 @@ type FakeSource = {
   ) => void;
   close: () => void;
   onerror: (() => void) | null;
+  readyState: number;
   emit: (type: string, event?: { data?: string; lastEventId?: string }) => void;
   closed: boolean;
 };
@@ -18,6 +19,7 @@ const createSource = (): FakeSource => {
   >();
   const source: FakeSource = {
     onerror: null,
+    readyState: 1,
     closed: false,
     addEventListener: (type, listener) => listeners.set(type, listener),
     close: () => {
@@ -66,7 +68,7 @@ describe('createSseServerChangeStream', () => {
     expect(resyncs).toBe(1);
   });
 
-  it('reopens after an error at the last patch revision and uses the initial cursor when no patch was seen', () => {
+  it('leaves the browser reconnect alone when an open source errors', () => {
     const first = createSource();
     const second = createSource();
     const third = createSource();
@@ -90,12 +92,52 @@ describe('createSseServerChangeStream', () => {
     first.onerror?.();
     expect(urls).toEqual([
       'https://console.test/v2/api/projects/P/stream?cursor=4',
-      'https://console.test/v2/api/projects/P/stream?cursor=9',
     ]);
     second.onerror?.();
-    expect(urls.at(-1)).toBe(
+    expect(urls).toHaveLength(1);
+  });
+
+  it('schedules one delayed reopen for a closed source and cancels it on unsubscribe', () => {
+    const first = createSource();
+    const second = createSource();
+    first.readyState = 2;
+    const urls: string[] = [];
+    let scheduledDelay: number | null = null;
+    let scheduledCallback: (() => void) | null = null;
+    let cancelled = false;
+    const stream = createSseServerChangeStream({
+      baseUrl: 'https://console.test',
+      readCursorRevision: () => 4,
+      createEventSource: (url) => {
+        urls.push(String(url));
+        return urls.length === 1 ? first : second;
+      },
+      scheduleReconnect: (delayMilliseconds: number, callback: () => void) => {
+        scheduledDelay = delayMilliseconds;
+        scheduledCallback = callback;
+        return () => {
+          cancelled = true;
+        };
+      },
+    });
+    const unsubscribe = stream.subscribe('P', {
+      onPatch: () => undefined,
+      onResync: () => undefined,
+    });
+    first.emit('patch', { lastEventId: '9' });
+    first.onerror?.();
+    expect(scheduledDelay).toBe(5000);
+    expect(urls).toHaveLength(1);
+    const callback = scheduledCallback;
+    callback?.();
+    expect(urls).toEqual([
+      'https://console.test/v2/api/projects/P/stream?cursor=4',
       'https://console.test/v2/api/projects/P/stream?cursor=9',
-    );
+    ]);
+    second.readyState = 2;
+    second.onerror?.();
+    unsubscribe();
+    expect(cancelled).toBe(true);
   });
 
   it('reopens at each resync revision and dispatches patches on reopened sources', () => {
