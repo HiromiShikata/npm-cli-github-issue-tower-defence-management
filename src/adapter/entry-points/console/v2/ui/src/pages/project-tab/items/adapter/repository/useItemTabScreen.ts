@@ -30,9 +30,12 @@ export const useItemTabScreen = ({
   const [store, setStore] =
     useState<Awaited<ReturnType<typeof dexieOpenLocalStore>>>();
   const [toast, setToast] = useState<ItemTabToast>();
-  const [hiddenProjectItemId, setHiddenProjectItemId] = useState<string>();
+  const [hiddenProjectItemIds, setHiddenProjectItemIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [saveError, setSaveError] = useState<string>();
   const requestVersion = useRef(0);
-  const screensBeforeOperation = useRef(new Map<string, ScreenData>());
+  const operationItemIds = useRef(new Map<string, string>());
   const screenRef = useRef<ScreenData | undefined>(undefined);
   screenRef.current = screen;
   const clock = useMemo(() => ({ now: () => new Date() }), []);
@@ -41,7 +44,8 @@ export const useItemTabScreen = ({
     let active = true;
     setScreen(undefined);
     setError(undefined);
-    setHiddenProjectItemId(undefined);
+    setHiddenProjectItemIds(new Set());
+    setSaveError(undefined);
     void dexieOpenLocalStore()
       .then((opened) => {
         if (!active) return;
@@ -80,7 +84,7 @@ export const useItemTabScreen = ({
       1000,
     );
     const expiry = window.setTimeout(() => {
-      screensBeforeOperation.current.delete(toastOperationId);
+      operationItemIds.current.delete(toastOperationId);
       setToast(undefined);
     }, 5000);
     return () => {
@@ -97,38 +101,61 @@ export const useItemTabScreen = ({
         (candidate) => candidate.projectItemId === projectItemId,
       );
       if (!item) return;
+      setSaveError(undefined);
       const operationId = crypto.randomUUID();
       const version = ++requestVersion.current;
-      screensBeforeOperation.current.set(operationId, currentScreen);
+      operationItemIds.current.set(operationId, projectItemId);
       const status =
         findAwaitingWorkspaceStatusOption(
           currentScreen.project.statusOptions ?? null,
         )?.name ?? 'Awaiting Workspace';
-      setHiddenProjectItemId(projectItemId);
-      const result = await itemTabScreenOk({
-        localStore: store.repositories,
-        clock,
-      })({
-        pjcode,
-        screenUrl,
-        tabName,
-        agentFilter: null,
-        projectItemId,
-        projectItemKind: item.kind,
-        repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
-        number: item.number,
-        operationId,
-        awaitingWorkspaceStatus: status,
-      });
-      if (version !== requestVersion.current) return;
+      setHiddenProjectItemIds((current) => new Set(current).add(projectItemId));
+      let result: Awaited<ReturnType<ReturnType<typeof itemTabScreenOk>>>;
+      try {
+        result = await itemTabScreenOk({
+          localStore: store.repositories,
+          clock,
+        })({
+          pjcode,
+          screenUrl,
+          tabName,
+          agentFilter: null,
+          projectItemId,
+          projectItemKind: item.kind,
+          repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+          number: item.number,
+          operationId,
+          awaitingWorkspaceStatus: status,
+        });
+      } catch (caught: unknown) {
+        setHiddenProjectItemIds((current) => {
+          const next = new Set(current);
+          next.delete(projectItemId);
+          return next;
+        });
+        setSaveError(caught instanceof Error ? caught.message : String(caught));
+        return;
+      }
       if ('screen' in result) {
-        setScreen(result.screen);
-        setHiddenProjectItemId(undefined);
+        if (version !== requestVersion.current) return;
+        setScreen({
+          ...result.screen,
+          items: result.screen.items.map((candidate) =>
+            candidate.projectItemId === projectItemId ? item : candidate,
+          ),
+        });
         setToast({
           operationId,
           message: `ok → Awaiting Workspace — ${item.kind === 'PullRequest' ? 'PR ' : ''}${item.repositoryNameWithOwner ?? ''}#${item.number}`,
           remainingSeconds: 5,
         });
+      } else {
+        setHiddenProjectItemIds((current) => {
+          const next = new Set(current);
+          next.delete(projectItemId);
+          return next;
+        });
+        setSaveError(`operation ${result.kind}`);
       }
     },
     [clock, pjcode, screenUrl, tabName, store],
@@ -136,35 +163,47 @@ export const useItemTabScreen = ({
 
   const undo = useCallback(async () => {
     if (!store || !toast) return;
+    setSaveError(undefined);
     const currentToast = toast;
     const version = ++requestVersion.current;
-    const previousScreen = screensBeforeOperation.current.get(
+    const projectItemId = operationItemIds.current.get(
       currentToast.operationId,
     );
     setToast(undefined);
-    setHiddenProjectItemId(undefined);
-    if (previousScreen) setScreen(previousScreen);
-    void itemTabScreenUndo({
-      localStore: store.repositories,
-      clock,
-    })({
-      pjcode,
-      screenUrl,
-      tabName,
-      agentFilter: null,
-      operationId: currentToast.operationId,
-    }).then((result) => {
-      screensBeforeOperation.current.delete(currentToast.operationId);
-      if (version !== requestVersion.current) return;
-      if ('screen' in result) setScreen(result.screen);
+    setHiddenProjectItemIds((current) => {
+      const next = new Set(current);
+      if (projectItemId) next.delete(projectItemId);
+      return next;
     });
+    try {
+      const result = await itemTabScreenUndo({
+        localStore: store.repositories,
+        clock,
+      })({
+        pjcode,
+        screenUrl,
+        tabName,
+        agentFilter: null,
+        operationId: currentToast.operationId,
+      });
+      operationItemIds.current.delete(currentToast.operationId);
+      if (version !== requestVersion.current) return;
+      if (result.kind === 'reloaded' && 'screen' in result) {
+        setScreen(result.screen);
+      } else {
+        setSaveError(`operation ${result.kind}`);
+      }
+    } catch (caught: unknown) {
+      setSaveError(caught instanceof Error ? caught.message : String(caught));
+    }
   }, [clock, pjcode, screenUrl, store, tabName, toast]);
 
   return {
     screen,
     error,
     toast,
-    hiddenProjectItemId,
+    hiddenProjectItemIds,
+    saveError,
     submit,
     undo,
     setToast,

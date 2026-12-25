@@ -99,6 +99,29 @@ const Badge = ({
   </span>
 );
 
+const sameRow = (
+  left: ItemTabListModel['groups'][number]['rows'][number],
+  right: ItemTabListModel['groups'][number]['rows'][number],
+) =>
+  left.projectItemId === right.projectItemId &&
+  left.kind === right.kind &&
+  left.number === right.number &&
+  left.title === right.title &&
+  left.repositoryName === right.repositoryName &&
+  left.openedRelative === right.openedRelative &&
+  left.openedFull === right.openedFull &&
+  left.status === right.status &&
+  left.statusColor === right.statusColor &&
+  left.agent === right.agent &&
+  left.agentColor === right.agentColor &&
+  left.nextActionDate === right.nextActionDate &&
+  left.nextActionHour === right.nextActionHour &&
+  left.executiveSummary === right.executiveSummary &&
+  left.dependedIssueUrls.length === right.dependedIssueUrls.length &&
+  left.dependedIssueUrls.every(
+    (url, index) => url === right.dependedIssueUrls[index],
+  );
+
 const ItemTabRowView = memo(
   ({
     row,
@@ -234,6 +257,11 @@ const ItemTabRowView = memo(
       </li>
     );
   },
+  (left, right) =>
+    sameRow(left.row, right.row) &&
+    left.tabName === right.tabName &&
+    left.showSummaryAndAction === right.showSummaryAndAction &&
+    left.okAndAwaitingWorkspaceColor === right.okAndAwaitingWorkspaceColor,
 );
 
 export const ItemTabList = ({
