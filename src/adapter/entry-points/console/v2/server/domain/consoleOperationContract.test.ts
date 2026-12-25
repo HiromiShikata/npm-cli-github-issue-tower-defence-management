@@ -7,6 +7,7 @@ import {
 } from './consoleOperation';
 import type {
   ConsoleOperationKind,
+  ConsoleOperationKindName,
   ConsoleOperationKindParseResult,
 } from './consoleOperation';
 
@@ -30,7 +31,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isConsoleOperationKind = (
   value: unknown,
-): value is ConsoleOperationKind =>
+): value is ConsoleOperationKindName =>
   typeof value === 'string' &&
   consoleOperationKinds.some((operationKind) => operationKind === value);
 
@@ -65,6 +66,10 @@ if (!isOperationContract(contractJson)) {
 }
 const contract = contractJson;
 const contractKinds = contract.kinds.map(({ kind }) => kind);
+const isCanonicalKindName = (
+  value: string,
+): value is ConsoleOperationKindName =>
+  consoleOperationKinds.some((operationKind) => operationKind === value);
 
 describe('consoleOperation shared contract', () => {
   it('exports the contract kinds in the canonical order', () => {
@@ -73,11 +78,8 @@ describe('consoleOperation shared contract', () => {
 
   it('exports the contract field names for every canonical kind', () => {
     for (const { kind, valueFields } of contract.kinds) {
-      expect(
-        (consoleOperationValueFieldNames as Record<string, readonly string[]>)[
-          kind
-        ],
-      ).toEqual(valueFields);
+      if (!isCanonicalKindName(kind)) throw new Error('unknown canonical kind');
+      expect(consoleOperationValueFieldNames[kind]).toEqual(valueFields);
     }
   });
 
@@ -105,19 +107,16 @@ describe('consoleOperation shared contract', () => {
   });
 
   it('keeps the changed kinds exactly aligned with their canonical field names', () => {
-    for (const [kind, valueFields] of [
+    const changedKinds: Array<[ConsoleOperationKindName, readonly string[]]> = [
       ['Review', ['reviewAction', 'commentBody']],
       ['Triage', ['triageAction', 'commentBody', 'issueCommentBody']],
       ['ClientDiagnosticsBatch', ['events']],
-    ] as const) {
+    ];
+    for (const [kind, valueFields] of changedKinds) {
       expect(
         contract.kinds.find((contractKind) => contractKind.kind === kind),
       ).toEqual({ kind, valueFields });
-      expect(
-        (consoleOperationValueFieldNames as Record<string, readonly string[]>)[
-          kind
-        ],
-      ).toEqual(valueFields);
+      expect(consoleOperationValueFieldNames[kind]).toEqual(valueFields);
     }
   });
 

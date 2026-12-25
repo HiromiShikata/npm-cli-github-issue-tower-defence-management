@@ -15,6 +15,13 @@ import { consoleChangeLogReadFullSnapshot } from '../../usecase/consoleChangeLog
 import { consoleChangeLogReadChangesAfter } from '../../usecase/consoleChangeLogReadChangesAfter';
 import { consoleOperationApply } from '../../usecase/consoleOperationApply';
 import type { ConsoleV2HttpResponse } from './consoleV2HttpRequest';
+import type {
+  ConsoleOperation,
+  ConsoleOperationOutcome,
+} from '../../domain/consoleOperation';
+import type { ConsoleOperationApplier } from '../../usecase/adapter-interface/consoleOperationApplier';
+import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import type { ConsoleProjectItemSource } from '../../usecase/adapter-interface/consoleProjectItemSource';
 
 const listen = async (server: http.Server): Promise<number> => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -247,10 +254,10 @@ describe('real file-backed console V2 HTTP integration', () => {
   });
 
   it('serves snapshots, changes, patches, reconnects, resyncs, and rejects unauthenticated requests', async () => {
-    const fakeItems = [
+    const fakeItems: ConsoleProjectItem[] = [
       {
         projectItemId: 'item-1',
-        kind: 'Issue' as const,
+        kind: 'Issue',
         number: 1,
         title: 'Example item',
         status: 'Todo',
@@ -292,9 +299,9 @@ describe('real file-backed console V2 HTTP integration', () => {
         baseDirectory: temporaryDirectory,
         fileSystem,
       });
-    const projectItemSource = {
+    const projectItemSource: ConsoleProjectItemSource = {
       readCurrent: jest.fn().mockResolvedValue({
-        kind: 'found' as const,
+        kind: 'found',
         project,
         stories,
         projectItems: fakeItems,
@@ -429,10 +436,10 @@ describe('real file-backed console V2 HTTP integration', () => {
   });
 
   it('applies an operation over HTTP and emits one persisted upsert revision on replay', async () => {
-    const fakeItems = [
+    const fakeItems: ConsoleProjectItem[] = [
       {
         projectItemId: 'item-1',
-        kind: 'Issue' as const,
+        kind: 'Issue',
         number: 1,
         title: 'Example item',
         status: 'Todo',
@@ -441,6 +448,11 @@ describe('real file-backed console V2 HTTP integration', () => {
         nextActionDate: null,
         nextActionHour: null,
         updatedAt: '2026-12-24T00:00:00.000Z',
+        isClosed: false,
+        assigneeLogins: [],
+        dependedIssueUrls: [],
+        statusLabelTargetStatus: null,
+        hasStatusLabelMismatch: false,
       },
     ];
     const fileSystem = createNodeFsConsoleDurableFileSystem();
@@ -458,9 +470,9 @@ describe('real file-backed console V2 HTTP integration', () => {
         baseDirectory: temporaryDirectory,
         fileSystem,
       });
-    const projectItemSource = {
+    const projectItemSource: ConsoleProjectItemSource = {
       readCurrent: jest.fn().mockResolvedValue({
-        kind: 'found' as const,
+        kind: 'found',
         projectItems: fakeItems,
       }),
     };
@@ -473,22 +485,24 @@ describe('real file-backed console V2 HTTP integration', () => {
       latestRevision: 1,
     });
 
-    const operationApplier = {
-      apply: jest.fn().mockImplementation(async () => {
-        fakeItems[0] = {
-          ...fakeItems[0],
-          status: 'Done',
-          updatedAt: '2026-12-25T00:00:00.000Z',
-        };
-        return { kind: 'applied' as const };
-      }),
+    const operationApplier: ConsoleOperationApplier = {
+      apply: jest
+        .fn<Promise<ConsoleOperationOutcome>, [string, ConsoleOperation]>()
+        .mockImplementation(async () => {
+          fakeItems[0] = {
+            ...fakeItems[0],
+            status: 'Done',
+            updatedAt: '2026-12-25T00:00:00.000Z',
+          };
+          return { kind: 'applied' };
+        }),
     };
     const operationApply = consoleOperationApply({
       operationApplier,
       operationLedgerRepository,
       projectItemSource,
       changeLogRepository,
-    } as never);
+    });
     const readFullSnapshot = consoleChangeLogReadFullSnapshot(
       { changeLogRepository, projectItemRecordRepository, projectItemSource },
       10,
@@ -506,7 +520,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       waitMilliseconds: consoleV2WaitMilliseconds,
       logError: jest.fn(),
       operationApply,
-    } as never);
+    });
     server = createConsoleV2NodeHttpServer({
       handle: handler,
       logError: jest.fn(),
@@ -562,7 +576,9 @@ describe('real file-backed console V2 HTTP integration', () => {
   });
 
   it('uses the idempotency-key header and same-origin cookie authentication for operation POSTs', async () => {
-    const operationApply = jest.fn().mockResolvedValue({ kind: 'applied' });
+    const operationApply = jest
+      .fn<Promise<{ kind: 'applied' }>, [string, ConsoleOperation]>()
+      .mockResolvedValue({ kind: 'applied' });
     const { createConsoleV2HttpHandler } =
       await import('./consoleV2HttpHandler');
     const handler = createConsoleV2HttpHandler({
@@ -573,7 +589,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       waitMilliseconds: consoleV2WaitMilliseconds,
       logError: jest.fn(),
       operationApply,
-    } as never);
+    });
     server = createConsoleV2NodeHttpServer({
       handle: handler,
       logError: jest.fn(),

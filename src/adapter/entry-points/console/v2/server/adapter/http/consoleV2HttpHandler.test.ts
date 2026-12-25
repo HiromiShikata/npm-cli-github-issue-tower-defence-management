@@ -32,7 +32,7 @@ const stories = [
 ];
 const item = {
   projectItemId: 'item-1',
-  kind: 'Issue' as const,
+  kind: 'Issue',
   number: 1,
   title: 'Example item',
   status: 'Todo',
@@ -78,13 +78,12 @@ const operationRequestOf = (
   body: string,
   headers: Record<string, string | undefined> = {},
   method = 'POST',
-): ConsoleV2HttpRequest =>
-  ({
-    method,
-    url: new URL(url),
-    headers,
-    body,
-  }) as ConsoleV2HttpRequest;
+): ConsoleV2HttpRequest => ({
+  method,
+  url: new URL(url),
+  headers,
+  body,
+});
 
 const validOperationBody = JSON.stringify({
   operationId: 'operation-1',
@@ -182,7 +181,7 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
       waitMilliseconds: jest.fn(),
       logError: jest.fn(),
       operationApply,
-    } as never);
+    });
     const headers = {
       authorization: 'Bearer secret-token',
       'x-pv-token': 'secret-token',
@@ -288,7 +287,7 @@ describe('createConsoleV2HttpHandler changes route', () => {
         result: {
           kind: 'fullResyncRequired',
           latestRevision: 3,
-          reason: 'cursorAheadOfLatestRevision' as const,
+          reason: 'cursorAheadOfLatestRevision',
         },
         expected: jsonResponse(200, {
           kind: 'fullResyncRequired',
@@ -495,7 +494,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('writes patches, resyncs, polls, waits, aborts, and logs loop errors', async () => {
     const entry = {
       revision: 2,
-      change: { kind: 'upsertStory' as const, story: stories[0] },
+      change: { kind: 'upsertStory', story: stories[0] },
     };
     const controller = new AbortController();
     const writes: string[] = [];
@@ -596,12 +595,12 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('ends the stream and logs change log results that stop polling', async () => {
     const cases = [
       {
-        kind: 'unknownProject' as const,
-        result: { kind: 'unknownProject' as const },
+        kind: 'unknownProject',
+        result: { kind: 'unknownProject' },
       },
       {
-        kind: 'invalidCursorRevision' as const,
-        result: { kind: 'invalidCursorRevision' as const },
+        kind: 'invalidCursorRevision',
+        result: { kind: 'invalidCursorRevision' },
       },
     ];
 
