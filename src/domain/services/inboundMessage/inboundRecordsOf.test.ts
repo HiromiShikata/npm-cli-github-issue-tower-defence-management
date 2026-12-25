@@ -185,4 +185,25 @@ describe('inbound records', () => {
       }),
     ).toEqual([]);
   });
+
+  it('records an unmarked thread match as an action on its candidate issue', () => {
+    const messageValue = message('m9');
+    const issueUrl = 'https://github.com/o/r/issues/10';
+    const outcomes: InboundMessageOutcome[] = [
+      {
+        messageKey: inboundMessageKeyOf(messageValue),
+        outcome: 'threadMatchedWoken',
+        issueUrl,
+        createdTask: false,
+      },
+    ];
+
+    expect(
+      inboundTriageRecordsOf({
+        outcomes,
+        messages: [messageValue],
+        recordedAtIso: '2026-12-25T00:00:00Z',
+      }).map((record) => [record.category, record.issueUrl]),
+    ).toEqual([['action', issueUrl]]);
+  });
 });
