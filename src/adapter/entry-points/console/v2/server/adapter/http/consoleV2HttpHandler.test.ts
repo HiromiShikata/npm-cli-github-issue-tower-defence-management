@@ -1,4 +1,6 @@
 import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
+import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
+import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
@@ -506,5 +508,113 @@ describe('createConsoleV2HttpHandler stream route', () => {
         `console V2 change stream stopped: ${testCase.kind}`,
       );
     }
+  });
+});
+
+describe('createConsoleV2HttpHandler item detail route', () => {
+  const detail: ConsoleProjectItemDetail = {
+    projectItemId: 'item/7',
+    url: 'https://github.com/example/repository/issues/7',
+    title: 'Issue title',
+    body: 'Body',
+    labels: ['bug'],
+    state: 'open',
+    stateReason: null,
+    comments: [],
+    crossReferences: [],
+    pullRequest: null,
+    relatedPullRequests: [],
+    updatedAt: new Date('2026-12-24T01:02:03.000Z'),
+  };
+
+  it('decodes the item id and maps a found detail to JSON', async () => {
+    const readProjectItemDetail = jest.fn().mockResolvedValue({
+      kind: 'found',
+      detail,
+    });
+    const { handler } = handlerOf({ readProjectItemDetail });
+
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item%2F7/detail',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(
+      jsonResponse(200, {
+        ...detail,
+        updatedAt: '2026-12-24T01:02:03.000Z',
+      }),
+    );
+    expect(readProjectItemDetail).toHaveBeenCalledWith(
+      'example-project',
+      'item/7',
+    );
+  });
+
+  it('maps unknown results, rate limits, and unexpected errors', async () => {
+    const readProjectItemDetail = jest.fn();
+    const { handler, logError } = handlerOf({ readProjectItemDetail });
+    const cases = [
+      {
+        result: { kind: 'unknownProject' },
+        expected: jsonResponse(404, { error: 'unknownProject' }),
+      },
+      {
+        result: { kind: 'unknownItem' },
+        expected: jsonResponse(404, { error: 'unknownItem' }),
+      },
+    ];
+    for (const testCase of cases) {
+      readProjectItemDetail.mockResolvedValueOnce(testCase.result);
+      await expect(
+        handler(
+          requestOf(
+            'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+            { 'x-pv-token': 'secret-token' },
+          ),
+        ),
+      ).resolves.toEqual(testCase.expected);
+    }
+
+    const rateLimitError = new GitHubRateLimitError('rate limited');
+    readProjectItemDetail.mockRejectedValueOnce(rateLimitError);
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(429, { error: 'rateLimit' }));
+
+    const unexpectedError = new Error('detail failure');
+    readProjectItemDetail.mockRejectedValueOnce(unexpectedError);
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(502, { error: 'badGateway' }));
+    expect(logError).toHaveBeenCalledWith(unexpectedError);
+  });
+
+  it('rejects non-GET detail requests after authentication', async () => {
+    const readProjectItemDetail = jest.fn();
+    const { handler } = handlerOf({ readProjectItemDetail });
+
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+          { 'x-pv-token': 'secret-token' },
+          'POST',
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(405, { error: 'methodNotAllowed' }));
+    expect(readProjectItemDetail).not.toHaveBeenCalled();
   });
 });

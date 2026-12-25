@@ -1,10 +1,12 @@
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
 import type { ConsoleChangeLogEntry } from '../../domain/consoleChangeLog';
 import {
   consoleV2ChangeEntryDtoOf,
   consoleV2ChangesBodyOf,
   consoleV2ProjectItemDtoOf,
   consoleV2SnapshotBodyOf,
+  consoleV2ProjectItemDetailDtoOf,
 } from './consoleV2HttpDto';
 
 const projectItem: ConsoleProjectItem & { extra: string } = {
@@ -189,6 +191,89 @@ describe('consoleV2SnapshotBodyOf', () => {
         },
       ],
       projectItems: [consoleV2ProjectItemDtoOf(projectItem)],
+    });
+  });
+});
+
+describe('consoleV2ProjectItemDetailDtoOf', () => {
+  it('serializes every detail date while preserving the detail contract', () => {
+    const detail: ConsoleProjectItemDetail = {
+      projectItemId: 'item-7',
+      url: 'https://github.com/example/repository/issues/7',
+      title: 'Issue title',
+      body: 'Body',
+      labels: ['bug'],
+      state: 'closed',
+      stateReason: 'not_planned',
+      comments: [
+        {
+          commentId: '12',
+          author: 'author',
+          body: 'Comment',
+          createdAt: new Date('2026-12-22T00:00:00.000Z'),
+        },
+      ],
+      crossReferences: [
+        {
+          referencedAt: new Date('2026-12-21T00:00:00.000Z'),
+          source: {
+            kind: 'Issue',
+            repositoryNameWithOwner: 'example/other',
+            number: 8,
+            title: 'Referenced issue',
+            state: 'open',
+            stateReason: null,
+            url: 'https://github.com/example/other/issues/8',
+          },
+        },
+      ],
+      pullRequest: {
+        mergeStatus: null,
+        files: [],
+        commits: [],
+      },
+      relatedPullRequests: [
+        {
+          url: 'https://github.com/example/repository/pull/9',
+          branchName: 'feature/detail',
+          createdAt: new Date('2026-12-20T00:00:00.000Z'),
+          isDraft: false,
+          isResolvedAllReviewComments: true,
+          isCiStatusAvailable: true,
+          mergeStatus: {
+            isConflicted: false,
+            mergeableStatus: 'MERGEABLE',
+            isPassedAllCiJob: true,
+            isCiStateSuccess: true,
+            isBranchOutOfDate: false,
+            missingRequiredCheckNames: [],
+          },
+          summary: null,
+          files: [],
+          commits: [],
+        },
+      ],
+      updatedAt: new Date('2026-12-24T01:02:03.000Z'),
+    };
+
+    expect(consoleV2ProjectItemDetailDtoOf(detail)).toEqual({
+      ...detail,
+      comments: [
+        { ...detail.comments[0], createdAt: '2026-12-22T00:00:00.000Z' },
+      ],
+      crossReferences: [
+        {
+          ...detail.crossReferences[0],
+          referencedAt: '2026-12-21T00:00:00.000Z',
+        },
+      ],
+      relatedPullRequests: [
+        {
+          ...detail.relatedPullRequests[0],
+          createdAt: '2026-12-20T00:00:00.000Z',
+        },
+      ],
+      updatedAt: '2026-12-24T01:02:03.000Z',
     });
   });
 });
