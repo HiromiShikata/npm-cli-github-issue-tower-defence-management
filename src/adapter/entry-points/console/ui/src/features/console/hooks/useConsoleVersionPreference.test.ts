@@ -29,7 +29,9 @@ describe('useConsoleVersionPreference', () => {
 
   it('stores V1 without navigating', () => {
     const navigateTo = jest.fn();
-    const { result } = renderHook(() => useConsoleVersionPreference(navigateTo));
+    const { result } = renderHook(() =>
+      useConsoleVersionPreference(navigateTo),
+    );
 
     act(() => {
       result.current.selectVersion('v1', target);
@@ -42,7 +44,9 @@ describe('useConsoleVersionPreference', () => {
 
   it('stores V2 and navigates to the same tab in V2', () => {
     const navigateTo = jest.fn();
-    const { result } = renderHook(() => useConsoleVersionPreference(navigateTo));
+    const { result } = renderHook(() =>
+      useConsoleVersionPreference(navigateTo),
+    );
 
     act(() => {
       result.current.selectVersion('v2', {

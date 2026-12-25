@@ -13,9 +13,9 @@ describe('ConsoleVersionSelector', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Console version' })).toHaveTextContent(
-      visibleText,
-    );
+    expect(
+      screen.getByRole('button', { name: 'Console version' }),
+    ).toHaveTextContent(visibleText);
   });
 
   it('opens a menu and selects V2', () => {
@@ -29,7 +29,9 @@ describe('ConsoleVersionSelector', () => {
 
     expect(screen.queryByRole('menu', { name: 'Console version' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Console version' }));
-    expect(screen.getByRole('menu', { name: 'Console version' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('menu', { name: 'Console version' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('menuitemradio', { name: 'V1' })).toHaveAttribute(
       'aria-checked',
       'true',

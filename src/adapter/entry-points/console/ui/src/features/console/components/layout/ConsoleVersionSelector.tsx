@@ -28,7 +28,11 @@ export const ConsoleVersionSelector = ({
         <span className="console-version-selector-chevron" aria-hidden="true" />
       </button>
       {isOpen && (
-        <div className="console-version-selector-menu" role="menu" aria-label="Console version">
+        <div
+          className="console-version-selector-menu"
+          role="menu"
+          aria-label="Console version"
+        >
           {CONSOLE_VERSIONS.map((version) => (
             <button
               className="console-version-selector-menu-item"

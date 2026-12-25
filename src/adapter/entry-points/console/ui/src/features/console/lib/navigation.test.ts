@@ -45,10 +45,19 @@ describe('navigateReplaceState', () => {
   });
 });
 
-
 const historyWriteCases = [
-  { storedValue: null, method: 'push' as const, url: '/projects/acme/prs', historyMethod: 'pushState' as const },
-  { storedValue: 'v1', method: 'replace' as const, url: '/projects/acme/queued?x=1', historyMethod: 'replaceState' as const },
+  {
+    storedValue: null,
+    method: 'push' as const,
+    url: '/projects/acme/prs',
+    historyMethod: 'pushState' as const,
+  },
+  {
+    storedValue: 'v1',
+    method: 'replace' as const,
+    url: '/projects/acme/queued?x=1',
+    historyMethod: 'replaceState' as const,
+  },
 ];
 
 describe('writeV1HistoryEntry', () => {
@@ -61,29 +70,44 @@ describe('writeV1HistoryEntry', () => {
 
   afterEach(() => {
     window.localStorage.clear();
-    for (const [key, value] of storedEntries) window.localStorage.setItem(key, value);
+    for (const [key, value] of storedEntries)
+      window.localStorage.setItem(key, value);
     jest.restoreAllMocks();
   });
 
-  it.each(historyWriteCases)('writes $method history for $url without dispatching popstate', ({ storedValue, method, url, historyMethod }) => {
-    if (storedValue !== null) window.localStorage.setItem(CONSOLE_VERSION_STORAGE_KEY, storedValue);
-    const historyWrite = jest.spyOn(window.history, historyMethod).mockImplementation(() => undefined);
-    let popstateCount = 0;
-    window.addEventListener('popstate', () => { popstateCount += 1; });
+  it.each(historyWriteCases)(
+    'writes $method history for $url without dispatching popstate',
+    ({ storedValue, method, url, historyMethod }) => {
+      if (storedValue !== null)
+        window.localStorage.setItem(CONSOLE_VERSION_STORAGE_KEY, storedValue);
+      const historyWrite = jest
+        .spyOn(window.history, historyMethod)
+        .mockImplementation(() => undefined);
+      let popstateCount = 0;
+      window.addEventListener('popstate', () => {
+        popstateCount += 1;
+      });
 
-    writeV1HistoryEntry(method, url);
+      writeV1HistoryEntry(method, url);
 
-    expect(historyWrite).toHaveBeenCalledTimes(1);
-    expect(historyWrite).toHaveBeenCalledWith({}, '', url);
-    expect(popstateCount).toBe(0);
-  });
+      expect(historyWrite).toHaveBeenCalledTimes(1);
+      expect(historyWrite).toHaveBeenCalledWith({}, '', url);
+      expect(popstateCount).toBe(0);
+    },
+  );
 
   it('does not write history or dispatch popstate for a V2 redirect plan', () => {
     window.localStorage.setItem(CONSOLE_VERSION_STORAGE_KEY, 'v2');
-    const pushState = jest.spyOn(window.history, 'pushState').mockImplementation(() => undefined);
-    const replaceState = jest.spyOn(window.history, 'replaceState').mockImplementation(() => undefined);
+    const pushState = jest
+      .spyOn(window.history, 'pushState')
+      .mockImplementation(() => undefined);
+    const replaceState = jest
+      .spyOn(window.history, 'replaceState')
+      .mockImplementation(() => undefined);
     let popstateCount = 0;
-    window.addEventListener('popstate', () => { popstateCount += 1; });
+    window.addEventListener('popstate', () => {
+      popstateCount += 1;
+    });
 
     writeV1HistoryEntry('push', '/projects/acme/prs');
 
