@@ -112,6 +112,21 @@ test('does not start sync when the project sync flag is off', async ({
     localStorage.setItem('tdpm-console-version', 'v2');
     localStorage.setItem('tdpm-console-v2-sync', 'off');
   });
+  await context.addInitScript(() => {
+    const storage = navigator.storage;
+    const persist = storage.persist.bind(storage);
+    Object.defineProperty(storage, 'persist', {
+      configurable: true,
+      value: async () => {
+        (
+          window as Window & { durableStoragePersistCalls?: number }
+        ).durableStoragePersistCalls =
+          ((window as Window & { durableStoragePersistCalls?: number })
+            .durableStoragePersistCalls ?? 0) + 1;
+        return persist();
+      },
+    });
+  });
   await context.route('**/v2/api/**', async (route) => {
     apiRequestCount += 1;
     await route.continue();
@@ -124,6 +139,13 @@ test('does not start sync when the project sync flag is off', async ({
   const page = await context.newPage();
   await page.goto('/v2/projects/demo/todo-by-human');
   await expect(page).toHaveURL(/\/v2\/projects\/demo\/todo-by-human/);
+  await expect(
+    page.evaluate(
+      () =>
+        (window as Window & { durableStoragePersistCalls?: number })
+          .durableStoragePersistCalls ?? 0,
+    ),
+  ).resolves.toBe(0);
   await expect.poll(() => apiRequestCount).toBe(0);
   await expect.poll(() => streamRequestCount).toBe(0);
   await page.close();
