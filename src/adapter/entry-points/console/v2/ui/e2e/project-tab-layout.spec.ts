@@ -336,3 +336,34 @@ test('matches V1 item tab top spacing at 1280px viewport', async ({ page }) => {
   expect(gap).toBeGreaterThanOrEqual(11);
   expect(gap).toBeLessThanOrEqual(13);
 });
+
+test('draws the tab row bottom border at 2px at 412px and 1280px', async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 412, height: 915 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await openItemTab(page, 'Todo by human');
+
+    const borderWidth = await page
+      .locator('nav[aria-label="Console tabs"]')
+      .evaluate((tabs) => getComputedStyle(tabs).borderBottomWidth);
+    expect(borderWidth).toBe('2px');
+  }
+});
+
+test('keeps the version selector text inside its box at 1280px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openItemTab(page, 'Todo by human');
+
+  const selector = page.locator('select[aria-label="Console version"]');
+  const { height, fontSize } = await selector.evaluate((element) => ({
+    height: element.getBoundingClientRect().height,
+    fontSize: parseFloat(getComputedStyle(element).fontSize),
+  }));
+  expect(height).toBeGreaterThanOrEqual(fontSize);
+});
