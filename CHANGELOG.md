@@ -1,3 +1,10 @@
+# [2.297.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.296.0...v2.297.0) (2026-12-25)
+
+### Features
+
+* **console-v2:** add read-side domain types for missing screen values ([#4365](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4365)) ([add8948](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/add894847837bea37f6782d4bf7b5a50c7f3d34e))
+* **console-v2:** serve project item details ([#4366](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4366)) ([4dab1b8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/4dab1b84c9549b062797c55349e2a3ebd93bf515))
+
 # [2.296.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.295.0...v2.296.0) (2026-12-25)
 
 ### Features
