@@ -7,6 +7,7 @@ import {
 } from './consoleOperation';
 import type {
   ConsoleOperationKind,
+  ConsoleOperationKindName,
   ConsoleOperationKindParseResult,
 } from './consoleOperation';
 
@@ -16,7 +17,7 @@ type ExpectedOperationKindParseResult =
 
 type OperationContract = {
   kinds: Array<{
-    kind: ConsoleOperationKind;
+    kind: string;
     valueFields: string[];
   }>;
   aliases: Array<
@@ -30,7 +31,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isConsoleOperationKind = (
   value: unknown,
-): value is ConsoleOperationKind =>
+): value is ConsoleOperationKindName =>
   typeof value === 'string' &&
   consoleOperationKinds.some((operationKind) => operationKind === value);
 
@@ -40,7 +41,7 @@ const isOperationContract = (value: unknown): value is OperationContract =>
   value.kinds.every(
     (kind): kind is Record<string, unknown> =>
       isRecord(kind) &&
-      isConsoleOperationKind(kind.kind) &&
+      typeof kind.kind === 'string' &&
       Array.isArray(kind.valueFields) &&
       kind.valueFields.every((field) => typeof field === 'string'),
   ) &&
@@ -65,6 +66,10 @@ if (!isOperationContract(contractJson)) {
 }
 const contract = contractJson;
 const contractKinds = contract.kinds.map(({ kind }) => kind);
+const isCanonicalKindName = (
+  value: string,
+): value is ConsoleOperationKindName =>
+  consoleOperationKinds.some((operationKind) => operationKind === value);
 
 describe('consoleOperation shared contract', () => {
   it('exports the contract kinds in the canonical order', () => {
@@ -73,6 +78,7 @@ describe('consoleOperation shared contract', () => {
 
   it('exports the contract field names for every canonical kind', () => {
     for (const { kind, valueFields } of contract.kinds) {
+      if (!isCanonicalKindName(kind)) throw new Error('unknown canonical kind');
       expect(consoleOperationValueFieldNames[kind]).toEqual(valueFields);
     }
   });
@@ -90,8 +96,28 @@ describe('consoleOperation shared contract', () => {
           valueFields: ['dependedIssueUrls', 'replaceExisting'],
         },
         { kind: 'Close', valueFields: ['isClosed', 'closeReason'] },
+        { kind: 'Review', valueFields: ['reviewAction', 'commentBody'] },
+        {
+          kind: 'Triage',
+          valueFields: ['triageAction', 'commentBody', 'issueCommentBody'],
+        },
+        { kind: 'ClientDiagnosticsBatch', valueFields: ['events'] },
       ]),
     );
+  });
+
+  it('keeps the changed kinds exactly aligned with their canonical field names', () => {
+    const changedKinds: Array<[ConsoleOperationKindName, readonly string[]]> = [
+      ['Review', ['reviewAction', 'commentBody']],
+      ['Triage', ['triageAction', 'commentBody', 'issueCommentBody']],
+      ['ClientDiagnosticsBatch', ['events']],
+    ];
+    for (const [kind, valueFields] of changedKinds) {
+      expect(
+        contract.kinds.find((contractKind) => contractKind.kind === kind),
+      ).toEqual({ kind, valueFields });
+      expect(consoleOperationValueFieldNames[kind]).toEqual(valueFields);
+    }
   });
 
   it('exports exactly the canonical kinds as field-name record keys', () => {

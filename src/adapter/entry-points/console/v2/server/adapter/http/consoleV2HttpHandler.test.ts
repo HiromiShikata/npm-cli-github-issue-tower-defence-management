@@ -32,7 +32,7 @@ const stories = [
 ];
 const item = {
   projectItemId: 'item-1',
-  kind: 'Issue' as const,
+  kind: 'Issue',
   number: 1,
   title: 'Example item',
   status: 'Todo',
@@ -72,6 +72,25 @@ const handlerOf = (
   });
   return { handler, readChangesAfter, readFullSnapshot, logError };
 };
+
+const operationRequestOf = (
+  url: string,
+  body: string,
+  headers: Record<string, string | undefined> = {},
+  method = 'POST',
+): ConsoleV2HttpRequest => ({
+  method,
+  url: new URL(url),
+  headers,
+  body,
+});
+
+const validOperationBody = JSON.stringify({
+  operationId: 'operation-1',
+  kind: 'Status',
+  projectItemId: 'item-1',
+  value: { kind: 'Status', statusName: 'Done', commentBody: null },
+});
 
 describe('createConsoleV2HttpHandler authentication and routing', () => {
   it('applies authentication before route matching and maps route methods', async () => {
@@ -128,6 +147,125 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
       ),
     ).resolves.toEqual(jsonResponse(401, 'Unauthorized'));
   });
+
+  it('rejects operation requests without authentication and rejects GET operations', async () => {
+    const { handler } = handlerOf();
+    await expect(
+      handler(
+        operationRequestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          validOperationBody,
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(401, 'Unauthorized'));
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          {
+            authorization: 'Bearer secret-token',
+            'x-pv-token': 'secret-token',
+          },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(405, { error: 'methodNotAllowed' }));
+  });
+
+  it('maps operation outcomes and malformed requests for both operation routes', async () => {
+    const operationApply = jest.fn().mockResolvedValue({ kind: 'applied' });
+    const configuredHandler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn(),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: jest.fn(),
+      logError: jest.fn(),
+      operationApply,
+    });
+    const headers = {
+      authorization: 'Bearer secret-token',
+      'x-pv-token': 'secret-token',
+    };
+    for (const url of [
+      'http://example.test/v2/api/projects/example-project/operations',
+      'http://example.test/v2/api/example-project/operations',
+    ]) {
+      await expect(
+        configuredHandler(operationRequestOf(url, validOperationBody, headers)),
+      ).resolves.toEqual(jsonResponse(200, { kind: 'applied' }));
+    }
+    expect(operationApply).toHaveBeenCalledTimes(2);
+
+    const outcomeCases = [
+      {
+        outcome: { kind: 'rejected', reason: 'projectItemClosedElsewhere' },
+        expected: jsonResponse(200, {
+          kind: 'rejected',
+          reason: 'projectItemClosedElsewhere',
+        }),
+      },
+      {
+        outcome: { kind: 'retryable', reason: 'githubRequestFailed' },
+        expected: jsonResponse(503, {
+          kind: 'retryable',
+          reason: 'githubRequestFailed',
+        }),
+      },
+      {
+        outcome: { kind: 'operationIdConflict' },
+        expected: jsonResponse(409, { kind: 'operationIdConflict' }),
+      },
+      {
+        outcome: { kind: 'unknownProject' },
+        expected: jsonResponse(404, { kind: 'unknownProject' }),
+      },
+      {
+        outcome: { kind: 'unsupportedKind', operationKind: 'Status' },
+        expected: jsonResponse(501, {
+          kind: 'unsupportedKind',
+          operationKind: 'Status',
+        }),
+      },
+    ];
+    for (const testCase of outcomeCases) {
+      operationApply.mockResolvedValueOnce(testCase.outcome);
+      await expect(
+        configuredHandler(
+          operationRequestOf(
+            'http://example.test/v2/api/projects/example-project/operations',
+            validOperationBody,
+            headers,
+          ),
+        ),
+      ).resolves.toEqual(testCase.expected);
+    }
+
+    await expect(
+      configuredHandler(
+        operationRequestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          '{bad json',
+          headers,
+        ),
+      ),
+    ).resolves.toMatchObject({ kind: 'json', statusCode: 400 });
+  });
+
+  it('keeps the operations route at 405 when no operation handler is configured', async () => {
+    const { handler } = handlerOf();
+    await expect(
+      handler(
+        operationRequestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          validOperationBody,
+          {
+            authorization: 'Bearer secret-token',
+            'x-pv-token': 'secret-token',
+          },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(405, { error: 'methodNotAllowed' }));
+  });
 });
 
 describe('createConsoleV2HttpHandler changes route', () => {
@@ -149,7 +287,7 @@ describe('createConsoleV2HttpHandler changes route', () => {
         result: {
           kind: 'fullResyncRequired',
           latestRevision: 3,
-          reason: 'cursorAheadOfLatestRevision' as const,
+          reason: 'cursorAheadOfLatestRevision',
         },
         expected: jsonResponse(200, {
           kind: 'fullResyncRequired',
@@ -356,7 +494,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('writes patches, resyncs, polls, waits, aborts, and logs loop errors', async () => {
     const entry = {
       revision: 2,
-      change: { kind: 'upsertStory' as const, story: stories[0] },
+      change: { kind: 'upsertStory', story: stories[0] },
     };
     const controller = new AbortController();
     const writes: string[] = [];
@@ -457,12 +595,12 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('ends the stream and logs change log results that stop polling', async () => {
     const cases = [
       {
-        kind: 'unknownProject' as const,
-        result: { kind: 'unknownProject' as const },
+        kind: 'unknownProject',
+        result: { kind: 'unknownProject' },
       },
       {
-        kind: 'invalidCursorRevision' as const,
-        result: { kind: 'invalidCursorRevision' as const },
+        kind: 'invalidCursorRevision',
+        result: { kind: 'invalidCursorRevision' },
       },
     ];
 

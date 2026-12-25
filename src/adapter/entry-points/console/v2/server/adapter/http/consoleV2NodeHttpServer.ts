@@ -3,6 +3,10 @@ import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
 } from './consoleV2HttpRequest';
+import {
+  consoleV2AccessTokenMatches,
+  consoleV2AccessTokenPresented,
+} from './consoleV2AccessToken';
 
 export const consoleV2WaitMilliseconds = (
   milliseconds: number,
@@ -29,6 +33,7 @@ export const handleConsoleV2NodeHttpRequest = async (
   input: {
     handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
     logError: (error: unknown) => void;
+    accessToken: string;
   },
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -45,7 +50,25 @@ export const handleConsoleV2NodeHttpRequest = async (
     url: requestUrl,
     headers,
   };
+  if (
+    requestUrl.pathname.startsWith('/v2/api/') &&
+    !consoleV2AccessTokenMatches(
+      input.accessToken,
+      consoleV2AccessTokenPresented(consoleRequest),
+    )
+  ) {
+    response.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('Unauthorized');
+    return;
+  }
   try {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of request) {
+      if (typeof chunk === 'string') chunks.push(Buffer.from(chunk));
+      else if (chunk instanceof Uint8Array) chunks.push(chunk);
+    }
+    if (chunks.length > 0)
+      consoleRequest.body = Buffer.concat(chunks).toString('utf8');
     const result = await input.handle(consoleRequest);
     if (result.kind === 'json') {
       if (result.statusCode === 401 && result.body === 'Unauthorized') {
@@ -98,6 +121,7 @@ export const handleConsoleV2NodeHttpRequest = async (
 export const createConsoleV2NodeHttpServer = (input: {
   handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
   logError: (error: unknown) => void;
+  accessToken: string;
 }): http.Server =>
   http.createServer((request, response) => {
     void handleConsoleV2NodeHttpRequest(input, request, response);

@@ -657,11 +657,13 @@ export type WebServerOptions = {
   liveSessionSideband?: LiveSessionSidebandConnector | null;
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
   isRepositoryConfigured?:
     ((owner: string, repository: string) => boolean) | null;
   resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
+  resolveUnqueuedProjectRepository?: ConsoleProjectRepositoryResolver | null;
   invalidateProject?: ((pjcode: string) => void) | null;
   issueAttachmentRepository?: IssueAttachmentRepository | null;
   updateProjectCacheEntry?:
@@ -2915,7 +2917,20 @@ const createRequestHandler = (
               const binding = await options.resolveProject?.(projectCode);
               return binding?.project.id ?? null;
             },
+      resolveProject:
+        options.resolveProject === null || options.resolveProject === undefined
+          ? undefined
+          : async (projectCode) => {
+              const binding = await options.resolveProject?.(projectCode);
+              return binding?.project ?? null;
+            },
+      resolveProjectRepository:
+        options.resolveUnqueuedProjectRepository ?? null,
+      resolveUnqueuedProjectRepository:
+        options.resolveUnqueuedProjectRepository ?? null,
       resolveContentRepository: options.resolveIssueRepository ?? undefined,
+      resolveUnqueuedContentRepository:
+        options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
     },
   });

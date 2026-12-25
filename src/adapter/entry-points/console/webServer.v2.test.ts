@@ -7,6 +7,7 @@ import {
   type CachedProjectIssues,
 } from '../../repositories/ProjectIssuesCacheRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { Project } from '../../../domain/entities/Project';
 import { mock } from 'jest-mock-extended';
 import { createWebServer } from './webServer';
 
@@ -25,6 +26,21 @@ const request = (port: number, requestPath: string) =>
       })
       .on('error', reject);
   });
+
+const project = {
+  id: 'project-id',
+  url: 'https://github.com/users/owner/projects/1',
+  databaseId: 1,
+  name: 'Example project',
+  status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+} satisfies Project;
 
 describe('createWebServer V2 routing', () => {
   const projectNodeId = 'PVT_fixture_node_id_1';
@@ -70,6 +86,93 @@ describe('createWebServer V2 routing', () => {
       await expect(
         request(address.port, '/projects/abc/todo-by-human'),
       ).resolves.toMatchObject({ statusCode: 200, body: 'v1-index' });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('wires V2 operation POSTs through the project resolvers', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-operation-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const resolveProject = jest.fn().mockResolvedValue({
+      pjcode: 'example',
+      project,
+    });
+    const resolveProjectRepository = jest.fn().mockReturnValue({
+      updateStoryList: jest.fn(),
+      getProject: jest.fn(),
+    });
+    const server = createWebServer({
+      accessToken: 'test-token',
+      uiDistDir: v1Directory,
+      v2UiDistDir: v2Directory,
+      consoleDataOutputDir: fixtureDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      projectIssuesCacheRepository: { read: jest.fn().mockResolvedValue(null) },
+      resolveProject,
+      resolveProjectRepository,
+      resolveUnqueuedIssueRepository: jest.fn(),
+      resolveUnqueuedProjectRepository: resolveProjectRepository,
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    const body = JSON.stringify({
+      operationId: 'operation-1',
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { kind: 'Status', statusName: 'Done', commentBody: null },
+    });
+    try {
+      const response = await new Promise<{ statusCode: number; body: string }>(
+        (resolve, reject) => {
+          const clientRequest = http.request(
+            {
+              host: '127.0.0.1',
+              port: address.port,
+              path: '/v2/api/projects/example/operations',
+              method: 'POST',
+              headers: {
+                'x-pv-token': 'test-token',
+                'content-type': 'application/json',
+                'content-length': String(Buffer.byteLength(body)),
+              },
+            },
+            (response) => {
+              const chunks: Buffer[] = [];
+              response.on('data', (chunk: Buffer) => chunks.push(chunk));
+              response.on('end', () =>
+                resolve({
+                  statusCode: response.statusCode ?? 0,
+                  body: Buffer.concat(chunks).toString('utf8'),
+                }),
+              );
+            },
+          );
+          clientRequest.on('error', reject);
+          clientRequest.end(body);
+        },
+      );
+      expect(response).toEqual({
+        statusCode: 501,
+        body: '{"kind":"unsupportedKind","operationKind":"Status"}',
+      });
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
