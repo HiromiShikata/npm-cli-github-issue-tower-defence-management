@@ -374,10 +374,7 @@ const assertMultiSubmit = async (
   expect(measurements.at(-1)).toBeLessThanOrEqual(50);
 };
 
-test('renders and submits the stored item detail without interrupting background sync', async ({
-  page,
-}) => {
-  let serverBody = 'Server body must not replace the stored copy';
+test.beforeEach(async ({ page }) => {
   await page.route(`**${detailPath}*`, async (route) => {
     await route.fulfill({
       status: 200,
@@ -386,7 +383,7 @@ test('renders and submits the stored item detail without interrupting background
         projectItemId,
         url: 'https://github.com/example/fictitious/pull/42',
         title: 'Server title',
-        body: serverBody,
+        body: 'Changed server body',
         labels: ['server-label'],
         state: 'open',
         stateReason: null,
@@ -421,6 +418,11 @@ test('renders and submits the stored item detail without interrupting background
       });
     },
   );
+});
+
+test('displays stored detail and ignores background updates', async ({
+  page,
+}) => {
   await seedLocalDatabase(page);
   await page.goto(detailUrl);
   await expect(
@@ -454,7 +456,6 @@ test('renders and submits the stored item detail without interrupting background
   await expect(
     page.getByRole('button', { name: 'Close', exact: true }),
   ).toBeVisible();
-  serverBody = 'Changed server body';
   await page.waitForTimeout(100);
   await expect(
     page.locator('strong', { hasText: 'Stored body text' }),
@@ -475,7 +476,9 @@ test('renders and submits the stored item detail without interrupting background
   await expect(
     page.getByRole('button', { name: '+1w', exact: true }),
   ).toBeVisible();
+});
 
+test('submits snooze and status actions', async ({ page }) => {
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   const submitActions = [
@@ -539,11 +542,22 @@ test('renders and submits the stored item detail without interrupting background
       kind: 'Status',
       reflection: 'Status → Todo by human',
     },
-    {
-      label: 'Unnecessary',
-      kind: 'Review',
-      reflection: 'Marked unnecessary',
-    },
+  ] as const;
+  for (const action of submitActions) {
+    await seedLocalDatabase(page);
+    await page.goto(detailUrl);
+    await expect(
+      page.getByRole('button', { name: action.label, exact: true }),
+    ).toBeVisible();
+    await assertSubmit(page, action.label, action.kind, action.reflection);
+  }
+});
+
+test('submits pull request and operation menu actions', async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const reviewActions = [
+    { label: 'Unnecessary', kind: 'Review', reflection: 'Marked unnecessary' },
     {
       label: 'Totally wrong',
       kind: 'Review',
@@ -554,19 +568,8 @@ test('renders and submits the stored item detail without interrupting background
       kind: 'Review',
       reflection: 'Approved & Merged',
     },
-    {
-      label: 'ok & Awaiting Workspace',
-      kind: 'Status',
-      reflection: 'ok → Awaiting Workspace',
-    },
-    {
-      label: 'Close as not planned',
-      kind: 'Close',
-      reflection: 'Closed as not planned',
-    },
-    { label: 'Close', kind: 'Close', reflection: 'Closed' },
   ] as const;
-  for (const action of submitActions) {
+  for (const action of reviewActions) {
     await seedLocalDatabase(page);
     await page.goto(detailUrl);
     await expect(
@@ -618,6 +621,11 @@ test('renders and submits the stored item detail without interrupting background
     'NextActionDate',
     'Reactivation Trigger saved: no depended issue, 2026-12-30 (no hour)',
   );
+});
+
+test('submits composer actions', async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await seedLocalDatabase(page);
   await page.goto(detailUrl);
   await page
