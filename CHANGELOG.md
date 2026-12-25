@@ -1,3 +1,15 @@
+# [2.299.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.298.2...v2.299.0) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** paint the device list without waiting for device reads or offscreen rows ([#4368](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4368)) ([1ab2b71](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1ab2b713aedb672a1b1efbeb3d9cddaa2b5042a2))
+* **inbound:** keep pull loops running during the search rate-limit wait ([#4375](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4375)) ([91bfff2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/91bfff2442cab013a7334feeba1eef40867b6691))
+* **inbound:** skip empty-body messages in same-run identical merge ([#4377](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4377)) ([81db7db](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/81db7db8f3ae6cca46135e149844dfcb395bd425))
+
+### Features
+
+* **console-v2:** add operation rejection reasons ([#4376](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4376)) ([f417991](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f4179915e4c4386f8c7d0f2b00ce7a18ac600e66))
+
 ## [2.298.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.298.1...v2.298.2) (2026-12-25)
 
 ### Bug Fixes
