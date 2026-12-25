@@ -30,8 +30,7 @@ inboundMessageIngest:
     model: claude-haiku-5-5
   workNeedGate:
     model: claude-opus-5-5
-    dutiesFilePath: /path/to/duties.txt
-    userPromptTemplateFilePath: /path/to/template.txt
+    skillsDirectoryPath: /path/to/skills
   opusCheck:
     model: claude-opus-5-5
     rulesFilePath: /path/to/rules.md
@@ -49,6 +48,8 @@ inboundMessageIngest:
       skipLabelIds: []
       newTaskLabelNames: [inbound-message]
 ```
+
+The work-need gate duty list is built from the `description:` line in each skill's `SKILL.md` file.
 
 The optional chat service-account settings `chatServiceAccountKeyFilePath` and
 `chatDelegatedUserEmail` provide delegated credentials for classifying Chat

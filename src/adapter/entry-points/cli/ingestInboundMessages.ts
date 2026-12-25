@@ -20,6 +20,7 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
 import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
 import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
+import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { resolveTokenListJsonPath } from '../handlers/OauthTokenSelectHandler';
 import { loadConfigFile } from './projectConfig';
@@ -152,17 +153,11 @@ export const ingestInboundMessages = async (
               commandRunner,
               new OauthTokenSelectForTriage(tokenListJsonPath),
             ),
-            config: {
-              ...config.workNeedGate,
-              dutiesText: fs.readFileSync(
-                config.workNeedGate.dutiesFilePath,
-                'utf8',
+            config: config.workNeedGate,
+            readDutiesText: () =>
+              readInboundWorkNeedGateDutiesText(
+                config.workNeedGate?.skillsDirectoryPath ?? '',
               ),
-              userPromptTemplateText: fs.readFileSync(
-                config.workNeedGate.userPromptTemplateFilePath,
-                'utf8',
-              ),
-            },
             decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
               config.stateFilePath,
             ),

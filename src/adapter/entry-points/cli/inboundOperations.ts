@@ -40,6 +40,7 @@ import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliIn
 import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
 import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
 import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
+import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
@@ -409,17 +410,11 @@ export const runInboundTriageCheck = async (
                 inboundTriageTokenListJsonPathOf(options),
               ),
             ),
-            config: {
-              ...config.ingest.workNeedGate,
-              dutiesText: fs.readFileSync(
-                config.ingest.workNeedGate.dutiesFilePath,
-                'utf8',
+            config: config.ingest.workNeedGate,
+            readDutiesText: () =>
+              readInboundWorkNeedGateDutiesText(
+                config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
               ),
-              userPromptTemplateText: fs.readFileSync(
-                config.ingest.workNeedGate.userPromptTemplateFilePath,
-                'utf8',
-              ),
-            },
             decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
               config.ingest.stateFilePath,
             ),
@@ -693,17 +688,11 @@ export const runIngestSlackInboundMessages = async (
                 inboundTriageTokenListJsonPathOf(options),
               ),
             ),
-            config: {
-              ...config.ingest.workNeedGate,
-              dutiesText: fs.readFileSync(
-                config.ingest.workNeedGate.dutiesFilePath,
-                'utf8',
+            config: config.ingest.workNeedGate,
+            readDutiesText: () =>
+              readInboundWorkNeedGateDutiesText(
+                config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
               ),
-              userPromptTemplateText: fs.readFileSync(
-                config.ingest.workNeedGate.userPromptTemplateFilePath,
-                'utf8',
-              ),
-            },
             decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
               config.ingest.stateFilePath,
             ),

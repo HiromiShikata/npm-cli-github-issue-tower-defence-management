@@ -161,6 +161,7 @@ export type ProcessInboundMessagesDependencies = {
   workNeedGate?: {
     repository: InboundWorkNeedGateRepository;
     config: InboundWorkNeedGateConfig;
+    readDutiesText: () => string;
     decisionLog: InboundWorkNeedGateDecisionLog;
     skippedMessageLog: InboundWorkNeedGateSkippedMessageLog;
   };
@@ -343,26 +344,44 @@ export class ProcessInboundMessagesUseCase {
             ReturnType<InboundWorkNeedGateRepository['judge']>
           > | null = null;
           let gateJudgement: InboundWorkNeedGateJudgement | null = null;
-          try {
-            const run = await workNeedGate.repository.judge({
-              model: workNeedGate.config.model,
-              systemPrompt: buildInboundWorkNeedGateSystemPrompt(
-                workNeedGate.config.dutiesText ?? '',
-              ),
-              userPrompt: buildInboundWorkNeedGateUserPrompt(
-                workNeedGate.config.userPromptTemplateText ?? '',
-                {
+          let gateError: unknown = null;
+          let inputTokens = 0;
+          let outputTokens = 0;
+          let latencyMs = 0;
+          for (
+            let attempt = 0;
+            attempt < 2 && gateJudgement === null;
+            attempt += 1
+          ) {
+            try {
+              const run = await workNeedGate.repository.judge({
+                model: workNeedGate.config.model,
+                systemPrompt: buildInboundWorkNeedGateSystemPrompt(
+                  workNeedGate.readDutiesText(),
+                ),
+                userPrompt: buildInboundWorkNeedGateUserPrompt({
                   sender: message.senderAddress,
                   subject: message.subject,
                   body: message.body,
-                },
-              ),
-            });
-            const parsed = parseInboundWorkNeedGateReply(run.text);
-            if (!parsed.ok) throw new Error(parsed.error);
-            gateRun = run;
-            gateJudgement = parsed.judgement;
-          } catch (error) {
+                }),
+              });
+              inputTokens += run.inputTokens;
+              outputTokens += run.outputTokens;
+              latencyMs += run.latencyMs ?? 0;
+              const parsed = parseInboundWorkNeedGateReply(run.text);
+              if (!parsed.ok) throw new Error(parsed.error);
+              gateRun = {
+                ...run,
+                inputTokens,
+                outputTokens,
+                latencyMs,
+              };
+              gateJudgement = parsed.judgement;
+            } catch (error) {
+              gateError = error;
+            }
+          }
+          if (gateRun === null || gateJudgement === null) {
             await workNeedGate.decisionLog.append({
               messageId: message.messageId,
               sender: message.senderAddress,
@@ -376,7 +395,7 @@ export class ProcessInboundMessagesUseCase {
               outputTokens: null,
               latencyMs: null,
               timestamp,
-              error: errorReasonOf(error),
+              error: errorReasonOf(gateError),
             });
           }
           if (gateRun !== null && gateJudgement !== null) {

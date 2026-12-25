@@ -23,10 +23,6 @@ export const parseInboundWorkNeedGateConfig = (
     throw new Error('inboundMessageIngest.workNeedGate must be an object');
   return {
     model: requiredString(raw, 'model'),
-    dutiesFilePath: requiredString(raw, 'dutiesFilePath'),
-    userPromptTemplateFilePath: requiredString(
-      raw,
-      'userPromptTemplateFilePath',
-    ),
+    skillsDirectoryPath: requiredString(raw, 'skillsDirectoryPath'),
   };
 };
