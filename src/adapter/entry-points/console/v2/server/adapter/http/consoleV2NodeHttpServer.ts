@@ -46,6 +46,10 @@ export const handleConsoleV2NodeHttpRequest = async (
     headers,
   };
   try {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    if (chunks.length > 0)
+      consoleRequest.body = Buffer.concat(chunks).toString('utf8');
     const result = await input.handle(consoleRequest);
     if (result.kind === 'json') {
       if (result.statusCode === 401 && result.body === 'Unauthorized') {

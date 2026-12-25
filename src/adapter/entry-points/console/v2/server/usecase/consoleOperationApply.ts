@@ -1,4 +1,8 @@
 import {
+  consoleChangeLogAppend,
+  consoleChangeLogCreate,
+} from '../domain/consoleChangeLog';
+import {
   consoleOperationLedgerRecord,
   type ConsoleOperation,
   type ConsoleOperationOutcome,
@@ -6,11 +10,13 @@ import {
 import type { ConsoleOperationApplier } from './adapter-interface/consoleOperationApplier';
 import type { ConsoleOperationLedgerRepository } from './adapter-interface/consoleOperationLedgerRepository';
 import type { ConsoleProjectItemSource } from './adapter-interface/consoleProjectItemSource';
+import type { ConsoleChangeLogRepository } from './adapter-interface/consoleChangeLogRepository';
 
 export type ConsoleOperationApplyDependencies = {
   operationApplier: ConsoleOperationApplier;
   operationLedgerRepository: ConsoleOperationLedgerRepository;
   projectItemSource: ConsoleProjectItemSource;
+  changeLogRepository: ConsoleChangeLogRepository;
 };
 
 export type ConsoleOperationApplyResult =
@@ -60,9 +66,38 @@ export const consoleOperationApply =
     if (recordResult.kind === 'alreadyRecorded') {
       return recordResult.outcome;
     }
+    if (outcome.kind !== 'applied' && outcome.kind !== 'rejected') {
+      return outcome;
+    }
     await dependencies.operationLedgerRepository.save(
       projectCode,
       recordResult.ledger,
     );
+    if (outcome.kind === 'applied') {
+      const currentResult =
+        await dependencies.projectItemSource.readCurrent(projectCode);
+      if (currentResult.kind === 'unknownProject') {
+        return { kind: 'unknownProject' };
+      }
+      const currentItem = currentResult.projectItems.find(
+        (projectItem) => projectItem.projectItemId === operation.projectItemId,
+      );
+      if (currentItem === undefined) {
+        return outcome;
+      }
+      const loadedLog =
+        await dependencies.changeLogRepository.load(projectCode);
+      let log = loadedLog;
+      if (log === undefined) {
+        const creation = consoleChangeLogCreate(projectCode, 10);
+        if (creation.kind !== 'created') return outcome;
+        log = creation.log;
+      }
+      await dependencies.changeLogRepository.save(
+        consoleChangeLogAppend(log, [
+          { kind: 'upsert', projectItem: currentItem },
+        ]),
+      );
+    }
     return outcome;
   };
