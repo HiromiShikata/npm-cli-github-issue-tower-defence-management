@@ -81,9 +81,7 @@ type RecordedDraft = {
 };
 
 const recordedDrafts = (): RecordedDraft[] =>
-  recordMock.mock.calls.map(
-    ([draft]) => draft as unknown as RecordedDraft,
-  );
+  recordMock.mock.calls.map(([draft]) => draft as unknown as RecordedDraft);
 
 const hydrationPhases = (): string[] =>
   recordedDrafts()
@@ -136,8 +134,8 @@ describe('useConsoleTabData list hydration runs beside the server request', () =
   });
 
   it('does not let a device read that finishes after a newer server result overwrite it', async () => {
-    let releaseDeviceRead: (value: ConsoleStoredLists | null) => void =
-      () => undefined;
+    let releaseDeviceRead: (value: ConsoleStoredLists | null) => void = () =>
+      undefined;
     readMock.mockImplementation(
       () =>
         new Promise<ConsoleStoredLists | null>((resolve) => {
@@ -161,9 +159,7 @@ describe('useConsoleTabData list hydration runs beside the server request', () =
       await Promise.resolve();
     });
 
-    expect(result.current.snapshots.prs?.items[0]?.title).toBe(
-      'network title',
-    );
+    expect(result.current.snapshots.prs?.items[0]?.title).toBe('network title');
     expect(result.current.snapshots.prs?.fromCache).toBe(false);
   });
 
@@ -227,9 +223,7 @@ describe('useConsoleTabData list hydration runs beside the server request', () =
     renderHook(() => useConsoleTabData('acme'));
 
     await waitFor(() => expect(hydrationPhases()).toContain('miss'));
-    const missEvent = recordedDrafts().find(
-      (draft) => draft.phase === 'miss',
-    );
+    const missEvent = recordedDrafts().find((draft) => draft.phase === 'miss');
     expect(missEvent).toMatchObject({ storedRevisionPresent: false });
   });
 });

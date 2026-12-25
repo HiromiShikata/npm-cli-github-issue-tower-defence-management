@@ -1,3 +1,4 @@
+import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
 import type { ConsoleStoredLists } from './consoleListSync';
 import { openConsoleSyncDatabase } from './consoleSyncDatabase';
 
@@ -45,15 +46,57 @@ const requestToPromise = <T>(request: IDBRequest<T>): Promise<T> =>
     request.onerror = () => reject(request.error);
   });
 
-export const readStoredConsoleLists = (
+export type ConsoleListHydrationPhaseReporter = (
+  phase: ClientDiagnosticListHydrationPhase,
+  storedRevisionPresent?: boolean,
+) => void;
+
+/**
+ * Reads one project's device copy and reports each step of the read so a stall
+ * shows which step it stopped at.
+ */
+export const readStoredConsoleLists = async (
   pjcode: string,
-): Promise<ConsoleStoredLists | null> =>
-  runTransaction('projectLists', 'readonly', async (transaction) => {
-    const record = await requestToPromise(
-      transaction.objectStore('projectLists').get(pjcode),
-    );
-    return (record as ConsoleStoredLists | undefined) ?? null;
-  });
+  reportPhase: ConsoleListHydrationPhaseReporter = () => undefined,
+): Promise<ConsoleStoredLists | null> => {
+  reportPhase('open_started');
+  let database: IDBDatabase;
+  try {
+    database = await openConsoleSyncDatabase();
+  } catch (cause: unknown) {
+    reportPhase('error');
+    throw cause;
+  }
+  reportPhase('open_succeeded');
+  try {
+    return await new Promise<ConsoleStoredLists | null>((resolve, reject) => {
+      const transaction = database.transaction('projectLists', 'readonly');
+      transaction.oncomplete = () => reportPhase('transaction_completed');
+      transaction.onerror = () => {
+        reportPhase('error');
+        reject(transaction.error);
+      };
+      transaction.onabort = () => {
+        reportPhase('error');
+        reject(
+          transaction.error ?? new Error('Console sync transaction aborted'),
+        );
+      };
+      const request = transaction.objectStore('projectLists').get(pjcode);
+      request.onsuccess = () => {
+        const record =
+          (request.result as ConsoleStoredLists | undefined) ?? null;
+        reportPhase(
+          record === null ? 'miss' : 'get_succeeded',
+          record !== null,
+        );
+        resolve(record);
+      };
+    });
+  } finally {
+    database.close();
+  }
+};
 
 export const writeStoredConsoleLists = (
   stored: ConsoleStoredLists,

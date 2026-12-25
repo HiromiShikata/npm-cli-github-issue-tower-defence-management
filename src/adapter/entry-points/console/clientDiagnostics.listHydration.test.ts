@@ -1,4 +1,5 @@
 import { parseClientDiagnosticBatch } from './clientDiagnostics';
+import { CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES } from './ui/src/features/console/logic/clientDiagnosticsContract';
 
 const envelope = {
   at: '2026-12-25T00:00:00.000Z',
@@ -21,15 +22,20 @@ const hydrationEvent = (fields: Record<string, unknown>) => ({
 });
 
 describe('client diagnostics accept list hydration progress events', () => {
+  it.each(
+    CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES.map((phase) => ({
+      name: `phase ${phase}`,
+      body: hydrationEvent({ phase }),
+      ok: true,
+    })),
+  )('$name is accepted', ({ body, ok }) => {
+    expect(parseClientDiagnosticBatch(body).ok).toBe(ok);
+  });
+
   it.each([
     {
       name: 'a valid phase with its fields',
       body: hydrationEvent({}),
-      ok: true,
-    },
-    {
-      name: 'every listed phase',
-      body: hydrationEvent({ phase: 'published' }),
       ok: true,
     },
     {
