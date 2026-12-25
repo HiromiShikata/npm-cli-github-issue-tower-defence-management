@@ -1,3 +1,9 @@
+## [2.301.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.8...v2.301.9) (2026-12-25)
+
+### Bug Fixes
+
+* **inbound:** give the work-need gate the triage criteria so action items need work ([#4406](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4406)) ([ff3699a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ff3699a079cf7c8762a29e37fe8f08bde08cef54))
+
 ## [2.301.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.7...v2.301.8) (2026-12-25)
 
 ### Bug Fixes
