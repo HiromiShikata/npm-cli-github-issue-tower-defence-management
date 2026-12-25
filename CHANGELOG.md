@@ -1,3 +1,9 @@
+## [2.293.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.293.0...v2.293.1) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** keep story toolbar layout still while a story write is in flight ([#4356](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4356)) ([5f6582b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/5f6582ba36a489753abd7c5385d02e17b0e5ad13))
+
 # [2.293.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.292.0...v2.293.0) (2026-12-25)
 
 ### Bug Fixes
