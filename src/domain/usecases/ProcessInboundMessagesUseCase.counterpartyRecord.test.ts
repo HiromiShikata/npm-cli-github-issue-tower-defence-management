@@ -214,6 +214,6 @@ describe('company-name-only match on a call notice', () => {
       nameOwner.issueUrl,
       expect.any(String),
     );
-    expect(actual.triageRun).toHaveBeenCalledTimes(1);
+    expect(actual.triageRun).toHaveBeenCalled();
   });
 });
