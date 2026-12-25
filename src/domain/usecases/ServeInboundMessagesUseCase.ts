@@ -408,7 +408,7 @@ export class ServeInboundMessagesUseCase {
       throw error;
     });
   }
-  private recordEmptyCycleSuccess(source: 'gmail' | 'chat'): void {
+  private recordCycleSuccess(source: 'gmail' | 'chat'): void {
     if (this.d.dryRun) return;
     const nowIso = this.d.clock.nowIso();
     this.namedState.update(() =>
@@ -453,7 +453,7 @@ export class ServeInboundMessagesUseCase {
         deliveries.length === 0 && !sweep && !heldDeliveriesPending;
       if (this.d.triageAvailability?.() === false) {
         if (emptyCycle) {
-          this.recordEmptyCycleSuccess(source);
+          this.recordCycleSuccess(source);
           return;
         }
         if (deliveries.length > 0)
@@ -470,9 +470,18 @@ export class ServeInboundMessagesUseCase {
       }
       const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
       if (searchWaitMilliseconds > 0) {
-        if (deliveries.length === 0 && !sweep) {
-          this.recordEmptyCycleSuccess(source);
-          return;
+        if (!sweep) {
+          if (
+            source === 'chat' &&
+            state.chatBaselineAtIso === null &&
+            state.chatLastSuccessAtIso === null &&
+            !this.d.dryRun
+          )
+            this.namedState.update(() => ({
+              chatBaselineAtIso: this.chatConstructionTimeIso,
+            }));
+          this.recordCycleSuccess(source);
+          if (deliveries.length === 0) return;
         }
         if (deliveries.length > 0)
           this.setHeldDeliveryKeys(source, [
