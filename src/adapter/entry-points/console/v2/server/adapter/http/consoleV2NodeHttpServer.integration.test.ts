@@ -11,6 +11,7 @@ import { createNodeFsConsoleDurableFileSystem } from '../repository/nodeFsConsol
 import { createNodeFsConsoleChangeLogRepository } from '../repository/nodeFsConsoleChangeLogRepository';
 import { createNodeFsConsoleProjectItemRecordRepository } from '../repository/nodeFsConsoleProjectItemRecordRepository';
 import { createNodeFsConsoleOperationLedgerRepository } from '../repository/nodeFsConsoleOperationLedgerRepository';
+import { createNodeFsConsoleStoryRecordRepository } from '../repository/nodeFsConsoleStoryRecordRepository';
 import { consoleChangeLogAppendProjectItemChanges } from '../../usecase/consoleChangeLogAppendProjectItemChanges';
 import { consoleChangeLogReadFullSnapshot } from '../../usecase/consoleChangeLogReadFullSnapshot';
 import { consoleChangeLogReadChangesAfter } from '../../usecase/consoleChangeLogReadChangesAfter';
@@ -348,10 +349,10 @@ describe('real file-backed console V2 HTTP integration', () => {
       baseDirectory: temporaryDirectory,
       fileSystem,
     });
-    const storyRecordRepository = {
-      load: async () => undefined,
-      save: async () => undefined,
-    };
+    const storyRecordRepository = createNodeFsConsoleStoryRecordRepository({
+      baseDirectory: temporaryDirectory,
+      fileSystem,
+    });
     const projectItemRecordRepository =
       createNodeFsConsoleProjectItemRecordRepository({
         baseDirectory: temporaryDirectory,
@@ -456,15 +457,15 @@ describe('real file-backed console V2 HTTP integration', () => {
     const secondStream = await streamUntil(
       port,
       '/v2/api/projects/example-project/stream?k=secret-token',
-      { 'last-event-id': '1' },
-      'id: 2\nevent: patch',
+      { 'last-event-id': '3' },
+      'id: 4\nevent: patch',
     );
-    expect(secondStream.body).toContain('id: 2\nevent: patch\n');
+    expect(secondStream.body).toContain('id: 4\nevent: patch\n');
     const laterChanges = await request(
       port,
-      `/v2/api/projects/example-project/changes?cursor=1${token}`,
+      `/v2/api/projects/example-project/changes?cursor=3${token}`,
     );
-    expect(laterChanges.body).toContain('"revision":2');
+    expect(laterChanges.body).toContain('"revision":4');
     expect(laterChanges.body).toContain('"kind":"upsertStory"');
 
     fakeItems[0] = {
@@ -492,7 +493,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'event: resync',
     );
     expect(resync.body).toContain(
-      'event: resync\ndata: {"latestRevision":15,"reason":"cursorOlderThanRetainedRange"}\n\n',
+      'event: resync\ndata: {"latestRevision":8,"reason":"cursorOlderThanRetainedRange"}\n\n',
     );
 
     await expect(
