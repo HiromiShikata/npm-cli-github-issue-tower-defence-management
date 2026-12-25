@@ -23,4 +23,20 @@ describe('redirectToStoredConsoleVersion', () => {
       expect(replace).toHaveBeenCalledWith(expectedPath);
     }
   });
+
+  test.each([
+    ['v2', '/', true, '/v2/'],
+    ['v2', '/projects/acme', false, null],
+  ] as [string | null, string, boolean, string | null][])('redirects eligible root and project paths for %p at %p', (storedValue, pathname, expectedResult, expectedPath) => {
+    const replace = jest.fn();
+    const localStorage = { getItem: jest.fn(() => storedValue) } as unknown as Storage;
+    const location = { pathname, replace } as unknown as Location;
+
+    expect(redirectToStoredConsoleVersion({ localStorage, location })).toBe(expectedResult);
+    if (expectedPath === null) {
+      expect(replace).not.toHaveBeenCalled();
+    } else {
+      expect(replace).toHaveBeenCalledWith(expectedPath);
+    }
+  });
 });

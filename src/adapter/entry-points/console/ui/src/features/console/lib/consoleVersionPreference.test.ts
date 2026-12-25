@@ -6,6 +6,7 @@ import {
   decideConsoleVersionStartupRedirect,
   parseConsoleTabPath,
   parseStoredConsoleVersion,
+  planV1Navigation,
   selectConsoleVersion,
 } from './consoleVersionPreference';
 
@@ -53,6 +54,30 @@ describe('decideConsoleVersionStartupRedirect', () => {
     ['v2', '/v2/projects/demo-project/prs', null],
   ] as [string | null, string, string | null][])('decides %p at %p as %p', (storedValue, pathname, expected) => {
     expect(decideConsoleVersionStartupRedirect({ storedValue, pathname })).toBe(expected);
+  });
+});
+
+describe('decideConsoleVersionStartupRedirect additions', () => {
+  test.each([
+    ['v2', '/', '/v2/'],
+    ['v2', '/projects/acme', null],
+    ['v2', '/projects/%E0%A4%A/prs', null],
+    ['v1', '/', null],
+    [null, '/', null],
+  ] as [string | null, string, string | null][])('handles %p at %p', (storedValue, pathname, expected) => {
+    expect(decideConsoleVersionStartupRedirect({ storedValue, pathname })).toBe(expected);
+  });
+});
+
+describe('planV1Navigation', () => {
+  test.each([
+    ['v2', '/projects/acme/prs?x=1#y', 'push', { kind: 'redirect', url: '/v2/projects/acme/prs' }],
+    ['v2', '/projects/project%20with%20spaces', 'push', { kind: 'history', method: 'push', url: '/projects/project%20with%20spaces' }],
+    ['v2', '/', 'replace', { kind: 'history', method: 'replace', url: '/' }],
+    ['v1', '/projects/acme/prs?x=1#y', 'replace', { kind: 'history', method: 'replace', url: '/projects/acme/prs?x=1#y' }],
+    [null, '/projects/acme/prs', 'push', { kind: 'history', method: 'push', url: '/projects/acme/prs' }],
+  ] as [string | null, string, 'push' | 'replace', ReturnType<typeof planV1Navigation>][])('plans %p navigation for %p', (storedValue, url, method, expected) => {
+    expect(planV1Navigation({ storedValue, url, method })).toEqual(expected);
   });
 });
 
