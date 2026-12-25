@@ -399,10 +399,12 @@ describe('console offline-first sync routes', () => {
         'Accept-Encoding': 'gzip, deflate, br',
       });
       const encoding = encoded.headers['content-encoding'];
-      expect(encoding === 'br' || encoding === 'gzip').toBe(true);
+      if (encoding !== 'br' && encoding !== 'gzip') {
+        throw new Error(`unexpected content encoding: ${encoding}`);
+      }
       expect(encoded.headers.vary).toContain('Accept-Encoding');
       expect(
-        decompressResponseBody(encoded, encoding as 'br' | 'gzip'),
+        decompressResponseBody(encoded, encoding),
       ).toEqual(identity.body);
       expect(encoded.headers['cache-control']).toBe('private, no-cache');
     },
