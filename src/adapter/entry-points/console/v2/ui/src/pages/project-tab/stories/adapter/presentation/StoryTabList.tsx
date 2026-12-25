@@ -257,6 +257,7 @@ const TaskControls = ({
 export const StoryTabRowView = ({
   row,
   isExpanded,
+  projectNameWithOwner,
   onToggle,
   shownRowFields = [...STORY_TAB_ROW_FIELDS],
   statusOptionNames = [],
@@ -271,6 +272,7 @@ export const StoryTabRowView = ({
 }: {
   row: StoryTabRow;
   isExpanded: boolean;
+  projectNameWithOwner?: string;
   onToggle: () => void;
   shownRowFields?: StoryTabRowField[];
   statusOptionNames?: string[];
@@ -309,12 +311,14 @@ export const StoryTabRowView = ({
       >
         {isExpanded ? '▾' : '▸'}
       </button>
-      <button
-        type="button"
-        onClick={() => onOpenDialog?.({ kind: 'task', row })}
-      >
-        + Add task
-      </button>
+      {projectNameWithOwner !== undefined && projectNameWithOwner !== '' && (
+        <button
+          type="button"
+          onClick={() => onOpenDialog?.({ kind: 'task', row })}
+        >
+          + Add task
+        </button>
+      )}
       <button
         type="button"
         aria-label="Move up"
@@ -393,6 +397,7 @@ export const StoryTabRowView = ({
 export type StoryTabListProps = {
   rows: StoryTabRow[];
   summary: StoryTabSummaryValue;
+  projectNameWithOwner?: string;
   filter?: StoryTabFilter;
   shownRowFields?: StoryTabRowField[];
   statusOptionNames?: string[];
@@ -589,6 +594,7 @@ const StoryOperationDialog = ({
 export const StoryTabList = ({
   rows,
   summary,
+  projectNameWithOwner,
   filter,
   shownRowFields = [...STORY_TAB_ROW_FIELDS],
   statusOptionNames = [],
@@ -741,6 +747,7 @@ export const StoryTabList = ({
           <StoryTabRowView
             key={row.storyOptionId}
             row={row}
+            projectNameWithOwner={projectNameWithOwner}
             isExpanded={
               expanded(row.storyOptionId) || (row.isSearchExpanded ?? false)
             }

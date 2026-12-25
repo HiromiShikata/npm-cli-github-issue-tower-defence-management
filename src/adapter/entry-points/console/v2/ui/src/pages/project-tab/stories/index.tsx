@@ -160,10 +160,12 @@ export const StoryTabPage = ({
   void revision;
   const statusOptionNames =
     state.project.statusOptions?.map((option) => option.name) ?? [];
+  const projectNameWithOwner = state.project.nameWithOwner;
   return (
     <StoryTabList
       rows={rows}
       summary={summary}
+      projectNameWithOwner={projectNameWithOwner}
       filter={filter}
       shownRowFields={viewState.shownRowFields}
       statusOptionNames={statusOptionNames}
@@ -245,24 +247,23 @@ export const StoryTabPage = ({
           value: {},
         })
       }
-      onCreateIssue={(storyName, title, body, agentOptionId, referenceUrl) =>
-        storyOperation({
-          operationId: crypto.randomUUID(),
-          projectItemId: '',
-          kind: 'CreateIssue',
-          value: {
-            nameWithOwner: new URL(state.project.githubProjectUrl).pathname
-              .split('/')
-              .filter(Boolean)
-              .slice(-2)
-              .join('/'),
-            title,
-            body,
-            storyName,
-            agentOptionId,
-            referenceUrl,
-          },
-        })
+      onCreateIssue={
+        projectNameWithOwner !== undefined && projectNameWithOwner !== ''
+          ? (storyName, title, body, agentOptionId, referenceUrl) =>
+              storyOperation({
+                operationId: crypto.randomUUID(),
+                projectItemId: '',
+                kind: 'CreateIssue',
+                value: {
+                  nameWithOwner: projectNameWithOwner,
+                  title,
+                  body,
+                  storyName,
+                  agentOptionId,
+                  referenceUrl,
+                },
+              })
+          : undefined
       }
       revision={revision}
     />

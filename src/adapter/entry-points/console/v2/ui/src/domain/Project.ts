@@ -2,6 +2,7 @@ export type Project = {
   pjcode: string;
   name: string;
   githubProjectUrl: string;
+  nameWithOwner?: string;
   assigneeLogin?: string;
   visibleAssigneeLogins?: string[];
   workflowBlockerStoryName?: string | null;
