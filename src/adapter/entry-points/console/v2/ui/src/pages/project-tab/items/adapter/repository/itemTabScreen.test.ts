@@ -124,6 +124,30 @@ describe('item tab screen repository functions', () => {
     ).toEqual([]);
   });
 
+  it('rejects when saving the pending operation fails', async () => {
+    const localStore = await prepareLocalStore();
+    localStore.pendingOperationRepository.save = async () => {
+      throw new Error('pending operation storage unavailable');
+    };
+
+    await expect(
+      itemTabScreenOk({
+        localStore,
+        clock: createInMemoryClock(),
+        randomUUID: () => 'operation-failed',
+      })({
+        pjcode: 'project-a',
+        screenUrl: '/projects/project-a/prs',
+        tabName: 'Awaiting Owner',
+        agentFilter: null,
+        projectItemId: item.projectItemId,
+        projectItemKind: item.kind,
+        repositoryNameWithOwner: item.repositoryNameWithOwner ?? null,
+        number: item.number,
+      }),
+    ).rejects.toThrow('pending operation storage unavailable');
+  });
+
   it('deletes the operation on undo and restores the row in the returned screen', async () => {
     const localStore = await prepareLocalStore();
     const clock = createInMemoryClock();

@@ -516,3 +516,155 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
     ),
   ).toEqual([]);
 });
+
+test('uses current row values after submitting a different row', async ({
+  page,
+}) => {
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
+
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction('projectItems', 'readwrite');
+          const store = transaction.objectStore('projectItems');
+          const getRequest = store.get([
+            'fictional-project',
+            'item-awaiting-01',
+          ]);
+          getRequest.onerror = () => reject(getRequest.error);
+          getRequest.onsuccess = () => {
+            const row = getRequest.result;
+            row.agent = 'agent-b';
+            store.put(row);
+          };
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+  );
+
+  await page
+    .locator('[data-item-id="item-awaiting-00"]')
+    .getByRole('button', { name: 'ok & Awaiting Workspace' })
+    .click();
+  await expect(page.locator('[data-item-id="item-awaiting-00"]')).toHaveCount(
+    0,
+  );
+  await expect(page.locator('[data-item-id="item-awaiting-01"]')).toContainText(
+    'agent-b',
+  );
+});
+
+test('keeps both rows hidden when two ok actions are clicked back to back', async ({
+  page,
+}) => {
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
+
+  const states = await page.evaluate(() => {
+    const observed: string[][] = [];
+    const readVisibleIds = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-item-id]'))
+        .filter((row) => row.querySelector('[data-testid="item-row"]'))
+        .map((row) => row.dataset.itemId ?? '');
+    const observer = new MutationObserver(() =>
+      observed.push(readVisibleIds()),
+    );
+    observer.observe(document.body, { childList: true, subtree: true });
+    const click = (id: string) => {
+      const button = document.querySelector<HTMLElement>(
+        `[data-item-id="${id}"] button[aria-label="ok & Awaiting Workspace"]`,
+      );
+      if (!button) throw new Error(`Missing ok button for ${id}`);
+      button.click();
+    };
+    click('item-awaiting-00');
+    click('item-awaiting-01');
+    return new Promise<string[][]>((resolve) =>
+      window.setTimeout(() => {
+        observer.disconnect();
+        resolve(observed.concat([readVisibleIds()]));
+      }, 300),
+    );
+  });
+
+  for (const visibleIds of states) {
+    expect(visibleIds).not.toContain('item-awaiting-00');
+    expect(visibleIds).not.toContain('item-awaiting-01');
+  }
+  await expect(page.locator('[data-item-id="item-awaiting-00"]')).toHaveCount(
+    0,
+  );
+  await expect(page.locator('[data-item-id="item-awaiting-01"]')).toHaveCount(
+    0,
+  );
+  const pendingItemIds = await page.evaluate(
+    (code) =>
+      new Promise<string[]>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            'pendingOperations',
+            'readonly',
+          );
+          const getAll = transaction.objectStore('pendingOperations').getAll();
+          getAll.onerror = () => reject(getAll.error);
+          getAll.onsuccess = () => {
+            database.close();
+            resolve(
+              getAll.result
+                .filter((row: { pjcode: string }) => row.pjcode === code)
+                .map((row: { projectItemId: string }) => row.projectItemId),
+            );
+          };
+        };
+      }),
+    projectCode,
+  );
+  expect(pendingItemIds).toEqual(
+    expect.arrayContaining(['item-awaiting-00', 'item-awaiting-01']),
+  );
+});
+
+test('restores a row and reports a failed save', async ({ page }) => {
+  await page.addInitScript(() => {
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const storeNames = args[0];
+      const mode = args[1];
+      const names =
+        typeof storeNames === 'string' ? [storeNames] : Array.from(storeNames);
+      if (mode === 'readwrite' && names.includes('pendingOperations')) {
+        throw new Error('pending operation storage unavailable');
+      }
+      return originalTransaction.apply(this, args);
+    };
+  });
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
+
+  await page
+    .locator('[data-item-id="item-awaiting-00"]')
+    .getByRole('button', { name: 'ok & Awaiting Workspace' })
+    .click();
+
+  await expect(page.locator('[data-item-id="item-awaiting-00"]')).toHaveCount(
+    1,
+  );
+  await expect(page.getByRole('alert')).toHaveText(
+    'Failed to save: pending operation storage unavailable',
+  );
+});
