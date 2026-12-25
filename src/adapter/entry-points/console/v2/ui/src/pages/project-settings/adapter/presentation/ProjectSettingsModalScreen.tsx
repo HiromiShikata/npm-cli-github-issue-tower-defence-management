@@ -180,9 +180,7 @@ export const ProjectSettingsModalScreen = ({
             </label>
             <input
               id="console-comment-oldest-count"
-              type="text"
-              role="spinbutton"
-              inputMode="numeric"
+              type="number"
               min={0}
               step={1}
               aria-label="Oldest"
@@ -211,9 +209,7 @@ export const ProjectSettingsModalScreen = ({
             </label>
             <input
               id="console-comment-latest-count"
-              type="text"
-              role="spinbutton"
-              inputMode="numeric"
+              type="number"
               min={0}
               step={1}
               aria-label="Latest"
