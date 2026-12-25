@@ -1,6 +1,6 @@
 import type {
-  PendingOperation,
   PendingOperationValue,
+  PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from '../../domain/PendingOperation';
 
 type PendingOperationValueKind = PendingOperationValue['kind'];
@@ -11,16 +11,18 @@ type PendingOperationValuePayload = {
   };
 }[PendingOperationValueKind];
 
-export type PendingOperationValueOperation = Pick<
-  PendingOperation,
-  | 'operationId'
-  | 'projectItemId'
-  | 'state'
-  | 'attemptCount'
-  | 'rejectionReason'
-  | 'createdAt'
-> &
-  PendingOperationValuePayload;
+export type PendingOperationValueOperation = {
+  [Kind in PendingOperationValueKind]: {
+    operationId: string;
+    projectItemId: Kind extends (typeof PROJECT_TARGETED_PENDING_OPERATION_KINDS)[number]
+      ? string | null
+      : string;
+    state: 'Queued' | 'Sending' | 'Rejected';
+    attemptCount: number;
+    rejectionReason: string | null;
+    createdAt: Date;
+  } & Extract<PendingOperationValuePayload, { kind: Kind }>;
+}[PendingOperationValueKind];
 
 export type LocalPendingOperationRepository = {
   listByProject: (pjcode: string) => Promise<PendingOperationValueOperation[]>;

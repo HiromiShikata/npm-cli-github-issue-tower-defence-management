@@ -1,6 +1,6 @@
 import type { Comment } from '../domain/Comment';
 import { overlayCommentsWithPendingOperations } from '../domain/CommentOverlay';
-import type { PendingOperation } from '../domain/PendingOperation';
+import type { ProjectOrItemPendingOperation } from '../domain/PendingOperation';
 import type { Project } from '../domain/Project';
 import type { ProjectItem } from '../domain/ProjectItem';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
@@ -27,7 +27,7 @@ export const screenDataBuild = (
   project: Project,
   stories: Story[],
   items: ProjectItem[],
-  pendingOperations: PendingOperation[],
+  pendingOperations: ProjectOrItemPendingOperation[],
   itemDetail?: ScreenItemDetail,
 ): ScreenData => {
   const screen: ScreenData = {
