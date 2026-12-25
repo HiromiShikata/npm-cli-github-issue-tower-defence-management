@@ -2,6 +2,7 @@ import type { Comment } from '../domain/Comment';
 import type { Project } from '../domain/Project';
 import type { ProjectItem } from '../domain/ProjectItem';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
+import type { ProjectPreparationLimitList } from '../domain/ProjectPreparationLimit';
 import type { Story } from '../domain/Story';
 import type { SyncCursor } from '../domain/SyncCursor';
 import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
@@ -19,6 +20,7 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
   >();
   const cursors = new Map<string, SyncCursor>();
   const screens = new Map<string, ScreenData>();
+  let projectPreparationLimitList: ProjectPreparationLimitList | null = null;
   const projectOperations = (pjcode: string) => {
     let value = operations.get(pjcode);
     if (!value) {
@@ -28,6 +30,12 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
     return value;
   };
   return {
+    projectPreparationLimitRepository: {
+      load: async () => projectPreparationLimitList,
+      save: async (list) => {
+        projectPreparationLimitList = list;
+      },
+    },
     projectRepository: {
       load: async (pjcode) => projects.get(pjcode),
       save: async (project) => {

@@ -2,6 +2,7 @@ import type { LocalCommentRepository } from './localCommentRepository';
 import type { LocalPendingOperationRepository } from './localPendingOperationRepository';
 import type { LocalProjectItemDetailRepository } from './localProjectItemDetailRepository';
 import type { LocalProjectItemRepository } from './localProjectItemRepository';
+import type { LocalProjectPreparationLimitRepository } from './localProjectPreparationLimitRepository';
 import type { LocalProjectRepository } from './localProjectRepository';
 import type { LocalScreenSnapshotRepository } from './localScreenSnapshotRepository';
 import type { LocalStoryRepository } from './localStoryRepository';
@@ -9,6 +10,7 @@ import type { LocalSyncCursorRepository } from './localSyncCursorRepository';
 import type { LocalSyncPatchRepository } from './localSyncPatchRepository';
 export type LocalStoreRepositories = {
   projectRepository: LocalProjectRepository;
+  projectPreparationLimitRepository: LocalProjectPreparationLimitRepository;
   storyRepository: LocalStoryRepository;
   projectItemRepository: LocalProjectItemRepository;
   projectItemDetailRepository: LocalProjectItemDetailRepository;
