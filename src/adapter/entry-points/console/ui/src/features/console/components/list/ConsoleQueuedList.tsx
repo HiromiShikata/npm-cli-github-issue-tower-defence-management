@@ -62,7 +62,10 @@ export const ConsoleQueuedList = ({
             />
           </li>
         ) : (
-          <li key={row.item.itemId} className="console-list-row">
+          <li
+            key={row.item.itemId}
+            className="console-list-row console-queued-list-row-content-visibility"
+          >
             <ConsoleQueuedItemRow
               item={row.item}
               isActive={row.item.itemId === activeItemId}

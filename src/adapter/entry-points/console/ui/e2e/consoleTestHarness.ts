@@ -365,6 +365,41 @@ export const CONSOLE_E2E_TAB_ITEMS: Record<string, ConsoleFixtureListItem[]> = {
   ],
 };
 
+export const CONSOLE_E2E_OFFLINE_FIRST_LAST_TAB_SUMMARY =
+  'The final tab row keeps this complete executive summary visible after it is brought into the viewport, including the operational context, the verification result, and the next action for the assigned engineer.';
+export const CONSOLE_E2E_OFFLINE_FIRST_LAST_QUEUED_SUMMARY =
+  'The final queued row keeps this complete executive summary visible after it is brought into the viewport, including the dependency decision, the rollout evidence, and the next action for the assigned engineer.';
+
+const buildOfflineFirstListItems = (
+  items: ConsoleFixtureListItem[],
+  lastSummary: string,
+): ConsoleFixtureListItem[] => {
+  const firstItem = items[0];
+  const lastItem = items[1];
+  if (firstItem === undefined || lastItem === undefined) {
+    throw new Error('Offline-first list fixtures require two source items');
+  }
+  const fillerItems = Array.from({ length: 6 }, (_, index) => ({
+    ...firstItem,
+    number: 9800 + index,
+    title: `Review the offline-first list rendering checkpoint ${index + 1}`,
+    url: `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${9800 + index}`,
+    projectItemId: `PVTI_lADOABCD1234zgOFFLINE${index}`,
+    itemId: `PVTI_lADOABCD1234zgOFFLINE${index}`,
+    executiveSummary:
+      'This long executive summary keeps the list row representative of production content while it is outside the phone viewport, covering the observed behavior, the evidence collected, and the follow-up action.',
+  }));
+  return [
+    {
+      ...firstItem,
+      executiveSummary:
+        'This long executive summary keeps the first list row representative of production content, covering the observed behavior, the evidence collected, and the follow-up action.',
+    },
+    ...fillerItems,
+    { ...lastItem, executiveSummary: lastSummary },
+  ];
+};
+
 const CONSOLE_E2E_STORIES_SNAPSHOT = {
   pjcode: CONSOLE_E2E_PJCODE,
   generatedAt: '2026-06-18T01:22:09.000Z',
@@ -676,10 +711,23 @@ const writeFixtureData = (
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
   relatedPullRequestBodyImage = false,
+  offlineFirstListLayout = false,
 ): void => {
-  for (const [tab, items] of Object.entries(
+  for (const [tab, sourceItems] of Object.entries(
     consoleE2eTabItems(relatedPullRequestBodyImage),
   )) {
+    const items =
+      offlineFirstListLayout && tab === 'prs'
+        ? buildOfflineFirstListItems(
+            sourceItems,
+            CONSOLE_E2E_OFFLINE_FIRST_LAST_TAB_SUMMARY,
+          )
+        : offlineFirstListLayout && tab === 'queued'
+          ? buildOfflineFirstListItems(
+              sourceItems,
+              CONSOLE_E2E_OFFLINE_FIRST_LAST_QUEUED_SUMMARY,
+            )
+          : sourceItems;
     const tabDir = path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, tab);
     fs.mkdirSync(tabDir, { recursive: true });
     const agentOptions = tab === 'queued' || tab === 'prs' ? AGENT_OPTIONS : [];
@@ -1732,6 +1780,8 @@ export const startConsoleE2eHarness = async (options?: {
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
   relatedPullRequestBodyImage?: boolean;
+  offlineFirstListLayout?: boolean;
+  offlineFirstListExecutiveSummaryLength?: number;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -1740,6 +1790,7 @@ export const startConsoleE2eHarness = async (options?: {
     options?.offlineNeverOpenedTaskDetail,
     options?.productionScaleTaskDetail,
     options?.relatedPullRequestBodyImage === true,
+    options?.offlineFirstListLayout === true,
   );
   const productionScale = options?.productionScaleTaskDetail;
   const openedItemPriorityLoad =
@@ -1766,14 +1817,24 @@ export const startConsoleE2eHarness = async (options?: {
           'TDPM Console port',
           '2026-06-18T04:00:00.000Z',
         ),
-    ).map((item) => ({
-      ...item,
-      executiveSummary: summarizeLastCommentBodies(
+    ).map((item) => {
+      const executiveSummary = summarizeLastCommentBodies(
         buildE2eCommentBodies(item.number, openedItemPriorityLoad).slice(
           -RECENT_COMMENT_BODIES_COUNT,
         ),
-      ),
-    }));
+      );
+      return {
+        ...item,
+        executiveSummary:
+          executiveSummary === null ||
+          options?.offlineFirstListExecutiveSummaryLength === undefined
+            ? executiveSummary
+            : executiveSummary.padEnd(
+                options.offlineFirstListExecutiveSummaryLength,
+                ' production-scale summary',
+              ),
+      };
+    });
     fs.writeFileSync(
       path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
       JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),

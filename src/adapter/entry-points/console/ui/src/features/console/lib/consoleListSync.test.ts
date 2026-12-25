@@ -158,7 +158,7 @@ describe('syncConsoleProjectLists', () => {
     const requests: Array<number | null> = [];
     const result = await syncConsoleProjectLists({
       pjcode: 'acme',
-      readStored: async () => stored,
+      knownStored: stored,
       writeStored: async (value) => {
         written.push(value);
       },
@@ -188,7 +188,7 @@ describe('syncConsoleProjectLists', () => {
     const requests: Array<number | null> = [];
     await syncConsoleProjectLists({
       pjcode: 'acme',
-      readStored: async () => stored,
+      knownStored: stored,
       writeStored: async () => undefined,
       fetchLists: async (_pjcode, since) => {
         requests.push(since);
@@ -210,7 +210,7 @@ describe('syncConsoleProjectLists', () => {
     await expect(
       syncConsoleProjectLists({
         pjcode: 'acme',
-        readStored: async () => null,
+        knownStored: null,
         writeStored: async () => undefined,
         fetchLists: async () => ({ unexpected: true }),
         signal: new AbortController().signal,
