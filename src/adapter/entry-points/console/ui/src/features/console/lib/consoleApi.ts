@@ -467,7 +467,10 @@ export const readJsonWithLocalCopy = async (
         announceServerReachable(requestStartedAt);
       } else {
         onNetworkFailure?.(result.cause);
-        console.warn('Failed to refresh a stored console response:', result.cause);
+        console.warn(
+          'Failed to refresh a stored console response:',
+          result.cause,
+        );
       }
     });
     return firstResult.localCopy;
@@ -764,7 +767,8 @@ export const createConsoleApiClient = (
         '/api/itembody',
         url,
         signal,
-        (value) => onNetworkSource?.(isRecord(value) ? getString(value.body) : ''),
+        (value) =>
+          onNetworkSource?.(isRecord(value) ? getString(value.body) : ''),
         onNetworkFailure,
       );
       return isRecord(payload) ? getString(payload.body) : '';

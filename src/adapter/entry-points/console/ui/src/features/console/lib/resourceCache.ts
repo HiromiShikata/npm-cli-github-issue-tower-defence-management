@@ -196,7 +196,9 @@ export class ResourceCache<T> {
     };
   };
 
-  subscribeToRefreshFailed = (listener: (key: string) => void): (() => void) => {
+  subscribeToRefreshFailed = (
+    listener: (key: string) => void,
+  ): (() => void) => {
     this.failureListeners.add(listener);
     return () => {
       this.failureListeners.delete(listener);

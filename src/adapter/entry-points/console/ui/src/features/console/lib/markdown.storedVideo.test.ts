@@ -14,7 +14,9 @@ const storeVideoKindFromPreviousPageLoad = async (): Promise<void> => {
     json: async () => ({ kind: 'video' }),
   }));
   global.fetch = fetcher as unknown as typeof fetch;
-  const previousPage = renderHook(() => useAttachmentKinds([videoUrl], itemUrl));
+  const previousPage = renderHook(() =>
+    useAttachmentKinds([videoUrl], itemUrl),
+  );
   await waitFor(() =>
     expect(previousPage.result.current.get(videoUrl)).toBe('video'),
   );
@@ -38,12 +40,10 @@ describe('stored video first frame', () => {
 
     await act(async () => undefined);
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-    const html = renderMarkdownToSafeHtml(
-      videoUrl,
-      undefined,
-      0,
-      { itemUrl, kinds: currentPage.result.current },
-    );
+    const html = renderMarkdownToSafeHtml(videoUrl, undefined, 0, {
+      itemUrl,
+      kinds: currentPage.result.current,
+    });
 
     expect(html).toContain(
       `<video controls preload="metadata" src="/api/media?url=${encodeURIComponent(videoUrl)}&itemUrl=${encodeURIComponent(itemUrl)}"></video>`,

@@ -1,7 +1,4 @@
-import {
-  ConsoleNetworkError,
-  readJsonWithLocalCopy,
-} from './consoleApi';
+import { ConsoleNetworkError, readJsonWithLocalCopy } from './consoleApi';
 
 class FakeResponse {
   constructor(readonly body: string) {}
@@ -80,7 +77,10 @@ describe('readJsonWithLocalCopy stored-first detail', () => {
     const result = await Promise.race([
       storedRead,
       new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('stored detail was not served')), 200);
+        setTimeout(
+          () => reject(new Error('stored detail was not served')),
+          200,
+        );
       }),
     ]);
 
