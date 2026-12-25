@@ -1,6 +1,6 @@
 export type ConsoleProjectItemKind = 'Issue' | 'PullRequest';
 
-type ConsoleProjectItemBase = {
+export type ConsoleProjectItem = {
   projectItemId: string;
   kind: ConsoleProjectItemKind;
   number: number;
@@ -16,9 +16,6 @@ type ConsoleProjectItemBase = {
   dependedIssueUrls: string[];
   statusLabelTargetStatus: string | null;
   hasStatusLabelMismatch: boolean;
-};
-
-type ConsoleProjectItemDetails = {
   url?: string;
   repositoryNameWithOwner?: string;
   labels?: string[];
@@ -26,6 +23,3 @@ type ConsoleProjectItemDetails = {
   createdAt?: string;
   executiveSummary?: string | null;
 };
-
-export type ConsoleProjectItem =
-  ConsoleProjectItemBase | (ConsoleProjectItemBase & ConsoleProjectItemDetails);

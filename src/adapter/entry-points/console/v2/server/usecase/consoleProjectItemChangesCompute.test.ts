@@ -60,6 +60,12 @@ describe('consoleProjectItemEquals', () => {
       dependedIssueUrls: ['https://example.test/issue/2'],
       statusLabelTargetStatus: 'Done',
       hasStatusLabelMismatch: true,
+      url: 'https://example.test/issue/2',
+      repositoryNameWithOwner: 'example/repository',
+      labels: ['bug'],
+      relatedOpenPullRequestUrls: ['https://example.test/pull/2'],
+      createdAt: '2026-12-25T00:00:00Z',
+      executiveSummary: 'Changed summary',
     };
 
     for (const field of cases) {
