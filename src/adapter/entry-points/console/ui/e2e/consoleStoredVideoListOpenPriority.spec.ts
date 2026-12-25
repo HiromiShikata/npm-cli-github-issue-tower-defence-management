@@ -7,7 +7,7 @@ test.use({ ...devices['Pixel 5'], hasTouch: true, isMobile: true });
 
 const itemUrl = 'https://github.com/example/repository/issues/42';
 const sources = Array.from({ length: 8 }, (_, index) => `https://github.com/user-attachments/assets/list-video-${index}`);
-const body = sources.join('\n');
+const body = sources.join('\n\n');
 const fixture = path.join(__dirname, 'fixtures', 'csp-sample.webm');
 
 test('opens every stored list video within 200 ms before background work resumes', async ({ page }) => {
@@ -26,10 +26,12 @@ test('opens every stored list video within 200 ms before background work resumes
     await page.route('**/api/attachment-kind**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ kind: 'video' }) }));
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();
-    const row = page.locator('.console-item-row').first();
+    const row = page.getByRole('button', { name: 'issueOpen Priority issue 1 #' });
     await expect(row).toBeVisible();
     await row.click();
-    await page.locator('.console-panel-toggle', { hasText: 'Description' }).click();
+    const descriptionToggle = page.locator('.console-panel-toggle', { hasText: 'Description' });
+    await expect(descriptionToggle).toHaveAttribute('aria-expanded', 'false');
+    await descriptionToggle.click();
     await expect.poll(() => page.locator('.console-detail-body video').count(), { timeout: 10_000 }).toBe(8);
     await expect.poll(() => page.evaluate(async (urls) => { const cache = await caches.open('console-image-v1'); return (await cache.keys()).filter((entry) => urls.includes(new URL(entry.url).searchParams.get('url') ?? '')).length; }, sources), { timeout: 90_000 }).toBe(8);
     await page.goto(harness.appRootUrl);
@@ -38,7 +40,8 @@ test('opens every stored list video within 200 ms before background work resumes
     detailOpen = true;
     const clickAt = await page.evaluate(() => performance.now());
     await row.click();
-    await page.locator('.console-panel-toggle', { hasText: 'Description' }).click();
+    await expect(descriptionToggle).toHaveAttribute('aria-expanded', 'false');
+    await descriptionToggle.click();
     await expect.poll(() => page.locator('.console-detail-body video').count(), { timeout: 10_000 }).toBe(8);
     await expect.poll(() => page.locator('.console-detail-body video').evaluateAll((videos) => videos.every((video) => (video as HTMLVideoElement).readyState >= 2)), { timeout: 200 }).toBe(true);
     const elapsed = await page.evaluate((started) => performance.now() - started, clickAt);
