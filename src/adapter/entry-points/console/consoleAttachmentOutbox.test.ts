@@ -206,6 +206,7 @@ describe('console attachment outbox', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
   test('honours rate-limit retry times and exponentially backs off thrown failures without dropping files', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
@@ -327,6 +328,7 @@ describe('console attachment outbox', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
   test('a late upload is available to a restarted outbox for an immediate deferred write', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
@@ -406,6 +408,7 @@ describe('console attachment outbox', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
   test('keeps concurrent uploads and deferred writes for a later processDue call', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
