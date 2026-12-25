@@ -716,7 +716,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           conversationId === undefined
             ? []
             : [
-                ...(item.body === null ? [] : [item.body]),
+                ...(mentionDecidingBodiesByUrl.get(item.htmlUrl) ?? []),
                 ...(commentsByUrl.get(item.htmlUrl) ?? [])
                   .filter((comment) => !isInboundTaskCommentBody(comment.body))
                   .map((comment) => comment.body),
@@ -728,7 +728,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           title: item.title,
         };
         if (item.body !== null) task.body = item.body;
-        if (conversationMentionExcerpts.length > 0)
+        if (conversationId !== undefined)
           task.conversationMentionExcerpts = [
             ...new Set(conversationMentionExcerpts),
           ].slice(0, 5);

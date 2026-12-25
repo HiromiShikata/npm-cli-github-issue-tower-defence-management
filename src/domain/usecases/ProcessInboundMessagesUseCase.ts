@@ -1942,9 +1942,7 @@ export class ProcessInboundMessagesUseCase {
     triageModel: string,
   ): Promise<{ tasks: CandidateTask[]; usage: InboundTriageUsage | null }> {
     const threadIdOnlyTasks = tasks.filter(
-      (task) =>
-        task.conversationMentionExcerpts !== undefined &&
-        task.conversationMentionExcerpts.length > 0,
+      (task) => task.conversationMentionExcerpts !== undefined,
     );
     if (threadIdOnlyTasks.length === 0) return { tasks, usage: null };
     const run = await this.dependencies.triageRepository.runTriage({
