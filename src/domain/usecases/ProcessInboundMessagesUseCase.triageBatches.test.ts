@@ -46,6 +46,15 @@ const messageCount = INBOUND_TRIAGE_BATCH_MAX_MESSAGES + 1;
 describe('ProcessInboundMessagesUseCase triage batches', () => {
   it('reports triage batches in delivery order while a later batch may start searching', async () => {
     const events: string[] = [];
+    let releaseFirstReport!: () => void;
+    const firstReportGate = new Promise<void>((resolve) => {
+      let timer: NodeJS.Timeout;
+      releaseFirstReport = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      timer = setTimeout(releaseFirstReport, 3000);
+    });
     const taskRepository: InboundTaskRepository = {
       searchOpenTasksMentioning: async () => [],
       searchOpenTasksMentioningAny: async (
@@ -69,6 +78,8 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
     const triageRepository: InboundTriageRepository = {
       runTriage: async ({ prompt }: { prompt: string }) => {
         events.push('triage');
+        if (events.filter((event) => event === 'triage').length === 2)
+          releaseFirstReport();
         return {
           rawText: JSON.stringify({
             judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
@@ -97,6 +108,7 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
       messages,
       reserveNewTask: () => true,
       onBatchOutcomes: async (batch) => {
+        if (batch.messages[0]?.messageId === 'm1') await firstReportGate;
         events.push(
           `batch ${batch.messages.map((m) => m.messageId).join(',')}`,
         );
