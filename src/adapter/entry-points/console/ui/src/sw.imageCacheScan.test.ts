@@ -48,32 +48,49 @@ function createHarness(): {
   releaseInitialScan: () => void;
 } {
   const listeners: Record<string, (event: unknown) => void> = {};
-  const store = new Map<string, unknown>();
   let releaseInitialScan: () => void = () => undefined;
   const initialScan = new Promise<void>((resolve) => {
     releaseInitialScan = resolve;
   });
-  const imageCache: CacheEntry = {
-    store,
-    match: jest.fn((request: FetchRequest | string) =>
-      Promise.resolve(store.get(requestKey(request))),
-    ),
-    put: jest.fn(async (request: FetchRequest | string, response: unknown) => {
-      store.set(requestKey(request), response);
-    }),
-    delete: jest.fn(async (request: FetchRequest | string) =>
-      store.delete(requestKey(request)),
-    ),
-    keys: jest.fn(async () => {
-      if (imageCache.keys.mock.calls.length === 1) {
-        await initialScan;
-      }
-      return Array.from(store.keys(), (url) => ({ url }));
-    }),
+  const createCache = (waitForInitialScan: boolean): CacheEntry => {
+    const store = new Map<string, unknown>();
+    const cache: CacheEntry = {
+      store,
+      match: jest.fn((request: FetchRequest | string) =>
+        Promise.resolve(store.get(requestKey(request))),
+      ),
+      put: jest.fn(async (request: FetchRequest | string, response: unknown) => {
+        store.set(requestKey(request), response);
+      }),
+      delete: jest.fn(async (request: FetchRequest | string) =>
+        store.delete(requestKey(request)),
+      ),
+      keys: jest.fn(async () => {
+        if (waitForInitialScan && cache.keys.mock.calls.length === 1) {
+          await initialScan;
+        }
+        return Array.from(store.keys(), (url) => ({ url }));
+      }),
+    };
+    return cache;
   };
+  const imageCache = createCache(true);
+  // The pins cache is separate and empty so pin hydration follows the production cache boundary.
+  const pinsCache = createCache(false);
   const fetch = jest.fn();
+  const cachesByName = new Map<string, CacheEntry>([
+    ['console-image-v1', imageCache],
+    ['console-image-pins-v1', pinsCache],
+  ]);
   const cacheStorage = {
-    open: jest.fn(() => Promise.resolve(imageCache)),
+    open: jest.fn((name: string) => {
+      let cache = cachesByName.get(name);
+      if (cache === undefined) {
+        cache = createCache(false);
+        cachesByName.set(name, cache);
+      }
+      return Promise.resolve(cache);
+    }),
   };
   const mockSelf = {
     addEventListener: (type: string, handler: (event: unknown) => void) => {
@@ -98,7 +115,12 @@ function createHarness(): {
     clearTimeout,
   });
   vm.runInContext(swSourceCode, sandbox);
-  return { listeners, fetch, imageCache, releaseInitialScan };
+  return {
+    listeners,
+    fetch,
+    imageCache,
+    releaseInitialScan,
+  };
 }
 
 function dispatchFetch(
