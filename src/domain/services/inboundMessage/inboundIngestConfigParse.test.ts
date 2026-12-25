@@ -35,14 +35,12 @@ describe('parseInboundIngestConfig', () => {
         ...validRaw,
         workNeedGate: {
           model: 'claude-opus-5-5',
-          dutiesFilePath: '/etc/example/duties.txt',
-          userPromptTemplateFilePath: '/etc/example/prompt.txt',
+          skillsDirectoryPath: '/etc/example/skills',
         },
       }).workNeedGate,
     ).toEqual({
       model: 'claude-opus-5-5',
-      dutiesFilePath: '/etc/example/duties.txt',
-      userPromptTemplateFilePath: '/etc/example/prompt.txt',
+      skillsDirectoryPath: '/etc/example/skills',
     });
   });
 

@@ -36,8 +36,7 @@ const writeConfig = (
   tokenListJsonPath?: string,
   githubAppPrivateKeyPaths?: string[],
   workNeedGate?: {
-    dutiesFilePath: string;
-    userPromptTemplateFilePath: string;
+    skillsDirectoryPath: string;
   },
 ): string => {
   const criteria = path.join(directory, 'criteria.md');
@@ -393,11 +392,14 @@ describe('serveInboundMessageIngest', () => {
     expect(noGate.createTask).toHaveBeenCalledTimes(1);
 
     const tokenListJsonPath = path.join(directory, 'gate-tokens.json');
-    const dutiesFilePath = path.join(directory, 'duties.md');
-    const userPromptTemplateFilePath = path.join(directory, 'prompt.md');
     fs.writeFileSync(tokenListJsonPath, JSON.stringify([{ token: 'token' }]));
-    fs.writeFileSync(dutiesFilePath, 'duties');
-    fs.writeFileSync(userPromptTemplateFilePath, 'prompt {{body}}');
+    const skillsDirectoryPath = path.join(directory, 'skills');
+    fs.mkdirSync(skillsDirectoryPath);
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'sample-skill'));
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'sample-skill', 'SKILL.md'),
+      'description: duties',
+    );
     runner.runCommand.mockResolvedValue({
       stdout: JSON.stringify({
         result: JSON.stringify({
@@ -426,13 +428,18 @@ describe('serveInboundMessageIngest', () => {
     });
     await run(
       writeConfig(tokenListJsonPath, {
-        dutiesFilePath,
-        userPromptTemplateFilePath,
+        skillsDirectoryPath,
       }),
       gated,
     );
     expect(gated.createTask).not.toHaveBeenCalled();
     expect(gated.triageRun).not.toHaveBeenCalled();
+      expect(runner.runCommand).toHaveBeenCalledWith(
+        'claude',
+        expect.arrayContaining([
+          expect.stringContaining('sample-skill: duties'),
+        ]),
+      );
   });
 
   it.each(['gmail', 'chat'] as const)(

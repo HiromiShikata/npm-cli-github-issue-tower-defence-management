@@ -1,66 +1,91 @@
 import {
   INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT,
   INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS,
+  INBOUND_WORK_NEED_GATE_EXCLUDED_SKILL_NAMES,
+  INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+  buildInboundWorkNeedGateDuties,
   buildInboundWorkNeedGateSystemPrompt,
   buildInboundWorkNeedGateUserPrompt,
   parseInboundWorkNeedGateReply,
 } from './inboundWorkNeedGate';
 
+const expectedTemplate =
+  '次の連絡を読み、社内の誰か（志方様かエージェント）が、この連絡が届かなければ行わない作業をする必要があるかを判定してください。' +
+  '会社の決まった仕事は、下の一覧（スキル名: 読み込む条件）にあります。' +
+  '連絡がいずれかの仕事の条件に当たり、その仕事に新しい作業（記帳、登録、承諾、返信、判断、支払い、修正など）を生むときと、相手が返事や判断を待っているときは、作業が要ります。' +
+  '社内の誰かの操作の結果として届いた連絡は、その操作の続きの作業（招待の承諾、支払いの記帳など）が残るときだけ作業が要り、操作が行われたことを確かめるだけの連絡（認証コード、ログインの知らせ、受付の控え）は作業が要りません。広告と案内も作業が要りません。\n' +
+  'JSON だけを返してください: {"workNeeded": true か false, "duty": "当たる仕事のスキル名、返信待ちなら reply、なければ none", "reason": "60 文字以内の理由"}\n' +
+  '送り主: {sender}\n件名: {subject}\n本文: {body}';
+
 describe('inbound work-need gate prompt builders', () => {
-  it('builds the exact system prompt', () => {
-    const duties = 'Duty text';
-    expect(buildInboundWorkNeedGateSystemPrompt(duties)).toBe(
-      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\nCompany duties:\n${duties}`,
+  it('defines the exact prompt constants', () => {
+    expect(INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT).toBe(
+      'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.',
     );
+    expect(INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS).toBe(2000);
+    expect(INBOUND_WORK_NEED_GATE_EXCLUDED_SKILL_NAMES).toEqual([
+      'suspicious-access-notification-triage',
+    ]);
+    expect(INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE).toBe(expectedTemplate);
   });
 
   it.each([
     {
-      name: 'replaces each placeholder',
-      template: 'From {sender}; subject {subject}; body {body}',
-      message: {
-        sender: 'sender@example.com',
-        subject: 'Sample subject',
-        body: 'Sample body',
-      },
-      expected:
-        'From sender@example.com; subject Sample subject; body Sample body',
+      name: 'keeps source order and excludes the named skill',
+      sources: [
+        { name: 'z-skill', description: 'last' },
+        {
+          name: 'suspicious-access-notification-triage',
+          description: 'excluded',
+        },
+        { name: 'a-skill', description: 'first' },
+      ],
+      expected: 'z-skill: last\na-skill: first',
     },
-    {
-      name: 'replaces placeholders in one pass',
-      template: '{sender} / {subject} / {body}',
-      message: {
-        sender: '{subject}',
-        subject: 'Sample subject',
-        body: '{sender}',
-      },
-      expected: '{subject} / Sample subject / {sender}',
-    },
-  ])('$name', ({ template, message, expected }) => {
-    expect(buildInboundWorkNeedGateUserPrompt(template, message)).toBe(
-      expected,
+    { name: 'returns empty text for no sources', sources: [], expected: '' },
+  ])('$name', ({ sources, expected }) => {
+    expect(buildInboundWorkNeedGateDuties(sources)).toBe(expected);
+  });
+
+  it('builds the exact system prompt with trimmed duties', () => {
+    expect(buildInboundWorkNeedGateSystemPrompt('  Duty text  ')).toBe(
+      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nDuty text`,
     );
   });
 
-  it('truncates the body at 2000 Unicode code points', () => {
-    const body = 'a'.repeat(2001);
+  it('replaces sender, subject and body in one pass', () => {
+    const replacements = {
+      '{sender}': '{subject}',
+      '{subject}': 'Sample subject',
+      '{body}': '{sender}',
+    };
     expect(
-      buildInboundWorkNeedGateUserPrompt('{body}', {
-        sender: 'sender@example.com',
+      buildInboundWorkNeedGateUserPrompt({
+        sender: '{subject}',
         subject: 'Sample subject',
-        body,
+        body: '{sender}',
       }),
-    ).toBe('a'.repeat(INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS));
+    ).toBe(
+      expectedTemplate.replace(
+        /\{sender\}|\{subject\}|\{body\}/g,
+        (placeholder) => replacements[placeholder as keyof typeof replacements],
+      ),
+    );
   });
 
-  it('keeps a surrogate pair whole at the body boundary', () => {
-    const body = 'a'.repeat(1999) + '😀' + 'b';
-    const prompt = buildInboundWorkNeedGateUserPrompt('{body}', {
+  it('cuts a multi-byte body at exactly 2000 Unicode code points', () => {
+    const body = 'あ'.repeat(2000) + 'い';
+    const prompt = buildInboundWorkNeedGateUserPrompt({
       sender: 'sender@example.com',
       subject: 'Sample subject',
       body,
     });
-    expect([...prompt]).toEqual([...('a'.repeat(1999) + '😀')]);
+    expect(prompt).toBe(
+      expectedTemplate
+        .replace('{sender}', 'sender@example.com')
+        .replace('{subject}', 'Sample subject')
+        .replace('{body}', 'あ'.repeat(2000)),
+    );
   });
 });
 
@@ -68,11 +93,11 @@ describe('parseInboundWorkNeedGateReply', () => {
   it.each([
     {
       name: 'accepts a valid object',
-      text: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}',
+      text: 'prefix {"workNeeded":true,"duty":"Duty","reason":"Reason"} suffix',
       expected: { workNeeded: true, duty: 'Duty', reason: 'Reason' },
     },
     {
-      name: 'accepts a valid object with extra keys',
+      name: 'accepts extra keys',
       text: '{"workNeeded":false,"duty":"Duty","reason":"Reason","extra":1}',
       expected: { workNeeded: false, duty: 'Duty', reason: 'Reason' },
     },
@@ -84,29 +109,21 @@ describe('parseInboundWorkNeedGateReply', () => {
   });
 
   it.each([
-    { name: 'rejects non-JSON', text: 'not json' },
-    { name: 'rejects an array', text: '[]' },
+    { name: 'has no braces', text: 'not json' },
+    { name: 'has invalid JSON', text: '{"workNeeded":true,}' },
     {
-      name: 'rejects missing workNeeded',
-      text: '{"duty":"Duty","reason":"Reason"}',
-    },
-    {
-      name: 'rejects non-boolean workNeeded',
+      name: 'has invalid workNeeded',
       text: '{"workNeeded":"yes","duty":"Duty","reason":"Reason"}',
     },
     {
-      name: 'rejects missing duty',
-      text: '{"workNeeded":true,"reason":"Reason"}',
+      name: 'has invalid duty',
+      text: '{"workNeeded":true,"duty":3,"reason":"Reason"}',
     },
     {
-      name: 'rejects missing reason',
-      text: '{"workNeeded":true,"duty":"Duty"}',
-    },
-    {
-      name: 'rejects code-fenced JSON',
-      text: '```json\n{"workNeeded":true,"duty":"Duty","reason":"Reason"}\n```',
+      name: 'has invalid reason',
+      text: '{"workNeeded":true,"duty":"Duty","reason":3}',
     },
   ])('$name', ({ text }) => {
-    expect(parseInboundWorkNeedGateReply(text).ok).toBe(false);
+    expect(parseInboundWorkNeedGateReply(text)).toEqual({ ok: false });
   });
 });

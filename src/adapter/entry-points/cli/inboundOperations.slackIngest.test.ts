@@ -86,14 +86,17 @@ const createFixture = (input: {
   const botTokenFilePath = path.join(root, 'slack-bot-token');
   const userTokenFilePath = path.join(root, 'slack-user-token');
   const userTokenCookieFilePath = path.join(root, 'slack-user-cookie');
-  const dutiesFilePath = path.join(root, 'duties.txt');
-  const userPromptTemplateFilePath = path.join(root, 'gate-prompt.txt');
+  const skillsDirectoryPath = path.join(root, 'skills');
   const configFilePath = path.join(root, 'config.yaml');
   fs.writeFileSync(criteriaFilePath, 'Neutral criteria.');
   fs.writeFileSync(rulesFilePath, 'Neutral rules.');
   if (input.workNeedGate === true) {
-    fs.writeFileSync(dutiesFilePath, 'Gate duties.');
-    fs.writeFileSync(userPromptTemplateFilePath, 'Gate prompt {{body}}.');
+    fs.mkdirSync(skillsDirectoryPath);
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'gate-skill'));
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'gate-skill', 'SKILL.md'),
+      'description: Gate duties.',
+    );
   }
   fs.writeFileSync(
     tokenListJsonPath,
@@ -133,8 +136,7 @@ const createFixture = (input: {
           ? {
               workNeedGate: {
                 model: 'claude-haiku-5-5',
-                dutiesFilePath,
-                userPromptTemplateFilePath,
+                skillsDirectoryPath,
               },
             }
           : {}),
@@ -888,10 +890,8 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
         );
         expect(gateCall?.[1]).toEqual(
           expect.arrayContaining([
-            expect.stringContaining('Gate duties.'),
-            expect.stringContaining(
-              'Gate prompt {WORK_NEED_GATE_FALLBACK_TEXT}.',
-            ),
+            expect.stringContaining('gate-skill: Gate duties.'),
+            expect.stringContaining('本文: WORK_NEED_GATE_FALLBACK_TEXT'),
           ]),
         );
       }

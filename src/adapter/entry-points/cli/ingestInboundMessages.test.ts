@@ -319,11 +319,14 @@ describe('ingestInboundMessages', () => {
     expect(fs.existsSync(path.join(directory, 'state.json'))).toBe(false);
   });
 
-  it('runs the configured work-need gate once per message using its fixture files', async () => {
-    const dutiesFilePath = path.join(directory, 'duties.md');
-    const userPromptTemplateFilePath = path.join(directory, 'template.md');
-    fs.writeFileSync(dutiesFilePath, 'DUTIES FROM FILE');
-    fs.writeFileSync(userPromptTemplateFilePath, 'TEMPLATE {body}');
+  it('runs the configured work-need gate once per message using its skill directory', async () => {
+    const skillsDirectoryPath = path.join(directory, 'skills');
+    fs.mkdirSync(skillsDirectoryPath);
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'fixture-skill'));
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'fixture-skill', 'SKILL.md'),
+      'description: duties from skill',
+    );
     const { configFilePath, messagesFilePath } = writeTokenFixtures([
       newTaskMessage('m1'),
       newTaskMessage('m2'),
@@ -333,8 +336,7 @@ describe('ingestInboundMessages', () => {
       [
         '\n  workNeedGate:',
         '    model: claude-haiku-5-5',
-        `    dutiesFilePath: ${dutiesFilePath}`,
-        `    userPromptTemplateFilePath: ${userPromptTemplateFilePath}`,
+        `    skillsDirectoryPath: ${skillsDirectoryPath}`,
         '',
       ].join('\n'),
     );
@@ -398,13 +400,13 @@ describe('ingestInboundMessages', () => {
     expect(gateCalls[0]?.[1]).toEqual(
       expect.arrayContaining([
         '--system-prompt',
-        expect.stringContaining('DUTIES FROM FILE'),
+        expect.stringContaining('fixture-skill: duties from skill'),
       ]),
     );
     expect(gateCalls[0]?.[1]).toEqual(
       expect.arrayContaining([
         '-p',
-        expect.stringContaining('TEMPLATE body m1'),
+        expect.stringContaining('本文: body m1'),
       ]),
     );
   });

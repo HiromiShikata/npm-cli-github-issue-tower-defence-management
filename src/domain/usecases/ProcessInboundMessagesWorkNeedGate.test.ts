@@ -26,8 +26,7 @@ const project: InboundIngestProjectConfig = {
 
 const config: InboundWorkNeedGateConfig = {
   model: 'claude-haiku-5-5',
-  dutiesFilePath: '/unused-duties',
-  userPromptTemplateFilePath: '/unused-template',
+  skillsDirectoryPath: '/unused-skills',
 };
 
 const message = (messageId: string): InboundMessage => ({
@@ -123,6 +122,7 @@ const useCaseWith = (
           workNeedGate: {
             repository: { judge: fakes.gate },
             config,
+            readDutiesText: () => 'duty-one: Do one thing',
             decisionLog: {
               append: async (record: InboundWorkNeedGateDecisionRecord) =>
                 fakes.decisionRecords.push(record),
@@ -170,6 +170,72 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
       baselineFakes.createTask.mock.calls.length,
     );
     expect(gatedFakes.gate).toHaveBeenCalledTimes(1);
+    expect(gatedFakes.gate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: config.model,
+        systemPrompt:
+          'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nduty-one: Do one thing',
+        userPrompt: expect.stringContaining('送り主: sender@example.com'),
+      }),
+    );
+  });
+
+  it('retries a thrown gate call once', async () => {
+    const fakes = fakesWith();
+    fakes.gate
+      .mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValueOnce({
+        text: '{"workNeeded":false,"duty":"none","reason":"No work"}',
+        inputTokens: 4,
+        outputTokens: 5,
+        latencyMs: 7,
+      });
+    await run(fakes, true, [message('m1')]);
+    expect(fakes.gate).toHaveBeenCalledTimes(2);
+    expect(fakes.decisionRecords[0]).toEqual(
+      expect.objectContaining({
+        outcome: 'judged',
+        inputTokens: 4,
+        outputTokens: 5,
+      }),
+    );
+  });
+
+  it('uses the first valid reply after one unparseable reply and sums usage', async () => {
+    const fakes = fakesWith();
+    fakes.gate
+      .mockResolvedValueOnce({ text: 'not json', inputTokens: 2, outputTokens: 3 })
+      .mockResolvedValueOnce({
+        text: '{"workNeeded":true,"duty":"Duty","reason":"Need work"}',
+        inputTokens: 13,
+        outputTokens: 16,
+      });
+    await run(fakes, true, [message('m1')]);
+    expect(fakes.gate).toHaveBeenCalledTimes(2);
+    expect(fakes.decisionRecords[0]).toEqual(
+      expect.objectContaining({
+        outcome: 'judged',
+        workNeeded: true,
+        inputTokens: 11,
+        outputTokens: 13,
+      }),
+    );
+  });
+
+  it('sums latency across retry attempts in the decision record', async () => {
+    const fakes = fakesWith();
+    fakes.gate
+      .mockResolvedValueOnce({ text: 'not json', inputTokens: 2, outputTokens: 3, latencyMs: 17 })
+      .mockResolvedValueOnce({
+        text: '{"workNeeded":true,"duty":"Duty","reason":"Need work"}',
+        inputTokens: 4,
+        outputTokens: 5,
+        latencyMs: 23,
+      });
+    await run(fakes, true, [message('m1')]);
+    expect(fakes.decisionRecords[0]).toEqual(
+      expect.objectContaining({ latencyMs: 40 }),
+    );
   });
 
   it('skips a message without a thread match and logs the judged decision', async () => {
@@ -217,8 +283,10 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     fakes.searchRecording.mockResolvedValue([task]);
     await run(fakes, true, [message('m1')]);
     expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(task.issueUrl);
     expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.skippedRecords).toHaveLength(0);
+    expect(fakes.markProcessed).toHaveBeenCalledWith(['gmail:m1']);
   });
 
   it('propagates a comment failure after a no-work judgement without falling back to triage', async () => {
@@ -277,6 +345,7 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
           outputTokens: null,
         }),
       );
+      expect(gatedFakes.gate).toHaveBeenCalledTimes(2);
       const decisionRecords: InboundWorkNeedGateDecisionRecord[] =
         gatedFakes.decisionRecords;
       expect(typeof decisionRecords[0]?.error).toBe('string');
