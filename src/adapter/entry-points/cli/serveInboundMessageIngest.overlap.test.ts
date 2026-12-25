@@ -95,6 +95,24 @@ const delivery = (
   ).toString('base64'),
 });
 
+const chatDelivery = (messageId: string): InboundPushDelivery => ({
+  ackId: `ack-${messageId}`,
+  publishTimeIso: '2026-12-25T00:00:00Z',
+  attributes: { 'ce-type': 'google.workspace.chat.message.v1.created' },
+  dataBase64: Buffer.from(
+    JSON.stringify({
+      message: {
+        name: `spaces/example/messages/${messageId}`,
+        sender: { name: 'users/example', displayName: 'Example Sender' },
+        createTime: '2026-12-25T00:00:00Z',
+        text: 'Matter update',
+        thread: { name: 'spaces/example/threads/example' },
+        space: { name: 'spaces/example', spaceType: 'SPACE' },
+      },
+    }),
+  ).toString('base64'),
+});
+
 const gmailResource = {
   id: 'message-1',
   threadId: 'thread-1',
@@ -145,7 +163,7 @@ const harness = (
     chatSubscriptionName: null,
     chatSubscriptionExpiresAtIso: null,
     lastSweepAtIso: null,
-    chatBaselineAtIso: null,
+    chatBaselineAtIso: '2026-12-24T00:00:00Z',
     recentNewTaskCreatedAtIso: ['2026-12-25T00:00:30Z'],
   };
   const processed = new Set<string>();
@@ -395,4 +413,81 @@ describe('serveInboundMessageIngest overlap', () => {
       pullCountAfterPendingPullsSettle,
     );
   });
+
+  it.each(['gmail', 'chat'] as const)(
+    'limits %s processing to two overlapping delivery batches',
+    async (source) => {
+      let releaseProcessing!: () => void;
+      let firstProcessingStarted!: () => void;
+      const processingGate = new Promise<void>((resolve) => {
+        releaseProcessing = resolve;
+      });
+      const firstProcessingStartedSignal = new Promise<void>((resolve) => {
+        firstProcessingStarted = resolve;
+      });
+      let sourcePulls = 0;
+      let markSecondSourcePull!: () => void;
+      const secondSourcePull = new Promise<void>((resolve) => {
+        markSecondSourcePull = resolve;
+      });
+      let triageCalls = 0;
+      const f = harness(
+        async (name) => {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          const currentSource = name.endsWith('/gmail') ? 'gmail' : 'chat';
+          if (currentSource !== source) return [];
+          sourcePulls += 1;
+          if (sourcePulls === 2) markSecondSourcePull();
+          if (sourcePulls <= 2)
+            return [
+              source === 'gmail'
+                ? delivery(`h${sourcePulls}`)
+                : chatDelivery(`m${sourcePulls}`),
+            ];
+          throw stopAfterAuthenticationFailures(sourcePulls);
+        },
+        async () => {
+          triageCalls += 1;
+          if (triageCalls === 1) firstProcessingStarted();
+          await processingGate;
+          return {
+            rawText: JSON.stringify({
+              judgements: [
+                {
+                  messageId:
+                    source === 'gmail'
+                      ? 'message-1'
+                      : 'spaces/example/messages/m1',
+                  category: 'ignore',
+                },
+              ],
+            }),
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        },
+      );
+      const running = serveInboundMessageIngest(
+        { configFilePath: configPath(), projectCode: 'example', dryRun: false },
+        { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+        f.factory,
+      );
+      const stopped = running.catch((error: unknown) => error);
+      if (!(await signalWithinSeconds(firstProcessingStartedSignal))) {
+        releaseProcessing();
+        throw new Error('first source batch did not start within 3 seconds');
+      }
+      if (!(await signalWithinSeconds(secondSourcePull))) {
+        releaseProcessing();
+        throw new Error('second source pull did not start within 3 seconds');
+      }
+      for (let turn = 0; turn < 10; turn += 1)
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(sourcePulls).toBe(2);
+      releaseProcessing();
+      const stoppedResult = await stopped;
+      expect(stoppedResult).toBeInstanceOf(Error);
+      expect(sourcePulls).toBeGreaterThanOrEqual(2);
+    },
+  );
 });

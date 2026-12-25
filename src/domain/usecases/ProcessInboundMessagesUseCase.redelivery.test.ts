@@ -28,7 +28,7 @@ const message: InboundMessage = {
 };
 
 describe('ProcessInboundMessagesUseCase redelivery', () => {
-  it('triages and acts on one delivery once while its first batch is in flight', async () => {
+  it('does not comment when a new-task delivery is redelivered in flight', async () => {
     const processed = new Set<string>();
     const triage = jest.fn(async () => ({
       rawText: JSON.stringify({
@@ -76,6 +76,6 @@ describe('ProcessInboundMessagesUseCase redelivery', () => {
 
     expect(triage).toHaveBeenCalledTimes(1);
     expect(createTask).toHaveBeenCalledTimes(1);
-    expect(commentOnTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).not.toHaveBeenCalled();
   });
 });
