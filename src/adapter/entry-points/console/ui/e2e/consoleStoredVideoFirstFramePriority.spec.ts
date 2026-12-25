@@ -136,6 +136,20 @@ test('displays the first frame of a stored video within 200 ms from opening the 
       .poll(() => readStoredVideoCount(page), { timeout: 90_000 })
       .toBe(2);
 
+    await page.route('**/api/**', async (route) => {
+      const detailPaths = [
+        '/api/itembody',
+        '/api/comments',
+        '/api/attachment-kind',
+      ];
+      if (!detailPaths.includes(new URL(route.request().url()).pathname)) {
+        await route.continue();
+        return;
+      }
+      await page.waitForTimeout(1500);
+      await route.continue();
+    });
+
     await page.reload({ waitUntil: 'commit' });
     const reloadElapsedMs = await readFirstFrameElapsedMs(page);
     console.log(`stored-video-first-frame-reload-ms: ${reloadElapsedMs}`);
