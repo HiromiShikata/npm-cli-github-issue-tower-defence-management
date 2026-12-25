@@ -33,7 +33,10 @@ describe('ProjectPreparationLimit', () => {
         expected: { kind: 'count', maximumPreparingIssuesCount: 999 },
       },
       { text: '1000', expected: { kind: 'invalid' } },
-      { text: '01', expected: { kind: 'invalid' } },
+      {
+        text: '01',
+        expected: { kind: 'count', maximumPreparingIssuesCount: 1 },
+      },
       { text: '-1', expected: { kind: 'invalid' } },
       { text: '1.5', expected: { kind: 'invalid' } },
       { text: ' 1', expected: { kind: 'invalid' } },
