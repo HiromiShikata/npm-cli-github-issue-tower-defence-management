@@ -1,13 +1,9 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ItemTabList } from './adapter/presentation/ItemTabList';
 import { ItemTabUndoToast } from './adapter/presentation/ItemTabUndoToast';
 import { useItemTabScreen } from './adapter/repository/useItemTabScreen';
-import {
-  buildItemTabList,
-  type ItemTabList as ItemTabListModel,
-  type ItemTabName,
-} from './domain/itemTabList';
+import { buildItemTabList, type ItemTabName } from './domain/itemTabList';
 
 export const ItemTabPage = ({
   pjcode,
@@ -20,9 +16,16 @@ export const ItemTabPage = ({
 }) => {
   const navigate = useNavigate();
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
-  const listCache = useRef(new Map<string, ItemTabListModel>());
-  const { screen, error, toast, hiddenProjectItemId, submit, undo, setToast } =
-    useItemTabScreen({ pjcode, screenUrl, tabName });
+  const {
+    screen,
+    error,
+    saveError,
+    toast,
+    hiddenProjectItemIds,
+    submit,
+    undo,
+    setToast,
+  } = useItemTabScreen({ pjcode, screenUrl, tabName });
   const handleItemSelect = useCallback(
     (projectItemId: string) =>
       void navigate({
@@ -37,16 +40,7 @@ export const ItemTabPage = ({
   );
   const list = useMemo(() => {
     if (!screen) return null;
-    const itemKey = screen.items
-      .map(
-        (item) =>
-          `${item.projectItemId}:${item.updatedAt.getTime()}:${item.status}:${item.title}`,
-      )
-      .join('|');
-    const cacheKey = `${tabName}:${agentFilter ?? ''}:${itemKey}`;
-    const cached = listCache.current.get(cacheKey);
-    if (cached) return cached;
-    const built = buildItemTabList({
+    return buildItemTabList({
       tabName,
       project: screen.project,
       stories: screen.stories,
@@ -54,23 +48,21 @@ export const ItemTabPage = ({
       now: new Date(),
       agentFilter,
     });
-    listCache.current.set(cacheKey, built);
-    return built;
   }, [agentFilter, screen, tabName]);
   const displayedList = useMemo(() => {
-    if (!list || !hiddenProjectItemId) return list;
+    if (!list || hiddenProjectItemIds.size === 0) return list;
     return {
       ...list,
       groups: list.groups
         .map((group) => ({
           ...group,
           rows: group.rows.filter(
-            (row) => row.projectItemId !== hiddenProjectItemId,
+            (row) => !hiddenProjectItemIds.has(row.projectItemId),
           ),
         }))
         .filter((group) => group.rows.length > 0),
     };
-  }, [hiddenProjectItemId, list]);
+  }, [hiddenProjectItemIds, list]);
   if (error)
     return (
       <p role="alert" className="console-list-message console-list-error">
@@ -91,6 +83,11 @@ export const ItemTabPage = ({
   }
   return (
     <>
+      {saveError && (
+        <p role="alert" className="console-list-message console-list-error">
+          Failed to save: {saveError}
+        </p>
+      )}
       <ItemTabList
         tabName={tabName}
         list={displayedList}
