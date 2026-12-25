@@ -379,3 +379,183 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   await page.getByText('Release checklist', { exact: true }).click();
   await expect(page).toHaveURL('/v2/projects/acme/items/item-1');
 });
+
+test('submits each story-level operation once with its contract value', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+
+  await page.getByRole('button', { name: 'Add story' }).click();
+  await page.getByLabel('Story name').fill('Delivery');
+  await page.getByLabel('Story color').selectOption('RED');
+  await page.getByRole('button', { name: 'Save story' }).click();
+  await page
+    .getByText('Planning', { exact: true })
+    .locator('..')
+    .getByLabel('More options')
+    .click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel('Story name').fill('Planning renamed');
+  await page.getByRole('button', { name: 'Save story' }).click();
+
+  const operations = await readPendingOperations(page);
+  expect(operations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'StoryAdd',
+        value: { storyName: 'Delivery', color: 'RED' },
+      }),
+      expect.objectContaining({
+        kind: 'StoryRename',
+        value: { storyOptionId: 'story-a', newName: 'Planning renamed' },
+      }),
+    ]),
+  );
+  expect(
+    operations.filter((operation) => operation.kind === 'StoryAdd'),
+  ).toHaveLength(1);
+  expect(
+    operations.filter((operation) => operation.kind === 'StoryRename'),
+  ).toHaveLength(1);
+});
+
+test('commits story drafts only on submit and leaves unsent typing out of the store', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  await page.getByRole('button', { name: 'Add story' }).click();
+  const storyName = page.getByLabel('Story name');
+  await storyName.pressSequentially('Never submitted');
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'StoryAdd'))
+    .toHaveLength(0);
+  await storyName.fill('Submitted story');
+  await page.getByRole('button', { name: 'Save story' }).click();
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'StoryAdd'))
+    .toHaveLength(1);
+});
+
+test('redraws stories and task rows from the device store in the submit tick without background redraw', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  const addStory = page.getByRole('button', { name: 'Add story' });
+  await armRedrawMeasurement(addStory);
+  await addStory.click();
+  await page.getByLabel('Story name').fill('Device story');
+  await page.getByRole('button', { name: 'Save story' }).click();
+  await expectRedrawWithin50Milliseconds(page);
+  await expect(page.getByText('Device story', { exact: true })).toBeVisible();
+  await expect(page).not.toHaveURL(/sync/);
+});
+
+test('deleting a story records DeleteStory and moves its tasks to the V1 destination state', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  const story = page.locator('.console-story-list-row').filter({
+    has: page.getByText('Planning', { exact: true }),
+  });
+  await story.getByLabel('More options').click();
+  await page.getByRole('menuitem', { name: 'Delete story' }).click();
+  await page.getByRole('button', { name: 'Delete story' }).click();
+  await expect(page.getByText('Planning', { exact: true })).not.toBeVisible();
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'DeleteStory'))
+    .toHaveLength(1);
+  expect(await readPendingOperationsByKind(page, 'DeleteStory')).toEqual([
+    expect.objectContaining({
+      value: { storyOptionId: 'story-a' },
+    }),
+  ]);
+  await expect(
+    page.getByText('Release checklist', { exact: true }),
+  ).toBeVisible();
+});
+
+test('sorts story cards by colour and records StorySortByColor', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  await page.getByRole('button', { name: 'Sort by color' }).click();
+  const names = await page.locator('.console-storytag').allTextContents();
+  expect(names).toEqual(['Triggered', 'Planning', 'Empty']);
+  expect(
+    await readPendingOperationsByKind(page, 'StorySortByColor'),
+  ).toHaveLength(1);
+});
+
+test('creates a task in the expanded story with submitted title and body after redraw', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  const story = page.locator('.console-story-list-row').filter({
+    has: page.getByText('Planning', { exact: true }),
+  });
+  await story.getByRole('button', { name: '+ Add task' }).click();
+  await page.getByLabel('Task title').fill('New release task');
+  await page.getByLabel('Task body').fill('Task body from story form');
+  await page.getByRole('button', { name: 'Create task' }).click();
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'CreateIssue'))
+    .toHaveLength(1);
+  expect(await readPendingOperationsByKind(page, 'CreateIssue')).toEqual([
+    expect.objectContaining({
+      value: expect.objectContaining({
+        nameWithOwner: 'example/acme',
+        title: 'New release task',
+        body: 'Task body from story form',
+        storyName: 'Planning',
+      }),
+    }),
+  ]);
+  await expectRedrawWithin50Milliseconds(page);
+  await expect(
+    story.getByText('New release task', { exact: true }),
+  ).toBeVisible();
+});
+
+test('lists project agent options by id and name and records the selected Agent operation', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  const taskRow = page
+    .getByText('Release checklist', { exact: true })
+    .locator('..');
+  const agent = taskRow.getByLabel('Set agent');
+  await expect(agent.locator('option')).toHaveText([
+    '— agent —',
+    'Agent A',
+    'Agent B',
+  ]);
+  await expect(agent.locator('option').nth(1)).toHaveAttribute(
+    'value',
+    'agent-a',
+  );
+  await expect(agent.locator('option').nth(2)).toHaveAttribute(
+    'value',
+    'agent-b',
+  );
+  await agent.selectOption('agent-b');
+  await expect
+    .poll(() => readPendingOperationsByKind(page, 'Agent'))
+    .toHaveLength(1);
+  expect(await readPendingOperationsByKind(page, 'Agent')).toEqual([
+    expect.objectContaining({ value: { agentOptionId: 'agent-b' } }),
+  ]);
+});
+
+test('shows rejected operation failures and keeps the displayed story value unchanged', async ({
+  page,
+}) => {
+  await seedStoryTab(page);
+  await page.getByRole('button', { name: 'Add story' }).click();
+  await page.getByLabel('Story name').fill('Rejected story');
+  await page.getByRole('button', { name: 'Save story' }).click();
+  await expect(page.getByText(/Rejected/)).toBeVisible();
+  await expect(
+    page.getByText('Rejected story', { exact: true }),
+  ).not.toBeVisible();
+  await expect(page.getByText('Planning', { exact: true })).toBeVisible();
+});
