@@ -9,12 +9,11 @@ type EventSourceLike = {
   readyState: number;
   onerror: ((event: Event) => void) | null;
 };
-type LegacyEventSourceLike = Omit<EventSourceLike, 'readyState'>;
 
 type SseServerChangeStreamDependencies = {
   baseUrl: string;
   readCursorRevision: (pjcode: string) => number;
-  createEventSource?: (url: string) => EventSourceLike | LegacyEventSourceLike;
+  createEventSource?: (url: string) => EventSourceLike;
   scheduleReconnect?: (
     delayMilliseconds: number,
     callback: () => void,
@@ -41,13 +40,9 @@ export const createSseServerChangeStream = ({
       cancelScheduledReconnect?.();
       cancelScheduledReconnect = null;
       source?.close();
-      const createdSource = createEventSource(
+      source = createEventSource(
         `${baseUrl.replace(/\/$/, '')}/v2/api/projects/${encodeURIComponent(pjcode)}/stream?cursor=${cursorRevision}`,
       );
-      source =
-        'readyState' in createdSource
-          ? createdSource
-          : { ...createdSource, readyState: 1 };
       source.addEventListener('patch', (event) => {
         if (!active || invalidResync) return;
         const revision = Number(event?.lastEventId);

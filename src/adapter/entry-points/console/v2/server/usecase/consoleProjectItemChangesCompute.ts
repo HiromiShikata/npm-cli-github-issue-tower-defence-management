@@ -16,10 +16,8 @@ export const consoleProjectItemEquals = (
   left.nextActionHour === right.nextActionHour &&
   left.updatedAt === right.updatedAt &&
   left.isClosed === right.isClosed &&
-  (left.assigneeLogins ?? []).join('\0') ===
-    (right.assigneeLogins ?? []).join('\0') &&
-  (left.dependedIssueUrls ?? []).join('\0') ===
-    (right.dependedIssueUrls ?? []).join('\0') &&
+  left.assigneeLogins.join('\0') === right.assigneeLogins.join('\0') &&
+  left.dependedIssueUrls.join('\0') === right.dependedIssueUrls.join('\0') &&
   left.statusLabelTargetStatus === right.statusLabelTargetStatus &&
   left.hasStatusLabelMismatch === right.hasStatusLabelMismatch;
 
