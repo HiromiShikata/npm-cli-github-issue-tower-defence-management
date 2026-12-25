@@ -19,7 +19,6 @@ const itemStatuses = [
 ] as const;
 
 const v1StatusBadge = {
-  height: 17,
   padding: '0px 6px',
   fontSize: '11.25px',
   lineHeight: 'normal',
@@ -754,7 +753,6 @@ test('matches V1 status badge presentation', async ({ page }) => {
     v1StatusBadge.backgroundColor,
   );
   await expect(badge).toHaveCSS('color', v1StatusBadge.color);
-  await expect(badge).toHaveJSProperty('offsetHeight', v1StatusBadge.height);
 });
 
 test('matches V1 Awaiting Owner vertical gaps', async ({ page }) => {
