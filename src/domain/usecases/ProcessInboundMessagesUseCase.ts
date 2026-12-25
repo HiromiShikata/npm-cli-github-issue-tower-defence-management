@@ -213,6 +213,13 @@ const completedBodyRetryOutcomeOf = (
     : { messageKey, outcome: 'recorded', issueUrl };
 };
 
+const inboundIdenticalMessageKeyOf = (message: InboundMessage): string =>
+  JSON.stringify([
+    message.senderAddress,
+    message.body.trim(),
+    message.channel === 'gmail' ? message.subject : null,
+  ]);
+
 export type ProcessInboundMessagesInput = {
   project: InboundIngestProjectConfig;
   triageModel: string;
@@ -272,6 +279,7 @@ export class ProcessInboundMessagesUseCase {
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
     const createdBySameMatter = new Map<string, CandidateTask>();
+    const createdByIdenticalMessage = new Map<string, CandidateTask>();
     const threadTaskByMessageKey = new Map<string, string>();
     const threadMatchIsActualByMessageKey = new Map<string, boolean>();
     const trustedSentThreadMatchByMessageKey = new Map<string, boolean>();
@@ -539,6 +547,7 @@ export class ProcessInboundMessagesUseCase {
           outcomes,
           triageUsages,
           createdBySameMatter,
+          createdByIdenticalMessage,
           threadTaskByMessageKey,
           threadMatchIsActualByMessageKey,
           trustedSentThreadMatchByMessageKey,
@@ -1300,6 +1309,7 @@ export class ProcessInboundMessagesUseCase {
     outcomes: InboundMessageOutcome[],
     triageUsages: InboundTriageUsage[],
     createdBySameMatter: Map<string, CandidateTask>,
+    createdByIdenticalMessage: Map<string, CandidateTask>,
     threadTaskByMessageKey: Map<string, string>,
     threadMatchIsActualByMessageKey: Map<string, boolean>,
     trustedSentThreadMatchByMessageKey: Map<string, boolean>,
@@ -1629,6 +1639,7 @@ export class ProcessInboundMessagesUseCase {
           judgement,
           input.project,
           createdBySameMatter,
+          createdByIdenticalMessage,
           threadTaskByMessageKey.get(messageKey) ?? null,
           threadMatchIsActualByMessageKey.get(messageKey) ?? false,
           trustedSentThreadMatchByMessageKey.get(messageKey) ?? false,
@@ -1987,6 +1998,7 @@ export class ProcessInboundMessagesUseCase {
     judgement: InboundTriageJudgement,
     project: InboundIngestProjectConfig,
     createdBySameMatter: Map<string, CandidateTask>,
+    createdByIdenticalMessage: Map<string, CandidateTask>,
     threadTaskUrl: string | null,
     threadMatchIsActual: boolean,
     trustedSentThreadMatch: boolean,
@@ -2140,24 +2152,25 @@ export class ProcessInboundMessagesUseCase {
     const alreadyCreated =
       matterKey === null ? undefined : createdBySameMatter.get(matterKey);
     if (alreadyCreated !== undefined) {
-      await this.dependencies.taskRepository.commentOnTask(
-        alreadyCreated.issueUrl,
-        inboundTaskCommentBodyOf(message),
+      return await this.commentOnAlreadyCreatedTask(
+        message,
+        judgement,
+        alreadyCreated,
+        threadMatchIsActual,
+        onGithubWritten,
       );
-      onGithubWritten?.(messageKey);
-      await this.clearNextActionAfterRecord(alreadyCreated.issueUrl);
-      if (threadMatchIsActual)
-        return {
-          outcome: 'threadMatchedWoken',
-          issueUrl: alreadyCreated.issueUrl,
-          createdTask: false,
-        };
-      return judgement.category === 'record'
-        ? { outcome: 'recorded', issueUrl: alreadyCreated.issueUrl }
-        : {
-            outcome: 'actionOnExistingTask',
-            issueUrl: alreadyCreated.issueUrl,
-          };
+    }
+    const identicalMessageTask = createdByIdenticalMessage.get(
+      inboundIdenticalMessageKeyOf(message),
+    );
+    if (identicalMessageTask !== undefined) {
+      return await this.commentOnAlreadyCreatedTask(
+        message,
+        judgement,
+        identicalMessageTask,
+        threadMatchIsActual,
+        onGithubWritten,
+      );
     }
     if (
       judgement.category === 'record' &&
@@ -2213,6 +2226,10 @@ export class ProcessInboundMessagesUseCase {
       throw error;
     }
     if (matterKey !== null) createdBySameMatter.set(matterKey, created);
+    createdByIdenticalMessage.set(
+      inboundIdenticalMessageKeyOf(message),
+      created,
+    );
     return threadMatchIsActual
       ? {
           outcome: 'threadMatchedWoken',
@@ -2220,6 +2237,31 @@ export class ProcessInboundMessagesUseCase {
           createdTask: true,
         }
       : { outcome: 'taskCreated', issueUrl: created.issueUrl };
+  }
+
+  private async commentOnAlreadyCreatedTask(
+    message: InboundMessage,
+    judgement: InboundTriageJudgement,
+    task: CandidateTask,
+    threadMatchIsActual: boolean,
+    onGithubWritten?: (messageKey: string) => void,
+  ): Promise<InboundOutcomeBody> {
+    const messageKey = inboundMessageKeyOf(message);
+    await this.dependencies.taskRepository.commentOnTask(
+      task.issueUrl,
+      inboundTaskCommentBodyOf(message),
+    );
+    onGithubWritten?.(messageKey);
+    await this.clearNextActionAfterRecord(task.issueUrl);
+    if (threadMatchIsActual)
+      return {
+        outcome: 'threadMatchedWoken',
+        issueUrl: task.issueUrl,
+        createdTask: false,
+      };
+    return judgement.category === 'record'
+      ? { outcome: 'recorded', issueUrl: task.issueUrl }
+      : { outcome: 'actionOnExistingTask', issueUrl: task.issueUrl };
   }
 
   private async clearNextActionAfterRecord(issueUrl: string): Promise<void> {
