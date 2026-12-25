@@ -75,7 +75,10 @@ describe('inbound Opus check schedule', () => {
 
   it('keeps the count and schedules hourly when zero records were consumed', () => {
     const state = opusCheckStateAfter({
-      state: { ...initialOpusCheckState('2026-12-13T00:00:00.000Z'), checksCompleted: 4 },
+      state: {
+        ...initialOpusCheckState('2026-12-13T00:00:00.000Z'),
+        checksCompleted: 4,
+      },
       checkedAtIso: '2026-12-13T05:00:00.000Z',
       outcome: { kind: 'zeroErrors' },
       usage: { inputTokens: 2, outputTokens: 3 },
@@ -106,28 +109,45 @@ describe('inbound Opus check schedule', () => {
   it.each([
     { kind: 'errors' as const, errorCount: 1 },
     { kind: 'failed' as const, reason: 'parser' },
-  ])('keeps the fingerprint when a $kind outcome resets the count', (outcome) => {
-    const state = opusCheckStateAfter({
-      state: { ...initialOpusCheckState('2026-12-13T00:00:00.000Z'), checkFingerprint: 'current' },
-      checkedAtIso: '2026-12-13T01:00:00.000Z',
-      outcome,
-      usage: { inputTokens: 0, outputTokens: 0 },
-      sentRecordCount: 1,
-    });
-    expect(state).toMatchObject({ checksCompleted: 0, checkFingerprint: 'current' });
-  });
+  ])(
+    'keeps the fingerprint when a $kind outcome resets the count',
+    (outcome) => {
+      const state = opusCheckStateAfter({
+        state: {
+          ...initialOpusCheckState('2026-12-13T00:00:00.000Z'),
+          checkFingerprint: 'current',
+        },
+        checkedAtIso: '2026-12-13T01:00:00.000Z',
+        outcome,
+        usage: { inputTokens: 0, outputTokens: 0 },
+        sentRecordCount: 1,
+      });
+      expect(state).toMatchObject({
+        checksCompleted: 0,
+        checkFingerprint: 'current',
+      });
+    },
+  );
 
   it.each([
     {
       name: 'matching fingerprint',
       fingerprint: 'same',
-      state: { ...initialOpusCheckState('2026-12-13T00:00:00.000Z'), checkFingerprint: 'same' },
+      state: {
+        ...initialOpusCheckState('2026-12-13T00:00:00.000Z'),
+        checkFingerprint: 'same',
+      },
       reset: false,
     },
     {
       name: 'different fingerprint',
       fingerprint: 'new',
-      state: { ...initialOpusCheckState('2026-12-13T00:00:00.000Z'), checksCompleted: 4, stable: true, checkFingerprint: 'old' },
+      state: {
+        ...initialOpusCheckState('2026-12-13T00:00:00.000Z'),
+        checksCompleted: 4,
+        stable: true,
+        checkFingerprint: 'old',
+      },
       reset: true,
     },
     {

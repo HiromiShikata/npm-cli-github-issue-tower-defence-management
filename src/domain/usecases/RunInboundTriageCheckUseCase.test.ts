@@ -57,6 +57,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     totalInputTokens: 0,
     totalOutputTokens: 0,
     consumedRecordCount,
+    checkFingerprint: 'test-fingerprint',
   });
   const errorOutput = (messageId: string, correctIssueUrl: string | null) =>
     JSON.stringify([
@@ -1624,7 +1625,7 @@ describe('RunInboundTriageCheckUseCase', () => {
         criteriaText: 'criteria',
         project,
         dryRun: false,
-      checkFingerprint: 'test-fingerprint',
+        checkFingerprint: 'test-fingerprint',
       });
       expect(commentOnTask).toHaveBeenCalledWith(
         correctionIssueUrl,
@@ -1737,7 +1738,10 @@ describe('RunInboundTriageCheckUseCase', () => {
 
   it('resets a changed fingerprint before due checks and does not call Opus', async () => {
     const state = {
-      read: jest.fn(async () => ({ ...initialState(), checkFingerprint: 'old' })),
+      read: jest.fn(async () => ({
+        ...initialState(),
+        checkFingerprint: 'old',
+      })),
       write: jest.fn(),
     };
     const triage = { runTriage: jest.fn() };
@@ -1747,23 +1751,46 @@ describe('RunInboundTriageCheckUseCase', () => {
       triageRepository: triage,
       taskRepository: tasks,
     }).execute({
-      nowIso: '2026-12-13T01:00:00.000Z', opusModel: 'opus', rulesText: 'rules',
-      criteriaText: 'criteria', project, dryRun: false, checkFingerprint: 'new',
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'new',
     });
-    expect(result).toEqual({ kind: 'notDue', nextDueAtIso: '2026-12-13T02:00:00.000Z' });
-    expect(state.write).toHaveBeenCalledWith(expect.objectContaining({
-      checksCompleted: 0, stable: false, nextDueAtIso: '2026-12-13T02:00:00.000Z', checkFingerprint: 'new',
-    }));
+    expect(result).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T02:00:00.000Z',
+    });
+    expect(state.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        checksCompleted: 0,
+        stable: false,
+        nextDueAtIso: '2026-12-13T02:00:00.000Z',
+        checkFingerprint: 'new',
+      }),
+    );
     expect(triage.runTriage).not.toHaveBeenCalled();
   });
 
   it('resets legacy state once and proceeds on the next matching run', async () => {
-    let currentState: OpusCheckState | null = initialState();
+    const legacyState = { ...initialState() };
+    delete legacyState.checkFingerprint;
+    let currentState: OpusCheckState | null = legacyState;
     const state = {
       read: jest.fn(async () => currentState),
-      write: jest.fn(async (next: OpusCheckState) => { currentState = next; }),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
     };
-    const triage = { runTriage: jest.fn(async () => ({ rawText: '[]', inputTokens: 1, outputTokens: 1 })) };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
       triageLogRepository: { readAll: jest.fn(async () => []) },
@@ -1771,22 +1798,40 @@ describe('RunInboundTriageCheckUseCase', () => {
       taskRepository: tasks,
     });
     const first = await useCase.execute({
-      nowIso: '2026-12-13T01:00:00.000Z', opusModel: 'opus', rulesText: 'rules', criteriaText: 'criteria',
-      project, dryRun: false, checkFingerprint: 'new',
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'new',
     });
     const second = await useCase.execute({
-      nowIso: '2026-12-13T02:00:00.000Z', opusModel: 'opus', rulesText: 'rules', criteriaText: 'criteria',
-      project, dryRun: false, checkFingerprint: 'new',
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'new',
     });
-    expect(first).toEqual({ kind: 'notDue', nextDueAtIso: '2026-12-13T02:00:00.000Z' });
+    expect(first).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T02:00:00.000Z',
+    });
     expect(second).toEqual(expect.objectContaining({ kind: 'checked' }));
     expect(triage.runTriage).toHaveBeenCalledTimes(1);
-    expect(state.write).toHaveBeenLastCalledWith(expect.objectContaining({ checkFingerprint: 'new' }));
+    expect(state.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ checkFingerprint: 'new' }),
+    );
   });
 
   it('does not write a changed fingerprint during a dry run', async () => {
     const state = {
-      read: jest.fn(async () => ({ ...initialState(), checkFingerprint: 'old' })),
+      read: jest.fn(async () => ({
+        ...initialState(),
+        checkFingerprint: 'old',
+      })),
       write: jest.fn(),
     };
     const result = await new RunInboundTriageCheckUseCase({
@@ -1795,10 +1840,18 @@ describe('RunInboundTriageCheckUseCase', () => {
       triageRepository: { runTriage: jest.fn() },
       taskRepository: tasks,
     }).execute({
-      nowIso: '2026-12-13T01:00:00.000Z', opusModel: 'opus', rulesText: 'rules', criteriaText: 'criteria',
-      project, dryRun: true, checkFingerprint: 'new',
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: true,
+      checkFingerprint: 'new',
     });
-    expect(result).toEqual({ kind: 'notDue', nextDueAtIso: '2026-12-13T02:00:00.000Z' });
+    expect(result).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T02:00:00.000Z',
+    });
     expect(state.write).not.toHaveBeenCalled();
   });
 });

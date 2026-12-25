@@ -80,6 +80,8 @@ describe('NodeFileInboundOpusCheckStateRepository', () => {
         totalOutputTokens: 0,
         consumedRecordCount: 0,
         consecutiveFailedChecks: 0,
+        pendingFollowUps: [],
+        pendingRuleFixTask: null,
         ...(checkFingerprint === undefined ? {} : { checkFingerprint }),
       };
       const repository = new NodeFileInboundOpusCheckStateRepository(
@@ -108,6 +110,8 @@ describe('NodeFileInboundOpusCheckStateRepository', () => {
           totalInputTokens: 0,
           totalOutputTokens: 0,
           consumedRecordCount: 0,
+          pendingFollowUps: [],
+          pendingRuleFixTask: null,
           checkFingerprint: 42,
         }),
       );

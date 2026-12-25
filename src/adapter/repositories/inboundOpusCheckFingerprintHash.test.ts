@@ -5,6 +5,8 @@ describe('inbound Opus check fingerprint hash', () => {
     const hash = inboundOpusCheckFingerprintOf('fictional source');
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
     expect(inboundOpusCheckFingerprintOf('fictional source')).toBe(hash);
-    expect(inboundOpusCheckFingerprintOf('different fictional source')).not.toBe(hash);
+    expect(
+      inboundOpusCheckFingerprintOf('different fictional source'),
+    ).not.toBe(hash);
   });
 });

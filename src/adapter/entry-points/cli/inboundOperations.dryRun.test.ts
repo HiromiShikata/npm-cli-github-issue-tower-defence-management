@@ -140,6 +140,7 @@ const createState = (stateDirectoryPath: string) => {
       consumedRecordCount: 0,
       pendingFollowUps: [],
       pendingRuleFixTask: null,
+      checkFingerprint: fingerprintForFixture('rules placeholder'),
     }),
   );
 };
@@ -185,6 +186,7 @@ type OpusCheckState = {
   consumedRecordCount: number;
   pendingFollowUps: unknown[];
   pendingRuleFixTask: { title: string; body: string } | null;
+  checkFingerprint?: string;
 };
 
 const isOpusCheckState = (value: unknown): value is OpusCheckState => {
@@ -197,6 +199,12 @@ const isOpusCheckState = (value: unknown): value is OpusCheckState => {
   if (!('consumedRecordCount' in value)) return false;
   if (!('pendingFollowUps' in value)) return false;
   if (!('pendingRuleFixTask' in value)) return false;
+  if (
+    'checkFingerprint' in value &&
+    typeof value.checkFingerprint !== 'string'
+  ) {
+    return false;
+  }
   return (
     (typeof value.lastCheckedAtIso === 'string' ||
       value.lastCheckedAtIso === null) &&
@@ -489,17 +497,34 @@ describe('inbound operation command wrappers', () => {
     const fixture = createFixture();
     createState(fixture.stateDirectoryPath);
     createTriageLog(fixture.stateDirectoryPath);
-    const statePath = path.join(fixture.stateDirectoryPath, 'opus-check-state.json');
-    const state = JSON.parse(fs.readFileSync(statePath, 'utf8')) as Record<string, unknown>;
-    state.checkFingerprint = fingerprintForFixture(fs.readFileSync(path.join(fixture.directory, 'rules.md'), 'utf8'));
+    const statePath = path.join(
+      fixture.stateDirectoryPath,
+      'opus-check-state.json',
+    );
+    const state = readOpusCheckState(statePath);
+    state.checkFingerprint = fingerprintForFixture(
+      fs.readFileSync(path.join(fixture.directory, 'rules.md'), 'utf8'),
+    );
     fs.writeFileSync(statePath, JSON.stringify(state));
     const runCommand = jest.fn().mockResolvedValue({
-      stdout: JSON.stringify({ result: JSON.stringify([]), usage: { input_tokens: 1, output_tokens: 1 } }),
-      stderr: '', exitCode: 0,
+      stdout: JSON.stringify({
+        result: JSON.stringify([]),
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      stderr: '',
+      exitCode: 0,
     });
     const result = await runInboundTriageCheck(
-      { configFilePath: fixture.configFilePath, projectCode: 'example', dryRun: true, nowIso },
-      { commandRunner: { runCommand, spawnInteractive: jest.fn() }, taskRepository: mock<InboundTaskRepository>() },
+      {
+        configFilePath: fixture.configFilePath,
+        projectCode: 'example',
+        dryRun: true,
+        nowIso,
+      },
+      {
+        commandRunner: { runCommand, spawnInteractive: jest.fn() },
+        taskRepository: mock<InboundTaskRepository>(),
+      },
     );
     expect(result.kind).toBe('checked');
     expect(runCommand).toHaveBeenCalledTimes(1);
@@ -508,16 +533,30 @@ describe('inbound operation command wrappers', () => {
   test('stops before Opus when the rules fingerprint changes', async () => {
     const fixture = createFixture();
     createState(fixture.stateDirectoryPath);
-    const statePath = path.join(fixture.stateDirectoryPath, 'opus-check-state.json');
-    const state = JSON.parse(fs.readFileSync(statePath, 'utf8')) as Record<string, unknown>;
+    const statePath = path.join(
+      fixture.stateDirectoryPath,
+      'opus-check-state.json',
+    );
+    const state = readOpusCheckState(statePath);
     state.checkFingerprint = fingerprintForFixture('old rules');
     fs.writeFileSync(statePath, JSON.stringify(state));
     const runCommand = jest.fn();
     const result = await runInboundTriageCheck(
-      { configFilePath: fixture.configFilePath, projectCode: 'example', dryRun: true, nowIso },
-      { commandRunner: { runCommand, spawnInteractive: jest.fn() }, taskRepository: mock<InboundTaskRepository>() },
+      {
+        configFilePath: fixture.configFilePath,
+        projectCode: 'example',
+        dryRun: true,
+        nowIso,
+      },
+      {
+        commandRunner: { runCommand, spawnInteractive: jest.fn() },
+        taskRepository: mock<InboundTaskRepository>(),
+      },
     );
-    expect(result).toEqual({ kind: 'notDue', nextDueAtIso: '2026-12-13T03:00:00.000Z' });
+    expect(result).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T03:00:00.000Z',
+    });
     expect(runCommand).not.toHaveBeenCalled();
   });
 });
