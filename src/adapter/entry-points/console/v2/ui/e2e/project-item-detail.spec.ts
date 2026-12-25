@@ -268,7 +268,9 @@ const assertSubmit = async (
 ) => {
   const before = await readPendingOperations(page);
   await installSubmitMeasurement(page, reflection);
-  await page.getByRole('button', { name: label, exact: true }).click();
+  const button = page.getByRole('button', { name: label, exact: true });
+  await expect(button).toBeVisible({ timeout: 3000 });
+  await button.click();
   await expect(page.getByText(reflection, { exact: true })).toBeVisible();
   await expect
     .poll(() => readPendingOperations(page), { timeout: 3000 })
@@ -304,9 +306,9 @@ const assertSelectSubmit = async (
 ) => {
   const before = await readPendingOperations(page);
   await installSubmitMeasurement(page, reflection);
-  await page.getByRole('combobox', { name: label, exact: true }).selectOption({
-    label: optionLabel,
-  });
+  const combobox = page.getByRole('combobox', { name: label, exact: true });
+  await expect(combobox).toBeVisible({ timeout: 3000 });
+  await combobox.selectOption({ label: optionLabel });
   await expect(page.getByText(reflection, { exact: true })).toBeVisible();
   await expect
     .poll(() => readPendingOperations(page), { timeout: 3000 })
@@ -343,7 +345,9 @@ const assertMultiSubmit = async (
 ) => {
   const before = await readPendingOperations(page);
   await installSubmitMeasurement(page, reflection);
-  await page.getByRole('button', { name: label, exact: true }).click();
+  const button = page.getByRole('button', { name: label, exact: true });
+  await expect(button).toBeVisible({ timeout: 3000 });
+  await button.click();
   await expect(page.getByText(reflection, { exact: true })).toBeVisible();
   await expect
     .poll(() => readPendingOperations(page), { timeout: 3000 })
