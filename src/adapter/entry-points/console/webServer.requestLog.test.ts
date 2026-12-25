@@ -97,7 +97,7 @@ describe('web server request access logging', () => {
       expect(response.body.toString()).toBe('dashboard body');
       expect(requestLogLines(consoleInfoSpy)).toEqual([
         expect.stringMatching(
-          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z consoleRequest: method=GET path=\/tdpm\.txt status=200 bytes=14 durationMs=\d+ remote=.+ outcome=completed$/,
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z consoleRequest: method=GET path=\/tdpm\.txt status=200 bytes=14 durationMs=\d+ remote=(::ffff:)?127\.0\.0\.1 outcome=completed$/,
         ),
       ]);
       expect(consoleInfoSpy.mock.calls.flat().join(' ')).not.toContain(
@@ -176,7 +176,7 @@ describe('web server request access logging', () => {
 
       expect(requestLogLines(consoleInfoSpy)).toEqual([
         expect.stringMatching(
-          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z consoleRequest: method=GET path=\/tdpm\.txt status=200 bytes=\d+ durationMs=\d+ remote=.+ outcome=aborted$/,
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z consoleRequest: method=GET path=\/tdpm\.txt status=200 bytes=\d+ durationMs=\d+ remote=(::ffff:)?127\.0\.0\.1 outcome=aborted$/,
         ),
       ]);
     } finally {
@@ -209,7 +209,7 @@ describe('web server request access logging', () => {
 
       expect(requestLogLines(consoleInfoSpy)).toEqual([
         expect.stringMatching(
-          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z consoleRequest: method=POST path=\/api\/clientdiagnostics status=- bytes=\d+ durationMs=\d+ remote=.+ outcome=aborted$/,
+          /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z consoleRequest: method=POST path=\/api\/clientdiagnostics status=- bytes=\d+ durationMs=\d+ remote=(::ffff:)?127\.0\.0\.1 outcome=aborted$/,
         ),
       ]);
     } finally {
