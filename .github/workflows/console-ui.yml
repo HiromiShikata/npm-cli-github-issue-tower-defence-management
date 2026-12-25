@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -99,8 +99,8 @@ jobs:
       - name: Install Playwright browsers (console UI E2E)
         run: npx playwright install --with-deps chromium
 
-      - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/3)
-        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --shard=${{ matrix.shard }}/3
+      - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/4)
+        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --shard=${{ matrix.shard }}/4
 
       - name: Upload console UI E2E report
         if: ${{ always() }}
