@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { DexieLocalStoreDatabase } from './adapter/repository/dexieLocalStoreDatabase';
 import { requestDurableStorage } from './adapter/repository/requestDurableStorage';
 import { registerV2ShellCache } from './adapter/shell-cache/registerV2ShellCache';
+import { isProjectSyncEnabled } from './adapter/sync-worker/projectSyncFlag';
 import { startProjectSyncWorkerClient } from './adapter/sync-worker/projectSyncWorkerClient';
 import { projectCodeFromPathname } from './adapter/sync-worker/projectSyncWorkerPath';
 import {
@@ -71,7 +72,7 @@ void requestDurableStorage().catch((error: unknown) => {
 });
 
 const projectCode = projectCodeFromPathname(window.location.pathname);
-if (projectCode !== null) {
+if (isProjectSyncEnabled(window.localStorage) && projectCode !== null) {
   const signalSource = createScopeSyncWorkerSignalSource(window);
   const workerClient = startProjectSyncWorkerClient({
     pjcode: projectCode,

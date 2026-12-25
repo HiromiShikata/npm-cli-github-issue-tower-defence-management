@@ -187,11 +187,15 @@ export const createHttpServerGateway = ({
           'idempotency-key': operation.operationId,
         },
         credentials: 'same-origin',
-        body: JSON.stringify(operation),
+        body: JSON.stringify({
+          ...operation,
+          kind: operation.value.kind,
+        }),
       });
     } catch {
       return { kind: 'notReached' };
     }
+    if (response.status === 503) return { kind: 'notReached' };
     if (response.status === 200) {
       const body = await readJsonContract(response);
       if (
@@ -201,10 +205,6 @@ export const createHttpServerGateway = ({
         body.kind === 'applied'
       )
         return { kind: 'applied' };
-      throw new ServerGatewayContractError('Invalid operation response');
-    }
-    if (response.status === 422) {
-      const body = await readJson(response);
       if (
         typeof body === 'object' &&
         body !== null &&
