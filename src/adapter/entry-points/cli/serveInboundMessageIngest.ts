@@ -589,8 +589,8 @@ export const serveInboundMessageIngest = async (
   } finally {
     stopped = true;
     timers.forEach((timer) => clearInterval(timer));
-    await Promise.all([...inFlightPulls]);
-    await Promise.all([...inFlightBatches]);
+    await Promise.allSettled([...inFlightPulls]);
+    await Promise.allSettled([...inFlightBatches]);
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
