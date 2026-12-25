@@ -278,7 +278,8 @@ const ConsoleMarkdownHtmlBlock = ({
     [],
   );
   const [imageMounts, setImageMounts] = useState<ImageMount[]>([]);
-  const [imageMountsReady, setImageMountsReady] = useState(false);
+  const mountMediaReleaseRef = useRef<(() => void) | null>(null);
+  const pendingImageMountsRef = useRef<ImageMount[] | null>(null);
 
   const latestOnCheckboxToggleRef = useRef(onCheckboxToggle);
   useLayoutEffect(() => {
@@ -291,6 +292,9 @@ const ConsoleMarkdownHtmlBlock = ({
     if (container === null) {
       return;
     }
+    mountMediaReleaseRef.current?.();
+    mountMediaReleaseRef.current =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
     const template = document.createElement('template');
     template.innerHTML = html;
     template.content.querySelectorAll('video').forEach((video) => {
@@ -322,13 +326,11 @@ const ConsoleMarkdownHtmlBlock = ({
         video.replaceWith(retainedVideo);
       }
       const displayedVideo = retainedVideo ?? video;
-      displayedVideo.setAttribute('data-console-foreground-media', 'true');
       recordVideoShownWhenLoaded(displayedVideo);
       const releaseForegroundMedia =
         sharedConsoleRequestPriorityGate.beginForegroundMedia();
       const releaseWhenLoaded = (): void => {
         releaseForegroundMedia();
-        displayedVideo.removeAttribute('data-console-foreground-media');
         displayedVideo.removeEventListener('loadeddata', releaseWhenLoaded);
         displayedVideo.removeEventListener('error', releaseWhenLoaded);
       };
@@ -341,8 +343,9 @@ const ConsoleMarkdownHtmlBlock = ({
       if (displayedVideo.readyState >= 2) releaseWhenLoaded();
       foregroundMediaReleases.push(releaseForegroundMedia);
     });
-    setImageMounts(collectImageMounts(container));
-    setImageMountsReady(true);
+    const nextImageMounts = collectImageMounts(container);
+    pendingImageMountsRef.current = nextImageMounts;
+    setImageMounts(nextImageMounts);
     setCodeBlockMounts(collectCodeBlockMounts(container));
     setInlineCodeMounts(collectInlineCodeMounts(container));
     setReferenceMounts(
@@ -362,16 +365,17 @@ const ConsoleMarkdownHtmlBlock = ({
       foregroundMediaReleases.forEach((release) => {
         release();
       });
+      mountMediaReleaseRef.current?.();
+      mountMediaReleaseRef.current = null;
     };
   }, [html, renderReferenceLink, isCheckboxToggleHandlerPresent]);
 
   useLayoutEffect(() => {
-    if (!imageMountsReady) return;
-    containerRef.current?.setAttribute(
-      'data-console-media-mounted',
-      String(imageMounts.length),
-    );
-  }, [imageMounts, imageMountsReady]);
+    if (imageMounts !== pendingImageMountsRef.current) return;
+    pendingImageMountsRef.current = null;
+    mountMediaReleaseRef.current?.();
+    mountMediaReleaseRef.current = null;
+  }, [imageMounts]);
 
   return (
     <div ref={containerRef} className="console-markdown">

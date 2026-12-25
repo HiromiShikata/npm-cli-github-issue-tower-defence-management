@@ -1,10 +1,4 @@
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
@@ -171,52 +165,20 @@ export const ConsoleItemDetail = ({
   attachmentKinds,
   mermaidFrameDocument,
 }: ConsoleItemDetailProps) => {
-  const [detailMediaRelease] = useState(() =>
-    sharedConsoleRequestPriorityGate.beginForegroundMedia(),
-  );
-  const detailRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    return detailMediaRelease;
-  }, [detailMediaRelease]);
+  const loadingMediaReleaseRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    loadingMediaReleaseRef.current =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+    return () => {
+      loadingMediaReleaseRef.current?.();
+      loadingMediaReleaseRef.current = null;
+    };
+  }, []);
   useLayoutEffect(() => {
     if (bodyIsLoading || commentsAreLoading) return;
-    let released = false;
-    const releaseWhenMediaHoldsExist = (): void => {
-      const detail = detailRef.current;
-      if (detail === null || released) return;
-      const markdownBlocks = Array.from(
-        detail.querySelectorAll<HTMLElement>('.console-markdown'),
-      );
-      const media = Array.from(detail.querySelectorAll('img, video'));
-      const markdownRendered = markdownBlocks.every((block) =>
-        block.hasAttribute('data-console-media-mounted'),
-      );
-      const mediaHoldsExist = media.every(
-        (element) =>
-          element.getAttribute('data-console-foreground-media') === 'true' ||
-          (element instanceof HTMLImageElement && element.complete) ||
-          (element instanceof HTMLVideoElement && element.readyState >= 2),
-      );
-      if (markdownRendered && mediaHoldsExist) {
-        released = true;
-        detailMediaRelease();
-        return;
-      }
-    };
-    const observer = new MutationObserver(releaseWhenMediaHoldsExist);
-    const detail = detailRef.current;
-    if (detail !== null) {
-      observer.observe(detail, {
-        attributes: true,
-        childList: true,
-        subtree: true,
-      });
-    }
-    releaseWhenMediaHoldsExist();
-    return () => {
-      observer.disconnect();
-    };
-  }, [bodyIsLoading, commentsAreLoading, detailMediaRelease]);
+    loadingMediaReleaseRef.current?.();
+    loadingMediaReleaseRef.current = null;
+  }, [bodyIsLoading, commentsAreLoading]);
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
   const resolvedStateReason = state?.stateReason ?? '';
@@ -299,7 +261,7 @@ export const ConsoleItemDetail = ({
       : [];
 
   return (
-    <article ref={detailRef} className="console-detail">
+    <article className="console-detail">
       <div className="console-detail-header">
         <h2 className="console-detail-title">
           <ConsoleItemIcon

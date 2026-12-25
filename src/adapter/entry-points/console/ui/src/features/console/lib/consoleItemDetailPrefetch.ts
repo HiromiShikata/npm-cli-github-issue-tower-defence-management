@@ -738,7 +738,6 @@ export const createItemDetailPrefetcher = (options: {
         (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
         ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
       ) {
-        void warmStoredConsoleItemVideos(itemUrl);
         onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
       }
       onMarkdownFetched?.(itemUrl, markdownSources);
@@ -797,9 +796,6 @@ export const createItemDetailPrefetcher = (options: {
       );
       for (const target of orderedTargets) {
         await rememberLocalMarkdownSources(target);
-        if (target === orderedTargets[0]) {
-          await warmStoredConsoleItemVideos(target.url);
-        }
       }
     },
     pause: (): void => {
@@ -951,11 +947,30 @@ export const warmStoredConsoleItemVideos = async (
 ): Promise<void> => {
   const markdownSources = await readLocalItemMarkdownSources(itemUrl);
   if (markdownSources === null) return;
+  const proxyUrls: string[] = [];
   for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
     const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
     if ((await readStoredVideoAttachmentKind(source, itemUrl)) !== 'video') {
       continue;
     }
+    proxyUrls.push(proxyUrl);
+  }
+  const waitForForegroundIdle = (): Promise<void> =>
+    new Promise((resolve) => {
+      if (!sharedConsoleRequestPriorityGate.isForegroundPending()) {
+        resolve();
+        return;
+      }
+      const unsubscribe = sharedConsoleRequestPriorityGate.onBackgroundMayStart(
+        () => {
+          if (sharedConsoleRequestPriorityGate.isForegroundPending()) return;
+          unsubscribe();
+          resolve();
+        },
+      );
+    });
+  await waitForForegroundIdle();
+  for (const proxyUrl of proxyUrls) {
     retainStoredVideo(proxyUrl);
   }
 };
