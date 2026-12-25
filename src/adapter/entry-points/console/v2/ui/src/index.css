@@ -337,3 +337,53 @@ body {
     margin-left: 0;
   }
 }
+
+.console-story-list-row button,
+.console-story-list-container > button {
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #21262d;
+  padding: 4px 10px;
+  color: #e6edf3;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.console-story-list-row button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.console-story-list-row .console-story-chevron {
+  border: none;
+  background: transparent;
+  padding: 0 4px;
+}
+
+.console-story-overflow-container {
+  position: relative;
+}
+
+.console-story-overflow-menu {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+}
+
+.console-story-overflow-option {
+  border: none !important;
+  background: transparent !important;
+  text-align: left;
+}
+
+.console-story-overflow-option--danger {
+  color: #f85149 !important;
+}

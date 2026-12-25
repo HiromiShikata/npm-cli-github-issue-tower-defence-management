@@ -254,6 +254,68 @@ const TaskControls = ({
   );
 };
 
+const StoryRowOverflowMenu = ({
+  onOpenDialog,
+}: {
+  onOpenDialog: (kind: 'color' | 'rename' | 'description' | 'delete') => void;
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const choose = (kind: 'color' | 'rename' | 'description' | 'delete') => {
+    setIsOpen(false);
+    onOpenDialog(kind);
+  };
+  return (
+    <div className="console-story-overflow-container">
+      <button
+        type="button"
+        className="console-story-overflow-btn"
+        aria-label="More options"
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        ⋯
+      </button>
+      {isOpen && (
+        <div role="menu" className="console-story-overflow-menu">
+          <button
+            type="button"
+            role="menuitem"
+            className="console-story-overflow-option"
+            onClick={() => choose('color')}
+          >
+            Change color
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="console-story-overflow-option"
+            onClick={() => choose('rename')}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="console-story-overflow-option"
+            onClick={() => choose('description')}
+          >
+            Edit description
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="console-story-overflow-option console-story-overflow-option--danger"
+            onClick={() => choose('delete')}
+          >
+            Delete story
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const StoryTabRowView = ({
   row,
   isExpanded,
@@ -333,30 +395,9 @@ export const StoryTabRowView = ({
       >
         Move down
       </button>
-      <button
-        type="button"
-        onClick={() => onOpenDialog?.({ kind: 'rename', row })}
-      >
-        Rename
-      </button>
-      <button
-        type="button"
-        onClick={() => onOpenDialog?.({ kind: 'color', row })}
-      >
-        Change color
-      </button>
-      <button
-        type="button"
-        onClick={() => onOpenDialog?.({ kind: 'description', row })}
-      >
-        Edit description
-      </button>
-      <button
-        type="button"
-        onClick={() => onOpenDialog?.({ kind: 'delete', row })}
-      >
-        Delete story
-      </button>
+      <StoryRowOverflowMenu
+        onOpenDialog={(kind) => onOpenDialog?.({ kind, row })}
+      />
     </div>
     {row.description !== '' && (
       <p className="console-story-description">{row.description}</p>
@@ -530,7 +571,7 @@ const StoryOperationDialog = ({
             onChange={(event) => setName(event.target.value)}
           />
         )}
-        {dialog.kind === 'color' && (
+        {(dialog.kind === 'add' || dialog.kind === 'color') && (
           <select
             aria-label="Story color"
             value={color}

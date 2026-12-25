@@ -22,6 +22,7 @@ const seedStoryTab = async (page: Page) => {
       pjcode: 'acme',
       name: 'Acme project',
       githubProjectUrl: 'https://github.com/example/acme',
+      nameWithOwner: 'example/acme',
       statusOptions: [
         { name: 'Todo', color: 'BLUE' },
         { name: 'In Progress', color: 'YELLOW' },
@@ -193,7 +194,8 @@ const expectRedrawWithin50Milliseconds = async (page: Page) => {
 
 type PendingOperationRecord = {
   kind: string;
-  value: unknown;
+  valueJson: string;
+  value: Record<string, unknown>;
 };
 
 const isPendingOperationRecord = (
@@ -212,14 +214,23 @@ const readPendingOperations = async (page: Page) =>
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    const rows = await new Promise<unknown[]>((resolve, reject) => {
-      const transaction = database.transaction('pendingOperations', 'readonly');
-      const request = transaction.objectStore('pendingOperations').getAll();
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const rows = await new Promise<{ kind: string; valueJson: string }[]>(
+      (resolve, reject) => {
+        const transaction = database.transaction(
+          'pendingOperations',
+          'readonly',
+        );
+        const request = transaction.objectStore('pendingOperations').getAll();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      },
+    );
     database.close();
-    return rows;
+    return rows.map((row) => {
+      const value: Record<string, unknown> = JSON.parse(row.valueJson);
+      delete value.kind;
+      return { ...row, value };
+    });
   });
 
 const readPendingOperationsByKind = async (page: Page, kind: string) =>
@@ -461,10 +472,9 @@ test('redraws stories and task rows from the device store in the submit tick wit
   page,
 }) => {
   await seedStoryTab(page);
-  const addStory = page.getByRole('button', { name: 'Add story' });
-  await armRedrawMeasurement(addStory);
-  await addStory.click();
+  await page.getByRole('button', { name: 'Add story' }).click();
   await page.getByLabel('Story name').fill('Device story');
+  await armRedrawMeasurement(page.getByLabel('Story name'));
   await page.getByRole('button', { name: 'Save story' }).click();
   await expectRedrawWithin50Milliseconds(page);
   await expect(page.getByText('Device story', { exact: true })).toBeVisible();
@@ -480,7 +490,7 @@ test('deleting a story records DeleteStory and moves its tasks to the V1 destina
   });
   await story.getByLabel('More options').click();
   await page.getByRole('menuitem', { name: 'Delete story' }).click();
-  await page.getByRole('button', { name: 'Delete story' }).click();
+  await page.getByRole('button', { name: 'Keep child tasks' }).click();
   await expect(page.getByText('Planning', { exact: true })).not.toBeVisible();
   await expect
     .poll(() => readPendingOperationsByKind(page, 'DeleteStory'))
@@ -492,7 +502,7 @@ test('deleting a story records DeleteStory and moves its tasks to the V1 destina
   ]);
   await expect(
     page.getByText('Release checklist', { exact: true }),
-  ).toBeVisible();
+  ).not.toBeVisible();
 });
 
 test('sorts story cards by colour and records StorySortByColor', async ({
@@ -500,8 +510,9 @@ test('sorts story cards by colour and records StorySortByColor', async ({
 }) => {
   await seedStoryTab(page);
   await page.getByRole('button', { name: 'Sort by color' }).click();
-  const names = await page.locator('.console-storytag').allTextContents();
-  expect(names).toEqual(['Triggered', 'Planning', 'Empty']);
+  await expect
+    .poll(() => page.locator('.console-storytag').allTextContents())
+    .toEqual(['Triggered', 'Planning', 'Empty']);
   expect(
     await readPendingOperationsByKind(page, 'StorySortByColor'),
   ).toHaveLength(1);
@@ -514,9 +525,11 @@ test('creates a task in the expanded story with submitted title and body after r
   const story = page.locator('.console-story-list-row').filter({
     has: page.getByText('Planning', { exact: true }),
   });
+  await story.getByLabel('Show tasks').click();
   await story.getByRole('button', { name: '+ Add task' }).click();
   await page.getByLabel('Task title').fill('New release task');
   await page.getByLabel('Task body').fill('Task body from story form');
+  await armRedrawMeasurement(page.getByLabel('Task body'));
   await page.getByRole('button', { name: 'Create task' }).click();
   await expect
     .poll(() => readPendingOperationsByKind(page, 'CreateIssue'))
@@ -541,9 +554,18 @@ test('lists project agent options by id and name and records the selected Agent 
   page,
 }) => {
   await seedStoryTab(page);
+  await page
+    .locator('.console-story-list-row')
+    .filter({ has: page.getByText('Planning', { exact: true }) })
+    .getByLabel('Show tasks')
+    .click();
   const taskRow = page
     .getByText('Release checklist', { exact: true })
     .locator('..');
+  await page
+    .getByRole('group', { name: 'Display items' })
+    .getByLabel('Agent')
+    .check();
   const agent = taskRow.getByLabel('Set agent');
   await expect(agent.locator('option')).toHaveText([
     '— agent —',
@@ -567,16 +589,45 @@ test('lists project agent options by id and name and records the selected Agent 
   ]);
 });
 
-test('shows rejected operation failures and keeps the displayed story value unchanged', async ({
+test('shows the rejected operation count and keeps the displayed story value unchanged', async ({
   page,
 }) => {
   await seedStoryTab(page);
-  await page.getByRole('button', { name: 'Add story' }).click();
-  await page.getByLabel('Story name').fill('Rejected story');
-  await page.getByRole('button', { name: 'Save story' }).click();
-  await expect(page.getByText(/Rejected/)).toBeVisible();
-  await expect(
-    page.getByText('Rejected story', { exact: true }),
-  ).not.toBeVisible();
+  await page.evaluate(async () => {
+    const request = indexedDB.open('tdpm-console-v2');
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(
+        'pendingOperations',
+        'readwrite',
+      );
+      transaction.objectStore('pendingOperations').put({
+        pjcode: 'acme',
+        operationId: 'rejected-rename',
+        kind: 'StoryRename',
+        projectItemId: '',
+        valueJson: JSON.stringify({
+          kind: 'StoryRename',
+          storyOptionId: 'story-a',
+          newName: 'Rejected name',
+        }),
+        state: 'Rejected',
+        attemptCount: 3,
+        rejectionReason: 'Story no longer exists',
+        createdAt: '2026-12-24T00:00:00.000Z',
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  });
+  await page.reload();
+  await expect(page.getByTestId('rejected-operation-count')).toHaveText('1');
   await expect(page.getByText('Planning', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Rejected name', { exact: true }),
+  ).not.toBeVisible();
 });

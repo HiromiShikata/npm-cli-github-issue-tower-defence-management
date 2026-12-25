@@ -136,12 +136,9 @@ describe('StoryTabList story-level operations', () => {
 
     for (const label of [
       'Add story',
-      'Rename',
-      'Change color',
-      'Edit description',
+      'More options',
       'Move up',
       'Move down',
-      'Delete story',
       'Sort by color',
       '+ Add task',
     ]) {

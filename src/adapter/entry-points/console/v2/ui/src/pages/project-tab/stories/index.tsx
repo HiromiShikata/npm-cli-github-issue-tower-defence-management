@@ -103,6 +103,7 @@ export const StoryTabPage = ({
     if (result.kind !== 'created')
       throw new Error('Could not create pending operation');
     setDisplayStories(result.screen.stories);
+    setDisplayItems(result.screen.items);
   };
   const changeFields = (fields: StoryTabRowField[]) => {
     const nextView = { ...viewState, shownRowFields: fields };
