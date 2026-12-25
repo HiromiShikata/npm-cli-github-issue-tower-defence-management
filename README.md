@@ -49,7 +49,7 @@ inboundMessageIngest:
       newTaskLabelNames: [inbound-message]
 ```
 
-The work-need gate duty list is built from the `description:` line in each skill's `SKILL.md` file.
+The work-need gate duty list is built from the `description:` line in each skill's `SKILL.md` file. The gate prompt also contains the full inbound triage criteria file text, and messages matching its action items need work.
 
 The optional chat service-account settings `chatServiceAccountKeyFilePath` and
 `chatDelegatedUserEmail` provide delegated credentials for classifying Chat

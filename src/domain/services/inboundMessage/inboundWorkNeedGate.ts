@@ -38,8 +38,11 @@ export const buildInboundWorkNeedGateDuties = (
     .map((source) => `${source.name}: ${source.description}`)
     .join('\n');
 
-export const buildInboundWorkNeedGateSystemPrompt = (duties: string): string =>
-  `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\n${duties.trim()}`;
+export const buildInboundWorkNeedGateSystemPrompt = (
+  duties: string,
+  criteriaText: string,
+): string =>
+  `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\n${duties.trim()}\n\n受信メールの判定基準:\n${criteriaText.trim()}\n\nこの判定基準の action 項目に当たる連絡は、会社の仕事の一覧に当てはまる仕事がなくても作業が要ります。`;
 
 export const buildInboundWorkNeedGateUserPrompt = (message: {
   sender: string;
