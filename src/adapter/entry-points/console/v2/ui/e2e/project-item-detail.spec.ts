@@ -1,173 +1,166 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 const projectCode = 'fictional-project';
 const projectItemId = 'fictional-pull-request';
 const detailPath = `/v2/api/projects/${projectCode}/items/${projectItemId}/detail`;
 const detailUrl = `/v2/projects/${projectCode}/items/${projectItemId}?k=fictional-token`;
 
-const seedLocalDatabase = async (page: import('@playwright/test').Page) => {
-  await page.goto('/v2/icon.svg');
-  await page.evaluate(
-    ({
-      projectCode: seededProjectCode,
-      projectItemId: seededProjectItemId,
-    }) => {
-      localStorage.setItem(
-        'tdpm-console-v2-comment-fold-settings',
-        JSON.stringify({ oldestCount: 1, latestCount: 1 }),
-      );
-      localStorage.setItem('tdpm-console-version', 'v2');
-      localStorage.setItem('tdpm-console-v2-token', 'fictional-token');
-      const request = indexedDB.open('tdpm-console-v2', 2);
-      request.onupgradeneeded = () => {
-        const database = request.result;
-        if (!database.objectStoreNames.contains('projects')) {
-          database.createObjectStore('projects', { keyPath: 'pjcode' });
-        }
-        if (!database.objectStoreNames.contains('projectItems')) {
-          database.createObjectStore('projectItems', {
-            keyPath: ['pjcode', 'projectItemId'],
-          });
-        }
-        if (!database.objectStoreNames.contains('projectItemDetails')) {
-          database.createObjectStore('projectItemDetails', {
-            keyPath: 'projectItemId',
-          });
-        }
-        if (!database.objectStoreNames.contains('comments')) {
-          database.createObjectStore('comments', {
-            keyPath: ['projectItemId', 'commentId'],
-          });
-        }
-        if (!database.objectStoreNames.contains('pendingOperations')) {
-          database.createObjectStore('pendingOperations', {
-            keyPath: ['pjcode', 'operationId'],
-          });
-        }
-        if (!database.objectStoreNames.contains('stories')) {
-          database.createObjectStore('stories', {
-            keyPath: ['pjcode', 'storyOptionId'],
-          });
-        }
-        if (!database.objectStoreNames.contains('syncCursors')) {
-          database.createObjectStore('syncCursors', { keyPath: 'pjcode' });
-        }
-        if (!database.objectStoreNames.contains('screenSnapshots')) {
-          database.createObjectStore('screenSnapshots', {
-            keyPath: 'screenUrl',
-          });
-        }
-        if (
-          !database.objectStoreNames.contains('projectPreparationLimitLists')
-        ) {
-          database.createObjectStore('projectPreparationLimitLists', {
-            keyPath: 'id',
-          });
-        }
-      };
+const waitForLocalDatabase = async (page: Page) => {
+  await page.waitForFunction(async () => {
+    const databases = await indexedDB.databases();
+    if (!databases.some(({ name }) => name === 'tdpm-console-v2')) return false;
+    return new Promise<boolean>((resolve) => {
+      const request = indexedDB.open('tdpm-console-v2');
       request.onsuccess = () => {
         const database = request.result;
-        const transaction = database.transaction(
-          ['projects', 'projectItems', 'projectItemDetails', 'comments'],
-          'readwrite',
-        );
-        transaction.objectStore('projects').put({
-          pjcode: seededProjectCode,
-          name: 'Fictional Project',
-          githubProjectUrl: 'https://github.com/example/fictitious',
-          statusOptions: [
-            { name: 'Awaiting Workspace', color: 'BLUE' },
-            { name: 'In Progress', color: 'GREEN' },
-            { name: 'In Tmux by human', color: 'GRAY' },
-            { name: 'Todo by human', color: 'GRAY' },
-          ],
-          agentOptions: [],
-        });
-        transaction.objectStore('projectItems').put({
-          pjcode: seededProjectCode,
-          projectItemId: seededProjectItemId,
-          kind: 'PullRequest',
-          number: 42,
-          title: 'Fictional pull request',
-          status: 'In Progress',
-          storyOptionId: null,
-          agent: null,
-          nextActionDate: null,
-          nextActionHour: null,
-          updatedAt: '2026-12-25T00:00:00.000Z',
-          isClosed: false,
-          assigneeLogins: [],
-          dependedIssueUrls: [],
-          statusLabelTargetStatus: null,
-          hasStatusLabelMismatch: false,
-          repositoryNameWithOwner: 'example/fictitious',
-          createdAt: '2026-12-24T00:00:00.000Z',
-        });
-        transaction.objectStore('projectItemDetails').put({
-          projectItemId: seededProjectItemId,
-          title: 'Fictional pull request',
-          body: 'Stored body text',
-          updatedAt: '2026-12-25T00:00:00.000Z',
-          url: 'https://github.com/example/fictitious/pull/42',
-          labels: ['fictional-label'],
-          state: 'open',
-          stateReason: null,
-          crossReferences: [],
-          pullRequest: {
-            mergeStatus: null,
-            files: [
-              {
-                path: 'src/fictional.ts',
-                additions: 4,
-                deletions: 1,
-                status: 'modified',
-                patch: '@@ fictional @@',
-                rawUrl: null,
-              },
-            ],
-            commits: [
-              {
-                sha: 'fictional-sha',
-                message: 'Fictional commit',
-                author: 'fictional-author',
-                authoredAt: '2026-12-24T12:00:00.000Z',
-              },
-            ],
-          },
-        });
-        for (const [commentId, body, createdAt] of [
-          [
-            'fictional-comment-1',
-            'Oldest fictional comment',
-            '2026-12-24T01:00:00.000Z',
-          ],
-          [
-            'fictional-comment-2',
-            'Folded fictional comment',
-            '2026-12-24T02:00:00.000Z',
-          ],
-          [
-            'fictional-comment-3',
-            'Latest fictional comment',
-            '2026-12-24T03:00:00.000Z',
-          ],
-        ]) {
-          transaction.objectStore('comments').put({
-            projectItemId: seededProjectItemId,
-            commentId,
-            author: 'fictional-author',
-            body,
-            createdAt,
-          });
-        }
-        transaction.oncomplete = () => database.close();
+        const ready = database.objectStoreNames.contains('pendingOperations');
+        database.close();
+        resolve(ready);
       };
+      request.onerror = () => resolve(false);
+    });
+  });
+};
+
+const seedLocalDatabase = async (page: Page) => {
+  await page.goto('/v2/icon.svg');
+  await page.evaluate(() => {
+    localStorage.setItem('tdpm-console-version', 'v2');
+    localStorage.setItem('tdpm-console-v2-token', 'fictional-token');
+    localStorage.setItem(
+      'tdpm-console-v2-comment-fold-settings',
+      JSON.stringify({ oldestCount: 1, latestCount: 1 }),
+    );
+  });
+  await page.goto('./');
+  await waitForLocalDatabase(page);
+  await page.evaluate(
+    async ({ seededProjectCode, seededProjectItemId }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            [
+              'projects',
+              'projectItems',
+              'projectItemDetails',
+              'comments',
+              'pendingOperations',
+            ],
+            'readwrite',
+          );
+          const pendingOperations =
+            transaction.objectStore('pendingOperations');
+          const pendingRequest = pendingOperations.getAll();
+          pendingRequest.onsuccess = () => {
+            for (const row of pendingRequest.result) {
+              if (row.pjcode === seededProjectCode) {
+                pendingOperations.delete([row.pjcode, row.operationId]);
+              }
+            }
+          };
+          transaction.objectStore('projects').put({
+            pjcode: seededProjectCode,
+            name: 'Fictional Project',
+            githubProjectUrl: 'https://github.com/example/fictitious',
+            statusOptions: [
+              { name: 'Awaiting Workspace', color: 'BLUE' },
+              { name: 'In Tmux by human', color: 'GRAY' },
+              { name: 'Todo by human', color: 'GRAY' },
+            ],
+            agentOptions: [],
+          });
+          transaction.objectStore('projectItems').put({
+            pjcode: seededProjectCode,
+            projectItemId: seededProjectItemId,
+            kind: 'PullRequest',
+            number: 42,
+            title: 'Fictional pull request',
+            status: 'In Progress',
+            storyOptionId: null,
+            agent: null,
+            nextActionDate: null,
+            nextActionHour: null,
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            isClosed: false,
+            assigneeLogins: [],
+            dependedIssueUrls: [],
+            statusLabelTargetStatus: null,
+            hasStatusLabelMismatch: false,
+          });
+          transaction.objectStore('projectItemDetails').put({
+            projectItemId: seededProjectItemId,
+            title: 'Fictional pull request',
+            body: 'Stored body text',
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            url: 'https://github.com/example/fictitious/pull/42',
+            labels: ['fictional-label'],
+            state: 'open',
+            stateReason: null,
+            crossReferences: [],
+            pullRequest: {
+              mergeStatus: null,
+              files: [
+                {
+                  path: 'src/fictional.ts',
+                  additions: 4,
+                  deletions: 1,
+                  status: 'modified',
+                  patch: '@@ fictional @@',
+                  rawUrl: null,
+                },
+              ],
+              commits: [
+                {
+                  sha: 'fictional-sha',
+                  message: 'Fictional commit',
+                  author: 'fictional-author',
+                  authoredAt: '2026-12-24T12:00:00.000Z',
+                },
+              ],
+            },
+            relatedPullRequests: [],
+          });
+          for (const [commentId, body, createdAt] of [
+            [
+              'fictional-comment-1',
+              'Oldest fictional comment',
+              '2026-12-24T01:00:00.000Z',
+            ],
+            [
+              'fictional-comment-2',
+              'Folded fictional comment',
+              '2026-12-24T02:00:00.000Z',
+            ],
+            [
+              'fictional-comment-3',
+              'Latest fictional comment',
+              '2026-12-24T03:00:00.000Z',
+            ],
+          ]) {
+            transaction.objectStore('comments').put({
+              projectItemId: seededProjectItemId,
+              commentId,
+              author: 'fictional-author',
+              body,
+              createdAt,
+            });
+          }
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      });
     },
-    { projectCode, projectItemId },
+    { seededProjectCode: projectCode, seededProjectItemId: projectItemId },
   );
 };
 
-const readPendingOperations = async (page: import('@playwright/test').Page) =>
+const readPendingOperations = async (page: Page) =>
   page.evaluate(async (seededProjectCode) => {
     const request = indexedDB.open('tdpm-console-v2');
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -188,13 +181,17 @@ const readPendingOperations = async (page: import('@playwright/test').Page) =>
     return rows.filter((row) => row.pjcode === seededProjectCode);
   }, projectCode);
 
-const installSubmitMeasurement = async (
-  page: import('@playwright/test').Page,
-) => {
-  await page.evaluate(() => {
+const installSubmitMeasurement = async (page: Page, reflection: string) => {
+  await page.evaluate((expectedReflection) => {
     const measurements: number[] = [];
     (window as Window & { submitMeasurements?: number[] }).submitMeasurements =
       measurements;
+    const hasReflection = () =>
+      [...document.querySelectorAll('*')].some(
+        (element) =>
+          element.children.length === 0 &&
+          element.textContent?.trim() === expectedReflection,
+      );
     document.addEventListener(
       'click',
       (event) => {
@@ -203,6 +200,7 @@ const installSubmitMeasurement = async (
         if (button === null || button.disabled) return;
         const startedAt = performance.now();
         const observer = new MutationObserver(() => {
+          if (!hasReflection()) return;
           measurements.push(performance.now() - startedAt);
           observer.disconnect();
         });
@@ -215,7 +213,42 @@ const installSubmitMeasurement = async (
       },
       true,
     );
-  });
+  }, reflection);
+};
+
+const assertSubmit = async (
+  page: Page,
+  label: string,
+  kind: string,
+  reflection: string,
+) => {
+  const before = await readPendingOperations(page);
+  await installSubmitMeasurement(page, reflection);
+  await page.getByRole('button', { name: label, exact: true }).click();
+  await expect(page.getByText(reflection, { exact: true })).toBeVisible();
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 3000 })
+    .toHaveLength(before.length + 1);
+  const after = await readPendingOperations(page);
+  const previousIds = new Set(before.map((row) => row.operationId));
+  const newRows = after.filter((row) => !previousIds.has(row.operationId));
+  expect(newRows).toHaveLength(1);
+  expect(newRows[0]?.kind).toBe(kind);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as Window & { submitMeasurements?: number[] })
+            .submitMeasurements ?? [],
+      ),
+    )
+    .not.toHaveLength(0);
+  const measurements = await page.evaluate(
+    () =>
+      (window as Window & { submitMeasurements?: number[] })
+        .submitMeasurements ?? [],
+  );
+  expect(measurements.at(-1)).toBeLessThanOrEqual(50);
 };
 
 test('renders and submits the stored item detail without interrupting background sync', async ({
@@ -244,7 +277,6 @@ test('renders and submits the stored item detail without interrupting background
   });
   await seedLocalDatabase(page);
   await page.goto(detailUrl);
-
   await expect(
     page.getByRole('heading', { name: /Fictional pull request/ }),
   ).toBeVisible();
@@ -260,7 +292,6 @@ test('renders and submits the stored item detail without interrupting background
   await expect(page.getByText('Folded fictional comment')).toBeVisible();
   await expect(page.getByRole('button', { name: '+1h' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
-
   serverBody = 'Changed server body';
   await page.waitForTimeout(100);
   await expect(page.getByText('Stored body text')).toBeVisible();
@@ -268,78 +299,87 @@ test('renders and submits the stored item detail without interrupting background
 
   const client = await page.context().newCDPSession(page);
   await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-
-  await installSubmitMeasurement(page);
+  const submitActions = [
+    {
+      label: '+1h',
+      kind: 'NextActionHour',
+      reflection: 'Next Action Hour +1h',
+    },
+    {
+      label: '+3h',
+      kind: 'NextActionHour',
+      reflection: 'Next Action Hour +3h',
+    },
+    {
+      label: '+6h',
+      kind: 'NextActionHour',
+      reflection: 'Next Action Hour +6h',
+    },
+    {
+      label: '+1d',
+      kind: 'NextActionDate',
+      reflection: 'Next Action Date +1d',
+    },
+    {
+      label: '+2d',
+      kind: 'NextActionDate',
+      reflection: 'Next Action Date +2d',
+    },
+    {
+      label: '+3d',
+      kind: 'NextActionDate',
+      reflection: 'Next Action Date +3d',
+    },
+    {
+      label: '+5d',
+      kind: 'NextActionDate',
+      reflection: 'Next Action Date +5d',
+    },
+    {
+      label: '+1w',
+      kind: 'NextActionDate',
+      reflection: 'Next Action Date +1w',
+    },
+    {
+      label: '+1mo',
+      kind: 'NextActionDate',
+      reflection: 'Next Action Date +1mo',
+    },
+    {
+      label: 'Awaiting Workspace',
+      kind: 'Status',
+      reflection: 'Status → Awaiting Workspace',
+    },
+    {
+      label: 'In Tmux by human',
+      kind: 'InTmuxByHuman',
+      reflection: 'Added to In Tmux by human',
+    },
+    {
+      label: 'Todo by human',
+      kind: 'Status',
+      reflection: 'Status → Todo by human',
+    },
+    {
+      label: 'Close as not planned',
+      kind: 'Close',
+      reflection: 'Closed as not planned',
+    },
+    { label: 'Close', kind: 'Close', reflection: 'Closed' },
+  ] as const;
+  for (const action of submitActions) {
+    await seedLocalDatabase(page);
+    await page.goto(detailUrl);
+    await expect(
+      page.getByRole('button', { name: action.label, exact: true }),
+    ).toBeVisible();
+    await assertSubmit(page, action.label, action.kind, action.reflection);
+  }
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await expect(page.getByRole('textbox', { name: /comment/i })).toBeVisible();
   await page
     .getByRole('textbox', { name: /comment/i })
     .fill('Fictional submitted comment');
-  await page.getByRole('button', { name: 'Comment', exact: true }).click();
-  await expect
-    .poll(async () =>
-      (await readPendingOperations(page)).map((row) => row.kind),
-    )
-    .toContain('Comment');
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          (window as Window & { submitMeasurements?: number[] })
-            .submitMeasurements ?? [],
-      ),
-    )
-    .not.toHaveLength(0);
-  expect(
-    await page.evaluate(() =>
-      (
-        window as Window & { submitMeasurements?: number[] }
-      ).submitMeasurements?.at(-1),
-    ),
-  ).toBeLessThanOrEqual(50);
-
-  const submitActions = [
-    { label: '+1h', kind: 'NextActionHour' },
-    { label: '+3h', kind: 'NextActionHour' },
-    { label: '+6h', kind: 'NextActionHour' },
-    { label: '+1d', kind: 'NextActionDate' },
-    { label: '+2d', kind: 'NextActionDate' },
-    { label: '+3d', kind: 'NextActionDate' },
-    { label: '+5d', kind: 'NextActionDate' },
-    { label: '+1w', kind: 'NextActionDate' },
-    { label: '+1mo', kind: 'NextActionDate' },
-    { label: 'Awaiting Workspace', kind: 'Status' },
-    { label: 'In Tmux by human', kind: 'InTmuxByHuman' },
-    { label: 'Todo by human', kind: 'Status' },
-    { label: 'Close as not planned', kind: 'Close' },
-    { label: 'Close', kind: 'Close' },
-  ] as const;
-  for (const action of submitActions) {
-    await page.reload();
-    await installSubmitMeasurement(page);
-    const button = page.getByRole('button', {
-      name: action.label,
-      exact: true,
-    });
-    await expect(button).toBeVisible();
-    await button.click();
-    await expect
-      .poll(async () =>
-        (await readPendingOperations(page)).map((row) => row.kind),
-      )
-      .toContain(action.kind);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (window as Window & { submitMeasurements?: number[] })
-              .submitMeasurements ?? [],
-        ),
-      )
-      .not.toHaveLength(0);
-    const measurements = await page.evaluate(
-      () =>
-        (window as Window & { submitMeasurements?: number[] })
-          .submitMeasurements ?? [],
-    );
-    expect(measurements.at(-1)).toBeLessThanOrEqual(50);
-  }
+  await assertSubmit(page, 'Comment', 'Comment', 'Fictional submitted comment');
 });
