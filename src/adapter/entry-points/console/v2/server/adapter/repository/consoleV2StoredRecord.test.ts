@@ -8,7 +8,100 @@ import {
 import {
   consoleOperationKinds,
   consoleOperationKindTargetsProject,
+  type ConsoleOperationKind,
+  type ConsoleOperationValue,
 } from '../../domain/consoleOperation';
+
+const operationValueByKind: Record<
+  ConsoleOperationKind,
+  ConsoleOperationValue
+> = {
+  Status: { kind: 'Status', statusName: 'Preparation', commentBody: null },
+  Story: { kind: 'Story', storyOptionId: null },
+  DeleteStory: { kind: 'DeleteStory', storyOptionId: 'story-1' },
+  Agent: { kind: 'Agent', agentOptionId: 'agent-1' },
+  NextActionDate: { kind: 'NextActionDate', nextActionDate: null },
+  NextActionHour: { kind: 'NextActionHour', nextActionHour: null },
+  DependedIssue: { kind: 'DependedIssue', dependedIssueUrls: [] },
+  InTmuxByHuman: { kind: 'InTmuxByHuman' },
+  Close: { kind: 'Close', isClosed: false },
+  Review: {
+    kind: 'Review',
+    reviewAction: 'approveAndMerge',
+    commentBody: null,
+  },
+  Triage: { kind: 'Triage', triageAction: 'unnecessary', commentBody: null },
+  Comment: { kind: 'Comment', commentBody: 'comment' },
+  DeleteAllComments: { kind: 'DeleteAllComments' },
+  IssueRename: { kind: 'IssueRename', newTitle: 'title' },
+  IssueBodyUpdate: { kind: 'IssueBodyUpdate', body: 'body' },
+  IssueCommentBodyUpdate: {
+    kind: 'IssueCommentBodyUpdate',
+    commentId: 'comment-1',
+    body: 'body',
+  },
+  ReviewComment: {
+    kind: 'ReviewComment',
+    path: 'file.ts',
+    line: 1,
+    side: 'RIGHT',
+    body: 'review',
+  },
+  AttachmentUpload: {
+    kind: 'AttachmentUpload',
+    fileName: 'file.txt',
+    contentBase64: 'YQ==',
+  },
+  StoryAdd: { kind: 'StoryAdd', storyName: 'story', color: 'blue' },
+  StoryRename: {
+    kind: 'StoryRename',
+    storyOptionId: 'story-1',
+    newName: 'new',
+  },
+  StoryColor: { kind: 'StoryColor', storyOptionId: 'story-1', newColor: 'red' },
+  StoryDescription: {
+    kind: 'StoryDescription',
+    storyOptionId: 'story-1',
+    description: 'description',
+  },
+  StoryReorder: {
+    kind: 'StoryReorder',
+    storyOptionId: 'story-1',
+    direction: 'up',
+    targetStoryOptionId: null,
+  },
+  StorySortByColor: { kind: 'StorySortByColor' },
+  CreateIssue: {
+    kind: 'CreateIssue',
+    nameWithOwner: 'owner/repository',
+    title: 'title',
+    body: 'body',
+    storyName: null,
+    agentOptionId: null,
+    referenceUrl: null,
+  },
+  CreateWorkflowIssue: {
+    kind: 'CreateWorkflowIssue',
+    nameWithOwner: 'owner/repository',
+    title: 'title',
+    body: 'body',
+  },
+  CreateTaskStatus: {
+    kind: 'CreateTaskStatus',
+    nameWithOwner: 'owner/repository',
+    title: 'title',
+  },
+  Timer: { kind: 'Timer', durationSeconds: null },
+  TimerSettings: {
+    kind: 'TimerSettings',
+    timerMode: false,
+    projectMinutes: {},
+  },
+  ProjectMaximumPreparingIssues: {
+    kind: 'ProjectMaximumPreparingIssues',
+    maximumPreparingIssuesCount: 1,
+  },
+};
 
 const projectItem = {
   projectItemId: 'item-1',
@@ -42,6 +135,7 @@ const operationLedger = {
       operation: {
         operationId: 'operation-1',
         kind: 'Status' as const,
+        value: { kind: 'Status', statusName: 'Preparation', commentBody: null },
         projectItemId: 'item-1',
       },
       outcome: {
@@ -117,6 +211,7 @@ describe('stored record guards', () => {
             operation: {
               operationId: `operation-${kind}`,
               kind,
+              value: operationValueByKind[kind],
               projectItemId: null,
             },
             outcome: { kind: 'applied' as const },
@@ -135,6 +230,7 @@ describe('stored record guards', () => {
       const operation = {
         operationId: `operation-${kind}`,
         kind,
+        value: operationValueByKind[kind],
         projectItemId: 'item-1',
       };
       const ledger = {

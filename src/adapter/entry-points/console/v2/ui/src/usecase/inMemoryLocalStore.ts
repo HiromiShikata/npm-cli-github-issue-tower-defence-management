@@ -1,10 +1,10 @@
 import type { Comment } from '../domain/Comment';
-import type { PendingOperation } from '../domain/PendingOperation';
 import type { Project } from '../domain/Project';
 import type { ProjectItem } from '../domain/ProjectItem';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
 import type { Story } from '../domain/Story';
 import type { SyncCursor } from '../domain/SyncCursor';
+import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type { ScreenData } from './screenData';
 export const createInMemoryLocalStore = (): LocalStoreRepositories => {
@@ -13,7 +13,10 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
   const items = new Map<string, ProjectItem[]>();
   const details = new Map<string, ProjectItemDetail>();
   const comments = new Map<string, Comment[]>();
-  const operations = new Map<string, Map<string, PendingOperation>>();
+  const operations = new Map<
+    string,
+    Map<string, PendingOperationValueOperation>
+  >();
   const cursors = new Map<string, SyncCursor>();
   const screens = new Map<string, ScreenData>();
   const projectOperations = (pjcode: string) => {

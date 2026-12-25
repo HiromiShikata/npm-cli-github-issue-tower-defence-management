@@ -6,9 +6,9 @@ import { projectSyncRun } from './projectSyncRun';
 
 const operation = {
   operationId: 'operation-a',
-  kind: 'SetStatus' as const,
+  kind: 'Status' as const,
   projectItemId: 'item-a',
-  change: { field: 'status' as const, status: 'B' },
+  value: { statusName: 'B', commentBody: null },
   state: 'Queued' as const,
   attemptCount: 0,
   rejectionReason: null,
@@ -61,7 +61,7 @@ describe('projectSyncRun', () => {
     ).resolves.toMatchObject({
       operationId: 'operation-a',
       projectItemId: operation.projectItemId,
-      change: operation.change,
+      value: operation.value,
       state: 'Queued',
     });
   });

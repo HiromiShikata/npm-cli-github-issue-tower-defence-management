@@ -27,9 +27,9 @@ const item = {
 };
 const draft = {
   operationId: 'operation-1',
-  kind: 'SetStatus' as const,
+  kind: 'Status' as const,
   projectItemId: 'item-1',
-  change: { field: 'status' as const, status: 'new' },
+  value: { statusName: 'new', commentBody: null },
 };
 describe('pendingOperationCreate', () => {
   it('saves a queued operation and returns an overlaid advanced screen', async () => {

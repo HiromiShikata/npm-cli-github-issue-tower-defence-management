@@ -26,6 +26,11 @@ describe('nodeFsConsoleOperationLedgerRepository integration', () => {
           operation: {
             operationId: 'operation-1',
             kind: 'Status',
+            value: {
+              kind: 'Status',
+              statusName: 'Preparation',
+              commentBody: null,
+            },
             projectItemId: 'item-1',
           },
           outcome: { kind: 'applied' },

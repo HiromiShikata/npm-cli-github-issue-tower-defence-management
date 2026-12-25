@@ -1,12 +1,11 @@
 import type { Comment } from '../../domain/Comment';
 import type {
-  PendingOperation,
-  PendingOperationKind,
   PendingOperationState,
+  PendingOperationValue,
 } from '../../domain/PendingOperation';
 import {
-  PENDING_OPERATION_KINDS,
   PENDING_OPERATION_STATES,
+  PENDING_OPERATION_VALUE_KINDS,
 } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
@@ -19,6 +18,7 @@ import type {
 import type { ScreenSnapshot } from '../../domain/ScreenSnapshot';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import type { ScreenData } from '../../usecase/screenData';
 
 export type ProjectRow = Project;
@@ -42,7 +42,7 @@ export type ScreenItemDetailRow = {
 };
 export type PendingOperationRow = {
   pjcode: string;
-  changeJson?: string;
+  valueJson?: string;
   createdAt: string;
   [key: string]: unknown;
 };
@@ -212,14 +212,16 @@ export const fromCommentRow = (row: CommentRow): Comment => {
 
 export const toPendingOperationRow = (
   pjcode: string,
-  operation: PendingOperation,
+  operation: PendingOperationValueOperation,
 ): PendingOperationRow => ({
   pjcode,
   operationId: operation.operationId,
   kind: operation.kind,
   projectItemId: operation.projectItemId,
-  changeJson: JSON.stringify(operation.change, (_key, value: unknown) =>
-    value instanceof Date ? dateToIso(value) : value,
+  valueJson: JSON.stringify(
+    { kind: operation.kind, ...operation.value },
+    (_key, value: unknown) =>
+      value instanceof Date ? dateToIso(value) : value,
   ),
   state: operation.state,
   attemptCount: operation.attemptCount,
@@ -228,35 +230,37 @@ export const toPendingOperationRow = (
 });
 export const fromPendingOperationRow = (
   row: PendingOperationRow,
-): PendingOperation => {
+): PendingOperationValueOperation => {
   const value = record(row);
-  const kind = oneOf<PendingOperationKind>(value.kind, PENDING_OPERATION_KINDS);
+  const kind = oneOf<(typeof PENDING_OPERATION_VALUE_KINDS)[number]>(
+    value.kind,
+    PENDING_OPERATION_VALUE_KINDS,
+  );
   const state = oneOf<PendingOperationState>(
     value.state,
     PENDING_OPERATION_STATES,
   );
-  let change: unknown;
+  let operationValue: unknown;
   try {
-    change = JSON.parse(string(value.changeJson));
+    operationValue = JSON.parse(string(value.valueJson));
   } catch {
     throw new Error('Malformed row');
   }
-  const changeRecord = record(change);
-  if (changeRecord.field === 'nextActionDate')
-    changeRecord.nextActionDate = nullableIsoToDate(
-      changeRecord.nextActionDate,
-    );
-  if (typeof changeRecord.field !== 'string') throw new Error('Malformed row');
+  const operationValueRecord = record(operationValue);
+  if (string(operationValueRecord.kind) !== kind)
+    throw new Error('Malformed row');
   return {
     operationId: string(value.operationId),
     kind,
     projectItemId: string(value.projectItemId),
-    change: changeRecord as PendingOperation['change'],
+    value: Object.fromEntries(
+      Object.entries(operationValueRecord).filter(([key]) => key !== 'kind'),
+    ) as Omit<PendingOperationValue, 'kind'>,
     state,
     attemptCount: number(value.attemptCount),
     rejectionReason: nullableString(value.rejectionReason),
     createdAt: isoToDate(value.createdAt),
-  } as PendingOperation;
+  } as PendingOperationValueOperation;
 };
 
 export const toSyncCursorRow = (cursor: SyncCursor): SyncCursorRow => ({

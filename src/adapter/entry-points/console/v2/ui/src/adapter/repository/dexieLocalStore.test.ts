@@ -2,12 +2,12 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Comment } from '../../domain/Comment';
-import type { PendingOperation } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
+import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import type { ScreenData } from '../../usecase/screenData';
 import { dexieOpenLocalStore } from './dexieLocalStore';
 
@@ -58,11 +58,11 @@ const comment = (commentId: string, projectItemId: string): Comment => ({
 const operation = (
   operationId: string,
   createdAt: string,
-): PendingOperation => ({
+): PendingOperationValueOperation => ({
   operationId,
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-a',
-  change: { field: 'status', status: 'Preparation' },
+  value: { statusName: 'Preparation', commentBody: null },
   state: 'Queued',
   attemptCount: 0,
   rejectionReason: null,

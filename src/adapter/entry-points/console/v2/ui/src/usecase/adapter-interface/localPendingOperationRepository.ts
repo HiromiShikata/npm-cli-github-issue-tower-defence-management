@@ -1,10 +1,36 @@
-import type { PendingOperation } from '../../domain/PendingOperation';
+import type {
+  PendingOperation,
+  PendingOperationValue,
+} from '../../domain/PendingOperation';
+
+type PendingOperationValueKind = PendingOperationValue['kind'];
+type PendingOperationValuePayload = {
+  [Kind in PendingOperationValueKind]: {
+    kind: Kind;
+    value: Omit<Extract<PendingOperationValue, { kind: Kind }>, 'kind'>;
+  };
+}[PendingOperationValueKind];
+
+export type PendingOperationValueOperation = Pick<
+  PendingOperation,
+  | 'operationId'
+  | 'projectItemId'
+  | 'state'
+  | 'attemptCount'
+  | 'rejectionReason'
+  | 'createdAt'
+> &
+  PendingOperationValuePayload;
+
 export type LocalPendingOperationRepository = {
-  listByProject: (pjcode: string) => Promise<PendingOperation[]>;
+  listByProject: (pjcode: string) => Promise<PendingOperationValueOperation[]>;
   find: (
     pjcode: string,
     operationId: string,
-  ) => Promise<PendingOperation | undefined>;
-  save: (pjcode: string, operation: PendingOperation) => Promise<void>;
+  ) => Promise<PendingOperationValueOperation | undefined>;
+  save: (
+    pjcode: string,
+    operation: PendingOperationValueOperation,
+  ) => Promise<void>;
   delete: (pjcode: string, operationId: string) => Promise<void>;
 };

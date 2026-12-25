@@ -110,9 +110,13 @@ test('shows the rejected operation count in the header', async ({ page }) => {
     const row = (operationId: string, state: 'Rejected' | 'Queued') => ({
       pjcode: 'acme',
       operationId,
-      kind: 'SetStatus',
+      kind: 'Status',
       projectItemId: `item-${operationId}`,
-      changeJson: JSON.stringify({ field: 'status', status: 'Preparation' }),
+      valueJson: JSON.stringify({
+        kind: 'Status',
+        statusName: 'Preparation',
+        commentBody: null,
+      }),
       state,
       attemptCount: 0,
       rejectionReason: state === 'Rejected' ? 'invalid' : null,
