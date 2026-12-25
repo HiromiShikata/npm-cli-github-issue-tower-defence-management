@@ -1781,6 +1781,7 @@ export const startConsoleE2eHarness = async (options?: {
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
   relatedPullRequestBodyImage?: boolean;
   offlineFirstListLayout?: boolean;
+  offlineFirstListExecutiveSummaryLength?: number;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -1816,14 +1817,24 @@ export const startConsoleE2eHarness = async (options?: {
           'TDPM Console port',
           '2026-06-18T04:00:00.000Z',
         ),
-    ).map((item) => ({
-      ...item,
-      executiveSummary: summarizeLastCommentBodies(
+    ).map((item) => {
+      const executiveSummary = summarizeLastCommentBodies(
         buildE2eCommentBodies(item.number, openedItemPriorityLoad).slice(
           -RECENT_COMMENT_BODIES_COUNT,
         ),
-      ),
-    }));
+      );
+      return {
+        ...item,
+        executiveSummary:
+          executiveSummary === null ||
+          options?.offlineFirstListExecutiveSummaryLength === undefined
+            ? executiveSummary
+            : executiveSummary.padEnd(
+                options.offlineFirstListExecutiveSummaryLength,
+                ' production-scale summary',
+              ),
+      };
+    });
     fs.writeFileSync(
       path.join(consoleDataOutputDir, CONSOLE_E2E_PJCODE, 'prs', 'list.json'),
       JSON.stringify(buildSnapshot(priorityItems, AGENT_OPTIONS, [])),
