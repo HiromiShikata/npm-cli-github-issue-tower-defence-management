@@ -227,6 +227,13 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
               merged: false,
               draft: false,
               title: 'Owner result',
+              body: 'summary',
+              additions: 1,
+              deletions: 2,
+              changed_files: 3,
+              head: { ref: 'feature', sha: 'head-sha' },
+              base: { ref: 'main' },
+              user: { login: 'author' },
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
