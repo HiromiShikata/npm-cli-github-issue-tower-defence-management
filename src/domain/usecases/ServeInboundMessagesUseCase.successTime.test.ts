@@ -1262,7 +1262,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     { source: 'gmail', key: 'gmailLastSuccessAtIso' as const },
     { source: 'chat', key: 'chatLastSuccessAtIso' as const },
   ])(
-    'does not change $key or Gmail history when the search limit is active before processing $source',
+    'records $key at the held cycle time without moving Gmail history when the search limit is active before processing $source',
     async ({ source, key }) => {
       const resetAtEpochSeconds = Date.parse('2026-12-13T00:03:00Z') / 1000;
       const { deps, state } = dependencies({
@@ -1299,13 +1299,15 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       const successTimeAfterDeferredCycle = state.state[key];
       const historyAfterDeferredCycle = state.state.gmailHistoryId;
       deps.processMessages.execute.mockClear();
+      deps.clock.nowIso.mockReturnValue('2026-12-13T00:02:00Z');
       if (source === 'gmail')
         await useCase.handleGmailDeliveries([
           delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
         ]);
       else await useCase.handleChatDeliveries([chatDelivery('m1')]);
       expect(deps.processMessages.execute).not.toHaveBeenCalled();
-      expect(state.state[key]).toBe(successTimeAfterDeferredCycle);
+      expect(successTimeAfterDeferredCycle).not.toBe('2026-12-13T00:02:00Z');
+      expect(state.state[key]).toBe('2026-12-13T00:02:00Z');
       expect(state.state.gmailHistoryId).toBe(historyAfterDeferredCycle);
     },
   );
