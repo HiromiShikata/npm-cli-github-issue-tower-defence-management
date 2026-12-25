@@ -1,0 +1,150 @@
+import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
+
+const ownDomains = ['own-mailbox.example'];
+const taskUrl = (issueNumber: number) =>
+  `https://github.com/example/tasks/issues/${issueNumber}`;
+
+type Fixture = {
+  issueNumber: number;
+  state: 'open' | 'closed';
+  createdAt: string;
+  body: string;
+  comments: { body: string; createdAt: string }[];
+};
+
+const runnerFor = (fixtures: Fixture[], queries: string[]) =>
+  jest.fn(async (_program: string, args: string[]) => {
+    const query = args.find((argument) => argument.startsWith('q='));
+    if (query !== undefined) queries.push(query.slice(2));
+    if (args.includes('search/issues')) {
+      return {
+        stdout: JSON.stringify({
+          total_count: fixtures.length,
+          items: fixtures.map((fixture) => ({
+            html_url: taskUrl(fixture.issueNumber),
+            title: `Task ${fixture.issueNumber}`,
+            state: fixture.state,
+            body: fixture.body,
+            created_at: fixture.createdAt,
+          })),
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    if (args.includes('graphql')) {
+      return {
+        stdout: JSON.stringify({
+          data: { repository: { issue: { userContentEdits: null } } },
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    const commentsPath = args.find((argument) => argument.endsWith('/comments'));
+    if (commentsPath !== undefined) {
+      const issueNumber = Number(commentsPath.split('/')[4]);
+      const fixture = fixtures.find((item) => item.issueNumber === issueNumber);
+      return {
+        stdout: JSON.stringify(
+          fixture?.comments.map((comment) => ({
+            body: comment.body,
+            created_at: comment.createdAt,
+          })) ?? [],
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    return { stdout: '[]', stderr: '', exitCode: 0 };
+  });
+
+const repositoryFor = (fixtures: Fixture[], queries: string[]) =>
+  new GhCliInboundTaskRepository(
+    {
+      runCommand: runnerFor(fixtures, queries),
+      spawnInteractive: () => undefined,
+    } satisfies LocalCommandRunner,
+    'hs-test-login',
+  );
+
+describe('GhCliInboundTaskRepository counterparty records', () => {
+  it('returns only open tasks and records the earliest piece timestamp for each key', async () => {
+    const queries: string[] = [];
+    const result = await repositoryFor(
+      [
+        {
+          issueNumber: 1,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'info@company.example',
+          comments: [
+            {
+              body: 'ドメイン: company.example',
+              createdAt: '2026-12-24T07:00:00Z',
+            },
+            {
+              body: '交渉 12345',
+              createdAt: '2026-12-24T07:30:00Z',
+            },
+          ],
+        },
+        {
+          issueNumber: 2,
+          state: 'closed',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: '090-1234-5678',
+          comments: [],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      [
+        { kind: 'emailDomain', value: 'company.example' },
+        { kind: 'platformDealNumber', value: '12345' },
+      ],
+      ownDomains,
+    );
+
+    expect(result).toEqual([
+      {
+        issueUrl: taskUrl(1),
+        title: 'Task 1',
+        body: 'info@company.example',
+        recordedCounterpartyKeys: [
+          {
+            key: { kind: 'emailDomain', value: 'company.example' },
+            recordedAtIso: '2026-12-23T00:00:00Z',
+          },
+          {
+            key: { kind: 'platformDealNumber', value: '12345' },
+            recordedAtIso: '2026-12-24T07:30:00Z',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('splits counterparty terms across queries within the GitHub search limits', async () => {
+    const queries: string[] = [];
+    const keys = Array.from({ length: 8 }, (_, index) => ({
+      kind: 'emailDomain' as const,
+      value: `company-${index}-${'x'.repeat(30)}.example`,
+    }));
+    await repositoryFor([], queries).searchOpenTasksRecordingCounterpartyKeys(
+      keys,
+      ownDomains,
+    );
+
+    expect(queries.length).toBeGreaterThan(1);
+    for (const query of queries) {
+      expect(query.split(' OR ').length - 1).toBeLessThanOrEqual(5);
+      expect(query.length).toBeLessThanOrEqual(256);
+    }
+    const searchedTerms = queries.flatMap((query) =>
+      [...query.matchAll(/"([^"]+)"/g)].map((match) => match[1]),
+    );
+    for (const key of keys) expect(searchedTerms).toContain(key.value);
+  });
+});

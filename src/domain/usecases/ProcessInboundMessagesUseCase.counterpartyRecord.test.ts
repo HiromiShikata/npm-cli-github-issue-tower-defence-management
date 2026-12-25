@@ -1,0 +1,174 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundTriageRepository,
+  InboundTriageRunResult,
+} from './adapter-interfaces/InboundTriageRepository';
+import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-tasks',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+const ownerDomains = ['own-mailbox.example'];
+const inboundMessage: InboundMessage = {
+  messageId: 'message0000000002',
+  channel: 'gmail',
+  conversationId: 'thread0000000002',
+  senderAddress: 'sender@company.example',
+  senderDisplayName: null,
+  sentAtIso: '2026-12-24T08:00:00Z',
+  subject: 'Reply',
+  body: 'Reply body',
+  labelIds: [],
+  isSentByMailbox: false,
+};
+const owner = (issueNumber: string): CandidateTask => ({
+  issueUrl: `https://github.com/example/tasks/issues/${issueNumber}`,
+  title: `Counterparty record ${issueNumber}`,
+});
+const makeProcessedStateRepository = (): InboundProcessedStateRepository => ({
+  isProcessed: async () => false,
+  markProcessed: jest.fn(async () => undefined),
+});
+
+const executeWith = async (options: {
+  counterpartyOwners: CandidateTask[];
+  recipientOwners?: CandidateTask[];
+  sentMessages?: SentMessage[];
+  triageIssueUrl?: string | null;
+}) => {
+  const searchCounterparty = jest.fn(async () => options.counterpartyOwners);
+  const commentOnTask = jest.fn(async () => undefined);
+  const triageRun = jest.fn<
+    Promise<InboundTriageRunResult>,
+    [{ model: string; prompt: string }]
+  >(async () => ({
+    rawText: JSON.stringify({
+      judgements: [
+        {
+          messageId: inboundMessage.messageId,
+          category: 'record',
+          destination:
+            options.triageIssueUrl === null || options.triageIssueUrl === undefined
+              ? { kind: 'withoutDestination' }
+              : { kind: 'existingTask', issueUrl: options.triageIssueUrl },
+        },
+      ],
+    }),
+    inputTokens: 1,
+    outputTokens: 1,
+  }));
+  const taskRepository = {
+    searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    searchOpenTasksMentioningSentMessages: jest.fn(
+      async () => options.recipientOwners ?? [],
+    ),
+    searchOpenTasksMentioningConversationAfterSentMessages: jest.fn(
+      async () => [],
+    ),
+    searchOpenTasksRecordingCounterpartyKeys: searchCounterparty,
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+    commentOnTask,
+    createTask: jest.fn(async () => owner('99')),
+  } as unknown as InboundTaskRepository;
+  const result = await new ProcessInboundMessagesUseCase({
+    taskRepository,
+    triageRepository: { runTriage: triageRun } satisfies InboundTriageRepository,
+    processedStateRepository: makeProcessedStateRepository(),
+    threadIdOfRfcMessageId: jest.fn(async () => null),
+    sentMessagesOfThread: jest.fn(async () => options.sentMessages ?? []),
+  }).execute({
+    project,
+    triageModel: 'claude-haiku-5-5',
+    criteriaText: 'criteria',
+    messages: [inboundMessage],
+    ownMailboxDomains: ownerDomains,
+    reserveNewTask: () => true,
+  });
+  return { result, searchCounterparty, commentOnTask, triageRun };
+};
+
+describe('counterparty-record use case routing', () => {
+  it('routes one owner, preserves ambiguity, and keeps the base no-record path', async () => {
+    const cases = [
+      { name: 'single owner', owners: [owner('1')], expectedTriageCalls: 0 },
+      {
+        name: 'two owners',
+        owners: [owner('2'), owner('3')],
+        expectedTriageCalls: 1,
+      },
+      { name: 'no owner', owners: [], expectedTriageCalls: 1 },
+    ];
+
+    for (const testCase of cases) {
+      const actual = await executeWith({
+        counterpartyOwners: testCase.owners,
+        triageIssueUrl: null,
+      });
+      expect(actual.searchCounterparty).toHaveBeenCalledWith(
+        project.taskRepository,
+        expect.any(Array),
+        ownerDomains,
+      );
+      expect(actual.triageRun).toHaveBeenCalledTimes(testCase.expectedTriageCalls);
+      if (testCase.name === 'single owner') {
+        expect(actual.commentOnTask).toHaveBeenCalledWith(
+          testCase.owners[0]?.issueUrl,
+          expect.any(String),
+        );
+        expect(actual.result.outcomes).toEqual([
+          expect.objectContaining({
+            outcome: 'threadMatchedWoken',
+            issueUrl: testCase.owners[0]?.issueUrl,
+          }),
+        ]);
+      }
+      if (testCase.name === 'two owners') {
+        const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+        for (const candidate of testCase.owners)
+          expect(prompt).toContain(candidate.issueUrl);
+        expect(actual.result.outcomes).not.toEqual([
+          expect.objectContaining({ outcome: 'threadMatchedWoken' }),
+        ]);
+      }
+    }
+  });
+
+  it('keeps both counterparty and recipient owners when they conflict', async () => {
+    const counterpartyOwner = owner('10');
+    const recipientOwner = owner('11');
+    const actual = await executeWith({
+      counterpartyOwners: [counterpartyOwner],
+      recipientOwners: [recipientOwner],
+      sentMessages: [
+        {
+          sentMessageId: 'sent-message-0001',
+          sentAtIso: '2026-12-24T07:00:00Z',
+          recipientAddresses: ['sender@company.example'],
+        },
+      ],
+      triageIssueUrl: null,
+    });
+
+    expect(actual.triageRun).toHaveBeenCalledTimes(1);
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).toContain(counterpartyOwner.issueUrl);
+    expect(prompt).toContain(recipientOwner.issueUrl);
+    expect(actual.result.outcomes).not.toEqual([
+      expect.objectContaining({ outcome: 'threadMatchedWoken' }),
+    ]);
+  });
+});
