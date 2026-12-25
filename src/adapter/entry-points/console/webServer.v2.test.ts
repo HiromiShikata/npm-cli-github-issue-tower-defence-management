@@ -555,4 +555,135 @@ describe('createWebServer V2 routing', () => {
       fs.rmSync(fixtureDirectory, { recursive: true, force: true });
     }
   });
+
+  it('uses the cache fetch time when item detail has no item update time', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-item-detail-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const cachedProjectIssues: CachedProjectIssues = {
+      lastFetchedAt: '2026-12-24T00:00:00.000Z',
+      lastFullFetchAt: '2026-12-24T00:00:00.000Z',
+      project: {
+        id: 'project-side-id',
+        url: 'https://github.com/users/owner/projects/2',
+        databaseId: 2,
+        name: 'Side project',
+        status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+        nextActionDate: null,
+        nextActionHour: null,
+        story: null,
+        remainingEstimationMinutes: null,
+        dependedIssueUrlSeparatedByComma: null,
+        completionDate50PercentConfidence: null,
+        agent: null,
+      },
+      issues: [
+        {
+          nameWithOwner: 'owner/repo',
+          number: 7,
+          title: 'Side project issue',
+          state: 'OPEN',
+          status: 'Todo',
+          story: null,
+          nextActionDate: null,
+          nextActionHour: null,
+          estimationMinutes: null,
+          dependedIssueUrls: [],
+          completionDate50PercentConfidence: null,
+          url: 'https://github.com/owner/repo/issues/7',
+          assignees: [],
+          labels: ['bug'],
+          org: 'owner',
+          repo: 'repo',
+          body: 'Issue body',
+          itemId: 'item-side',
+          isPr: false,
+          isInProgress: false,
+          isClosed: false,
+          createdAt: new Date('2026-12-24T00:00:00.000Z'),
+          updatedAt: new Date('2026-12-24T01:02:03.000Z'),
+          author: 'owner',
+          closingIssueReferenceUrls: [],
+          plainCrossRepoIssueReferenceUrls: [],
+          agent: null,
+          stateReason: null,
+        },
+      ],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [],
+      itemUpdatedAtByItemId: {},
+    };
+    const projectIssuesCacheRepository: Pick<
+      ProjectIssuesCacheRepository,
+      'read'
+    > = { read: jest.fn().mockResolvedValue(cachedProjectIssues) };
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueOrPullRequestState.mockResolvedValue({
+      state: 'OPEN',
+      merged: false,
+      isPullRequest: false,
+      title: 'Side project issue',
+      stateReason: 'REOPENED',
+    });
+    issueRepository.getIssueOrPullRequestBody.mockResolvedValue('Issue body');
+    issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
+    issueRepository.getIssueOrPullRequestCrossReferences.mockResolvedValue([]);
+    issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+    const server = createWebServer({
+      accessToken: 'test-token',
+      uiDistDir: v1Directory,
+      v2UiDistDir: v2Directory,
+      consoleDataOutputDir: fixtureDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['dashboard'],
+      projectIssuesCacheRepositoryResolver: jest.fn(
+        () => projectIssuesCacheRepository,
+      ),
+      resolveProject: jest.fn().mockResolvedValue({
+        pjcode: 'side-project',
+        project: cachedProjectIssues.project,
+      }),
+      resolveIssueRepository: () => issueRepository,
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    try {
+      const response = await request(
+        address.port,
+        '/v2/api/projects/side-project/items/item-side/detail?k=test-token',
+      );
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({
+        projectItemId: 'item-side',
+        url: 'https://github.com/owner/repo/issues/7',
+        title: 'Side project issue',
+        body: 'Issue body',
+        labels: ['bug'],
+        state: 'open',
+        stateReason: null,
+        comments: [],
+        crossReferences: [],
+        pullRequest: null,
+        relatedPullRequests: [],
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
 });
