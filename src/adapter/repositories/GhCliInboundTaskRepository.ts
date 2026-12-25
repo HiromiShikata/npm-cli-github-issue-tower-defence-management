@@ -107,6 +107,21 @@ const UTC_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z/;
 const isFleetSendRecordText = (text: string): boolean =>
   UTC_TIMESTAMP_PATTERN.test(text) && !/^Sent at \(UTC\): /m.test(text);
 
+// A send record names its recipient by address, or by the site domain of a form
+// send, which the fleet writes as the Channel URL. Other links are not recipients.
+const sendRecordCounterpartyKeysOf = (
+  text: string,
+  ownDomains: readonly string[],
+): CounterpartyKey[] => {
+  const formSiteDomains = [
+    ...text.matchAll(/Channel:\s*https?:\/\/(?:www\.)?([^/\s]+)/gi),
+  ].map((match) => `ドメイン: ${match[1]}`);
+  return counterpartyKeysInRecordText(
+    [text.replace(/https?:\/\/\S+/gi, ' '), ...formSiteDomains].join('\n'),
+    ownDomains,
+  );
+};
+
 const inboundReplySentAtIsoOf = (comment: SearchComment): string =>
   comment.body.match(/^Sent at \(UTC\): (\S+)$/m)?.[1] ?? comment.createdAtIso;
 
@@ -580,7 +595,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       for (const piece of pieces.filter(({ text }) =>
         isFleetSendRecordText(text),
       ))
-        for (const key of counterpartyKeysInRecordText(piece.text, ownDomains))
+        for (const key of sendRecordCounterpartyKeysOf(piece.text, ownDomains))
           if (
             keys.some(
               (requested) =>

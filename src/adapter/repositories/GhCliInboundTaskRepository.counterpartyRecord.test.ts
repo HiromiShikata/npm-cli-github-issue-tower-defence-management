@@ -196,6 +196,60 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     ]);
   });
 
+  it('does not take a counterparty key from a link inside a send record', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 82,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Sent to counterparty@other.example at 2026-12-24T07:00:00Z (UTC). See https://company.example/contact for the form.',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks).toEqual([]);
+  });
+
+  it('takes the site domain of a form send from its Channel URL', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 83,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Form send. Channel: https://www.company.example/contact/ Scheduled at (UTC): 2026-12-24T07:00:00Z',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(83)]);
+  });
+
   it('splits counterparty terms across queries within the GitHub search limits', async () => {
     const queries: string[] = [];
     const keys = Array.from({ length: 8 }, (_, index) => ({
