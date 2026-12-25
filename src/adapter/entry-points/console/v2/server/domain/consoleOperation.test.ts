@@ -201,6 +201,8 @@ describe('consoleOperationRejectionReasons', () => {
       'projectItemNotFound',
       'projectFieldNotFound',
       'projectFieldOptionNotFound',
+      'pullRequestNotMergeable',
+      'operationNotApplicable',
     ]);
   });
 });
