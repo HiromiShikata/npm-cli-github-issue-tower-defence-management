@@ -126,3 +126,56 @@ describe('GhCliInboundTaskRepository sent recipient records', () => {
     );
   });
 });
+
+describe('GhCliInboundTaskRepository sent recipient record uniqueness', () => {
+  const twoTaskRunner = (bodies: string[]) =>
+    jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('graphql')) {
+        return {
+          stdout: JSON.stringify({
+            data: {
+              repository: { issue: { userContentEdits: { totalCount: 0 } } },
+            },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (args.includes('search/issues')) {
+        return {
+          stdout: JSON.stringify({
+            total_count: bodies.length,
+            items: bodies.map((body, index) => ({
+              ...task,
+              html_url: `https://github.com/example/tasks/issues/${index + 1}`,
+              body,
+            })),
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+
+  it('attributes no task when two open tasks record the same send', async () => {
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const runner = twoTaskRunner([
+      'recipient@example.com 2026-12-24T07:18:51Z',
+      'second record recipient@example.com 2026-12-24T07:18:51Z',
+    ]);
+    const result = await new GhCliInboundTaskRepository(
+      {
+        runCommand: runner,
+        spawnInteractive: () => undefined,
+      } satisfies LocalCommandRunner,
+      'hs-test-login',
+    ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessage]);
+
+    expect(result).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('sent-message'));
+    warn.mockRestore();
+  });
+});

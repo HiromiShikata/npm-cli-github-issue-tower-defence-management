@@ -552,6 +552,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const unmatchedSentMessageWarnings = new Set<string>();
     const conversationMentionedIssueUrls = new Set<string>();
     const mentions: SentMessageMention[] = [];
+    const recipientRecordsBySentMessageId = new Map<
+      string,
+      { sentMessage: SentMessage; issueUrls: Set<string> }
+    >();
     for (
       let start = 0;
       start < sentMessages.length;
@@ -597,27 +601,31 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             ].join('\n');
             for (const sentMessage of batch) {
               const { sentMessageId } = sentMessage;
-              const isRecipientTimeMatch =
+              if (
                 isSentMessageRecordedByRecipientAndTime(
                   recipientRecordText,
                   sentMessage,
-                );
+                )
+              ) {
+                const record = recipientRecordsBySentMessageId.get(
+                  sentMessageId,
+                ) ?? { sentMessage, issueUrls: new Set<string>() };
+                record.issueUrls.add(item.htmlUrl);
+                recipientRecordsBySentMessageId.set(sentMessageId, record);
+              }
               const isMentioned = mentionDecidingBodies.some(
                 (bodyText) =>
-                  isRecipientTimeMatch ||
-                  (mentionsSentMessageId(bodyText, sentMessageId) &&
-                    (sentMessageId !== rootConversationId ||
-                      hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
-                      hasConversationRecordLine(bodyText, sentMessageId) ||
-                      hasConversationSpaceRecordLine(bodyText, sentMessageId))),
+                  mentionsSentMessageId(bodyText, sentMessageId) &&
+                  (sentMessageId !== rootConversationId ||
+                    hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
+                    hasConversationRecordLine(bodyText, sentMessageId) ||
+                    hasConversationSpaceRecordLine(bodyText, sentMessageId)),
               );
               if (isMentioned)
                 mentions.push({
                   sentMessageId,
                   issueUrl: item.htmlUrl,
-                  mentionedAtIso: isRecipientTimeMatch
-                    ? sentMessage.sentAtIso
-                    : item.createdAtIso,
+                  mentionedAtIso: item.createdAtIso,
                 });
               else if (creationBodyUnknownUrls.has(item.htmlUrl)) {
                 const warningKey = `${item.htmlUrl}\u0000${sentMessageId}`;
@@ -660,21 +668,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                 sentMessageId === rootConversationId &&
                 rootConversationId !== undefined;
               if (
-                isSentMessageRecordedByRecipientAndTime(
-                  comment.body,
-                  sentMessage,
-                ) ||
-                (mentionsSentMessageId(comment.body, sentMessageId) &&
-                  (!isRootSentMessage ||
-                    hasConversationCommentRecord(
+                mentionsSentMessageId(comment.body, sentMessageId) &&
+                (!isRootSentMessage ||
+                  hasConversationCommentRecord(
+                    comment.body,
+                    rootConversationId,
+                  ) ||
+                  (/^\s*From: :robot:/.test(comment.body) &&
+                    hasSentTableRecordForMessageId(
                       comment.body,
                       rootConversationId,
-                    ) ||
-                    (/^\s*From: :robot:/.test(comment.body) &&
-                      hasSentTableRecordForMessageId(
-                        comment.body,
-                        rootConversationId,
-                      ))))
+                    )))
               )
                 mentions.push({
                   sentMessageId,
@@ -711,6 +715,23 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           }
         }
       }
+    }
+    for (const {
+      sentMessage,
+      issueUrls,
+    } of recipientRecordsBySentMessageId.values()) {
+      if (issueUrls.size === 1) {
+        const [issueUrl] = issueUrls;
+        mentions.push({
+          sentMessageId: sentMessage.sentMessageId,
+          issueUrl,
+          mentionedAtIso: sentMessage.sentAtIso,
+        });
+        continue;
+      }
+      console.warn(
+        `GhCliInboundTaskRepository: sent message ${sentMessage.sentMessageId} to its recipient at ${sentMessage.sentAtIso} is recorded by ${issueUrls.size} open tasks (${[...issueUrls].join(', ')}); none is attributed by the recipient and send time`,
+      );
     }
     const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
