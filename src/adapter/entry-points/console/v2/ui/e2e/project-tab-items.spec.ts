@@ -811,3 +811,27 @@ test('matches V1 undo toast dismiss button content and size', async ({
     height: v1UndoDismissButton.height,
   });
 });
+
+test('matches V1 item tab font sizes at a 1280px viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seedDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}`);
+  await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
+
+  await expect(
+    page.locator('[data-item-id="item-awaiting-00"] .console-item-status-badge'),
+  ).toHaveCSS('font-size', '19.5px');
+  await expect(page.locator('.console-group-count')).toHaveCSS(
+    'font-size',
+    '19.5px',
+  );
+
+  await page
+    .locator('[data-item-id="item-awaiting-00"]')
+    .getByRole('button', { name: 'ok & Awaiting Workspace' })
+    .click();
+  await expect(page.locator('.console-undo-toast-dismiss')).toHaveCSS(
+    'font-size',
+    '21.125px',
+  );
+});
