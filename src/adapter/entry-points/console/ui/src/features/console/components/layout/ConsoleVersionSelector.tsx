@@ -1,7 +1,7 @@
-import type { ChangeEvent } from 'react';
+import { useState } from 'react';
 import type { ConsoleVersion } from '../../lib/consoleVersionPreference';
 
-const consoleVersions: ConsoleVersion[] = ['v1', 'v2'];
+const CONSOLE_VERSIONS: ConsoleVersion[] = ['v1', 'v2'];
 
 export type ConsoleVersionSelectorProps = {
   selectedVersion: ConsoleVersion;
@@ -12,25 +12,40 @@ export const ConsoleVersionSelector = ({
   selectedVersion,
   onSelectVersion,
 }: ConsoleVersionSelectorProps) => {
-  const handleChange = (event: ChangeEvent<HTMLSelectElement>): void => {
-    const value = event.target.value;
-    if (!consoleVersions.includes(value as ConsoleVersion)) {
-      throw new Error(`Unsupported console version: ${value}`);
-    }
-    onSelectVersion(value as ConsoleVersion);
-  };
+  const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <label className="console-version-selector">
-      <span className="sr-only">Console version</span>
-      <select
+    <div className="console-version-selector">
+      <button
+        className="console-version-selector-button"
+        type="button"
         aria-label="Console version"
-        value={selectedVersion}
-        onChange={handleChange}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((open) => !open)}
       >
-        <option value="v1">V1</option>
-        <option value="v2">V2</option>
-      </select>
-    </label>
+        {selectedVersion.toUpperCase()}
+        <span className="console-version-selector-chevron" aria-hidden="true" />
+      </button>
+      {isOpen && (
+        <div className="console-version-selector-menu" role="menu" aria-label="Console version">
+          {CONSOLE_VERSIONS.map((version) => (
+            <button
+              className="console-version-selector-menu-item"
+              key={version}
+              type="button"
+              role="menuitemradio"
+              aria-checked={version === selectedVersion}
+              onClick={() => {
+                onSelectVersion(version);
+                setIsOpen(false);
+              }}
+            >
+              {version.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 };
