@@ -1573,7 +1573,6 @@ export const ConsoleItemDetailContainer = ({
             key={commentDraftRevision}
             initiallyOpen
             initialDraft={initialCommentDraft}
-            externalDraftRevision={commentDraftRevision}
             onSubmit={addComment}
             onDraftChange={handleDraftChange}
             onOkAndAwaitingWorkspace={
