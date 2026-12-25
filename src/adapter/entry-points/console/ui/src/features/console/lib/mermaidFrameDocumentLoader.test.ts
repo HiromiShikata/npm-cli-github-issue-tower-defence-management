@@ -41,6 +41,30 @@ describe('loadMermaidFrameDocument', () => {
     }
   });
 
+  it('settles to no document when the frame script body never finishes after the headers arrive', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetcher = jest.fn(() =>
+        Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'text/javascript; charset=utf-8' }),
+          text: () => new Promise<string>(() => undefined),
+        } as Response),
+      );
+
+      const pending = loadMermaidFrameDocument(fetcher);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.advanceTimersByTime(MERMAID_FRAME_SCRIPT_TIMEOUT_MS);
+
+      await expect(pending).resolves.toBeNull();
+      expect(readLoadedMermaidFrameDocument()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('builds the frame document from the frame script and keeps it for later frames', async () => {
     const fetcher = jest.fn(() => respond('window.frameLoaded = true;'));
 
