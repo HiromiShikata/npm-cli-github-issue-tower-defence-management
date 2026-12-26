@@ -9,7 +9,6 @@ import { createNodeFsConsoleDurableFileSystem } from './v2/server/adapter/reposi
 import { createNodeFsConsoleProjectItemRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleProjectItemRecordRepository';
 import { createNodeFsConsoleStoryRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleStoryRecordRepository';
 import { createLocalStorageCacheConsoleProjectItemSource } from './v2/server/adapter/repository/localStorageCacheConsoleProjectItemSource';
-import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { consoleChangeLogReadChangesAfter } from './v2/server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from './v2/server/usecase/consoleChangeLogReadFullSnapshot';
 import { createConsoleV2HttpHandler as createHandler } from './v2/server/adapter/http/consoleV2HttpHandler';
@@ -20,6 +19,7 @@ import { githubConsoleOperationKindApplierFactories } from './v2/server/adapter/
 import { createNodeFsConsoleOperationLedgerRepository } from './v2/server/adapter/repository/nodeFsConsoleOperationLedgerRepository';
 import { createTdpmCacheConsoleProjectItemLocator } from './v2/server/adapter/repository/tdpmCacheConsoleProjectItemLocator';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import type { Project } from '../../../domain/entities/Project';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 
@@ -67,7 +67,19 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     string,
     Pick<ProjectIssuesCacheRepository, 'read'>
   >();
-  const resolveProjectId = input.v2.resolveProjectId ?? (async () => null);
+  const resolveProjectId = async (projectCode: string) => {
+    const projectId = (await input.v2.resolveProjectId?.(projectCode)) ?? null;
+    if (
+      projectId !== null &&
+      input.projectIssuesCacheRepositoryResolver !== undefined
+    ) {
+      projectIssuesCacheRepositoryByProjectId.set(
+        projectId,
+        input.projectIssuesCacheRepositoryResolver(projectCode),
+      );
+    }
+    return projectId;
+  };
   const changeLogRepository =
     input.v2.changeLogBaseDirectory === null
       ? null
@@ -85,7 +97,9 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       }
       const cached = await repository.read(projectId);
       if (cached === null) return null;
-      const itemUpdatedAtByItemId = { ...cached.itemUpdatedAtByItemId };
+      const itemUpdatedAtByItemId = {
+        ...cached.itemUpdatedAtByItemId,
+      };
       for (const issue of cached.issues) {
         itemUpdatedAtByItemId[issue.itemId] ??= cached.lastFetchedAt;
       }
@@ -96,22 +110,27 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     projectIssuesCacheReader,
     resolveProjectId,
   });
-  const resolveUnqueuedContentRepository = input.v2.resolveUnqueuedContentRepository;
+  const resolveUnqueuedContentRepository =
+    input.v2.resolveUnqueuedContentRepository;
   const resolveContentRepository = (url: string): IssueRepository =>
     input.v2.resolveContentRepository?.(url) ??
     input.v2.issueRepository ??
-    (() => { throw new Error('Issue repository is unavailable'); })();
+    (() => {
+      throw new Error('Issue repository is unavailable');
+    })();
   const projectItemLocator = createTdpmCacheConsoleProjectItemLocator({
     resolveProjectId,
     projectIssuesCacheReader,
   });
-  const createOperationApply = (): ReturnType<typeof consoleOperationApply> | undefined => {
+  const createOperationApply = ():
+    ReturnType<typeof consoleOperationApply> | undefined => {
     if (
       changeLogRepository === null ||
       input.v2.changeLogBaseDirectory === null ||
       input.v2.resolveProject === undefined ||
       resolveUnqueuedContentRepository === undefined
-    ) return undefined;
+    )
+      return undefined;
     const resolveProject = input.v2.resolveProject;
     const changeLogBaseDirectory = input.v2.changeLogBaseDirectory;
     return consoleOperationApply({
@@ -120,7 +139,8 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
           factory({
             resolveProject,
             resolveContentRepository: resolveUnqueuedContentRepository,
-            resolveProjectRepository: input.v2.resolveUnqueuedProjectRepository ?? null,
+            resolveProjectRepository:
+              input.v2.resolveUnqueuedProjectRepository ?? null,
             projectItemLocator,
           }),
         ),
@@ -138,10 +158,11 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       ? null
       : {
           changeLogRepository,
-          projectItemRecordRepository: createNodeFsConsoleProjectItemRecordRepository({
-            baseDirectory: input.v2.changeLogBaseDirectory,
-            fileSystem: createNodeFsConsoleDurableFileSystem(),
-          }),
+          projectItemRecordRepository:
+            createNodeFsConsoleProjectItemRecordRepository({
+              baseDirectory: input.v2.changeLogBaseDirectory,
+              fileSystem: createNodeFsConsoleDurableFileSystem(),
+            }),
           storyRecordRepository: createNodeFsConsoleStoryRecordRepository({
             baseDirectory: input.v2.changeLogBaseDirectory,
             fileSystem: createNodeFsConsoleDurableFileSystem(),
