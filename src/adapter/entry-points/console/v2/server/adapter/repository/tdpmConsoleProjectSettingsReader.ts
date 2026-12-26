@@ -80,11 +80,19 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
       );
     if (input.resolveGithubToken === null)
       throw new Error(`github token is not configured for project ${pjcode}`);
-    const readme = await input.fetchReadme(
-      projectUrl,
-      input.resolveGithubToken(projectOwner),
-      input.readmeCacheOf(pjcode),
-    );
+    let readme: string | null;
+    try {
+      readme = await input.fetchReadme(
+        projectUrl,
+        input.resolveGithubToken(projectOwner),
+        input.readmeCacheOf(pjcode),
+      );
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.warn(`README fetch failed for ${pjcode}: ${errorMessage}`);
+      return null;
+    }
     if (readme === null) return null;
     return (
       parseProjectReadmeConfig(readme, projectUrl)
