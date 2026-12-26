@@ -115,6 +115,7 @@ describe('createWebServer V2 operation wiring', () => {
     };
     const issueRepository = mock<IssueRepository>();
     issueRepository.getIssueOrPullRequestBody.mockResolvedValue('');
+    issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
     const resolveProject = jest.fn().mockResolvedValue({
       pjcode: 'example',
       project,
