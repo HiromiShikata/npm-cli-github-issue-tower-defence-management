@@ -610,7 +610,11 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(result.skipped).toEqual([{ issueUrl, reason: 'preparation' }]);
     expect(wakeStateRepository.removePending).not.toHaveBeenCalled();
     expect(wakeStateRepository.writePending).toHaveBeenCalledWith([
-      { ...inputPendingFor(issueUrl)[0], heldInPreparation: true },
+      {
+        issueUrl,
+        recordedAtIso: '2026-12-13T11:10:00.000Z',
+        heldInPreparation: true,
+      },
     ]);
     expect(issueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
   });
@@ -639,6 +643,32 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       dryRun: true,
     });
     expect(dryRun.wakeStateRepository.writePending).not.toHaveBeenCalled();
+  });
+
+  it('flags only the due reservations of a Preparation task and keeps a not-yet-due sibling unflagged', async () => {
+    const due = {
+      issueUrl,
+      recordedAtIso: '2026-12-13T11:10:00.000Z',
+    };
+    const notDue = {
+      issueUrl,
+      recordedAtIso: '2026-12-13T12:00:00.000Z',
+    };
+    const { useCase, wakeStateRepository } = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Preparation' },
+      pending: [due, notDue],
+    });
+
+    await useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+
+    expect(wakeStateRepository.writePending).toHaveBeenCalledWith([
+      notDue,
+      { ...due, heldInPreparation: true },
+    ]);
   });
 
   it('drops a held reservation after it is retained through Preparation', async () => {
