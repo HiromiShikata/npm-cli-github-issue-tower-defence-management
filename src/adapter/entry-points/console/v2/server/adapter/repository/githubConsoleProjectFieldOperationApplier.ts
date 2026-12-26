@@ -396,7 +396,11 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               location.url,
               `${target.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
             );
-          await repository.updateStatus(target.project, stub, target.optionId);
+          if (
+            (await repository.updateStatus(target.project, stub, target.optionId)) ===
+            'skipped'
+          )
+            return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         case 'Story':
           if (target.optionId === null)
@@ -406,7 +410,11 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               stub,
             );
           else
-            await repository.updateStory(target.project, stub, target.optionId);
+            if (
+              (await repository.updateStory(target.project, stub, target.optionId)) ===
+              'skipped'
+            )
+              return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         case 'Agent':
           if (
@@ -427,12 +435,15 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               stub,
             );
           else
-            await repository.updateNextActionDate(
+            if (
+              (await repository.updateNextActionDate(
               location.url,
               target.project,
               dateValue(nextActionDate),
               location.projectItemId,
-            );
+              )) === 'skipped'
+            )
+              return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         }
         case 'NextActionHour': {
@@ -444,11 +455,14 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               stub,
             );
           else
-            await repository.updateNextActionHour(
+            if (
+              (await repository.updateNextActionHour(
               target.project,
               stub,
               nextActionHour,
-            );
+              )) === 'skipped'
+            )
+              return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         }
         case 'DependedIssue': {
