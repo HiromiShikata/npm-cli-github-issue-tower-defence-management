@@ -10,26 +10,27 @@ it('combines the public service worker with the push listener bundle', async () 
   const outputDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), 'console-service-worker-'),
   );
-  const fixedOutputDirectory = path.join(__dirname, '../../ui-dist');
-  const fixedOutputBackupRoot = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'console-ui-dist-backup-'),
+  const sourceConfigPath = path.join(__dirname, '../vite.config.ts');
+  const sourceConfig = await fs.readFile(sourceConfigPath, 'utf8');
+  const temporaryConfigPath = path.join(
+    path.dirname(sourceConfigPath),
+    `.vite.config.test-${process.pid}.ts`,
   );
-  const fixedOutputBackup = path.join(fixedOutputBackupRoot, 'ui-dist');
-  let fixedOutputWasMoved = false;
+  const temporaryConfig = sourceConfig
+    .replaceAll(
+      "path.resolve(__dirname, '../ui-dist')",
+      JSON.stringify(outputDirectory),
+    )
+    .replaceAll(
+      "path.resolve(__dirname, '../ui-dist',",
+      `path.resolve(${JSON.stringify(outputDirectory)},`,
+    )
+    .replaceAll(
+      "path.resolve(__dirname, '../ui-dist/",
+      `path.resolve(${JSON.stringify(outputDirectory)}, '`,
+    );
   try {
-    try {
-      await fs.rename(fixedOutputDirectory, fixedOutputBackup);
-      fixedOutputWasMoved = true;
-    } catch (error) {
-      if (!(
-        error instanceof Error &&
-        'code' in error &&
-        error.code === 'ENOENT'
-      )) {
-        throw error;
-      }
-    }
-    await fs.symlink(outputDirectory, fixedOutputDirectory, 'dir');
+    await fs.writeFile(temporaryConfigPath, temporaryConfig);
     await execFileAsync(
       process.execPath,
       [
@@ -39,7 +40,7 @@ it('combines the public service worker with the push listener bundle', async () 
         ),
         'build',
         '--config',
-        path.join(__dirname, '../vite.config.ts'),
+        temporaryConfigPath,
         '--mode',
         'service-worker-push',
         '--outDir',
@@ -53,7 +54,7 @@ it('combines the public service worker with the push listener bundle', async () 
       `import { loadConfigFromFile } from ${JSON.stringify(require.resolve('vite'))};
 const loadedConfig = await loadConfigFromFile(
   { command: 'build', mode: 'service-worker-push' },
-  ${JSON.stringify(path.join(__dirname, '../vite.config.ts'))},
+  ${JSON.stringify(temporaryConfigPath)},
 );
 const serviceWorkerPlugin = loadedConfig.config.plugins.find(
   (plugin) => plugin.name === 'write-combined-console-service-worker',
@@ -78,11 +79,7 @@ await serviceWorkerPlugin.writeBundle(
     expect(combinedWorker).toMatch(/addEventListener\(['"`]push['"`]/);
     expect(combinedWorker).toMatch(/waitUntil/);
   } finally {
-    await fs.unlink(fixedOutputDirectory).catch(() => undefined);
-    if (fixedOutputWasMoved) {
-      await fs.rename(fixedOutputBackup, fixedOutputDirectory);
-    }
+    await fs.unlink(temporaryConfigPath).catch(() => undefined);
     await fs.rm(outputDirectory, { recursive: true, force: true });
-    await fs.rm(fixedOutputBackupRoot, { recursive: true, force: true });
   }
 });
