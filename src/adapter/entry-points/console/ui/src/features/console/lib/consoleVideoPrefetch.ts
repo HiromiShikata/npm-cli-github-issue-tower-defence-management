@@ -96,7 +96,6 @@ export const prefetchAttachmentVideos = async (
 
 const RETAINED_STORED_VIDEO_LIMIT = 8;
 const retainedStoredVideos = new Map<string, HTMLVideoElement>();
-let protectedStoredVideoItemUrl: string | null = null;
 const storedVideoWarmupHost = document.createElement('div');
 storedVideoWarmupHost.style.position = 'fixed';
 storedVideoWarmupHost.style.left = '-10000px';
@@ -182,7 +181,6 @@ const itemUrlOfProxyUrl = (proxyUrl: string): string | null =>
   new URL(proxyUrl, window.location.href).searchParams.get('itemUrl');
 
 const releaseRetainedStoredVideo = (url: string): void => {
-  if (itemUrlOfProxyUrl(url) === protectedStoredVideoItemUrl) return;
   const video = retainedStoredVideos.get(url);
   if (video === undefined) return;
   retainedStoredVideos.delete(url);
@@ -190,10 +188,6 @@ const releaseRetainedStoredVideo = (url: string): void => {
   video.removeAttribute('src');
   video.load();
   video.remove();
-};
-
-export const protectStoredVideoItem = (itemUrl: string): void => {
-  protectedStoredVideoItemUrl = itemUrl;
 };
 
 export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
