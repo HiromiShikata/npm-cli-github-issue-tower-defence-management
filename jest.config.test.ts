@@ -97,9 +97,7 @@ describe('jest.config.js project split between the blocking test run and the liv
     ]).filter(isTestFilePath);
 
     expect(
-      listedTestFilePaths
-        .map((filePath) => path.basename(filePath))
-        .sort(),
+      listedTestFilePaths.map((filePath) => path.basename(filePath)).sort(),
     ).toEqual(
       [
         'GraphqlProjectItemRepository.integration.test.ts',
