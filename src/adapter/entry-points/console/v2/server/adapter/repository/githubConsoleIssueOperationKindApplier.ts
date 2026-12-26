@@ -430,20 +430,21 @@ const applyOperation = async (
     const attachmentRepository = context.attachmentRepository;
     if (attachmentRepository === undefined)
       throw new OperationNotApplicableError();
-    const body = await repository.getIssueOrPullRequestBody(url);
-    if (body.includes(markerOf(operation))) return { kind: 'applied' };
-    await attachmentRepository.uploadAttachment({
+    if (await commentExists(repository, url, operation))
+      return { kind: 'applied' };
+    const uploadResult = await attachmentRepository.uploadAttachment({
       issueOrPullRequestUrl: url,
       fileName: value.fileName,
       content: Buffer.from(value.contentBase64, 'base64'),
     });
-    const parsed = parseIssueUrl(url);
-    if (parsed === null) throw new OperationNotApplicableError();
-    try {
-      await repository.updateIssueBody(parsed, marked(body, operation));
-    } catch (error) {
-      context.logError(error);
-    }
+    const markdown =
+      typeof uploadResult === 'string'
+        ? uploadResult
+        : uploadResult[0]?.status === 'uploaded'
+          ? uploadResult[0].markdown
+          : null;
+    if (markdown === null) throw new Error('attachment upload failed');
+    await repository.createCommentByUrl(url, marked(markdown, operation));
     return { kind: 'applied' };
   }
   if (kind === 'IssueRename') {
@@ -704,9 +705,7 @@ const readState = async (
   if (target.kind === 'rejected') return { kind: 'unreadable' };
   const { repository, url } = target;
   if (kind === 'AttachmentUpload') {
-    return (await repository.getIssueOrPullRequestBody(url)).includes(
-      markerOf(operation),
-    )
+    return (await commentExists(repository, url, operation))
       ? { kind: 'applied' }
       : { kind: 'notApplied' };
   }
