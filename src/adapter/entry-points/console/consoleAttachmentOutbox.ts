@@ -41,6 +41,7 @@ const errorCodeOf = (error: unknown): string | undefined =>
   isRecord(error) && typeof error.code === 'string' ? error.code : undefined;
 const backoffMs = (attempt: number): number =>
   Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
+const PROCESS_DUE_UPLOAD_WAIT_MS = 1_000;
 const placeholderPattern = /server-attachment:([0-9a-f-]+)/g;
 const isAttachmentRecord = (value: unknown): value is AttachmentRecord =>
   isRecord(value) &&
@@ -174,6 +175,42 @@ export class ConsoleAttachmentOutbox {
   private async removeAttachment(attachment: AttachmentRecord): Promise<void> {
     await fs.rm(this.attachmentPath(attachment.id), { force: true });
     await fs.rm(attachment.filePath, { force: true });
+  }
+  public async readAttachment(
+    id: string,
+  ): Promise<{ content: Buffer; contentType: string } | null> {
+    if (!/^[0-9a-f-]+$/i.test(id)) return null;
+    const attachment = await this.readEntry(
+      this.attachmentPath(id),
+      isAttachmentRecord,
+    );
+    if (attachment === null) return null;
+    try {
+      const extension = path.extname(attachment.fileName).toLowerCase();
+      const contentTypeByExtension: Record<string, string> = {
+        '.gif': 'image/gif',
+        '.jpeg': 'image/jpeg',
+        '.jpg': 'image/jpeg',
+        '.png': 'image/png',
+        '.svg': 'image/svg+xml',
+        '.webp': 'image/webp',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+      };
+      return {
+        content: await fs.readFile(attachment.filePath),
+        contentType:
+          contentTypeByExtension[extension] ?? 'application/octet-stream',
+      };
+    } catch (error) {
+      if (errorCodeOf(error) !== 'ENOENT')
+        console.error(
+          '[console-attachment-outbox] failed to read attachment:',
+          id,
+          error,
+        );
+      return null;
+    }
   }
   private async persistAttachment(input: {
     issueOrPullRequestUrl: string;
@@ -432,7 +469,12 @@ export class ConsoleAttachmentOutbox {
       await processReadyWrites();
       await Promise.all(
         uploads.map(async (upload) => {
-          await upload;
+          await Promise.race([
+            upload,
+            new Promise<null>((resolve) =>
+              setTimeout(resolve, PROCESS_DUE_UPLOAD_WAIT_MS),
+            ),
+          ]);
           await processReadyWrites();
         }),
       );
@@ -566,6 +608,25 @@ export class ConsoleAttachmentOutbox {
       pending,
       text: typeof resolved === 'string' ? resolved : text,
     };
+  }
+  public async resolveTextAfterUploads(
+    text: string,
+    waitMs?: number,
+  ): Promise<{ ids: string[]; pending: boolean; text: string }> {
+    const ids = await this.referencedIds(text);
+    const uploadsSettled = Promise.allSettled(
+      ids.flatMap((id) => {
+        const upload = this.uploadInFlight.get(id);
+        return upload === undefined ? [] : [upload];
+      }),
+    );
+    if (waitMs === undefined) await uploadsSettled;
+    else
+      await Promise.race([
+        uploadsSettled,
+        new Promise<void>((resolve) => setTimeout(resolve, waitMs)),
+      ]);
+    return this.resolveText(text);
   }
 }
 

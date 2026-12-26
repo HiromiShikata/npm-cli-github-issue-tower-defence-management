@@ -173,11 +173,12 @@ const run = async (
   withGate: boolean,
   messages: InboundMessage[],
   dutiesText = 'duty-one: Do one thing',
+  criteriaText = 'criteria',
 ) =>
   useCaseWith(fakes, withGate, undefined, dutiesText).execute({
     project,
     triageModel: 'claude-haiku-5-5',
-    criteriaText: 'criteria',
+    criteriaText,
     messages,
     reserveNewTask: () => true,
   });
@@ -204,9 +205,19 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     const gateRequest = gatedFakes.gate.mock.calls[0]?.[0];
     expect(gateRequest?.model).toBe(config.model);
     expect(gateRequest?.systemPrompt).toBe(
-      'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nduty-one: Do one thing',
+      'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nduty-one: Do one thing\n\n受信メールの判定基準:\ncriteria\n\nこの判定基準の action 項目に当たる連絡は、会社の仕事の一覧に当てはまる仕事がなくても作業が要ります。',
     );
     expect(gateRequest?.userPrompt).toContain('送り主: sender@example.com');
+  });
+
+  it('passes the cycle criteria text to every gated message prompt', async () => {
+    const fakes = fakesWith();
+    const criteriaText = 'criteria marker: gate-cycle-2026-12-25';
+
+    await run(fakes, true, [message('m1')], undefined, criteriaText);
+
+    const gateRequest = fakes.gate.mock.calls[0]?.[0];
+    expect(gateRequest?.systemPrompt).toContain(criteriaText);
   });
 
   it('retries a thrown gate call once', async () => {

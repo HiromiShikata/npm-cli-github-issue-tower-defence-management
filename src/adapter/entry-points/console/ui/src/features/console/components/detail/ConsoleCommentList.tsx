@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { stripConsoleElapsedTimeLine } from '../../../../../../consoleElapsedTimeComment';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import type { ConsoleRepoContext } from '../../lib/markdown';
@@ -68,7 +69,7 @@ type ConsoleCommentBodyExpandedProps = {
     checkboxIndex: number,
   ) => void;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
-  mermaidFrameDocument?: string | null;
+  mermaidFrameDocument?: MermaidFrameDocumentState;
 };
 
 const ConsoleCommentBodyExpanded = ({
@@ -155,7 +156,7 @@ export type ConsoleCommentListProps = {
   latestCount?: number;
   crossReferences?: ConsoleCrossReference[];
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
-  mermaidFrameDocument?: string | null;
+  mermaidFrameDocument?: MermaidFrameDocumentState;
 };
 
 export const ConsoleCommentList = ({

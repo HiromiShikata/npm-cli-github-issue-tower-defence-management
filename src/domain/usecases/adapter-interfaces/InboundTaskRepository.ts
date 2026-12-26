@@ -14,6 +14,8 @@ export type InboundTaskSearchOptions = {
 };
 
 export interface InboundTaskRepository {
+  beginSearchCycle?(): void;
+  endSearchCycle?(): void;
   searchOpenTasksMentioning(
     taskRepository: string,
     searchText: string,

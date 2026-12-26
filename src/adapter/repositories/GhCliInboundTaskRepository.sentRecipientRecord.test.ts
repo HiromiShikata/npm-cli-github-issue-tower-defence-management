@@ -120,6 +120,7 @@ describe('GhCliInboundTaskRepository sent recipient records', () => {
               issueUrl: task.html_url,
               title: task.title,
               body,
+              mentionExcerpts: [],
               recipientRecordedSentMessageIds: [sentMessage.sentMessageId],
             },
           ]
@@ -284,6 +285,7 @@ describe('GhCliInboundTaskRepository sent recipient record owner resolution', ()
         issueUrl: issueUrlOf(1),
         title: task.title,
         body: 'Task body',
+        mentionExcerpts: [],
         recipientRecordedSentMessageIds: ['sent-message-1'],
       },
     ]);

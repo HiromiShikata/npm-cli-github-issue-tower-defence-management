@@ -1,7 +1,31 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import { ConsoleMarkdownImage } from './ConsoleMarkdownImage';
 
 describe('ConsoleMarkdownImage', () => {
+  it.each([{ event: 'load' as const }, { event: 'error' as const }])(
+    'releases the foreground media hold after $event',
+    ({ event }) => {
+      const { container } = render(
+        <ConsoleMarkdownImage
+          src="https://example.com/diagram.png"
+          alt="diagram"
+          width={null}
+          height={null}
+        />,
+      );
+      const image = container.querySelector('img') as HTMLImageElement;
+
+      expect(sharedConsoleRequestPriorityGate.tryStartBackground()).toBeNull();
+      if (event === 'load') fireEvent.load(image);
+      else fireEvent.error(image);
+
+      const release = sharedConsoleRequestPriorityGate.tryStartBackground();
+      expect(release).not.toBeNull();
+      release?.();
+    },
+  );
+
   it('wraps a loaded image in a new-tab link', () => {
     const { container } = render(
       <ConsoleMarkdownImage

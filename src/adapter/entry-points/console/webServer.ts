@@ -705,6 +705,7 @@ export const DASHBOARD_REQUEST_PATH = '/tdpm.txt';
 export const CONSOLE_OPERATION_SLOW_LOG_MS = 5000;
 
 export const IMAGE_PROXY_REQUEST_PATH = '/api/img';
+export const LOCAL_ATTACHMENT_REQUEST_PATH = '/api/attachment-local';
 
 export type AttachmentMediaFetcher = (
   url: string,
@@ -1066,6 +1067,33 @@ const handleImageProxy = async (
   }
   response.setHeader('Accept-Ranges', 'bytes');
   sendImage(response, result.contentType, result.body, cacheControl, entityTag);
+};
+
+const handleLocalAttachment = async (
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  searchParams: URLSearchParams,
+): Promise<void> => {
+  const outbox = options.attachmentOutbox;
+  const id = searchParams.get('id');
+  if (outbox === undefined || id === null) {
+    sendNotFound(response);
+    return;
+  }
+  const attachment = await outbox.readAttachment(id);
+  if (attachment === null) {
+    sendNotFound(response);
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': attachment.contentType,
+    'Content-Length': String(attachment.content.length),
+    'Cache-Control': 'private, max-age=300',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+  });
+  response.end(attachment.content);
 };
 
 const handleAttachmentKind = async (
@@ -1689,7 +1717,7 @@ const handleReadApi = async (
     case '/api/itembody':
       return handleItemBody(issueRepository, url);
     case '/api/comments':
-      return handleComments(issueRepository, url);
+      return handleComments(issueRepository, url, options.attachmentOutbox);
     case '/api/crossreferences':
       return handleCrossReferences(issueRepository, url);
     case '/api/prfiles':
@@ -2255,6 +2283,10 @@ const handleTokenedRequest = async (
       }
       if (requestPath === ATTACHMENT_MEDIA_REQUEST_PATH) {
         await handleAttachmentMedia(options, request, response, searchParams);
+        return;
+      }
+      if (requestPath === LOCAL_ATTACHMENT_REQUEST_PATH) {
+        await handleLocalAttachment(options, response, searchParams);
         return;
       }
       if (requestPath === CONNECTIVITY_PROBE_REQUEST_PATH) {
@@ -2848,6 +2880,7 @@ const createConsoleRequestLogHandler =
   (listener: ConsoleHttpRequestListener): ConsoleHttpRequestListener =>
   (request, response) => {
     const startedAt = new Date();
+    const remoteAddress = request.socket.remoteAddress;
     const monotonicStartedAt = process.hrtime.bigint();
     let bytesSent = 0;
     let accessLogWritten = false;
@@ -2862,12 +2895,15 @@ const createConsoleRequestLogHandler =
             pathname: redactConsoleRequestLogPathname(
               new URL(request.url ?? '/', 'http://localhost').pathname,
             ),
-            statusCode: response.statusCode,
+            statusCode:
+              outcome === 'aborted' && !response.headersSent
+                ? null
+                : response.statusCode,
             bytesSent,
             durationMs: Math.round(
               Number(process.hrtime.bigint() - monotonicStartedAt) / 1_000_000,
             ),
-            remoteAddress: request.socket.remoteAddress,
+            remoteAddress,
             outcome,
           }),
         );

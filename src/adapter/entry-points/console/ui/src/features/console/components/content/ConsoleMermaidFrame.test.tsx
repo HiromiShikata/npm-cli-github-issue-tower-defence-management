@@ -27,14 +27,33 @@ const respondFromFrame = (frameWindow: Window, data: unknown): void => {
 
 describe('ConsoleMermaidFrame', () => {
   it('loads the Mermaid frame in a scripts-only sandbox', () => {
-    render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+    render(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     const frame = getFrame();
     expect(frame.getAttribute('src')).toBe('/mermaid-frame.html');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
   });
 
-  it('sends the diagram to the frame only after the frame has loaded', () => {
+  it('renders the frame from the frame source when no frame document is provided', () => {
     render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+    const frame = getFrame();
+    expect(frame.getAttribute('src')).toBe('/mermaid-frame.html');
+    expect(frame.getAttribute('srcdoc')).toBeNull();
+  });
+
+  it('sends the diagram to the frame only after the frame has loaded', () => {
+    render(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     const frame = getFrame();
     const frameWindow = frame.contentWindow as Window;
     const postMessage = jest
@@ -54,7 +73,13 @@ describe('ConsoleMermaidFrame', () => {
   });
 
   it('sizes the frame to the height the frame reports and hides the loading note', () => {
-    render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+    render(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     const frameWindow = loadFrame();
     expect(screen.getByText('Rendering diagram...')).toBeInTheDocument();
     respondFromFrame(frameWindow, {
@@ -67,7 +92,13 @@ describe('ConsoleMermaidFrame', () => {
   });
 
   it('shows the error message and the source when the frame reports a failure', () => {
-    render(<ConsoleMermaidFrame code="bad diagram" fillWidth={false} />);
+    render(
+      <ConsoleMermaidFrame
+        code="bad diagram"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     const frameWindow = loadFrame();
     respondFromFrame(frameWindow, {
       type: 'failed',
@@ -81,7 +112,13 @@ describe('ConsoleMermaidFrame', () => {
   });
 
   it('ignores a report that does not come from its own frame', () => {
-    render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+    render(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     loadFrame();
     respondFromFrame(window, { type: 'size', requestId: 1, height: 300 });
     expect(screen.getByText('Rendering diagram...')).toBeInTheDocument();
@@ -90,10 +127,20 @@ describe('ConsoleMermaidFrame', () => {
 
   it('ignores a stale report for a diagram that has since changed', () => {
     const { rerender } = render(
-      <ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />,
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
     );
     const frameWindow = loadFrame();
-    rerender(<ConsoleMermaidFrame code="graph TD; C-->D;" fillWidth={false} />);
+    rerender(
+      <ConsoleMermaidFrame
+        code="graph TD; C-->D;"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     respondFromFrame(frameWindow, { type: 'size', requestId: 1, height: 300 });
     expect(screen.getByText('Rendering diagram...')).toBeInTheDocument();
     respondFromFrame(frameWindow, { type: 'size', requestId: 2, height: 310 });
@@ -102,13 +149,23 @@ describe('ConsoleMermaidFrame', () => {
 
   it('asks the frame to render again when the code changes after loading', () => {
     const { rerender } = render(
-      <ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />,
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'failed' }}
+      />,
     );
     const frameWindow = loadFrame();
     const postMessage = jest
       .spyOn(frameWindow, 'postMessage')
       .mockImplementation(() => undefined);
-    rerender(<ConsoleMermaidFrame code="graph TD; C-->D;" fillWidth />);
+    rerender(
+      <ConsoleMermaidFrame
+        code="graph TD; C-->D;"
+        fillWidth
+        frameDocument={{ status: 'failed' }}
+      />,
+    );
     expect(postMessage).toHaveBeenCalledWith(
       {
         type: 'render',
@@ -123,7 +180,13 @@ describe('ConsoleMermaidFrame', () => {
   it('shows the source with an error when the frame does not answer in time', () => {
     jest.useFakeTimers();
     try {
-      render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+      render(
+        <ConsoleMermaidFrame
+          code="graph TD; A-->B;"
+          fillWidth={false}
+          frameDocument={{ status: 'failed' }}
+        />,
+      );
       loadFrame();
       expect(screen.getByText('Rendering diagram...')).toBeInTheDocument();
       act(() => {
@@ -142,7 +205,13 @@ describe('ConsoleMermaidFrame', () => {
   it('keeps a diagram that answered in time and does not fail it later', () => {
     jest.useFakeTimers();
     try {
-      render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+      render(
+        <ConsoleMermaidFrame
+          code="graph TD; A-->B;"
+          fillWidth={false}
+          frameDocument={{ status: 'failed' }}
+        />,
+      );
       const frameWindow = loadFrame();
       respondFromFrame(frameWindow, {
         type: 'size',
@@ -173,7 +242,13 @@ describe('ConsoleMermaidFrame', () => {
   it('shows the source with an error when the frame never finishes loading', () => {
     jest.useFakeTimers();
     try {
-      render(<ConsoleMermaidFrame code="graph TD; A-->B;" fillWidth={false} />);
+      render(
+        <ConsoleMermaidFrame
+          code="graph TD; A-->B;"
+          fillWidth={false}
+          frameDocument={{ status: 'failed' }}
+        />,
+      );
       expect(screen.getByText('Rendering diagram...')).toBeInTheDocument();
       act(() => {
         jest.advanceTimersByTime(MERMAID_FRAME_RESPONSE_TIMEOUT_MS);

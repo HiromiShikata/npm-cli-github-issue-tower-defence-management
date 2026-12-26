@@ -13,7 +13,7 @@ const expectedTemplate =
   '次の連絡を読み、社内の誰か（志方様かエージェント）が、この連絡が届かなければ行わない作業をする必要があるかを判定してください。' +
   '会社の決まった仕事は、下の一覧（スキル名: 読み込む条件）にあります。' +
   '連絡がいずれかの仕事の条件に当たり、その仕事に新しい作業（記帳、登録、承諾、返信、判断、支払い、修正など）を生むときと、相手が返事や判断を待っているときは、作業が要ります。' +
-  '社内の誰かの操作の結果として届いた連絡は、その操作の続きの作業（招待の承諾、支払いの記帳など）が残るときだけ作業が要り、操作が行われたことを確かめるだけの連絡（認証コード、ログインの知らせ、受付の控え）は作業が要りません。広告と案内も作業が要りません。\n' +
+  '社内の誰かの操作の結果として届いた連絡は、その操作の続きの作業（招待の承諾、支払いの記帳など）が残るときだけ作業が要り、操作が行われたことを確かめるだけの連絡（認証コード、ログインの知らせ、受付の控え）は作業が要りません。広告と案内も作業が要りません。ただし、会社が利用しているサービスの障害、緊急メンテナンス、機能の停止や対応終了の知らせは、広告と案内ではなく、使う側の対応を判断するため作業が要ります。\n' +
   'JSON だけを返してください: {"workNeeded": true か false, "duty": "当たる仕事のスキル名、返信待ちなら reply、なければ none", "reason": "60 文字以内の理由"}\n' +
   '送り主: {sender}\n件名: {subject}\n本文: {body}';
 
@@ -47,10 +47,27 @@ describe('inbound work-need gate prompt builders', () => {
     expect(buildInboundWorkNeedGateDuties(sources)).toBe(expected);
   });
 
-  it('builds the exact system prompt with trimmed duties', () => {
-    expect(buildInboundWorkNeedGateSystemPrompt('  Duty text  ')).toBe(
-      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nDuty text`,
+  it('builds the exact system prompt with trimmed duties and criteria', () => {
+    const criteriaText = '  Criteria line one  \nCriteria line two  ';
+
+    expect(
+      buildInboundWorkNeedGateSystemPrompt('  Duty text  ', criteriaText),
+    ).toBe(
+      `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\nDuty text\n\n受信メールの判定基準:\nCriteria line one  \nCriteria line two\n\nこの判定基準の action 項目に当たる連絡は、会社の仕事の一覧に当てはまる仕事がなくても作業が要ります。`,
     );
+  });
+
+  it('includes the criteria text verbatim after the base prompt', () => {
+    const criteriaText = 'DMARC aggregate report\nAction: review the report';
+    const prompt = buildInboundWorkNeedGateSystemPrompt(
+      'Duty text',
+      criteriaText,
+    );
+
+    expect(prompt.startsWith(INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT)).toBe(
+      true,
+    );
+    expect(prompt).toContain(criteriaText);
   });
 
   it('replaces sender, subject and body in one pass', () => {

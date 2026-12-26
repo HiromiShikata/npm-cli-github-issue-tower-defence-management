@@ -1,5 +1,6 @@
 import {
   loadMermaidFrameDocument,
+  MERMAID_FRAME_SCRIPT_TIMEOUT_MS,
   MERMAID_FRAME_SCRIPT_URL,
   readLoadedMermaidFrameDocument,
   resetMermaidFrameDocumentLoaderForTest,
@@ -23,6 +24,47 @@ describe('loadMermaidFrameDocument', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('settles to no document when the frame script fetch never responds', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetcher = jest.fn(() => new Promise<Response>(() => undefined));
+
+      const pending = loadMermaidFrameDocument(fetcher);
+      jest.advanceTimersByTime(MERMAID_FRAME_SCRIPT_TIMEOUT_MS);
+
+      await expect(pending).resolves.toBeNull();
+      expect(readLoadedMermaidFrameDocument()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('settles to no document when the frame script body never finishes after the headers arrive', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetcher = jest.fn(() =>
+        Promise.resolve({
+          ok: true,
+          headers: new Headers({
+            'content-type': 'text/javascript; charset=utf-8',
+          }),
+          text: () => new Promise<string>(() => undefined),
+        } as Response),
+      );
+
+      const pending = loadMermaidFrameDocument(fetcher);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.advanceTimersByTime(MERMAID_FRAME_SCRIPT_TIMEOUT_MS);
+
+      await expect(pending).resolves.toBeNull();
+      expect(readLoadedMermaidFrameDocument()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('builds the frame document from the frame script and keeps it for later frames', async () => {

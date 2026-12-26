@@ -1,5 +1,7 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
 import {
@@ -114,7 +116,7 @@ export type ConsoleItemDetailProps = {
   };
   createTaskBridge?: ConsoleCreateTaskBridge;
   attachmentKinds?: ReadonlyMap<string, AttachmentKind>;
-  mermaidFrameDocument?: string | null;
+  mermaidFrameDocument?: MermaidFrameDocumentState;
 };
 
 export const ConsoleItemDetail = ({
@@ -163,6 +165,20 @@ export const ConsoleItemDetail = ({
   attachmentKinds,
   mermaidFrameDocument,
 }: ConsoleItemDetailProps) => {
+  const loadingMediaReleaseRef = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    loadingMediaReleaseRef.current =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+    return () => {
+      loadingMediaReleaseRef.current?.();
+      loadingMediaReleaseRef.current = null;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (bodyIsLoading || commentsAreLoading) return;
+    loadingMediaReleaseRef.current?.();
+    loadingMediaReleaseRef.current = null;
+  }, [bodyIsLoading, commentsAreLoading]);
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
   const resolvedStateReason = state?.stateReason ?? '';
@@ -417,16 +433,14 @@ export const ConsoleItemDetail = ({
           title="Description"
           defaultCollapsed={descriptionInitiallyCollapsed}
           headerAction={
-            <>
-              <a
-                href={item.url}
-                className="console-panel-open-link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                open
-              </a>
-            </>
+            <a
+              href={item.url}
+              className="console-panel-open-link"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              open
+            </a>
           }
         >
           {descriptionCrossReferences.length > 0 && (
@@ -449,7 +463,7 @@ export const ConsoleItemDetail = ({
           ) : (
             <ConsoleMarkdownContent
               body={body}
-              deferRendering={commentsAreLoading}
+              deferRendering={commentsAreLoading && bodyIsLoading}
               buildImageProxyUrl={buildImageProxyUrl}
               itemUrl={itemUrl}
               renderReferenceLink={renderReferenceLink}

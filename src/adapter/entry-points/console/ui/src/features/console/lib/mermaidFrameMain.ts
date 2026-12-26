@@ -1,10 +1,14 @@
 import { loadBundledMermaidApi } from './mermaidFrameBundledApi';
 import type { MermaidApi } from './mermaidFrameLoader';
-import type { MermaidFrameResponse } from './mermaidFrameProtocol';
+import {
+  type MermaidFrameResponse,
+  parseMermaidFrameFillRequest,
+} from './mermaidFrameProtocol';
 import {
   createMermaidFrameMessageHandler,
   handleMermaidFrameRequest,
   sanitizeMermaidFrameSvg,
+  setMermaidFrameDiagramFill,
   showMermaidFrameDiagram,
 } from './mermaidFrameRender';
 import { installMermaidFrameStyleBridge } from './mermaidFrameStyleBridge';
@@ -49,6 +53,25 @@ window.addEventListener(
     },
   }),
 );
+
+window.addEventListener('message', (event: MessageEvent) => {
+  if (event.source !== window.parent) {
+    return;
+  }
+  const request = parseMermaidFrameFillRequest(event.data);
+  if (
+    request === null ||
+    !setMermaidFrameDiagramFill(document.body, request.fillWidth)
+  ) {
+    return;
+  }
+  displayedRequestId = request.requestId;
+  postToParent({
+    type: 'size',
+    requestId: request.requestId,
+    height: document.documentElement.scrollHeight,
+  });
+});
 
 if (typeof ResizeObserver !== 'undefined') {
   new ResizeObserver(() => {
