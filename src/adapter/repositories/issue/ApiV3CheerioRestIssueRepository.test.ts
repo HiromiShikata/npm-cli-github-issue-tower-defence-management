@@ -4602,10 +4602,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         },
       };
       const cachedIssue = {
-        ...buildStaleItemTestIssue(
-          issueProjectItem.itemId,
-          issueProjectItem.url,
-        ),
+        ...buildStaleItemTestIssue(issueProjectItem.id, issueProjectItem.url),
         status: 'Awaiting Workspace',
       };
       localStorageCacheRepository.getSingle.mockResolvedValue({
