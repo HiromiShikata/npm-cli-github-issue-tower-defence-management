@@ -133,6 +133,145 @@ const installProductionMediaMeasurement = async (
   );
 };
 
+const installNavigationMediaMeasurement = async (
+  page: import('@playwright/test').Page,
+  mediaSource: string,
+): Promise<void> => {
+  await page.addInitScript((source) => {
+    const state = window as unknown as {
+      navigationMediaMeasurement?: {
+        startedAt: number;
+        firstFrameElapsedMs: number | null;
+        requestStartMs: number | null;
+      };
+    };
+    const measurement = {
+      startedAt: performance.now(),
+      firstFrameElapsedMs: null,
+      requestStartMs: null,
+    };
+    state.navigationMediaMeasurement = measurement;
+    const recordFrame = (): void => {
+      const video = document.querySelector<HTMLVideoElement>(
+        '.console-detail-body video',
+      );
+      if (video !== null && video.readyState >= 2) {
+        measurement.firstFrameElapsedMs ??=
+          performance.now() - measurement.startedAt;
+      }
+    };
+    document.addEventListener('loadeddata', recordFrame, true);
+    new MutationObserver(recordFrame).observe(document, {
+      childList: true,
+      subtree: true,
+    });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const resource = entry as PerformanceResourceTiming;
+        const url = new URL(resource.name);
+        if (
+          url.pathname === '/api/media' &&
+          url.searchParams.get('url') === source
+        ) {
+          measurement.requestStartMs ??= resource.startTime - measurement.startedAt;
+        }
+      }
+    }).observe({ type: 'resource', buffered: true });
+  }, mediaSource);
+};
+
+const readNavigationFirstFrameElapsedMs = async (
+  page: import('@playwright/test').Page,
+): Promise<number> => {
+  const handle = await page.waitForFunction(
+    () =>
+      (
+        window as unknown as {
+          navigationMediaMeasurement?: {
+            firstFrameElapsedMs: number | null;
+          };
+        }
+      ).navigationMediaMeasurement?.firstFrameElapsedMs,
+    undefined,
+    { timeout: 10_000 },
+  );
+  const elapsedMs = await handle.jsonValue();
+  if (typeof elapsedMs !== 'number') {
+    throw new Error('Production video first-frame timing was not recorded');
+  }
+  return elapsedMs;
+};
+
+test('shows a cached production-size detail video within 200 ms on direct navigation and reload', async ({
+  page,
+}) => {
+  const mediaSource = mediaSources[0];
+  const commentBody = mediaSource;
+  const harness = await startConsoleE2eHarness({
+    mediaResponse: {
+      body: fs.readFileSync(fixture),
+      contentType: 'video/mp4',
+    },
+    mediaResponseDelayMs: 2_000,
+    openedItemPriorityLoad: {
+      itemCount: 24,
+      backgroundTabItemCount: 0,
+      imagesPerItem: 0,
+      imageDelayMs: 0,
+      bodyDelayMs: 3_000,
+      commentDelayMs: 3_000,
+    },
+    getIssueOrPullRequestComments: async () => [
+      {
+        id: 1,
+        author: 'Console E2E fixture',
+        body: commentBody,
+        createdAt: new Date('2026-06-17T06:12:40.000Z'),
+      },
+    ],
+  });
+  try {
+    await page.route('**/api/attachment-kind**', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'video' }),
+      }),
+    );
+    await installNavigationMediaMeasurement(page, mediaSource);
+    await page.goto(harness.appRootUrl);
+    const row = page.locator('.console-item-row').first();
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(page.locator('.console-detail-body video')).toHaveCount(1);
+    await expect
+      .poll(() =>
+        page.evaluate(async (source) => {
+          const cache = await caches.open('console-image-v1');
+          return (await cache.keys()).some(
+            (entry) => new URL(entry.url).searchParams.get('url') === source,
+          );
+        }, mediaSource),
+      { timeout: 90_000 },
+    )
+      .toBe(true);
+
+    const directDetailUrl = page.url();
+    await page.goto(directDetailUrl, { waitUntil: 'commit' });
+    await expect(page.locator('.console-detail-body video')).toHaveCount(1);
+    const directElapsedMs = await readNavigationFirstFrameElapsedMs(page);
+    console.log(`production-cached-video-direct-ms: ${directElapsedMs}`);
+    expect(directElapsedMs).toBeLessThanOrEqual(200);
+
+    await page.reload({ waitUntil: 'commit' });
+    await expect(page.locator('.console-detail-body video')).toHaveCount(1);
+    const reloadElapsedMs = await readNavigationFirstFrameElapsedMs(page);
+    console.log(`production-cached-video-reload-ms: ${reloadElapsedMs}`);
+    expect(reloadElapsedMs).toBeLessThanOrEqual(200);
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('shows every cached production-size list video within 200 ms', async ({
   page,
 }) => {
