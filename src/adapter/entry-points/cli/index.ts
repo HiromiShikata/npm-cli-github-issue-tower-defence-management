@@ -1787,19 +1787,18 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resolveUnqueuedIssueRepository: rawResolveIssueRepository,
     resolveProject,
     isPjcodeConfigured,
-    isRepositoryConfigured: options.enableConsoleV2IssueOperations
-      ? (owner, repository) => resolveProjectName(owner, repository) !== null
-      : undefined,
+    isRepositoryConfigured: (owner, repository) =>
+      resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
     resolveUnqueuedProjectRepository: rawResolveProjectRepository,
     invalidateProject,
     updateProjectCacheEntry,
-    issueAttachmentRepository: options.enableConsoleV2IssueOperations
-      ? new LocalCommandIssueAttachmentRepository(
-          new NodeLocalCommandRunner(),
-          resolveGithubTokenForItemUrl,
-        )
-      : undefined,
+    issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
+      new NodeLocalCommandRunner(),
+      resolveGithubTokenForItemUrl,
+    ),
+    enableConsoleV2IssueOperations:
+      options.enableConsoleV2IssueOperations === true,
     issueTitleStateCache: new IssueTitleStateCache(),
     pullRequestStatusCache: new PullRequestStatusCache(),
     consoleErrorReporter,
