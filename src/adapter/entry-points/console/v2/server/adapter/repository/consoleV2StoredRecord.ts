@@ -5,6 +5,7 @@ import type {
 import {
   consoleOperationKindTargetsProject,
   consoleOperationKinds,
+  consoleOperationRejectionReasons,
   consoleOperationValueParse,
   type ConsoleOperationLedger,
 } from '../../domain/consoleOperation';
@@ -181,8 +182,9 @@ export const isConsoleOperationLedger = (
       (outcome.kind === 'applying' ||
         outcome.kind === 'applied' ||
         (outcome.kind === 'rejected' &&
-          (outcome.reason === 'projectItemClosedElsewhere' ||
-            outcome.reason === 'projectItemNotFound')))
+          consoleOperationRejectionReasons.some(
+            (reason) => reason === outcome.reason,
+          )))
     );
   });
 };

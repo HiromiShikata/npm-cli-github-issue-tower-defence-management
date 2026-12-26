@@ -2159,7 +2159,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
     projectId: string,
     fieldId: string,
     itemId: string,
-  ): Promise<void> => {
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     const graphqlQuery = {
       query: `mutation {
       clearProjectV2ItemFieldValue(input: {
@@ -2193,7 +2193,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
         console.warn(
           `clearProjectField: archived item for itemId ${itemId}, skipping.`,
         );
-        return;
+        return 'skipped';
       }
       throw new Error(res.errors.map((e) => e.message).join('\n'));
     }
@@ -2203,8 +2203,11 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
     fieldId: string,
     issue: Issue['itemId'],
     text: string,
-  ): Promise<void> => {
-    await this.updateProjectField(project, fieldId, issue, { text });
+  ): Promise<ProjectFieldWriteOutcome | void> => {
+    const outcome = await this.updateProjectField(project, fieldId, issue, {
+      text,
+    });
+    if (outcome === 'skipped') return 'skipped';
   };
 
   removeItemFromProject = async (

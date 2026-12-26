@@ -91,14 +91,18 @@ describe('jest.config.js project split between the blocking test run and the liv
     );
   });
 
-  it('lists exactly GraphqlProjectItemRepository.integration.test.ts when selecting the backend-live-integration project', () => {
+  it('lists both live integration tests when selecting the backend-live-integration project', () => {
     const listedTestFilePaths = runJestListTests([
       'backend-live-integration',
     ]).filter(isTestFilePath);
 
-    expect(listedTestFilePaths).toHaveLength(1);
-    expect(path.basename(listedTestFilePaths[0])).toBe(
-      'GraphqlProjectItemRepository.integration.test.ts',
+    expect(
+      listedTestFilePaths.map((filePath) => path.basename(filePath)).sort(),
+    ).toEqual(
+      [
+        'GraphqlProjectItemRepository.integration.test.ts',
+        'githubConsoleProjectFieldOperationApplier.integration.test.ts',
+      ].sort(),
     );
   });
 

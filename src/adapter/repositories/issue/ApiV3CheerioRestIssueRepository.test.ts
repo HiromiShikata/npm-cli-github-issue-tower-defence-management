@@ -4001,6 +4001,22 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('returns skipped when clearing the project field is refused', async () => {
+      const { repository, graphqlProjectItemRepository } =
+        createApiV3CheerioRestIssueRepository();
+      graphqlProjectItemRepository.clearProjectField.mockResolvedValue(
+        'skipped',
+      );
+
+      await expect(
+        repository.replaceDependedIssueUrlField(
+          projectWithDependedIssueUrlField,
+          taskIssue,
+          null,
+        ),
+      ).resolves.toBe('skipped');
+    });
+
     it('does nothing when the project has no depended issue URL field', async () => {
       const { repository, graphqlProjectItemRepository } =
         createApiV3CheerioRestIssueRepository();
@@ -4579,6 +4595,57 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         ).toHaveBeenCalledTimes(1);
       },
     );
+
+    it('updates the later-read cache after a skipped status write', async () => {
+      const {
+        repository,
+        graphqlProjectItemRepository,
+        localStorageCacheRepository,
+      } = createApiV3CheerioRestIssueRepository();
+      const statusProject = {
+        ...project,
+        status: {
+          name: 'Status',
+          fieldId: 'status-field-id',
+          statuses: [
+            {
+              id: 'status-option-id',
+              name: 'Preparation',
+              color: 'YELLOW' as const,
+              description: '',
+            },
+          ],
+        },
+      };
+      const cachedIssue = {
+        ...buildStaleItemTestIssue(issueProjectItem.id, issueProjectItem.url),
+        status: 'Awaiting Workspace',
+      };
+      localStorageCacheRepository.getSingle.mockResolvedValue({
+        lastFetchedAt: new Date().toISOString(),
+        lastFullFetchAt: new Date().toISOString(),
+        project: statusProject,
+        issues: [cachedIssue],
+      });
+      localStorageCacheRepository.setSingle.mockResolvedValue();
+      graphqlProjectItemRepository.fetchProjectItemByUrl.mockResolvedValue(
+        issueProjectItem,
+      );
+      graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
+        'skipped',
+      );
+
+      await expect(
+        repository.updateStatus(statusProject, issue, 'status-option-id'),
+      ).resolves.toBe('skipped');
+
+      expect(localStorageCacheRepository.setSingle).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          issues: [expect.objectContaining({ status: 'Preparation' })],
+        }),
+      );
+    });
 
     it.each(otherWrites)(
       '$name propagates write verification error unchanged',
@@ -16223,7 +16290,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         project: Project,
         fieldId: string,
         issue: Issue,
-      ) => Promise<void>;
+      ) => Promise<unknown>;
     };
 
     const writeOperations: WriteOperation[] = [

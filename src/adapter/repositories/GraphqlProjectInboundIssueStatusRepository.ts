@@ -40,12 +40,12 @@ export type GraphqlProjectRepositories = {
       project: GraphqlProjectSource,
       issue: GraphqlProjectIssueSource,
       statusId: string,
-    ): Promise<void>;
+    ): Promise<unknown>;
     clearProjectField?(
       project: GraphqlProjectSource,
       fieldId: string,
       issue: GraphqlProjectIssueSource,
-    ): Promise<void>;
+    ): Promise<unknown>;
   };
 };
 
