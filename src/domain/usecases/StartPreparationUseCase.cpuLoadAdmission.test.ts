@@ -7,8 +7,12 @@ import type { Project } from '../entities/Project';
 const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 
 describe('StartPreparationUseCase CPU-load admission contract', () => {
+  let consoleLogSpy: jest.SpyInstance;
+
   beforeEach(() => {
-    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    consoleLogSpy = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
@@ -60,7 +64,7 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
       'aw',
       expect.arrayContaining([ISSUE_URL]),
       expect.objectContaining({
-        env: expect.objectContaining({ AW_CPU_LOAD_ADMITTED: '1' }),
+        env: expect.objectContaining({ AW_CPU_LOAD_ADMITTED_HOSTS: 'local' }),
       }),
     );
   });
@@ -92,6 +96,14 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
     expect(
       harness.claudeTokenUsageRepository.reserveTokenLaunchSlot,
     ).not.toHaveBeenCalled();
+    expect(
+      consoleLogSpy.mock.calls.some(
+        ([line]) =>
+          typeof line === 'string' &&
+          line.includes(ISSUE_URL) &&
+          line.includes('local 13 4'),
+      ),
+    ).toBe(true);
   });
 
   it('passes AW_RUN_LOCAL_ONLY to the load probe and worker launch for a main-machine issue', async () => {
@@ -133,7 +145,7 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
       expect.objectContaining({
         env: expect.objectContaining({
           AW_RUN_LOCAL_ONLY: '1',
-          AW_CPU_LOAD_ADMITTED: '1',
+          AW_CPU_LOAD_ADMITTED_HOSTS: 'local',
         }),
       }),
     );
@@ -157,7 +169,7 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
     expect(harness.localCommandRunner.runCommand.mock.calls[1][0]).toBe('aw');
     expect(harness.localCommandRunner.runCommand.mock.calls[1][2]).not.toEqual(
       expect.objectContaining({
-        env: expect.objectContaining({ AW_CPU_LOAD_ADMITTED: '1' }),
+        env: expect.objectContaining({ AW_CPU_LOAD_ADMITTED_HOSTS: 'local' }),
       }),
     );
     expect(harness.issueRepository.updateStatus).toHaveBeenCalledWith(
@@ -193,7 +205,9 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
       if (admits) {
         expect(awCalls[0][2]).toEqual(
           expect.objectContaining({
-            env: expect.objectContaining({ AW_CPU_LOAD_ADMITTED: '1' }),
+            env: expect.objectContaining({
+              AW_CPU_LOAD_ADMITTED_HOSTS: 'local',
+            }),
           }),
         );
       }
@@ -206,7 +220,7 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
       async (command, args) =>
         command === 'aw' && args[0] === '--print-dispatch-host-load'
           ? {
-              stdout: 'delegated-a 13 4\ndelegated-b 12 4\n',
+              stdout: 'delegated-a 1 4\ndelegated-b 12 4\nlocal 13 4\n',
               stderr: '',
               exitCode: 0,
             }
@@ -229,7 +243,8 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
         ([command, args, options]) =>
           command === 'aw' &&
           args[0] === ISSUE_URL &&
-          options?.env?.AW_CPU_LOAD_ADMITTED === '1',
+          options?.env?.AW_CPU_LOAD_ADMITTED_HOSTS ===
+            'delegated-a delegated-b',
       ),
     ).toBe(true);
   });
@@ -301,7 +316,7 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
     expect(probeCalls).toHaveLength(2);
   });
 
-  it('proceeds without AW_CPU_LOAD_ADMITTED when the probe has unparsable output', async () => {
+  it('proceeds without AW_CPU_LOAD_ADMITTED_HOSTS when the probe has unparsable output', async () => {
     const harness = createHarness([0]);
     harness.localCommandRunner.runCommand.mockImplementationOnce(
       async (command, args) =>
@@ -324,12 +339,12 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
         ([command, args, options]) =>
           command === 'aw' &&
           args[0] === ISSUE_URL &&
-          !options?.env?.AW_CPU_LOAD_ADMITTED,
+          !options?.env?.AW_CPU_LOAD_ADMITTED_HOSTS,
       ),
     ).toBe(true);
   });
 
-  it('proceeds without AW_CPU_LOAD_ADMITTED when the probe throws', async () => {
+  it('proceeds without AW_CPU_LOAD_ADMITTED_HOSTS when the probe throws', async () => {
     const harness = createHarness([0]);
     harness.localCommandRunner.runCommand
       .mockRejectedValueOnce(new Error('probe unavailable'))
@@ -351,7 +366,7 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
         ([command, args, options]) =>
           command === 'aw' &&
           args[0] === ISSUE_URL &&
-          !options?.env?.AW_CPU_LOAD_ADMITTED,
+          !options?.env?.AW_CPU_LOAD_ADMITTED_HOSTS,
       ),
     ).toBe(true);
   });
