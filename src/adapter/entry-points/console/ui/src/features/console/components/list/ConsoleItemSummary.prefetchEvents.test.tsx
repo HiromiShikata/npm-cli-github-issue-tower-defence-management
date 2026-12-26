@@ -1,9 +1,4 @@
 import { fireEvent, render } from '@testing-library/react';
-import {
-  pauseConsoleItemDetailPrefetchForRow,
-  resumeConsoleItemDetailPrefetchForRow,
-  warmStoredConsoleItemVideos,
-} from '../../lib/consoleItemDetailPrefetch';
 import { consoleListItemsFixture } from '../../testing/fixtures';
 import { ConsoleItemSummary } from './ConsoleItemSummary';
 
@@ -13,6 +8,14 @@ jest.mock('../../lib/consoleItemDetailPrefetch', () => ({
   resumeConsoleItemDetailPrefetchForRow: jest.fn(),
   warmStoredConsoleItemVideos: jest.fn(async () => {}),
 }));
+
+const prefetchMock = jest.requireMock(
+  '../../lib/consoleItemDetailPrefetch',
+) as {
+  pauseConsoleItemDetailPrefetchForRow: jest.Mock;
+  resumeConsoleItemDetailPrefetchForRow: jest.Mock;
+  warmStoredConsoleItemVideos: jest.Mock;
+};
 
 describe('ConsoleItemSummary media prefetch events', () => {
   afterEach(() => {
@@ -34,8 +37,12 @@ describe('ConsoleItemSummary media prefetch events', () => {
     fireEvent.pointerDown(row);
     fireEvent.pointerCancel(row);
 
-    expect(warmStoredConsoleItemVideos).toHaveBeenCalledTimes(2);
-    expect(pauseConsoleItemDetailPrefetchForRow).toHaveBeenCalledTimes(2);
-    expect(resumeConsoleItemDetailPrefetchForRow).toHaveBeenCalledTimes(2);
+    expect(prefetchMock.warmStoredConsoleItemVideos).toHaveBeenCalledTimes(2);
+    expect(
+      prefetchMock.pauseConsoleItemDetailPrefetchForRow,
+    ).toHaveBeenCalledTimes(2);
+    expect(
+      prefetchMock.resumeConsoleItemDetailPrefetchForRow,
+    ).toHaveBeenCalledTimes(2);
   });
 });
