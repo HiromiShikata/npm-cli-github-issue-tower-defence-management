@@ -11,6 +11,7 @@ const noBodyEditsResponse = {
 
 const repositorySearchRunner = (searchItems: unknown[]) =>
   jest.fn(async (_program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (args.includes('graphql')) return noBodyEditsResponse;
     if (args.includes('search/issues'))
       return {
@@ -23,6 +24,37 @@ const repositorySearchRunner = (searchItems: unknown[]) =>
       };
     return { stdout: '[]', stderr: '', exitCode: 0 };
   });
+
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
 
 describe('GhCliInboundTaskRepository hash-written identifier mentions', () => {
   const assigneeLogin = 'hs-test-login';
