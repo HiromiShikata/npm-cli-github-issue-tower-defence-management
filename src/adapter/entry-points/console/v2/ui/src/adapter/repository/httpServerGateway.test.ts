@@ -393,7 +393,7 @@ describe('createHttpServerGateway submitOperation', () => {
     ).resolves.toEqual({ kind: 'notReached' });
   });
 
-  it.each([401, 405, 500])(
+  it.each([401, 405, 422, 500])(
     'throws for operation status %s outside the server contract',
     async (status) => {
       const { gateway } = createGateway([response(status, {})]);
