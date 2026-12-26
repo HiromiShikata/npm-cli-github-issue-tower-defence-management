@@ -61,6 +61,7 @@ export type ConsoleProjectOperationApplierDependencies = {
     | 'closeIssueByUrl'
     | 'clearProjectField'
   >;
+  repositoryNameWithOwner?: string;
   projectReadmeGateway: {
     fetchReadme: (project: Project) => Promise<string | null>;
     updateReadme: (project: Project, readme: string) => Promise<void>;
@@ -110,9 +111,15 @@ const projectOwner = (projectUrl: string): string | null =>
   /^https:\/\/github\.com\/(?:orgs|users)\/([^/]+)\/projects\//.exec(
     projectUrl,
   )?.[1] ?? null;
-const issueProxyUrl = (project: Project): string => {
-  const owner = projectOwner(project.url) ?? '';
-  return `https://github.com/${owner}/${owner}/issues/0`;
+const issueProxyUrl = (
+  project: Project,
+  repositoryNameWithOwner?: string,
+): string => {
+  const [owner, repositoryName] = repositoryNameWithOwner?.split('/') ?? [
+    projectOwner(project.url) ?? '',
+    '',
+  ];
+  return `https://github.com/${owner}/${repositoryName || owner}/issues/0`;
 };
 const sameList = (left: FieldOption[], right: FieldOption[]): boolean =>
   left.every((story, index) => story === right[index]);
@@ -241,14 +248,11 @@ const applyStoryOperation = async (
           deleteStoryValue.storyOptionId
         )
           return rejected('workflowManagementStoryNotDeletable');
-        if (
-          !live.story.stories.some(
-            (story) => story.id === deleteStoryValue.storyOptionId,
-          )
-        )
-          return rejected('storyOptionNotFound');
+        const storyOptionExists = live.story.stories.some(
+          (story) => story.id === deleteStoryValue.storyOptionId,
+        );
         const issueRepository = dependencies.resolveContentRepository(
-          issueProxyUrl(live),
+          issueProxyUrl(live, dependencies.repositoryNameWithOwner),
         );
         const [cachedMap, allIssues] = await Promise.all([
           issueRepository.getStoryObjectMap(project),
@@ -258,24 +262,47 @@ const applyStoryOperation = async (
           project: live,
           issues: allIssues.issues,
         });
-        const object = freshMap.get(deleteStoryValue.storyOptionId);
+        const object =
+          (allIssues.issues.length > 0
+            ? freshMap.get(deleteStoryValue.storyOptionId)
+            : undefined) ?? cachedMap.get(deleteStoryValue.storyOptionId);
         const storyIssue =
-          cachedMap.get(deleteStoryValue.storyOptionId)?.storyIssue ?? null;
-        updated = await updateStoryList(
-          dependencies,
-          live,
-          live.story.stories.filter(
-            (story) => story.id !== deleteStoryValue.storyOptionId,
-          ),
-        );
+          object?.storyIssue ??
+          allIssues.issues.find(
+            (issue) =>
+              issue.storyOptionId === deleteStoryValue.storyOptionId &&
+              (issue.labels ?? []).includes('story'),
+          ) ??
+          null;
+        const affectedIssues =
+          object?.issues ??
+          allIssues.issues.filter(
+            (issue) => issue.storyOptionId === deleteStoryValue.storyOptionId,
+          );
+        if (
+          !storyOptionExists &&
+          storyIssue === null &&
+          affectedIssues.length === 0
+        )
+          return rejected('storyOptionNotFound');
+        let cleanupFailed = false;
+        if (storyOptionExists)
+          updated = await updateStoryList(
+            dependencies,
+            live,
+            live.story.stories.filter(
+              (story) => story.id !== deleteStoryValue.storyOptionId,
+            ),
+          );
         if (storyIssue !== null) {
           try {
             await issueRepository.closeIssueByUrl(storyIssue.url, 'completed');
           } catch (error) {
+            cleanupFailed = true;
             console.error('Failed to close story issue after deletion:', error);
           }
         }
-        for (const task of object?.issues ?? []) {
+        for (const task of affectedIssues) {
           if (!task.isClosed && !task.isPr) {
             try {
               await issueRepository.clearProjectField(
@@ -284,6 +311,7 @@ const applyStoryOperation = async (
                 task,
               );
             } catch (error) {
+              cleanupFailed = true;
               console.error(
                 'Failed to clear story field after deletion:',
                 error,
@@ -291,6 +319,7 @@ const applyStoryOperation = async (
             }
           }
         }
+        if (cleanupFailed) return retryableOutcome();
         break;
       }
       case 'StoryRename': {
@@ -317,22 +346,24 @@ const applyStoryOperation = async (
               : story,
           ),
         );
+        let cleanupFailed = false;
         try {
-          const object = (
-            await dependencies
-              .resolveContentRepository(issueProxyUrl(live))
-              .getStoryObjectMap(live)
-          ).get(storyRenameValue.storyOptionId);
+          const issueRepository = dependencies.resolveContentRepository(
+            issueProxyUrl(live, dependencies.repositoryNameWithOwner),
+          );
+          const object = (await issueRepository.getStoryObjectMap(live)).get(
+            storyRenameValue.storyOptionId,
+          );
           if (object?.storyIssue !== null && object?.storyIssue !== undefined)
-            await dependencies
-              .resolveContentRepository(issueProxyUrl(live))
-              .updateIssue({
-                ...object.storyIssue,
-                title: storyRenameValue.newName,
-              });
+            await issueRepository.updateIssue({
+              ...object.storyIssue,
+              title: storyRenameValue.newName,
+            });
         } catch (error) {
+          cleanupFailed = true;
           console.error('Failed to rename story issue:', error);
         }
+        if (cleanupFailed) return retryableOutcome();
         break;
       }
       case 'StoryColor': {
@@ -352,7 +383,9 @@ const applyStoryOperation = async (
         )
           return rejected('storyOptionNotFound');
         await dependencies
-          .resolveContentRepository(issueProxyUrl(live))
+          .resolveContentRepository(
+            issueProxyUrl(live, dependencies.repositoryNameWithOwner),
+          )
           .updateStoryOptionColor(
             live,
             storyColorValue.storyOptionId,
@@ -554,8 +587,23 @@ export const createGithubConsoleProjectOperationApplier = (
               if (!hasValueKind(operation, 'DeleteStory'))
                 return { kind: 'unreadable' };
               const deleteStoryValue = operation.value;
-              return live.story.stories.some(
-                (story) => story.id === deleteStoryValue.storyOptionId,
+              if (
+                live.story.stories.some(
+                  (story) => story.id === deleteStoryValue.storyOptionId,
+                )
+              )
+                return { kind: 'notApplied' };
+              const issueRepository = dependencies.resolveContentRepository(
+                issueProxyUrl(live, dependencies.repositoryNameWithOwner),
+              );
+              const allIssues = await issueRepository.getAllIssues(live.id, {
+                refresh: true,
+              });
+              return allIssues.issues.some(
+                (issue) =>
+                  issue.storyOptionId === deleteStoryValue.storyOptionId &&
+                  !issue.isClosed &&
+                  !issue.isPr,
               )
                 ? { kind: 'notApplied' }
                 : { kind: 'applied' };
@@ -567,11 +615,26 @@ export const createGithubConsoleProjectOperationApplier = (
               const option = live.story.stories.find(
                 (story) => story.id === storyRenameValue.storyOptionId,
               );
-              return option === undefined
+              if (
+                option === undefined ||
+                option.name !== storyRenameValue.newName
+              )
+                return { kind: 'notApplied' };
+              const issueRepository = dependencies.resolveContentRepository(
+                issueProxyUrl(live, dependencies.repositoryNameWithOwner),
+              );
+              const allIssues = await issueRepository.getAllIssues(live.id, {
+                refresh: true,
+              });
+              return allIssues.issues.some(
+                (issue) =>
+                  issue.storyOptionId === storyRenameValue.storyOptionId &&
+                  (issue.labels ?? []).includes('story') &&
+                  !issue.isClosed &&
+                  issue.title !== storyRenameValue.newName,
+              )
                 ? { kind: 'notApplied' }
-                : option.name === storyRenameValue.newName
-                  ? { kind: 'applied' }
-                  : { kind: 'notApplied' };
+                : { kind: 'applied' };
             }
             case 'StoryColor': {
               if (!hasValueKind(operation, 'StoryColor'))
