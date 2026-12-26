@@ -3010,6 +3010,10 @@ const createRequestHandler = (
               const binding = await options.resolveProject?.(projectCode);
               return binding?.project ?? null;
             },
+      listProjectCodes: () => Promise.resolve(options.dashboardProjectNames),
+      consoleProjectConfigDirectory:
+        options.dashboardProjectConfigDirectory ?? null,
+      resolveGithubToken: options.resolveGithubToken ?? null,
       resolveProjectRepository:
         options.resolveUnqueuedProjectRepository ?? null,
       resolveUnqueuedProjectRepository:

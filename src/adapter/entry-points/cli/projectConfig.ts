@@ -799,7 +799,7 @@ type ProjectReadmeDiskCache = {
   readme: string | null;
 };
 
-const isProjectReadmeDiskCache = (
+export const isProjectReadmeDiskCache = (
   value: unknown,
 ): value is ProjectReadmeDiskCache => {
   if (!isRecord(value)) return false;
@@ -825,7 +825,7 @@ export const resetProjectReadmeInMemoryCacheForTesting = (): void => {
   projectReadmeInMemoryCache.clear();
 };
 
-const projectReadmeDiskCacheKey = (projectUrl: string): string => {
+export const projectReadmeDiskCacheKey = (projectUrl: string): string => {
   const urlParts = projectUrl.split('/');
   const projectNumber = urlParts[urlParts.length - 1];
   const owner = urlParts[urlParts.length - 3];

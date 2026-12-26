@@ -18,10 +18,18 @@ import { consoleOperationDispatcher } from './v2/server/usecase/consoleOperation
 import { githubConsoleOperationKindApplierFactories } from './v2/server/adapter/repository/githubConsoleOperationKindApplierFactories';
 import { createNodeFsConsoleOperationLedgerRepository } from './v2/server/adapter/repository/nodeFsConsoleOperationLedgerRepository';
 import { createTdpmCacheConsoleProjectItemLocator } from './v2/server/adapter/repository/tdpmCacheConsoleProjectItemLocator';
+import { createTdpmConsoleProjectSettingsReader } from './v2/server/adapter/repository/tdpmConsoleProjectSettingsReader';
+import { createTdpmCacheConsoleProjectPreparationLimitSource } from './v2/server/adapter/repository/tdpmCacheConsoleProjectPreparationLimitSource';
+import { consoleProjectPreparationLimitList } from './v2/server/usecase/consoleProjectPreparationLimitList';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import type { Project } from '../../../domain/entities/Project';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { fetchProjectReadmeWithCache } from '../cli/projectConfig';
+import type { ConsoleGithubTokenResolver } from './consoleGithubTokenResolver';
 
 export type ConsoleHttpRequestListener = (
   request: http.IncomingMessage,
@@ -44,6 +52,9 @@ type ConsoleV2HostInput = {
     logError: (error: unknown) => void;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
     resolveProject?: (projectCode: string) => Promise<Project | null>;
+    listProjectCodes?: () => Promise<string[]>;
+    consoleProjectConfigDirectory?: string | null;
+    resolveGithubToken?: ConsoleGithubTokenResolver | null;
     resolveProjectRepository?:
       | ((
           projectUrl: string,
@@ -106,9 +117,21 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       return { ...cached, itemUpdatedAtByItemId };
     },
   };
+  const settingsReader = createTdpmConsoleProjectSettingsReader({
+    consoleProjectConfigDirectory:
+      input.v2.consoleProjectConfigDirectory ?? null,
+    resolveGithubToken: input.v2.resolveGithubToken ?? null,
+    readmeCacheOf: (pjcode) =>
+      new LocalStorageCacheRepository(
+        new LocalStorageRepository(),
+        projectCacheDirectory(pjcode),
+      ),
+    fetchReadme: fetchProjectReadmeWithCache,
+  });
   const projectItemSource = createLocalStorageCacheConsoleProjectItemSource({
     projectIssuesCacheReader,
     resolveProjectId,
+    settingsReader,
   });
   const resolveUnqueuedContentRepository =
     input.v2.resolveUnqueuedContentRepository;
@@ -189,6 +212,20 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       resolveContentRepository,
     }),
     operationApply: createOperationApply(),
+    ...(input.v2.listProjectCodes === undefined ||
+    input.v2.resolveProject === undefined
+      ? {}
+      : {
+          readProjectPreparationLimits: consoleProjectPreparationLimitList({
+            projectPreparationLimitSource:
+              createTdpmCacheConsoleProjectPreparationLimitSource({
+                listProjectCodes: input.v2.listProjectCodes,
+                resolveProjectUrl: async (pjcode) =>
+                  (await input.v2.resolveProject?.(pjcode))?.url ?? null,
+                settingsReader,
+              }),
+          }),
+        }),
   });
   const v2UiListener = createConsoleV2UiStaticListener({
     uiDistDir: input.v2.uiDistDir,
@@ -260,6 +297,9 @@ export const createConsoleHttpRequestListener = (input: {
     ) => Pick<ProjectIssuesCacheRepository, 'read'>;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
     resolveProject?: (projectCode: string) => Promise<Project | null>;
+    listProjectCodes?: () => Promise<string[]>;
+    consoleProjectConfigDirectory?: string | null;
+    resolveGithubToken?: ConsoleGithubTokenResolver | null;
     resolveProjectRepository?:
       | ((
           projectUrl: string,

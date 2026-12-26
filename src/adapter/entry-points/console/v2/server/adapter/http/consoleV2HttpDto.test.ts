@@ -10,6 +10,7 @@ import {
   consoleV2ProjectItemDtoOf,
   consoleV2SnapshotBodyOf,
   consoleV2ProjectItemDetailDtoOf,
+  consoleV2ProjectsBodyOf,
 } from './consoleV2HttpDto';
 
 const projectItem: ConsoleProjectItem & { extra: string } = {
@@ -63,6 +64,22 @@ describe('consoleV2ProjectItemDtoOf', () => {
       ],
       createdAt: '2026-12-23T00:00:00.000Z',
       executiveSummary: 'Summary',
+    });
+  });
+});
+
+describe('consoleV2ProjectsBodyOf', () => {
+  it('maps preparation limits in source order', () => {
+    expect(
+      consoleV2ProjectsBodyOf([
+        { pjcode: 'project-b', maximumPreparingIssuesCount: 12 },
+        { pjcode: 'project-a', maximumPreparingIssuesCount: null },
+      ]),
+    ).toEqual({
+      projects: [
+        { pjcode: 'project-b', maximumPreparingIssuesCount: 12 },
+        { pjcode: 'project-a', maximumPreparingIssuesCount: null },
+      ],
     });
   });
 });
