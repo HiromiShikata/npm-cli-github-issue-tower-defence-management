@@ -97,7 +97,6 @@ import { GraphqlProjectInboundNextActionRepository } from '../../repositories/Gr
 import { GraphqlProjectInboundIssueCycleSnapshot } from '../../repositories/GraphqlProjectInboundIssueCycleSnapshot';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
-import type { GraphqlProjectRepositories } from '../../repositories/GraphqlProjectInboundIssueStatusRepository';
 import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
 import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
 import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
@@ -153,10 +152,7 @@ export const cycleSnapshotOf = (
   if (snapshot === undefined) {
     snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
       projectUrl,
-      githubRepositories: () =>
-        inboundGithubRepositories(
-          readTokenSource,
-        ) as unknown as GraphqlProjectRepositories,
+      githubRepositories: () => inboundGithubRepositories(readTokenSource),
     });
     inboundIssueCycleSnapshots.set(projectUrl, snapshot);
   }
@@ -169,10 +165,7 @@ export const issueStatusRepositoryOf = (
 ) =>
   new GraphqlProjectInboundIssueStatusRepository({
     projectUrl,
-    githubRepositories: () =>
-      inboundGithubRepositories(
-        readTokenSource,
-      ) as unknown as GraphqlProjectRepositories,
+    githubRepositories: () => inboundGithubRepositories(readTokenSource),
     snapshot: cycleSnapshotOf(projectUrl, readTokenSource),
   });
 
@@ -182,10 +175,7 @@ export const nextActionRepositoryOf = (
 ) =>
   new GraphqlProjectInboundNextActionRepository({
     projectUrl,
-    githubRepositories: () =>
-      inboundGithubRepositories(
-        readTokenSource,
-      ) as unknown as GraphqlProjectRepositories,
+    githubRepositories: () => inboundGithubRepositories(readTokenSource),
     snapshot: cycleSnapshotOf(projectUrl, readTokenSource),
   });
 
@@ -294,10 +284,7 @@ export const inboundGithubRepositories = (
     undefined,
     readTokenSource,
   );
-  return {
-    issueRepository,
-    projectRepository,
-  };
+  return { issueRepository, projectRepository };
 };
 
 export const runInboundInterimReplyTimer = async (
