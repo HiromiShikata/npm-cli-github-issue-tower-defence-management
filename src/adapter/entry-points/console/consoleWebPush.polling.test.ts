@@ -24,7 +24,7 @@ describe('console web push polling', () => {
     jest.useFakeTimers();
     const readError = new Error('revision read failed');
     const record = {
-      endpoint: 'https://push.example/subscription',
+      endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
       keys: { p256dh: 'key', auth: 'auth' },
       lastSentRevision: 0,
       lastSentAt: null,
@@ -75,7 +75,7 @@ describe('console web push polling', () => {
       path.join(subscriptionDirectory, 'subscriptions.json'),
       JSON.stringify([
         {
-          endpoint: 'https://push.example/subscription',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
           keys: { p256dh: 'key', auth: 'auth' },
           lastSentRevision: 0,
           lastSentAt: null,
@@ -125,7 +125,7 @@ describe('console web push polling', () => {
       });
       expect(webPush.sendNotification).toHaveBeenCalledWith(
         expect.objectContaining({
-          endpoint: 'https://push.example/subscription',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
         }),
         expect.stringMatching(/^\d+$/),
         expect.anything(),

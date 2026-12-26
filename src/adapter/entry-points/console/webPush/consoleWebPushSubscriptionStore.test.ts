@@ -23,13 +23,13 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
     expect(await store.list()).toEqual([]);
 
     await store.save({
-      endpoint: 'https://push.example/one',
+      endpoint: 'https://fcm.googleapis.com/fcm/send/one',
       keys: { p256dh: 'first', auth: 'first' },
       lastSentRevision: 1,
       lastSentAt: null,
     });
     await store.save({
-      endpoint: 'https://push.example/one',
+      endpoint: 'https://fcm.googleapis.com/fcm/send/one',
       keys: { p256dh: 'second', auth: 'second' },
       lastSentRevision: 2,
       lastSentAt: 100,
@@ -37,7 +37,7 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
 
     await expect(store.list()).resolves.toEqual([
       {
-        endpoint: 'https://push.example/one',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/one',
         keys: { p256dh: 'second', auth: 'second' },
         lastSentRevision: 2,
         lastSentAt: 100,
@@ -55,13 +55,13 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
       lastSentRevision: 1,
       lastSentAt: null,
     });
-    await store.save(record('https://push.example/one'));
-    await store.save(record('https://push.example/two'));
+    await store.save(record('https://fcm.googleapis.com/fcm/send/one'));
+    await store.save(record('https://fcm.googleapis.com/fcm/send/two'));
 
-    await store.delete('https://push.example/one');
+    await store.delete('https://fcm.googleapis.com/fcm/send/one');
 
     await expect(store.list()).resolves.toEqual([
-      record('https://push.example/two'),
+      record('https://fcm.googleapis.com/fcm/send/two'),
     ]);
   });
 
@@ -75,24 +75,24 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
       lastSentRevision: 1,
       lastSentAt: null,
     });
-    await store.save(record('https://push.example/remove'));
+    await store.save(record('https://fcm.googleapis.com/fcm/send/remove'));
 
     await Promise.all([
-      store.save(record('https://push.example/one')),
-      store.save(record('https://push.example/two')),
-      store.save(record('https://push.example/three')),
-      store.delete('https://push.example/remove'),
+      store.save(record('https://fcm.googleapis.com/fcm/send/one')),
+      store.save(record('https://fcm.googleapis.com/fcm/send/two')),
+      store.save(record('https://fcm.googleapis.com/fcm/send/three')),
+      store.delete('https://fcm.googleapis.com/fcm/send/remove'),
     ]);
 
     await expect(store.list()).resolves.toEqual(
       expect.arrayContaining([
-        record('https://push.example/one'),
-        record('https://push.example/two'),
-        record('https://push.example/three'),
+        record('https://fcm.googleapis.com/fcm/send/one'),
+        record('https://fcm.googleapis.com/fcm/send/two'),
+        record('https://fcm.googleapis.com/fcm/send/three'),
       ]),
     );
     await expect(store.list()).resolves.not.toEqual(
-      expect.arrayContaining([record('https://push.example/remove')]),
+      expect.arrayContaining([record('https://fcm.googleapis.com/fcm/send/remove')]),
     );
   });
 });

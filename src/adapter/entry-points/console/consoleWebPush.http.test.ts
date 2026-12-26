@@ -96,7 +96,7 @@ describe('console web push HTTP contract', () => {
       endpoint: 'http://push.example/subscription',
       keys: { p256dh: 'key', auth: 'auth' },
     },
-    { endpoint: 'https://push.example/subscription', keys: { p256dh: 'key' } },
+    { endpoint: 'https://fcm.googleapis.com/fcm/send/subscription', keys: { p256dh: 'key' } },
   ])('rejects an invalid subscription with HTTP 400', async (body) => {
     await expect(
       request(server, 'PUT', '/api/web-push-subscriptions', body),
@@ -105,7 +105,7 @@ describe('console web push HTTP contract', () => {
 
   it('stores a valid subscription idempotently', async () => {
     const body = {
-      endpoint: 'https://push.example/subscription',
+      endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
       keys: { p256dh: 'key', auth: 'auth' },
       expirationTime: 123,
     };
@@ -155,7 +155,7 @@ describe('console web push HTTP contract', () => {
         'PUT',
         '/api/web-push-subscriptions',
         {
-          endpoint: 'https://push.example/subscription',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
           keys: { p256dh: 'key', auth: 'auth' },
         },
       );
