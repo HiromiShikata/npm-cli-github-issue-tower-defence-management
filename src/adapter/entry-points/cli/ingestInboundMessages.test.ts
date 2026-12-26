@@ -39,6 +39,7 @@ describe('ingestInboundMessages', () => {
         '  projects:',
         '    - projectCode: example',
         '      taskRepository: example-owner/example-tasks',
+        '      projectUrl: https://github.com/users/example-org/projects/7',
         `      criteriaFilePath: ${criteriaFilePath}`,
         '      skipLabelIds: [Label_2]',
         '      newTaskLabelNames: [inbound-message]',

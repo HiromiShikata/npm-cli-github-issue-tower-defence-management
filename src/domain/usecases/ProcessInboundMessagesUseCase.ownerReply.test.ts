@@ -86,13 +86,18 @@ const buildUseCase = (setup: Setup) => {
     if (setup.createTaskError) throw setup.createTaskError;
     return { issueUrl: createdReplyUrl, title: 'created' };
   });
-  const search = jest.fn(async (_repo: string, text: string) => {
-    if (text.includes('inbound-owner-reply-thread')) {
-      if (setup.searchError) throw setup.searchError;
-      return setup.ownerReplyCandidates ?? [];
-    }
-    return text === '09012345678' ? [otherTask, ownerHeldTask] : [];
-  });
+  const search = jest.fn(
+    async (
+      _repo: { taskRepository: string; projectUrl: string },
+      text: string,
+    ) => {
+      if (text.includes('inbound-owner-reply-thread')) {
+        if (setup.searchError) throw setup.searchError;
+        return setup.ownerReplyCandidates ?? [];
+      }
+      return text === '09012345678' ? [otherTask, ownerHeldTask] : [];
+    },
+  );
   const readIssueStatus = jest.fn(async (_url: string) => {
     if (setup.readStatusError) throw setup.readStatusError;
     return setup.status === undefined
@@ -108,8 +113,10 @@ const buildUseCase = (setup: Setup) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
     searchOpenTasksRecordingConversation: jest.fn(
-      async (_repo: string, text: string) =>
-        text === 'thread-m1' && setup.thread ? setup.thread : [],
+      async (
+        _repo: { taskRepository: string; projectUrl: string },
+        text: string,
+      ) => (text === 'thread-m1' && setup.thread ? setup.thread : []),
     ),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask: comment,

@@ -26,6 +26,7 @@ const writeConfig = (chat: Record<string, string>): string => {
           {
             projectCode: 'example',
             taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
             criteriaFilePath,
             skipLabelIds: [],
             newTaskLabelNames: [],

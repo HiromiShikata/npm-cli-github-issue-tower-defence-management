@@ -64,7 +64,10 @@ describe('ProcessInboundMessagesUseCase cycle task listing', () => {
       labelNames: [],
     });
     const laterBatchTasks = await repository.searchOpenTasksMentioning(
-      'o/r',
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
       'Matter beta',
     );
 

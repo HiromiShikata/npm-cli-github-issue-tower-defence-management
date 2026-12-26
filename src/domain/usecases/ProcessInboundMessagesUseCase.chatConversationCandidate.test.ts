@@ -212,10 +212,14 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
 
   it('keeps a tracker-key match from another conversation as a candidate', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, searchText: string) =>
-        searchText === 'ABC-1'
-          ? [{ ...task, title: 'ABC-1 Existing task' }]
-          : [],
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          searchText: string,
+        ) =>
+          searchText === 'ABC-1'
+            ? [{ ...task, title: 'ABC-1 Existing task' }]
+            : [],
       ),
       taskRecordsConversation: jest.fn(async () => false),
     });

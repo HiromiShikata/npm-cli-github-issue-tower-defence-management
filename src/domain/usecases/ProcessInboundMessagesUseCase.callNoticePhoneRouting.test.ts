@@ -73,7 +73,7 @@ const run = async ({
 }: RunOptions = {}) => {
   const searchOpenTasksMentioning = jest.fn(
     async (
-      _repository: string,
+      _repository: { taskRepository: string; projectUrl: string },
       searchText: string,
       options?: {
         includeComments?: boolean;

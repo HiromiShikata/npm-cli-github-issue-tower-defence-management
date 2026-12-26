@@ -81,14 +81,18 @@ const run = async ({
       ReturnType<InboundTriageRepository['runTriage']>,
       Parameters<InboundTriageRepository['runTriage']>
     >(),
-    search: jest.fn(async (_repository: string, searchText: string) =>
-      searchResultsByTerm?.has(searchText)
-        ? (searchResultsByTerm.get(searchText) ?? [])
-        : tasks.filter((candidate) =>
-            `${candidate.title}\n${candidate.body ?? ''}`
-              .toLocaleLowerCase()
-              .includes(searchText.toLocaleLowerCase()),
-          ),
+    search: jest.fn(
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        searchText: string,
+      ) =>
+        searchResultsByTerm?.has(searchText)
+          ? (searchResultsByTerm.get(searchText) ?? [])
+          : tasks.filter((candidate) =>
+              `${candidate.title}\n${candidate.body ?? ''}`
+                .toLocaleLowerCase()
+                .includes(searchText.toLocaleLowerCase()),
+            ),
     ),
     comment: jest.fn(async () => undefined),
     create: jest.fn(async () => task('99', 'Created task')),

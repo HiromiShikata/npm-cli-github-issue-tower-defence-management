@@ -94,7 +94,7 @@ const runIngest = async (options: {
   message?: InboundMessage;
   mentioningTasks?: CandidateTask[];
   searchMentioning?: (
-    repository: string,
+    repository: { taskRepository: string; projectUrl: string },
     text: string,
   ) => Promise<CandidateTask[]>;
   recordingTasks?: CandidateTask[];
@@ -136,12 +136,16 @@ const runIngest = async (options: {
   const createTask = jest.fn(async () => createdTask);
   const searchOpenTasksMentioning = jest.fn(
     options.searchMentioning ??
-      (async (_repository: string, text: string) =>
-        text === CHAT_SPACE_NAME ? (options.mentioningTasks ?? []) : []),
+      (async (
+        _repository: { taskRepository: string; projectUrl: string },
+        text: string,
+      ) => (text === CHAT_SPACE_NAME ? (options.mentioningTasks ?? []) : [])),
   );
   const searchOpenTasksRecordingConversation = jest.fn(
-    async (_repository: string, spaceName: string) =>
-      spaceName === CHAT_SPACE_NAME ? (options.recordingTasks ?? []) : [],
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      spaceName: string,
+    ) => (spaceName === CHAT_SPACE_NAME ? (options.recordingTasks ?? []) : []),
   );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
