@@ -377,7 +377,10 @@ export const runWakeInboundRecordedIssues = async (
     ),
     projectRepository: deps.projectRepository,
     issueRepository: deps.issueRepository,
-    issueCommentRepository: deps.issueCommentRepository,
+    issueCommentRepository: deps.issueCommentRepository as Pick<
+      GitHubIssueCommentRepository,
+      'getCommentsFromIssue'
+    >,
   }).execute({
     projectUrl: operations.projectUrl,
     nowIso: options.nowIso,

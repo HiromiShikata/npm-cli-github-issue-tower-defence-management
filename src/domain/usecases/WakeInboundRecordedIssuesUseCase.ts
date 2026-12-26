@@ -23,16 +23,44 @@ export type WakeInboundRecordedIssuesResult = {
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const isAgentReportAfter = (comment: unknown, recordedAtIso: string): boolean =>
+const isAgentReportAfter = (comment: unknown, afterIso: string): boolean =>
   typeof comment === 'object' &&
   comment !== null &&
   'content' in comment &&
   typeof comment.content === 'string' &&
   'createdAt' in comment &&
   comment.createdAt instanceof Date &&
-  comment.createdAt.getTime() > Date.parse(recordedAtIso) &&
+  comment.createdAt.getTime() > Date.parse(afterIso) &&
   hasAgentReportPrefix(comment.content) &&
   isAgentReportBody(comment.content);
+
+const recordCommentTimeOf = (
+  comments: unknown[],
+  messageSource: InboundMessageSource | undefined,
+): Date | null => {
+  if (!messageSource?.sentAtIso) return null;
+  const channelLine = `Channel: ${messageSource.channel}`;
+  const sentAtLine = `Sent at (UTC): ${messageSource.sentAtIso}`;
+  const matchingTimes = comments.flatMap((comment) => {
+    if (
+      typeof comment !== 'object' ||
+      comment === null ||
+      !('content' in comment) ||
+      typeof comment.content !== 'string' ||
+      !('createdAt' in comment) ||
+      !(comment.createdAt instanceof Date)
+    )
+      return [];
+    const lines = comment.content.split(/\r?\n/);
+    return lines.includes(channelLine) && lines.includes(sentAtLine)
+      ? [comment.createdAt]
+      : [];
+  });
+  if (matchingTimes.length === 0) return null;
+  return matchingTimes.reduce((earliest, current) =>
+    current.getTime() < earliest.getTime() ? current : earliest,
+  );
+};
 
 export class WakeInboundRecordedIssuesUseCase {
   constructor(
@@ -73,7 +101,7 @@ export class WakeInboundRecordedIssuesUseCase {
           issue: unknown,
         ): Promise<void>;
       };
-      issueCommentRepository?: {
+      issueCommentRepository: {
         getCommentsFromIssue(issue: { url: string }): Promise<unknown[]>;
       };
     },
@@ -146,18 +174,23 @@ export class WakeInboundRecordedIssuesUseCase {
           (dueEntry) => dueEntry.issueUrl === entry.issueUrl,
         );
         const comments =
-          this.dependencies.issueCommentRepository === undefined
-            ? []
-            : await this.dependencies.issueCommentRepository.getCommentsFromIssue(
-                { url: entry.issueUrl },
-              );
-        if (
-          dueEntries.every((dueEntry) =>
+          await this.dependencies.issueCommentRepository.getCommentsFromIssue({
+            url: entry.issueUrl,
+          });
+        const canDrop = dueEntries.every((dueEntry) => {
+          if (!dueEntry.heldInPreparation) return false;
+          const recordTime = recordCommentTimeOf(
+            comments,
+            dueEntry.messageSource,
+          );
+          return (
+            recordTime !== null &&
             comments.some((comment) =>
-              isAgentReportAfter(comment, dueEntry.recordedAtIso),
-            ),
-          )
-        ) {
+              isAgentReportAfter(comment, recordTime.toISOString()),
+            )
+          );
+        });
+        if (canDrop) {
           result.skipped.push({
             issueUrl: entry.issueUrl,
             reason: 'agentReportAfterRecord',
@@ -206,14 +239,21 @@ export class WakeInboundRecordedIssuesUseCase {
             failedUrls.has(entry.issueUrl) ||
             preparationUrls.has(entry.issueUrl),
         ),
-      ];
+      ].map((entry) =>
+        preparationUrls.has(entry.issueUrl)
+          ? { ...entry, heldInPreparation: true as const }
+          : entry,
+      );
       const removed = split.due.filter(
         (entry) =>
           !failedUrls.has(entry.issueUrl) &&
           !preparationUrls.has(entry.issueUrl),
       );
-      if (removed.length === 0) return result;
-      if (this.dependencies.wakeStateRepository.removePending)
+      if (removed.length === 0 && !preparationUrls.size) return result;
+      if (
+        this.dependencies.wakeStateRepository.removePending &&
+        !preparationUrls.size
+      )
         await this.dependencies.wakeStateRepository.removePending(removed);
       else await this.dependencies.wakeStateRepository.writePending(retained);
     }
