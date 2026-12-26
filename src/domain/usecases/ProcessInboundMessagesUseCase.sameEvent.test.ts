@@ -252,4 +252,78 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     expect(createTask).not.toHaveBeenCalled();
     expect(commentOnTask).not.toHaveBeenCalled();
   });
+
+  it('uses a referring record judgement own candidate when the referenced message is ignored', async () => {
+    const candidate = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/71',
+      title: 'Existing payment task',
+    };
+    const createTask = jest.fn(async () => candidate);
+    const commentOnTask = jest.fn(async () => undefined);
+    const runTriage = jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'second',
+            category: 'record',
+            candidateIssueUrl: candidate.issueUrl,
+            sameEventMessageId: 'first',
+          },
+          { messageId: 'first', category: 'ignore' },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const taskRepository = repositoryOf({ createTask, commentOnTask });
+    taskRepository.searchOpenTasksMentioning = jest.fn(async () => [candidate]);
+
+    await executeWith({
+      messages: [message('first'), message('second')],
+      runTriage,
+      taskRepository,
+    });
+
+    expect(createTask).not.toHaveBeenCalled();
+    expect(commentOnTask).toHaveBeenCalledWith(
+      candidate.issueUrl,
+      expect.stringContaining('Payment of 12.34'),
+    );
+  });
+
+  it('does not search previous inbound tasks for an empty run', async () => {
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => []);
+    await executeWith({
+      messages: [],
+      runTriage: jest.fn(),
+      taskRepository: repositoryOf({
+        createTask: jest.fn(),
+        commentOnTask: jest.fn(),
+        searchOpenTasksCreatedFromInboundSince,
+      }),
+    });
+
+    expect(searchOpenTasksCreatedFromInboundSince).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a previous inbound task search failure without creating a task', async () => {
+    const createTask = jest.fn();
+    const commentOnTask = jest.fn();
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => {
+      throw new Error('search failed');
+    });
+
+    await expect(
+      executeWith({
+        messages: [message('only')],
+        runTriage: jest.fn(),
+        taskRepository: repositoryOf({
+          createTask,
+          commentOnTask,
+          searchOpenTasksCreatedFromInboundSince,
+        }),
+      }),
+    ).rejects.toThrow('search failed');
+    expect(createTask).not.toHaveBeenCalled();
+  });
 });
