@@ -369,7 +369,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       (repository: IssueRepository) => {
         jest
           .spyOn(repository, 'clearProjectField')
-          .mockImplementation(async () => 'skipped' as never);
+          .mockResolvedValue('skipped');
       },
     ],
     [
@@ -378,7 +378,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       (repository: IssueRepository) => {
         jest
           .spyOn(repository, 'clearProjectField')
-          .mockImplementation(async () => 'skipped' as never);
+          .mockResolvedValue('skipped');
       },
     ],
     [
@@ -387,7 +387,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       (repository: IssueRepository) => {
         jest
           .spyOn(repository, 'clearProjectField')
-          .mockImplementation(async () => 'skipped' as never);
+          .mockResolvedValue('skipped');
       },
     ],
     [
@@ -399,7 +399,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       (repository: IssueRepository) => {
         jest
           .spyOn(repository, 'replaceDependedIssueUrlField')
-          .mockImplementation(async () => 'skipped' as never);
+          .mockResolvedValue('skipped');
       },
     ],
   ] satisfies ReadonlyArray<
