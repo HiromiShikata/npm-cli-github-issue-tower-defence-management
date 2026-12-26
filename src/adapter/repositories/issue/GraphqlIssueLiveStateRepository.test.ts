@@ -5,7 +5,9 @@ const issueUrl = (number: number): string =>
 
 describe('fetchInTmuxByHumanLiveIssueStates', () => {
   it('batches at 25 and builds aliased issue queries', async () => {
-    const issueUrls = Array.from({ length: 26 }, (_, index) => issueUrl(index + 1));
+    const issueUrls = Array.from({ length: 26 }, (_, index) =>
+      issueUrl(index + 1),
+    );
     const queries: string[] = [];
     const states = await fetchInTmuxByHumanLiveIssueStates({
       ghToken: 'test-token',
@@ -20,7 +22,13 @@ describe('fetchInTmuxByHumanLiveIssueStates', () => {
           data: Object.fromEntries(
             aliases.map((alias) => [
               alias,
-              { issue: { url: issueUrl(Number(alias.slice(1)) + 1), state: 'OPEN', projectItems: { nodes: [] } } },
+              {
+                issue: {
+                  url: issueUrl(Number(alias.slice(1)) + 1),
+                  state: 'OPEN',
+                  projectItems: { nodes: [] },
+                },
+              },
             ]),
           ),
         };
@@ -28,7 +36,9 @@ describe('fetchInTmuxByHumanLiveIssueStates', () => {
     });
 
     expect(queries).toHaveLength(2);
-    expect(queries[0]).toContain('i0: repository(owner: "example-org", name: "example-repo")');
+    expect(queries[0]).toContain(
+      'i0: repository(owner: "example-org", name: "example-repo")',
+    );
     expect(queries[0]).toContain('issue(number: 1)');
     expect(queries[0]).toContain('fieldValueByName(name: "Status")');
     expect(queries[0]).toContain('projectItems(first: 100)');
@@ -49,8 +59,14 @@ describe('fetchInTmuxByHumanLiveIssueStates', () => {
               state: 'CLOSED',
               projectItems: {
                 nodes: [
-                  { project: { id: 'other-project' }, fieldValueByName: { name: 'In Tmux by human' } },
-                  { project: { id: 'target-project' }, fieldValueByName: { name: 'Done' } },
+                  {
+                    project: { id: 'other-project' },
+                    fieldValueByName: { name: 'In Tmux by human' },
+                  },
+                  {
+                    project: { id: 'target-project' },
+                    fieldValueByName: { name: 'Done' },
+                  },
                 ],
               },
             },
@@ -99,7 +115,9 @@ describe('fetchInTmuxByHumanLiveIssueStates', () => {
         ghToken: 'test-token',
         issueUrls: [issueUrl(1)],
         projectId: 'target-project',
-        postGraphql: async () => ({ errors: [{ message: 'permission denied' }] }),
+        postGraphql: async () => ({
+          errors: [{ message: 'permission denied' }],
+        }),
       }),
     ).rejects.toThrow('permission denied');
   });

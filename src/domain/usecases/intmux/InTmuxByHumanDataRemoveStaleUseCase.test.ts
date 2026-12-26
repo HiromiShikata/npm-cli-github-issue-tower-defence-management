@@ -34,7 +34,10 @@ const makeData = (): InTmuxByHumanData => ({
           { url: url(2), title: 'Two' },
         ],
       },
-      { story: 'Empty after filtering', urls: [{ url: url(3), title: 'Three' }] },
+      {
+        story: 'Empty after filtering',
+        urls: [{ url: url(3), title: 'Three' }],
+      },
     ],
   },
   v4: {
@@ -50,7 +53,10 @@ const makeData = (): InTmuxByHumanData => ({
           { name: url(2), description: 'Two' },
         ],
       },
-      { story: 'Empty after filtering', sessions: [{ name: url(3), description: 'Three' }] },
+      {
+        story: 'Empty after filtering',
+        sessions: [{ name: url(3), description: 'Three' }],
+      },
     ],
   },
 });
@@ -69,7 +75,10 @@ describe('InTmuxByHumanDataRemoveStaleUseCase', () => {
   const useCase = new InTmuxByHumanDataRemoveStaleUseCase();
 
   it.each([
-    ['a different status', liveState(url(2), { statusName: 'Awaiting Workspace' })],
+    [
+      'a different status',
+      liveState(url(2), { statusName: 'Awaiting Workspace' }),
+    ],
     ['a null status', liveState(url(2), { statusName: null })],
     ['a closed issue', liveState(url(2), { isClosed: true })],
   ])('removes an issue with %s', (_caseName, state) => {
