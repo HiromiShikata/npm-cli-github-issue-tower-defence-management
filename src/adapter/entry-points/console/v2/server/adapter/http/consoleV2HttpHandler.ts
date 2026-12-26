@@ -16,7 +16,9 @@ import {
   consoleV2ChangeEntryDtoOf,
   consoleV2SnapshotBodyOf,
   consoleV2ProjectItemDetailDtoOf,
+  consoleV2ProjectsBodyOf,
 } from './consoleV2HttpDto';
+import type { ConsoleProjectPreparationLimit } from '../../domain/consoleProjectPreparationLimit';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
@@ -50,6 +52,9 @@ export type ConsoleV2HttpHandlerDependencies = {
     projectCode: string,
     operation: import('../../domain/consoleOperation').ConsoleOperation,
   ) => Promise<ConsoleOperationApplyResult>;
+  readProjectPreparationLimits?: () => Promise<
+    ConsoleProjectPreparationLimit[]
+  >;
 };
 
 const consoleV2Json = (
@@ -149,6 +154,23 @@ export const createConsoleV2HttpHandler =
         )
       )
         return consoleV2Json(401, 'Unauthorized');
+
+      if (request.url.pathname === '/v2/api/projects') {
+        if (request.method !== 'GET')
+          return consoleV2Error('methodNotAllowed', 405);
+        if (dependencies.readProjectPreparationLimits === undefined)
+          return consoleV2Error('notFound', 404);
+        try {
+          return consoleV2Json(
+            200,
+            consoleV2ProjectsBodyOf(
+              await dependencies.readProjectPreparationLimits(),
+            ),
+          );
+        } catch (error) {
+          return consoleV2InternalError(dependencies, error);
+        }
+      }
 
       const projectRoute = consoleV2ProjectRouteOf(request);
       if (projectRoute === null) return consoleV2Error('notFound', 404);
