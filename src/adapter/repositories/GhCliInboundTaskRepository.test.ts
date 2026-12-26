@@ -5550,6 +5550,70 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     ).resolves.toEqual(expected);
   });
 
+  it('searches inbound-record comments for batched identifiers when enabled', async () => {
+    const identifier = '900002';
+    const searchItems = [
+      {
+        html_url: 'https://github.com/example/tasks/issues/9',
+        title: 'Unrelated title',
+        state: 'open',
+        body: 'Unrelated body',
+      },
+    ];
+    const commentsByIssueNumber = {
+      '9': [
+        {
+          body: ingestWrittenComment(identifier),
+          created_at: '2026-12-20T00:01:00Z',
+        },
+      ],
+    };
+
+    const withoutInboundComments = repositorySearchRunner(
+      searchItems,
+      commentsByIssueNumber,
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        {
+          runCommand: withoutInboundComments,
+          spawnInteractive: () => undefined,
+        },
+        'hs-test-login',
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioningAny('example/tasks', [identifier], {
+        includeComments: true,
+      }),
+    ).resolves.toEqual([]);
+
+    const withInboundComments = repositorySearchRunner(
+      searchItems,
+      commentsByIssueNumber,
+    );
+    await expect(
+      new GhCliInboundTaskRepository(
+        {
+          runCommand: withInboundComments,
+          spawnInteractive: () => undefined,
+        },
+        'hs-test-login',
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioningAny('example/tasks', [identifier], {
+        includeComments: true,
+        includeInboundWrittenComments: true,
+      }),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/9',
+        title: 'Unrelated title',
+        body: 'Unrelated body',
+        summary: 'Unrelated body',
+      },
+    ]);
+  });
+
   it('returns a recent open task that the search index has not returned yet', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => ({
       stdout: args.includes('search/issues')
