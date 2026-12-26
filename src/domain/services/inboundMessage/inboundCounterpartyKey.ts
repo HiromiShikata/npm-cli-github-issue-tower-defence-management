@@ -177,6 +177,14 @@ const portalRelayCompanyNameOf = (subject: string): CounterpartyKey | null => {
 const BARE_COMPANY_NAME_PATTERN =
   /([^\s、。,，()（）「」『』【】[\]/:：私弊当わたし]{2,30}社)(?=の|と|で|に|が|は|から|より|です|様)/g;
 
+const companyNameDescribesReceivedMessage = (
+  text: string,
+  matchEnd: number,
+): boolean =>
+  /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より)/.test(
+    text.slice(matchEnd),
+  );
+
 const callNoticeCompanyNameOf = (transcript: string): string | null => {
   for (const pattern of [COMPANY_NAME_PATTERN, BARE_COMPANY_NAME_PATTERN])
     for (const match of transcript.matchAll(pattern)) {
@@ -245,7 +253,23 @@ export const counterpartyKeysInRecordText = (
   }
   for (const match of text.matchAll(COMPANY_NAME_PATTERN)) {
     const name = normalizedCompanyName(match[1]);
-    if (name !== null && match.index !== undefined)
+    if (
+      name !== null &&
+      match.index !== undefined &&
+      !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
+    )
+      found.push({
+        index: match.index,
+        key: { kind: 'companyName', value: name },
+      });
+  }
+  for (const match of text.matchAll(BARE_COMPANY_NAME_PATTERN)) {
+    const name = normalizedCompanyName(match[1]);
+    if (
+      name !== null &&
+      match.index !== undefined &&
+      !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
+    )
       found.push({
         index: match.index,
         key: { kind: 'companyName', value: name },
