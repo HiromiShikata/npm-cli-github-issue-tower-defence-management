@@ -1,6 +1,11 @@
 import type http from 'node:http';
 import { describe, expect, it } from '@jest/globals';
 import { createHttpServerGateway } from '../../../ui/src/adapter/repository/httpServerGateway';
+import {
+  PENDING_OPERATION_VALUE_KINDS,
+  type PendingOperationKind,
+  type PendingOperationValue,
+} from '../../../ui/src/domain/PendingOperation';
 import { createSseServerChangeStream } from '../../../ui/src/adapter/repository/sseServerChangeStream';
 import type { ConsoleChangeLog } from '../../domain/consoleChangeLog';
 import type { ConsoleOperation } from '../../domain/consoleOperation';
@@ -60,14 +65,20 @@ const createServerFixture = async (
         : { kind: 'unknownProject' as const };
     },
   };
-  const readChangesAfter = consoleChangeLogReadChangesAfter({
-    changeLogRepository,
-  });
+  const readChangesAfter = consoleChangeLogReadChangesAfter(
+    {
+      changeLogRepository,
+      projectItemRecordRepository,
+      projectItemSource,
+    },
+    1,
+  );
   const readFullSnapshot = consoleChangeLogReadFullSnapshot(
     { changeLogRepository, projectItemRecordRepository, projectItemSource },
     1,
   );
   if (changeLog === undefined) await readFullSnapshot('known');
+  else records.set('known', projectItems);
   const handler = createConsoleV2HttpHandler({
     accessToken: 'test-token',
     readChangesAfter,
@@ -142,6 +153,284 @@ const createNetworkEventSource = (token: string) => (url: string | URL) => {
 };
 
 describe('V2 server adapter integration', () => {
+  it('accepts every client-queueable operation kind and preserves its value', async () => {
+    const cases: ReadonlyArray<{
+      kind: PendingOperationKind;
+      projectItemId: string | null;
+      value: PendingOperationValue;
+    }> = [
+      {
+        kind: 'Status',
+        projectItemId: 'item-1',
+        value: { kind: 'Status', statusName: 'Todo', commentBody: null },
+      },
+      {
+        kind: 'Story',
+        projectItemId: 'item-1',
+        value: { kind: 'Story', storyOptionId: null },
+      },
+      {
+        kind: 'DeleteStory',
+        projectItemId: null,
+        value: { kind: 'DeleteStory', storyOptionId: 'story-1' },
+      },
+      {
+        kind: 'Agent',
+        projectItemId: 'item-1',
+        value: { kind: 'Agent', agentOptionId: 'agent-1' },
+      },
+      {
+        kind: 'NextActionDate',
+        projectItemId: 'item-1',
+        value: { kind: 'NextActionDate', nextActionDate: '2026-12-26' },
+      },
+      {
+        kind: 'NextActionHour',
+        projectItemId: 'item-1',
+        value: { kind: 'NextActionHour', nextActionHour: 9 },
+      },
+      {
+        kind: 'DependedIssue',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'DependedIssue',
+          dependedIssueUrls: ['https://github.com/example/repo/issues/1'],
+          replaceExisting: true,
+        },
+      },
+      {
+        kind: 'InTmuxByHuman',
+        projectItemId: 'item-1',
+        value: { kind: 'InTmuxByHuman' },
+      },
+      {
+        kind: 'Close',
+        projectItemId: 'item-1',
+        value: { kind: 'Close', isClosed: true, closeReason: 'completed' },
+      },
+      {
+        kind: 'Review',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'Review',
+          reviewAction: 'requestChanges',
+          commentBody: null,
+        },
+      },
+      {
+        kind: 'Triage',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'Triage',
+          triageAction: 'snooze1Day',
+          commentBody: null,
+        },
+      },
+      {
+        kind: 'Comment',
+        projectItemId: 'item-1',
+        value: { kind: 'Comment', commentBody: 'Comment' },
+      },
+      {
+        kind: 'DeleteAllComments',
+        projectItemId: 'item-1',
+        value: { kind: 'DeleteAllComments' },
+      },
+      {
+        kind: 'IssueRename',
+        projectItemId: 'item-1',
+        value: { kind: 'IssueRename', newTitle: 'New title' },
+      },
+      {
+        kind: 'IssueBodyUpdate',
+        projectItemId: 'item-1',
+        value: { kind: 'IssueBodyUpdate', body: 'New body' },
+      },
+      {
+        kind: 'IssueCommentBodyUpdate',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'IssueCommentBodyUpdate',
+          commentId: 'comment-1',
+          body: 'Updated',
+        },
+      },
+      {
+        kind: 'ReviewComment',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'ReviewComment',
+          path: 'src/file.ts',
+          line: 1,
+          side: 'RIGHT',
+          body: 'Review',
+        },
+      },
+      {
+        kind: 'AttachmentUpload',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'AttachmentUpload',
+          fileName: 'file.txt',
+          contentBase64: 'ZmlsZQ==',
+        },
+      },
+      {
+        kind: 'StoryAdd',
+        projectItemId: null,
+        value: { kind: 'StoryAdd', storyName: 'New story', color: 'blue' },
+      },
+      {
+        kind: 'StoryRename',
+        projectItemId: null,
+        value: {
+          kind: 'StoryRename',
+          storyOptionId: 'story-1',
+          newName: 'Renamed',
+        },
+      },
+      {
+        kind: 'StoryColor',
+        projectItemId: null,
+        value: {
+          kind: 'StoryColor',
+          storyOptionId: 'story-1',
+          newColor: 'red',
+        },
+      },
+      {
+        kind: 'StoryDescription',
+        projectItemId: null,
+        value: {
+          kind: 'StoryDescription',
+          storyOptionId: 'story-1',
+          description: 'Description',
+        },
+      },
+      {
+        kind: 'StoryReorder',
+        projectItemId: null,
+        value: {
+          kind: 'StoryReorder',
+          storyOptionId: 'story-1',
+          direction: 'down',
+          targetStoryOptionId: null,
+        },
+      },
+      {
+        kind: 'StorySortByColor',
+        projectItemId: null,
+        value: { kind: 'StorySortByColor' },
+      },
+      {
+        kind: 'CreateIssue',
+        projectItemId: null,
+        value: {
+          kind: 'CreateIssue',
+          nameWithOwner: 'example/repo',
+          title: 'Issue',
+          body: 'Body',
+          storyName: null,
+          agentOptionId: null,
+          referenceUrl: null,
+        },
+      },
+      {
+        kind: 'CreateWorkflowIssue',
+        projectItemId: null,
+        value: {
+          kind: 'CreateWorkflowIssue',
+          nameWithOwner: 'example/repo',
+          title: 'Workflow',
+          body: 'Body',
+        },
+      },
+      {
+        kind: 'CreateTaskStatus',
+        projectItemId: null,
+        value: {
+          kind: 'CreateTaskStatus',
+          nameWithOwner: 'example/repo',
+          title: 'Status',
+        },
+      },
+      {
+        kind: 'Timer',
+        projectItemId: null,
+        value: { kind: 'Timer', durationSeconds: 60 },
+      },
+      {
+        kind: 'TimerSettings',
+        projectItemId: null,
+        value: {
+          kind: 'TimerSettings',
+          timerMode: true,
+          projectMinutes: { known: 10 },
+        },
+      },
+      {
+        kind: 'ProjectMaximumPreparingIssues',
+        projectItemId: null,
+        value: {
+          kind: 'ProjectMaximumPreparingIssues',
+          maximumPreparingIssuesCount: 3,
+        },
+      },
+      {
+        kind: 'ClientDiagnosticsBatch',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'ClientDiagnosticsBatch',
+          events: [
+            {
+              type: 'mount_snapshot',
+              at: '2026-12-26T00:00:00.000Z',
+              pageLoadId: 'page-1',
+              bundleVersion: 'v1',
+            },
+          ],
+        },
+      },
+    ];
+    expect(new Set(cases.map(({ kind }) => kind))).toEqual(
+      new Set(PENDING_OPERATION_VALUE_KINDS),
+    );
+    for (const testCase of cases) {
+      let receivedOperation: ConsoleOperation | undefined;
+      const fixture = await createServerFixture(
+        [],
+        undefined,
+        undefined,
+        [],
+        async (_projectCode, operation) => {
+          receivedOperation = operation;
+          return { kind: 'applied' };
+        },
+      );
+      try {
+        const gateway = createHttpServerGateway({
+          baseUrl: `http://127.0.0.1:${fixture.port}`,
+          fetch: authenticatedFetch,
+        });
+        await expect(
+          gateway.submitOperation('known', {
+            operationId: `op-${testCase.kind}`,
+            projectItemId: testCase.projectItemId,
+            value: testCase.value,
+          }),
+        ).resolves.toEqual({ kind: 'applied' });
+        expect(receivedOperation).toEqual({
+          operationId: `op-${testCase.kind}`,
+          kind: testCase.kind,
+          projectItemId: testCase.projectItemId,
+          value: testCase.value,
+        });
+      } finally {
+        await fixture.close();
+      }
+    }
+  });
+
   it('reads an unknown project and an empty known project through the real server', async () => {
     const fixture = await createServerFixture([]);
     try {
@@ -205,7 +494,7 @@ describe('V2 server adapter integration', () => {
       });
       await expect(gateway.readChangesAfter('known', 0)).resolves.toEqual({
         kind: 'fullResyncRequired',
-        latestRevision: 2,
+        latestRevision: 3,
         reason: 'cursorOlderThanRetainedRange',
       });
       let resyncs = 0;
@@ -328,7 +617,7 @@ describe('V2 server adapter integration', () => {
       });
       await expect(gateway.readFullSnapshot('known')).resolves.toEqual({
         kind: 'snapshot',
-        latestRevision: 3,
+        latestRevision: 5,
         project,
         stories: [story],
         projectItems: [

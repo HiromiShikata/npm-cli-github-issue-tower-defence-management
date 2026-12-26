@@ -27,6 +27,9 @@ const item = {
   dependedIssueUrls: ['https://github.com/example/repo/issues/3'],
   statusLabelTargetStatus: 'Todo',
   hasStatusLabelMismatch: false,
+  repositoryNameWithOwner: 'example/repo',
+  createdAt: '2026-12-24T00:00:00.000Z',
+  executiveSummary: 'Summary',
 };
 
 const createGateway = (fetchResponses: Array<Response | Error>) => {
@@ -120,6 +123,29 @@ describe('createHttpServerGateway readChangesAfter', () => {
     expect(requests[0].credentials).toBe('same-origin');
   });
 
+  it('maps an upsertProject change including project fields', async () => {
+    const project = {
+      pjcode: 'P',
+      name: 'Project',
+      githubProjectUrl: 'https://github.com/example/project',
+      agentOptions: [
+        { agentOptionId: 'agent-1', name: 'Agent', color: '#fff' },
+      ],
+    };
+    const { gateway } = createGateway([
+      response(200, {
+        kind: 'changes',
+        latestRevision: 4,
+        entries: [{ revision: 4, change: { kind: 'upsertProject', project } }],
+      }),
+    ]);
+    await expect(gateway.readChangesAfter('P', 3)).resolves.toEqual({
+      kind: 'changes',
+      latestRevision: 4,
+      entries: [{ revision: 4, change: { kind: 'upsertProject', project } }],
+    });
+  });
+
   it.each([
     ['unexpected status', [response(500, {})], '500'],
     ['network failure', [new Error('offline')], 'offline'],
@@ -205,6 +231,9 @@ describe('createHttpServerGateway readFullSnapshot', () => {
         visibleAssigneeLogins: ['assignee-1', 'assignee-2'],
         workflowBlockerStoryName: null,
         statusOptions: [{ name: 'Todo', color: '#fff' }],
+        agentOptions: [
+          { agentOptionId: 'agent-1', name: 'Agent', color: '#fff' },
+        ],
       },
       stories: [
         {
@@ -229,6 +258,9 @@ describe('createHttpServerGateway readFullSnapshot', () => {
         visibleAssigneeLogins: ['assignee-1', 'assignee-2'],
         workflowBlockerStoryName: null,
         statusOptions: [{ name: 'Todo', color: '#fff' }],
+        agentOptions: [
+          { agentOptionId: 'agent-1', name: 'Agent', color: '#fff' },
+        ],
       },
       stories: [
         {
