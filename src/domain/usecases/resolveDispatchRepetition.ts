@@ -363,6 +363,70 @@ const countSilentRedispatches = <
   return { count, hasReportsInCycle };
 };
 
+const ISO_TIMESTAMP_PATTERN =
+  /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g;
+const DIGITS_OR_DOTS_PATTERN = /[\d.]+/g;
+const HTTP_URL_PATTERN = /https?:\/\/\S+/g;
+const URL_TRAILING_PUNCTUATION_PATTERN = /[.,;:]+$/;
+const WHITESPACE_RUN_PATTERN = /\s+/g;
+const MIN_ADVANCING_LINE_LENGTH = 8;
+const NON_ADVANCING_LINE_PREFIXES = ['From: :robot', '```', '|'];
+
+const normalizeReportLine = (line: string): string =>
+  line
+    .replace(ISO_TIMESTAMP_PATTERN, '#')
+    .replace(DIGITS_OR_DOTS_PATTERN, '#')
+    .replace(WHITESPACE_RUN_PATTERN, ' ')
+    .trim();
+
+const extractReportUrls = (reportBody: string): string[] =>
+  (reportBody.match(HTTP_URL_PATTERN) ?? []).map((url) =>
+    url.replace(URL_TRAILING_PUNCTUATION_PATTERN, ''),
+  );
+
+const extractReportLineKeys = (reportBody: string): string[] =>
+  reportBody
+    .split('\n')
+    .map(normalizeReportLine)
+    .filter(
+      (line) =>
+        line.length >= MIN_ADVANCING_LINE_LENGTH &&
+        !NON_ADVANCING_LINE_PREFIXES.some((prefix) => line.startsWith(prefix)),
+    );
+
+const extractAdvancingKeys = (reportBody: string): string[] => [
+  ...extractReportUrls(reportBody),
+  ...extractReportLineKeys(reportBody),
+];
+
+const countTrailingNonAdvancingReports = (reportBodies: string[]): number => {
+  const seenKeys = new Set<string>();
+  const advancingFlags = reportBodies.map((reportBody) => {
+    const keys = extractAdvancingKeys(reportBody);
+    const isAdvancing = keys.some((key) => !seenKeys.has(key));
+    keys.forEach((key) => seenKeys.add(key));
+    return isAdvancing;
+  });
+  return advancingFlags.length - advancingFlags.lastIndexOf(true) - 1;
+};
+
+const isReportOfAssignedAgent = (
+  reportBody: string,
+  agentFieldValue: string | null,
+): boolean => {
+  if (agentFieldValue === null) {
+    return true;
+  }
+  const reportAgentName = extractAgentNameFromReportBody(reportBody);
+  if (reportAgentName === null) {
+    return true;
+  }
+  return (
+    normalizeProjectFieldName(reportAgentName) ===
+    normalizeProjectFieldName(agentFieldValue)
+  );
+};
+
 const countDispatchesInCurrentCycle = <
   CommentLike extends { author: string; content: string; createdAt: Date },
 >(params: {
@@ -419,20 +483,17 @@ const countDispatchesInCurrentCycle = <
         params.isTrustedAuthor(comment.author) &&
         isAgentReportBody(comment.content),
     );
-  return (
-    reportsInCurrentCycle.slice(0, -1).filter((comment) => {
-      if (params.agentFieldValue === null) {
-        return true;
-      }
-      const reportAgentName = extractAgentNameFromReportBody(comment.content);
-      if (reportAgentName === null) {
-        return true;
-      }
-      return (
-        normalizeProjectFieldName(reportAgentName) ===
-        normalizeProjectFieldName(params.agentFieldValue)
-      );
-    }).length + 1
+  const lastReportIndex = reportsInCurrentCycle.length - 1;
+  const countedReportBodies = reportsInCurrentCycle
+    .filter(
+      (comment, index) =>
+        index === lastReportIndex ||
+        isReportOfAssignedAgent(comment.content, params.agentFieldValue),
+    )
+    .map((comment) => comment.content);
+  return Math.max(
+    1,
+    countTrailingNonAdvancingReports(countedReportBodies),
   );
 };
 

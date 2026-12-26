@@ -212,7 +212,7 @@ describe('resolveDispatchRepetition', () => {
       const result = resolveDispatchRepetition({
         dependedIssueUrls: [],
         agentFieldValue: 'chore',
-        comments: [report('chore'), report('chore')],
+        comments: [report('chore'), report('chore'), report('chore')],
         isTrustedAuthor: trustAll,
         thresholdForAutoReject: 3,
         thresholdForDispatchLoop: 6,
@@ -655,6 +655,7 @@ describe('resolveDispatchRepetition', () => {
           report('analyst'),
           report('analyst'),
           report('analyst'),
+          report('analyst'),
         ]).type,
       ).toBe('escalateDispatchLoop');
     });
@@ -673,7 +674,7 @@ describe('resolveDispatchRepetition', () => {
         ],
         isTrustedAuthor: trustAll,
         thresholdForAutoReject: 99,
-        thresholdForDispatchLoop: 3,
+        thresholdForDispatchLoop: 2,
         currentDispatchHasNoReportRejection: false,
       });
 
@@ -698,7 +699,7 @@ describe('resolveDispatchRepetition', () => {
         ],
         isTrustedAuthor: trustAll,
         thresholdForAutoReject: 99,
-        thresholdForDispatchLoop: 3,
+        thresholdForDispatchLoop: 2,
         currentDispatchHasNoReportRejection: false,
       });
 
@@ -711,6 +712,7 @@ describe('resolveDispatchRepetition', () => {
         agentFieldValue: 'developer',
         comments: [
           report('PR Reviewer'),
+          report('developer'),
           report('developer'),
           report('pr-reviewer'),
         ],
@@ -785,6 +787,7 @@ describe('resolveDispatchRepetition', () => {
           reportWithNullNextStep(),
           reportWithNullNextStep(),
           reportWithNullNextStep(),
+          reportWithNullNextStep(),
         ],
         isTrustedAuthor: trustAll,
         thresholdForAutoReject: 3,
@@ -800,6 +803,7 @@ describe('resolveDispatchRepetition', () => {
         dependedIssueUrls: [],
         agentFieldValue: null,
         comments: [
+          reportWithNullNextStep(),
           reportWithNullNextStep(),
           reportWithNullNextStep(),
           reportWithNullNextStep(),
@@ -820,6 +824,7 @@ describe('resolveDispatchRepetition', () => {
         dependedIssueUrls: [],
         agentFieldValue: null,
         comments: [
+          reportWithNullNextStep(),
           reportWithNullNextStep(),
           reportWithNullNextStep(),
           reportWithNullNextStep(),
@@ -1106,6 +1111,7 @@ describe('countDispatchesInCurrentCycle assigned-agent attribution fix', () => {
       dependedIssueUrls: [],
       agentFieldValue: 'developer',
       comments: [
+        reportWithoutRoutingBlock('developer'),
         reportWithoutRoutingBlock('developer'),
         reportWithoutRoutingBlock('developer'),
         reportWithoutRoutingBlock('developer'),
@@ -1486,6 +1492,7 @@ describe('sessionEndedWithoutCompletingTurn (issue 3325)', () => {
         reportWithNullNextStep(),
         reportWithNullNextStep(),
         reportWithNullNextStep(),
+        reportWithNullNextStep(),
       ],
       isTrustedAuthor: trustAll,
       thresholdForAutoReject: 3,
@@ -1520,6 +1527,7 @@ describe('sessionEndedWithoutCompletingTurn (issue 3325)', () => {
 
   it('escalates to escalateDispatchLoop for the same 6 non-advancing reports when no session-interrupted marker resets the boundary (regression sanity check, not one of the 10 numbered criteria)', () => {
     const comments: TestComment[] = [
+      reportWithNullNextStep(),
       reportWithNullNextStep(),
       reportWithNullNextStep(),
       reportWithNullNextStep(),
