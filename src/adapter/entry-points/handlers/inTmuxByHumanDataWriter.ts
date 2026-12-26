@@ -6,6 +6,10 @@ import {
   GenerateInTmuxByHumanDataUseCase,
   InTmuxByHumanData,
 } from '../../../domain/usecases/intmux/GenerateInTmuxByHumanDataUseCase';
+import {
+  InTmuxByHumanDataRemoveStaleUseCase,
+  InTmuxByHumanLiveIssueState,
+} from '../../../domain/usecases/intmux/InTmuxByHumanDataRemoveStaleUseCase';
 
 export type InTmuxByHumanDataWriterParams = {
   inTmuxDataOutputDir: string | null | undefined;
@@ -20,6 +24,11 @@ export type InTmuxByHumanDataWriterParams = {
   project: Project;
   issues: Issue[];
   now: Date;
+  liveIssueStatesOf?:
+    | ((
+        issueUrls: readonly string[],
+      ) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState>>)
+    | null;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
@@ -30,9 +39,9 @@ const writeJsonAtomic = (filePath: string, data: unknown): void => {
   fs.renameSync(tmpPath, filePath);
 };
 
-export const writeInTmuxByHumanData = (
+export const writeInTmuxByHumanData = async (
   params: InTmuxByHumanDataWriterParams,
-): void => {
+): Promise<void> => {
   const {
     inTmuxDataOutputDir,
     inTmuxConsoleBaseUrl,
@@ -64,46 +73,62 @@ export const writeInTmuxByHumanData = (
     now,
   });
 
-  writeJsonAtomic(path.join(inTmuxDataOutputDir, `${pjcode}.json`), data.v1);
-  writeJsonAtomic(path.join(inTmuxDataOutputDir, `${pjcode}.v2.json`), data.v2);
-  if (data.v3) {
-    writeJsonAtomic(
-      path.join(inTmuxDataOutputDir, `${pjcode}.v3.json`),
-      data.v3,
-    );
-  }
-  if (data.v4) {
-    writeJsonAtomic(
-      path.join(inTmuxDataOutputDir, `${pjcode}.v4.json`),
-      data.v4,
-    );
-  }
+  const writeData = async (): Promise<void> => {
+    const issueUrls = data.v1.flatMap((group) => group.urls);
+    const filteredData =
+      params.liveIssueStatesOf && issueUrls.length > 0
+        ? new InTmuxByHumanDataRemoveStaleUseCase().run({
+            data,
+            liveIssueStates: await params.liveIssueStatesOf(issueUrls),
+          })
+        : data;
 
-  if (!inTmuxProjectOrder || inTmuxProjectOrder.length === 0) {
-    return;
-  }
-  const presentProjects = inTmuxProjectOrder.filter((name) =>
-    fs.existsSync(path.join(inTmuxDataOutputDir, `${name}.json`)),
-  );
-  writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.json'), {
-    projects: presentProjects,
-  });
-  writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.v2.json'), {
-    version: 2,
-    projects: presentProjects,
-  });
-  writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.v3.json'), {
-    version: 3,
-    projects: presentProjects,
-  });
-  if (inTmuxConsoleToken) {
-    const outputDirBasename = path.basename(inTmuxDataOutputDir);
-    writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.v4.json'), {
-      version: 4,
-      projects: presentProjects.map((name) => ({
-        name,
-        path: `/${outputDirBasename}/${name}.v4.json?k=${inTmuxConsoleToken}`,
-      })),
+    writeJsonAtomic(
+      path.join(inTmuxDataOutputDir, `${pjcode}.json`),
+      filteredData.v1,
+    );
+    writeJsonAtomic(
+      path.join(inTmuxDataOutputDir, `${pjcode}.v2.json`),
+      filteredData.v2,
+    );
+    if (filteredData.v3) {
+      writeJsonAtomic(
+        path.join(inTmuxDataOutputDir, `${pjcode}.v3.json`),
+        filteredData.v3,
+      );
+    }
+    if (filteredData.v4) {
+      writeJsonAtomic(
+        path.join(inTmuxDataOutputDir, `${pjcode}.v4.json`),
+        filteredData.v4,
+      );
+    }
+
+    if (!inTmuxProjectOrder || inTmuxProjectOrder.length === 0) return;
+    const presentProjects = inTmuxProjectOrder.filter((name) =>
+      fs.existsSync(path.join(inTmuxDataOutputDir, `${name}.json`)),
+    );
+    writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.json'), {
+      projects: presentProjects,
     });
-  }
+    writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.v2.json'), {
+      version: 2,
+      projects: presentProjects,
+    });
+    writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.v3.json'), {
+      version: 3,
+      projects: presentProjects,
+    });
+    if (inTmuxConsoleToken) {
+      const outputDirBasename = path.basename(inTmuxDataOutputDir);
+      writeJsonAtomic(path.join(inTmuxDataOutputDir, 'index.v4.json'), {
+        version: 4,
+        projects: presentProjects.map((name) => ({
+          name,
+          path: `/${outputDirBasename}/${name}.v4.json?k=${inTmuxConsoleToken}`,
+        })),
+      });
+    }
+  };
+  return writeData();
 };
