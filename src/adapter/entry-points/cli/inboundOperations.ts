@@ -52,6 +52,7 @@ import {
   INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
 } from '../../../domain/services/inboundMessage/inboundWorkNeedGate';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { GitHubIssueCommentRepository } from '../../repositories/GitHubIssueCommentRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
 import { NodeFileInboundWakeStateRepository } from '../../repositories/NodeFileInboundWakeStateRepository';
@@ -284,7 +285,11 @@ export const inboundGithubRepositories = (
     undefined,
     readTokenSource,
   );
-  return { issueRepository, projectRepository };
+  return {
+    issueRepository,
+    projectRepository,
+    issueCommentRepository: new GitHubIssueCommentRepository(token),
+  };
 };
 
 export const runInboundInterimReplyTimer = async (
@@ -358,6 +363,10 @@ export const runWakeInboundRecordedIssues = async (
   deps: {
     issueRepository: IssueRepository;
     projectRepository: ProjectRepository;
+    issueCommentRepository: Pick<
+      GitHubIssueCommentRepository,
+      'getCommentsFromIssue'
+    >;
   },
 ): Promise<WakeInboundRecordedIssuesResult> => {
   const config = readInboundOperationsConfig(options.configFilePath);
@@ -368,6 +377,7 @@ export const runWakeInboundRecordedIssues = async (
     ),
     projectRepository: deps.projectRepository,
     issueRepository: deps.issueRepository,
+    issueCommentRepository: deps.issueCommentRepository,
   }).execute({
     projectUrl: operations.projectUrl,
     nowIso: options.nowIso,

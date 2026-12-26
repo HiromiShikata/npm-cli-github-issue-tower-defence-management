@@ -8,6 +8,7 @@ import {
   splitWakePendingDue,
   wakeDecisionOf,
 } from '../services/inboundMessage/inboundWakeSelection';
+import { hasAgentReportPrefix, isAgentReportBody } from './isAgentReportBody';
 export type WakeInboundRecordedIssuesResult = {
   woken: {
     issueUrl: string;
@@ -21,13 +22,74 @@ export type WakeInboundRecordedIssuesResult = {
 };
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const containsAnyForm = (content: string, forms: string[]): boolean =>
+  forms.some((form) => content.includes(form));
+
+const isAgentReportAfter = (
+  comment: unknown,
+  afterIso: string,
+  quotedSentAtForms: string[],
+): boolean =>
+  typeof comment === 'object' &&
+  comment !== null &&
+  'content' in comment &&
+  typeof comment.content === 'string' &&
+  'createdAt' in comment &&
+  comment.createdAt instanceof Date &&
+  comment.createdAt.getTime() > Date.parse(afterIso) &&
+  hasAgentReportPrefix(comment.content) &&
+  isAgentReportBody(comment.content) &&
+  containsAnyForm(comment.content, quotedSentAtForms);
+
+const sentAtIsoPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?Z$/;
+
+const quotedSentAtFormsOf = (
+  messageSource: InboundMessageSource | undefined,
+): string[] => {
+  if (!messageSource?.sentAtIso) return [];
+  const shape = sentAtIsoPattern.exec(messageSource.sentAtIso);
+  if (shape === null) return [];
+  return [messageSource.sentAtIso, `${shape[1]}Z`];
+};
+
+const recordCommentTimeOf = (
+  comments: unknown[],
+  messageSource: InboundMessageSource | undefined,
+): Date | null => {
+  if (!messageSource?.sentAtIso) return null;
+  const channelLine = `Channel: ${messageSource.channel}`;
+  const sentAtLine = `Sent at (UTC): ${messageSource.sentAtIso}`;
+  const matchingTimes = comments.flatMap((comment) => {
+    if (
+      typeof comment !== 'object' ||
+      comment === null ||
+      !('content' in comment) ||
+      typeof comment.content !== 'string' ||
+      !('createdAt' in comment) ||
+      !(comment.createdAt instanceof Date)
+    )
+      return [];
+    const lines = comment.content.split(/\r?\n/);
+    return lines.includes(channelLine) && lines.includes(sentAtLine)
+      ? [comment.createdAt]
+      : [];
+  });
+  if (matchingTimes.length === 0) return null;
+  return matchingTimes.reduce((earliest, current) =>
+    current.getTime() < earliest.getTime() ? current : earliest,
+  );
+};
+
 export class WakeInboundRecordedIssuesUseCase {
   constructor(
     private readonly dependencies: {
       wakeStateRepository: {
         readPending(): Promise<InboundWakePending[]>;
-        writePending(entries: InboundWakePending[]): Promise<void>;
-        removePending?(entries: InboundWakePending[]): Promise<void>;
+        updatePending(input: {
+          remove: InboundWakePending[];
+          replace: InboundWakePending[];
+        }): Promise<void>;
       };
       projectRepository: {
         findProjectIdByUrl(projectUrl: string): Promise<string | null>;
@@ -59,6 +121,9 @@ export class WakeInboundRecordedIssuesUseCase {
           fieldId: string,
           issue: unknown,
         ): Promise<void>;
+      };
+      issueCommentRepository: {
+        getCommentsFromIssue(issue: { url: string }): Promise<unknown[]>;
       };
     },
   ) {}
@@ -101,6 +166,7 @@ export class WakeInboundRecordedIssuesUseCase {
     };
     const failedUrls = new Set<string>();
     const preparationUrls = new Set<string>();
+    const heldLookupFailedUrls = new Set<string>();
     const seen = new Set<string>();
     for (const entry of split.due) {
       if (seen.has(entry.issueUrl)) continue;
@@ -126,6 +192,56 @@ export class WakeInboundRecordedIssuesUseCase {
         continue;
       }
       try {
+        const dueEntries = split.due.filter(
+          (dueEntry) => dueEntry.issueUrl === entry.issueUrl,
+        );
+        const needsComments = dueEntries.some(
+          (dueEntry) =>
+            dueEntry.heldInPreparation &&
+            Boolean(dueEntry.messageSource?.sentAtIso),
+        );
+        let comments: unknown[] = [];
+        if (needsComments) {
+          try {
+            comments =
+              await this.dependencies.issueCommentRepository.getCommentsFromIssue(
+                { url: entry.issueUrl },
+              );
+          } catch (error) {
+            heldLookupFailedUrls.add(entry.issueUrl);
+            result.failed.push({
+              issueUrl: entry.issueUrl,
+              reason: reasonOf(error),
+            });
+            if (dueEntries.every((dueEntry) => dueEntry.heldInPreparation))
+              continue;
+          }
+        }
+        const canDrop = dueEntries.every((dueEntry) => {
+          if (!dueEntry.heldInPreparation) return false;
+          const recordTime = recordCommentTimeOf(
+            comments,
+            dueEntry.messageSource,
+          );
+          const quotedSentAtForms = quotedSentAtFormsOf(dueEntry.messageSource);
+          return (
+            recordTime !== null &&
+            comments.some((comment) =>
+              isAgentReportAfter(
+                comment,
+                recordTime.toISOString(),
+                quotedSentAtForms,
+              ),
+            )
+          );
+        });
+        if (canDrop) {
+          result.skipped.push({
+            issueUrl: entry.issueUrl,
+            reason: 'agentReportAfterRecord',
+          });
+          continue;
+        }
         if (!input.dryRun) {
           await this.dependencies.issueRepository.updateStatus(
             project,
@@ -161,22 +277,24 @@ export class WakeInboundRecordedIssuesUseCase {
       }
     }
     if (!input.dryRun) {
-      const retained = [
-        ...split.notDue,
-        ...split.due.filter(
-          (entry) =>
-            failedUrls.has(entry.issueUrl) ||
-            preparationUrls.has(entry.issueUrl),
-        ),
-      ];
-      const removed = split.due.filter(
+      const remove = split.due.filter(
         (entry) =>
           !failedUrls.has(entry.issueUrl) &&
-          !preparationUrls.has(entry.issueUrl),
+          !preparationUrls.has(entry.issueUrl) &&
+          !(
+            entry.heldInPreparation && heldLookupFailedUrls.has(entry.issueUrl)
+          ),
       );
-      if (this.dependencies.wakeStateRepository.removePending)
-        await this.dependencies.wakeStateRepository.removePending(removed);
-      else await this.dependencies.wakeStateRepository.writePending(retained);
+      const replace: InboundWakePending[] = [];
+      for (const entry of split.due) {
+        if (preparationUrls.has(entry.issueUrl))
+          replace.push({ ...entry, heldInPreparation: true });
+      }
+      if (remove.length || replace.length)
+        await this.dependencies.wakeStateRepository.updatePending({
+          remove,
+          replace,
+        });
     }
     return result;
   }

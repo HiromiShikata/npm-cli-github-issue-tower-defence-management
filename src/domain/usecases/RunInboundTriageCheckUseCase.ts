@@ -1,4 +1,5 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
 import type { PendingFollowUp } from '../entities/inboundMessage/InboundPendingFollowUp';
 import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
@@ -152,6 +153,42 @@ export class RunInboundTriageCheckUseCase {
       taskRepository: InboundTaskRepository;
     },
   ) {}
+  private async commentUnlessRecorded(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<void> {
+    const taskRepository = this.dependencies.taskRepository;
+    if (
+      taskRepository.inboundMessageRecordedOn !== undefined &&
+      (await taskRepository.inboundMessageRecordedOn(issueUrl, message))
+    )
+      return;
+    await taskRepository.commentOnTask(
+      issueUrl,
+      inboundTaskCommentBodyOf(message),
+    );
+  }
+  private async createTaskUnlessCreated(
+    project: InboundIngestProjectConfig,
+    message: InboundMessage,
+  ): Promise<void> {
+    const taskRepository = this.dependencies.taskRepository;
+    if (
+      taskRepository.findTaskCreatedFromInboundMessage !== undefined &&
+      (await taskRepository.findTaskCreatedFromInboundMessage({
+        taskRepository: project.taskRepository,
+        message,
+      })) !== null
+    )
+      return;
+    const title = inboundNewTaskTitleOf(message);
+    await taskRepository.createTask({
+      taskRepository: project.taskRepository,
+      title,
+      body: inboundNewTaskBodyOf(message),
+      labelNames: newTaskLabelNamesOf({ title, project }),
+    });
+  }
   async execute(input: {
     nowIso: string;
     opusModel: string;
@@ -236,20 +273,12 @@ export class RunInboundTriageCheckUseCase {
             continue;
           }
           if (pending.correctIssueUrl !== null)
-            await this.dependencies.taskRepository.commentOnTask(
+            await this.commentUnlessRecorded(
               pending.correctIssueUrl,
-              inboundTaskCommentBodyOf(pending.message),
+              pending.message,
             );
           else
-            await this.dependencies.taskRepository.createTask({
-              taskRepository: input.project.taskRepository,
-              title: inboundNewTaskTitleOf(pending.message),
-              body: inboundNewTaskBodyOf(pending.message),
-              labelNames: newTaskLabelNamesOf({
-                title: inboundNewTaskTitleOf(pending.message),
-                project: input.project,
-              }),
-            });
+            await this.createTaskUnlessCreated(input.project, pending.message);
         }
         if (input.dryRun) continue;
       } catch (error) {
@@ -433,22 +462,14 @@ export class RunInboundTriageCheckUseCase {
             issueUrl: error.correctIssueUrl,
           });
           if (!input.dryRun)
-            await this.dependencies.taskRepository.commentOnTask(
+            await this.commentUnlessRecorded(
               error.correctIssueUrl,
-              inboundTaskCommentBodyOf(record.message),
+              record.message,
             );
         } else {
           followUps.push({ messageId: error.messageId, kind: 'createTask' });
           if (!input.dryRun)
-            await this.dependencies.taskRepository.createTask({
-              taskRepository: input.project.taskRepository,
-              title: inboundNewTaskTitleOf(record.message),
-              body: inboundNewTaskBodyOf(record.message),
-              labelNames: newTaskLabelNamesOf({
-                title: inboundNewTaskTitleOf(record.message),
-                project: input.project,
-              }),
-            });
+            await this.createTaskUnlessCreated(input.project, record.message);
         }
       } catch (failure) {
         failedFollowUps.push({
