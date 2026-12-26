@@ -6,8 +6,6 @@ import {
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
-// Header parity is deferred to the separate header work because V2 does not yet receive the header data; PR 4357 covers the list rows and the gap under the tab row.
-
 const projectCode = 'acme';
 const token = 'console-e2e-fixture-token-3f9c1a';
 const tabs = [
@@ -258,7 +256,6 @@ test('V2 item tabs match V1 geometry and visible row text at phone and desktop w
         expect
           .soft(v2.gap, `${context} gap V1=${v1.gap}px V2=${v2.gap}px`)
           .toBe(v1.gap);
-        // Queued has a different V1/V2 DOM structure, so its row parity uses documented visible text.
         expect
           .soft(
             v2.repositoryText,

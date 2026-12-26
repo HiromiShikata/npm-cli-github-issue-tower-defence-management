@@ -753,7 +753,6 @@ test('matches V1 status badge presentation', async ({ page }) => {
   await openTab(page, 'Todo by human', 'todo', 'Alpha Delivery Story');
 
   const row = page.locator('[data-item-id="item-todo-00"]');
-  // V1 has no visible status text or status badge styling to compare.
   await expect(row.locator('.console-item-status-badge')).toHaveCount(0);
   await expect(row).not.toContainText('Todo by human');
   await expect(row.locator('svg[role="img"]').first()).toHaveCSS(
