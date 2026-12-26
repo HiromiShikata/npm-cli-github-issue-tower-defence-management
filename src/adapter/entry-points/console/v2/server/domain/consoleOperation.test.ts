@@ -1269,7 +1269,7 @@ describe('consoleOperationLedgerUploadedAttachment', () => {
     });
   });
 
-  it.each([
+  it.each<{ name: string; ledger: ConsoleOperationLedger }>([
     {
       name: 'does not find a missing entry',
       ledger: { entries: [] },
