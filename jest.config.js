@@ -57,6 +57,7 @@ module.exports = {
       transformIgnorePatterns: ['<rootDir>/node_modules/(?!(ky|commander)/)'],
       testMatch: [
         '<rootDir>/src/adapter/repositories/issue/GraphqlProjectItemRepository.integration.test.ts',
+        '<rootDir>/src/adapter/entry-points/console/v2/server/adapter/repository/githubConsoleProjectFieldOperationApplier.integration.test.ts',
       ],
     },
     {
