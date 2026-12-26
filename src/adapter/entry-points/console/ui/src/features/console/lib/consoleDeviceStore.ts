@@ -55,11 +55,12 @@ export type ConsoleListHydrationPhaseReporter = (
 export const readStoredConsoleLists = async (
   pjcode: string,
   reportPhase: ConsoleListHydrationPhaseReporter = () => undefined,
+  factory: IDBFactory = indexedDB,
 ): Promise<ConsoleStoredLists | null> => {
   reportPhase('open_started');
   let database: IDBDatabase;
   try {
-    database = await openConsoleSyncDatabase();
+    database = await openConsoleSyncDatabase(factory);
   } catch (cause: unknown) {
     reportPhase('error');
     throw cause;
@@ -112,6 +113,29 @@ export const writeStoredConsoleLists = (
     }
     store.put(stored);
   });
+
+export const listStoredConsoleProjectCodes = async (
+  factory: IDBFactory = indexedDB,
+): Promise<string[]> => {
+  const database = await openConsoleSyncDatabase(factory);
+  try {
+    return await new Promise<string[]>((resolve, reject) => {
+      const request = database
+        .transaction('projectLists', 'readonly')
+        .objectStore('projectLists')
+        .getAllKeys();
+      request.onsuccess = () =>
+        resolve(
+          request.result.filter(
+            (key): key is string => typeof key === 'string',
+          ),
+        );
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    database.close();
+  }
+};
 
 export const readConsoleDetailRevision = (
   pjcode: string,

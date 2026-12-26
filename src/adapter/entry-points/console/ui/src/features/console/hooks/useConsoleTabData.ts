@@ -61,6 +61,7 @@ import type {
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
 import { parseTabFromPath } from './useConsoleNavigation';
+import { isConsoleWebPushEnabled } from '../lib/consoleWebPushState';
 
 export type ConsoleTabSnapshot = {
   items: ConsoleListItem[];
@@ -597,6 +598,23 @@ export const useConsoleTabData = (
     };
     const onVisibilityChange = (): void => {
       if (!cancelled && document.visibilityState === 'visible') {
+        if (isConsoleWebPushEnabled()) {
+          void readStoredConsoleLists(activeProjectCode)
+            .then((stored) => {
+              if (stored === null) return;
+              const publishedRevision =
+                publishedRevisions.current.get(activeProjectCode) ?? -1;
+              if (stored.revision <= publishedRevision) return;
+              rememberStoredConsoleLists(stored);
+              publish(snapshotsFromStored(stored, true), stored.revision);
+            })
+            .catch((cause: unknown) =>
+              console.error(
+                'Failed to read the device copy of the lists',
+                cause,
+              ),
+            );
+        }
         void syncFromServer();
       }
     };

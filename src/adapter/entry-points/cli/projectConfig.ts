@@ -33,6 +33,11 @@ export type ConfigFile = {
   consoleDataOutputDir?: string;
   workerHostsPath?: string;
   consoleAccessToken?: string;
+  consoleWebPushEnabled?: boolean;
+  consoleWebPushVapidPublicKey?: string;
+  consoleWebPushVapidPrivateKey?: string;
+  consoleWebPushVapidSubject?: string;
+  dashboardOnlyConsoleAccessToken?: string;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   previousConsoleAccessToken?: string;
   previousConsoleAccessTokenExpiresAt?: string;
@@ -71,6 +76,10 @@ export type LocalOnlyConfigKey =
   | 'agentDefinitionsDirectoryPath'
   | 'consoleDataOutputDir'
   | 'consoleTimeTrackingSelection'
+  | 'consoleWebPushEnabled'
+  | 'consoleWebPushVapidPublicKey'
+  | 'consoleWebPushVapidPrivateKey'
+  | 'consoleWebPushVapidSubject'
   | 'workerHostsPath';
 
 export type ProjectReadmeConfig = Omit<ConfigFile, LocalOnlyConfigKey>;
@@ -87,6 +96,12 @@ const getStringValue = (
   const value = obj[key];
   return typeof value === 'string' ? value : undefined;
 };
+
+const getBooleanValue = (
+  obj: Record<string, unknown>,
+  key: string,
+): boolean | undefined =>
+  typeof obj[key] === 'boolean' ? obj[key] : undefined;
 
 const getNumberValue = (
   obj: Record<string, unknown>,
@@ -278,6 +293,19 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
     if (!isRecord(parsed)) {
       return {};
     }
+    if (parsed['consoleWebPushEnabled'] === true) {
+      for (const key of [
+        'consoleWebPushVapidPublicKey',
+        'consoleWebPushVapidPrivateKey',
+        'consoleWebPushVapidSubject',
+      ]) {
+        if (typeof parsed[key] !== 'string' || parsed[key].length === 0) {
+          throw new Error(
+            `${key} is required when consoleWebPushEnabled is true`,
+          );
+        }
+      }
+    }
     return {
       projectUrl: getStringValue(parsed, 'projectUrl'),
       manager: getStringValue(parsed, 'manager'),
@@ -344,6 +372,23 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       consoleDataOutputDir: getStringValue(parsed, 'consoleDataOutputDir'),
       workerHostsPath: getStringValue(parsed, 'workerHostsPath'),
       consoleAccessToken: getStringValue(parsed, 'consoleAccessToken'),
+      consoleWebPushEnabled: getBooleanValue(parsed, 'consoleWebPushEnabled'),
+      consoleWebPushVapidPublicKey: getStringValue(
+        parsed,
+        'consoleWebPushVapidPublicKey',
+      ),
+      consoleWebPushVapidPrivateKey: getStringValue(
+        parsed,
+        'consoleWebPushVapidPrivateKey',
+      ),
+      consoleWebPushVapidSubject: getStringValue(
+        parsed,
+        'consoleWebPushVapidSubject',
+      ),
+      dashboardOnlyConsoleAccessToken: getStringValue(
+        parsed,
+        'dashboardOnlyConsoleAccessToken',
+      ),
       consoleTimeTrackingSelection:
         getConsoleTimeTrackingSelectionValue(parsed),
       previousConsoleAccessToken: getStringValue(
@@ -548,6 +593,17 @@ export const mergeConfigs = (
   workerHostsPath: cliOverrides.workerHostsPath ?? configFile.workerHostsPath,
   consoleAccessToken:
     cliOverrides.consoleAccessToken ?? configFile.consoleAccessToken,
+  consoleWebPushEnabled:
+    cliOverrides.consoleWebPushEnabled ?? configFile.consoleWebPushEnabled,
+  consoleWebPushVapidPublicKey:
+    cliOverrides.consoleWebPushVapidPublicKey ??
+    configFile.consoleWebPushVapidPublicKey,
+  consoleWebPushVapidPrivateKey:
+    cliOverrides.consoleWebPushVapidPrivateKey ??
+    configFile.consoleWebPushVapidPrivateKey,
+  consoleWebPushVapidSubject:
+    cliOverrides.consoleWebPushVapidSubject ??
+    configFile.consoleWebPushVapidSubject,
   consoleTimeTrackingSelection:
     cliOverrides.consoleTimeTrackingSelection ??
     configFile.consoleTimeTrackingSelection,
