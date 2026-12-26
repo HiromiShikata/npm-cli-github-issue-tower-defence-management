@@ -128,6 +128,27 @@ describe('ConsoleItemDetail stored copy read state', () => {
     expect(getByText('No description provided.')).toBeInTheDocument();
   });
 
+  it('keeps an empty description collapsed while stored copies are being read', () => {
+    const { getByRole, queryByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body=""
+        comments={[]}
+        bodyIsLoading={false}
+        bodyIsReadingStoredCopy={true}
+        commentsAreLoading={false}
+        commentsAreReadingStoredCopy={true}
+      />,
+    );
+
+    expect(getByRole('button', { name: /description/i })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(queryByText('No description provided.')).toBeNull();
+  });
+
   it('shows the body and comments after loading an item with no stored copy', () => {
     const { getByRole, getByText } = render(
       <ConsoleItemDetail
