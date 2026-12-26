@@ -107,15 +107,11 @@ const URL_PATTERN =
 
 const UTC_ISO_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z/;
 
-// A send record carries the UTC send time in the same text as the key, whatever
-// label it has. A receipt header written by the inbound system is not a send record.
 const sendTimeIsoOf = (text: string): string | null => {
   if (/^Sent at \(UTC\): /m.test(text)) return null;
   return text.match(UTC_ISO_TIMESTAMP_PATTERN)?.[0] ?? null;
 };
 
-// A send record names its recipient by address, or by the site domain of a form
-// send, which the fleet writes as the Channel URL. Other links are not recipients.
 const sendRecordCounterpartyKeysOf = (
   text: string,
   ownDomains: readonly string[],
