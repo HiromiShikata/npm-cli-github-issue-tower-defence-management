@@ -456,7 +456,10 @@ test('saves only changed preparation limits as queued operations and reopens off
         method: 'POST',
         body: expect.objectContaining({
           kind: 'ProjectMaximumPreparingIssues',
-          value: { maximumPreparingIssuesCount: 8 },
+          value: {
+            kind: 'ProjectMaximumPreparingIssues',
+            maximumPreparingIssuesCount: 8,
+          },
         }),
       },
     ]);
