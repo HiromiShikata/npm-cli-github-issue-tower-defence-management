@@ -6575,10 +6575,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         createMockComment({
           content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```\n\nFirst finding: the stuck step was located.',
-        }),
-        createMockComment({
-          content:
             'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
         }),
         createMockComment({
@@ -6674,11 +6670,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           createdAt,
         });
       const comments = [
-        createMockComment({
-          content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```\n\nFirst finding: the stuck step was located.',
-          createdAt: new Date('2025-12-31T00:00:00Z'),
-        }),
         nullStepComment(new Date('2026-01-01T00:00:00Z')),
         nullStepComment(new Date('2026-01-02T00:00:00Z')),
         nullStepComment(new Date('2026-01-03T00:00:00Z')),
@@ -7342,11 +7333,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
       mockIssueRepository.get.mockResolvedValue(issue);
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
-        createMockComment({
-          content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```\n\nFirst finding: the stuck step was located.',
-          createdAt: new Date('2025-12-31T23:00:00Z'),
-        }),
         noNextStepReport(atHour(0)),
         noNextStepReport(atHour(1)),
         noNextStepReport(atHour(2)),
@@ -7394,17 +7380,12 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           content: 'Go ahead.',
           createdAt: atHour(1),
         }),
-        createMockComment({
-          content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```\n\nFirst finding: the stuck step was located.',
-          createdAt: atHour(2),
-        }),
+        noNextStepReport(atHour(2)),
         noNextStepReport(atHour(3)),
         noNextStepReport(atHour(4)),
         noNextStepReport(atHour(5)),
         noNextStepReport(atHour(6)),
         noNextStepReport(atHour(7)),
-        noNextStepReport(atHour(8)),
       ]);
       mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
 
@@ -8581,11 +8562,10 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     const agentReportEndingWith = (
       resultJson: string,
       createdAt: Date = new Date(),
-      extraLine = '',
     ): Comment =>
       createMockComment({
         author: 'test-user',
-        content: `From: :robot: chore (model)\n\nThe deliverable is finished and verified against every acceptance criterion.\n\n\`\`\`json\n${resultJson}\n\`\`\`${extraLine ? `\n\n${extraLine}` : ''}`,
+        content: `From: :robot: chore (model)\n\nThe deliverable is finished and verified against every acceptance criterion.\n\n\`\`\`json\n${resultJson}\n\`\`\``,
         createdAt,
       });
 
@@ -8813,16 +8793,10 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       await runScenario({
         project: projectWithDoneStatus(),
         comments: [
+          ...fiveEarlierReportsWithoutDeclaredAgent(),
           agentReportEndingWith(
             '{"closeIssueAs": "not planned"}',
-            new Date(Date.UTC(2026, 0, 1, 23)),
-            'First finding: the orphan was located.',
-          ),
-          ...[0, 1, 2, 3, 4, 5].map((hourOffset) =>
-            agentReportEndingWith(
-              '{"closeIssueAs": "not planned"}',
-              new Date(Date.UTC(2026, 0, 2, hourOffset)),
-            ),
+            sixthReportCreatedAt,
           ),
         ],
         openPullRequests: [],
@@ -8938,11 +8912,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       await runScenario({
         project: projectWithDoneStatus(),
         comments: [
-          agentReportEndingWith(
-            '{"nextStep": null}',
-            new Date(Date.UTC(2026, 0, 1, 23)),
-            'First finding: the orphan was located.',
-          ),
           ...fiveEarlierReportsWithoutDeclaredAgent(),
           agentReportEndingWith('{}', sixthReportCreatedAt),
         ],
@@ -9211,10 +9180,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
       mockIssueRepository.get.mockResolvedValue(issue);
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
-        createMockComment({
-          content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```\n\nFirst finding: the stuck step was located.',
-        }),
         createMockComment({
           content:
             'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',

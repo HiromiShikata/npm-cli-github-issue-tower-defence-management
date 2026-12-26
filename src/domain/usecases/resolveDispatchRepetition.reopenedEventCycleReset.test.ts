@@ -48,14 +48,6 @@ Report body.`,
     createdAt,
   });
 
-  // The first report of a cycle is advancing (its lines are new), so it is
-  // not part of the trailing non-advancing run; the reports after it are
-  // identical and therefore non-advancing.
-  const withFirstFinding = (comment: TestComment): TestComment => ({
-    ...comment,
-    content: `${comment.content}\n\nFirst finding: the blocker was located.`,
-  });
-
   const developerReports = (count: number, startHour: number): TestComment[] =>
     Array.from({ length: count }, (_, index) =>
       namedReport('developer', hour(startHour + index)),
@@ -76,42 +68,35 @@ Report body.`,
 
   const cases: Case[] = [
     {
-      name: '1 advancing report then 6 identical reports, no assigned Agent field, no human comment, no reopen -> trailing run of 6 non-advancing reports -> escalate',
-      comments: [
-        withFirstFinding(namedReport('developer', hour(1))),
-        ...developerReports(6, 2),
-      ],
+      name: '6 reports with no assigned Agent field, no human comment, no reopen -> all 6 counted -> escalate (current behavior preserved)',
+      comments: developerReports(6, 1),
       agentFieldValue: null,
       latestReopenedAt: null,
       expectEscalate: true,
     },
     {
-      name: 'human comment then 5 identical reports, no reopen -> trailing run of 4 non-advancing reports -> no escalation',
+      name: 'human comment then 5 reports, no reopen -> 5 counted -> no escalation (current behavior preserved)',
       comments: [humanComment(hour(0)), ...developerReports(5, 1)],
       agentFieldValue: null,
       latestReopenedAt: null,
       expectEscalate: false,
     },
     {
-      name: 'human comment, reopen (no comment) right after it, then 5 identical reports -> only the reports after the reopen form the run -> trailing run of 4 non-advancing reports -> no escalation',
+      name: 'human comment -> reopen (no comment) right after it -> 5 reports -> only the 5 reports after reopen counted -> no escalation (below threshold)',
       comments: [humanComment(hour(0)), ...developerReports(5, 1)],
       agentFieldValue: null,
       latestReopenedAt: new Date(hour(0).getTime() + 30 * 60 * 1000),
       expectEscalate: false,
     },
     {
-      name: 'human comment, reopen (no comment) right after it, then 1 advancing report and 6 identical reports -> trailing run of 6 non-advancing reports -> escalate',
-      comments: [
-        humanComment(hour(0)),
-        withFirstFinding(namedReport('developer', hour(1))),
-        ...developerReports(6, 2),
-      ],
+      name: 'human comment -> reopen (no comment) right after it -> 6 reports -> only the 6 reports after reopen counted -> escalate (threshold reached again after reopen)',
+      comments: [humanComment(hour(0)), ...developerReports(6, 1)],
       agentFieldValue: null,
       latestReopenedAt: new Date(hour(0).getTime() + 30 * 60 * 1000),
       expectEscalate: true,
     },
     {
-      name: '6 identical reports with a reopen (no comment) after the 3rd -> only the 3 reports after the reopen form the run -> trailing run of 2 non-advancing reports -> no escalation (this is exactly the bug this issue reports)',
+      name: '3 reports -> reopen (no comment) -> 3 reports (6 total spanning the reopen) -> only the 3 reports after reopen counted -> no escalation (this is exactly the bug this issue reports)',
       comments: developerReports(6, 1),
       agentFieldValue: null,
       latestReopenedAt: new Date(hour(3).getTime() + 30 * 60 * 1000),
@@ -125,22 +110,15 @@ Report body.`,
       expectEscalate: false,
     },
     {
-      name: 'human comment, reopen (no comment) with a reopened timestamp BEFORE the human comment, then 1 advancing report and 6 identical reports -> human comment stays the boundary -> trailing run of 6 non-advancing reports -> escalate',
-      comments: [
-        humanComment(hour(0)),
-        withFirstFinding(namedReport('developer', hour(1))),
-        ...developerReports(6, 2),
-      ],
+      name: 'human comment -> reopen (no comment) -> 6 reports, but the reopened timestamp is BEFORE the human comment (older than the existing boundary) -> human comment stays the boundary -> 6 counted -> escalate (existing boundary logic preserved)',
+      comments: [humanComment(hour(0)), ...developerReports(6, 1)],
       agentFieldValue: null,
       latestReopenedAt: new Date(hour(0).getTime() - 30 * 60 * 1000),
       expectEscalate: true,
     },
     {
-      name: '1 advancing report then 6 identical reports with no assigned target, no reopen -> trailing run of 6 non-advancing reports -> escalate',
-      comments: [
-        withFirstFinding(nullStepReport(hour(1))),
-        ...nullStepReports(6, 2),
-      ],
+      name: '6 reports with no assigned target, no reopen -> all 6 counted -> escalate (matches the real-world incident shape this issue reports)',
+      comments: nullStepReports(6, 1),
       agentFieldValue: null,
       latestReopenedAt: null,
       expectEscalate: true,

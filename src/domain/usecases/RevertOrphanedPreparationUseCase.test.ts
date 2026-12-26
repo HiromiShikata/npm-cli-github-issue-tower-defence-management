@@ -3391,7 +3391,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         {
           author: 'bot',
           content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```\n\nFirst finding: the stuck step was located.',
+            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
           createdAt: new Date('2024-01-02T00:00:00Z'),
           updatedAt: new Date('2024-01-02T00:00:00Z'),
         },
@@ -3408,13 +3408,6 @@ describe('RevertOrphanedPreparationUseCase', () => {
             'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
           createdAt: new Date('2024-01-02T02:00:00Z'),
           updatedAt: new Date('2024-01-02T02:00:00Z'),
-        },
-        {
-          author: 'bot',
-          content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
-          createdAt: new Date('2024-01-02T03:00:00Z'),
-          updatedAt: new Date('2024-01-02T03:00:00Z'),
         },
       ]);
       mockIssueRepository.get.mockResolvedValue(
@@ -3462,7 +3455,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         {
           author: 'bot',
           content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```\n\nFirst finding: the stuck step was located.',
+            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
           createdAt: new Date('2024-01-02T00:00:00Z'),
           updatedAt: new Date('2024-01-02T00:00:00Z'),
         },
@@ -3479,13 +3472,6 @@ describe('RevertOrphanedPreparationUseCase', () => {
             'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
           createdAt: new Date('2024-01-02T02:00:00Z'),
           updatedAt: new Date('2024-01-02T02:00:00Z'),
-        },
-        {
-          author: 'bot',
-          content:
-            'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
-          createdAt: new Date('2024-01-02T03:00:00Z'),
-          updatedAt: new Date('2024-01-02T03:00:00Z'),
         },
       ];
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
@@ -3653,10 +3639,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
     const orphanAgentReportEndingWith = (
       resultJson: string,
       createdAt: Date,
-      extraLine = '',
     ) => ({
       author: 'bot',
-      content: `From: :robot: chore (model)\n\nThe deliverable is finished and verified against every acceptance criterion.\n\n\`\`\`json\n${resultJson}\n\`\`\`${extraLine ? `\n\n${extraLine}` : ''}`,
+      content: `From: :robot: chore (model)\n\nThe deliverable is finished and verified against every acceptance criterion.\n\n\`\`\`json\n${resultJson}\n\`\`\``,
       createdAt,
       updatedAt: createdAt,
     });
@@ -3771,11 +3756,6 @@ describe('RevertOrphanedPreparationUseCase', () => {
     it('escalates the criterion 13 input without closeIssueAs to Failed Preparation at thresholdForDispatchLoop 6 (dispatch loop pin for closeIssueAs criterion 13)', async () => {
       await runOrphanScenario({
         comments: [
-          orphanAgentReportEndingWith(
-            '{"nextStep": null}',
-            new Date(Date.UTC(2026, 0, 1, 23)),
-            'First finding: the orphan was located.',
-          ),
           ...fiveEarlierOrphanReportsWithoutDeclaredAgent(),
           orphanAgentReportEndingWith('{}', lastOrphanReportCreatedAt),
         ],
