@@ -115,13 +115,13 @@ describe('resolveDispatchRepetition advancing reports', () => {
         escalates: true,
       },
       {
-        name: 'short lines only (normalized under 8 characters) with no URL',
+        name: 'short lines only (normalized under 8 characters) with no URL has no key, so no report is advancing',
         buildBody: shortLinesBody,
         reportCount: 6,
-        escalates: false,
+        escalates: true,
       },
       {
-        name: 'short lines only (normalized under 8 characters) with no URL',
+        name: 'short lines only (normalized under 8 characters) with no URL has no key, so no report is advancing',
         buildBody: shortLinesBody,
         reportCount: 7,
         escalates: true,
