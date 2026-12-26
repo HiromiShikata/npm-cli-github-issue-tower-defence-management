@@ -81,7 +81,6 @@ import {
   runWithOwnerSeen,
 } from './consoleRateLimitWriteRouting';
 import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
-import { runStoryWriteExclusively } from '../cli/storyWriteQueue';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -4185,6 +4184,14 @@ export const warmConsoleIssueCaches = async (
       `Failed to warm the issue cache for ${failures.join('; ')}`,
     );
   }
+};
+
+let storyWriteQueue: Promise<unknown> = Promise.resolve();
+
+const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = storyWriteQueue.then(task, task);
+  storyWriteQueue = run.catch(() => undefined);
+  return run;
 };
 
 const isIssueCacheReadyForStoryWrite = (
