@@ -292,7 +292,7 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
         ? chunkTotal
         : Number.isSafeInteger(contentLength) && contentLength > 0
           ? contentLength
-          : null;
+          : (await cached.clone().blob()).size;
     if (total === null) return fetch(request, {});
     const range = resolveByteRange(rangeHeader, total);
     if (range === null) {
