@@ -25,7 +25,7 @@ export const readConsoleWebPushCurrentRevision = (input: {
       'revision' in result.body &&
       typeof result.body.revision === 'number'
     ) {
-      currentRevision = Math.max(currentRevision, result.body.revision);
+      currentRevision += result.body.revision;
     }
   }
   return currentRevision;
