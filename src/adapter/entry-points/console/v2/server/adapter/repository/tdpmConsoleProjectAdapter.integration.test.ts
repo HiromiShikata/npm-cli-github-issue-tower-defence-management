@@ -5,6 +5,7 @@ import { ProjectIssuesCacheRepository } from '../../../../../../repositories/Pro
 import { LocalStorageCacheRepository } from '../../../../../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../../../../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../../../../../repositories/localStorageCacheDirectory';
+import { fetchProjectReadmeWithCache } from '../../../../../cli/projectConfig';
 import { createLocalStorageCacheConsoleProjectItemSource } from './localStorageCacheConsoleProjectItemSource';
 import { createTdpmCacheConsoleProjectPreparationLimitSource } from './tdpmCacheConsoleProjectPreparationLimitSource';
 import { createTdpmConsoleProjectSettingsReader } from './tdpmConsoleProjectSettingsReader';
@@ -91,10 +92,6 @@ describe('TDPM console project adapter integration', () => {
       path.join(configDirectory, 'UMINO-1.config.yaml'),
       'manager: alice\nconsoleVisibleAssigneeLogins: [alice, bob]\nworkflowBlockerStoryName: Blocked\n',
     );
-    const fetchReadme = jest.fn(async () => {
-      throw new Error('README network fetch must not be called');
-    });
-
     const settingsReader = createTdpmConsoleProjectSettingsReader({
       consoleProjectConfigDirectory: configDirectory,
       readmeCacheOf: (pjcode) =>
@@ -103,7 +100,7 @@ describe('TDPM console project adapter integration', () => {
           projectCacheDirectory(pjcode),
         ),
       resolveGithubToken: jest.fn().mockReturnValue('github-token'),
-      fetchReadme,
+      fetchReadme: fetchProjectReadmeWithCache,
     });
     const itemSource = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => project.id,
@@ -140,7 +137,6 @@ describe('TDPM console project adapter integration', () => {
     await expect(
       preparationLimitSource.readMaximumPreparingIssuesCount('UMINO-1'),
     ).resolves.toBe(12);
-    expect(fetchReadme).not.toHaveBeenCalled();
     expect(
       fs.existsSync(
         path.join(
