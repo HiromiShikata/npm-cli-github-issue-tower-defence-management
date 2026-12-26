@@ -135,6 +135,7 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
 
     expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
       includeComments: true,
+      includeInboundWrittenComments: true,
     });
     expect(triage.mock.calls[0][0].prompt).toContain(recordingTask.issueUrl);
     expect(comment.mock.calls).toEqual([
