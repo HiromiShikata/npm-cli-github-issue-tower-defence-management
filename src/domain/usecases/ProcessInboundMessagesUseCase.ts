@@ -403,6 +403,18 @@ export class ProcessInboundMessagesUseCase {
   private async executeWithinCycle(
     input: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
+    const runStartedAt = (this.dependencies.clock ?? (() => new Date()))();
+    const recentInboundTasks =
+      this.dependencies.taskRepository
+        .searchOpenTasksCreatedFromInboundSince === undefined
+        ? []
+        : await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
+            input.project.taskRepository,
+            new Date(
+              runStartedAt.getTime() - 24 * 60 * 60 * 1000,
+            ).toISOString(),
+          );
+    const sameEventTaskUrlByMessageId = new Map<string, string>();
     const onGithubWritten = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -894,6 +906,7 @@ export class ProcessInboundMessagesUseCase {
         INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
       );
       const triagePromises = triageBatches.map(async (batch) => {
+        await previousBatchCompletion;
         const previousTurn = githubWriteTurn;
         let releaseTurn: () => void = () => undefined;
         githubWriteTurn = new Promise<void>((resolve) => {
@@ -925,6 +938,8 @@ export class ProcessInboundMessagesUseCase {
               await previousTurn;
               return releaseTurn;
             },
+            recentInboundTasks,
+            sameEventTaskUrlByMessageId,
           );
         } finally {
           releaseTurn();
@@ -1731,6 +1746,8 @@ export class ProcessInboundMessagesUseCase {
     onGithubWritten?: (messageKey: string) => void,
     skipUnjudgedRetry = false,
     acquireGithubTurn?: () => Promise<() => void>,
+    recentInboundTasks: CandidateTask[] = [],
+    sameEventTaskUrlByMessageId: Map<string, string> = new Map(),
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -1745,6 +1762,7 @@ export class ProcessInboundMessagesUseCase {
         prompt: buildInboundTriagePrompt({
           criteriaText: input.criteriaText,
           items: aiItems,
+          recentInboundTasks,
         }),
       });
       triageUsages.push({
@@ -1754,6 +1772,7 @@ export class ProcessInboundMessagesUseCase {
       ({ judgements, unjudgedMessageIds } = parseInboundTriageOutput(
         run.rawText,
         aiItems,
+        recentInboundTasks,
       ));
     } catch (error) {
       const reason = errorReasonOf(error);
@@ -1827,6 +1846,7 @@ export class ProcessInboundMessagesUseCase {
             prompt: buildInboundTriagePrompt({
               criteriaText: input.criteriaText,
               items: unjudgedItems,
+              recentInboundTasks,
               strict: true,
             }),
           });
@@ -1837,6 +1857,7 @@ export class ProcessInboundMessagesUseCase {
           const retryResult = parseInboundTriageOutput(
             retryRun.rawText,
             unjudgedItems,
+            recentInboundTasks,
           );
           judgements = [...judgements, ...retryResult.judgements];
           unjudgedMessageIds = [
@@ -1927,7 +1948,31 @@ export class ProcessInboundMessagesUseCase {
     const failedContinuationMessageIds = new Set<string>();
     const releaseGithubTurn =
       acquireGithubTurn === undefined ? undefined : await acquireGithubTurn();
-    for (const judgement of judgements) {
+    const judgementByMessageId = new Map(
+      judgements.map((judgement) => [judgement.messageId, judgement]),
+    );
+    const orderedJudgements: InboundTriageJudgement[] = [];
+    const visitingMessageIds = new Set<string>();
+    const visitedMessageIds = new Set<string>();
+    const visitJudgement = (judgement: InboundTriageJudgement): void => {
+      if (visitedMessageIds.has(judgement.messageId)) return;
+      if (visitingMessageIds.has(judgement.messageId)) return;
+      visitingMessageIds.add(judgement.messageId);
+      if (
+        'destination' in judgement &&
+        judgement.destination.kind === 'sameEventMessage'
+      ) {
+        const referenced = judgementByMessageId.get(
+          judgement.destination.messageId,
+        );
+        if (referenced !== undefined) visitJudgement(referenced);
+      }
+      visitingMessageIds.delete(judgement.messageId);
+      visitedMessageIds.add(judgement.messageId);
+      orderedJudgements.push(judgement);
+    };
+    judgements.forEach(visitJudgement);
+    for (const judgement of orderedJudgements) {
       const message = messageById.get(judgement.messageId);
       if (
         message === undefined ||
@@ -2038,15 +2083,41 @@ export class ProcessInboundMessagesUseCase {
         );
       }
     }
-    for (const judgement of judgements) {
+    for (const judgement of orderedJudgements) {
       const message = messageById.get(judgement.messageId);
       if (message === undefined) continue;
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
+        const effectiveJudgement: InboundTriageJudgement =
+          'destination' in judgement &&
+          judgement.destination.kind === 'sameEventMessage'
+            ? (() => {
+                const issueUrl = sameEventTaskUrlByMessageId.get(
+                  judgement.destination.messageId,
+                );
+                if (issueUrl !== undefined)
+                  return {
+                    messageId: judgement.messageId,
+                    category: judgement.category,
+                    destination: { kind: 'existingTask', issueUrl },
+                  };
+                return judgement.category === 'action'
+                  ? {
+                      messageId: judgement.messageId,
+                      category: 'action',
+                      destination: { kind: 'newTask' },
+                    }
+                  : {
+                      messageId: judgement.messageId,
+                      category: 'record',
+                      destination: { kind: 'withoutDestination' },
+                    };
+              })()
+            : judgement;
         const body = await this.act(
           message,
-          judgement,
+          effectiveJudgement,
           input.project,
           createdBySameMatter,
           createdByIdenticalMessage,
@@ -2059,6 +2130,26 @@ export class ProcessInboundMessagesUseCase {
           releaseNewTaskReservation,
           onGithubWritten,
         );
+        const issueUrl = 'issueUrl' in body ? body.issueUrl : null;
+        if (issueUrl !== null)
+          sameEventTaskUrlByMessageId.set(judgement.messageId, issueUrl);
+        const createdTask =
+          body.outcome === 'ownerReplyTaskRouted' && body.createdOwnerReplyTask
+            ? body.ownerReplyIssueUrl
+            : null;
+        if (createdTask !== null)
+          sameEventTaskUrlByMessageId.set(judgement.messageId, createdTask);
+        if (body.outcome === 'taskCreated') {
+          const task = recentInboundTasks.find(
+            (candidate) => candidate.issueUrl === body.issueUrl,
+          );
+          if (task === undefined)
+            recentInboundTasks.push({
+              issueUrl: body.issueUrl,
+              title: inboundNewTaskTitleOf(message),
+              body: inboundNewTaskBodyOf(message),
+            });
+        }
         if (body.outcome === 'rateLimited') {
           outcomes.push({ messageKey, ...body });
           continue;

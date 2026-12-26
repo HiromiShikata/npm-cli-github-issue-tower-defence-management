@@ -34,6 +34,7 @@ export type CandidateTask = {
 export type InboundDestination =
   | { kind: 'newTask' }
   | { kind: 'existingTask'; issueUrl: string }
+  | { kind: 'sameEventMessage'; messageId: string }
   | { kind: 'withoutDestination' };
 
 export type InboundTriageJudgement =
@@ -43,6 +44,7 @@ export type InboundTriageJudgement =
       category: 'record';
       destination:
         | { kind: 'existingTask'; issueUrl: string }
+        | { kind: 'sameEventMessage'; messageId: string }
         | { kind: 'withoutDestination' };
     }
   | {
