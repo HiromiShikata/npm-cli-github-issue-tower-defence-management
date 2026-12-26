@@ -153,6 +153,46 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
             },
           )
         : [];
+    const topResults =
+      window.innerWidth <= 412
+        ? (() => {
+            const controls = [
+              ...top.querySelectorAll<HTMLElement>('button, a'),
+            ].filter(
+              (control) =>
+                !control.closest('.console-offline-bar') &&
+                control.getBoundingClientRect().width > 0 &&
+                control.getBoundingClientRect().height > 0,
+            );
+            const hitControls = new Set<HTMLElement>();
+            for (const scrollLeft of [0, top.scrollWidth - top.clientWidth]) {
+              top.scrollLeft = scrollLeft;
+              const topBox = top.getBoundingClientRect();
+              for (const control of controls) {
+                const box = control.getBoundingClientRect();
+                const hit = document.elementFromPoint(
+                  box.left + box.width / 2,
+                  box.top + box.height / 2,
+                );
+                if (
+                  box.left + box.width / 2 >= topBox.left &&
+                  box.left + box.width / 2 <= topBox.right &&
+                  box.top + box.height / 2 >= topBox.top &&
+                  box.top + box.height / 2 <= topBox.bottom &&
+                  hit !== null &&
+                  control.contains(hit)
+                ) {
+                  hitControls.add(control);
+                }
+              }
+            }
+            return controls.map((control) => ({
+              selector: '.console-tabbar-top' as const,
+              control: control.className,
+              hitInsideControl: hitControls.has(control),
+            }));
+          })()
+        : [];
     return [
       ...tabResults,
       ...(window.innerWidth > 412
@@ -169,12 +209,20 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
             ),
           ]
         : []),
-      ...assertControlsAtScrollPosition('.console-tabbar-top', 'button, a', 0),
-      ...assertControlsAtScrollPosition(
-        '.console-tabbar-top',
-        'button, a',
-        top.scrollWidth - top.clientWidth,
-      ),
+      ...(window.innerWidth <= 412
+        ? topResults
+        : [
+            ...assertControlsAtScrollPosition(
+              '.console-tabbar-top',
+              'button, a',
+              0,
+            ),
+            ...assertControlsAtScrollPosition(
+              '.console-tabbar-top',
+              'button, a',
+              top.scrollWidth - top.clientWidth,
+            ),
+          ]),
     ];
   });
   expect(results.every(Boolean)).toBe(true);
