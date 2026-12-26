@@ -53,12 +53,6 @@ const rootElement = document.getElementById('root');
 
 if (!rootElement) throw new Error('The app root element is missing');
 
-void new DexieLocalStoreDatabase(window.indexedDB)
-  .open()
-  .catch((error: unknown) => {
-    console.error(error);
-  });
-
 void registerV2ShellCache(
   'serviceWorker' in navigator ? navigator.serviceWorker : undefined,
 ).then((outcome) => {
@@ -67,4 +61,11 @@ void registerV2ShellCache(
   }
 });
 
-createRoot(rootElement).render(<RouterProvider router={router} />);
+void new DexieLocalStoreDatabase(window.indexedDB)
+  .open()
+  .catch((error: unknown) => {
+    console.error(error);
+  })
+  .then(() => {
+    createRoot(rootElement).render(<RouterProvider router={router} />);
+  });
