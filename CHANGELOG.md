@@ -1,3 +1,9 @@
+## [2.302.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.1...v2.302.2) (2026-12-26)
+
+### Bug Fixes
+
+* **console:** show on-screen media ahead of background prefetch and resolve attachment placeholders ([#4313](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4313)) ([f1bae62](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1bae62e28a4a0b5b3eb6c010f685994e39a389c))
+
 ## [2.302.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.0...v2.302.1) (2026-12-25)
 
 ### Bug Fixes
