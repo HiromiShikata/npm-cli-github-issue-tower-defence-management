@@ -4,6 +4,7 @@ import {
   parseInboundOpusCheckOutput,
   inboundRuleFixTaskBodyOf,
   inboundRuleFixTaskTitleOf,
+  isInboundRuleFixTaskTitle,
 } from './inboundOpusCheck';
 import type { InboundTriageRecord } from '../../entities/inboundMessage/InboundTriageRecord';
 import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from './inboundTriage';
@@ -224,6 +225,30 @@ describe('inbound Opus check', () => {
     ];
     for (const raw of invalid)
       expect(() => parseInboundOpusCheckOutput(raw, new Set(['m1']))).toThrow();
+  });
+  it('identifies a rule-fix task title with or without an appended suffix', () => {
+    const generatedTitle = inboundRuleFixTaskTitleOf(
+      '2026-12-26T07:58:48.000Z',
+    );
+    const cases: { title: string; expected: boolean }[] = [
+      { title: generatedTitle, expected: true },
+      {
+        title: `${generatedTitle}: 取引先の認証コード`,
+        expected: true,
+      },
+      { title: '判定の基準を直す（2026-12-26）', expected: true },
+      { title: '判定の基準を直す', expected: false },
+      { title: '判定の基準を直す（2026/12/26）', expected: false },
+      { title: '取引先の判定の基準を直す（2026-12-26）', expected: false },
+      { title: '判定の基準を直す（2026-12-26', expected: false },
+      { title: 'Synthetic notice', expected: false },
+      { title: '', expected: false },
+    ];
+    for (const { title, expected } of cases)
+      expect({ title, result: isInboundRuleFixTaskTitle(title) }).toEqual({
+        title,
+        result: expected,
+      });
   });
   it('formats the dated fix task and lists each error', () => {
     expect(inboundRuleFixTaskTitleOf('2026-12-13T23:00:00.000Z')).toBe(
