@@ -19,6 +19,9 @@ export const httpServerProjectItemDtoSchema = z.object({
   dependedIssueUrls: z.array(z.string()),
   statusLabelTargetStatus: z.string().nullable(),
   hasStatusLabelMismatch: z.boolean(),
+  repositoryNameWithOwner: z.string().optional(),
+  createdAt: z.string().optional(),
+  executiveSummary: z.string().nullable().optional(),
 });
 
 export const httpServerProjectDtoSchema = z.object({
@@ -30,6 +33,15 @@ export const httpServerProjectDtoSchema = z.object({
   workflowBlockerStoryName: z.string().nullable().optional(),
   statusOptions: z
     .array(z.object({ name: z.string(), color: z.string() }))
+    .optional(),
+  agentOptions: z
+    .array(
+      z.object({
+        agentOptionId: z.string(),
+        name: z.string(),
+        color: z.string(),
+      }),
+    )
     .optional(),
 });
 
@@ -56,6 +68,10 @@ export const httpServerChangeDtoSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('delete'), projectItemId: z.string() }),
   z.object({ kind: z.literal('upsertStory'), story: httpServerStoryDtoSchema }),
   z.object({ kind: z.literal('deleteStory'), storyOptionId: z.string() }),
+  z.object({
+    kind: z.literal('upsertProject'),
+    project: httpServerProjectDtoSchema,
+  }),
 ]);
 
 export type HttpServerProjectItemDto = z.infer<
@@ -70,14 +86,20 @@ const mapDate = (value: string, field: string): Date => {
 
 export const mapHttpServerProjectItemDto = (
   dto: HttpServerProjectItemDto,
-): ProjectItem => ({
-  ...dto,
-  nextActionDate:
-    dto.nextActionDate === null
-      ? null
-      : mapDate(dto.nextActionDate, 'nextActionDate'),
-  updatedAt: mapDate(dto.updatedAt, 'updatedAt'),
-});
+): ProjectItem => {
+  const { createdAt, nextActionDate, updatedAt, ...fields } = dto;
+  return {
+    ...fields,
+    nextActionDate:
+      nextActionDate === null
+        ? null
+        : mapDate(nextActionDate, 'nextActionDate'),
+    updatedAt: mapDate(updatedAt, 'updatedAt'),
+    ...(createdAt === undefined
+      ? {}
+      : { createdAt: mapDate(createdAt, 'createdAt') }),
+  };
+};
 
 export const mapHttpServerProjectDto = (
   dto: z.infer<typeof httpServerProjectDtoSchema>,

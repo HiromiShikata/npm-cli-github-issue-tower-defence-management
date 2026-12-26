@@ -138,6 +138,14 @@ export const createHttpServerGateway = ({
             };
           if (change.kind === 'upsertStory')
             return { revision: entry.revision, change };
+          if (change.kind === 'upsertProject')
+            return {
+              revision: entry.revision,
+              change: {
+                kind: 'upsertProject',
+                project: mapHttpServerProjectDto(change.project),
+              },
+            };
           return { revision: entry.revision, change };
         }),
       };
