@@ -1222,7 +1222,10 @@ export class ProcessInboundMessagesUseCase {
                 this.dependencies.taskRepository.searchOpenTasksMentioning(
                   project.taskRepository,
                   identifier,
-                  { includeComments: true },
+                  {
+                    includeComments: true,
+                    includeInboundWrittenComments: true,
+                  },
                 ),
               ),
             )
@@ -1230,7 +1233,10 @@ export class ProcessInboundMessagesUseCase {
         return this.dependencies.taskRepository.searchOpenTasksMentioningAny(
           project.taskRepository,
           termsToSearch,
-          { includeComments: true },
+          {
+            includeComments: true,
+            includeInboundWrittenComments: true,
+          },
         );
       };
       identifierMatchesCache = {
