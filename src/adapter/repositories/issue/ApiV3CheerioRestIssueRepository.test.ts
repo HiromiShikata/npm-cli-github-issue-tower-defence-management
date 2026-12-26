@@ -4581,22 +4581,36 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     );
 
     it('updates the later-read cache after a skipped status write', async () => {
-      const { repository, graphqlProjectItemRepository, localStorageCacheRepository } =
-        createApiV3CheerioRestIssueRepository();
+      const {
+        repository,
+        graphqlProjectItemRepository,
+        localStorageCacheRepository,
+      } = createApiV3CheerioRestIssueRepository();
       const statusProject = {
         ...project,
         status: {
           name: 'Status',
           fieldId: 'status-field-id',
           statuses: [
-            { id: 'status-option-id', name: 'Preparation', color: 'YELLOW' as const, description: '' },
+            {
+              id: 'status-option-id',
+              name: 'Preparation',
+              color: 'YELLOW' as const,
+              description: '',
+            },
           ],
         },
       };
-      const cachedIssue = { ...issue, status: 'Awaiting Workspace' };
+      const cachedIssue = {
+        ...buildStaleItemTestIssue(
+          issueProjectItem.itemId,
+          issueProjectItem.url,
+        ),
+        status: 'Awaiting Workspace',
+      };
       localStorageCacheRepository.getSingle.mockResolvedValue({
-        lastFetchedAt: '2026-12-01T00:00:00.000Z',
-        lastFullFetchAt: '2026-12-01T00:00:00.000Z',
+        lastFetchedAt: new Date().toISOString(),
+        lastFullFetchAt: new Date().toISOString(),
         project: statusProject,
         issues: [cachedIssue],
       });
@@ -16263,7 +16277,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         project: Project,
         fieldId: string,
         issue: Issue,
-      ) => Promise<void>;
+      ) => Promise<unknown>;
     };
 
     const writeOperations: WriteOperation[] = [
