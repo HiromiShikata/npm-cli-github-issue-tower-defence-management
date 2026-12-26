@@ -10,6 +10,19 @@ export const HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY =
 export const HELD_SLOT_TAB_ROW_TOP_PROPERTY = '--held-slot-tab-row-top';
 export const HELD_SLOT_TOP_ROW_RIGHT_PROPERTY = '--held-slot-top-row-right';
 
+const clearHeldSlotLayout = (
+  bar: HTMLElement,
+  tabRow: HTMLElement | null | undefined,
+): void => {
+  bar.style.removeProperty(HELD_SLOT_AVAILABLE_WIDTH_PROPERTY);
+  bar.style.removeProperty(HELD_SLOT_TAB_ROW_TOP_PROPERTY);
+  bar.style.removeProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY);
+  tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+  delete bar.dataset.heldSlotTight;
+  delete bar.dataset.heldSlotNarrow;
+  delete bar.dataset.heldSlotPlacement;
+};
+
 export const measureHeldSlotAvailableWidthPx = (bar: HTMLElement): number => {
   const barBox = bar.getBoundingClientRect();
   let clickableRight = barBox.left;
@@ -42,16 +55,7 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
   const tabBar = bar.parentElement?.parentElement;
   const tabRow = tabBar?.querySelector<HTMLElement>('.console-tabbar-bottom');
   if (bar.getBoundingClientRect().width === 0) {
-    bar.style.removeProperty(HELD_SLOT_AVAILABLE_WIDTH_PROPERTY);
-    bar.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-    bar.style.removeProperty(HELD_SLOT_TAB_ROW_TOP_PROPERTY);
-    bar.style.removeProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY);
-    tabBar?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-    tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-    tabRow?.style.removeProperty('border-right');
-    delete bar.dataset.heldSlotTight;
-    delete bar.dataset.heldSlotNarrow;
-    delete bar.dataset.heldSlotPlacement;
+    clearHeldSlotLayout(bar, tabRow);
     return;
   }
   const barBox = bar.getBoundingClientRect();
@@ -84,12 +88,7 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
     );
   }
   if (heldSlot === null) {
-    bar.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-    bar.style.removeProperty(HELD_SLOT_TAB_ROW_TOP_PROPERTY);
-    bar.style.removeProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY);
-    tabBar?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-    tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-    tabRow?.style.removeProperty('border-right');
+    clearHeldSlotLayout(bar, tabRow);
     delete bar.dataset.heldSlotPlacement;
     return;
   }
@@ -97,23 +96,16 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
   bar.dataset.heldSlotPlacement = placement;
   if (placement === 'tab-row') {
     const heldSlotBox = heldSlot.getBoundingClientRect();
-    const reservedWidth = `${Math.max(
-      0,
-      heldSlotBox.width + HELD_SLOT_EDGE_GAP_PX,
-    )}px`;
-    tabBar?.style.setProperty(
-      HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY,
-      reservedWidth,
+    const tabRowBox = tabRow?.getBoundingClientRect();
+    const reservedWidth = Math.ceil(
+      Math.max(0, (tabRowBox?.right ?? barBox.right) - heldSlotBox.left),
     );
     tabRow?.style.setProperty(
       HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY,
-      reservedWidth,
+      `${reservedWidth}px`,
     );
-    tabRow?.style.setProperty('border-right', `${reservedWidth} solid #161b22`);
   } else {
-    tabBar?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
     tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-    tabRow?.style.removeProperty('border-right');
   }
 };
 
@@ -128,22 +120,12 @@ export const useConsoleHeldSlotAvailableWidth = (
       if (isHeldSlotShown) {
         applyHeldSlotAvailableWidth(bar);
       } else {
-        bar.style.removeProperty(HELD_SLOT_AVAILABLE_WIDTH_PROPERTY);
-        bar.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-        bar.style.removeProperty(HELD_SLOT_TAB_ROW_TOP_PROPERTY);
-        bar.style.removeProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY);
-        bar.parentElement?.style.removeProperty(
-          HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY,
+        clearHeldSlotLayout(
+          bar,
+          bar.parentElement?.parentElement?.querySelector<HTMLElement>(
+            '.console-tabbar-bottom',
+          ),
         );
-        bar.parentElement
-          ?.querySelector<HTMLElement>('.console-tabbar-bottom')
-          ?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-        bar.parentElement
-          ?.querySelector<HTMLElement>('.console-tabbar-bottom')
-          ?.style.removeProperty('border-right');
-        delete bar.dataset.heldSlotTight;
-        delete bar.dataset.heldSlotNarrow;
-        delete bar.dataset.heldSlotPlacement;
       }
     };
     apply();
