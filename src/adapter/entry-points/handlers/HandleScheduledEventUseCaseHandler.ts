@@ -72,6 +72,7 @@ import { UpdateIssueStatusByLabelUseCase } from '../../../domain/usecases/Update
 import { IssueNoStatusUpdateUseCase } from '../../../domain/usecases/IssueNoStatusUpdateUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
+import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
 import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
 import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
@@ -647,6 +648,7 @@ export class HandleScheduledEventUseCaseHandler {
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
       os.hostname(),
+      new LocalCommandDispatchHostLoadRepository(nodeLocalCommandRunner),
     );
     const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
       mergedInput.claudeCodeOauthTokenListJsonPath ?? null,

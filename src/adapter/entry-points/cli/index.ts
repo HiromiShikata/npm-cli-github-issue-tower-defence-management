@@ -71,6 +71,7 @@ import {
   realSleep,
 } from '../../repositories/issue/githubRateLimitRetry';
 import { LocalCommandIssueAttachmentRepository } from '../../repositories/LocalCommandIssueAttachmentRepository';
+import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import {
@@ -866,6 +867,7 @@ program
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
       os.hostname(),
+      new LocalCommandDispatchHostLoadRepository(localCommandRunner),
     );
 
     const rawAllowedIssueAuthors = config.allowedIssueAuthors;

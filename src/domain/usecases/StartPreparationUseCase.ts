@@ -33,6 +33,10 @@ import type {
   RelatedPullRequest,
 } from './adapter-interfaces/IssueRepository';
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
+import type {
+  DispatchHostLoadReading,
+  DispatchHostLoadRepository,
+} from './adapter-interfaces/DispatchHostLoadRepository';
 import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
 import type { PreviousDispatchOauthTokenRepository } from './adapter-interfaces/PreviousDispatchOauthTokenRepository';
@@ -71,6 +75,11 @@ const WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN =
   /rate_limit failed|Bad credentials|HTTP 401/;
 export const SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY = 8;
 export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
+
+export type DispatchCpuLoadAdmission =
+  | { type: 'admitted'; hostNames: string[] }
+  | { type: 'refused'; readings: DispatchHostLoadReading[] }
+  | { type: 'unknown' };
 
 export type DispatchCycleFailure = {
   description: string;
@@ -154,6 +163,7 @@ export class StartPreparationUseCase {
       writeSelectedTokenFingerprint: () => null,
     },
     private readonly workerHostName: string = 'unknown host',
+    private readonly dispatchHostLoadRepository: DispatchHostLoadRepository | null = null,
   ) {}
 
   private createCommentByUrlWithDedup = async (
@@ -589,6 +599,38 @@ export class StartPreparationUseCase {
       return;
     }
     issue.status = ICEBOX_STATUS_NAME;
+  };
+
+  private probeDispatchCpuLoadAdmission = async (
+    issueUrl: string,
+    localOnly: boolean,
+  ): Promise<DispatchCpuLoadAdmission> => {
+    const warnProbeFailure = (reason: string): DispatchCpuLoadAdmission => {
+      console.warn(
+        `The dispatch host load probe for ${issueUrl} failed: ${reason}`,
+      );
+      return { type: 'unknown' };
+    };
+    if (this.dispatchHostLoadRepository === null) return { type: 'unknown' };
+    try {
+      const readings =
+        await this.dispatchHostLoadRepository.getDispatchHostLoads({
+          localOnly,
+        });
+      const hostNames = readings
+        .filter(
+          ({ load1, cpuCount }) =>
+            load1 <= cpuCount * AW_CPU_LOAD_ADMISSION_THRESHOLD,
+        )
+        .map(({ hostName }) => hostName);
+      return hostNames.length > 0
+        ? { type: 'admitted', hostNames }
+        : { type: 'refused', readings };
+    } catch (error) {
+      return warnProbeFailure(
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   };
 
   run = async (params: {
@@ -1207,61 +1249,6 @@ export class StartPreparationUseCase {
         continue;
       }
 
-      const dispatchTarget = issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)
-        ? 'local'
-        : 'delegated';
-      let admittedCpuLoadHostNames: string[] | null = null;
-      if (!refusedDispatchTargets.has(dispatchTarget)) {
-        const probeEnv: Record<string, string> =
-          dispatchTarget === 'local' ? { AW_RUN_LOCAL_ONLY: '1' } : {};
-        try {
-          const probeResult = await this.localCommandRunner.runCommand(
-            'aw',
-            ['--print-dispatch-host-load'],
-            { env: probeEnv, timeout: 60000 },
-          );
-          if (probeResult.exitCode === 0) {
-            const readings = probeResult.stdout
-              .split('\n')
-              .map((line) => line.trim().split(/\s+/))
-              .filter(
-                (parts) =>
-                  parts.length === 3 &&
-                  parts[0] !== '' &&
-                  Number.isFinite(Number(parts[1])) &&
-                  Number(parts[1]) >= 0 &&
-                  Number.isInteger(Number(parts[2])) &&
-                  Number(parts[2]) > 0,
-              )
-              .map(([hostName, load1, cpuCount]) => ({
-                hostName,
-                load1: Number(load1),
-                cpuCount: Number(cpuCount),
-              }));
-            if (readings.length > 0) {
-              const admittedHostNames = readings
-                .filter(
-                  ({ load1, cpuCount }) =>
-                    load1 <= cpuCount * AW_CPU_LOAD_ADMISSION_THRESHOLD,
-                )
-                .map(({ hostName }) => hostName);
-              admittedCpuLoadHostNames = admittedHostNames;
-              if (admittedHostNames.length === 0) {
-                refusedDispatchTargets.add(dispatchTarget);
-                console.log(
-                  `Skipping ${issue.url}: dispatch hosts are above the CPU load threshold (${readings.map(({ hostName, load1, cpuCount }) => `${hostName} ${load1} ${cpuCount}`).join(', ')}).`,
-                );
-                continue;
-              }
-            }
-          }
-        } catch {
-          admittedCpuLoadHostNames = null;
-        }
-      } else {
-        continue;
-      }
-
       agent =
         (isNoStory && staleness.liveIssue.agent === null
           ? null
@@ -1423,6 +1410,24 @@ export class StartPreparationUseCase {
         continue;
       }
       const resolvedLiveIssue: Issue = staleness.liveIssue;
+      const localOnly = issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL);
+      const dispatchTarget = localOnly ? 'local' : 'delegated';
+      let cpuLoadAdmission: DispatchCpuLoadAdmission;
+      if (!refusedDispatchTargets.has(dispatchTarget)) {
+        cpuLoadAdmission = await this.probeDispatchCpuLoadAdmission(
+          issue.url,
+          localOnly,
+        );
+        if (cpuLoadAdmission.type === 'refused') {
+          refusedDispatchTargets.add(dispatchTarget);
+          console.log(
+            `Skipping ${issue.url}: dispatch hosts are above the CPU load threshold (${cpuLoadAdmission.readings.map(({ hostName, load1, cpuCount }) => `${hostName} ${load1} ${cpuCount}`).join(', ')}).`,
+          );
+          continue;
+        }
+      } else {
+        continue;
+      }
       try {
         await this.issueRepository.updateStatus(
           project,
@@ -1681,13 +1686,16 @@ export class StartPreparationUseCase {
           ];
         awArgs.push('--codexHome', codexHome);
       }
-      if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
+      if (
+        this.dispatchHostLoadRepository === null &&
+        issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)
+      ) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
-      if (admittedCpuLoadHostNames !== null) {
+      if (cpuLoadAdmission.type === 'admitted') {
         spawnEnv = {
           ...spawnEnv,
-          AW_CPU_LOAD_ADMITTED_HOSTS: admittedCpuLoadHostNames.join(' '),
+          AW_CPU_LOAD_ADMITTED_HOSTS: cpuLoadAdmission.hostNames.join(' '),
         };
       }
       startedInThisRunCount++;
