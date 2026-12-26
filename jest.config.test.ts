@@ -91,15 +91,18 @@ describe('jest.config.js project split between the blocking test run and the liv
     );
   });
 
-  it('lists exactly GraphqlProjectItemRepository.integration.test.ts when selecting the backend-live-integration project', () => {
+  it('lists both live integration tests when selecting the backend-live-integration project', () => {
     const listedTestFilePaths = runJestListTests([
       'backend-live-integration',
     ]).filter(isTestFilePath);
 
-    expect(listedTestFilePaths).toHaveLength(1);
-    expect(path.basename(listedTestFilePaths[0])).toBe(
+    expect(
+      listedTestFilePaths.map((filePath) => path.basename(filePath)),
+    ).toEqual([
       'GraphqlProjectItemRepository.integration.test.ts',
-    );
+      // The applier live test writes only to GitHub project 49 and is intentionally in this project.
+      'githubConsoleProjectFieldOperationApplier.integration.test.ts',
+    ]);
   });
 
   it('still lists the trimmed GraphqlProjectItemRepository.test.ts and the pre-existing live-credentialed GoogleSpreadsheetRepository.integration.test.ts and KySlackRepository.test.ts when selecting the backend project', () => {
