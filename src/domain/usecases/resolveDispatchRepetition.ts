@@ -370,7 +370,7 @@ const HTTP_URL_PATTERN = /https?:\/\/\S+/g;
 const URL_TRAILING_PUNCTUATION_PATTERN = /[.,;:]+$/;
 const WHITESPACE_RUN_PATTERN = /\s+/g;
 const MIN_ADVANCING_LINE_LENGTH = 8;
-const NON_ADVANCING_LINE_PREFIXES = ['From: :robot', '```', '|'];
+const NON_ADVANCING_LINE_PREFIXES = ['From: :robot', '```'];
 
 const normalizeReportLine = (line: string): string =>
   line
