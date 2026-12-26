@@ -76,4 +76,33 @@ describe('stored video retention', () => {
       expect(takeRetainedStoredVideo(proxyUrl)).toBeNull();
     }
   });
+
+  it('evicts another item before evicting a video of the item being warmed', () => {
+    const firstItemUrl = encodeURIComponent(
+      'https://github.com/example/repository/issues/1',
+    );
+    const secondItemUrl = encodeURIComponent(
+      'https://github.com/example/repository/issues/2',
+    );
+    const firstItemProxyUrls = Array.from(
+      { length: 8 },
+      (_, index) => `/api/media?url=video-${index}&itemUrl=${firstItemUrl}`,
+    );
+    const secondItemProxyUrl = `/api/media?url=video-other&itemUrl=${secondItemUrl}`;
+    firstItemProxyUrls.forEach((proxyUrl) => {
+      retainedProxyUrls.add(proxyUrl);
+    });
+    retainedProxyUrls.add(secondItemProxyUrl);
+
+    const firstItemVideos = firstItemProxyUrls.map((proxyUrl) =>
+      retainStoredVideo(proxyUrl),
+    );
+    const secondItemVideo = retainStoredVideo(secondItemProxyUrl);
+
+    expect(secondItemVideo).toHaveAttribute('src', secondItemProxyUrl);
+    expect(firstItemVideos[0]).not.toHaveAttribute('src');
+    expect(firstItemVideos.slice(1).some((video) => video.src === '')).toBe(
+      false,
+    );
+  });
 });
