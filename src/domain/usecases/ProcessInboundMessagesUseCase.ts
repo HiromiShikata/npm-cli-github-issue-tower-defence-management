@@ -2370,7 +2370,7 @@ export class ProcessInboundMessagesUseCase {
       ownerReplyTaskUrlByThread.get(memoKey) ??
       inboundOwnerReplyTaskOf(
         await this.dependencies.taskRepository.searchOpenTasksMentioning(
-          project,
+          { taskRepository: replyRepository, projectUrl: project.projectUrl },
           inboundOwnerReplyMarkerOf(threadKey),
         ),
         threadKey,
