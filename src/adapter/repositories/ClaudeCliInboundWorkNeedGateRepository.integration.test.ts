@@ -9,13 +9,6 @@ import {
   parseInboundWorkNeedGateReply,
 } from '../../domain/services/inboundMessage/inboundWorkNeedGate';
 
-// Live-credentialed: calls the real claude CLI with the fleet OAuth token.
-// Runs only through `npm run test:live-project-items` with these env vars set:
-//   INBOUND_WORK_NEED_GATE_LIVE=1
-//   INBOUND_WORK_NEED_GATE_SKILLS_DIRECTORY=<skills directory of the production config>
-//   INBOUND_WORK_NEED_GATE_CRITERIA_FILE=<production inbound triage criteria file>
-//   CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH=<fleet OAuth token list> (or the config path)
-// Optional: INBOUND_WORK_NEED_GATE_MODEL (default claude-opus-5-5).
 const liveEnabled =
   process.env.INBOUND_WORK_NEED_GATE_LIVE === '1' &&
   (process.env.INBOUND_WORK_NEED_GATE_SKILLS_DIRECTORY ?? '') !== '' &&
