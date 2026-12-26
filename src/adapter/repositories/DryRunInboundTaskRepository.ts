@@ -2,6 +2,7 @@ import type { CandidateTask } from '../../domain/entities/inboundMessage/Inbound
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
+  InboundTaskSearchScope,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 export class DryRunInboundTaskRepository implements InboundTaskRepository {
@@ -15,51 +16,51 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     this.intendedActions = input.intendedActions;
   }
   searchOpenTasksMentioning(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
     return this.reader.searchOpenTasksMentioning(
-      taskRepository,
+      searchScope,
       searchText,
       options,
     );
   }
   searchOpenTasksMentioningAny(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
     if (this.reader.searchOpenTasksMentioningAny === undefined)
       return Promise.resolve([]);
     return this.reader.searchOpenTasksMentioningAny(
-      taskRepository,
+      searchScope,
       searchTexts,
       options,
     );
   }
   searchOpenTasksRecordingConversation(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
   ): Promise<CandidateTask[]> {
     return this.reader.searchOpenTasksRecordingConversation(
-      taskRepository,
+      searchScope,
       conversationId,
     );
   }
   searchOpenTasksRecordingSender(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     senderAddress: string,
   ): Promise<CandidateTask[]> {
     if (this.reader.searchOpenTasksRecordingSender === undefined)
       return Promise.resolve([]);
     return this.reader.searchOpenTasksRecordingSender(
-      taskRepository,
+      searchScope,
       senderAddress,
     );
   }
   searchOpenTasksMentioningSentMessages(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]> {
@@ -67,17 +68,17 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       return Promise.resolve([]);
     if (options === undefined)
       return this.reader.searchOpenTasksMentioningSentMessages(
-        taskRepository,
+        searchScope,
         sentMessages,
       );
     return this.reader.searchOpenTasksMentioningSentMessages(
-      taskRepository,
+      searchScope,
       sentMessages,
       options,
     );
   }
   searchOpenTasksMentioningConversationAfterSentMessages(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
     sentMessages: SentMessage[],
   ): Promise<CandidateTask[]> {
@@ -87,7 +88,7 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     )
       return Promise.resolve([]);
     return this.reader.searchOpenTasksMentioningConversationAfterSentMessages(
-      taskRepository,
+      searchScope,
       conversationId,
       sentMessages,
     );
