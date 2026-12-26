@@ -284,7 +284,14 @@ export const inboundGithubRepositories = (
     undefined,
     readTokenSource,
   );
-  return { issueRepository, projectRepository };
+  return {
+    issueRepository: {
+      ...issueRepository,
+      updateStatus: (...args: Parameters<IssueRepository['updateStatus']>) =>
+        issueRepository.updateStatus(...args).then(() => undefined),
+    },
+    projectRepository,
+  };
 };
 
 export const runInboundInterimReplyTimer = async (
@@ -367,7 +374,12 @@ export const runWakeInboundRecordedIssues = async (
       path.join(config.operations.stateDirectoryPath, 'wake-pending.json'),
     ),
     projectRepository: deps.projectRepository,
-    issueRepository: deps.issueRepository,
+    issueRepository: {
+      ...deps.issueRepository,
+      updateStatus: (
+        ...args: Parameters<IssueRepository['updateStatus']>
+      ) => deps.issueRepository.updateStatus(...args).then(() => undefined),
+    },
   }).execute({
     projectUrl: operations.projectUrl,
     nowIso: options.nowIso,

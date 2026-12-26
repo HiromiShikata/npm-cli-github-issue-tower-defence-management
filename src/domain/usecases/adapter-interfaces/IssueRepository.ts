@@ -190,14 +190,14 @@ export interface IssueRepository {
     project: Project,
     date: Date,
     projectItemId?: string,
-  ) => Promise<void>;
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateNextActionHour: (
     project: Project & {
       nextActionHour: NonNullable<Project['nextActionHour']>;
     },
     issue: Issue,
     hour: number,
-  ) => Promise<void>;
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateProjectTextField: (
     project: Project,
     fieldId: string,
@@ -208,7 +208,7 @@ export interface IssueRepository {
     project: Project & { story: NonNullable<Project['story']> },
     issue: Issue,
     storyId: FieldOption['id'],
-  ) => Promise<void>;
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateStoryOptionColor: (
     project: Project & { story: NonNullable<Project['story']> },
     storyOptionId: string,
@@ -218,7 +218,7 @@ export interface IssueRepository {
     project: Project,
     issue: Issue,
     statusId: string,
-  ) => Promise<void>;
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   clearProjectField: (
     project: Project,
     fieldId: string,
