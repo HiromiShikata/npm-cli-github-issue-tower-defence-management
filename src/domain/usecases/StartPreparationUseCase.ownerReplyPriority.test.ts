@@ -189,7 +189,7 @@ const createHarness = (
     rateLimitRepository,
     branchRepository,
   );
-  return { useCase, runCommand };
+  return { useCase, issueRepository, runCommand };
 };
 
 const parameters = (maximumPreparingIssuesCount: number) => ({
@@ -288,4 +288,57 @@ describe('StartPreparationUseCase.run owner-reply dispatch priority', () => {
       undefined,
     );
   });
+
+  it('records a comment read failure for one candidate and still launches the other candidate', async () => {
+    const failedIssue = createIssue(1);
+    const remainingIssue = createIssue(2);
+    const harness = createHarness([failedIssue, remainingIssue], {
+      [remainingIssue.url]: [ownerReplyComment('2026-01-02T00:00:00Z')],
+    });
+    const commentReadFailure = new Error('comment read failed');
+    harness.issueRepository.getIssueOrPullRequestComments.mockImplementation(
+      async (url) => {
+        if (url === failedIssue.url) {
+          throw commentReadFailure;
+        }
+        return [ownerReplyComment('2026-01-02T00:00:00Z')];
+      },
+    );
+
+    const thrown = await harness.useCase.run({ ...parameters(2) }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(launchedUrlsInOrder(harness.runCommand)).toEqual([
+      remainingIssue.url,
+      failedIssue.url,
+    ]);
+    expect(thrown).toBeInstanceOf(AggregateError);
+    expect(thrown instanceof AggregateError ? thrown.message : '').toContain(
+      failedIssue.url,
+    );
+  });
+
+  it.each([{ allowedIssueAuthors: null }, { allowedIssueAuthors: [] }])(
+    'reads no comments and launches nothing when allowedIssueAuthors is $allowedIssueAuthors',
+    async ({ allowedIssueAuthors }) => {
+      const firstIssue = createIssue(1);
+      const secondIssue = createIssue(2);
+      const harness = createHarness([firstIssue, secondIssue], {
+        [firstIssue.url]: [ownerReplyComment('2026-01-01T00:00:00Z')],
+        [secondIssue.url]: [ownerReplyComment('2026-01-02T00:00:00Z')],
+      });
+
+      await harness.useCase.run({
+        ...parameters(2),
+        allowedIssueAuthors,
+      });
+
+      expect(
+        harness.issueRepository.getIssueOrPullRequestComments,
+      ).not.toHaveBeenCalled();
+      expect(launchedUrlsInOrder(harness.runCommand)).toEqual([]);
+    },
+  );
 });
