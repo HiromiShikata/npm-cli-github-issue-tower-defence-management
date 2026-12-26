@@ -158,6 +158,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
 
     await expect(source.readCurrent('UMINO-1')).resolves.toEqual({
       kind: 'found',
+      generatedAt: '2026-12-24T00:00:00.000Z',
       project: {
         pjcode: 'UMINO-1',
         name: 'Project',
