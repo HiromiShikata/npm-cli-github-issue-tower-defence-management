@@ -59,7 +59,8 @@ test('displays the opened stored image within 200 ms while 2450 background image
         'click',
         (event) => {
           event.target instanceof Element &&
-            event.target.closest('.console-item-row') !== null &&
+            (event.target.closest('.console-item-row') !== null ||
+              event.target.closest('.console-panel-toggle') !== null) &&
             Object.assign(window, {
               openedStoredImageClickedAt: performance.now(),
             });
