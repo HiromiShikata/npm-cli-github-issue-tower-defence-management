@@ -3,6 +3,7 @@ import { formatFullTimestamp } from '../../logic/relativeTime';
 import type { ConsoleFieldOption, ConsoleListItem } from '../../logic/types';
 import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
 import { ConsoleItemIcon } from '../detail/ConsoleItemIcon';
+import { warmStoredConsoleItemVideos } from '../../lib/consoleItemDetailPrefetch';
 
 export type ConsoleListItemRowProps = {
   item: ConsoleListItem;
@@ -24,7 +25,12 @@ export const ConsoleItemSummary = ({
     className="console-item-row"
     aria-current={isActive ? 'true' : undefined}
     data-active={isActive ? 'true' : undefined}
-    onClick={() => onSelect(item)}
+    onClick={() => {
+      void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {
+        console.warn(`Failed to warm stored media for ${item.url}:`, cause);
+      });
+      onSelect(item);
+    }}
   >
     <span className="console-item-meta">
       <span className="console-item-title">
