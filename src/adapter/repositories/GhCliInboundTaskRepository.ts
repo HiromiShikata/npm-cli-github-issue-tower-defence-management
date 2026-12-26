@@ -36,6 +36,7 @@ import {
   counterpartyKeysInRecordText,
   type CounterpartyKey,
   type CounterpartyRecordTask,
+  type RecordedCounterpartyKey,
 } from '../../domain/services/inboundMessage/inboundCounterpartyKey';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
@@ -616,30 +617,60 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           createdAtIso: comment.createdAtIso,
           text: comment.body,
         }));
-      const recordedCounterpartyKeys: {
-        key: CounterpartyKey;
-        recordedAtIso: string;
-      }[] = [];
+      const recordedCounterpartyKeys: RecordedCounterpartyKey[] = [];
       for (const piece of pieces) {
         const sendTimeIso = sendTimeIsoOf(piece.text);
         if (sendTimeIso === null) continue;
-        for (const key of sendRecordCounterpartyKeysOf(piece.text, ownDomains))
+        for (const key of sendRecordCounterpartyKeysOf(
+          piece.text,
+          ownDomains,
+        )) {
           if (
             keys.some(
               (requested) =>
                 requested.kind === key.kind && requested.value === key.value,
             )
-          )
-            recordedCounterpartyKeys.push({
+          ) {
+            const recordedCounterpartyKey: RecordedCounterpartyKey = {
               key,
               recordedAtIso: sendTimeIso,
+              sentAtIso: sendTimeIso,
+              commentCreatedAtIso: piece.createdAtIso,
+            };
+            Object.defineProperty(recordedCounterpartyKey, 'sentAtIso', {
+              value: sendTimeIso,
+              enumerable: false,
             });
+            Object.defineProperty(
+              recordedCounterpartyKey,
+              'commentCreatedAtIso',
+              {
+                value: piece.createdAtIso,
+                enumerable: false,
+              },
+            );
+            const recipientAddress = piece.text.match(
+              /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
+            )?.[0];
+            if (recipientAddress !== undefined)
+              Object.defineProperty(
+                recordedCounterpartyKey,
+                'recipientAddress',
+                {
+                  value: recipientAddress.toLowerCase(),
+                  enumerable: false,
+                },
+              );
+            recordedCounterpartyKeys.push(recordedCounterpartyKey);
+          }
+        }
       }
       if (recordedCounterpartyKeys.length === 0) continue;
       result.push({
         issueUrl: item.htmlUrl,
         title: item.title,
         ...(item.body === null ? {} : { body: item.body }),
+        ...(item.labels === undefined ? {} : { labels: item.labels }),
         recordedCounterpartyKeys,
         replies: comments
           .filter((comment) => isInboundTaskCommentBody(comment.body))
@@ -1351,6 +1382,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             'created_at' in item && typeof item.created_at === 'string'
               ? item.created_at
               : new Date(0).toISOString(),
+          labels:
+            'labels' in item && Array.isArray(item.labels)
+              ? item.labels.flatMap((label: unknown) =>
+                  typeof label === 'object' &&
+                  label !== null &&
+                  'name' in label &&
+                  typeof label.name === 'string'
+                    ? [label.name]
+                    : [],
+                )
+              : undefined,
         };
       });
     }
@@ -1433,6 +1475,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       };
       if (item.hasBody && item.body !== null) task.body = item.body;
       if (item.hasBody) task.summary = summaryOf(item.body);
+      if (item.labels !== undefined) task.labels = item.labels;
       return [task];
     });
   }
@@ -1564,4 +1607,5 @@ type SearchItem = {
   hasBody: boolean;
   body: string | null;
   createdAtIso: string;
+  labels?: string[];
 };

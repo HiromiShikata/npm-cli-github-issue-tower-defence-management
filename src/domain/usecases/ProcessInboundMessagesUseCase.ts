@@ -1264,8 +1264,27 @@ export class ProcessInboundMessagesUseCase {
     ].sort();
     const counterpartyCandidates: CandidateTask[] = counterpartyTasks
       .filter((task) => counterpartyOwnerUrls.includes(task.issueUrl))
-      .map((task) => ({ issueUrl: task.issueUrl, title: task.title ?? '' }));
-    const counterpartyCandidateUrls = counterpartyOwnerUrls;
+      .map((task) => ({
+        issueUrl: task.issueUrl,
+        title: task.title ?? '',
+        ...(task.labels === undefined ? {} : { labels: task.labels }),
+      }));
+    const hasRegularRecordedCounterpartyTask = recordedCounterpartyTasks.some(
+      (task) => !task.labels?.includes('story'),
+    );
+    const storyCounterpartyUrlsToExclude = new Set(
+      hasRegularRecordedCounterpartyTask
+        ? recordedCounterpartyTasks
+            .filter((task) => task.labels?.includes('story'))
+            .map((task) => task.issueUrl)
+        : [],
+    );
+    const filteredCounterpartyCandidates = counterpartyCandidates.filter(
+      (candidate) => !storyCounterpartyUrlsToExclude.has(candidate.issueUrl),
+    );
+    const counterpartyCandidateUrls = counterpartyOwnerUrls.filter(
+      (issueUrl) => !storyCounterpartyUrlsToExclude.has(issueUrl),
+    );
     const hasConflictingSentRecordOwner = sentRecordTasks.some(
       (task) => task.issueUrl !== counterpartyCandidateUrls[0],
     );
@@ -1274,7 +1293,7 @@ export class ProcessInboundMessagesUseCase {
       !hasConflictingSentRecordOwner
     ) {
       const issueUrl = counterpartyCandidateUrls[0];
-      const task = counterpartyCandidates.find(
+      const task = filteredCounterpartyCandidates.find(
         (candidate) => candidate.issueUrl === issueUrl,
       );
       if (task !== undefined)
