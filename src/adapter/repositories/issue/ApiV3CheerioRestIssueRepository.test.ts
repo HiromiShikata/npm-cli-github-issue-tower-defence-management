@@ -4001,6 +4001,22 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('returns skipped when clearing the project field is refused', async () => {
+      const { repository, graphqlProjectItemRepository } =
+        createApiV3CheerioRestIssueRepository();
+      graphqlProjectItemRepository.clearProjectField.mockResolvedValue(
+        'skipped',
+      );
+
+      await expect(
+        repository.replaceDependedIssueUrlField(
+          projectWithDependedIssueUrlField,
+          taskIssue,
+          null,
+        ),
+      ).resolves.toBe('skipped');
+    });
+
     it('does nothing when the project has no depended issue URL field', async () => {
       const { repository, graphqlProjectItemRepository } =
         createApiV3CheerioRestIssueRepository();
