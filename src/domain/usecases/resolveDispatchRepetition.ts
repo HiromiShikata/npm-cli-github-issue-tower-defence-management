@@ -411,7 +411,9 @@ const isReportOfAssignedAgent = (
   );
 };
 
-const countTrailingNonAdvancingReports = (reportBodies: string[]): number => {
+const countReportsWhenLatestReportIsStalled = (
+  reportBodies: string[],
+): number => {
   const seenUrls = new Set<string>();
   const seenLines = new Set<string>();
   const advancingFlags = reportBodies.map((reportBody) => {
@@ -494,7 +496,10 @@ const countDispatchesInCurrentCycle = <
         isReportOfAssignedAgent(comment.content, params.agentFieldValue),
     )
     .map((comment) => comment.content);
-  return Math.max(1, countTrailingNonAdvancingReports(countedReportBodies));
+  return Math.max(
+    1,
+    countReportsWhenLatestReportIsStalled(countedReportBodies),
+  );
 };
 
 export const resolveDispatchRepetition = <
