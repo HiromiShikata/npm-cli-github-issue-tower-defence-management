@@ -387,6 +387,9 @@ export type ProcessInboundMessagesInput = {
   onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
   onTriageStarted?: (messageKeys: string[]) => void;
   onTriageEnded?: (messageKeys: string[]) => void;
+  onLockAcquired?: (messageKeys: string[]) => void;
+  onCandidateSearchStarted?: (messageKey: string) => void;
+  onCandidateSearchEnded?: (messageKey: string) => void;
   onGithubWritten?: (messageKey: string) => void;
 };
 
@@ -578,25 +581,30 @@ export class ProcessInboundMessagesUseCase {
           while (nextIndex < pending.length) {
             if (searchRateLimitError !== null) return;
             const message = pending[nextIndex++];
+            input.onCandidateSearchStarted?.(inboundMessageKeyOf(message));
             const preparation = (async () => {
-              const candidateResult = await this.candidatesOf(
-                message,
-                input.project,
-                input.ownMailboxDomains ??
-                  this.dependencies.ownMailboxDomains ??
-                  [],
-              );
-              const item = await this.appendDistinctiveNameCandidates(
-                message,
-                input.project,
-                candidateResult.item,
-                input.triageModel,
-              );
-              return {
-                candidateResult,
-                item: item.item,
-                usage: item.usage,
-              };
+              try {
+                const candidateResult = await this.candidatesOf(
+                  message,
+                  input.project,
+                  input.ownMailboxDomains ??
+                    this.dependencies.ownMailboxDomains ??
+                    [],
+                );
+                const item = await this.appendDistinctiveNameCandidates(
+                  message,
+                  input.project,
+                  candidateResult.item,
+                  input.triageModel,
+                );
+                return {
+                  candidateResult,
+                  item: item.item,
+                  usage: item.usage,
+                };
+              } finally {
+                input.onCandidateSearchEnded?.(inboundMessageKeyOf(message));
+              }
             })();
             candidatePreparationByMessageKey.set(
               inboundMessageKeyOf(message),
@@ -963,24 +971,29 @@ export class ProcessInboundMessagesUseCase {
           const prepared =
             candidatePreparationByMessageKey.get(messageKey) ??
             (async () => {
-              const candidateResult = await this.candidatesOf(
-                message,
-                input.project,
-                input.ownMailboxDomains ??
-                  this.dependencies.ownMailboxDomains ??
-                  [],
-              );
-              const item = await this.appendDistinctiveNameCandidates(
-                message,
-                input.project,
-                candidateResult.item,
-                input.triageModel,
-              );
-              return {
-                candidateResult,
-                item: item.item,
-                usage: item.usage,
-              };
+              input.onCandidateSearchStarted?.(messageKey);
+              try {
+                const candidateResult = await this.candidatesOf(
+                  message,
+                  input.project,
+                  input.ownMailboxDomains ??
+                    this.dependencies.ownMailboxDomains ??
+                    [],
+                );
+                const item = await this.appendDistinctiveNameCandidates(
+                  message,
+                  input.project,
+                  candidateResult.item,
+                  input.triageModel,
+                );
+                return {
+                  candidateResult,
+                  item: item.item,
+                  usage: item.usage,
+                };
+              } finally {
+                input.onCandidateSearchEnded?.(messageKey);
+              }
             })();
           const {
             candidateResult,
@@ -1192,6 +1205,7 @@ export class ProcessInboundMessagesUseCase {
     const issueStatusRepository = this.dependencies.issueStatusRepository;
     const nextActionRepository = this.dependencies.nextActionRepository;
     try {
+      input.onLockAcquired?.(messageKeys);
       if (issueStatusRepository?.beginCycle !== undefined)
         issueStatusRepository.beginCycle();
       if (nextActionRepository?.beginCycle !== undefined)

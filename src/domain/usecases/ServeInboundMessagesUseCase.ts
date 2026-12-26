@@ -70,6 +70,11 @@ import {
 import { isRecord } from './isRecord';
 const ONE_HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
 type InboundStageTimingState = {
+  pullStartedAtIso: string | null;
+  pullEndedAtIso: string | null;
+  lockAcquiredAtIso: string | null;
+  candidateSearchStartedAtIso: string | null;
+  candidateSearchEndedAtIso: string | null;
   triageStartedAtIso: string | null;
   triageEndedAtIso: string | null;
   githubWrittenAtIso: string | null;
@@ -107,6 +112,7 @@ type ServeInboundMessagesDependencies = {
   triageAvailability?: () => boolean;
   ownerSenderIds?: readonly string[];
 };
+type PullTiming = { pullStartedAtIso: string; pullEndedAtIso: string };
 const isServeInboundMessagesDependencies = (
   value: Record<string, unknown>,
 ): value is ServeInboundMessagesDependencies =>
@@ -169,7 +175,6 @@ export class ServeInboundMessagesUseCase {
     }
   }
   private readonly chatConstructionTimeIso: string;
-  private lastHistoryFetchedAtIso: string | null = null;
   private readonly lastErrors: Record<'gmail' | 'chat', string | null> = {
     gmail: null,
     chat: null,
@@ -227,8 +232,8 @@ export class ServeInboundMessagesUseCase {
     const h = await withInboundOperation('Gmail history list', null, () =>
       this.d.gmailApi.listHistoryMessageIds(start),
     );
-    if (this.d.stageTimingWriter !== undefined)
-      this.lastHistoryFetchedAtIso = this.d.clock.nowIso();
+    const historyFetchedAtIso =
+      this.d.stageTimingWriter === undefined ? null : this.d.clock.nowIso();
     let ids: string[];
     let otherMessageIds = new Set<string>();
     let cursor: string;
@@ -327,6 +332,7 @@ export class ServeInboundMessagesUseCase {
       baseline,
       cursorObtainedAtIso,
       baselineCursorObtainedAtIso,
+      historyFetchedAtIso,
     };
   }
   private chatCycle(
@@ -359,10 +365,37 @@ export class ServeInboundMessagesUseCase {
       this.d.logWriter.write(`skipped ${skippedCount} Chat notification(s)`);
     return units;
   }
-  private readonly locks: Record<'gmail' | 'chat', Promise<unknown>> = {
+  private readonly listingLocks: Record<'gmail' | 'chat', Promise<unknown>> = {
     gmail: Promise.resolve(),
     chat: Promise.resolve(),
   };
+  private readonly commitLocks: Record<'gmail' | 'chat', Promise<void>> = {
+    gmail: Promise.resolve(),
+    chat: Promise.resolve(),
+  };
+  private readonly commitBlocked: Record<'gmail' | 'chat', boolean> = {
+    gmail: false,
+    chat: false,
+  };
+  private readonly blockedDeliveryKeys: Record<
+    'gmail' | 'chat',
+    Set<string>
+  > = {
+    gmail: new Set(),
+    chat: new Set(),
+  };
+  private async acquireListingLock(
+    source: 'gmail' | 'chat',
+  ): Promise<() => void> {
+    const previous = this.listingLocks[source];
+    let releaseCurrent: () => void = () => undefined;
+    const current = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+    this.listingLocks[source] = previous.then(() => current);
+    await previous;
+    return releaseCurrent;
+  }
   private searchRateLimitedUntilMilliseconds: number | null = null;
   private readonly pendingIngestRecords: PendingIngestRecord[] = [];
   private pendingIngestRecordsLoaded = false;
@@ -375,30 +408,46 @@ export class ServeInboundMessagesUseCase {
     source: 'gmail' | 'chat',
     sweep = false,
     receivedAtIso = this.d.clock.nowIso(),
+    pullTiming?: PullTiming,
   ): Promise<void> {
-    const next = this.locks[source].then(() =>
-      this.processExclusive(deliveries, source, sweep, receivedAtIso),
+    return this.processExclusive(
+      deliveries,
+      source,
+      sweep,
+      receivedAtIso,
+      pullTiming,
     );
-    this.locks[source] = next.catch(() => undefined);
-    return next;
   }
   private processExclusive(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
     receivedAtIso: string,
+    pullTiming?: PullTiming,
   ): Promise<void> {
     const initialState = this.namedState.load();
     const initialSuccessTime =
       source === 'gmail'
         ? initialState.gmailLastSuccessAtIso
         : initialState.chatLastSuccessAtIso;
+    const previousCommit = this.commitLocks[source];
+    let releaseCommit: () => void = () => undefined;
+    this.commitLocks[source] = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
     return this.processExclusiveCycle(
       deliveries,
       source,
       sweep,
       receivedAtIso,
+      pullTiming,
+      previousCommit,
+      releaseCommit,
     ).catch((error: unknown) => {
+      releaseCommit();
+      this.commitBlocked[source] = true;
+      for (const delivery of deliveries)
+        this.blockedDeliveryKeys[source].add(heldDeliveryKey(delivery));
       if (!this.d.dryRun)
         this.namedState.update(() =>
           source === 'gmail'
@@ -440,8 +489,18 @@ export class ServeInboundMessagesUseCase {
     source: 'gmail' | 'chat',
     sweep: boolean,
     receivedAtIso: string,
+    pullTiming?: PullTiming,
+    previousCommit: Promise<void> = Promise.resolve(),
+    releaseCommit: () => void = () => undefined,
   ): Promise<void> {
     this.d.processMessages.beginCycle?.();
+    const releaseListingLock = await this.acquireListingLock(source);
+    let listingLockReleased = false;
+    const releaseListing = (): void => {
+      if (listingLockReleased) return;
+      listingLockReleased = true;
+      releaseListingLock();
+    };
     try {
       const state = this.namedState.load();
       const heldDeliveryKeysAtStart =
@@ -515,6 +574,7 @@ export class ServeInboundMessagesUseCase {
       let listed = false;
       let gmailBaseline: string | null = null;
       let gmailHistoryCursorObtainedAtIso: string | null = null;
+      let historyFetchedAtIso: string | null = null;
       const pendingFetchFailures: { messageId: string; reason: string }[] = [];
       if (source === 'gmail') {
         const consumedCodeHolds = s.consumedCodeHolds ?? [];
@@ -595,6 +655,7 @@ export class ServeInboundMessagesUseCase {
         listed = cycle.listed;
         gmailBaseline = cycle.baseline;
         gmailHistoryCursorObtainedAtIso = cycle.cursorObtainedAtIso;
+        historyFetchedAtIso = cycle.historyFetchedAtIso;
         if (gmailBaseline !== null && !this.d.dryRun)
           this.namedState.update(() => ({
             gmailHistoryId: gmailBaseline,
@@ -603,6 +664,7 @@ export class ServeInboundMessagesUseCase {
       } else {
         units = this.chatCycle(deliveries, chatBaseline);
       }
+      releaseListing();
       let gmailLabelIds: Record<string, string> | null = null;
       if (
         source === 'gmail' &&
@@ -771,8 +833,15 @@ export class ServeInboundMessagesUseCase {
                 messageId: message.messageId,
                 publishTimeIso: unit.publishTimeIso,
                 receivedAtIso,
-                historyFetchedAtIso:
-                  source === 'gmail' ? this.lastHistoryFetchedAtIso : null,
+                historyFetchedAtIso,
+                pullStartedAtIso: pullTiming?.pullStartedAtIso ?? null,
+                pullEndedAtIso: pullTiming?.pullEndedAtIso ?? null,
+                lockAcquiredAtIso:
+                  this.d.stageTimingWriter === undefined
+                    ? null
+                    : this.d.clock.nowIso(),
+                candidateSearchStartedAtIso: null,
+                candidateSearchEndedAtIso: null,
                 triageStartedAtIso: null,
                 triageEndedAtIso: null,
                 githubWrittenAtIso: null,
@@ -813,6 +882,14 @@ export class ServeInboundMessagesUseCase {
               triageStartedAtIso: null,
               triageEndedAtIso: null,
               githubWrittenAtIso: null,
+              pullStartedAtIso: pullTiming?.pullStartedAtIso ?? null,
+              pullEndedAtIso: pullTiming?.pullEndedAtIso ?? null,
+              lockAcquiredAtIso:
+                this.d.stageTimingWriter === undefined
+                  ? null
+                  : this.d.clock.nowIso(),
+              candidateSearchStartedAtIso: null,
+              candidateSearchEndedAtIso: null,
             },
           ]),
         );
@@ -978,8 +1055,13 @@ export class ServeInboundMessagesUseCase {
                   messageId: timingMessage.messageId,
                   publishTimeIso: unit.publishTimeIso,
                   receivedAtIso,
-                  historyFetchedAtIso:
-                    source === 'gmail' ? this.lastHistoryFetchedAtIso : null,
+                  historyFetchedAtIso,
+                  pullStartedAtIso: pullTiming?.pullStartedAtIso ?? null,
+                  pullEndedAtIso: pullTiming?.pullEndedAtIso ?? null,
+                  lockAcquiredAtIso: timing.lockAcquiredAtIso,
+                  candidateSearchStartedAtIso:
+                    timing.candidateSearchStartedAtIso,
+                  candidateSearchEndedAtIso: timing.candidateSearchEndedAtIso,
                   triageStartedAtIso: timing.triageStartedAtIso,
                   triageEndedAtIso: timing.triageEndedAtIso,
                   githubWrittenAtIso: timing.githubWrittenAtIso,
@@ -1053,6 +1135,24 @@ export class ServeInboundMessagesUseCase {
                     timing.triageEndedAtIso = this.d.clock.nowIso();
                 }
               },
+              onLockAcquired: (messageKeys) => {
+                const timestamp = this.d.clock.nowIso();
+                for (const messageKey of messageKeys) {
+                  const timing = stageTimingByMessageKey.get(messageKey);
+                  if (timing !== undefined)
+                    timing.lockAcquiredAtIso = timestamp;
+                }
+              },
+              onCandidateSearchStarted: (messageKey) => {
+                const timing = stageTimingByMessageKey.get(messageKey);
+                if (timing !== undefined)
+                  timing.candidateSearchStartedAtIso = this.d.clock.nowIso();
+              },
+              onCandidateSearchEnded: (messageKey) => {
+                const timing = stageTimingByMessageKey.get(messageKey);
+                if (timing !== undefined)
+                  timing.candidateSearchEndedAtIso = this.d.clock.nowIso();
+              },
               onGithubWritten: (messageKey) => {
                 if (this.d.dryRun) return;
                 const timing = stageTimingByMessageKey.get(messageKey);
@@ -1092,6 +1192,23 @@ export class ServeInboundMessagesUseCase {
         );
       if (labelFailures.length > 0) markCycleFailed();
       const ackIds = ack.filter((id) => id.length > 0);
+      await previousCommit;
+      const hasRetryableEarlierCycle = this.commitBlocked[source];
+      const hasRetryForEarlierCycle =
+        source === 'gmail'
+          ? (s.gmailPendingRetries ?? []).length > 0
+          : (s.gmailHeldDeliveryKeys ?? []).length > 0;
+      const repeatsBlockedDelivery = deliveries.some((delivery) =>
+        this.blockedDeliveryKeys[source].has(heldDeliveryKey(delivery)),
+      );
+      const commitAllowed =
+        !hasRetryableEarlierCycle || hasRetryForEarlierCycle ||
+        repeatsBlockedDelivery || cycleFailed;
+      if (!cycleFailed && commitAllowed) {
+        this.commitBlocked[source] = false;
+        this.blockedDeliveryKeys[source].clear();
+      }
+      if (cycleFailed) this.commitBlocked[source] = true;
       if (!this.d.dryRun && ackIds.length > 0) {
         await withInboundOperation('Pub/Sub acknowledge', null, () =>
           this.d.pushSubscription.acknowledge(
@@ -1119,6 +1236,7 @@ export class ServeInboundMessagesUseCase {
       }
       if (
         !this.d.dryRun &&
+        commitAllowed &&
         (all || (!cycleFailed && cycleProcessedSuccessfully))
       ) {
         const n =
@@ -1159,6 +1277,7 @@ export class ServeInboundMessagesUseCase {
         );
         this.lastErrors[source] = null;
       }
+      releaseCommit();
       if (rateLimited) {
         if (!this.d.dryRun) {
           await this.reportRateLimit();
@@ -1196,6 +1315,7 @@ export class ServeInboundMessagesUseCase {
         );
       }
     } finally {
+      releaseListing();
       this.d.processMessages.endCycle?.();
     }
   }
@@ -1567,20 +1687,22 @@ export class ServeInboundMessagesUseCase {
         body: 'New inbound task creation was blocked by the ten-minute rate limit.',
       });
   }
-  handleGmailDeliveries(d: InboundPushDelivery[]) {
+  handleGmailDeliveries(d: InboundPushDelivery[], pullTiming?: PullTiming) {
     return this.process(
       d,
       'gmail',
       false,
       this.d.stageTimingWriter === undefined ? '' : this.d.clock.nowIso(),
+      pullTiming,
     );
   }
-  handleChatDeliveries(d: InboundPushDelivery[]) {
+  handleChatDeliveries(d: InboundPushDelivery[], pullTiming?: PullTiming) {
     return this.process(
       d,
       'chat',
       false,
       this.d.stageTimingWriter === undefined ? '' : this.d.clock.nowIso(),
+      pullTiming,
     );
   }
   async renewGmailWatchIfNeeded() {
@@ -1742,6 +1864,7 @@ type GmailCycle = {
   baseline: string | null;
   cursorObtainedAtIso: string | null;
   baselineCursorObtainedAtIso: string | null;
+  historyFetchedAtIso: string | null;
 };
 const heldDeliveryKey = (delivery: InboundPushDelivery): string =>
   `${delivery.publishTimeIso}|${delivery.dataBase64}`;
@@ -1755,6 +1878,7 @@ const emptyGmailCycle = (
   baseline: null,
   cursorObtainedAtIso: null,
   baselineCursorObtainedAtIso: null,
+  historyFetchedAtIso: null,
 });
 const historyAtOrBefore = (historyId: string, baseline: string): boolean => {
   try {
