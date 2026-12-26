@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import type { ConsoleTimeTrackingSettings } from '../../../domain/usecases/ConsoleTimeTrackingSelectionApplyUseCase';
 import {
   readConsoleTimerSettings,
   deleteProjectTimer,
@@ -8,6 +9,7 @@ import {
   writeConsoleTimerSettings,
   writeProjectTimer,
 } from './consoleProjectTimerStore';
+import { readConsoleTimerSettings as readCliConsoleTimerSettings } from '../cli/consoleTimerSettingsStore';
 
 describe('consoleProjectTimerStore', () => {
   let baseDir: string;
@@ -122,6 +124,47 @@ describe('consoleProjectTimerStore', () => {
       writeConsoleTimerSettings(baseDir, settings);
 
       expect(readConsoleTimerSettings(baseDir)).toEqual(settings);
+    });
+
+    const settingsCases: ConsoleTimeTrackingSettings[] = [
+      {
+        timerMode: true,
+        projectMinutes: { alpha: 15, beta: 0 },
+      },
+      {
+        timerMode: false,
+        projectMinutes: { gamma: 90 },
+      },
+    ];
+
+    it.each(settingsCases)(
+      'round-trips settings through the console module: $timerMode',
+      (settings) => {
+        writeConsoleTimerSettings(baseDir, settings);
+
+        expect(readConsoleTimerSettings(baseDir)).toEqual(settings);
+      },
+    );
+
+    it('writes timer-settings.json directly under the console data directory', () => {
+      const settings = { timerMode: true, projectMinutes: { alpha: 30 } };
+
+      writeConsoleTimerSettings(baseDir, settings);
+
+      expect(fs.existsSync(path.join(baseDir, 'timer-settings.json'))).toBe(
+        true,
+      );
+      expect(
+        fs.existsSync(path.join(baseDir, 'console', 'timer-settings.json')),
+      ).toBe(false);
+    });
+
+    it('lets the cli module read the file written through the console module', () => {
+      const settings = { timerMode: false, projectMinutes: { alpha: 45 } };
+
+      writeConsoleTimerSettings(baseDir, settings);
+
+      expect(readCliConsoleTimerSettings(baseDir)).toEqual(settings);
     });
 
     it.each([
