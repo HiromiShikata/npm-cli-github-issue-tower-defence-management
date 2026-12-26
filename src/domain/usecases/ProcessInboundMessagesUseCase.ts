@@ -1659,12 +1659,12 @@ export class ProcessInboundMessagesUseCase {
       return {
         item: {
           message,
-          candidates: [
+          candidates: candidateLimitApplied([
             ...rankedCounterpartyCandidates,
             ...filteredRecordingThreadTasks.filter(
               (task) => !rankedCounterpartyIssueUrls.has(task.issueUrl),
             ),
-          ],
+          ]),
         },
         singleThreadMatchUrl: null,
         singleThreadMatchIsActual: false,
@@ -2669,7 +2669,9 @@ export class ProcessInboundMessagesUseCase {
         judgement.destination.kind === 'newTask' &&
         rankedCounterpartyTasks.length > 0
       ) {
-        const destination = rankedCounterpartyTasks[0];
+        const destination = rankedCounterpartyTasks.filter(
+          (task) => task.counterpartySendRecordRank === 'latestBeforeReceipt',
+        )[0];
         await this.dependencies.taskRepository.commentOnTask(
           destination.issueUrl,
           inboundTaskCommentBodyOf(message),
