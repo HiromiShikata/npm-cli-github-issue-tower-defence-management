@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
+import { warmStoredDirectDetailMedia } from '@/features/console/lib/consoleDirectDetailMediaWarmup';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { startConsoleStoredListsPreload } from '@/features/console/lib/consoleStoredListsPreload';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
@@ -11,6 +12,7 @@ import './index.css';
 
 startConsoleStoredListsPreload(window.location.pathname);
 removeRetiredAirplaneModeFlag(window.localStorage);
+warmStoredDirectDetailMedia();
 
 const reloadGate = consoleReloadGate;
 window.fetch = wrapFetchWithVersionObserver(
