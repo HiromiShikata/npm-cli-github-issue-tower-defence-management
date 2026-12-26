@@ -11,6 +11,7 @@ const makeScreen = (commentCount: number): ScreenData => ({
     githubProjectUrl: 'https://github.com/example/project',
   },
   stories: [],
+  rejectedOperationCount: 0,
   items: [
     {
       projectItemId: 'item',

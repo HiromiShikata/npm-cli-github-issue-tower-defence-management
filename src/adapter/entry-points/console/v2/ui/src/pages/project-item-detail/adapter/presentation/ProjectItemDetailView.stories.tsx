@@ -27,6 +27,7 @@ const screen = {
   },
   stories: [],
   items: [item],
+  rejectedOperationCount: 0,
   itemDetail: {
     projectItemId: item.projectItemId,
     detail: {

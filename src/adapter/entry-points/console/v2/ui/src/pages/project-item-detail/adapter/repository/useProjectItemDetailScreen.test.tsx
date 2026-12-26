@@ -34,6 +34,7 @@ const makeScreen = (body: string | null): ScreenData => ({
     githubProjectUrl: 'https://github.com/example/project',
   },
   stories: [],
+  rejectedOperationCount: 0,
   items: [
     {
       projectItemId: 'item',
