@@ -234,16 +234,18 @@ export class WakeInboundRecordedIssuesUseCase {
     if (!input.dryRun) {
       const retained = [
         ...split.notDue,
-        ...split.due.filter(
-          (entry) =>
-            failedUrls.has(entry.issueUrl) ||
-            preparationUrls.has(entry.issueUrl),
-        ),
-      ].map((entry) =>
-        preparationUrls.has(entry.issueUrl)
-          ? { ...entry, heldInPreparation: true as const }
-          : entry,
-      );
+        ...split.due
+          .filter(
+            (entry) =>
+              failedUrls.has(entry.issueUrl) ||
+              preparationUrls.has(entry.issueUrl),
+          )
+          .map((entry) =>
+            preparationUrls.has(entry.issueUrl)
+              ? { ...entry, heldInPreparation: true as const }
+              : entry,
+          ),
+      ];
       const removed = split.due.filter(
         (entry) =>
           !failedUrls.has(entry.issueUrl) &&
