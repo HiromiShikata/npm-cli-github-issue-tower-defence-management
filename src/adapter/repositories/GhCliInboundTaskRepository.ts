@@ -649,9 +649,18 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                 enumerable: false,
               },
             );
-            const recipientAddress = piece.text.match(
-              /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
-            )?.[0];
+            const emailAddressPattern =
+              /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+            const lines = piece.text.split(/\r?\n/);
+            const recipientAddress =
+              lines
+                .filter((line) => /^\s*(recipient|to|宛先)\s*:/i.test(line))
+                .map((line) => line.match(emailAddressPattern)?.[0])
+                .find((address) => address !== undefined) ??
+              lines
+                .filter((line) => !/^\s*(from|sender|差出人)\s*:/i.test(line))
+                .map((line) => line.match(emailAddressPattern)?.[0])
+                .find((address) => address !== undefined);
             if (recipientAddress !== undefined)
               Object.defineProperty(
                 recordedCounterpartyKey,
