@@ -121,6 +121,20 @@ describe('console web push HTTP contract', () => {
     );
   });
 
+  it('rejects a subscription body larger than 16384 bytes with HTTP 413', async () => {
+    const body = {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/large-subscription',
+      keys: { p256dh: 'x'.repeat(16385), auth: 'auth' },
+    };
+
+    await expect(
+      request(server, 'PUT', '/api/web-push-subscriptions', body),
+    ).resolves.toEqual(expect.objectContaining({ statusCode: 413 }));
+    expect(
+      fs.existsSync(path.join(dataDirectory, 'console-web-push', 'subscriptions.json')),
+    ).toBe(false);
+  });
+
   it('returns the VAPID public key from the enabled projects endpoint', async () => {
     const response = await request(server, 'GET', '/api/projects');
 

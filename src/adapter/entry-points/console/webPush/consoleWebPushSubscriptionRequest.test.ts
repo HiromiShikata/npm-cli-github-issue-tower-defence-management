@@ -1,14 +1,20 @@
 import * as http from 'node:http';
 import { Socket } from 'node:net';
 import { handleConsoleWebPushSubscriptionRequest } from './consoleWebPushSubscriptionRequest';
-import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
+import type {
+  ConsoleWebPushSubscriptionRecord,
+  ConsoleWebPushSubscriptionStore,
+} from './consoleWebPushSubscriptionStore';
 
 const subscriptionKeys = { p256dh: 'p256dh', auth: 'auth' };
 
-const requestInput = (body: unknown) => {
+const requestInput = (
+  body: unknown,
+  records: ConsoleWebPushSubscriptionRecord[] = [],
+) => {
   const statuses: number[] = [];
   const store: ConsoleWebPushSubscriptionStore = {
-    list: jest.fn(async () => []),
+    list: jest.fn(async () => records),
     save: jest.fn(async () => undefined),
     delete: jest.fn(async () => undefined),
   };
@@ -56,6 +62,72 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
     await handleConsoleWebPushSubscriptionRequest(input);
 
     expect(statuses).toEqual([400]);
+  });
+
+  it.each([
+    ['p256dh', { p256dh: 'x'.repeat(129), auth: 'auth' }],
+    ['auth', { p256dh: 'p256dh', auth: 'x'.repeat(65) }],
+  ])(
+    'rejects a subscription when the %s key exceeds its maximum length',
+    async (_key, keys) => {
+      const { input, statuses, store } = requestInput({
+        endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+        keys,
+      });
+
+      await handleConsoleWebPushSubscriptionRequest(input);
+
+      expect(statuses).toEqual([400]);
+      expect(store.save).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a new subscription when 100 subscriptions are already stored', async () => {
+    const records = Array.from({ length: 100 }, (_, index) => ({
+      endpoint: `https://fcm.googleapis.com/fcm/send/stored-${index}`,
+      keys: subscriptionKeys,
+      lastSentRevision: 1,
+      lastSentAt: null,
+    }));
+    const { input, statuses, store } = requestInput(
+      {
+        endpoint: 'https://fcm.googleapis.com/fcm/send/new',
+        keys: subscriptionKeys,
+      },
+      records,
+    );
+
+    await handleConsoleWebPushSubscriptionRequest(input);
+
+    expect(statuses).toEqual([429]);
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it('accepts a subscription that re-registers an endpoint when 100 are already stored', async () => {
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/stored-0';
+    const records = [
+      {
+        endpoint,
+        keys: subscriptionKeys,
+        lastSentRevision: 1,
+        lastSentAt: null,
+      },
+      ...Array.from({ length: 99 }, (_, index) => ({
+        endpoint: `https://fcm.googleapis.com/fcm/send/stored-${index + 1}`,
+        keys: subscriptionKeys,
+        lastSentRevision: 1,
+        lastSentAt: null,
+      })),
+    ];
+    const { input, statuses, store } = requestInput(
+      { endpoint, keys: subscriptionKeys },
+      records,
+    );
+
+    await handleConsoleWebPushSubscriptionRequest(input);
+
+    expect(statuses).toEqual([200]);
+    expect(store.save).toHaveBeenCalledTimes(1);
   });
 
   it.each([
