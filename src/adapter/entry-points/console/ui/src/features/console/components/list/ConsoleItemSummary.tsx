@@ -34,10 +34,7 @@ export const ConsoleItemSummary = ({
       data-active={isActive ? 'true' : undefined}
       onMouseEnter={warmStoredMedia}
       onPointerDown={warmStoredMedia}
-      onClick={() => {
-        setTimeout(warmStoredMedia, 0);
-        onSelect(item);
-      }}
+      onClick={() => onSelect(item)}
     >
       <span className="console-item-meta">
         <span className="console-item-title">
