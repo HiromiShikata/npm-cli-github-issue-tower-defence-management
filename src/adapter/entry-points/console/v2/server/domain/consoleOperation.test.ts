@@ -1008,7 +1008,10 @@ describe('consoleOperationKindParse', () => {
     }));
 
     for (const testCase of cases) {
-      expect({ value: testCase.value, result: consoleOperationKindParse(testCase.value) }).toEqual({
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
         value: testCase.value,
         result: testCase.expected,
       });
@@ -1025,7 +1028,10 @@ describe('consoleOperationKindParse', () => {
     }));
 
     for (const testCase of cases) {
-      expect({ value: testCase.value, result: consoleOperationKindParse(testCase.value) }).toEqual({
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
         value: testCase.value,
         result: testCase.expected,
       });
@@ -1043,7 +1049,10 @@ describe('consoleOperationKindParse', () => {
     ];
 
     for (const testCase of cases) {
-      expect({ value: testCase.value, result: consoleOperationKindParse(testCase.value) }).toEqual({
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
         value: testCase.value,
         result: testCase.expected,
       });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { PendingOperation, PendingOperationValue } from './PendingOperation';
+import type {
+  PendingOperation,
+  PendingOperationValue,
+} from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 import { overlayProjectItemWithPendingOperations } from './ProjectItemOverlay';
 

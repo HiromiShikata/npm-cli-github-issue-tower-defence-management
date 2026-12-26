@@ -1,13 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  consoleOperationKindParse,
   consoleOperationKinds,
   consoleOperationValueFieldNames,
 } from './consoleOperation';
-import type {
-  ConsoleOperationKindName,
-} from './consoleOperation';
+import type { ConsoleOperationKindName } from './consoleOperation';
 
 type OperationContract = {
   kinds: Array<{
