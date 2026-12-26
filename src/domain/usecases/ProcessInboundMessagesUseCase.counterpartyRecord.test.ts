@@ -121,6 +121,7 @@ describe('counterparty-record use case routing', () => {
             {
               key: { kind: 'emailDomain', value: 'client.example' },
               recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
             },
           ],
           replies: [],
@@ -138,10 +139,47 @@ describe('counterparty-record use case routing', () => {
       taskA.issueUrl,
       expect.any(String),
     );
+    expect(actual.result.outcomes).not.toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
+  it('routes the exact recorded recipient address to its task', async () => {
+    const taskA = owner('70');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...taskA,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
     expect(actual.result.outcomes).toEqual([
       expect.objectContaining({
-        outcome: 'taskCreated',
-        issueUrl: owner('99').issueUrl,
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
       }),
     ]);
   });
@@ -157,6 +195,7 @@ describe('counterparty-record use case routing', () => {
             {
               key: { kind: 'emailDomain', value: 'client.example' },
               recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
             },
           ],
           replies: [],
@@ -189,6 +228,7 @@ describe('counterparty-record use case routing', () => {
       {
         key: { kind: 'emailDomain' as const, value: 'client.example' },
         recordedAtIso: '2026-12-24T07:00:00Z',
+        recipientAddress: 'person1@client.example',
       },
     ];
     const actual = await executeWith({
@@ -242,6 +282,7 @@ describe('counterparty-record use case routing', () => {
             {
               key: { kind: 'emailDomain', value: 'client.example' },
               recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
             },
           ],
           replies: [],
