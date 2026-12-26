@@ -204,6 +204,18 @@ export const createHttpServerGateway = ({
       return { kind: 'notReached' };
     }
     if (response.status === 503) return { kind: 'notReached' };
+    if ([400, 404, 409, 501].includes(response.status)) {
+      const body = await readJsonContract(response);
+      if (isRecord(body)) {
+        if (typeof body.error === 'string')
+          return { kind: 'rejected', reason: body.error };
+        if (typeof body.kind === 'string')
+          return { kind: 'rejected', reason: body.kind };
+      }
+      throw new ServerGatewayContractError(
+        'Invalid operation rejection response',
+      );
+    }
     if (response.status === 200) {
       const body = await readJsonContract(response);
       if (
