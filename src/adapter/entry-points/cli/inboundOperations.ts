@@ -376,9 +376,8 @@ export const runWakeInboundRecordedIssues = async (
     projectRepository: deps.projectRepository,
     issueRepository: {
       ...deps.issueRepository,
-      updateStatus: (
-        ...args: Parameters<IssueRepository['updateStatus']>
-      ) => deps.issueRepository.updateStatus(...args).then(() => undefined),
+      updateStatus: (...args: Parameters<IssueRepository['updateStatus']>) =>
+        deps.issueRepository.updateStatus(...args).then(() => undefined),
     },
   }).execute({
     projectUrl: operations.projectUrl,
