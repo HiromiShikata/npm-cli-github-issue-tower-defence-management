@@ -1,6 +1,11 @@
 import { mock } from 'jest-mock-extended';
 import type { Project } from '../entities/Project';
-import type { DispatchHostLoadRepository } from './adapter-interfaces/DispatchHostLoadRepository';
+import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
+import type {
+  DispatchHostLoadReading,
+  DispatchHostLoadRepository,
+} from './adapter-interfaces/DispatchHostLoadRepository';
+import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 import { StartPreparationUseCase } from './StartPreparationUseCase';
 import {
   createHarness,
@@ -9,24 +14,58 @@ import {
 
 const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 
-const createCpuLoadHarness = () => {
-  const harness = createHarness([0, 0]);
-  const dispatchHostLoadRepository = mock<DispatchHostLoadRepository>();
-  harness.useCase = new StartPreparationUseCase(
-    harness.projectRepository,
-    harness.issueRepository,
-    harness.localCommandRunner,
-    harness.claudeTokenUsageRepository,
-    harness.takeOwnershipSpawnRepository,
-    harness.gitHubGraphqlRateLimitRepository,
-    harness.issueLatestSessionBranchRepository,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    dispatchHostLoadRepository,
+type RunCommandCall = Parameters<LocalCommandRunner['runCommand']>;
+
+const workerLaunchCallsOf = (calls: RunCommandCall[]): RunCommandCall[] =>
+  calls.filter(
+    ([program, args]) => program === 'aw' && args.includes(ISSUE_URL),
   );
-  return { ...harness, dispatchHostLoadRepository };
+
+const createCpuLoadHarness = (withDispatchHostLoads = true) => {
+  const base = createHarness([0, 0]);
+  const runCommand = jest
+    .fn<ReturnType<LocalCommandRunner['runCommand']>, RunCommandCall>()
+    .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+  const localCommandRunner: LocalCommandRunner = {
+    runCommand,
+    spawnInteractive: jest.fn(),
+  };
+  const reserveTokenLaunchSlot = jest.fn().mockResolvedValue(true);
+  const claudeTokenUsageRepository: ClaudeTokenUsageRepository = {
+    ...base.claudeTokenUsageRepository,
+    reserveTokenLaunchSlot,
+  };
+  const getDispatchHostLoads = jest.fn<
+    Promise<DispatchHostLoadReading[]>,
+    [{ localOnly: boolean }]
+  >();
+  const dispatchHostLoadRepository: DispatchHostLoadRepository = {
+    getDispatchHostLoads,
+  };
+  const useCase = new StartPreparationUseCase(
+    base.projectRepository,
+    base.issueRepository,
+    localCommandRunner,
+    claudeTokenUsageRepository,
+    base.takeOwnershipSpawnRepository,
+    base.gitHubGraphqlRateLimitRepository,
+    base.issueLatestSessionBranchRepository,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    withDispatchHostLoads ? dispatchHostLoadRepository : null,
+  );
+  return {
+    ...base,
+    localCommandRunner,
+    runCommand,
+    claudeTokenUsageRepository,
+    reserveTokenLaunchSlot,
+    dispatchHostLoadRepository,
+    getDispatchHostLoads,
+    useCase,
+  };
 };
 
 describe('StartPreparationUseCase dispatch-host load admission', () => {
@@ -38,18 +77,19 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('pins the existing admitted dispatch when the repository is null', async () => {
-    const harness = createHarness([0]);
+    const harness = createCpuLoadHarness(false);
 
     await harness.useCase.run({
       ...parameters,
       onlyIssueUrls: new Set([ISSUE_URL]),
     });
 
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledWith(
+    expect(harness.runCommand).toHaveBeenCalledWith(
       'aw',
       expect.arrayContaining([ISSUE_URL]),
       expect.anything(),
     );
+    expect(harness.getDispatchHostLoads).not.toHaveBeenCalled();
     expect(harness.issueRepository.updateStatus).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ url: ISSUE_URL }),
@@ -59,7 +99,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
 
   it('probes immediately before the Preparation write and aw launch', async () => {
     const harness = createCpuLoadHarness();
-    harness.dispatchHostLoadRepository.getDispatchHostLoads.mockResolvedValue([
+    harness.getDispatchHostLoads.mockResolvedValue([
       { hostName: 'local', load1: 1, cpuCount: 4 },
     ]);
 
@@ -68,22 +108,17 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
       onlyIssueUrls: new Set([ISSUE_URL]),
     });
 
+    const awLaunchIndex = harness.runCommand.mock.calls.findIndex(
+      ([program, args]) => program === 'aw' && args.includes(ISSUE_URL),
+    );
     expect(
-      harness.dispatchHostLoadRepository.getDispatchHostLoads.mock
-        .invocationCallOrder[0],
+      harness.getDispatchHostLoads.mock.invocationCallOrder[0],
     ).toBeLessThan(
       harness.issueRepository.updateStatus.mock.invocationCallOrder[0],
     );
     expect(
-      harness.dispatchHostLoadRepository.getDispatchHostLoads.mock
-        .invocationCallOrder[0],
-    ).toBeLessThan(
-      harness.localCommandRunner.runCommand.mock.invocationCallOrder[
-        harness.localCommandRunner.runCommand.mock.calls.findIndex(
-          ([command, args]) => command === 'aw' && args[0] === ISSUE_URL,
-        )
-      ],
-    );
+      harness.getDispatchHostLoads.mock.invocationCallOrder[0],
+    ).toBeLessThan(harness.runCommand.mock.invocationCallOrder[awLaunchIndex]);
   });
 
   it.each([
@@ -93,31 +128,27 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     'uses cpuCount * 3 as the inclusive admission boundary',
     async ({ load1, admitted }) => {
       const harness = createCpuLoadHarness();
-      harness.dispatchHostLoadRepository.getDispatchHostLoads.mockResolvedValue(
-        [{ hostName: 'local', load1, cpuCount: 4 }],
-      );
+      harness.getDispatchHostLoads.mockResolvedValue([
+        { hostName: 'local', load1, cpuCount: 4 },
+      ]);
 
       await harness.useCase.run({
         ...parameters,
         onlyIssueUrls: new Set([ISSUE_URL]),
       });
 
-      expect(
-        harness.dispatchHostLoadRepository.getDispatchHostLoads,
-      ).toHaveBeenCalledWith({
+      expect(harness.getDispatchHostLoads).toHaveBeenCalledWith({
         localOnly: false,
       });
-      const workerLaunches =
-        harness.localCommandRunner.runCommand.mock.calls.filter(
-          ([command, args]) => command === 'aw' && args[0] === ISSUE_URL,
-        );
-      expect(workerLaunches).toHaveLength(admitted ? 1 : 0);
+      expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(
+        admitted ? 1 : 0,
+      );
     },
   );
 
   it('admits when any dispatch host is at or below its threshold and passes all admitting hosts', async () => {
     const harness = createCpuLoadHarness();
-    harness.dispatchHostLoadRepository.getDispatchHostLoads.mockResolvedValue([
+    harness.getDispatchHostLoads.mockResolvedValue([
       { hostName: 'delegated-a', load1: 1, cpuCount: 4 },
       { hostName: 'delegated-b', load1: 12, cpuCount: 4 },
       { hostName: 'local', load1: 13, cpuCount: 4 },
@@ -128,20 +159,15 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
       onlyIssueUrls: new Set([ISSUE_URL]),
     });
 
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledWith(
-      'aw',
-      expect.arrayContaining([ISSUE_URL]),
-      expect.objectContaining({
-        env: expect.objectContaining({
-          AW_CPU_LOAD_ADMITTED_HOSTS: 'delegated-a delegated-b',
-        }),
-      }),
-    );
+    const [launch] = workerLaunchCallsOf(harness.runCommand.mock.calls);
+    expect(launch?.[2]?.env).toMatchObject({
+      AW_CPU_LOAD_ADMITTED_HOSTS: 'delegated-a delegated-b',
+    });
   });
 
   it('refuses an overloaded target without Preparation, aw, or token reservation', async () => {
     const harness = createCpuLoadHarness();
-    harness.dispatchHostLoadRepository.getDispatchHostLoads.mockResolvedValue([
+    harness.getDispatchHostLoads.mockResolvedValue([
       { hostName: 'local', load1: 13, cpuCount: 4 },
     ]);
 
@@ -151,14 +177,8 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     });
 
     expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(
-      harness.claudeTokenUsageRepository.reserveTokenLaunchSlot,
-    ).not.toHaveBeenCalled();
-    expect(
-      harness.localCommandRunner.runCommand.mock.calls.some(
-        ([command, args]) => command === 'aw' && args[0] === ISSUE_URL,
-      ),
-    ).toBe(false);
+    expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
+    expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(0);
     expect(console.log).toHaveBeenCalledWith(
       expect.stringContaining(ISSUE_URL),
     );
@@ -169,15 +189,17 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
 
   it('remembers a refusal per target and still probes a different target', async () => {
     const harness = createCpuLoadHarness();
-    harness.dispatchHostLoadRepository.getDispatchHostLoads
+    harness.getDispatchHostLoads
       .mockResolvedValueOnce([
         { hostName: 'delegated', load1: 13, cpuCount: 4 },
       ])
       .mockResolvedValueOnce([{ hostName: 'local', load1: 13, cpuCount: 4 }]);
-    const storyMap = await harness.issueRepository.getStoryObjectMap(
-      {} as Project,
-    );
-    const story = storyMap.get('Default Story')!;
+    const storyMap =
+      await harness.issueRepository.getStoryObjectMap(mock<Project>());
+    const story = storyMap.get('Default Story');
+    if (story === undefined) {
+      throw new Error('The test fixture has no Default Story');
+    }
     story.issues.push({
       ...story.issues[1],
       number: 3,
@@ -188,37 +210,36 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
 
     await harness.useCase.run({ ...parameters });
 
-    expect(
-      harness.dispatchHostLoadRepository.getDispatchHostLoads,
-    ).toHaveBeenNthCalledWith(1, { localOnly: false });
-    expect(
-      harness.dispatchHostLoadRepository.getDispatchHostLoads,
-    ).toHaveBeenNthCalledWith(2, { localOnly: true });
-    expect(
-      harness.dispatchHostLoadRepository.getDispatchHostLoads,
-    ).toHaveBeenCalledTimes(2);
+    expect(harness.getDispatchHostLoads).toHaveBeenNthCalledWith(1, {
+      localOnly: false,
+    });
+    expect(harness.getDispatchHostLoads).toHaveBeenNthCalledWith(2, {
+      localOnly: true,
+    });
+    expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(2);
   });
 
   it('measures again after an admitted candidate', async () => {
     const harness = createCpuLoadHarness();
-    harness.dispatchHostLoadRepository.getDispatchHostLoads
+    harness.getDispatchHostLoads
       .mockResolvedValueOnce([{ hostName: 'local', load1: 1, cpuCount: 4 }])
       .mockResolvedValueOnce([{ hostName: 'local', load1: 13, cpuCount: 4 }]);
 
     await harness.useCase.run({ ...parameters });
 
-    expect(
-      harness.dispatchHostLoadRepository.getDispatchHostLoads,
-    ).toHaveBeenCalledTimes(2);
+    expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(2);
   });
 
   it('passes localOnly for run-on:main-machine and does not add the probe flag to aw', async () => {
     const harness = createCpuLoadHarness();
     const originalGetStoryObjectMap =
       harness.issueRepository.getStoryObjectMap.getMockImplementation();
+    if (originalGetStoryObjectMap === undefined) {
+      throw new Error('The test fixture has no story object map');
+    }
     harness.issueRepository.getStoryObjectMap.mockImplementation(
       async (project) => {
-        const map = await originalGetStoryObjectMap!(project);
+        const map = await originalGetStoryObjectMap(project);
         for (const story of map.values()) {
           for (const issue of story.issues) {
             if (issue.url === ISSUE_URL) {
@@ -229,7 +250,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
         return map;
       },
     );
-    harness.dispatchHostLoadRepository.getDispatchHostLoads.mockResolvedValue([
+    harness.getDispatchHostLoads.mockResolvedValue([
       { hostName: 'local', load1: 1, cpuCount: 4 },
     ]);
 
@@ -238,23 +259,16 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
       onlyIssueUrls: new Set([ISSUE_URL]),
     });
 
-    expect(
-      harness.dispatchHostLoadRepository.getDispatchHostLoads,
-    ).toHaveBeenCalledWith({
+    expect(harness.getDispatchHostLoads).toHaveBeenCalledWith({
       localOnly: true,
     });
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledWith(
-      'aw',
-      expect.arrayContaining([ISSUE_URL]),
-      expect.objectContaining({
-        env: expect.not.objectContaining({ AW_RUN_LOCAL_ONLY: '1' }),
-      }),
-    );
+    const [launch] = workerLaunchCallsOf(harness.runCommand.mock.calls);
+    expect(launch?.[2]?.env).not.toHaveProperty('AW_RUN_LOCAL_ONLY');
   });
 
   it('warns once and proceeds without the admission environment when probing is rejected', async () => {
     const harness = createCpuLoadHarness();
-    harness.dispatchHostLoadRepository.getDispatchHostLoads.mockRejectedValue(
+    harness.getDispatchHostLoads.mockRejectedValue(
       new Error('probe unavailable'),
     );
 
@@ -267,14 +281,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(console.warn).toHaveBeenCalledWith(
       `The dispatch host load probe for ${ISSUE_URL} failed: probe unavailable`,
     );
-    expect(harness.localCommandRunner.runCommand).toHaveBeenCalledWith(
-      'aw',
-      expect.arrayContaining([ISSUE_URL]),
-      expect.objectContaining({
-        env: expect.not.objectContaining({
-          AW_CPU_LOAD_ADMITTED_HOSTS: expect.anything(),
-        }),
-      }),
-    );
+    const [launch] = workerLaunchCallsOf(harness.runCommand.mock.calls);
+    expect(launch?.[2]?.env).not.toHaveProperty('AW_CPU_LOAD_ADMITTED_HOSTS');
   });
 });
