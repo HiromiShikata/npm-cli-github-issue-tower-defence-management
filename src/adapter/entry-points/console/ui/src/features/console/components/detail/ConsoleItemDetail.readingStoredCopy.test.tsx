@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import {
   consoleChangedFilesFixture,
   consoleCommentsFixture,
@@ -78,6 +78,96 @@ const loadingCases: LoadingCase[] = [
 ];
 
 describe('ConsoleItemDetail stored copy read state', () => {
+  it('does not show an empty description or reset a user-opened panel while detail data loads', () => {
+    const { getByRole, queryByText, rerender } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body=""
+        comments={[]}
+        bodyIsLoading={true}
+        commentsAreLoading={true}
+      />,
+    );
+
+    expect(queryByText('No description provided.')).toBeNull();
+    const descriptionButton = getByRole('button', { name: /description/i });
+    expect(descriptionButton).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(descriptionButton);
+
+    rerender(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body="## Loaded body"
+        comments={consoleCommentsFixture}
+        bodyIsLoading={false}
+        commentsAreLoading={false}
+      />,
+    );
+
+    expect(getByRole('button', { name: /description/i })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(queryByText('No description provided.')).toBeNull();
+  });
+
+  it('shows the empty-description message after a loaded item really has no body', () => {
+    const { getByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body=""
+        comments={[]}
+        bodyIsLoading={false}
+        commentsAreLoading={false}
+      />,
+    );
+
+    expect(getByText('No description provided.')).toBeInTheDocument();
+  });
+
+  it('keeps an empty description collapsed while stored copies are being read', () => {
+    const { getByRole, queryByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body=""
+        comments={[]}
+        bodyIsLoading={false}
+        bodyIsReadingStoredCopy={true}
+        commentsAreLoading={false}
+        commentsAreReadingStoredCopy={true}
+      />,
+    );
+
+    expect(getByRole('button', { name: /description/i })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(queryByText('No description provided.')).toBeNull();
+  });
+
+  it('shows the body and comments after loading an item with no stored copy', () => {
+    const { getByRole, getByText } = render(
+      <ConsoleItemDetail
+        item={issueItem}
+        {...baseProps}
+        body="## Loaded body"
+        comments={consoleCommentsFixture}
+        bodyIsLoading={false}
+        bodyIsReadingStoredCopy={false}
+        commentsAreLoading={false}
+        commentsAreReadingStoredCopy={false}
+      />,
+    );
+
+    expect(getByText(consoleCommentsFixture[0].body)).toBeInTheDocument();
+    fireEvent.click(getByRole('button', { name: /description/i }));
+    expect(getByText('Loaded body')).toBeInTheDocument();
+  });
+
   it.each(loadingCases)(
     'renders the description loading text and placeholder as expected when $description',
     ({

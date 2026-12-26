@@ -94,7 +94,7 @@ export const prefetchAttachmentVideos = async (
   }
 };
 
-const RETAINED_STORED_VIDEO_LIMIT = 8;
+export const RETAINED_STORED_VIDEO_LIMIT = 8;
 const retainedStoredVideos = new Map<string, HTMLVideoElement>();
 const storedVideoWarmupHost = document.createElement('div');
 storedVideoWarmupHost.style.position = 'fixed';
@@ -168,14 +168,16 @@ export const recordVideoShownWhenLoaded = (video: HTMLVideoElement): void => {
 export const takeRetainedStoredVideo = (
   proxyUrl: string,
 ): HTMLVideoElement | null => {
-  const video = retainedStoredVideos.get(proxyUrl) ?? null;
-  if (video !== null) retainedStoredVideos.delete(proxyUrl);
+  const key = storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl;
+  const video = retainedStoredVideos.get(key) ?? null;
+  if (video !== null) retainedStoredVideos.delete(key);
   return video;
 };
 
 export const lookupRetainedStoredVideo = (
   proxyUrl: string,
-): HTMLVideoElement | null => retainedStoredVideos.get(proxyUrl) ?? null;
+): HTMLVideoElement | null =>
+  retainedStoredVideos.get(storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl) ?? null;
 
 const itemUrlOfProxyUrl = (proxyUrl: string): string | null =>
   new URL(proxyUrl, window.location.href).searchParams.get('itemUrl');
@@ -191,24 +193,28 @@ const releaseRetainedStoredVideo = (url: string): void => {
 };
 
 export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
-  const retainedVideo = retainedStoredVideos.get(proxyUrl);
-  if (retainedVideo !== undefined) return retainedVideo;
-  const itemUrl = itemUrlOfProxyUrl(proxyUrl);
-  for (const url of [...retainedStoredVideos.keys()]) {
-    if (itemUrlOfProxyUrl(url) !== itemUrl) releaseRetainedStoredVideo(url);
+  const key = storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl;
+  const retainedVideo = retainedStoredVideos.get(key);
+  if (retainedVideo !== undefined) {
+    retainedStoredVideos.delete(key);
+    retainedStoredVideos.set(key, retainedVideo);
+    return retainedVideo;
   }
-  if (
-    itemUrl === null &&
-    retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT
-  ) {
-    const oldestUrl = retainedStoredVideos.keys().next().value;
-    if (oldestUrl !== undefined) releaseRetainedStoredVideo(oldestUrl);
+  const itemUrl = itemUrlOfProxyUrl(proxyUrl);
+  while (retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT) {
+    const evictableEntry = [...retainedStoredVideos.entries()].find(
+      ([, video]) =>
+        itemUrl === null || itemUrlOfProxyUrl(video.src) !== itemUrl,
+    );
+    if (evictableEntry === undefined) break;
+    releaseRetainedStoredVideo(evictableEntry[0]);
   }
   const video = document.createElement('video');
+  video.controls = true;
   video.preload = 'auto';
   video.src = proxyUrl;
   storedVideoWarmupHost.append(video);
   video.load();
-  retainedStoredVideos.set(proxyUrl, video);
+  retainedStoredVideos.set(key, video);
   return video;
 };
