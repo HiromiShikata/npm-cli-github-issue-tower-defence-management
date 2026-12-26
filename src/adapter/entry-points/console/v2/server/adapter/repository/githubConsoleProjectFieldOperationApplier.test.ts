@@ -4,7 +4,6 @@ import type { Issue } from '../../../../../../../domain/entities/Issue';
 import type { Project } from '../../../../../../../domain/entities/Project';
 import type { IssueRepository } from '../../../../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../../../../../domain/usecases/adapter-interfaces/ProjectRepository';
-import type { ProjectFieldWriteOutcome } from '../../../../../../../domain/entities/ProjectFieldWriteOutcome';
 import { StaleProjectItemError } from '../../../../../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../../../../../../adapter/repositories/issue/githubRateLimitRetry';
 import {
@@ -385,29 +384,19 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
     ).resolves.toEqual({ kind: 'rejected', reason: 'projectItemNotFound' });
   });
 
-  const skippedWrite: () => Promise<ProjectFieldWriteOutcome> = async () =>
-    'skipped';
   const skippedWriteCases = [
     [
       'Status',
       { kind: 'Status', statusName: 'OK', commentBody: null },
       (repository: IssueRepository) => {
-        jest
-          .spyOn(repository, 'updateStatus')
-          .mockImplementation(
-            skippedWrite as unknown as IssueRepository['updateStatus'],
-          );
+        jest.spyOn(repository, 'updateStatus').mockResolvedValue('skipped');
       },
     ],
     [
       'Story',
       { kind: 'Story', storyOptionId: 'story-1' },
       (repository: IssueRepository) => {
-        jest
-          .spyOn(repository, 'updateStory')
-          .mockImplementation(
-            skippedWrite as unknown as IssueRepository['updateStory'],
-          );
+        jest.spyOn(repository, 'updateStory').mockResolvedValue('skipped');
       },
     ],
     [
@@ -416,9 +405,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       (repository: IssueRepository) => {
         jest
           .spyOn(repository, 'updateNextActionDate')
-          .mockImplementation(
-            skippedWrite as unknown as IssueRepository['updateNextActionDate'],
-          );
+          .mockResolvedValue('skipped');
       },
     ],
     [
@@ -427,9 +414,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       (repository: IssueRepository) => {
         jest
           .spyOn(repository, 'updateNextActionHour')
-          .mockImplementation(
-            skippedWrite as unknown as IssueRepository['updateNextActionHour'],
-          );
+          .mockResolvedValue('skipped');
       },
     ],
   ] satisfies ReadonlyArray<
