@@ -1,6 +1,11 @@
 import * as http from 'node:http';
 import { Socket } from 'node:net';
-import { handleConsoleWebPushSubscriptionRequest } from './consoleWebPushSubscriptionRequest';
+import { Readable } from 'node:stream';
+import {
+  ConsoleWebPushRequestBodyTooLargeError,
+  handleConsoleWebPushSubscriptionRequest,
+  readConsoleWebPushSubscriptionBody,
+} from './consoleWebPushSubscriptionRequest';
 import type {
   ConsoleWebPushSubscriptionRecord,
   ConsoleWebPushSubscriptionStore,
@@ -143,5 +148,94 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
     await handleConsoleWebPushSubscriptionRequest(input);
 
     expect(statuses).toEqual([200]);
+  });
+});
+
+const streamedRequest = (bodyBytes: number) => {
+  const chunkBytes = 1024;
+  let bytesRemaining = bodyBytes;
+  let bytesProduced = 0;
+  const source = new Readable({
+    read() {
+      if (bytesRemaining === 0) {
+        this.push(null);
+        return;
+      }
+      const size = Math.min(chunkBytes, bytesRemaining);
+      bytesRemaining -= size;
+      bytesProduced += size;
+      this.push(Buffer.alloc(size, 'a'));
+    },
+  });
+  return {
+    request: source as unknown as http.IncomingMessage,
+    bytesProduced: () => bytesProduced,
+  };
+};
+
+describe('readConsoleWebPushSubscriptionBody', () => {
+  it.each([
+    {
+      bodyBytes: 0,
+      expected: { outcome: 'resolved', byteLength: 0 },
+    },
+    {
+      bodyBytes: 16_384,
+      expected: { outcome: 'resolved', byteLength: 16_384 },
+    },
+    {
+      bodyBytes: 16_385,
+      expected: { outcome: 'too large' },
+    },
+  ])(
+    'reads a $bodyBytes byte body as $expected.outcome',
+    async ({ bodyBytes, expected }) => {
+      const source = streamedRequest(bodyBytes);
+
+      const outcome = await readConsoleWebPushSubscriptionBody(
+        source.request,
+      ).then(
+        (body) => ({
+          outcome: 'resolved',
+          byteLength: Buffer.byteLength(body),
+        }),
+        (error: unknown) =>
+          error instanceof ConsoleWebPushRequestBodyTooLargeError
+            ? { outcome: 'too large' }
+            : { outcome: 'other error' },
+      );
+
+      expect(outcome).toEqual(expected);
+    },
+  );
+
+  it('stops reading an oversized body instead of buffering it to the end', async () => {
+    const source = streamedRequest(1_048_576);
+
+    await expect(
+      readConsoleWebPushSubscriptionBody(source.request),
+    ).rejects.toBeInstanceOf(ConsoleWebPushRequestBodyTooLargeError);
+    expect(source.request.isPaused()).toBe(true);
+    expect(source.bytesProduced()).toBeLessThan(131_072);
+  });
+});
+
+describe('handleConsoleWebPushSubscriptionRequest with a streamed body', () => {
+  it('answers 413 for an oversized body and stops reading it', async () => {
+    const source = streamedRequest(1_048_576);
+    const { input, statuses, store } = requestInput({});
+
+    await handleConsoleWebPushSubscriptionRequest({
+      ...input,
+      request: source.request,
+      readBody: readConsoleWebPushSubscriptionBody,
+    });
+
+    expect(statuses).toEqual([413]);
+    expect(input.sendJson).toHaveBeenCalledWith(input.response, 413, {
+      error: 'request body too large',
+    });
+    expect(store.list).not.toHaveBeenCalled();
+    expect(source.bytesProduced()).toBeLessThan(131_072);
   });
 });
